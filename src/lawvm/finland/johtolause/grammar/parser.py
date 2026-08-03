@@ -4036,6 +4036,12 @@ _BENIGN_TAIL_CATS = frozenset(
         "REINST_SPAN",
         "JOLLOIN_MOVE",
         "VALIOTSIKKO",
+        # ``seuraavasti:`` is a typed terminal marker emitted by the lexer.
+        # The incumbent target loop consumes it as clause-ending evidence rather
+        # than an operative target.  Keeping it in the same bounded benign-tail
+        # set lets a plain insertion group own a terminal ``… uusi 5 kohta
+        # seuraavasti:`` arm without widening any structural target family.
+        "END",
     }
 )
 

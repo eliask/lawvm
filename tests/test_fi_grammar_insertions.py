@@ -1665,6 +1665,28 @@ def test_real_sentinel_bridged_plain_insertions_are_zero_delta() -> None:
         assert report.equal, f"{statute_id}: {report.summary()}"
 
 
+def test_real_2017_198_terminal_end_marker_is_zero_delta() -> None:
+    """Pin the terminal ``seuraavasti:`` insertion-tail witness."""
+    from pathlib import Path
+
+    from farchive import Farchive
+
+    from lawvm.finland.metadata import get_johtolause
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+    from lawvm.tools.parse_bench import _archive_path
+
+    archive_path = Path(_archive_path())
+    if not archive_path.exists():
+        pytest.skip("canonical Finland farchive is unavailable")
+    store = TransparentCorpusStore(Farchive(archive_path, readonly=True))
+    xml = store.read_source("2017/198") or store.read_amendment("2017/198")
+    if not xml:
+        pytest.skip("2017/198 is absent from the canonical Finland farchive")
+    text = get_johtolause(xml)
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, report.summary()
+
+
 def test_sentinel_bridge_does_not_promote_group_item_shape() -> None:
     """A §:GEN group/item continuation remains fail-closed."""
     from pathlib import Path
@@ -1805,3 +1827,32 @@ def test_bare_nojalla_abutting_uusi_recovers_real_insert() -> None:
     # The mis-read authority section ``14`` must NOT appear as a target.
     labels = [getattr(n, "label", None) for vg in model.verb_groups for n in vg.nodes]
     assert "14" not in labels
+
+
+def test_terminal_seuraavasti_marker_after_plain_insert_is_zero_delta() -> None:
+    """A terminal ``seuraavasti:`` marker is benign insertion-tail evidence.
+
+    Real witness: FI 2017/198 (``muutetaan 9 §:n 4 kohta seuraavasti sekä
+    lisätään 9 §:ään uusi 5 kohta seuraavasti:``).  The old parser emits one
+    replacement and one plain item insertion; the grammar must own the same
+    two typed nodes instead of declining solely on the terminal END token.
+    """
+
+    text = (
+        "muutetaan 9 §:n 4 kohta seuraavasti sekä lisätään 9 §:ään "
+        "uusi 5 kohta seuraavasti:"
+    )
+    old = parse_text_with(text, surface_parse.parse)
+    new = parse_text_with(text, new_parser.parse)
+    assert compare_surface_parsers(
+        text, surface_parse.parse, new_parser.parse
+    ).equal
+    assert len(old.verb_groups) == len(new.verb_groups) == 2
+    assert [len(group.nodes) for group in old.verb_groups] == [
+        len(group.nodes) for group in new.verb_groups
+    ] == [1, 1]
+    assert isinstance(new.verb_groups[1].nodes[0], SurfaceInsertion)
+    insertion = new.verb_groups[1].nodes[0]
+    assert insertion.label == "9"
+    assert insertion.sub_target is not None
+    assert insertion.sub_target.item == "5"
