@@ -5689,6 +5689,53 @@ def test_materialize_body_applies_ordinal_child_override_to_selected_duplicate()
     ]
 
 
+def test_materialize_body_applies_ordinal_root_overlay_against_duplicate_base() -> None:
+    """A base duplicate root must honor an exact ordinal active replacement."""
+    base = IRStatute(
+        statute_id="test/materialize-ordinal-root-base",
+        title="Ordinal root base",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="first base"),
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="second base"),
+            ),
+        ),
+    )
+    address = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 2),),
+    )
+    replacement = IRNode(kind=IRNodeKind.SECTION, label="1", text="second replacement")
+    issues: list[TimelineIssue] = []
+
+    def record_issue(sink: list[TimelineIssue] | None, **kwargs: object) -> None:
+        if sink is None:
+            return
+        kwargs.pop("emit_warnings", None)
+        sink.append(TimelineIssue(**cast(Any, kwargs)))
+
+    body = materialize_body(
+        {address: replacement},
+        {
+            address: ProvisionVersion(
+                effective="2020-01-01",
+                enacted="2020-01-01",
+                content=replacement,
+            )
+        },
+        base,
+        issue_sink=issues,
+        record_issue=record_issue,
+    )
+
+    assert [child.text for child in body.children] == [
+        "first base",
+        "second replacement",
+    ]
+    assert not any(issue.kind == "duplicate_base_address_descendant_overlay" for issue in issues)
+
+
 def test_materialize_body_child_replacement_overrides_duplicate_carried_snapshot_children() -> None:
     base = IRStatute(
         statute_id="test/materialize-duplicate-carried-child-replacement",
