@@ -150,6 +150,71 @@ _SOURCE_CHAIN = _XmlClaimSpec(
     semantic=True,
 )
 
+_RENUMBER_SOURCE_LINEAGE = _XmlClaimSpec(
+    claim_kind="fi.v1.RENUMBER_SOURCE_LINEAGE_RESOLUTION",
+    layer="adjudication",
+    description=(
+        "Manual proof boundary for renumber operations whose source-side "
+        "lineage or destination payload binding is not deterministic. The "
+        "claim records the exact source and destination witnesses but does "
+        "not itself authorize replay."
+    ),
+    target_fields=("source_statute", "affected_target", "source_pathology_code"),
+    value_fields=(
+        "source_quote",
+        "source_path",
+        "destination_path",
+        "payload_binding_proof_ref",
+        "lineage_proof_ref",
+        "mutation_boundary_proof_ref",
+    ),
+    allowed_pathology_codes=("FI_RENUMBER_DESTINATION_PAYLOAD_SOURCE_ABSENT",),
+    semantic=True,
+)
+
+_ITEM_SHIFT_MIGRATION = _XmlClaimSpec(
+    claim_kind="fi.v1.ITEM_SHIFT_MIGRATION_RESOLUTION",
+    layer="adjudication",
+    description=(
+        "Manual proof boundary for item-shift clauses whose source and "
+        "destination identity or atomic migration cannot be established "
+        "deterministically. The claim remains non-authorizing until the "
+        "phase-local migration gate admits it."
+    ),
+    target_fields=("source_statute", "affected_target", "source_pathology_code"),
+    value_fields=(
+        "source_quote",
+        "source_item_paths",
+        "destination_item_paths",
+        "migration_lineage_proof_ref",
+        "atomicity_proof_ref",
+        "mutation_boundary_proof_ref",
+    ),
+    allowed_pathology_codes=("FI_ITEM_SHIFT_MIGRATION_UNRESOLVED",),
+    semantic=True,
+)
+
+_TIMELINE_EXPORT_AUTHORIZATION = _XmlClaimSpec(
+    claim_kind="fi.v1.TIMELINE_EXPORT_AUTHORIZATION",
+    layer="adjudication",
+    description=(
+        "Manual proof boundary for an otherwise blocked exact timeline export. "
+        "It binds operation target, payload, source, and export mutation "
+        "boundary evidence; it is not authority until the export gate proves "
+        "the exact subject and state."
+    ),
+    target_fields=("source_statute", "affected_target", "source_pathology_code"),
+    value_fields=(
+        "source_quote",
+        "operation_target_path",
+        "payload_identity_proof_ref",
+        "source_identity_proof_ref",
+        "timeline_export_mutation_boundary_proof_ref",
+    ),
+    allowed_pathology_codes=("FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",),
+    semantic=True,
+)
+
 _SOURCE_PATHOLOGY = _XmlClaimSpec(
     claim_kind="fi.v1.SOURCE_PATHOLOGY_RESOLUTION",
     layer="adjudication",
@@ -293,6 +358,9 @@ _XML_FRONTIER_SPECS: tuple[_XmlClaimSpec, ...] = (
     _SPARSE_SLOT,
     _CONTAINER_MEMBERSHIP,
     _SOURCE_CHAIN,
+    _RENUMBER_SOURCE_LINEAGE,
+    _ITEM_SHIFT_MIGRATION,
+    _TIMELINE_EXPORT_AUTHORIZATION,
     _SOURCE_PATHOLOGY,
     _SOURCE_UNIT_ENUMERATION,
     _OPERATION_CUE_EXHAUSTIVENESS,

@@ -82,7 +82,7 @@ import importlib
 import re
 from typing import Any, Optional, TYPE_CHECKING
 
-from lawvm.core.ir import LegalAddress, ProvisionTimeline
+from lawvm.core.ir import LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.mutation_boundary import TreePath, TreePathStep
 
 if TYPE_CHECKING:
@@ -201,6 +201,24 @@ def _is_repeal_placeholder_node(node: "IRNode | None") -> bool:
     return node.attrs.get("lawvm_repeal_placeholder") == "1"
 
 
+def _is_sourced_repeal_version(version: ProvisionVersion) -> bool:
+    """Return whether *version* is an explicit, source-backed slot repeal.
+
+    A direct slot timeline can represent a repeal as a tombstone
+    (``content is None``) rather than as an IR placeholder node.  The tombstone
+    is evidence of a repeal only when it carries an operation source; an
+    unsourced missing/base version is merely absence and must remain unresolved.
+    Ancestor content drill-down deliberately does not use this helper because an
+    ancestor tombstone does not identify which child slot was repealed.
+    """
+    source = version.source
+    return _is_repeal_placeholder_node(version.content) or (
+        version.content is None
+        and source is not None
+        and bool(source.statute_id)
+    )
+
+
 def _find_slot_in_content(content: "IRNode", target_label: str) -> "IRNode | None":
     """Walk *content* tree (breadth-first) to find the first node labeled *target_label*.
 
@@ -232,7 +250,8 @@ def _find_repeal_terminator_for_slot(
     Uses two strategies:
 
     1. **Direct**: look for *target_addr* in *timelines*; if found, check whether
-       any version carries a repeal placeholder.  Return the latest such source.
+       any version carries an explicit repeal placeholder or a source-backed
+       ``content is None`` tombstone.  Return the latest such source.
 
     2. **Ancestor drill-down**: walk ancestor addresses (removing the rightmost
        path component each time) and look for a timeline version that contains
@@ -251,7 +270,7 @@ def _find_repeal_terminator_for_slot(
     if direct_tl is not None:
         latest_repeal_src: Optional[str] = None
         for version in direct_tl.versions:
-            if _is_repeal_placeholder_node(version.content):
+            if _is_sourced_repeal_version(version):
                 src = version.source.statute_id if version.source else None
                 if src:
                     latest_repeal_src = src  # take latest (versions sorted ascending)

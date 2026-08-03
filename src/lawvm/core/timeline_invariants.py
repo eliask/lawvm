@@ -738,6 +738,39 @@ def _is_section_address(address: LegalAddress) -> bool:
     return bool(address.path) and address.path[-1][0] == "section"
 
 
+def _has_newer_active_descendant_overlay(
+    address: LegalAddress,
+    parent_version: ProvisionVersion,
+    active_versions: Mapping[LegalAddress, ProvisionVersion],
+) -> bool:
+    """Return whether materialization may overlay a newer child snapshot.
+
+    Section timeline rows are structural snapshots.  Materialization can
+    legitimately replace a snapshot's descendants with later child versions
+    (or remove a child via a later tombstone), so the rendered section text is
+    not expected to remain byte-identical to that parent row.  Keep the
+    content-mismatch invariant for standalone section writes, but do not call
+    this normal descendant overlay a replay defect.
+    """
+    parent_order = (
+        parent_version.effective,
+        parent_version.enacted,
+        parent_version.operation_sequence,
+    )
+    return any(
+        descendant_version is not None
+        and descendant_address.path[: len(address.path)] == address.path
+        and len(descendant_address.path) > len(address.path)
+        and (
+            descendant_version.effective,
+            descendant_version.enacted,
+            descendant_version.operation_sequence,
+        )
+        > parent_order
+        for descendant_address, descendant_version in active_versions.items()
+    )
+
+
 def _section_path_depth(address: LegalAddress) -> int | None:
     for index, (kind, _label) in enumerate(address.path, start=1):
         if kind == "section":
@@ -1144,7 +1177,17 @@ def check_all_timeline_invariants_typed(
             ir_text = _normalized_ir_text(materialized_node)
             timeline_norm = " ".join(timeline_text.split())
             ir_norm = " ".join(ir_text.split())
-            if timeline_norm and ir_norm and timeline_norm != ir_norm and _is_section_address(address):
+            if (
+                timeline_norm
+                and ir_norm
+                and timeline_norm != ir_norm
+                and _is_section_address(address)
+                and not _has_newer_active_descendant_overlay(
+                    address,
+                    version,
+                    active_versions,
+                )
+            ):
                 typed_violations.append(
                     _typed_violation_from_address(
                         kind="content_mismatch",

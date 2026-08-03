@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from lawvm.core.phase_result import Finding
+from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.finland.body_coverage_findings import (
     coverage_ignored_unit_finding as _coverage_ignored_unit_finding_impl,
     coverage_rejected_claim_finding as _coverage_rejected_claim_finding_impl,
@@ -233,7 +234,7 @@ class KumotaanRecoveryFindingEmitter:
                 target_unit_kind=target_unit_kind,
                 target_norm=target_norm,
                 target_chapter=target_chapter,
-                recovery_kind="repeal",
+                recovery_kind=RecoveryKind.UNCOVERED_BODY_REPEAL,
             )
         )
         if finding is None:

@@ -1071,6 +1071,73 @@ def test_replay_timeline_accepts_path_resolved_subsection_without_address_index(
     assert typed == []
 
 
+def test_replay_timeline_ignores_parent_snapshot_mismatch_from_newer_child_overlay() -> None:
+    """A newer child snapshot is an expected parent materialization overlay."""
+    section_addr = _addr(("section", "16"))
+    subsection_addr = _addr(("section", "16"), ("subsection", "1"))
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="16",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SUBSECTION,
+                        label="1",
+                        text="new child",
+                    ),
+                ),
+            ),
+        ),
+    )
+    timelines = {
+        section_addr: _tl(
+            section_addr,
+            [
+                _pv(
+                    "2020-01-01",
+                    operation_sequence=0,
+                    content=IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="16",
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.SUBSECTION,
+                                label="1",
+                                text="old child",
+                            ),
+                        ),
+                    ),
+                ),
+            ],
+        ),
+        subsection_addr: _tl(
+            subsection_addr,
+            [
+                _pv(
+                    "2021-01-01",
+                    operation_sequence=1,
+                    content=IRNode(
+                        kind=IRNodeKind.SUBSECTION,
+                        label="1",
+                        text="new child",
+                    ),
+                ),
+            ],
+        ),
+    }
+
+    typed = check_all_timeline_invariants_typed(
+        body,
+        timelines,
+        "2025-01-01",
+        families=("replay_timeline_robust",),
+    )
+
+    assert typed == []
+
+
 def test_typed_violation_from_address_uses_typed_section_helper() -> None:
     """_typed_violation_from_address derives section_label from the typed
     address (via _section_label_from_address), not a str()+regex roundtrip."""

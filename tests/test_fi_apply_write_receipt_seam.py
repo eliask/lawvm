@@ -24,6 +24,7 @@ Run:
 from __future__ import annotations
 
 from dataclasses import replace as dc_replace
+from types import SimpleNamespace
 from typing import Any, List, cast
 
 import pytest
@@ -1072,7 +1073,10 @@ def test_totality_error_in_apply_lane_propagates_not_swallowed(monkeypatch: Any)
     rop = _resolved_op("totality_op", "REPLACE")
     request = ApplyResolvedOpRequest(
         state=ReplayState(ir=_body(_sec("1", "one"))),
-        ctx=cast("Any", object()),  # patched apply_op ignores ctx
+        ctx=cast(
+            "Any",
+            SimpleNamespace(base_ir=_body(_sec("1", "one"))),
+        ),  # patched apply_op ignores all but the typed base_ir seam
         rop=rop,
         amendment_id="2020/1",
         replay_mode="official_consolidation",
@@ -1114,7 +1118,10 @@ def test_generic_apply_error_still_downgrades_to_apply_failed(monkeypatch: Any) 
     rop = _resolved_op("generic_op", "REPLACE")
     request = ApplyResolvedOpRequest(
         state=ReplayState(ir=_body(_sec("1", "one"))),
-        ctx=cast("Any", object()),
+        ctx=cast(
+            "Any",
+            SimpleNamespace(base_ir=_body(_sec("1", "one"))),
+        ),
         rop=rop,
         amendment_id="2020/1",
         replay_mode="official_consolidation",

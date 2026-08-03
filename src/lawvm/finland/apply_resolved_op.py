@@ -192,6 +192,21 @@ FI_APPLY_RESOLVED_OP_RULE_ID = "fi.apply.resolved_op"
 FI_MUTATION_BOUNDARY_COORDINATE_PROJECTION_RULE_ID = (
     "fi.mutation_boundary.target_coordinate_projection.v1"
 )
+# Only addressable legal units may pull a coarse bound back from a deeper
+# observed diff.  Facet/projection children (heading, section intro, content,
+# etc.) must retain their physical landed path: timeline export owns those
+# paths separately and a parent refinement would erase the facet mutation.
+_RECEIPT_EXACT_BOUNDARY_KINDS: frozenset[str] = frozenset(
+    {
+        "chapter",
+        "part",
+        "section",
+        "subsection",
+        "paragraph",
+        "subparagraph",
+        "item",
+    }
+)
 
 
 def _recovery_rule_ids_from_pathologies(
@@ -3426,6 +3441,160 @@ def _qualify_exact_target_from_observed_parent(
     return bound_path
 
 
+def _qualify_exact_descendant_global_fallback_from_event(
+    bound_path: TreePath,
+    landed_path: TreePath | None,
+    observed_paths: TreePaths,
+    mutation_events: tuple[ApplyMutationEvent, ...],
+    *,
+    before_state: ReplayState,
+    after_state: ReplayState,
+    rop: ResolvedOp,
+) -> TreePath | None:
+    """Refine a proved root-level descendant fallback to its live target.
+
+    A carried chapter scope can be wrong while a descendant operation still
+    lands on a globally unique, chapter-less section.  The apply event owns
+    that late fallback; the receipt must consume the event and an independent
+    full-tree transition proof before treating the unscoped landed path as the
+    exact target.  This keeps the source scope visible on ``rop`` while making
+    the physical write address reconstructable for timeline publication.
+    """
+
+    if (
+        rop.resolved_action_type not in {"INSERT", "REPLACE", "REPEAL"}
+        or not bound_path
+        or not landed_path
+        or not observed_paths
+        or not any(kind == "chapter" for kind, _label in bound_path)
+        or any(kind == "chapter" for kind, _label in landed_path)
+        or len(bound_path) <= 2
+        or bound_path[-len(landed_path) :] != landed_path
+    ):
+        return None
+    scope = rop.resolved_scope_confidence
+    if scope is None or scope.is_explicit:
+        return None
+    normalized_observed = tuple(
+        _normalize_receipt_path_for_comparison(path)
+        for path in observed_paths
+    )
+    if normalized_observed != (landed_path,):
+        return None
+    matching_events = tuple(
+        event
+        for event in mutation_events
+        if (
+            event.op_id == (rop.op_id or "")
+            and event.helper == "_apply_deterministic_subsection_op"
+            and event.action == str(rop.resolved_action_type).lower()
+            and event.outcome == "applied"
+            and event.resolved_target_path is not None
+            and event.parent_path is not None
+            and event.used_fallback_tags
+            == (
+                "APPLY.SCOPE_CONFIDENCE_GLOBAL_FALLBACK",
+                SectionPathResolutionReason.LIVE_UNIQUE_GLOBAL_FALLBACK.value,
+            )
+        )
+    )
+    if len(matching_events) != 1:
+        return None
+    event = matching_events[0]
+    candidate = _normalize_receipt_path_for_comparison(
+        event.resolved_target_path or ()
+    )
+    parent = _normalize_receipt_path_for_comparison(event.parent_path or ())
+    if (
+        candidate != landed_path
+        or not candidate
+        or candidate[-1][0] not in {"subsection", "paragraph", "intro", "heading"}
+        or parent != candidate[:-1]
+        or event.declared_allowances
+        or event.renumbered_paths
+        or event.removed_paths
+        or event.consumed_paths
+        or event.placeholder_created_paths
+        or event.placeholder_consumed_paths
+        or event.failure_reason
+        or event.reason_code
+    ):
+        return None
+    expected_category = {
+        "INSERT": (event.created_paths, event.replaced_paths),
+        "REPLACE": (event.replaced_paths, event.created_paths),
+        "REPEAL": (event.removed_paths, event.created_paths),
+    }[str(rop.resolved_action_type)]
+    normalized_primary = tuple(
+        _normalize_receipt_path_for_comparison(path)
+        for path in expected_category[0]
+    )
+    if normalized_primary != (candidate,) or expected_category[1]:
+        return None
+    section_index = next(
+        (index for index, (kind, _label) in enumerate(candidate) if kind == "section"),
+        None,
+    )
+    if section_index is None:
+        return None
+    section_host = candidate[: section_index + 1]
+    section_key = ("section", normalized_label_key(candidate[section_index][1]))
+    live_section_paths = {
+        _normalize_receipt_path_for_comparison(tuple(path))
+        for path in before_state.provision_index.get(section_key, ())
+    }
+    if live_section_paths != {section_host}:
+        return None
+    before_target = _resolve_canonical_ir_path(before_state.ir, candidate)
+    after_target = _resolve_canonical_ir_path(after_state.ir, candidate)
+    if rop.resolved_action_type == "REPEAL":
+        if before_target is None or (after_target is not None and after_target.attrs.get("lawvm_repeal_placeholder") != "1"):
+            return None
+    elif before_target is None or after_target is None:
+        return None
+    if not _proves_exact_full_tree_transition(
+        before_state.ir,
+        after_state.ir,
+        target_path=candidate,
+        action=str(rop.resolved_action_type),
+        repeal_placeholder_landed=(
+            rop.resolved_action_type == "REPEAL"
+            and after_target is not None
+        ),
+    ):
+        return None
+    return candidate
+
+
+def _observed_change_is_attrs_only(
+    before_ir: IRNode,
+    after_ir: IRNode,
+    observed_path: TreePath,
+) -> bool:
+    """Prove that a deeper observed node changed only its typed attributes.
+
+    The bound-is-prefix-of-landed receipt arm is deliberately narrower than
+    the converse relation.  A section-level source operation may physically
+    rewrite a subsection's payload; that must remain a subsection landing so
+    timeline export cannot replace the parent snapshot with sparse content.
+    The parent refinement is safe only for the fire-drill shape where the
+    observed legal unit has identical kind/label/text/children and an attrs
+    change is the sole structural delta.
+    """
+
+    before_node = _resolve_canonical_ir_path(before_ir, observed_path)
+    after_node = _resolve_canonical_ir_path(after_ir, observed_path)
+    return bool(
+        before_node is not None
+        and after_node is not None
+        and before_node.kind == after_node.kind
+        and before_node.label == after_node.label
+        and before_node.text == after_node.text
+        and before_node.children == after_node.children
+        and before_node.attrs != after_node.attrs
+    )
+
+
 def _classify_receipt_divergence_kind(
     receipt: WriteReceipt,
     *,
@@ -3791,6 +3960,19 @@ def _collect_op_write_receipt(
         if normalized_bound_path is not None
         else None
     )
+    descendant_global_fallback_exact_target = (
+        _qualify_exact_descendant_global_fallback_from_event(
+            normalized_bound_path,
+            normalized_landed_path,
+            observed_paths,
+            mutation_events,
+            before_state=prev_state,
+            after_state=new_state,
+            rop=rop,
+        )
+        if normalized_bound_path is not None
+        else None
+    )
     absent_section_insert_exact_target = (
         _qualify_exact_absent_section_insert_from_observed_parent(
             normalized_bound_path,
@@ -3808,6 +3990,7 @@ def _collect_op_write_receipt(
         or placeholder_shadow_exact_target
         or event_scoped_insert_exact_target
         or complete_section_replace_exact_target
+        or descendant_global_fallback_exact_target
         or absent_section_insert_exact_target
         or (
             _qualify_exact_target_from_observed_parent(
@@ -3827,16 +4010,42 @@ def _collect_op_write_receipt(
         and (
             len(normalized_bound_path) == 1
             or complete_section_replace_exact_target is not None
+            or descendant_global_fallback_exact_target is not None
         )
         and exact_target_path != normalized_bound_path
     )
+    exact_observed_path = (
+        next(iter(normalized_observed_path_set))
+        if len(normalized_observed_path_set) == 1
+        else None
+    )
     exact_observed_covering_path = (
         exact_target_path is not None
-        and len(normalized_observed_path_set) == 1
+        and exact_observed_path is not None
         and (
-            observed_path := next(iter(normalized_observed_path_set))
+            exact_observed_path == exact_target_path
+            or (
+                len(exact_observed_path) < len(exact_target_path)
+                and exact_target_path[: len(exact_observed_path)]
+                == exact_observed_path
+            )
+            or (
+                len(exact_target_path) < len(exact_observed_path)
+                and exact_observed_path[: len(exact_target_path)]
+                == exact_target_path
+                and exact_observed_path[-1][0]
+                in _RECEIPT_EXACT_BOUNDARY_KINDS
+                and _paths_consistent_under_prefix(
+                    exact_target_path,
+                    exact_observed_path,
+                )
+                and _observed_change_is_attrs_only(
+                    prev_state.ir,
+                    new_state.ir,
+                    exact_observed_path,
+                )
+            )
         )
-        == exact_target_path[: len(observed_path)]
     )
     placeholder_shadow_observed_within_target = (
         placeholder_shadow_exact_target is not None

@@ -1250,19 +1250,23 @@ def test_real_multi_clause_jolloin_keeps_each_relabel_identity_distinct() -> Non
     assert len(proof_ids) == len(set(proof_ids))
     assert len(intrinsic_ids) == len(set(intrinsic_ids))
 
-    # The existing atomic preflight still conservatively withholds this wave.
-    # Parsing the second clause must not turn that typed residual into authority.
-    assert {
+    # The first connected wave remains conservatively withheld because its
+    # source slots have no governed payload proof.  The second connected wave
+    # is admitted by the typed absent-source payload proof; parsing the second
+    # clause must not manufacture the old, now-stale post-wave residual.
+    failure_reason_codes = {
         failure.reason_code
         for failure in failed_ops
         if failure.amendment_id == "2024/403"
-    } >= {
-        (
-            "fi.atomic_subsection_relabel_wave.v1."
-            "source_slot_missing_or_ambiguous"
-        ),
-        "fi.atomic_subsection_relabel_wave.v1.post_wave_write_ambiguous",
     }
+    assert (
+        "fi.atomic_subsection_relabel_wave.v1."
+        "source_slot_missing_or_ambiguous"
+    ) in failure_reason_codes
+    assert (
+        "fi.atomic_subsection_relabel_wave.v1.post_wave_write_ambiguous"
+        not in failure_reason_codes
+    )
 
 
 def test_serialized_mutation_boundary_reports_project_shared_proof_rows() -> None:

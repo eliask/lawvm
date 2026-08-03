@@ -60,6 +60,18 @@ def _make_repeal_version(statute_id: str, effective: str = "2021-12-01") -> Prov
     )
 
 
+def _make_sourced_tombstone_version(
+    statute_id: str, effective: str = "2021-12-01"
+) -> ProvisionVersion:
+    """Build a direct-slot repeal represented by a source-backed tombstone."""
+    return ProvisionVersion(
+        effective=effective,
+        enacted=effective,
+        content=None,
+        source=OperationSource(statute_id=statute_id),
+    )
+
+
 def _make_live_version(effective: str = "2014-01-01") -> ProvisionVersion:
     """Build a ProvisionVersion representing the initial live text (not a repeal)."""
     return ProvisionVersion(
@@ -315,6 +327,46 @@ class TestUnresolvedCase:
         """Timeline exists but has no repeal version → unresolved."""
         addr = _addr_sec3_sub1_para2()
         timelines = {addr: _timeline_no_repeal()}
+        evidence = cross_check_stub_observations([_STUB_OBS_MATCH], timelines)
+        assert len(evidence) == 1
+        assert evidence[0]["kind"] == "editorial_witness_unresolved"
+        assert evidence[0]["timeline_terminator"] is None
+
+    def test_source_backed_direct_tombstone_confirms_repeal(self) -> None:
+        """A direct slot ``content=None`` version is a sourced repeal tombstone."""
+        addr = _addr_sec3_sub1_para2()
+        timelines = {
+            addr: ProvisionTimeline(
+                address=addr,
+                versions=[
+                    _make_live_version(),
+                    _make_sourced_tombstone_version("2021/1030"),
+                ],
+            )
+        }
+        evidence = cross_check_stub_observations([_STUB_OBS_MATCH], timelines)
+        assert evidence == [{
+            "kind": "editorial_witness_confirmed",
+            "slot_address": str(addr),
+            "amendment_id": "2021/1030",
+        }]
+
+    def test_unsourced_direct_tombstone_stays_unresolved(self) -> None:
+        """An unsourced missing version is absence, not repeal evidence."""
+        addr = _addr_sec3_sub1_para2()
+        timelines = {
+            addr: ProvisionTimeline(
+                address=addr,
+                versions=[
+                    _make_live_version(),
+                    ProvisionVersion(
+                        effective="2021-12-01",
+                        enacted="2021-12-01",
+                        content=None,
+                    ),
+                ],
+            )
+        }
         evidence = cross_check_stub_observations([_STUB_OBS_MATCH], timelines)
         assert len(evidence) == 1
         assert evidence[0]["kind"] == "editorial_witness_unresolved"

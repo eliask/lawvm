@@ -444,6 +444,9 @@ def timeline_issue_to_finding(issue: TimelineIssue) -> Finding:
     elif issue.kind == "renumber_source_shadowed_by_active_ancestor":
         kind = "TIME.RENUMBER_SOURCE_SHADOWED_BY_ACTIVE_ANCESTOR"
         role = OBSERVATION_ROLE
+    elif issue.kind == "renumber_destination_payload_root_mismatch":
+        kind = "TIME.RENUMBER_DESTINATION_PAYLOAD_ROOT_MISMATCH"
+        role = "violation"
     elif issue.kind == "same_moment_target_version_dependency_applied":
         kind = "TIME.SAME_MOMENT_TARGET_VERSION_DEPENDENCY_APPLIED"
         role = OBSERVATION_ROLE

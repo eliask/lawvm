@@ -10,6 +10,9 @@ Currently registered:
   fi.v1.SPARSE_SLOT_PAYLOAD_RESOLUTION — sparse slot-binding proof boundary
   fi.v1.CONTAINER_MEMBERSHIP_RESOLUTION — container payload ownership boundary
   fi.v1.SOURCE_CHAIN_RESOLUTION — source-chain/recodification proof boundary
+  fi.v1.RENUMBER_SOURCE_LINEAGE_RESOLUTION — renumber source/destination lineage boundary
+  fi.v1.ITEM_SHIFT_MIGRATION_RESOLUTION — atomic item-shift migration boundary
+  fi.v1.TIMELINE_EXPORT_AUTHORIZATION — exact timeline-export proof boundary
   fi.v1.SOURCE_PATHOLOGY_RESOLUTION — generic source-pathology proof boundary
   fi.v1.SOURCE_UNIT_ENUMERATION_CERTIFICATE — passive source-unit coverage certificate
   fi.v1.OPERATION_CUE_EXHAUSTIVENESS_CERTIFICATE — passive operation-cue coverage certificate

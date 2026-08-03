@@ -12801,6 +12801,102 @@ def test_apply_op_sanitizes_shared_tail_from_sparse_item_replace_payload() -> No
     assert "yhteinen sanktiolause" in para3_text
 
 
+def test_apply_op_preserves_owned_unlabelled_item_list_with_omissions() -> None:
+    """Omission markers do not by themselves prove that an item list is carried tail."""
+    state = _make_state(
+        _body(
+            _sec(
+                "3",
+                _sub(
+                    "1",
+                    _intro("Tässä asetuksessa tarkoitettuja korkeakouluja ovat:"),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="2",
+                        children=(
+                            IRNode(kind=IRNodeKind.NUM, text="2)"),
+                            _intro("ammattikorkeakoulut, joita ovat"),
+                            IRNode(
+                                kind=IRNodeKind.SUBPARAGRAPH,
+                                children=(_content("Vanha korkeakoulu"),),
+                            ),
+                        ),
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="3",
+                        children=(
+                            IRNode(kind=IRNodeKind.NUM, text="3)"),
+                            _content("Erillinen myöhempi kohta."),
+                        ),
+                    ),
+                ),
+            )
+        )
+    )
+    amend_sub = _sub(
+        "1",
+        _intro("Tässä asetuksessa tarkoitettuja korkeakouluja ovat:"),
+        IRNode(kind=IRNodeKind.OMISSION),
+        IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            label="2",
+            children=(
+                IRNode(kind=IRNodeKind.NUM, text="2)"),
+                _intro("ammattikorkeakoulut, joita ovat:"),
+                IRNode(
+                    kind=IRNodeKind.SUBPARAGRAPH,
+                    children=(_content("Ensimmäinen oma korkeakoulu"),),
+                ),
+                IRNode(
+                    kind=IRNodeKind.SUBPARAGRAPH,
+                    children=(_content("Toinen oma korkeakoulu"),),
+                ),
+            ),
+        ),
+        IRNode(kind=IRNodeKind.OMISSION),
+    )
+    op = AmendmentOp(
+        op_id="test_owned_unlabelled_item_list",
+        op_type=OpType.REPLACE,
+        target_section="3",
+        target_unit_kind="section",
+        target_paragraph=1,
+        target_item="2",
+        source_statute="2003/1132",
+        source_issue_date=_DATE,
+    )
+    pathologies: list[SourcePathology] = []
+
+    result = apply_op(
+        state,
+        None,
+        _ctx(),
+        None,
+        replay_mode="official_consolidation",
+        source_pathologies_out=pathologies,
+        rop=_typed_rop_for_op(
+            op,
+            muutos_ir=_sec("3", amend_sub),
+            amend_sub=amend_sub,
+        ),
+    )
+
+    result = _modified(state, result)
+    assert pathologies == []
+    new_sec = next(child for child in result.ir.children if child.kind is IRNodeKind.SECTION)
+    sub1 = next(child for child in new_sec.children if child.kind is IRNodeKind.SUBSECTION)
+    para2 = next(child for child in sub1.children if child.kind is IRNodeKind.PARAGRAPH and child.label == "2")
+    assert [child.kind for child in para2.children] == [
+        IRNodeKind.NUM,
+        IRNodeKind.INTRO,
+        IRNodeKind.SUBPARAGRAPH,
+        IRNodeKind.SUBPARAGRAPH,
+    ]
+    assert "Ensimmäinen oma korkeakoulu" in irnode_to_text(para2)
+    assert "Toinen oma korkeakoulu" in irnode_to_text(para2)
+
+
 def test_apply_op_strict_blocks_shared_tail_item_replace_sanitize() -> None:
     para1 = IRNode(
         kind=IRNodeKind.PARAGRAPH,

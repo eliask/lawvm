@@ -610,6 +610,7 @@ _EXACT_DESCENDANT_RECOVERY_KINDS: frozenset[RecoveryKind] = frozenset(
         RecoveryKind.SUBSECTION_REPLACE_SPARSE_OMISSION_ITEM_MERGE,
         RecoveryKind.SUBSECTION_REPLACE_STANDALONE_TAIL_APPEND,
         RecoveryKind.SUBSECTION_REPLACE_STANDALONE_TAIL_SIBLING_PRUNE,
+        RecoveryKind.SHARED_TAIL_ITEM_REPLACE_SANITIZE,
     }
 )
 _EXACT_ANCESTOR_PROJECTION_RECOVERY_KINDS: frozenset[RecoveryKind] = frozenset(
@@ -761,6 +762,11 @@ def _canonical_lo_binding_failure_reason(
         expected_target_path,
         template_target_path,
         path_hint=path_hint,
+    ) and not _root_level_descendant_fallback_target_matches(
+        rop,
+        expected_target_path=expected_target_path,
+        template_target_path=template_target_path,
+        path_hint=path_hint,
     ):
         return "canonical_operation_target_identity_mismatch"
 
@@ -824,6 +830,46 @@ def _canonical_lo_binding_failure_reason(
         ):
             return "canonical_operation_destination_identity_mismatch"
     return None
+
+
+def _root_level_descendant_fallback_target_matches(
+    rop: ResolvedOp,
+    *,
+    expected_target_path: tuple[tuple[str, str], ...],
+    template_target_path: tuple[tuple[str, str], ...],
+    path_hint: tuple[tuple[str, str], ...] | None,
+) -> bool:
+    """Match a source chapter target to a proved root-level child landing."""
+
+    scope = rop.resolved_scope_confidence
+    if (
+        scope is None
+        or scope.is_explicit
+        or not path_hint
+        or not expected_target_path
+        or not template_target_path
+        or any(kind == "chapter" for kind, _label in expected_target_path)
+        or not any(kind == "chapter" for kind, _label in template_target_path)
+        or len(expected_target_path) < 2
+        or template_target_path[-len(expected_target_path) :] != expected_target_path
+    ):
+        return False
+    section_index = next(
+        (
+            index
+            for index, (kind, _label) in enumerate(expected_target_path)
+            if kind == "section"
+        ),
+        None,
+    )
+    if section_index is None or section_index == len(expected_target_path) - 1:
+        return False
+    normalized_hint = _normalize_receipt_path_for_comparison(path_hint)
+    expected_host = expected_target_path[: section_index + 1]
+    return bool(normalized_hint) and (
+        normalized_hint == expected_host
+        or _path_has_suffix(expected_host, normalized_hint)
+    )
 
 
 def _declared_move_replace_payload(rop: ResolvedOp) -> IRNode | None:
@@ -1264,6 +1310,25 @@ def emit_granular_subsection_timeline_ops(
             first_group.target_chapter,
             first_group.target_part,
         )
+    if (
+        sec_path is None
+        and first_group.target_chapter
+        and path_hint
+        and first.resolved_scope_confidence is not None
+        and not first.resolved_scope_confidence.is_explicit
+    ):
+        # Apply already proved a carried chapter scope fallback and refreshed
+        # the group hint to the live root-level section.  Reuse that typed hint
+        # for publication; re-running the stale chapter-scoped lookup here
+        # would discard an authorized write and manufacture a refusal.
+        sec_path = _valid_target_group_path_hint(
+            state,
+            first_group.unit_kind,
+            first_group.target_norm,
+            None,
+            first_group.target_part,
+            path_hint,
+        )
     if sec_path is None:
         if source_pathologies_out is not None:
             source_pathologies_out.extend(
@@ -1499,10 +1564,17 @@ def emit_granular_subsection_timeline_ops(
             continue
         if descendant_kind == "section_intro":
             payload = target_state.after_node
-        ancestor_projection_state = _exact_ancestor_recovery_projection_state(
-            evidence,
-            receipt,
-            target_path,
+        ancestor_projection_state = (
+            None
+            if receipt.recovery_rule_ids
+            == (
+                SectionPathResolutionReason.LIVE_UNIQUE_GLOBAL_FALLBACK.value,
+            )
+            else _exact_ancestor_recovery_projection_state(
+                evidence,
+                receipt,
+                target_path,
+            )
         )
         is_recovery = bool(receipt.recovery_rule_ids)
         is_post_repeal_item_shift = (
@@ -5136,12 +5208,15 @@ def _exact_export_evidence_failure_reason(
         )
     )
     if recovery_rules:
+        root_level_scope_fallback = recovery_rules == (
+            SectionPathResolutionReason.LIVE_UNIQUE_GLOBAL_FALLBACK.value,
+        )
         recovery_kind = (
             coerce_recovery_kind(recovery_rules[0])
-            if len(recovery_rules) == 1
+            if len(recovery_rules) == 1 and not root_level_scope_fallback
             else None
         )
-        if (
+        if not root_level_scope_fallback and (
             recovery_kind is None
             or recovery_kind not in _EXACT_DESCENDANT_RECOVERY_KINDS
         ):
@@ -5187,8 +5262,28 @@ def _exact_export_evidence_failure_reason(
         exact_target_state = evidence.exact_target_state
         if exact_target_state is None or exact_target_state.path != target_path:
             return "exact_recovery_target_state_missing"
+        if root_level_scope_fallback:
+            if rop.is_repeal_action:
+                if (
+                    exact_target_state.before_node is None
+                    or (
+                        exact_target_state.after_node is not None
+                        and exact_target_state.after_node.attrs.get(
+                            "lawvm_repeal_placeholder"
+                        )
+                        != "1"
+                    )
+                ):
+                    return "exact_scope_fallback_repeal_state_invalid"
+            elif (
+                rop.resolved_amend_sub_ir() is None
+                or exact_target_state.after_node
+                != rop.resolved_amend_sub_ir()
+            ):
+                return "exact_scope_fallback_payload_not_canonical"
         if (
-            recovery_kind in _EXACT_ANCESTOR_PROJECTION_RECOVERY_KINDS
+            not root_level_scope_fallback
+            and recovery_kind in _EXACT_ANCESTOR_PROJECTION_RECOVERY_KINDS
             and _exact_ancestor_recovery_projection_state(
                 evidence,
                 receipt,
@@ -5197,22 +5292,24 @@ def _exact_export_evidence_failure_reason(
             is None
         ):
             return "exact_ancestor_recovery_projection_account_invalid"
-        semantic_reason = (
-            sparse_omission_item_merge_projection_failure_reason(
-                rop,
-                evidence,
-                target_path=target_path,
+        if not root_level_scope_fallback:
+            assert recovery_kind is not None
+            semantic_reason = (
+                sparse_omission_item_merge_projection_failure_reason(
+                    rop,
+                    evidence,
+                    target_path=target_path,
+                )
+                if recovery_kind
+                is RecoveryKind.SUBSECTION_REPLACE_SPARSE_OMISSION_ITEM_MERGE
+                else _exact_recovery_semantic_failure_reason(
+                    rop,
+                    recovery_kind=recovery_kind,
+                    target_state=exact_target_state,
+                )
             )
-            if recovery_kind
-            is RecoveryKind.SUBSECTION_REPLACE_SPARSE_OMISSION_ITEM_MERGE
-            else _exact_recovery_semantic_failure_reason(
-                rop,
-                recovery_kind=recovery_kind,
-                target_state=exact_target_state,
-            )
-        )
-        if semantic_reason is not None:
-            return semantic_reason
+            if semantic_reason is not None:
+                return semantic_reason
     elif (
         receipt.bound_target_path != target_path
         or receipt.landed_primary_path != target_path
@@ -5894,6 +5991,45 @@ def _exact_recovery_semantic_failure_reason(
             target_state.after_node,
         ):
             return "exact_omission_merge_attrs_complete_proof_missing"
+        return None
+    if recovery_kind is RecoveryKind.SHARED_TAIL_ITEM_REPLACE_SANITIZE:
+        if (
+            not rop.is_replace_action
+            or target_state.before_node is None
+            or target_state.after_node is None
+            or not target_state.path
+            or target_state.path[-1][0] != "paragraph"
+        ):
+            return "exact_shared_tail_recovery_transition_invalid"
+        target_label = target_state.path[-1][1]
+        source_payload = _find_amend_paragraph(
+            target_label,
+            rop.resolved_amend_sub_ir(),
+            None,
+        )
+        if source_payload is None:
+            return "exact_shared_tail_recovery_payload_missing"
+        if not any(child.kind is IRNodeKind.OMISSION for child in source_payload.children):
+            return "exact_shared_tail_recovery_omission_witness_missing"
+        embedded_tail = tuple(
+            child
+            for child in source_payload.children
+            if child.kind
+            in {IRNodeKind.SUBPARAGRAPH, IRNodeKind.CONTENT, IRNodeKind.INTRO}
+            and not child.label
+        )
+        if not any(child.kind is IRNodeKind.SUBPARAGRAPH for child in embedded_tail):
+            return "exact_shared_tail_recovery_embedded_tail_missing"
+        kept_children = tuple(
+            child
+            for child in source_payload.children
+            if child.kind in {IRNodeKind.NUM, IRNodeKind.INTRO, IRNodeKind.CONTENT}
+        )
+        if not kept_children:
+            return "exact_shared_tail_recovery_kept_payload_missing"
+        expected = dc_replace(source_payload, children=kept_children)
+        if target_state.after_node != expected:
+            return "exact_shared_tail_recovery_payload_mismatch"
         return None
     return "exact_recovery_rule_not_exact_projectable"
 
