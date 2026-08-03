@@ -13,6 +13,7 @@ from lawvm.core.semantic_types import FacetKind
 from lawvm.core.timeline_addresses import (
     STRUCTURAL_RENUMBER_SNAPSHOT_ATTR,
     _retarget_version_content,
+    legal_address_sort_key,
 )
 from lawvm.core.timeline_results import (
     MaterializationLineageDecision,
@@ -1745,7 +1746,11 @@ def rekey_timelines_with_migration_events(
     rekeyed: dict[LegalAddress, ProvisionTimeline] = {}
     for entry in sorted(
         entries,
-        key=lambda item: (0 if not item.is_native_lineage else 1, str(item.migrated_address), str(item.source_address)),
+        key=lambda item: (
+            0 if not item.is_native_lineage else 1,
+            legal_address_sort_key(item.migrated_address),
+            legal_address_sort_key(item.source_address),
+        ),
     ):
         address = entry.source_address
         migrated_address = entry.migrated_address

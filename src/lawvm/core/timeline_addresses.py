@@ -20,6 +20,31 @@ _LETTER_SUFFIX_LABEL_RE = _re.compile(r"^(\d+)([a-z]+)$", _re.IGNORECASE)
 STRUCTURAL_RENUMBER_SNAPSHOT_ATTR = "lawvm_structural_renumber_snapshot"
 
 
+def legal_address_sort_key(
+    address: LegalAddress,
+) -> tuple[
+    Tuple[Tuple[str, str], ...],
+    Tuple[Tuple[int, int], ...],
+    str,
+    str,
+]:
+    """Return a deterministic ordering key that preserves address identity.
+
+    ``LegalAddress.__str__`` is a display form and intentionally omits sparse
+    ordinal occurrence selectors.  It is therefore unsuitable for ordering
+    entries that may merge or otherwise make a semantic decision.  Keep the
+    historical path-first order for ordinary addresses, then include every
+    identity-bearing axis that the display form may omit.
+    """
+
+    return (
+        address.path,
+        address.ordinals,
+        address.special.value if address.special is not None else "",
+        address.root or "",
+    )
+
+
 def _sort_label_key(label: Optional[str]) -> Tuple[Tuple[int, int, str], ...]:
     """Sort key that orders labels in legal-family order."""
     if not label:

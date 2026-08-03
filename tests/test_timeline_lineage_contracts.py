@@ -12,6 +12,7 @@ from lawvm.core.timeline_lineage import (
     MaterializationLineageBridgeClassification,
     PrefixMigrationEventSignature,
     ScopeMigrationClassification,
+    current_address_from_migration_events,
     current_address_with_prefix_migrations_from_event_signatures,
     current_address_with_prefix_migrations_from_events,
     replace_address_prefix,
@@ -218,6 +219,76 @@ def test_prefix_migration_does_not_cross_root_or_duplicate_ordinal() -> None:
         path=(("section", "1"),),
         ordinals=((0, 2),),
     )
+
+
+def test_rekey_collision_order_is_permutation_invariant_for_ordinal_sources() -> None:
+    """Display strings must not decide merge order for duplicate occurrences."""
+
+    first = LegalAddress(path=(("section", "1"),), ordinals=((0, 1),))
+    second = LegalAddress(path=(("section", "1"),), ordinals=((0, 2),))
+    destination = LegalAddress(path=(("section", "2"),), ordinals=((0, 1),))
+    timelines = {
+        first: ProvisionTimeline(
+            address=first,
+            versions=(
+                ProvisionVersion(
+                    effective="2000-01-01",
+                    enacted="2000-01-01",
+                    content=IRNode(kind=IRNodeKind.SECTION, label="1", text="first"),
+                ),
+            ),
+        ),
+        second: ProvisionTimeline(
+            address=second,
+            versions=(
+                ProvisionVersion(
+                    effective="2000-01-01",
+                    enacted="2000-01-01",
+                    content=IRNode(kind=IRNodeKind.SECTION, label="1", text="second"),
+                ),
+            ),
+        ),
+    }
+    events = (
+        MigrationEvent(
+            event_id="mig:test:ordinal-first",
+            kind="move",
+            from_address=first,
+            to_address=destination,
+            effective="2010-01-01",
+        ),
+        MigrationEvent(
+            event_id="mig:test:ordinal-second",
+            kind="move",
+            from_address=second,
+            to_address=destination,
+            effective="2010-01-01",
+        ),
+    )
+
+    def rekeyed(input_timelines: dict[LegalAddress, ProvisionTimeline]) -> tuple[str, ...]:
+        result = rekey_timelines_with_migration_events(
+            input_timelines,
+            events,
+            as_of_date="2020-01-01",
+            current_address_with_prefix_migrations_fn=(
+                lambda address, migration_events, as_of_date: (
+                    current_address_from_migration_events(
+                        address,
+                        migration_events,
+                        as_of_date=as_of_date,
+                        address_prefix_matches=lambda candidate, prefix: candidate.has_path_prefix(prefix),
+                    )
+                )
+            ),
+            address_prefix_matches=lambda candidate, prefix: candidate.has_path_prefix(prefix),
+        )
+        return tuple(version.content.text for version in result[destination].versions if version.content is not None)
+
+    forward = rekeyed(dict(timelines.items()))
+    reverse = rekeyed(dict(reversed(tuple(timelines.items()))))
+
+    assert forward == reverse == ("first", "second")
 
 
 def test_rekey_timelines_uses_frontend_renumber_source_prefilter_for_native_split() -> None:
