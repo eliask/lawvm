@@ -51,7 +51,7 @@ from lawvm.core.phase_result import Finding
 from lawvm.finland.apply_policy import _OP_TYPE_TO_ACTION
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.op_provenance import Parsed, Recovered
-from lawvm.finland.ops import ResolvedOp
+from lawvm.finland.ops import ResolvedOp, _canonicalize_replay_address
 
 # ---------------------------------------------------------------------------
 # Registered finding codes (see core/observation_registry.py FINDING_REGISTRY).
@@ -63,8 +63,9 @@ from lawvm.finland.ops import ResolvedOp
 # resolution witness (empty ScopeConfidence).
 SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP_CODE = "APPLY.SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP"
 # T4b evidence closure (non-blocking observation): a no-recovery op whose
-# canonical LegalOperation target reached the landed-write seam byte-for-byte
-# unchanged. This is evidence-only and never mutates / authorizes replay.
+# canonical LegalOperation target reached the landed-write seam unchanged, or
+# equivalent under the named FI address canonicalizer. This is evidence-only
+# and never mutates / authorizes replay.
 SCOPE_CONFIDENCE_EVIDENCE_AT_OP_CODE = "APPLY.SCOPE_CONFIDENCE_EVIDENCE_AT_OP"
 # LS-06 (non-blocking observation): the op's resolved action family differs from
 # its originally-parsed action with no named conversion witness.
@@ -274,6 +275,9 @@ class ScopeConfidenceEvidenceReason(StrEnum):
     """Closed reason vocabulary for producer-owned LS-05 evidence rows."""
 
     CANONICAL_TARGET_PASSTHROUGH = "canonical_legal_operation_target_passthrough"
+    CANONICAL_TARGET_NORMALIZED_EQUIVALENT = (
+        "canonical_legal_operation_target_normalized_equivalence"
+    )
 
 
 class ScopeConfidenceResidualReason(StrEnum):
@@ -312,9 +316,10 @@ def _address_detail(address: LegalAddress | None) -> dict[str, object]:
 class ScopeConfidenceEvidence:
     """Real evidence that one missing-witness op needed no scope inference.
 
-    Minted only at the post-write LS-05 audit seam: a no-recovery op's
-    typed LegalOperation target and the exact ResolvedOp target consumed by apply
-    are equal, including facet, ordinals, and address root. It is evidence-only;
+    Minted only at the post-write LS-05 audit seam: a no-recovery op's typed
+    LegalOperation target and the exact ResolvedOp target consumed by apply are
+    equal, either byte-for-byte or under the existing named FI address
+    canonicalization (currently Roman-numeral part labels). It is evidence-only;
     it is not stored back onto the op and cannot influence target resolution.
     """
 
@@ -342,7 +347,11 @@ class ScopeConfidenceEvidence:
             "op_type": self.op_type,
             "target_unit_kind": self.target_unit_kind,
             "source_statute": self.source_statute,
-            "evidence_kind": "canonical_target_passthrough",
+            "evidence_kind": (
+                "canonical_target_passthrough"
+                if self.reason is ScopeConfidenceEvidenceReason.CANONICAL_TARGET_PASSTHROUGH
+                else "canonical_target_normalized_equivalence"
+            ),
             "rung_id": self.rung_id,
             "canonical_target": _address_detail(self.canonical_target),
             "resolved_target": _address_detail(self.resolved_target),
@@ -570,7 +579,19 @@ def assess_scope_confidence_totality_from_facts(
             facts=facts,
             canonical_target=canonical_target,
         )
-    if canonical_target != resolved_target:
+    if canonical_target == resolved_target:
+        evidence_reason = ScopeConfidenceEvidenceReason.CANONICAL_TARGET_PASSTHROUGH
+    elif _canonicalize_replay_address(canonical_target) == resolved_target:
+        # The typed LegalOperation may preserve source-shaped part labels (for
+        # example ``IV``), while the FI execution waist deliberately uses the
+        # live-tree identity form (``4``).  This is a representation-only
+        # equivalence owned by the existing address canonicalizer, not a target
+        # search or a semantic fallback.  Keep the original target in the
+        # evidence so the source spelling remains auditable.
+        evidence_reason = (
+            ScopeConfidenceEvidenceReason.CANONICAL_TARGET_NORMALIZED_EQUIVALENT
+        )
+    else:
         return _scope_residual(
             reason=ScopeConfidenceResidualReason.RESOLVED_TARGET_CHANGED,
             facts=facts,
@@ -581,7 +602,7 @@ def assess_scope_confidence_totality_from_facts(
     return ScopeConfidenceTotalityAssessment(
         evidence=ScopeConfidenceEvidence(
             owner=SCOPE_CONFIDENCE_TOTALITY_OWNER,
-            reason=ScopeConfidenceEvidenceReason.CANONICAL_TARGET_PASSTHROUGH,
+            reason=evidence_reason,
             producer_family=facts.provenance.producer_family,
             frontend_path=facts.provenance.frontend_path,
             scope_source=facts.provenance.scope_source,

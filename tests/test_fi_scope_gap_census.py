@@ -13,6 +13,8 @@ Covers two units:
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 from pathlib import Path
 
@@ -344,6 +346,48 @@ def test_grammar_canonical_target_passthrough_emits_real_evidence_not_gap() -> N
     assert evidence["authorizes_replay"] is False
 
 
+def test_grammar_part_label_normalization_emits_typed_evidence_not_gap() -> None:
+    """Roman source part labels may normalize to the live-tree identity label."""
+    rop = _canonical_grammar_rop(
+        canonical_target=LegalAddress(
+            path=(("part", "IV"),),
+            special=None,
+        ),
+        resolved_target=LegalAddress(
+            path=(("part", "4"),),
+            special=None,
+        ),
+        source_statute="2099/2",
+    )
+    finding = scope_confidence_totality_finding(rop=rop, source_statute="2099/2")
+    assert finding is not None
+    assert finding.kind == SCOPE_CONFIDENCE_EVIDENCE_AT_OP_CODE
+    evidence = finding.detail["scope_evidence"]
+    assert (
+        evidence["reason_code"]
+        == ScopeConfidenceEvidenceReason.CANONICAL_TARGET_NORMALIZED_EQUIVALENT.value
+    )
+    assert evidence["evidence_kind"] == "canonical_target_normalized_equivalence"
+    assert evidence["canonical_target"]["path"] == (("part", "IV"),)
+    assert evidence["resolved_target"]["path"] == (("part", "4"),)
+    assert evidence["authorizes_replay"] is False
+
+
+def test_grammar_part_label_non_equivalence_remains_typed_residual() -> None:
+    """A different part is not hidden by the representation normalization."""
+    rop = _canonical_grammar_rop(
+        canonical_target=LegalAddress(path=(("part", "IV"),)),
+        resolved_target=LegalAddress(path=(("part", "5"),)),
+        source_statute="2099/3",
+    )
+    finding = scope_confidence_totality_finding(rop=rop, source_statute="2099/3")
+    assert finding is not None
+    assert finding.kind == SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP_CODE
+    residual = finding.detail["scope_residual"]
+    assert residual["reason_code"] == ScopeConfidenceResidualReason.RESOLVED_TARGET_CHANGED.value
+    assert residual["authorizes_replay"] is False
+
+
 def test_detached_typed_facts_use_the_same_canonical_finding_owner() -> None:
     target = LegalAddress(path=(("section", "5"),))
     rop = _canonical_grammar_rop(canonical_target=target)
@@ -464,6 +508,32 @@ def test_real_scope_gap_witness_statutes_have_no_unowned_residuals() -> None:
     assert report.is_complete
     assert report.succeeded_statutes == ("1990/1295", "2009/953")
     assert report.remaining_gap_count == 0
+
+
+def test_real_roman_part_scope_normalization_is_evidence_only() -> None:
+    """The live 2015/303 part-heading witness is normalized, never guessed."""
+    from lawvm.finland._compile import compile_fi_facade
+
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        facade = compile_fi_facade("2008/521", replay_mode="legal_pit")
+    scope_rows = [
+        finding
+        for finding in facade.finding_ledger
+        if finding.source_statute == "2015/303"
+        and finding.kind
+        in {SCOPE_CONFIDENCE_EVIDENCE_AT_OP_CODE, SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP_CODE}
+        and finding.detail.get("op_id") in {"op_1", "op_16"}
+    ]
+    assert len(scope_rows) == 2
+    assert all(finding.kind == SCOPE_CONFIDENCE_EVIDENCE_AT_OP_CODE for finding in scope_rows)
+    assert {
+        finding.detail["scope_evidence"]["reason_code"]
+        for finding in scope_rows
+    } == {ScopeConfidenceEvidenceReason.CANONICAL_TARGET_NORMALIZED_EQUIVALENT.value}
+    assert all(
+        finding.detail["scope_evidence"]["authorizes_replay"] is False
+        for finding in scope_rows
+    )
 
 
 def test_cli_corpus_selector_binds_explicit_universe_and_workers(
