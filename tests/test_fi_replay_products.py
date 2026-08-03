@@ -81,6 +81,8 @@ from lawvm.finland.replay_products import build_replay_products
 from lawvm.finland.replay_products import fi_product_tree_invariant_dicts
 from lawvm.finland.replay_products import project_materialized_provisions_wrapper
 from lawvm.finland.replay_products import validate_replay_products
+from lawvm.finland.replay_entrypoint import replay_xml
+from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
 from lawvm.finland.replay_fold_projection import ReplayFoldProjectionRequest, project_replay_fold
 from lawvm.finland.replay_history_emission import (
     FI_SOURCE_COMPLETE_CHAPTER_OMISSION_REPEAL_RULE_ID,
@@ -3980,6 +3982,29 @@ def test_replay_xml_can_skip_full_products_for_fast_bench() -> None:
     assert replay.products.materialized_state == replay.replay_fold_state
     assert replay.products.timelines is None
     assert replay.materialization_spec is None
+
+
+def test_typed_replay_entrypoint_preserves_requested_mutation_evidence() -> None:
+    """Evidence sinks must survive the typed replay boundary into the fold."""
+    mutation_events: list[object] = []
+    write_audits: list[object] = []
+
+    replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="2009/953",
+            mode="legal_pit",
+            quiet=True,
+            build_full_products=True,
+        ),
+        sinks=ReplayXmlSinks(
+            mutation_events_out=mutation_events,
+            write_audits_out=write_audits,
+        ),
+    )
+
+    assert mutation_events
+    assert write_audits
+    assert all(getattr(event, "source_statute", "") for event in mutation_events)
 
 
 def test_fold_timeline_audit_preserves_typed_renumber_and_rejects_fold_only_section() -> None:
