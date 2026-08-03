@@ -1642,6 +1642,50 @@ def test_real_2005_795_repeated_anaphoric_heading_chain_is_zero_delta() -> None:
     assert report.equal, report.summary()
 
 
+def test_real_sentinel_bridged_plain_insertions_are_zero_delta() -> None:
+    """Known provenance spans may bridge later plain section insertions."""
+    from pathlib import Path
+
+    from farchive import Farchive
+
+    from lawvm.finland.metadata import get_johtolause
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+    from lawvm.tools.parse_bench import _archive_path
+
+    archive_path = Path(_archive_path())
+    if not archive_path.exists():
+        pytest.skip("canonical Finland farchive is unavailable")
+    store = TransparentCorpusStore(Farchive(archive_path, readonly=True))
+    for statute_id in ("1990/697", "2001/375", "1991/1366"):
+        xml = store.read_source(statute_id) or store.read_amendment(statute_id)
+        if not xml:
+            pytest.skip(f"{statute_id} is absent from the canonical Finland farchive")
+        text = get_johtolause(xml)
+        report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+        assert report.equal, f"{statute_id}: {report.summary()}"
+
+
+def test_sentinel_bridge_does_not_promote_group_item_shape() -> None:
+    """A §:GEN group/item continuation remains fail-closed."""
+    from pathlib import Path
+
+    from farchive import Farchive
+
+    from lawvm.finland.metadata import get_johtolause
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+    from lawvm.tools.parse_bench import _archive_path
+
+    archive_path = Path(_archive_path())
+    if not archive_path.exists():
+        pytest.skip("canonical Finland farchive is unavailable")
+    store = TransparentCorpusStore(Farchive(archive_path, readonly=True))
+    xml = store.read_source("2002/45") or store.read_amendment("2002/45")
+    if not xml:
+        pytest.skip("2002/45 is absent from the canonical Finland farchive")
+    with pytest.raises(OutOfScope):
+        parse_text_with(get_johtolause(xml), new_parser.parse)
+
+
 def test_bare_uusi_recovery_declines_on_explicit_target_heading_fold() -> None:
     # Self-guard control: the NON-anaphoric ``N §:n edelle uusi väliotsikko`` form
     # (an explicit §:GEN target before EDELLA) is one the old parser folds into the

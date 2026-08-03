@@ -2920,6 +2920,29 @@ def _parse_verb_group(
                         part = _extract_part(more, part)
                         continue
                     scan.goto(saved)
+            # ``_sep`` also advances past a known provenance/citation span when
+            # no list separator follows it.  The incumbent target loop retries
+            # the next target at that advanced cursor for plain insertion arms;
+            # without the same retry, a source like ``uusi 146 e § [PROV]
+            # [REINST] uusi 8 ja 15 §`` declines the whole insertion group even
+            # though both whole-section arms are independently typed. Keep this
+            # bridge narrower than the container path: sub-targets, headings,
+            # appendices, and group/item shapes remain fail-closed.
+            if kind == "insertion" and scan.pos != saved:
+                try:
+                    more, more_kind = _recognize_one_target(
+                        scan, chapter, part, verb
+                    )
+                except OutOfScope:
+                    scan.goto(saved)
+                else:
+                    if more_kind == "insertion" and _is_plain_whole_insertion(more):
+                        nodes.extend(more)
+                        last_batch = list(more)
+                        chapter = _chapter_after_batch(scan, saved, more, chapter, verb)
+                        part = _extract_part(more, part)
+                        continue
+                    scan.goto(saved)
             # MISSING-SEPARATOR juxtaposition recovery. A genuine transcription
             # artifact: the comma between two operative targets in a section /
             # container list was lost, so a fresh ``<NUM> §`` / ``<NUM> luku``
@@ -4119,6 +4142,24 @@ def _tail_is_benign(scan: _Scan) -> bool:
             continue
         return False
     return True
+
+
+def _is_plain_whole_insertion(nodes: Sequence[SurfaceNode]) -> bool:
+    """True when a sentinel-bridged continuation is only whole-node inserts.
+
+    The target loop may retry after ``_sep`` has consumed a known provenance /
+    citation span without finding a separator. For insertion batches, that
+    retry is safe only for the plain section/chapter arms the existing insertion
+    recognizers already own. Sub-targets (momentti/kohta), appendices, and
+    heading facets retain their fail-closed path because a sentinel can be legal
+    evidence for a different host or an unmodelled source construction.
+    """
+    return bool(nodes) and all(
+        isinstance(node, SurfaceInsertion)
+        and node.sub_target is None
+        and node.kind in {TargetKind.SECTION, TargetKind.CHAPTER}
+        for node in nodes
+    )
 
 
 def parse(
