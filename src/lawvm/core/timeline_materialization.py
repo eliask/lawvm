@@ -33,6 +33,24 @@ SPARSE_PRESERVED_TAIL_ATTR = "lawvm_sparse_preserved_tail"
 SPARSE_PARENT_OVERLAY_POLICY = "sparse_parent_overlay_preserve_tail"
 
 
+def _child_address(
+    parent: LegalAddress,
+    key: tuple[str, str],
+    *,
+    ordinal: int | None = None,
+) -> LegalAddress:
+    """Extend an address without dropping its root or ancestor ordinals."""
+
+    ordinals = parent.ordinals
+    if ordinal is not None:
+        ordinals = (*ordinals, (len(parent.path), ordinal))
+    return LegalAddress(
+        path=parent.path + (key,),
+        ordinals=ordinals,
+        root=parent.root,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class MaterializationSelectionState:
     address: LegalAddress
@@ -511,12 +529,26 @@ def apply_overlays(
     if active_child_overrides is None:
         child_overrides: dict[tuple[str, str], Optional[IRNode]] = {}
         for addr, child_content in active.items():
-            if len(addr.path) == parent_len + 1 and addr.path[:parent_len] == parent_address.path:
+            if (
+                len(addr.path) == parent_len + 1
+                and addr.parent() == parent_address
+                and not addr.ordinals
+            ):
                 child_overrides[addr.path[-1]] = child_content
     else:
         child_overrides = active_child_overrides.get(parent_address.path, {})
 
-    if not child_overrides and active_prefixes is None:
+    ordinal_child_overrides = {
+        addr: child_content
+        for addr, child_content in active.items()
+        if (
+            len(addr.path) == parent_len + 1
+            and addr.parent() == parent_address
+            and addr.ordinals
+        )
+    }
+
+    if not child_overrides and not ordinal_child_overrides and active_prefixes is None:
         return content
 
     new_children: list[IRNode] = []
@@ -524,6 +556,7 @@ def apply_overlays(
     duplicate_replaced_keys: set[tuple[str, str]] = set()
     dup_norm_keys: set[tuple[str, str]] = set()
     duplicate_raw_counts: dict[tuple[str, str], int] = {}
+    child_occurrences: dict[tuple[str, str], int] = {}
     for child in content.children:
         if child.label is None:
             continue
@@ -541,9 +574,7 @@ def apply_overlays(
     for child in content.children:
         if child.label is None:
             unlabeled_key = (_kind_str(child.kind), "")
-            unlabeled_addr = LegalAddress(
-                path=parent_address.path + (unlabeled_key,)
-            )
+            unlabeled_addr = _child_address(parent_address, unlabeled_key)
             if unlabeled_key in child_overrides:
                 seen_overrides.add(unlabeled_key)
                 override = child_overrides[unlabeled_key]
@@ -587,12 +618,43 @@ def apply_overlays(
             else child.label
         )
         key = (_kind_str(child.kind), norm_label)
-        child_addr = LegalAddress(path=parent_address.path + (key,))
         exact_key = (_kind_str(child.kind), child.label)
-        raw_addr = LegalAddress(path=parent_address.path + (exact_key,))
+        child_occurrences[exact_key] = child_occurrences.get(exact_key, 0) + 1
+        child_addr = _child_address(parent_address, key)
+        raw_addr = _child_address(parent_address, exact_key)
         if key not in child_overrides and exact_key in child_overrides and exact_key[1] != key[1]:
             key = exact_key
-            child_addr = LegalAddress(path=parent_address.path + (key,))
+            child_addr = _child_address(parent_address, key)
+
+        ordinal_override_address: LegalAddress | None = None
+        ordinal_override: Optional[IRNode] = None
+        occurrence = child_occurrences[exact_key]
+        for ordinal_key in (key, exact_key):
+            candidate = _child_address(
+                parent_address,
+                ordinal_key,
+                ordinal=occurrence,
+            )
+            if candidate in ordinal_child_overrides:
+                ordinal_override_address = candidate
+                ordinal_override = ordinal_child_overrides[candidate]
+                break
+        if ordinal_override_address is not None:
+            if ordinal_override is not None:
+                new_children.append(
+                    apply_overlays(
+                        ordinal_override,
+                        ordinal_override_address,
+                        active,
+                        label_norm,
+                        active_prefixes,
+                        issue_sink=issue_sink,
+                        emit_warnings=emit_warnings,
+                        record_issue=record_issue,
+                        active_child_overrides=active_child_overrides,
+                    )
+                )
+            continue
 
         if duplicate_raw_counts.get(exact_key, 0) > 1 and (key in child_overrides or exact_key in child_overrides):
             override_key = key if key in child_overrides else exact_key
@@ -720,7 +782,7 @@ def apply_overlays(
             )
     for key, override in child_overrides.items():
         if key not in seen_overrides and override is not None and key not in dup_norm_keys:
-            child_addr = LegalAddress(path=parent_address.path + (key,))
+            child_addr = _child_address(parent_address, key)
             node = apply_overlays(
                 override,
                 child_addr,

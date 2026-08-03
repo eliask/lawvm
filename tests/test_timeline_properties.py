@@ -5640,6 +5640,55 @@ def test_materialize_body_suppresses_stale_ordinal_child_snapshot() -> None:
     assert body.children[0].children[0].text == "snapshot"
 
 
+def test_materialize_body_applies_ordinal_child_override_to_selected_duplicate() -> None:
+    parent_address = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 1),),
+    )
+    child_address = LegalAddress(
+        path=(("section", "1"), ("subsection", "1")),
+        ordinals=((0, 1), (1, 2)),
+    )
+    parent = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="first"),
+            IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="second"),
+        ),
+    )
+    override = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="1",
+        text="new second",
+    )
+    active = {parent_address: parent, child_address: override}
+    active_versions = {
+        parent_address: ProvisionVersion(
+            effective="2020-01-01",
+            enacted="2020-01-01",
+            content=parent,
+        ),
+        child_address: ProvisionVersion(
+            effective="2021-01-01",
+            enacted="2021-01-01",
+            content=override,
+        ),
+    }
+
+    body = materialize_body(
+        active,
+        active_versions,
+        None,
+        record_issue=lambda *args, **kwargs: None,
+    )
+
+    assert [child.text for child in body.children[0].children] == [
+        "first",
+        "new second",
+    ]
+
+
 def test_materialize_body_child_replacement_overrides_duplicate_carried_snapshot_children() -> None:
     base = IRStatute(
         statute_id="test/materialize-duplicate-carried-child-replacement",
