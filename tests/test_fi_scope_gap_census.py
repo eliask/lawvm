@@ -754,6 +754,39 @@ def test_producer_map_is_deterministic_and_top_family_drops() -> None:
     assert report.total_before_fix == 113
     assert report.evidence_count == 70
     assert report.remaining_gap_count == 43
+    assert report.by_residual_deferred_reason == (("", 43),)
+
+
+def test_producer_row_preserves_deferred_residual_reason() -> None:
+    finding = scope_confidence_totality_finding_from_facts(
+        ScopeConfidenceTotalityFacts(
+            scope_confidence_present=False,
+            provenance=ScopeGapProvenance(
+                producer_family="recovered:body",
+                frontend_path="uncovered_body_recovery",
+                scope_source="absent",
+            ),
+            op_id="recovered-op",
+            op_type="INSERT",
+            target_unit_kind="section",
+            target_norm="3",
+            source_statute="2099/8",
+            legal_operation_present=False,
+            canonical_operation_id="",
+            bound_source_statute="",
+            canonical_target=None,
+            resolved_target=LegalAddress(
+                path=(("chapter", "24"), ("section", "3"))
+            ),
+        )
+    )
+    assert finding is not None
+    row = ScopeConfidenceProducerRow.from_finding(finding)
+    assert row.reason_code == ScopeConfidenceResidualReason.PRODUCER_FAMILY_NOT_SELECTED.value
+    assert (
+        row.deferred_reason_code
+        == ScopeConfidenceResidualReason.CANONICAL_LEGAL_OPERATION_MISSING.value
+    )
 
 
 def test_producer_map_matches_committed_golden() -> None:
