@@ -195,6 +195,7 @@ def _extract_kumotaan_subsection_targets(
     """Extract scoped subsection targets through the shared reference parser."""
 
     text = johto.lower()
+    # lawvm-regex: owning_parser clause-boundary segmenter; target structure is delegated to the shared references grammar
     kumotaan_match = re.search(
         r"kumotaan\b(.*?)(?:muutetaan|lisätään|seuraavasti|"
         r"sekä\s+muutetaan|sekä\s+lisätään|$)",
@@ -211,6 +212,7 @@ def _extract_kumotaan_subsection_targets(
         "momentti",
         kumotaan_text,
     )
+    # lawvm-regex: prefilter multi-statute GUARD; counts distinct statute ids and never produces a target
     statute_refs = re.findall(r"\d+/\d{2,4}", kumotaan_text)
     if len(set(statute_refs)) > 1:
         return ()
@@ -594,8 +596,7 @@ def _extract_kumotaan_numeric_section_ranges(
     """
 
     text = johto.lower()
-    # lawvm-regex: owning_parser clause-boundary segmenter for the kumotaan
-    # sub-clause; range structure is owned by the shared section grammar.
+    # lawvm-regex: owning_parser clause-boundary segmenter; range structure is owned by the shared section grammar
     kumotaan_match = re.search(
         r"kumotaan\b(.*?)(?:muutetaan|lisätään|seuraavasti|"
         r"sekä\s+muutetaan|sekä\s+lisätään|$)",
@@ -606,12 +607,12 @@ def _extract_kumotaan_numeric_section_ranges(
         return ()
 
     kumotaan_text = _strip_source_provenance_tail(kumotaan_match.group(1))
-    # lawvm-regex: prefilter multi-statute GUARD; counts distinct statute ids,
-    # never produces an interval.
+    # lawvm-regex: prefilter multi-statute GUARD; counts distinct statute ids and never produces an interval
     statute_refs = re.findall(r"\d+/\d{2,4}", kumotaan_text)
     if len(set(statute_refs)) > 1 and kumotaan_text.count("§") > 1:
         return ()
 
+    # lawvm-regex: owning_parser chapter-scope marker; the shared parser owns section structure
     markers = list(_CHAPTER_MARKER_RE.finditer(kumotaan_text))
     blocks: list[tuple[str | None, str]] = []
     if not markers:

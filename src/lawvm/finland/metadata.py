@@ -1468,6 +1468,7 @@ def _separate_commencement_witness_index() -> dict[str, tuple[SeparateCommenceme
                 and b"tulee voimaan" not in xml_bytes
             )
             or (
+                # lawvm-regex: prefilter source-byte witness guard; typed extraction owns the fact
                 _PAREN_STATUTE_ID_BYTES_RE.search(xml_bytes) is None
                 and b"muutettuna lailla" not in xml_bytes
             )
@@ -2491,6 +2492,7 @@ def _section_subsection_commencement_effective_overrides_from_text(
     eit_text = _normalize_fi_parse_text(commencement_text)
     if not _scoped_commencement_guard(eit_text):
         return ()
+    # lawvm-regex: owning_parser exact-address commencement matcher over normalized source text
     matches = tuple(_SCOPED_COMMENCEMENT_RE.finditer(eit_text))
     if not matches:
         return ()
@@ -2519,6 +2521,7 @@ def _complete_section_subsection_commencement_effective_overrides_from_text(
     )
     if not rows:
         return ()
+    # lawvm-regex: owning_parser exact-address commencement matcher parity check
     matches = tuple(_SCOPED_COMMENCEMENT_RE.finditer(eit_text))
     if len(rows) != len(matches):
         return ()
