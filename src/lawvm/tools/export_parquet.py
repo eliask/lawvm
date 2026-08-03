@@ -453,6 +453,122 @@ def _attach_projection_coverage(table: Any, coverage: Dict[str, Any]) -> Any:
     return table.replace_schema_metadata(meta)
 
 
+def _projection_arrow_schema(pa: Any, table_name: str) -> Any:
+    """Return the pinned schema for one core projection table.
+
+    ``pyarrow.Table.from_pylist`` infers both field names and types from the
+    first rows.  That makes a projection producer change (or a partial row
+    shape) silently alter the persisted schema.  Keep the four core tables'
+    schemas here, at the projection boundary, so a drift is a typed write
+    failure rather than a new implicit contract.
+    """
+    schemas: dict[str, Any] = {
+        "statutes": pa.schema(
+            [
+                ("statute_id", pa.string()),
+                ("title", pa.string()),
+                ("amendment_count", pa.int64()),
+                ("oracle_version", pa.string()),
+                ("score", pa.float64()),
+                ("run_status", pa.string()),
+                ("diff_kind_summary", pa.string()),
+            ]
+        ),
+        "sections": pa.schema(
+            [
+                ("statute_id", pa.string()),
+                ("section_key", pa.string()),
+                ("diff_kind", pa.string()),
+                ("oracle_label_basis", pa.string()),
+                ("replay_label_basis", pa.string()),
+                ("oracle_text", pa.string()),
+                ("replay_text", pa.string()),
+                ("similarity", pa.float64()),
+                ("events", pa.string()),
+                ("is_purpose_section", pa.bool_()),
+                ("purpose_text_snippet", pa.string()),
+            ]
+        ),
+        "findings": pa.schema(
+            [
+                ("statute_id", pa.string()),
+                ("claim_kind", pa.string()),
+                ("claim_rule", pa.string()),
+                ("section_key", pa.string()),
+                ("severity", pa.string()),
+                ("detail", pa.string()),
+                ("rule_id", pa.string()),
+                ("phase", pa.string()),
+                ("blocking", pa.bool_()),
+                ("strict_disposition", pa.string()),
+                ("quirks_disposition", pa.string()),
+                ("section_diff_status", pa.string()),
+                ("error_type", pa.string()),
+            ]
+        ),
+        "ops": pa.schema(
+            [
+                ("statute_id", pa.string()),
+                ("amendment_id", pa.string()),
+                ("op_type", pa.string()),
+                ("target_kind", pa.string()),
+                ("target_section", pa.string()),
+                ("target_chapter", pa.string()),
+                ("target_paragraph", pa.string()),
+            ]
+        ),
+    }
+    try:
+        return schemas[table_name]
+    except KeyError as exc:
+        raise ValueError(
+            "export_projections: no pinned Parquet schema for core table "
+            f"{table_name!r}"
+        ) from exc
+
+
+def _rows_for_projection_schema(
+    rows: List[Dict[str, Any]], schema: Any, *, table_name: str
+) -> List[Dict[str, Any]]:
+    """Validate row keys and fill declared nullable fields before serialization."""
+    expected = {field.name for field in schema}
+    optional = (
+        expected
+        - {
+            "statute_id",
+            "claim_kind",
+            "claim_rule",
+            "section_key",
+            "severity",
+            "detail",
+        }
+        if table_name == "findings"
+        else set()
+    )
+    normalized: List[Dict[str, Any]] = []
+    for index, row in enumerate(rows):
+        actual = set(row)
+        extra = sorted(actual - expected)
+        required_missing = sorted((expected - optional) - actual)
+        if required_missing:
+            raise ValueError(
+                "export_projections: Parquet row schema drift — row "
+                f"{index} is missing required columns {required_missing!r}; "
+                "update the producer and pinned projection schema in lockstep"
+            )
+        if extra:
+            raise ValueError(
+                "export_projections: Parquet row schema drift — row "
+                f"{index} has unexpected columns {extra!r}; update the pinned "
+                "projection schema and all consumers in lockstep"
+            )
+        # Findings intentionally have optional diagnostic columns.  Missing
+        # declared fields become typed NULLs; unknown fields remain a loud
+        # error above rather than being silently dropped by pyarrow.
+        normalized.append({field.name: row.get(field.name) for field in schema})
+    return normalized
+
+
 def _try_write_parquet(
     path: Path,
     rows: List[Dict[str, Any]],
@@ -475,8 +591,21 @@ def _try_write_parquet(
     if not rows:
         return False
 
+    # Preserve the existing provenance failure before any table-shape work: a
+    # caller must not be able to probe or persist a projection without the
+    # compile metadata that binds it to a source/policy build.
+    if compile_metadata is None:
+        raise ValueError(
+            "export_projections: CompileMetadata is required for v3 "
+            "substrate-locked persistence. Construct via "
+            "build_default_compile_metadata() or explicitly. See "
+            "UNIFIED_PROVENANCE_GRAPH_DESIGN_v3.md §13 Step 5."
+        )
+
     path.parent.mkdir(parents=True, exist_ok=True)
-    table = pa.Table.from_pylist(rows)
+    schema = _projection_arrow_schema(pa, path.stem)
+    normalized_rows = _rows_for_projection_schema(rows, schema, table_name=path.stem)
+    table = pa.Table.from_pylist(normalized_rows, schema=schema)
     table = _attach_compile_metadata(table, compile_metadata)
     if coverage is not None:
         table = _attach_projection_coverage(table, coverage)

@@ -187,7 +187,17 @@ def test_projection_coverage_leaf_attached_to_parquet_metadata(tmp_path: Path) -
     pq = pytest.importorskip("pyarrow.parquet")
     from lawvm.tools.export_parquet import _projection_coverage, _try_write_parquet
 
-    rows = [{"statute_id": "1/2020", "score": 0.9}]
+    rows = [
+        {
+            "statute_id": "1/2020",
+            "title": "",
+            "amendment_count": 0,
+            "oracle_version": "",
+            "score": 0.9,
+            "run_status": "OK",
+            "diff_kind_summary": "",
+        }
+    ]
     coverage = _projection_coverage(table_name="statutes", rows=rows, corpus_size=3)
     out = tmp_path / "statutes.parquet"
     ok = _try_write_parquet(
@@ -200,3 +210,93 @@ def test_projection_coverage_leaf_attached_to_parquet_metadata(tmp_path: Path) -
     assert recovered["corpus_size"] == 3
     assert recovered["row_count"] == 1
     assert recovered["omitted_row_count"] == 2
+
+
+@pytest.mark.parametrize(
+    ("table_name", "row", "expected_columns"),
+    [
+        (
+            "statutes",
+            {
+                "statute_id": "1/2020",
+                "title": "",
+                "amendment_count": 0,
+                "oracle_version": "",
+                "score": -1.0,
+                "run_status": "OK",
+                "diff_kind_summary": "",
+            },
+            (
+                "statute_id",
+                "title",
+                "amendment_count",
+                "oracle_version",
+                "score",
+                "run_status",
+                "diff_kind_summary",
+            ),
+        ),
+        (
+            "findings",
+            {
+                "statute_id": "1/2020",
+                "claim_kind": "section_diff.editorial_only",
+                "claim_rule": "EXPORT.SECTION_DIFF",
+                "section_key": "section:1",
+                "severity": "info",
+                "detail": "similarity=1.0",
+            },
+            (
+                "statute_id",
+                "claim_kind",
+                "claim_rule",
+                "section_key",
+                "severity",
+                "detail",
+                "rule_id",
+                "phase",
+                "blocking",
+                "strict_disposition",
+                "quirks_disposition",
+                "section_diff_status",
+                "error_type",
+            ),
+        ),
+    ],
+)
+def test_core_projection_parquet_schema_is_pinned(
+    tmp_path: Path,
+    table_name: str,
+    row: dict[str, object],
+    expected_columns: tuple[str, ...],
+) -> None:
+    """Core projection rows use a stable schema, including nullable findings fields."""
+    pytest.importorskip("pyarrow")
+    import pyarrow.parquet as pq
+
+    from lawvm.tools.export_parquet import _try_write_parquet
+
+    out = tmp_path / f"{table_name}.parquet"
+    assert _try_write_parquet(out, [row], _minimal_compile_metadata())
+    assert tuple(pq.read_table(str(out)).schema.names) == expected_columns
+
+
+def test_core_projection_parquet_unknown_column_fails_loud(tmp_path: Path) -> None:
+    """A producer column addition cannot be silently dropped by pyarrow."""
+    pytest.importorskip("pyarrow")
+    from lawvm.tools.export_parquet import _try_write_parquet
+
+    row = {
+        "statute_id": "1/2020",
+        "title": "",
+        "amendment_count": 0,
+        "oracle_version": "",
+        "score": -1.0,
+        "run_status": "OK",
+        "diff_kind_summary": "",
+        "unexpected_new_column": "must-not-disappear",
+    }
+    with pytest.raises(ValueError, match="unexpected columns"):
+        _try_write_parquet(
+            tmp_path / "statutes.parquet", [row], _minimal_compile_metadata()
+        )
