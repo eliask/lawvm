@@ -5689,6 +5689,47 @@ def test_materialize_body_applies_ordinal_child_override_to_selected_duplicate()
     ]
 
 
+def test_materialize_body_inserts_ordinal_child_missing_from_parent_snapshot() -> None:
+    """An exact ordinal child remains addressable when the parent snapshot omits it."""
+    parent_address = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 1),),
+    )
+    child_address = LegalAddress(
+        path=(("section", "1"), ("subsection", "1")),
+        ordinals=((0, 1), (1, 2)),
+    )
+    parent = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="first"),),
+    )
+    replacement = IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="new second")
+
+    body = materialize_body(
+        {parent_address: parent, child_address: replacement},
+        {
+            parent_address: ProvisionVersion(
+                effective="2020-01-01",
+                enacted="2020-01-01",
+                content=parent,
+            ),
+            child_address: ProvisionVersion(
+                effective="2021-01-01",
+                enacted="2021-01-01",
+                content=replacement,
+            ),
+        },
+        None,
+        record_issue=lambda *args, **kwargs: None,
+    )
+
+    assert [child.text for child in body.children[0].children] == [
+        "first",
+        "new second",
+    ]
+
+
 def test_materialize_body_applies_ordinal_root_overlay_against_duplicate_base() -> None:
     """A base duplicate root must honor an exact ordinal active replacement."""
     base = IRStatute(
