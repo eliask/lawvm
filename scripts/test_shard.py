@@ -21,6 +21,17 @@ from typing import Any, cast
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TEST_DIR = REPO_ROOT / "tests"
 
+# Pytest workers are bounded per shard rather than globally maximized.  The
+# Finland source shard contains a real-corpus candidate-account file whose
+# tests are independent but materially more expensive than the rest of the
+# suite; eight workers cut its measured wall time from 1048s to 631s under an
+# 8-core/24 GiB cgroup.  Callers can still set LAWVM_PYTEST_WORKERS explicitly
+# (including 0 for a serial diagnostic run).
+_DEFAULT_PYTEST_WORKERS = "4"
+_SHARD_PYTEST_WORKER_DEFAULTS: dict[str, str] = {
+    "finland_sources": "8",
+}
+
 EXCLUDED_TESTS = {
     "test_fi_citation_routing.py": "large skip-heavy/gold-style corpus route inventory",
     "test_fi_pipeline_gold.py": "gold corpus suite; intentionally outside bounded non-network CI",
@@ -2552,6 +2563,21 @@ def _report_memcap_oom(shard: str, exit_code: int) -> None:
     )
 
 
+def _pytest_workers_for_shard(shard: str) -> str:
+    """Return the bounded worker setting for one shard.
+
+    A process-wide override is deliberately authoritative so a caller can
+    lower concurrency before applying an external cgroup memory cap.  The
+    shard default is a small, explicit table rather than an implicit
+    ``os.cpu_count()`` expansion.
+    """
+
+    override = os.environ.get("LAWVM_PYTEST_WORKERS")
+    if override is not None:
+        return override
+    return _SHARD_PYTEST_WORKER_DEFAULTS.get(shard, _DEFAULT_PYTEST_WORKERS)
+
+
 def run_shard(shard: str, *, pytest_args: list[str], timing_jsonl: str | None = None) -> int:
     assignments = shard_assignments()
     if shard == "all":
@@ -2584,7 +2610,7 @@ def run_shard(shard: str, *, pytest_args: list[str], timing_jsonl: str | None = 
         print(f"Shard {shard} has no test files.")
         return 0
 
-    workers = os.environ.get("LAWVM_PYTEST_WORKERS", "4")
+    workers = _pytest_workers_for_shard(shard)
     xdist_args = ["-p", "no:xdist"] if workers == "0" else ["-n", workers]
     cmd = [
         "uv",
@@ -2603,7 +2629,10 @@ def run_shard(shard: str, *, pytest_args: list[str], timing_jsonl: str | None = 
     ]
     memcap = os.environ.get("LAWVM_CI_MEMCAP", "").strip()
     effective_cmd = _memcap_wrap_cmd(cmd)
-    print(f"=== shard {shard}: {len(filenames)} files ===", flush=True)
+    print(
+        f"=== shard {shard}: {len(filenames)} files; pytest workers={workers} ===",
+        flush=True,
+    )
     started = time.perf_counter()
     exit_code = subprocess.call(effective_cmd, cwd=REPO_ROOT)
     elapsed = time.perf_counter() - started
