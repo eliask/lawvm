@@ -3498,6 +3498,7 @@ def _apply_canonical_intent(
     strict_profile: Optional[StrictProfile] = None,
     write_audits_out: Optional[List[ObservedWriteAudit]] = None,
     section_attempt_recorder: FiSectionResolverAttemptRecorder | None = None,
+    section_attempts_out: list[FiSectionResolverAttempt] | None = None,
 ) -> "ReplayState":
     from lawvm.core.canonical_intent import Replace, Insert, Repeal, Relabel, Move, TextPatch
 
@@ -3552,6 +3553,8 @@ def _apply_canonical_intent(
         and section_attempt is not None
     ):
         section_attempt_recorder.record(state, rop, section_attempt)
+    if section_attempts_out is not None and section_attempt is not None:
+        section_attempts_out.append(section_attempt)
     sec_path = occupancy_resolution.path if occupancy_resolution is not None else None
     _check_occupancy_policy(
         state,

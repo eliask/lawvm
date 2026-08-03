@@ -48,8 +48,13 @@ from typing import Mapping, Optional
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.ir import LegalAddress
 from lawvm.core.phase_result import Finding
+from lawvm.core.resolver_binding import RUNG_SCOPED_FIND, ResolverBinding
 from lawvm.core.semantic_types import FacetKind
-from lawvm.finland.apply_policy import _OP_TYPE_TO_ACTION
+from lawvm.finland.apply_policy import (
+    SECTION_LADDER_POLICY_ID,
+    FiSectionResolverAttempt,
+    _OP_TYPE_TO_ACTION,
+)
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.op_provenance import Parsed, Recovered
 from lawvm.finland.ops import ResolvedOp, _canonicalize_replay_address
@@ -157,6 +162,7 @@ def run_per_op_closure_sweeps(
     source_statute: str,
     findings_out: list[Finding],
     migration_ledger: Optional[MigrationLedger],
+    section_attempt: FiSectionResolverAttempt | None = None,
 ) -> None:
     """Run all wave-2 per-op closure sweeps for one landed write.
 
@@ -165,7 +171,10 @@ def run_per_op_closure_sweeps(
     sweep reasons over an op that genuinely mutated the legal-state tree.
     """
     _sweep_scope_confidence_totality(
-        rop=rop, source_statute=source_statute, findings_out=findings_out
+        rop=rop,
+        source_statute=source_statute,
+        findings_out=findings_out,
+        section_attempt=section_attempt,
     )
     _sweep_verb_conversion_witness(
         rop=rop, source_statute=source_statute, findings_out=findings_out
@@ -282,6 +291,9 @@ class ScopeConfidenceEvidenceReason(StrEnum):
     CANONICAL_TARGET_FACET_NORMALIZED_EQUIVALENT = (
         "canonical_legal_operation_target_facet_normalized_equivalence"
     )
+    CANONICAL_TARGET_RESOLVER_BOUND_EQUIVALENT = (
+        "canonical_legal_operation_target_resolver_bound_equivalence"
+    )
 
 
 class ScopeConfidenceResidualReason(StrEnum):
@@ -340,6 +352,7 @@ class ScopeConfidenceEvidence:
     canonical_target: LegalAddress
     resolved_target: LegalAddress
     rung_id: str = "explicit_source"
+    resolver_binding: ResolverBinding | None = None
 
     def as_detail(self) -> Mapping[str, object]:
         return {
@@ -359,10 +372,27 @@ class ScopeConfidenceEvidence:
                     "canonical_target_normalized_equivalence",
                 ScopeConfidenceEvidenceReason.CANONICAL_TARGET_FACET_NORMALIZED_EQUIVALENT:
                     "canonical_target_facet_normalized_equivalence",
+                ScopeConfidenceEvidenceReason.CANONICAL_TARGET_RESOLVER_BOUND_EQUIVALENT:
+                    "canonical_target_resolver_bound_equivalence",
             }[self.reason],
             "rung_id": self.rung_id,
             "canonical_target": _address_detail(self.canonical_target),
             "resolved_target": _address_detail(self.resolved_target),
+            "resolver_binding": (
+                None
+                if self.resolver_binding is None
+                else {
+                    "binding_id": self.resolver_binding.binding_id,
+                    "policy_id": self.resolver_binding.policy_id,
+                    "binding_status": self.resolver_binding.binding_status,
+                    "rung_id": self.resolver_binding.rung_id or "",
+                    "target_path": self.resolver_binding.target_path or (),
+                    "candidate_count": self.resolver_binding.candidate_count,
+                    "fallback_used": self.resolver_binding.fallback_used,
+                    "fallback_rule_id": self.resolver_binding.fallback_rule_id or "",
+                    "rejection_reasons": self.resolver_binding.rejection_reasons,
+                }
+            ),
             "evidence_only": True,
             "authorizes_replay": False,
         }
@@ -433,6 +463,7 @@ class ScopeConfidenceTotalityFacts:
     bound_source_statute: str
     canonical_target: LegalAddress | None
     resolved_target: LegalAddress | None
+    resolver_attempt: FiSectionResolverAttempt | None = None
 
     def __post_init__(self) -> None:
         if type(self.scope_confidence_present) is not bool:
@@ -456,12 +487,19 @@ class ScopeConfidenceTotalityFacts:
             value = getattr(self, field_name)
             if value is not None and type(value) is not LegalAddress:
                 raise TypeError(f"{field_name} must be exactly LegalAddress or None")
+        if self.resolver_attempt is not None and type(
+            self.resolver_attempt
+        ) is not FiSectionResolverAttempt:
+            raise TypeError(
+                "resolver_attempt must be exactly FiSectionResolverAttempt or None"
+            )
 
 
 def scope_confidence_totality_facts(
     *,
     rop: ResolvedOp,
     source_statute: str,
+    resolver_attempt: FiSectionResolverAttempt | None = None,
 ) -> ScopeConfidenceTotalityFacts:
     """Detach the production ``ResolvedOp`` into the canonical LS-05 waist."""
 
@@ -490,6 +528,7 @@ def scope_confidence_totality_facts(
         ),
         canonical_target=legal_op.target if legal_op is not None else None,
         resolved_target=rop.resolved_target_address,
+        resolver_attempt=resolver_attempt,
     )
 
 
@@ -616,6 +655,14 @@ def assess_scope_confidence_totality_from_facts(
         evidence_reason = (
             ScopeConfidenceEvidenceReason.CANONICAL_TARGET_FACET_NORMALIZED_EQUIVALENT
         )
+    elif _resolver_bound_section_equivalence(
+        canonical_target=canonical_target,
+        resolved_target=resolved_target,
+        resolver_attempt=facts.resolver_attempt,
+    ):
+        evidence_reason = (
+            ScopeConfidenceEvidenceReason.CANONICAL_TARGET_RESOLVER_BOUND_EQUIVALENT
+        )
     else:
         return _scope_residual(
             reason=ScopeConfidenceResidualReason.RESOLVED_TARGET_CHANGED,
@@ -637,7 +684,79 @@ def assess_scope_confidence_totality_from_facts(
             source_statute=facts.bound_source_statute,
             canonical_target=canonical_target,
             resolved_target=resolved_target,
+            resolver_binding=(
+                facts.resolver_attempt.binding
+                if evidence_reason
+                == ScopeConfidenceEvidenceReason.CANONICAL_TARGET_RESOLVER_BOUND_EQUIVALENT
+                and facts.resolver_attempt is not None
+                else None
+            ),
+            rung_id=(
+                facts.resolver_attempt.binding.rung_id or ""
+                if evidence_reason
+                == ScopeConfidenceEvidenceReason.CANONICAL_TARGET_RESOLVER_BOUND_EQUIVALENT
+                and facts.resolver_attempt is not None
+                and facts.resolver_attempt.binding is not None
+                else "explicit_source"
+            ),
         )
+    )
+
+
+def _resolver_bound_section_equivalence(
+    *,
+    canonical_target: LegalAddress,
+    resolved_target: LegalAddress,
+    resolver_attempt: FiSectionResolverAttempt | None,
+) -> bool:
+    """Prove the exact narrow section resolver equivalence.
+
+    A bare path prefix is not evidence: the resolver's typed attempt must carry
+    the exact section-ladder policy, the scoped-find rung, and a binding whose
+    path agrees with both the attempt resolution and landed target.  The
+    canonical target is deliberately limited to an unqualified plain section;
+    any facet, chapter, or different suffix remains a residual.
+    """
+
+    if resolver_attempt is None or resolver_attempt.binding is None:
+        return False
+    binding = resolver_attempt.binding
+    if type(binding) is not ResolverBinding:
+        return False
+    if binding.binding_status != "resolved":
+        return False
+    if binding.policy_id != SECTION_LADDER_POLICY_ID:
+        return False
+    if binding.rung_id != RUNG_SCOPED_FIND:
+        return False
+    if binding.fallback_used or binding.fallback_rule_id is not None:
+        return False
+    if binding.rejection_reasons:
+        return False
+    if canonical_target.special is not None or canonical_target.ordinals:
+        return False
+    if len(canonical_target.path) != 1 or canonical_target.path[0][0] != "section":
+        return False
+    if resolved_target.special is not None:
+        return False
+    if resolved_target.ordinals != canonical_target.ordinals:
+        return False
+    if resolved_target.root != canonical_target.root:
+        return False
+    prefix = (("hcontainer", ""), ("part", ""))
+    if len(resolved_target.path) != len(prefix) + 1:
+        return False
+    if resolved_target.path[:2][0][0] != "hcontainer":
+        return False
+    if resolved_target.path[0] != prefix[0]:
+        return False
+    if resolved_target.path[1][0] != "part" or not resolved_target.path[1][1]:
+        return False
+    if resolved_target.path[2:] != canonical_target.path:
+        return False
+    return (
+        resolver_attempt.resolution.path == resolved_target.path
+        and binding.target_path == resolved_target.path
     )
 
 
@@ -645,6 +764,7 @@ def assess_scope_confidence_totality(
     *,
     rop: ResolvedOp,
     source_statute: str,
+    resolver_attempt: FiSectionResolverAttempt | None = None,
 ) -> ScopeConfidenceTotalityAssessment:
     """Classify one missing-scope-witness op without changing replay."""
 
@@ -652,6 +772,7 @@ def assess_scope_confidence_totality(
         scope_confidence_totality_facts(
             rop=rop,
             source_statute=source_statute,
+            resolver_attempt=resolver_attempt,
         )
     )
 
@@ -718,6 +839,7 @@ def scope_confidence_totality_finding(
     *,
     rop: ResolvedOp,
     source_statute: str,
+    resolver_attempt: FiSectionResolverAttempt | None = None,
 ) -> Finding | None:
     """Project the production op through the canonical typed LS-05 waist."""
 
@@ -725,6 +847,7 @@ def scope_confidence_totality_finding(
         scope_confidence_totality_facts(
             rop=rop,
             source_statute=source_statute,
+            resolver_attempt=resolver_attempt,
         )
     )
 
@@ -734,12 +857,14 @@ def _sweep_scope_confidence_totality(
     rop: ResolvedOp,
     source_statute: str,
     findings_out: list[Finding],
+    section_attempt: FiSectionResolverAttempt | None,
 ) -> None:
     """LS-05/T4b: conserve proved evidence or an owned residual for every gap."""
 
     finding = scope_confidence_totality_finding(
         rop=rop,
         source_statute=source_statute,
+        resolver_attempt=section_attempt,
     )
     if finding is not None:
         findings_out.append(finding)

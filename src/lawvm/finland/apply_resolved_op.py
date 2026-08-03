@@ -127,7 +127,10 @@ from lawvm.finland.promotion_occupancy import (
     FiPromotionPreApplyOccupancyInput,
     assess_fi_promotion_preapply_occupancy_at_apply_boundary,
 )
-from lawvm.finland.apply_policy import FiSectionResolverAttemptRecorder
+from lawvm.finland.apply_policy import (
+    FiSectionResolverAttempt,
+    FiSectionResolverAttemptRecorder,
+)
 from lawvm.finland.execution_subject_adapter import (
     extract_closed_executable_operation,
 )
@@ -364,6 +367,9 @@ class ApplyResolvedOpSinks:
         default_factory=list
     )
     section_attempt_recorder: FiSectionResolverAttemptRecorder | None = None
+    section_attempts_out: list[FiSectionResolverAttempt] = field(
+        default_factory=list
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1138,6 +1144,7 @@ def _apply_required_resolved_op(
         else 0
     )
     finding_cursor = len(sinks.findings_out) if sinks.findings_out is not None else 0
+    section_attempt_cursor = len(sinks.section_attempts_out)
 
     def _record_required_renumber_no_write(reason: str) -> None:
         if (
@@ -1268,6 +1275,7 @@ def _apply_required_resolved_op(
                 standalone_section_targets=request.standalone_section_targets,
                 migration_ledger=request.migration_ledger,
                 strict_profile=request.strict_profile,
+                section_attempts_out=sinks.section_attempts_out,
                 # ``apply_resolved_op_with_audit`` is the canonical landed-write
                 # waist: it derives one receipt and one independent audit from the
                 # returned before/after states below. Direct ``apply_op`` callers
@@ -1283,6 +1291,13 @@ def _apply_required_resolved_op(
         # (still ``prev_state``), so no write landed. Soft APPLY_FAILED.
         _log_apply_op_error(request, rop, e)
         return prev_state, "APPLY_FAILED", None
+    section_attempts = sinks.section_attempts_out[section_attempt_cursor:]
+    if len(section_attempts) > 1:
+        raise RuntimeError(
+            "FI_SECTION_RESOLVER_ATTEMPT_CARDINALITY: one resolved op emitted "
+            f"{len(section_attempts)} section resolver attempts"
+        )
+    section_attempt = section_attempts[0] if section_attempts else None
     # ``tree_ops`` is copy-on-write, so a no-op helper may return a fresh root
     # that is structurally identical to the previous one.  The apply contract
     # is about legal state, not Python object identity: derive the observed
@@ -1428,6 +1443,7 @@ def _apply_required_resolved_op(
                 if sinks.findings_out is not None
                 else ()
             ),
+            section_attempt=section_attempt,
         )
     except (NameError, TypeError, AttributeError) as error:
         # Genuine programming defect surfaced in the post-write audit. Record the
@@ -1740,6 +1756,7 @@ def _enforce_per_op_apply_authority(
     observed_paths: TreePaths | None = None,
     replay_history_ops: tuple[LegalOperation, ...] | None = None,
     current_apply_findings: tuple[Finding, ...] = (),
+    section_attempt: FiSectionResolverAttempt | None = None,
 ) -> None:
     """Run the per-op apply-authority gates for one landed write.
 
@@ -1802,6 +1819,7 @@ def _enforce_per_op_apply_authority(
         source_statute=source_statute,
         findings_out=findings_out,
         migration_ledger=migration_ledger,
+        section_attempt=section_attempt,
     )
 
 
