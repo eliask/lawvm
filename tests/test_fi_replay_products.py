@@ -5602,7 +5602,6 @@ def test_replay_xml_1951_83_withholds_1982_601_source_group_binding(
             "fi_source_group_canonical_relocation_unsupported_by_ref_amend_v1",
             "fi_source_group_empty",
             "fi_source_group_member_mismatch",
-            "fi_source_group_parser_lane_unqualified",
             "fi_source_group_unsupported_member",
         )
     )

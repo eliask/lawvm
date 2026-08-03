@@ -86,6 +86,7 @@ from lawvm.finland.johtolause.grammar.moves import (
     recognize_inline_move_tail,
     recognize_leading_move_destination_chapter,
     recognize_leading_move_destination_part,
+    recognize_relative_move_destination_bridge,
     recognize_relabel_from_context,
     retag_moved_targets,
     validate_coordinated_section_move,
@@ -3026,6 +3027,9 @@ def _parse_verb_group(
             if kind == "insertion" and _insertion_tail_is_appendix_drop(scan):
                 break
             if kind == "insertion" and not _tail_is_benign(scan):
+                if recognize_relative_move_destination_bridge(scan) is not None:
+                    scan.goto(saved)
+                    break
                 raise OutOfScope("undecodable insertion tail (no separator)")
             if _try_skip_whole_provenance_remention_run(scan):
                 continue
@@ -3379,6 +3383,13 @@ def _parse_verb_group(
                 and not _tail_is_benign(scan)
                 and not _insertion_tail_is_appendix_drop(scan)
             ):
+                if recognize_relative_move_destination_bridge(scan) is not None:
+                    # Close the insertion group before the separator/bridge so
+                    # its witness boundary remains byte-identical to the
+                    # incumbent parser.  The outer loop then consumes the
+                    # relative marker and invokes the ordinary SIIRTAA parser.
+                    scan.goto(saved)
+                    break
                 raise OutOfScope("undecodable insertion continuation")
             if kind == "container" and _has_prov_anaphor_continuation(scan):
                 raise OutOfScope("container näistä/niistä provenance continuation")

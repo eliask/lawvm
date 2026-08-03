@@ -1687,6 +1687,58 @@ def test_real_2017_198_terminal_end_marker_is_zero_delta() -> None:
     assert report.equal, report.summary()
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "lisätään lakiin uusi 3 a luku, johon samalla siirretään 10 §",
+        "lisätään lakiin uusi 3 a luku, johon samalla siirretään muutettu 11 §",
+        "lisätään lakiin uusi 3 a luku, johon siirretään muutettu 11 §, seuraavasti:",
+    ],
+)
+def test_relative_move_destination_bridge_is_zero_delta(text: str) -> None:
+    """A relative insertion-to-move bridge closes the insertion at its target.
+
+    The comma/``johon [samalla]`` phrase is not a second insertion tail: the
+    following typed SIIRTAA verb owns its own group, exactly as in the incumbent
+    surface model.
+    """
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, report.summary()
+
+
+def test_relative_move_destination_bridge_keeps_completed_past_tense_fail_closed() -> None:
+    """``on siirretty`` is not promoted to a live SIIRTAA group by the bridge."""
+    text = (
+        "lisätään lakiin uusi 3 a luku, johon samalla on siirretty nykyinen "
+        "10 §, seuraavasti:"
+    )
+    with pytest.raises(OutOfScope):
+        parse_text_with(text, new_parser.parse)
+
+
+def test_real_relative_move_destination_bridge_witnesses_are_zero_delta() -> None:
+    """Pin the measured bridge family on current production amendments."""
+    from pathlib import Path
+
+    from farchive import Farchive
+
+    from lawvm.finland.metadata import get_johtolause
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+    from lawvm.tools.parse_bench import _archive_path
+
+    archive_path = Path(_archive_path())
+    if not archive_path.exists():
+        pytest.skip("canonical Finland farchive is unavailable")
+    store = TransparentCorpusStore(Farchive(archive_path, readonly=True))
+    for statute_id in ("1981/371", "1982/601", "1988/509", "1997/1091", "1998/303"):
+        xml = store.read_source(statute_id) or store.read_amendment(statute_id)
+        if not xml:
+            pytest.skip(f"{statute_id} is absent from the canonical Finland farchive")
+        text = get_johtolause(xml)
+        report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+        assert report.equal, f"{statute_id}: {report.summary()}"
+
+
 def test_sentinel_bridge_does_not_promote_group_item_shape() -> None:
     """A §:GEN group/item continuation remains fail-closed."""
     from pathlib import Path

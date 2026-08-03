@@ -317,6 +317,87 @@ def recognize_leading_move_destination_chapter(scan: _Scan) -> str:
     return nums[0][0] + nums[0][1]
 
 
+@dataclass(frozen=True, slots=True)
+class RelativeMoveDestinationBridge:
+    """A relative ``johon [samalla] siirretään`` verb-group bridge.
+
+    The bridge belongs to the preceding insertion list syntactically, but the
+    following ``SIIRTAA`` group is a separate source verb in the legacy model.
+    This carrier deliberately stops *before* the verb: the parser driver can
+    close the insertion group at its original witness boundary and let the
+    normal move recognizer own the target.  It carries no destination or replay
+    authority; the relationship is source-syntax evidence only.
+    """
+
+    span: Span
+
+
+def recognize_relative_move_destination_bridge(
+    scan: _Scan,
+) -> RelativeMoveDestinationBridge | None:
+    """Recognize ``johon [samalla] siirretään`` without consuming the verb.
+
+    This is intentionally narrower than the leading-chapter probe above.  A
+    bridge is accepted only for the exact relative marker followed immediately
+    by the typed ``SIIRTAA`` verb *and a single section target* (optionally
+    preceded by one ``muutettu``/``lisätty`` qualifier).  Ranges and unqualified
+    lists remain residuals because the current move recognizer cannot prove
+    their target ownership without changing the legacy grouping.  On failure
+    the cursor is restored.
+    """
+
+    start = scan.pos
+    # The parser driver probes from the pre-separator cursor so that it can
+    # restore the insertion witness boundary.  Accept that one comma here;
+    # callers probing after ``_sep`` simply arrive at ``johon`` directly.
+    if (t := scan.peek()) is not None and t.cat == "COMMA":
+        scan.advance()
+    bridge_start = scan.pos
+    t = scan.peek()
+    if not (
+        t
+        and t.cat == "WORD"
+        and (t.lemma == "johon" or (t.text or "").lower() == "johon")
+    ):
+        return None
+    scan.advance()
+    if (
+        (t := scan.peek()) is not None
+        and t.cat == "WORD"
+        and (t.lemma == "samalla" or (t.text or "").lower() == "samalla")
+    ):
+        scan.advance()
+    t = scan.peek()
+    if not (t and t.cat == "VERB" and _is_siirtaa(t)):
+        scan.goto(start)
+        return None
+
+    # Keep the bridge narrow enough that a later SIIRTAA parse is guaranteed to
+    # enter an already-owned section production.  In particular, do not split
+    # ``muutetut 62–64 §`` or ``9, 9 a ja 10 §``: those are the measured mixed
+    # residuals whose legacy grouping remains the authoritative fallback.
+    tokens = scan.cur.tokens
+    target_pos = scan.pos + 1
+    if target_pos < len(tokens) and tokens[target_pos].cat == "STATUTE_NAME_SPAN":
+        target_pos += 1
+    if (
+        target_pos < len(tokens)
+        and tokens[target_pos].cat == "WORD"
+        and tokens[target_pos].lemma in {"muutettu", "lisätty"}
+    ):
+        target_pos += 1
+    if target_pos >= len(tokens) or tokens[target_pos].cat != "NUM":
+        scan.goto(start)
+        return None
+    target_pos += 1
+    if target_pos < len(tokens) and tokens[target_pos].cat == "LETTER":
+        target_pos += 1
+    if target_pos >= len(tokens) or tokens[target_pos].cat != "PYKALA":
+        scan.goto(start)
+        return None
+    return RelativeMoveDestinationBridge(span=Span(bridge_start, scan.pos))
+
+
 def apply_leading_move_destination_chapter(
     nodes: list[SurfaceNode], dest_chapter: str
 ) -> list[SurfaceNode]:
