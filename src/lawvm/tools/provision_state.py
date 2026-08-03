@@ -1138,71 +1138,18 @@ def _resolve_materialized_descendant_for_query(
     if len(deepest) != 1:
         return None
     origin_address, _origin_version = deepest[0]
-
-    metadata_candidates: list[tuple[LegalAddress, ProvisionVersion]] = []
-    for address, timeline in timelines.items():
-        if address.root is not None:
-            continue
-        if materialized_address.has_path_prefix(address):
-            relative_path = materialized_address.path[len(address.path):]
-            if not relative_path:
-                continue
-        elif address.has_path_prefix(materialized_address):
-            relative_path = ()
-        else:
-            continue
-        selected = select_active_version_ex(
-            timeline,
-            as_of=as_of,
-            query_type=query_type,
-            territory=str(territory) if territory is not None else None,
-        ).version
-        if selected is None or selected.content is None or content_is_repeal_placeholder(selected.content):
-            continue
-        if relative_path and resolve_tree(selected.content, relative_path) is None:
-            continue
-        metadata_candidates.append((address, selected))
-    if not metadata_candidates:
-        return None
-
-    latest_rank = max(
-        (version.effective, version.enacted, version.operation_sequence)
-        for _address, version in metadata_candidates
+    contributor = _latest_materialized_contributor(
+        timelines,
+        address=materialized_address,
+        as_of=as_of,
+        query_type=query_type,
+        territory=territory,
     )
-    latest = tuple(
-        item
-        for item in metadata_candidates
-        if (item[1].effective, item[1].enacted, item[1].operation_sequence) == latest_rank
-    )
-
-    def metadata_key(version: ProvisionVersion) -> tuple[Any, ...]:
-        source = version.source
-        source_key = (
-            source.statute_id if source is not None else "",
-            source.title if source is not None else "",
-            source.enacted if source is not None else "",
-            source.effective if source is not None else "",
-            source.raw_text if source is not None else "",
-            source.branch_id if source is not None else "",
-            source.scenario_id if source is not None else "",
-        )
-        applicability = tuple(
-            (predicate.dimension, tuple(sorted(predicate.includes)))
-            for predicate in version.applicability
-        )
-        return (
-            version.effective,
-            version.enacted,
-            version.expires,
-            version.variant_kind,
-            source_key,
-            applicability,
-        )
-
-    metadata_keys = {metadata_key(version) for _address, version in latest}
-    if len(metadata_keys) != 1:
-        return None
-    metadata_address, metadata_version = min(latest, key=lambda item: str(item[0]))
+    origin_version = deepest[0][1]
+    if contributor is not None and _version_rank(contributor[1]) > _version_rank(origin_version):
+        metadata_address, metadata_version = contributor
+    else:
+        metadata_address, metadata_version = origin_address, origin_version
     projected_version = replace(
         metadata_version,
         content=materialized_node,
@@ -1221,6 +1168,75 @@ def _resolve_materialized_descendant_for_query(
         projection_origin_address=origin_address,
         projection_metadata_address=metadata_address,
     )
+
+
+def _version_rank(version: ProvisionVersion) -> tuple[str, str, int]:
+    """Return the deterministic temporal/construction rank for one version."""
+
+    return (version.effective, version.enacted, version.operation_sequence)
+
+
+def _version_metadata_key(version: ProvisionVersion) -> tuple[Any, ...]:
+    """Return source/selection metadata used to reject incompatible ties."""
+
+    source = version.source
+    source_key = (
+        source.statute_id if source is not None else "",
+        source.title if source is not None else "",
+        source.enacted if source is not None else "",
+        source.effective if source is not None else "",
+        source.raw_text if source is not None else "",
+        source.branch_id if source is not None else "",
+        source.scenario_id if source is not None else "",
+    )
+    applicability = tuple(
+        (predicate.dimension, tuple(sorted(predicate.includes)))
+        for predicate in version.applicability
+    )
+    return (
+        version.effective,
+        version.enacted,
+        version.expires,
+        version.variant_kind,
+        source_key,
+        applicability,
+    )
+
+
+def _latest_materialized_contributor(
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+    *,
+    address: LegalAddress,
+    as_of: str,
+    query_type: Literal["governing", "in_force"],
+    territory: Any,
+) -> tuple[LegalAddress, ProvisionVersion] | None:
+    """Find the latest selected live descendant contributing to an address."""
+
+    candidates: list[tuple[LegalAddress, ProvisionVersion]] = []
+    for candidate_address, timeline in timelines.items():
+        if (
+            candidate_address.root is not None
+            or candidate_address == address
+            or not candidate_address.has_path_prefix(address)
+        ):
+            continue
+        selected = select_active_version_ex(
+            timeline,
+            as_of=as_of,
+            query_type=query_type,
+            territory=str(territory) if territory is not None else None,
+        ).version
+        if selected is None or selected.content is None or content_is_repeal_placeholder(selected.content):
+            continue
+        candidates.append((candidate_address, selected))
+    if not candidates:
+        return None
+    latest_rank = max(_version_rank(version) for _address, version in candidates)
+    latest = tuple(item for item in candidates if _version_rank(item[1]) == latest_rank)
+    if len({_version_metadata_key(version) for _address, version in latest}) != 1:
+        return None
+    return min(latest, key=lambda item: str(item[0]))
 
 
 def _selected_timeline_is_tombstone_or_absent(
@@ -1451,12 +1467,29 @@ def _materialized_payload_version(
 
     selected_hash = _content_hash(version)
     materialized_hash = irnode_content_hash(materialized_content)
+    contributor = _latest_materialized_contributor(
+        timelines,
+        address=address,
+        as_of=as_of,
+        query_type=query_type,
+        territory=territory,
+    )
+    materialized_source = version.source
+    contributor_address: LegalAddress | None = None
+    if (
+        contributor is not None
+        and _version_rank(contributor[1]) > _version_rank(version)
+        and contributor[1].source is not None
+    ):
+        contributor_address, contributor_version = contributor
+        materialized_source = contributor_version.source
     materialized_version = replace(
         version,
         content=materialized_content,
         content_hash=materialized_hash,
+        source=materialized_source,
     )
-    return materialized_version, {
+    derivation: dict[str, Any] = {
         "mode": "pit_materialized_descendant_overlays",
         "hash_role": "included_in_content_hash_and_derived_state_hash",
         "selected_version_content_hash": selected_hash,
@@ -1465,6 +1498,14 @@ def _materialized_payload_version(
         "selected_version_enacted": version.enacted,
         "address": _address_wire(address),
     }
+    if contributor_address is not None:
+        derivation["metadata_source_address"] = _address_wire(contributor_address)
+        derivation["metadata_source_statute"] = materialized_source.statute_id if materialized_source else None
+        derivation["metadata_selection_basis"] = (
+            "latest compatible selected descendant contributor; "
+            "parent temporal identity retained"
+        )
+    return materialized_version, derivation
 
 
 _SELECTED_DIAGNOSTIC_CODES = frozenset(

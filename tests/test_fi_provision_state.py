@@ -875,6 +875,89 @@ def test_query_address_resolution_keeps_embedded_suffix_ambiguity_visible() -> N
     assert resolution.timeline is None
 
 
+def test_materialized_descendant_overlay_updates_source_only_and_keeps_parent_time() -> None:
+    old_subsection = _subsection("1", "old duty")
+    new_subsection = _subsection("1", "new duty")
+    section = _numbered_section("2", (old_subsection,))
+    chapter = IRNode(kind=IRNodeKind.CHAPTER, label="1", children=(section,))
+    base = IRStatute(
+        statute_id="2000/source-overlay",
+        title="Source overlay fixture",
+        body=IRNode(kind=IRNodeKind.BODY, children=(chapter,)),
+    )
+    chapter_address = LegalAddress(path=(("chapter", "1"),))
+    section_address = LegalAddress(path=(("chapter", "1"), ("section", "2")))
+    subsection_address = LegalAddress(
+        path=(("chapter", "1"), ("section", "2"), ("subsection", "1"))
+    )
+    parent_source = OperationSource(
+        statute_id="2020/1",
+        effective="2020-01-01",
+        enacted="2020-01-01",
+        raw_text="lisätään 2 § seuraavasti:",
+    )
+    contributor_source = OperationSource(
+        statute_id="2021/2",
+        effective="2021-01-01",
+        enacted="2021-01-01",
+        raw_text="muutetaan 2 §:n 1 momentti seuraavasti:",
+    )
+    timelines = {
+        chapter_address: ProvisionTimeline(
+            address=chapter_address,
+            versions=(
+                ProvisionVersion(
+                    effective="2020-01-01",
+                    enacted="2020-01-01",
+                    content=chapter,
+                    source=parent_source,
+                ),
+            ),
+        ),
+        section_address: ProvisionTimeline(
+            address=section_address,
+            versions=(
+                ProvisionVersion(
+                    effective="2020-01-01",
+                    enacted="2020-01-01",
+                    content=section,
+                    source=parent_source,
+                ),
+            ),
+        ),
+        subsection_address: ProvisionTimeline(
+            address=subsection_address,
+            versions=(
+                ProvisionVersion(
+                    effective="2021-01-01",
+                    enacted="2021-01-01",
+                    content=new_subsection,
+                    source=contributor_source,
+                ),
+            ),
+        ),
+    }
+
+    payload = build_provision_state_response(
+        timelines=timelines,
+        base=base,
+        statute_id="2000/source-overlay",
+        jurisdiction="fi",
+        provision="chapter:1/section:2",
+        as_of="2021-06-01",
+        query_type="in_force",
+    )
+
+    assert payload["provision_status"] == "selected"
+    assert payload["version"]["effective"] == "2020-01-01"
+    assert payload["source"]["statute_id"] == "2021/2"
+    assert payload["text"]["rendered"] == "new duty"
+    assert payload["content_derivation"]["metadata_source_statute"] == "2021/2"
+    assert payload["content_derivation"]["metadata_source_address"]["text"] == (
+        "chapter:1/section:2/subsection:1"
+    )
+
+
 def test_provision_state_response_exposes_lineage_chain_from_migration_events() -> None:
     migration = MigrationEvent(
         event_id="renumber-1",
