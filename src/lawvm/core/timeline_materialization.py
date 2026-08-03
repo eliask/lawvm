@@ -21,6 +21,7 @@ from lawvm.core.timeline_addresses import (
     _address_prefix_matches,
     _retarget_version_content,
     _sort_label_key,
+    legal_address_sort_key,
 )
 from lawvm.core.timeline_lineage import current_address_from_migration_events
 from lawvm.core.timeline_results import TombstoneRecord
@@ -401,7 +402,10 @@ def _suppress_stale_descendant_overlays(
     """Drop older descendant overlays already carried by a complete parent snapshot."""
     filtered_active = dict(active)
     filtered_versions = dict(active_versions)
-    for address in sorted(active, key=lambda candidate: len(candidate.path), reverse=True):
+    for address in sorted(
+        active,
+        key=lambda candidate: (-len(candidate.path), legal_address_sort_key(candidate)),
+    ):
         content = filtered_active.get(address)
         if content is None:
             continue
@@ -939,7 +943,7 @@ def overlay_on_container(
         ]
     for _key, addr in sorted(
         direct_child_items,
-        key=lambda item: _sort_label_key(item[0][1]),
+        key=lambda item: (_sort_label_key(item[0][1]), legal_address_sort_key(item[1])),
     ):
         if addr.path in seen:
             continue
@@ -1027,7 +1031,10 @@ def materialize_body(
     active_child_overrides = _build_active_child_overrides(active)
 
     if base is None:
-        top_level = sorted(top_keys, key=lambda a: _sort_label_key(a.path[0][1]))
+        top_level = sorted(
+            top_keys,
+            key=lambda a: (_sort_label_key(a.path[0][1]), legal_address_sort_key(a)),
+        )
         children: list[IRNode] = []
         for addr in top_level:
             content = active[addr]
@@ -1082,7 +1089,10 @@ def materialize_root_nodes(
     active_child_overrides = _build_active_child_overrides(active)
     if not base_nodes:
         materialized: list[IRNode] = []
-        for addr in sorted(top_keys, key=lambda a: _sort_label_key(a.path[0][1])):
+        for addr in sorted(
+            top_keys,
+            key=lambda a: (_sort_label_key(a.path[0][1]), legal_address_sort_key(a)),
+        ):
             content = active.get(addr)
             if content is None:
                 continue
@@ -1173,7 +1183,7 @@ def project_materialization_selection_states(
         return (
             active,
             active_versions,
-            tuple(sorted(ambiguous_addresses, key=lambda address: address.path)),
+            tuple(sorted(ambiguous_addresses, key=legal_address_sort_key)),
         )
 
     @dataclass
@@ -1185,7 +1195,10 @@ def project_materialization_selection_states(
 
     projected: dict[LegalAddress, _ProjectedBucket] = {}
     suppressed_source_addresses: set[LegalAddress] = set()
-    for state in sorted(selection_states, key=lambda item: item.address.path):
+    for state in sorted(
+        selection_states,
+        key=lambda item: legal_address_sort_key(item.address),
+    ):
         migrated_address = current_address_from_migration_events(
             state.address,
             migration_events,
@@ -1270,7 +1283,10 @@ def project_materialization_selection_states(
     active = {}
     active_versions = {}
     ambiguous_addresses: list[LegalAddress] = []
-    for address, bucket in sorted(projected.items(), key=lambda item: item[0].path):
+    for address, bucket in sorted(
+        projected.items(),
+        key=lambda item: legal_address_sort_key(item[0]),
+    ):
         if bucket.ambiguous:
             active[address] = None
             ambiguous_addresses.append(address)
@@ -1294,7 +1310,7 @@ def project_materialization_selection_states(
             continue
         if event.from_address != event.to_address and event.from_address not in active_versions:
             suppressed_source_addresses.add(event.from_address)
-    for address in sorted(suppressed_source_addresses, key=lambda item: item.path):
+    for address in sorted(suppressed_source_addresses, key=legal_address_sort_key):
         if address not in active_versions:
             active[address] = None
     return active, active_versions, tuple(ambiguous_addresses)
@@ -1347,4 +1363,4 @@ def collect_tombstones(
                 op_id="",  # op identity rides LegalOperation, not ProvisionVersion
             )
         )
-    return tuple(sorted(tombstones, key=lambda tomb: tomb.address.path))
+    return tuple(sorted(tombstones, key=lambda tomb: legal_address_sort_key(tomb.address)))

@@ -5557,6 +5557,39 @@ def test_materialize_body_preserves_descendant_override_under_inserted_root() ->
     assert subsection.text == "new subsection 1"
 
 
+def test_materialize_body_orders_ordinal_distinct_top_level_nodes_by_identity() -> None:
+    first_address = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 1),),
+    )
+    second_address = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 2),),
+    )
+    first = IRNode(kind=IRNodeKind.SECTION, label="1", text="first")
+    second = IRNode(kind=IRNodeKind.SECTION, label="1", text="second")
+
+    def materialize(
+        active: dict[LegalAddress, IRNode | None],
+    ) -> tuple[str | None, ...]:
+        body = materialize_body(
+            active,
+            {},
+            None,
+            record_issue=lambda *args, **kwargs: None,
+        )
+        return tuple(child.text for child in body.children)
+
+    assert materialize({second_address: second, first_address: first}) == (
+        "first",
+        "second",
+    )
+    assert materialize({first_address: first, second_address: second}) == (
+        "first",
+        "second",
+    )
+
+
 def test_materialize_body_child_replacement_overrides_duplicate_carried_snapshot_children() -> None:
     base = IRStatute(
         statute_id="test/materialize-duplicate-carried-child-replacement",
