@@ -2306,11 +2306,14 @@ def _fold_doc_section_continuation(scan: _Scan, out_nodes: list[InsNode]) -> boo
 
     Returns ``True`` when the continuation was fully folded / cleanly ended (the
     cursor is left after the last folded arm, with any unparsed separator rewound
-    so the driver's loop owns the next arm). Returns ``False`` when a continuation
-    arm the old parser would fold into this batch is one this recogniser cannot
-    reproduce (a heading-placement or postfix-chapter arm: ``<nums> § lukuun`` /
-    ``<nums> §:n edelle … väliotsikko``) — the caller then declines the whole
-    insertion rather than emit a divergent grouping / span.
+    so the driver's loop owns the next arm).  A non-terminal target-first
+    heading-placement arm is also handed to the driver when a later DOC-level
+    insertion is present, allowing a typed mixed insertion/heading sequence to
+    remain one accountable batch.  Heading-placement and section sub-target
+    continuations are otherwise deliberately rewound for the outer driver, which
+    owns their typed nodes; postfix-chapter and other in-batch folds that this
+    recognizer cannot reproduce still return ``False`` so the caller declines
+    rather than emit a divergent grouping / span.
     """
     while True:
         cont_saved = scan.pos
@@ -2343,12 +2346,15 @@ def _fold_doc_section_continuation(scan: _Scan, out_nodes: list[InsNode]) -> boo
             # A fresh section sub-target arm (``9 §:ään otsikko`` /
             # ``9 §:n 2 momentti``) belongs to the outer target-list loop, not to
             # the DOC-level whole-section insertion fold.  The target-first
-            # heading-placement form ``9 §:n edelle ...`` is the old folded
-            # heading arm and remains out of scope here.
+            # heading-placement form ``9 §:n edelle ...`` is likewise owned by
+            # the outer target-list loop.  Rewind to the separator in both cases
+            # so the driver can emit the typed heading/sub-target continuation
+            # while retaining the leading insertion batch's witness span.
             after = scan.peek(1)
             if nxt.case == "GEN" and after is not None and after.cat == "EDELLA":
-                scan.goto(cont_saved)
-                return False
+                if not _has_later_doc_insert_arm(scan, cont_saved):
+                    scan.goto(cont_saved)
+                    return False
             scan.goto(cont_saved)
             return True
 
@@ -2389,6 +2395,27 @@ def _doc_cont_arm_boundary(scan: _Scan, start: int) -> int:
         if toks[i].cat in ("VERB", "END", "END_SENTINEL_SPAN", "COMMA", "CONJ", "SEKA"):
             return i
     return len(toks)
+
+
+def _has_later_doc_insert_arm(scan: _Scan, start: int) -> bool:
+    """Whether a later DOC anchor keeps a mixed heading continuation operative.
+
+    The insertion recognizer may hand a target-first heading arm to the outer
+    target-list driver only when the same source verb still contains a later
+    ``DOC:ILL`` arm.  A terminal explicit heading remains declined (the driver
+    cannot reproduce the legacy whole-batch witness without over-claiming it),
+    while a heading followed by another statute-level insertion is a typed mixed
+    sequence the driver can own.  Stop at the next verb/end so a following verb
+    group cannot qualify the current insertion.
+    """
+    toks = scan.cur.tokens
+    for i in range(start + 1, len(toks)):
+        cat = toks[i].cat
+        if cat in ("VERB", "END", "END_SENTINEL_SPAN"):
+            return False
+        if cat == "DOC" and toks[i].case == "ILL":
+            return True
+    return False
 
 
 def _chapter_heading_anchor_arm_end(scan: _Scan, start: int) -> int | None:
@@ -2499,10 +2526,27 @@ def _foldable_anaphoric_heading_arm_end(scan: _Scan, start: int) -> int | None:
         k += 1
     if k < n and toks[k].cat == "UUSI":
         k += 1
-    nums_end = _number_list_at(toks, k)
-    if nums_end is None:
-        return None
+    # The following insertion arm may be a range/list (``127 a–127 c §``),
+    # not just one number.  Walk only the typed number-list vocabulary until its
+    # closing structural noun; prose or another heading cannot qualify.
+    nums_end = k
+    while nums_end < n and toks[nums_end].cat in {"NUM", "LETTER", "DASH", "CONJ"}:
+        nums_end += 1
     if nums_end < n and toks[nums_end].cat in {"PYKALA", "LUKU"} and toks[nums_end].case != "GEN":
+        return j
+    # An explicit target-first heading can follow the zero-node anaphoric
+    # residue before the next DOC insertion (``sen edelle …, 127 §:n edelle
+    # uusi väliotsikko, lakiin uusi …``).  It is owned by the outer heading
+    # recognizer, so hand the separator back only when a later DOC arm proves
+    # this is a mixed operative chain rather than terminal prose.
+    if (
+        nums_end < n
+        and toks[nums_end].cat == "PYKALA"
+        and toks[nums_end].case == "GEN"
+        and nums_end + 1 < n
+        and toks[nums_end + 1].cat == "EDELLA"
+        and _has_later_doc_insert_arm(scan, j)
+    ):
         return j
     return None
 
@@ -2701,6 +2745,27 @@ def _try_doc_ill(
         scan.goto(saved_chain)
         break
 
+    # A small historical variant omits the repeated ``uusi`` before the final
+    # number in a coordinated DOC-level list (``lakiin uusi 126 e sekä 126 f
+    # §``).  The separator is a conjunction, so this cannot consume a fresh
+    # continuation arm (which is comma- or DOC-anchored); require the final
+    # structural noun to close the whole list before accepting it.  Keeping this
+    # in the typed insertion recognizer preserves the shared batch witness and
+    # avoids treating the second number as an unrelated target.
+    saved_coord = scan.pos
+    if _at(scan, "CONJ"):
+        _sep(scan)
+        more = _number_list(scan)
+        if more:
+            candidate_nums = [*all_nums, *more]
+            closing = scan.peek()
+            if closing is not None and closing.cat in ("PYKALA", "LUKU", "OSA") and closing.case != "GEN":
+                all_nums = candidate_nums
+            else:
+                scan.goto(saved_coord)
+        else:
+            scan.goto(saved_coord)
+
     t = scan.peek()
     if _bare_doc_section_insert_is_closed(scan):
         if len(all_nums) == 1:
@@ -2733,13 +2798,10 @@ def _try_doc_ill(
         out_nodes = [InsNode(kind=kind, label=n + sf, chapter="") for n, sf in all_nums]
         # DOC-level whole-section continuation: after a statute-level section or
         # chapter insert, fold further ``[sekä/ja] [DOC:ILL] [uusi] <nums> §
-        # (NOM)`` arms into the same insertion batch. Reproduce ONLY the plain
-        # NOM-section arms. A trailing heading-placement / postfix-chapter arm
-        # cannot have its in-batch span reproduced here, so its presence forces
-        # a decline of the whole insertion (cursor rewound to ``saved``). A
-        # §:ILL / §:GEN sub-target continuation is left un-folded: the cursor is
-        # rewound to just after the last folded section so the driver's separator
-        # loop owns the next arm.
+        # (NOM)`` arms into the same insertion batch. Reproduce the plain
+        # NOM-section arms directly; typed heading/sub-target continuations are
+        # rewound to the driver's separator loop so their own recognizers emit
+        # the correct node family and witness.
         if kind in {TargetKind.SECTION, TargetKind.CHAPTER}:
             if not _fold_doc_section_continuation(scan, out_nodes):
                 scan.goto(saved)

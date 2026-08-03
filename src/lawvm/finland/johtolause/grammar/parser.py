@@ -237,6 +237,49 @@ def _stamp_insertion_batch(
     return out
 
 
+def _restamp_mixed_insertion_batch(
+    nodes: list[SurfaceNode], start: int, end: int
+) -> list[SurfaceNode]:
+    """Restore the legacy shared witness for a typed insertion/heading batch.
+
+    The outer driver owns heading-placement nodes, while the insertion
+    recognizer owns the statute-level inserts.  The legacy ``_target_list``
+    stamped whole-section inserts in this mixed sequence with the whole
+    target-list span, not each continuation arm's local span.  Sub-target inserts
+    retain their arm-local span.  Ordinary insertion chains already arrive with
+    the shared span from ``recognize_insertion`` and remain untouched.
+    """
+    if not any(isinstance(node, SurfaceHeadingPlacement) for node in nodes):
+        return nodes
+    if not any(isinstance(node, SurfaceInsertion) for node in nodes):
+        return nodes
+    # Sub-target insertions have an arm-local witness in the legacy parser even
+    # when a heading follows them; only whole-section DOC/bare inserts inherit
+    # the whole mixed target-list span.
+    if not any(
+        isinstance(node, SurfaceInsertion) and node.sub_target is None
+        for node in nodes
+    ):
+        return nodes
+    out: list[SurfaceNode] = []
+    for node in nodes:
+        if isinstance(node, SurfaceInsertion):
+            rule_id = node.witness.rule_id if node.witness is not None else insertion_rule_id(node)
+            out.append(
+                SurfaceInsertion(
+                    kind=node.kind,
+                    label=node.label,
+                    chapter=node.chapter,
+                    part=node.part,
+                    sub_target=node.sub_target,
+                    witness=SurfaceWitness(rule_id=rule_id, source_span=(start, end)),
+                )
+            )
+        else:
+            out.append(node)
+    return out
+
+
 def _uusi_attached_to_current_target(scan: _Scan) -> bool:
     """True if a UUSI anchors THIS target (before any batch separator / verb).
 
@@ -1888,7 +1931,7 @@ def _try_chapter_subheading(
 
 
 def _try_heading_placement(
-    scan: _Scan, chapter: str, part: str
+    scan: _Scan, chapter: str, part: str, *, prefer_target_list: bool = False
 ) -> Optional[list[SurfaceNode]]:
     """Recognize a heading-PLACEMENT continuation arm (target-first / window).
 
@@ -1908,18 +1951,21 @@ def _try_heading_placement(
     the leading ``uusi`` first), mirroring the old ``_heading_placement_after_uusi``.
     """
     saved = scan.pos
-    # ``luvun otsikko`` window arm BEFORE the bare-väliotsikko target-list arm:
-    # both open on ``<num> §:n edelle [uusi]``, but the old parser routes a
-    # ``… edelle uusi [<M>] luvun otsikko`` payload through the window
-    # (``fi.heading_edelle_luvun_otsikko``), and only a bare ``väliotsikko``
-    # payload through the target-list arm (``fi.heading_edelle_otsikko_target_list``).
-    # The luvun-otsikko recognizer is strict (requires the ``luvun otsikko``
-    # payload), so trying it first never steals a bare-väliotsikko arm.
-    for recognize in (
+    # ``luvun otsikko`` window arm and the bare-väliotsikko target-list arm both
+    # open on ``<num> §:n edelle [uusi]``.  Their precedence is context-sensitive
+    # in the legacy parser: a whole-section insertion continuation uses the
+    # target-list witness, while a sub-target continuation may use the window
+    # witness.  The caller supplies ``prefer_target_list`` for that typed choice.
+    recognizers = (
+        recognize_including_preceding_heading_target,
+        recognize_trailing_heading_placement,
+        recognize_heading_edelle_luvun_otsikko,
+    ) if prefer_target_list else (
         recognize_including_preceding_heading_target,
         recognize_heading_edelle_luvun_otsikko,
         recognize_trailing_heading_placement,
-    ):
+    )
+    for recognize in recognizers:
         parsed = recognize(scan, chapter, part)
         if parsed is not None:
             return emit_headings_nodes(parsed, chapter=chapter, part=part)
@@ -2974,7 +3020,13 @@ def _parse_verb_group(
         # Folding the multi-section form here over-produces, so it is rejected:
         # the cursor is rewound and the non-benign tail declines loudly below.
         saved_hp = scan.pos
-        hp_nodes = _try_heading_placement(scan, chapter, part)
+        prefer_target_list = kind == "insertion" and all(
+            not isinstance(node, SurfaceInsertion) or node.sub_target is None
+            for node in last_batch
+        )
+        hp_nodes = _try_heading_placement(
+            scan, chapter, part, prefer_target_list=prefer_target_list
+        )
         if hp_nodes is not None:
             if kind == "insertion" and len(hp_nodes) > 1:
                 scan.goto(saved_hp)
@@ -3217,6 +3269,7 @@ def _parse_verb_group(
     # section's stale inherited chapter is dropped). The old parser applies this
     # per ``_target`` batch; this driver splits the list at separators differently,
     # so the equivalent fixed point is a single whole-verb-group pass.
+    nodes = _restamp_mixed_insertion_batch(nodes, first_batch_start, scan.pos)
     nodes = _normalize_intrabatch_explicit_part_scope(nodes, "")
     if move_dest_part:
         nodes = apply_leading_move_destination_part(nodes, move_dest_part)

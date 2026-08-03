@@ -911,6 +911,44 @@ def test_single_section_edelle_heading_after_insertion_is_zero_delta() -> None:
     assert report.equal, f"delta on {text!r}:\n{report.summary()}"
 
 
+def test_doc_insertion_heading_chain_preserves_later_inserts() -> None:
+    """A mixed DOC insert/heading chain stays one typed, byte-identical batch.
+
+    This is the compact producer shape behind FI 2011/1490: two explicit
+    target-first heading placements occur between a whole-section insert and a
+    later DOC-level insertion whose second number omits the repeated ``uusi``.
+    The heading arms belong to the outer target-list driver; the coordinated
+    numbers remain owned by the insertion recognizer.
+    """
+    text = (
+        "lisätään lakiin uusi 123 a §, 126 a §:n edelle uusi väliotsikko, "
+        "126 d §:n edelle uusi väliotsikko, lakiin uusi 126 e sekä 126 f §"
+    )
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+
+    model = parse_text_with(text, new_parser.parse)
+    nodes = model.verb_groups[0].nodes
+    assert [getattr(node, "label", getattr(node, "target_section", "")) for node in nodes] == [
+        "123a",
+        "126a",
+        "126d",
+        "126e",
+        "126f",
+    ]
+    assert [
+        node.witness.rule_id
+        for node in nodes
+        if isinstance(node, SurfaceHeadingPlacement)
+    ] == ["fi.heading_edelle_otsikko_target_list"] * 2
+
+
+def test_doc_insertion_coordinated_number_list_without_repeated_uusi_is_zero_delta() -> None:
+    text = "lisätään lakiin uusi 126 e sekä 126 f §"
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+
+
 def test_doc_ill_reanchor_resets_inherited_chapter_scope() -> None:
     # ``3 lukuun uusi 21 a §`` scopes chapter 3; a following ``lakiin uusi 36 a §``
     # DOC re-anchors at the statute root and RESETS the chapter, so the trailing
