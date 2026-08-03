@@ -33,6 +33,7 @@ from lawvm.core.temporal import (
     TemporalOperationSelector,
     TemporalScope,
 )
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.core.timeline_results import TimelineIssue
 
 
@@ -381,7 +382,7 @@ class TemporalEventSelectionAccount:
                     identity.selector_key.source_statute,
                     identity.selector_key.operation_id,
                     identity.sequence,
-                    str(identity.target),
+                    legal_address_identity_token(identity.target),
                 ),
             )
         )
@@ -716,10 +717,12 @@ def _duplicate_witness_sort_key(
         group_id=event.group_id or "",
         target_statute=event.scope.target_statute,
         exact_addresses=tuple(
-            str(address) for address in event.scope.exact_addresses
+            legal_address_identity_token(address)
+            for address in event.scope.exact_addresses
         ),
         address_prefixes=tuple(
-            str(address) for address in event.scope.address_prefixes
+            legal_address_identity_token(address)
+            for address in event.scope.address_prefixes
         ),
     )
 
@@ -824,7 +827,7 @@ def build_temporal_event_selection_account(
                 identity.selector_key.source_statute,
                 identity.selector_key.operation_id,
                 identity.sequence,
-                str(identity.target),
+                legal_address_identity_token(identity.target),
             ),
         )
     )
@@ -882,7 +885,7 @@ def build_temporal_event_selection_account(
                 ),
                 key=lambda identity: (
                     identity.sequence,
-                    str(identity.target),
+                    legal_address_identity_token(identity.target),
                 ),
             )
         )
@@ -896,7 +899,7 @@ def build_temporal_event_selection_account(
                     f"operation_id={selector_key.operation_id!r}, "
                     f"count={len(witnesses)}, "
                     "witnesses="
-                    f"{tuple((item.sequence, str(item.target)) for item in witnesses)!r}); "
+                    f"{tuple((item.sequence, legal_address_identity_token(item.target)) for item in witnesses)!r}); "
                     "exact temporal selectors for this identity are ambiguous "
                     "and will be withheld"
                 ),
@@ -926,7 +929,7 @@ def build_temporal_event_selection_account(
                     f"{identity.selector_key.source_statute!r}, "
                     f"operation_id={identity.selector_key.operation_id!r}, "
                     f"sequence={identity.sequence}, "
-                    f"target={str(identity.target)!r}); "
+                    f"target={legal_address_identity_token(identity.target)!r}); "
                     "group-bound authority remains independently auditable"
                 ),
                 address=identity.target,
@@ -1164,7 +1167,7 @@ def build_temporal_event_selection_account(
                         "temporal authority field "
                         f"(source_statute={selector_key.source_statute!r}, "
                         f"operation_id={selector_key.operation_id!r}, "
-                        f"target={str(selected_op.target)!r}, "
+                        f"target={legal_address_identity_token(selected_op.target)!r}, "
                         "event_ids="
                         f"{tuple(event.event_id for event in conflicting_events)!r}, "
                         "fields="

@@ -1030,6 +1030,33 @@ def test_account_proves_operation_input_coverage_and_selector_addressability() -
     )
 
 
+def test_duplicate_operation_witnesses_preserve_ordinal_target_identity() -> None:
+    first = replace(
+        _temporal_operation(op_id="duplicate", sequence=1),
+        target=LegalAddress(
+            path=(("section", "1"),),
+            ordinals=((0, 1),),
+        ),
+    )
+    second = replace(
+        _temporal_operation(op_id="duplicate", sequence=1),
+        target=LegalAddress(
+            path=(("section", "1"),),
+            ordinals=((0, 2),),
+        ),
+    )
+
+    forward = _temporal_account((first, second), ())
+    reverse = _temporal_account((second, first), ())
+
+    assert forward.identity_diagnostics == reverse.identity_diagnostics
+    issue = forward.identity_diagnostics[0]
+    assert issue.kind == "temporal_operation_identity_duplicate"
+    assert "section:1[ordinals:0=1]" in issue.message
+    assert "section:1[ordinals:0=2]" in issue.message
+    assert issue.message.index("0=1") < issue.message.index("0=2")
+
+
 def test_d7_consumes_destination_scoped_exact_selection_without_rematching() -> None:
     source_address = _temporal_address("1")
     destination = _temporal_address("2")
