@@ -257,6 +257,10 @@ _REGISTER_TIERS: dict[str, Register] = {
     "fi.insertion_section": "discouraged",
     "fi.insertion_law_level_bare_section": "discouraged",
     "fi.insertion_chapter": "discouraged",
+    # Source-pathology serialization: a section noun followed by luku is
+    # retained for old-corpus fidelity, but new drafting should use a direct
+    # chapter noun.
+    "fi.insertion_malformed_section_luku_chapter": "archaic",
     "fi.insertion_heading": "discouraged",
     "fi.insertion_sub_target": "discouraged",
     "fi.insertion_other": "discouraged",
@@ -615,6 +619,24 @@ def _build_registry() -> RuleRegistry:
                     expected_node_kind="SurfaceInsertion",
                     expected_fields={"kind": "SECTION", "label": "1a"},
                     description="bare section insert with spaced parent citation residue",
+                ),
+            ),
+        )
+    )
+
+    reg.register(
+        ParseRule(
+            rule_id="fi.insertion_malformed_section_luku_chapter",
+            description="Source-pathology chapter insert serialized as DOC:ILL UUSI NUM+ PYKALA:NOM LUKU:NOM",
+            node_kind="SurfaceInsertion",
+            category="insertion",
+            shape="DOC:ILL UUSI NUM+ PYKALA:NOM LUKU:NOM",
+            examples=(
+                RuleExample(
+                    input_text="lisätään lakiin uusi 7 a § luku",
+                    expected_node_kind="SurfaceInsertion",
+                    expected_fields={"kind": "CHAPTER", "label": "7a"},
+                    description="retain the incumbent chapter repair for malformed source",
                 ),
             ),
         )

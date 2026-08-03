@@ -77,6 +77,36 @@ def test_insertion_examples_are_zero_delta(text: str) -> None:
     assert report.equal, f"delta on {text!r}:\n{report.summary()}"
 
 
+def test_malformed_section_luku_chapter_insert_is_typed_recovery() -> None:
+    # One legacy source serializes a chapter insert as "uusi 7 a § luku".
+    # The incumbent parser's explicit repair emits a CHAPTER node; the grammar
+    # owns the same structure under a distinct archaic/pathology witness.
+    text = "lisätään lakiin uusi 7 a § luku"
+    old = parse_text_with(text, surface_parse.parse)
+    new = parse_text_with(text, new_parser.parse)
+    old_node = _as_insertion(old.verb_groups[0].nodes[0])
+    new_node = _as_insertion(new.verb_groups[0].nodes[0])
+    assert (new_node.kind, new_node.label, new_node.chapter, new_node.part) == (
+        old_node.kind,
+        old_node.label,
+        old_node.chapter,
+        old_node.part,
+    )
+    assert old_node.witness is not None
+    assert old_node.witness.rule_id == "fi.insertion_chapter"
+    assert new_node.witness is not None
+    assert new_node.witness.rule_id == "fi.insertion_malformed_section_luku_chapter"
+
+
+def test_malformed_section_luku_recovery_does_not_relabel_plain_section() -> None:
+    model = parse_text_with("lisätään lakiin uusi 7 a §", new_parser.parse)
+    node = _as_insertion(model.verb_groups[0].nodes[0])
+    assert node.kind is TargetKind.SECTION
+    assert node.label == "7a"
+    assert node.witness is not None
+    assert node.witness.rule_id == "fi.insertion_section"
+
+
 def test_kohta_into_momentti_emits_sub_target_insertion() -> None:
     # The headline shape: a new kohta into an existing momentti. The host
     # section must be a SurfaceInsertion carrying the (momentti, item) sub-target,

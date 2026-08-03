@@ -51,7 +51,7 @@ Out of scope for slice 2 (the recognizer returns None / the driver raises
 väliotsikko``), the §:ILL / §:GEN / DOC:ILL reinstatement preamble forms
 (``kumotun N §:n tilalle uusi`` between a §/DOC anchor and ``uusi``), the
 enumeration-truncation continuation arms, postfix-chapter ``§ lukuun N`` lists,
-appendix inserts, malformed ``§ luku`` chapter inserts, backref/anaphora,
+appendix inserts, backref/anaphora,
 move/renumber tails, jolloin, and meta/text-amend. Whenever a clause needs any of
 those, the recognizer declines so the driver treats the clause as out of scope
 rather than miscompiling it.
@@ -1028,7 +1028,8 @@ def _recognize_whole_target_list(
       * ``numlist §`` / ``numlist luku`` (nominative/illative) → plain
         whole-section / whole-chapter inserts.
 
-    Declines (returns None) only for the malformed ``§ luku`` chapter-repair form.
+    The malformed ``§ luku`` chapter-repair form is owned separately below:
+    it is a source-pathology recovery, not an ordinary whole-section close.
     """
     nums = _number_list(scan)
     if not nums:
@@ -1078,12 +1079,26 @@ def _recognize_whole_target_list(
         # guard cannot fire. Rewind and let the shared whole-section tail own it.
         scan.goto(saved_gen)
 
-    # Malformed ``§ luku`` (PYKALA immediately followed by a NOM LUKU) is an
-    # old-parser chapter-repair path — out of scope here.
+    # Malformed ``§ luku`` (PYKALA immediately followed by a NOM LUKU) is a
+    # source-pathology serialization used by the incumbent parser to encode a
+    # chapter insertion (``lakiin uusi 7 a § luku``).  Own only this exact,
+    # adjacent token shape.  The witness names the recovery so the malformed
+    # source is not silently normalized into an ordinary section insert.
     if t.cat == "PYKALA":
         t1 = scan.peek(1)
         if t1 is not None and t1.cat == "LUKU" and t1.case == "NOM":
-            return None
+            scan.advance()
+            scan.advance()
+            return [
+                InsNode(
+                    kind=TargetKind.CHAPTER,
+                    label=n + sf,
+                    chapter=chapter,
+                    part=part,
+                    witness_rule_id="fi.insertion_malformed_section_luku_chapter",
+                )
+                for n, sf in nums
+            ]
     kind = TargetKind.SECTION if t.cat == "PYKALA" else TargetKind.CHAPTER
     scan.advance()
     return [InsNode(kind=kind, label=n + sf, chapter=chapter, part=part) for n, sf in nums]
@@ -1223,13 +1238,23 @@ def recognize_bare_uusi_whole_target(
             # No momentti/kohta — GEN §:n is the whole-section stylistic variant.
             scan.goto(saved_gen)
 
-        # Malformed ``§ luku`` (PYKALA immediately followed by a NOM LUKU) is an
-        # old-parser chapter-repair path — out of scope here.
+        # Malformed section/luku is a source-pathology chapter repair.  Keep the
+        # same typed recovery for a citation-stripped bare "uusi" arm; the
+        # DOC-level arm below uses the identical rule id.
         if t.cat == "PYKALA":
             t1 = scan.peek(1)
             if t1 is not None and t1.cat == "LUKU" and t1.case == "NOM":
-                scan.goto(saved)
-                return None
+                scan.advance()
+                scan.advance()
+                return [
+                    InsNode(
+                        kind=TargetKind.CHAPTER,
+                        label=n + sf,
+                        chapter="",
+                        witness_rule_id="fi.insertion_malformed_section_luku_chapter",
+                    )
+                    for n, sf in all_nums
+                ]
         kind = TargetKind.SECTION if t.cat == "PYKALA" else TargetKind.CHAPTER
         scan.advance()
         return [
@@ -2392,7 +2417,12 @@ def _skip_chapter_scoped_heading_residue(scan: _Scan) -> bool:
 _DOC_CONT_OOS_CATS = frozenset({"EDELLA", "OTSIKKO", "VALIOTSIKKO", "LIITE"})
 
 
-def _fold_doc_section_continuation(scan: _Scan, out_nodes: list[InsNode]) -> bool:
+def _fold_doc_section_continuation(
+    scan: _Scan,
+    out_nodes: list[InsNode],
+    *,
+    fold_plain_sections: bool = True,
+) -> bool:
     """Fold post-``§`` ``[sekä/ja] [DOC:ILL] [uusi] <nums> § (NOM)`` arms.
 
     Faithful to the in-scope subset of the old Pattern C continuation loop
@@ -2435,6 +2465,13 @@ def _fold_doc_section_continuation(scan: _Scan, out_nodes: list[InsNode]) -> boo
         more_nums = _number_list(scan)
         nxt = scan.peek()
         if more_nums and nxt is not None and nxt.cat == "PYKALA" and nxt.case == "NOM":
+            if not fold_plain_sections:
+                # A preceding CHAPTER insert leaves a following bare section
+                # arm to the outer driver, which emits the incumbent fresh
+                # SurfaceTargetRef batch. The helper still owns any heading
+                # residue encountered before this point.
+                scan.goto(cont_saved)
+                return True
             # A ``<nums> § lukuun <chap>`` postfix-chapter arm is folded by the old
             # parser into this batch but is out of scope here — decline.
             after = scan.peek(1)
@@ -2893,23 +2930,38 @@ def _try_doc_ill(
         scan.advance()
         return [InsNode(kind=TargetKind.PART, label=n + sf, chapter="") for n, sf in all_nums]
     if t.cat in ("PYKALA", "LUKU") and t.case != "GEN":
-        # Malformed ``§ luku`` chapter insert is out of scope.
+        # Malformed section/luku is the incumbent chapter-repair serialization.
         if t.cat == "PYKALA":
             t1 = scan.peek(1)
             if t1 is not None and t1.cat == "LUKU" and t1.case == "NOM":
-                scan.goto(saved)
-                return None
+                scan.advance()
+                scan.advance()
+                return [
+                    InsNode(
+                        kind=TargetKind.CHAPTER,
+                        label=n + sf,
+                        chapter="",
+                        witness_rule_id="fi.insertion_malformed_section_luku_chapter",
+                    )
+                    for n, sf in all_nums
+                ]
         kind = TargetKind.SECTION if t.cat == "PYKALA" else TargetKind.CHAPTER
         scan.advance()
         out_nodes = [InsNode(kind=kind, label=n + sf, chapter="") for n, sf in all_nums]
-        # DOC-level whole-section continuation: after a statute-level section or
+        # DOC-level whole-section continuation after a statute-level SECTION.
         # chapter insert, fold further ``[sekä/ja] [DOC:ILL] [uusi] <nums> §
         # (NOM)`` arms into the same insertion batch. Reproduce the plain
         # NOM-section arms directly; typed heading/sub-target continuations are
         # rewound to the driver's separator loop so their own recognizers emit
         # the correct node family and witness.
+        # A CHAPTER insert deliberately leaves a following bare section arm to
+        # the outer driver, matching the incumbent fresh section-reference batch.
         if kind in {TargetKind.SECTION, TargetKind.CHAPTER}:
-            if not _fold_doc_section_continuation(scan, out_nodes):
+            if not _fold_doc_section_continuation(
+                scan,
+                out_nodes,
+                fold_plain_sections=kind == TargetKind.SECTION,
+            ):
                 scan.goto(saved)
                 return None
         return out_nodes
