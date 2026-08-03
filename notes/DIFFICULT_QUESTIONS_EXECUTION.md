@@ -189,10 +189,11 @@ profile commit. The Finland source manifest remains
   `828133b048dcc0ccd7040e6eb79ea08179800ed8f9f2bcea217519ffaf056e44`. This confirms that
   parser work must follow replay/PIT impact and source witnesses, not zero-fallback or raw score.
 
-## Current-head evidence delta (2026-08-03; `4d830ef19`)
+## Current-head evidence delta (2026-08-03; `4d830ef19` + `6fd330fbe`)
 
-The evidence-only FI replay-sink repair is now committed at `4d830ef19` and the heavy
-measurements are bound to that exact tree. The source manifest is unchanged:
+The evidence-only FI replay-sink repair is committed at `4d830ef19`; the benchmark, scope, and
+CTSF measurements below are bound to that exact tree. The parser/fallback delta is separately
+bound to `6fd330fbe`. The source manifest is unchanged:
 `data/finland/bench_corpus.csv` SHA-256
 `1e42b9c1b2c30c7abe1af2cdb29c695fb5bfb2b450f0831bd85941e1563ca8c8`.
 
@@ -221,19 +222,24 @@ measurements are bound to that exact tree. The source manifest is unchanged:
 * **CTSF FI #183:** `PASS`; the frozen nine-row residual set has no new billable, typed, or
   resolved moves. Exact-head JSON SHA-256:
   `3e047762dbf1908cb635565e636e709d75a42413e82ce36cb5effa12c14b0124`.
-* **Fallback/PIT impact:** the sink-fixed evidence census remains 58,691 `johtolause` rows and
-  24,498 fallback firings: `NON_AMENDMENT=23,994`, `LOAD_BEARING=504`, `MIGRATABLE=0`.
-  All 504 load-bearing rows are now measured with typed replay/PIT sinks: 389
-  `PIT_VERSION_EMITTED`, 61 `REPLAY_FAILED`, 34 `NO_CANONICAL_OPERATION`, 12
-  `LANDED_WRITE_NO_PIT_VERSION`, 4 `OPERATION_FAILED`, and 4 `NOT_INDEXED`. The impact
-  artifact SHA-256 is `5eafcf1bb3636f2c300851065d093563a3f70649adf853bcf4d68603dd933aab`.
+* **Fallback/PIT impact:** after `6fd330fbe`'s source-witnessed
+  `johon [samalla] siirretään` bridge, the production census is 58,691 `johtolause` rows and
+  24,493 fallback firings: `NON_AMENDMENT=23,994`, `LOAD_BEARING=499`, `MIGRATABLE=0`, with
+  7,137 load-bearing candidate operations. The five promoted single-section witnesses are
+  `1981/371`, `1982/601`, `1988/509`, `1997/1091`, and `1998/303`; ranges/lists remain in the
+  typed fallback frontier. The current typed replay/PIT partition is 386
+  `PIT_VERSION_EMITTED`, 59 `REPLAY_FAILED`, 34 `NO_CANONICAL_OPERATION`, 12
+  `LANDED_WRITE_NO_PIT_VERSION`, 4 `OPERATION_FAILED`, and 4 `NOT_INDEXED`. The exact artifact
+  SHA-256 is `f2c7cebb3008beef18eb3283c9cc93e855dd09078bb458296dcb990efad38355`.
 
-The structural decision is unchanged: the high-impact insertion and cross-verb residuals are
-heterogeneous source-language families, not a safe global parser patch. The next semantic work
-must select one exact source-witnessed family, prove its typed grammar and mutation boundary,
-and compare downstream replay/PIT effects; zero fallback is not a valid objective. The
-`1998/238` appendix/cross-act target remains a typed manual-frontier refusal, not an exclusion to
-silently absorb.
+The structural decision remains family-first: only the exact single-section bridge was promoted;
+the high-impact insertion and cross-verb ranges/lists remain heterogeneous source-language
+residuals, not a safe global parser patch. The `1982/601` source-group dossier is still empty and
+neutral: its parser-lane residual is gone, but typed `LabelAmend` and canonical-relocation
+residuals still withhold qualification. The next semantic work must select one exact
+source-witnessed family, prove its typed grammar and mutation boundary, and compare downstream
+replay/PIT effects; zero fallback is not a valid objective. The `1998/238` appendix/cross-act
+target remains a typed manual-frontier refusal, not an exclusion to silently absorb.
 
 ## Ranked work, with decisions
 
