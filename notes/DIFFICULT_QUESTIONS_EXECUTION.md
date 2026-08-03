@@ -259,6 +259,16 @@ adding those would be a new group compiler, not a harmless promotion of the evid
   remains `1e42b9c1b2c30c7abe1af2cdb29c695fb5bfb2b450f0831bd85941e1563ca8c8`. This confirms
   that the bridge, prefix-lineage guard, and temporal-binding assertion changed evidence and
   safety only, not the scored semantic population or its exclusion/crash boundary.
+* **Crash-source investigation:** the raw `2000/588` source (SHA-256
+  `18cb84d82708824154017a0590da067f282831565b5793953d48f1a623566d47`) explicitly binds
+  `affectedDocument=1998/238` and the target phrase “liitteen 3 kohdan 1 voimaantulosäännös”,
+  then supplies a fixed 2000-07-01 commencement and a separate transitional payment rule.
+  The raw `1998/238` source (SHA-256
+  `3944e328218bc4faf9acc0edca7872c5f9df2519e707e1afd2cab3c2a49d58de`) contains only the
+  attachment link `media/2251.pdf` for annex 3; its XML body has no typed annex-3 item to bind.
+  The `fi_cross_act_commencement_target_unqualified` refusal is therefore source-faithful and
+  remains blocking until a typed annex source is admitted; resolving it from the attachment or
+  a guessed section path would be an unauthorized XML fallback.
 
 ## Ranked work, with decisions
 
