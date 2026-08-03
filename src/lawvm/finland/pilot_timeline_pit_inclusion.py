@@ -43,6 +43,9 @@ from lawvm.finland.pilot_execution_admission import (
     FiPilotMainFoldPublicationReceipt,
     FiPilotMainFoldPublicationResult,
 )
+from lawvm.finland.replay_fold_timeline_audit import (
+    FoldTimelineAuthorityResidual,
+)
 from lawvm.finland.promotion_apply_batch import FiPromotionApplyBatchClosed
 from lawvm.finland.process_compile_signals import (
     lower_typed_amendment_commencement_event,
@@ -333,6 +336,87 @@ def _pilot_relevant_materialization_issues(
     )
 
 
+_FOLD_RESIDUAL_ADDRESS_KINDS = frozenset(
+    {
+        "part",
+        "chapter",
+        "hcontainer",
+        "section",
+        "subsection",
+        "paragraph",
+        "item",
+        "subparagraph",
+        "content",
+        "intro",
+        "heading",
+        "num",
+    }
+)
+
+
+def _parse_rendered_fold_residual_address(
+    value: str,
+) -> LegalAddress | None:
+    """Parse the audit carrier's canonical ``LegalAddress`` rendering.
+
+    ``FoldTimelineAuthorityResidual`` predates a typed address field and keeps
+    the stable rendered form for the evidence/projection seam.  This parser is
+    deliberately narrower than a general address grammar: an unknown or
+    malformed rendering returns ``None`` so the caller fails closed instead of
+    treating an unowned residual as unrelated.
+    """
+
+    if type(value) is not str or not value or value != value.strip():
+        return None
+    path: list[tuple[str, str]] = []
+    for segment in value.split("/"):
+        if ":" not in segment:
+            return None
+        kind, label = segment.split(":", 1)
+        if kind not in _FOLD_RESIDUAL_ADDRESS_KINDS:
+            return None
+        if kind != "hcontainer" and not label:
+            return None
+        path.append((kind, label))
+    try:
+        return LegalAddress(path=tuple(path))
+    except (TypeError, ValueError):
+        return None
+
+
+def _pilot_relevant_fold_timeline_authority_residuals(
+    residuals: tuple[FoldTimelineAuthorityResidual, ...],
+    *,
+    target: LegalAddress,
+) -> tuple[FoldTimelineAuthorityResidual, ...]:
+    """Retain only residuals that can affect the exact pilot target.
+
+    This is an evidence-scope filter, not a timeline-authority decision.  A
+    residual is retained unless its canonical address is parsed and proven
+    disjoint from the target.  The pinned pilot target is globally unique, so
+    a wrapper-qualified ``section:2`` rendering is also related even when the
+    target operation carries its unqualified address.
+    """
+
+    relevant: list[FoldTimelineAuthorityResidual] = []
+    for residual in residuals:
+        parsed = _parse_rendered_fold_residual_address(residual.address)
+        if parsed is None:
+            relevant.append(residual)
+            continue
+        if (
+            parsed.has_path_prefix(target)
+            or target.has_path_prefix(parsed)
+            or (
+                target == _PILOT_TARGET
+                and parsed.leaf_kind() == "section"
+                and parsed.leaf_label() == "2"
+            )
+        ):
+            relevant.append(residual)
+    return tuple(relevant)
+
+
 def _materialization_stage_conserves_issues(
     products: ReplayProducts,
 ) -> bool:
@@ -546,6 +630,14 @@ class FiPilotTimelinePitInclusionVerified:
             products=self.products,
             temporal_event=self.temporal_event,
         )
+        pilot_relevant_fold_residuals = (
+            _pilot_relevant_fold_timeline_authority_residuals(
+                self.products.fold_timeline_authority_residuals,
+                target=self.operation.target,
+            )
+            if self.operation.target is not None
+            else self.products.fold_timeline_authority_residuals
+        )
         violations = tuple(
             name
             for name, violated in (
@@ -673,7 +765,7 @@ class FiPilotTimelinePitInclusionVerified:
                 ),
                 (
                     "fold_timeline_authority_residuals_present",
-                    bool(self.products.fold_timeline_authority_residuals),
+                    bool(pilot_relevant_fold_residuals),
                 ),
                 ("materialization_stage_missing", stage is None),
                 (
@@ -718,12 +810,20 @@ class FiPilotTimelinePitInclusionVerified:
                 if stage is not None
                 else ""
             )
+            fold_residual_details = ";".join(
+                (
+                    f"{residual.address}:{residual.reason_code}"
+                    for residual in pilot_relevant_fold_residuals
+                )
+            )
             raise ValueError(
-                "FI pilot publication is not exactly included in one clean "
+                "FI pilot publication is not exactly included in one "
+                "pilot-relevant clean "
                 "production timeline/PIT product: "
                 + ",".join(violations)
                 + f";issues={issue_details or '<none>'}"
                 + f";stage_residuals={stage_residual_details or '<none>'}"
+                + f";fold_residuals={fold_residual_details or '<none>'}"
                 + (
                     ";stage_blocking_findings="
                     f"{stage_blocking_finding_details or '<none>'}"
