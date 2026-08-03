@@ -239,7 +239,11 @@ def _stamp_insertion_batch(
 
 
 def _restamp_mixed_insertion_batch(
-    nodes: list[SurfaceNode], start: int, end: int
+    nodes: list[SurfaceNode],
+    start: int,
+    end: int,
+    *,
+    residue_boundary: int | None = None,
 ) -> list[SurfaceNode]:
     """Restore the legacy shared witness for a typed insertion/heading batch.
 
@@ -248,7 +252,10 @@ def _restamp_mixed_insertion_batch(
     stamped whole-section inserts in this mixed sequence with the whole
     target-list span, not each continuation arm's local span.  Sub-target inserts
     retain their arm-local span.  Ordinary insertion chains already arrive with
-    the shared span from ``recognize_insertion`` and remain untouched.
+    the shared span from ``recognize_insertion`` and remain untouched.  When a
+    zero-node heading residue interrupts the list, ``residue_boundary`` limits
+    this repair to the insertion arms before that residue; a later re-anchored
+    insert keeps its own arm-local witness.
     """
     if not any(isinstance(node, SurfaceHeadingPlacement) for node in nodes):
         return nodes
@@ -262,9 +269,18 @@ def _restamp_mixed_insertion_batch(
         for node in nodes
     ):
         return nodes
+    effective_end = residue_boundary if residue_boundary is not None else end
     out: list[SurfaceNode] = []
     for node in nodes:
         if isinstance(node, SurfaceInsertion):
+            witness_span = node.witness.source_span if node.witness is not None else None
+            if (
+                residue_boundary is not None
+                and witness_span is not None
+                and witness_span[0] >= residue_boundary
+            ):
+                out.append(node)
+                continue
             rule_id = node.witness.rule_id if node.witness is not None else insertion_rule_id(node)
             out.append(
                 SurfaceInsertion(
@@ -273,7 +289,9 @@ def _restamp_mixed_insertion_batch(
                     chapter=node.chapter,
                     part=node.part,
                     sub_target=node.sub_target,
-                    witness=SurfaceWitness(rule_id=rule_id, source_span=(start, end)),
+                    witness=SurfaceWitness(
+                        rule_id=rule_id, source_span=(start, effective_end)
+                    ),
                 )
             )
         else:
@@ -1385,14 +1403,21 @@ def _skip_heading_residue(
     scan: _Scan, *, allow_section_destination_residue: bool = False
 ) -> bool:
     """Consume a bare heading-placement residue left after provenance tagging
-    (old sp:3560): ``uusi [otsikko | <luku> otsikko | <num> luvun otsikko]``.
+    (old sp:3560): ``[sentinel] uusi [otsikko | <luku> otsikko | <num> luvun
+    otsikko]``.
 
     A trailing heading-placement arm whose payload the section family cannot mint
     into a node is swallowed by the old outer loop. Reproduced so the continuation
-    loop skips it and keeps reaching later targets rather than declining.
+    loop skips it and keeps reaching later targets rather than declining.  The
+    provenance span is optional at the cursor because ``_sep`` deliberately
+    leaves a failed sentinel skip advanced; rewinding and consuming it here keeps
+    the zero-node residue owned without treating the following ``uusi`` as a new
+    insertion arm.
     """
     saved = scan.pos
+    _skip_sentinels(scan)
     if not ((t := scan.peek()) and t.cat == "UUSI"):
+        scan.goto(saved)
         return False
     scan.advance()
     t = scan.peek()
@@ -2791,6 +2816,7 @@ def _parse_verb_group(
     last_batch: list[SurfaceNode] = list(batch)
     emitted_groups: list[SurfaceVerbGroup] = []
     main_segment_start = 0
+    mixed_insertion_residue_boundary: int | None = None
     # Intra-group scope carry-forward: a later bare section list inherits the
     # preceding "N luvun" / "N osan" scope (the old parser threads this between
     # target batches in one verb group). A DOC:ILL re-anchor in the batch resets
@@ -2872,13 +2898,20 @@ def _parse_verb_group(
             # the old outer loop skips it and continues reaching later targets
             # (sp:3652 / sp:3560). Skip and re-enter the loop so the following
             # ``, N §`` separator continuation is reached rather than dropped.
-            if kind in ("section", "container") and (
-                _skip_named_row_residue(scan)
-                or _skip_heading_residue(
-                    scan,
-                    allow_section_destination_residue=verb is SourceVerb.SIIRTAA,
-                )
+            if kind in ("section", "container") and _skip_named_row_residue(scan):
+                continue
+            # The old target loop also consumes a bare heading-placement residue
+            # after an insertion batch (``[PROV] uusi väliotsikko``) without
+            # emitting a node.  Keep the sentinel-aware helper outside the
+            # section/container guard so a failed ``_sep`` does not turn this
+            # zero-node presentation tail into an insertion decline.
+            heading_residue_start = scan.pos
+            if _skip_heading_residue(
+                scan,
+                allow_section_destination_residue=verb is SourceVerb.SIIRTAA,
             ):
+                if kind == "insertion" and mixed_insertion_residue_boundary is None:
+                    mixed_insertion_residue_boundary = heading_residue_start
                 continue
             # A trailing anaphoric heading-placement residue (``[sen] edellä uusi
             # [N luvun] (väli|ala)otsikko``) the old parser consumes but mints no
@@ -3050,6 +3083,14 @@ def _parse_verb_group(
         # ``N §:n edelle …`` form is owned by _try_heading_placement above (which
         # emits a real node), so this never shadows it — parity preserved.
         if _skip_anaphoric_heading_residue(scan):
+            continue
+        heading_residue_start = scan.pos
+        if _skip_heading_residue(
+            scan,
+            allow_section_destination_residue=verb is SourceVerb.SIIRTAA,
+        ):
+            if kind == "insertion" and mixed_insertion_residue_boundary is None:
+                mixed_insertion_residue_boundary = heading_residue_start
             continue
         # A ``, jolloin …`` consequence-renumber sentinel after the separator:
         # record it (context from the just-parsed batch) and continue. The
@@ -3277,7 +3318,12 @@ def _parse_verb_group(
     # section's stale inherited chapter is dropped). The old parser applies this
     # per ``_target`` batch; this driver splits the list at separators differently,
     # so the equivalent fixed point is a single whole-verb-group pass.
-    nodes = _restamp_mixed_insertion_batch(nodes, first_batch_start, scan.pos)
+    nodes = _restamp_mixed_insertion_batch(
+        nodes,
+        first_batch_start,
+        scan.pos,
+        residue_boundary=mixed_insertion_residue_boundary,
+    )
     nodes = _normalize_intrabatch_explicit_part_scope(nodes, "")
     if move_dest_part:
         nodes = apply_leading_move_destination_part(nodes, move_dest_part)

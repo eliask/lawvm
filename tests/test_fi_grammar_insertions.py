@@ -176,6 +176,20 @@ def test_doc_insert_then_section_heading_continuation_stays_reachable() -> None:
     assert insertions[2].sub_target.momentti == 3
 
 
+def test_provenance_heading_residue_preserves_later_insertions_and_witnesses() -> None:
+    # ``viimeksi mainitun edelle uusi väliotsikko`` is collapsed to a provenance
+    # span followed by a zero-node heading residue.  The residue must be consumed
+    # after the insertion arm, while the preceding insertion witness still ends
+    # at the provenance span and the later DOC re-anchor keeps its own span.
+    text = (
+        "lisätään lakiin uusi 25 a ja 25 b §, 38 §:n edelle uusi väliotsikko, "
+        "lakiin uusi 38 a ja 46 a § ja viimeksi mainitun edelle uusi väliotsikko "
+        "sekä lakiin uusi 46 b §, 8 a luku sekä 85 b, 85 c ja 86 b-86 d §"
+    )
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, report.summary()
+
+
 def test_chapter_heading_residue_keeps_later_insertion_scope() -> None:
     # A legacy target-list quirk consumes the explicit ``10 lukuun 6 §:n edelle
     # uusi väliotsikko`` arm without emitting a heading, then continues with the
