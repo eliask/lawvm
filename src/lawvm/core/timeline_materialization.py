@@ -22,6 +22,7 @@ from lawvm.core.timeline_addresses import (
     _retarget_version_content,
     _sort_label_key,
     legal_address_sort_key,
+    legal_address_prefix,
 )
 from lawvm.core.timeline_lineage import current_address_from_migration_events
 from lawvm.core.timeline_results import TombstoneRecord
@@ -377,7 +378,7 @@ def _ancestor_snapshot_carries_path(
     the ancestor's overlay materializes the full subtree.
     """
     for anc_depth in range(1, parent_depth):
-        ancestor = LegalAddress(path=parent.path[:anc_depth])
+        ancestor = legal_address_prefix(parent, anc_depth)
         ancestor_content = active.get(ancestor)
         if ancestor_content is None:
             continue
@@ -413,7 +414,7 @@ def _suppress_stale_descendant_overlays(
         if descendant_version is None:
             continue
         for depth in range(len(address.path) - 1, 0, -1):
-            ancestor = LegalAddress(path=address.path[:depth])
+            ancestor = legal_address_prefix(address, depth)
             ancestor_content = filtered_active.get(ancestor)
             if ancestor_content is None:
                 continue
@@ -990,7 +991,7 @@ def materialize_body(
         if active.get(addr) is None:
             continue
         for depth in range(1, len(addr.path)):
-            parent = LegalAddress(path=addr.path[:depth])
+            parent = legal_address_prefix(addr, depth)
             if parent in active and active[parent] is not None:
                 continue
             kind, label = addr.path[depth - 1]

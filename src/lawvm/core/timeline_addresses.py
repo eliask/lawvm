@@ -63,6 +63,31 @@ def legal_address_identity_token(address: LegalAddress) -> str:
     return f"{rendered}[ordinals:{ordinal_text}]"
 
 
+def legal_address_prefix(address: LegalAddress, depth: int) -> LegalAddress:
+    """Return an identity-preserving prefix of ``address``.
+
+    Ancestor lookups must retain the ordinal selectors and compartment root
+    that belong to the surviving prefix.  Rebuilding a prefix from ``path``
+    alone silently turns a duplicate occurrence or supplement target into the
+    body/default occurrence.
+    """
+
+    if depth < 0 or depth > len(address.path):
+        raise ValueError(
+            f"address prefix depth {depth} is outside path depth {len(address.path)}"
+        )
+    return LegalAddress(
+        path=address.path[:depth],
+        special=address.special if depth == len(address.path) else None,
+        ordinals=tuple(
+            (index, ordinal)
+            for index, ordinal in address.ordinals
+            if index < depth
+        ),
+        root=address.root,
+    )
+
+
 def _sort_label_key(label: Optional[str]) -> Tuple[Tuple[int, int, str], ...]:
     """Sort key that orders labels in legal-family order."""
     if not label:
