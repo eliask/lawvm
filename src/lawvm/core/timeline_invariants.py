@@ -48,6 +48,7 @@ from lawvm.core.timeline import (
     VersionSelectionResult,
     select_active_version_ex,
 )
+from lawvm.core.timeline_addresses import legal_address_prefix
 
 
 class _ExpiryChainViolation(NamedTuple):
@@ -463,7 +464,7 @@ def _materialized_text_witness(
             return True
 
     for depth in range(len(address.path) - 1, 0, -1):
-        prefix = LegalAddress(path=address.path[:depth])
+        prefix = legal_address_prefix(address, depth)
         prefix_nodes: list[IRNode] = []
         if prefix in ir_nodes:
             prefix_nodes.append(ir_nodes[prefix])
@@ -815,7 +816,7 @@ def _nearest_same_source_ancestor_version(
     if not source_statute:
         return None
     for depth in range(len(address.path) - 1, 0, -1):
-        ancestor_address = LegalAddress(path=address.path[:depth])
+        ancestor_address = legal_address_prefix(address, depth)
         ancestor_version = active_versions.get(ancestor_address)
         if ancestor_version is None or ancestor_version.content is None:
             continue
@@ -888,7 +889,7 @@ def _nearest_materialized_ancestor(
     ir_nodes: Mapping[LegalAddress, IRNode],
 ) -> tuple[LegalAddress, IRNode] | None:
     for depth in range(len(address.path) - 1, 0, -1):
-        ancestor_address = LegalAddress(path=address.path[:depth])
+        ancestor_address = legal_address_prefix(address, depth)
         ancestor_node = ir_nodes.get(ancestor_address)
         if ancestor_node is not None:
             return ancestor_address, ancestor_node
@@ -926,7 +927,7 @@ def _active_descendant_materialization_violations(
         ancestor_pair = _nearest_materialized_ancestor(address, ir_nodes)
         if ancestor_pair is None:
             for depth in range(len(address.path) - 1, 0, -1):
-                prefix = LegalAddress(path=address.path[:depth])
+                prefix = legal_address_prefix(address, depth)
                 resolved = _resolve_nodes_at_path(ir_node, prefix.path)
                 if resolved:
                     ancestor_pair = (prefix, resolved[0])
