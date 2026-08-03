@@ -189,6 +189,52 @@ profile commit. The Finland source manifest remains
   `828133b048dcc0ccd7040e6eb79ea08179800ed8f9f2bcea217519ffaf056e44`. This confirms that
   parser work must follow replay/PIT impact and source witnesses, not zero-fallback or raw score.
 
+## Current-head evidence delta (2026-08-03; `4d830ef19`)
+
+The evidence-only FI replay-sink repair is now committed at `4d830ef19` and the heavy
+measurements are bound to that exact tree. The source manifest is unchanged:
+`data/finland/bench_corpus.csv` SHA-256
+`1e42b9c1b2c30c7abe1af2cdb29c695fb5bfb2b450f0831bd85941e1563ca8c8`.
+
+* **Full FI `legal_pit` benchmark:** 3,544 `OK` rows, one `NO_TRUTH` exclusion (`2017/368`),
+  and one typed blocking crash (`1998/238`,
+  `2000/588:fi_cross_act_commencement_target_unqualified`). Mean structural similarity is
+  `0.972947956828` (2.7052% error), mean Levenshtein similarity `0.993762742946`, with
+  2,458 perfect, 2,484 at least 99%, 2,894 at least 95%, and 330 below 90%. CSV, evidence,
+  and diagnostics SHA-256 are respectively
+  `6df83311027360c025b25e1ae6dcefa18b3f485056faac89e495860655a93a63`,
+  `54d915bc521c2eed710b5790deaf7ba65edb92034da1f638ad4208bd9e316096`, and
+  `2bede5f96327b0b7751612ae9ac8eb3ac3bccaf09cc02e2caf61049672cb02db` for the
+  `20260803T1514_current-head-20260803-4d830ef19` run.
+* **Parser census:** 48,022 scanned, 32,358 amendment clauses, 31,035 clean, 1,323
+  dropped, and 95.911% grammar coverage; the largest typed residue tiers remain
+  `unmatched_section=1,177` and `verb_no_op=573`. Exact-head JSON SHA-256:
+  `ebd146ca5e9d10a5c31d37260a5d427d256e1309de222c9069035ab32e30df8b`.
+* **Scope-confidence census:** 3,546 attempted and 3,545 compiled statutes; 32,099
+  pre-fix rows, 29,060 evidence rows, and 3,039 residuals. Residuals remain
+  `producer_family_not_selected=2,968` and `resolved_target_changed=71`; the eight
+  historical witnesses are still at zero residual. The selected `grammar_no_recovery`
+  family is 29,131 before / 29,060 evidenced / 71 remaining. Exact-head JSON SHA-256:
+  `909bbff24b2e6e19c42b0a6364d313b5d225302f2e85d65dea53db2980f83487`. The one typed
+  cross-act failure means this map covers the succeeded subset only; no recovery family is
+  promoted by the census.
+* **CTSF FI #183:** `PASS`; the frozen nine-row residual set has no new billable, typed, or
+  resolved moves. Exact-head JSON SHA-256:
+  `3e047762dbf1908cb635565e636e709d75a42413e82ce36cb5effa12c14b0124`.
+* **Fallback/PIT impact:** the sink-fixed evidence census remains 58,691 `johtolause` rows and
+  24,498 fallback firings: `NON_AMENDMENT=23,994`, `LOAD_BEARING=504`, `MIGRATABLE=0`.
+  All 504 load-bearing rows are now measured with typed replay/PIT sinks: 389
+  `PIT_VERSION_EMITTED`, 61 `REPLAY_FAILED`, 34 `NO_CANONICAL_OPERATION`, 12
+  `LANDED_WRITE_NO_PIT_VERSION`, 4 `OPERATION_FAILED`, and 4 `NOT_INDEXED`. The impact
+  artifact SHA-256 is `5eafcf1bb3636f2c300851065d093563a3f70649adf853bcf4d68603dd933aab`.
+
+The structural decision is unchanged: the high-impact insertion and cross-verb residuals are
+heterogeneous source-language families, not a safe global parser patch. The next semantic work
+must select one exact source-witnessed family, prove its typed grammar and mutation boundary,
+and compare downstream replay/PIT effects; zero fallback is not a valid objective. The
+`1998/238` appendix/cross-act target remains a typed manual-frontier refusal, not an exclusion to
+silently absorb.
+
 ## Ranked work, with decisions
 
 | Rank | Difficult question | Decision / current state | Closure evidence |
