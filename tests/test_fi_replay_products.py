@@ -4674,6 +4674,45 @@ def test_temporal_events_from_lo_ops_keeps_expire_when_group_has_explicit_commen
     assert tuple(got[0].scope.exact_addresses or ()) == (addr,)
 
 
+def test_temporal_events_from_lo_ops_keeps_ordinal_expiry_targets_distinct() -> None:
+    """Expiry event identity must retain duplicate-label occurrence selectors."""
+
+    first = LegalAddress(path=(("section", "5"),), ordinals=((0, 1),))
+    second = LegalAddress(path=(("section", "5"),), ordinals=((0, 2),))
+
+    def temporary_op(op_id: str, target: LegalAddress) -> LegalOperation:
+        return LegalOperation(
+            op_id=op_id,
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=target,
+            group_id="fi-temporal:duplicate-expiry",
+            source=OperationSource(
+                statute_id="2021/984",
+                title="temporary duplicate occurrence",
+                enacted="2021-11-19",
+                effective="2021-11-24",
+                expires="2022-01-31",
+            ),
+        )
+
+    events = _temporal_events_from_lo_ops(
+        [temporary_op("first", first), temporary_op("second", second)],
+        target_statute="1999/488",
+        covered_expiry_signatures=frozenset(),
+    )
+    expiry_events = tuple(event for event in events if event.kind == "expire")
+
+    assert len(expiry_events) == 2
+    assert {
+        event.scope.exact_addresses[0]
+        for event in expiry_events
+        if event.scope.exact_addresses
+    } == {first, second}
+    assert len({event.event_id for event in expiry_events}) == 2
+    assert all("[ordinals:" in event.event_id for event in expiry_events)
+
+
 def test_replay_xml_expires_2018_11_temporary_content_before_later_permanent_merges() -> None:
     """Later permanent sparse merges must not bake expired 2021/513 content in."""
     replay = pinned_replay("2018/11", mode="legal_pit", quiet=True)

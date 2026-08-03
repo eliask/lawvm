@@ -45,6 +45,24 @@ def legal_address_sort_key(
     )
 
 
+def legal_address_identity_token(address: LegalAddress) -> str:
+    """Return a stable string token for an address-bearing event identity.
+
+    The display form remains the legacy token for ordinary addresses so
+    existing event IDs stay byte-compatible. Ordinal-bearing addresses add
+    their sparse occurrence selectors; otherwise two distinct legal targets
+    would share one event ID or de-duplication signature.
+    """
+
+    rendered = str(address)
+    if not address.ordinals:
+        return rendered
+    ordinal_text = ",".join(
+        f"{index}={ordinal}" for index, ordinal in address.ordinals
+    )
+    return f"{rendered}[ordinals:{ordinal_text}]"
+
+
 def _sort_label_key(label: Optional[str]) -> Tuple[Tuple[int, int, str], ...]:
     """Sort key that orders labels in legal-family order."""
     if not label:

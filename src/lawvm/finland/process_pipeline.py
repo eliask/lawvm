@@ -55,6 +55,7 @@ from lawvm.core.effect_lifecycle import (
     append_unique_effect_refs,
     append_unique_effect_relations,
 )
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.finland.acquisition import amendment_lacks_operative_structure as _amendment_lacks_operative_structure
 from lawvm.finland.apply_ops_boundary import (
     ApplyOpsRequest,
@@ -1723,7 +1724,13 @@ def process_muutoslaki_resolved(
                     covered_expiry_signatures=frozenset(
                         (
                             str(event.group_id or ""),
-                            str(next(iter(event.scope.exact_addresses or ()), "") or ""),
+                            (
+                                legal_address_identity_token(
+                                    next(iter(event.scope.exact_addresses))
+                                )
+                                if event.scope.exact_addresses
+                                else ""
+                            ),
                             str(event.expires or ""),
                         )
                         for event in apply_temporal_events

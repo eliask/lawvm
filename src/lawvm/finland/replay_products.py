@@ -56,7 +56,11 @@ from lawvm.core.timeline_results import (
     Timelines,
     TombstoneRecord,
 )
-from lawvm.core.timeline_addresses import _retarget_version_content
+from lawvm.core.timeline_addresses import (
+    _retarget_version_content,
+    legal_address_identity_token,
+    legal_address_sort_key,
+)
 from lawvm.core.tree_ops import (
     TreeInvariantViolation,
     _kind_str,
@@ -1735,7 +1739,11 @@ def _temporal_events_from_lo_ops(
         if not expires:
             continue
         target_address = op.target
-        target_key = str(target_address) if target_address is not None else ""
+        target_key = (
+            legal_address_identity_token(target_address)
+            if target_address is not None
+            else ""
+        )
         expiry_key = (group_id, target_key, expires)
         if expiry_key in seen_expiry_keys:
             continue
@@ -1779,7 +1787,7 @@ def _merge_temporal_events(
             )
         if event.kind == "expire":
             exact_addresses = tuple(
-                str(address)
+                legal_address_identity_token(address)
                 for address in event.scope.exact_addresses
             )
             return (
@@ -2470,7 +2478,7 @@ def _rekey_timelines_with_migration_events(
                 item.from_address.path[-1][1]
                 if item.from_address.path
                 else "",
-                str(item.from_address),
+                legal_address_sort_key(item.from_address),
             ),
             reverse=True,
         ):
@@ -2481,7 +2489,7 @@ def _rekey_timelines_with_migration_events(
             )
             for source in sorted(
                 source_addresses,
-                key=lambda address: (len(address.path), str(address)),
+                key=lambda address: (len(address.path), legal_address_sort_key(address)),
                 reverse=True,
             ):
                 timeline = projected.get(source)
@@ -2552,7 +2560,7 @@ def _rekey_timelines_with_migration_events(
                 item.from_address.path[-1][1]
                 if item.from_address.path
                 else "",
-                str(item.from_address),
+                legal_address_sort_key(item.from_address),
             ),
         )
         owner_address = owner_event.from_address
@@ -2627,7 +2635,7 @@ def _rekey_timelines_with_migration_events(
                         item.from_address.path[-1][1]
                         if item.from_address.path
                         else "",
-                        str(item.from_address),
+                        legal_address_sort_key(item.from_address),
                     ),
                 )
                 owner_timeline = timelines.get(owner_event.from_address)
@@ -2921,7 +2929,11 @@ def build_replay_products(
     covered_expiry_signatures = frozenset(
         (
             str(event.group_id or ""),
-            str(next(iter(event.scope.exact_addresses or ()), "") or ""),
+            (
+                legal_address_identity_token(next(iter(event.scope.exact_addresses)))
+                if event.scope.exact_addresses
+                else ""
+            ),
             str(event.expires or ""),
         )
         for event in resolved_temporal_events
