@@ -984,6 +984,12 @@ def _apply_ops_to_tree_typed(
             if migration_ledger is not None
             else 0
         )
+        # Preserve the exact state roots around a no-write pass as well as a
+        # landed write.  A required child operation can be structurally
+        # idempotent after an earlier parent recovery; its proof must still
+        # carry a full before/after witness through the group account even
+        # though no write receipt exists.
+        _state_before_ir = state.ir
         if pilot_prewrite_commit is None:
             _apply_result = apply_resolved_op_with_audit(
                 ApplyResolvedOpRequest(
@@ -1190,12 +1196,16 @@ def _apply_ops_to_tree_typed(
             full_tree_before=(
                 _landed_evidence.full_tree_before
                 if _landed_evidence is not None
-                else None
+                else (
+                    _state_before_ir
+                    if _disposition == "NO_APPLY_PASS"
+                    else None
+                )
             ),
             full_tree_after=(
                 _landed_evidence.full_tree_after
                 if _landed_evidence is not None
-                else None
+                else (state.ir if _disposition == "NO_APPLY_PASS" else None)
             ),
             expired_temporary_section_insert_proof=(
                 _landed_evidence.expired_temporary_section_insert_proof

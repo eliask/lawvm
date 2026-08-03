@@ -465,3 +465,45 @@ def test_2008_668_section_5_has_single_o_alakohta() -> None:
     assert text.count("o) varautumiseen käytetyistä resursseista") == 1, (
         "§5 must render the `o)` alakohta exactly once (no duplicate)"
     )
+
+
+@pytest.mark.slow
+def test_2008_668_item_johd_recovery_owns_child_timeline_rows() -> None:
+    """The parent recovery and explicit child no-ops remain fully accounted."""
+    from lawvm.finland.corpus import get_corpus_store
+    from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_request import (
+        ReplayXmlRequest,
+        ReplayXmlSinks,
+        call_replay_xml,
+    )
+
+    try:
+        store = get_corpus_store()
+        if store.read_source("2008/668") is None:
+            pytest.skip("2008/668 not present in reachable corpus")
+    except Exception as exc:
+        pytest.skip(f"corpus not reachable: {type(exc).__name__}")
+
+    lo_ops = []
+    replay = call_replay_xml(
+        replay_xml,
+        request=ReplayXmlRequest(parent_id="2008/668", mode="legal_pit", quiet=True),
+        sinks=ReplayXmlSinks(lo_ops_out=lo_ops),
+    )
+    recovery_rows = {
+        (op.action.value, str(op.target), op.witness_rule_id)
+        for op in lo_ops
+        if op.source.statute_id == "2023/710"
+        and op.witness_rule_id == "fi.timeline.item_johd_recovery_projection.v1"
+    }
+    assert {
+        ("replace", "section:5/subsection:1/paragraph:1/subparagraph:k", "fi.timeline.item_johd_recovery_projection.v1"),
+        ("insert", "section:5/subsection:1/paragraph:1/subparagraph:o", "fi.timeline.item_johd_recovery_projection.v1"),
+    } <= recovery_rows
+    assert not any(
+        row.get("code") == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and row.get("source_statute") == "2023/710"
+        and (row.get("detail") or {}).get("op_id") in {"op_3", "op_9"}
+        for row in replay.source_pathology_rows()
+    )

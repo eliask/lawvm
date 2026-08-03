@@ -463,6 +463,34 @@ def test_apply_resolved_op_audit_records_no_apply_pass() -> None:
     assert result.audit.op_id == "replace_1"
 
 
+def test_structurally_identical_copy_on_write_is_no_apply_pass(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _state()
+
+    def fake_apply_op(current_state: ReplayState, *_args: Any, **_kwargs: Any) -> ReplayState:
+        # Exercise the real copy-on-write shape: a helper can allocate a fresh
+        # root while leaving legal state unchanged.
+        return current_state.with_ir(
+            IRNode(kind=current_state.ir.kind, children=current_state.ir.children)
+        )
+
+    monkeypatch.setattr(
+        "lawvm.finland.apply_resolved_op._apply_op_with_attempt_recorder",
+        fake_apply_op,
+    )
+
+    result = apply_resolved_op_with_audit(
+        _request(state, _rop(muutos_ir=IRNode(kind=IRNodeKind.SECTION, label="1"))),
+        ApplyResolvedOpSinks(),
+    )
+
+    assert result.state.ir == state.ir
+    assert result.state.ir is not state.ir
+    assert result.disposition == "NO_APPLY_PASS"
+    assert result.audit.disposition == "NO_APPLY_PASS"
+
+
 def test_apply_resolved_op_audit_records_successful_apply(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -472,7 +500,10 @@ def test_apply_resolved_op_audit_records_successful_apply(
     def fake_apply_op(current_state: ReplayState, *_args: Any, **_kwargs: Any) -> ReplayState:
         return current_state.with_ir(new_ir)
 
-    monkeypatch.setattr("lawvm.finland.apply_resolved_op.apply_op", fake_apply_op)
+    monkeypatch.setattr(
+        "lawvm.finland.apply_resolved_op._apply_op_with_attempt_recorder",
+        fake_apply_op,
+    )
 
     result = apply_resolved_op_with_audit(
         _request(state, _rop(muutos_ir=IRNode(kind=IRNodeKind.SECTION, label="1"))),
@@ -494,7 +525,10 @@ def test_apply_resolved_op_audit_records_failed_apply_from_failed_sink(
         kwargs["failed_ops_out"].append(object())
         return current_state
 
-    monkeypatch.setattr("lawvm.finland.apply_resolved_op.apply_op", fake_apply_op)
+    monkeypatch.setattr(
+        "lawvm.finland.apply_resolved_op._apply_op_with_attempt_recorder",
+        fake_apply_op,
+    )
 
     result = apply_resolved_op_with_audit(
         _request(state, _rop(muutos_ir=IRNode(kind=IRNodeKind.SECTION, label="1"))),
@@ -550,7 +584,7 @@ def test_undeclared_touch_emits_blocking_finding_with_strict_profile_none() -> N
     import pytest as _pytest
 
     with _pytest.MonkeyPatch.context() as mp:
-        mp.setattr(_mod, "apply_op", fake_apply_op)
+        mp.setattr(_mod, "_apply_op_with_attempt_recorder", fake_apply_op)
         result = _mod.apply_resolved_op_with_audit(request, sinks)
 
     assert result.disposition == "APPLIED"
@@ -606,7 +640,7 @@ def test_soft_failed_op_that_landed_a_mutation_unauthorizes_replay() -> None:
     import pytest as _pytest
 
     with _pytest.MonkeyPatch.context() as mp:
-        mp.setattr(_mod, "apply_op", fake_apply_op)
+        mp.setattr(_mod, "_apply_op_with_attempt_recorder", fake_apply_op)
         result = _mod.apply_resolved_op_with_audit(request, sinks)
 
     assert failed_ops
@@ -794,7 +828,7 @@ def _drive_apply(
         strict_profile=_strict_profile() if strict else None,
     )
     with _pytest.MonkeyPatch.context() as mp:
-        mp.setattr(_mod, "apply_op", fake_apply_op)
+        mp.setattr(_mod, "_apply_op_with_attempt_recorder", fake_apply_op)
         _mod.apply_resolved_op_with_audit(request, sinks)
     return findings
 
@@ -1473,7 +1507,7 @@ def test_s0_02_post_write_gate_exception_blocks_and_not_consistent() -> None:
         strict_profile=None,
     )
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(_mod, "apply_op", fake_apply_op)
+        mp.setattr(_mod, "_apply_op_with_attempt_recorder", fake_apply_op)
         mp.setattr(_mod, "_enforce_per_op_apply_authority", exploding_gate)
         result = apply_resolved_op_with_audit(request, sinks)
 
@@ -1600,7 +1634,7 @@ def test_s0_02_landed_write_with_absent_finding_sink_fails_loud() -> None:
         strict_profile=_strict_profile(),
     )
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(_mod, "apply_op", fake_apply_op)
+        mp.setattr(_mod, "_apply_op_with_attempt_recorder", fake_apply_op)
         with pytest.raises(LandedWriteMissingFindingSinkError):
             apply_resolved_op_with_audit(
                 request, ApplyResolvedOpSinks(mutation_events_out=[])
@@ -1609,7 +1643,7 @@ def test_s0_02_landed_write_with_absent_finding_sink_fails_loud() -> None:
     # sol's post-write RuntimeError reproduction: the fail-loud fires FIRST (before
     # the post-write region), so the write can never read clean with an absent sink.
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(_mod, "apply_op", fake_apply_op)
+        mp.setattr(_mod, "_apply_op_with_attempt_recorder", fake_apply_op)
         mp.setattr(_mod, "_enforce_per_op_apply_authority", exploding_gate)
         with pytest.raises(LandedWriteMissingFindingSinkError):
             apply_resolved_op_with_audit(

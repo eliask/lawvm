@@ -1268,7 +1268,14 @@ def _apply_required_resolved_op(
         # (still ``prev_state``), so no write landed. Soft APPLY_FAILED.
         _log_apply_op_error(request, rop, e)
         return prev_state, "APPLY_FAILED", None
-    if state.ir is prev_state.ir:
+    # ``tree_ops`` is copy-on-write, so a no-op helper may return a fresh root
+    # that is structurally identical to the previous one.  The apply contract
+    # is about legal state, not Python object identity: derive the observed
+    # footprint once and use its emptiness as the landed-write discriminator.
+    observed_paths: TreePaths | None = None
+    if state.ir is not prev_state.ir:
+        observed_paths = diff_ir_paths_identity_pruned(prev_state.ir, state.ir)
+    if not observed_paths:
         # A governed skip or byte/structure-identical application is an
         # explicit no-write pass, not an APPLIED mutation.  Keeping APPLIED
         # here forged a member that appeared to require a receipt even though
@@ -1299,7 +1306,7 @@ def _apply_required_resolved_op(
     # the permissive corpus/bench 0-delta.
     if (
         request.strict_profile is not None
-        and state.ir is not prev_state.ir
+        and observed_paths
         and sinks.findings_out is None
     ):
         raise LandedWriteMissingFindingSinkError(
@@ -1336,9 +1343,6 @@ def _apply_required_resolved_op(
                 source_statute=request.amendment_id,
             )
         undeclared_touch: Optional[MutationAccountingResult] = None
-        observed_paths: TreePaths | None = None
-        if prev_state.ir is not state.ir:
-            observed_paths = diff_ir_paths_identity_pruned(prev_state.ir, state.ir)
         undeclared_touch = cross_check_observed_vs_declared(
             prev_state,
             state,
@@ -1580,7 +1584,9 @@ def cross_check_observed_vs_declared(
     """
     if not OBSERVED_MUTATION_CROSS_CHECK_ENABLED:
         return None
-    if prev_state.ir is new_state.ir:
+    if prev_state.ir is new_state.ir or (
+        observed_paths is not None and not observed_paths
+    ):
         return None
     if observed_paths is None:
         observed_paths = diff_ir_paths_identity_pruned(prev_state.ir, new_state.ir)
@@ -1677,7 +1683,9 @@ def _enforce_per_op_apply_authority(
     permissive (quirks) profile, which records rather than blocks where the audit
     contract says so.
     """
-    if prev_state.ir is new_state.ir:
+    if prev_state.ir is new_state.ir or (
+        observed_paths is not None and not observed_paths
+    ):
         # No state mutation: these gates only police writes that actually landed.
         return
     if findings_out is None:
@@ -3611,7 +3619,9 @@ def _collect_op_write_receipt(
     retained on the signature for the receipt-binding context but no longer gates
     surfacing the boundary finding.
     """
-    if prev_state.ir is new_state.ir:
+    if prev_state.ir is new_state.ir or (
+        observed_paths is not None and not observed_paths
+    ):
         # No landed write: receipts and audits must not grow for this op.
         return None
 

@@ -636,6 +636,9 @@ _EXACT_SUBPARAGRAPH_RECOVERY_RULES: frozenset[str] = frozenset(
 EXACT_SUBPARAGRAPH_RECOVERY_PROJECTION_RULE_ID = (
     "fi.timeline.exact_subparagraph_recovery_projection.v1"
 )
+ITEM_JOHD_RECOVERY_PROJECTION_RULE_ID = (
+    "fi.timeline.item_johd_recovery_projection.v1"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1973,6 +1976,186 @@ def _exact_subparagraph_recovery_projection(
     )
 
 
+def _exact_item_johd_recovery_projections(
+    rop: ResolvedOp,
+    evidence: AppliedGroupMemberEvidence,
+    *,
+    source: OperationSource,
+    amendment_id: str,
+    path_hint: tuple[tuple[str, str], ...] | None,
+) -> tuple[tuple[_ExactSubparagraphRecoveryProjection, ...], str | None]:
+    """Project the direct children carried by an item-intro recovery.
+
+    FI's item-intro apply helper can receive a source paragraph snapshot that
+    contains both the replacement intro and newly authored alakohtas.  The
+    physical write is the containing paragraph, but a paragraph snapshot is
+    not safe timeline authority: preserved siblings would be overwritten by a
+    PIT overlay.  This proof therefore reconstructs the helper's named merge
+    from the typed before/after trees and emits one exact child row per changed
+    intro/subparagraph.  The later explicit child operations in a compound
+    amendment are then correctly accounted as no-write passes when their
+    payload is already present.
+    """
+
+    recovery_rule = RecoveryKind.ITEM_JOHD_CLAIMED_SUBPARAGRAPH_MERGE.value
+    receipt = evidence.write_receipt
+    audit = evidence.write_audit
+    address = rop.resolved_target_address
+    template = rop.op.lo
+    if receipt is None or receipt.recovery_rule_ids != (recovery_rule,):
+        return (), None
+    if (
+        audit is None
+        or address is None
+        or address.special is not FacetKind.INTRO
+        or rop.resolved_target_subitem_label is not None
+        or template is None
+        or template.parse_witness is None
+    ):
+        return (), "exact_item_johd_recovery_shape_invalid"
+    target_path = _normalize_receipt_path_for_comparison(tuple(address.path))
+    if not target_path or target_path[-1][0] != "paragraph":
+        return (), "exact_item_johd_recovery_target_shape_invalid"
+    if evidence.disposition != "APPLIED":
+        return (), "exact_item_johd_recovery_apply_not_applied"
+    if receipt.op_id != (rop.op_id or "") or audit.op_id != receipt.op_id:
+        return (), "exact_item_johd_recovery_write_identity_mismatch"
+    if receipt.action != "replace" or receipt.bound_target_path != target_path:
+        return (), "exact_item_johd_recovery_receipt_target_mismatch"
+    if receipt.landed_primary_path != target_path:
+        return (), "exact_item_johd_recovery_landed_target_mismatch"
+    if (
+        receipt.declared_footprint != (target_path,)
+        or receipt.replaced_paths != (target_path,)
+        or receipt.created_paths
+        or receipt.removed_paths
+        or receipt.consumed_paths
+        or receipt.renumbered_paths
+        or receipt.placeholder_created_paths
+        or receipt.placeholder_consumed_paths
+        or receipt.migration_rule_ids
+        or receipt.fallback_rule_ids
+    ):
+        return (), "exact_item_johd_recovery_receipt_shape_invalid"
+    if audit.audit_status not in {"clean", "qualified"}:
+        return (), "exact_item_johd_recovery_audit_not_authorized"
+    if audit.undeclared_paths or audit.unobserved_declared_paths:
+        return (), "exact_item_johd_recovery_audit_account_mismatch"
+    if evidence.boundary_account.disposition is not FiMutationBoundaryDisposition.CLEAR:
+        return (), "exact_item_johd_recovery_mutation_boundary_violation"
+    binding_reason = _canonical_lo_binding_failure_reason(
+        rop,
+        expected_target_path=target_path,
+        source=source,
+        expected_amendment_id=amendment_id,
+        path_hint=path_hint,
+        expected_target_special=FacetKind.INTRO,
+    )
+    if binding_reason is not None:
+        return (), f"exact_item_johd_recovery_{binding_reason}"
+    if (
+        set(receipt.pre_hashes)
+        != {receipt_address_string(path) for path in receipt.declared_footprint}
+        or set(receipt.post_hashes)
+        != {receipt_address_string(path) for path in receipt.declared_footprint}
+    ):
+        return (), "exact_item_johd_recovery_hash_account_shape_invalid"
+    before_tree = evidence.full_tree_before
+    after_tree = evidence.full_tree_after
+    if before_tree is None or after_tree is None:
+        return (), "exact_item_johd_recovery_full_tree_witness_missing"
+    before_parent = _resolve_canonical_receipt_path(before_tree, target_path)
+    after_parent = _resolve_canonical_receipt_path(after_tree, target_path)
+    if before_parent is None or after_parent is None:
+        return (), "exact_item_johd_recovery_parent_state_missing"
+    if before_parent.kind is not IRNodeKind.PARAGRAPH or after_parent.kind is not IRNodeKind.PARAGRAPH:
+        return (), "exact_item_johd_recovery_parent_kind_invalid"
+
+    source_parent = _find_amend_paragraph(
+        target_path[-1][1],
+        rop.resolved_amend_sub_ir(),
+        rop.muutos_ir,
+    )
+    if source_parent is None:
+        return (), "exact_item_johd_recovery_source_parent_missing"
+    source_children: dict[tuple[str, str], IRNode] = {}
+    for child in source_parent.children:
+        if child.kind is IRNodeKind.SUBPARAGRAPH and child.label:
+            source_children[(child.kind.value, normalized_label_key(child.label))] = child
+        elif child.kind in {IRNodeKind.INTRO, IRNodeKind.CONTENT} and child.label is None:
+            intro = (
+                child
+                if child.kind is IRNodeKind.INTRO
+                else dc_replace(child, kind=IRNodeKind.INTRO)
+            )
+            source_children[(IRNodeKind.INTRO.value, "")] = intro
+    before_children = {
+        (child.kind.value, normalized_label_key(child.label or "")): child
+        for child in before_parent.children
+        if child.kind in {IRNodeKind.INTRO, IRNodeKind.CONTENT, IRNodeKind.SUBPARAGRAPH}
+    }
+    changed_keys = tuple(
+        (child.kind.value, normalized_label_key(child.label or ""))
+        for child in after_parent.children
+        if child.kind in {IRNodeKind.INTRO, IRNodeKind.CONTENT, IRNodeKind.SUBPARAGRAPH}
+        and before_children.get((child.kind.value, normalized_label_key(child.label or ""))) != child
+    )
+    if not changed_keys:
+        return (), "exact_item_johd_recovery_changed_child_account_empty"
+    expected_children = list(before_parent.children)
+    for key, payload in source_children.items():
+        matching_index = next(
+            (
+                index
+                for index, child in enumerate(expected_children)
+                if child.kind.value == key[0]
+                and normalized_label_key(child.label or "") == key[1]
+            ),
+            None,
+        )
+        if matching_index is None:
+            expected_children.append(payload)
+        else:
+            expected_children[matching_index] = payload
+    expected_parent = dc_replace(before_parent, children=tuple(expected_children))
+    if after_parent != expected_parent:
+        return (), "exact_item_johd_recovery_full_tree_transition_mismatch"
+
+    projections: list[_ExactSubparagraphRecoveryProjection] = []
+    for child in after_parent.children:
+        if child.kind not in {IRNodeKind.INTRO, IRNodeKind.CONTENT, IRNodeKind.SUBPARAGRAPH}:
+            continue
+        key = (child.kind.value, normalized_label_key(child.label or ""))
+        if key not in changed_keys:
+            continue
+        payload = source_children.get(key)
+        if payload is None or payload != child:
+            return (), "exact_item_johd_recovery_source_child_mismatch"
+        child_path = target_path + ((child.kind.value, child.label or ""),)
+        projections.append(
+            _ExactSubparagraphRecoveryProjection(
+                target_path=child_path,
+                payload=payload,
+                action=(
+                    StructuralAction.INSERT
+                    if key not in before_children
+                    else StructuralAction.REPLACE
+                ),
+                recovery_rule_id=recovery_rule,
+            )
+        )
+    if not projections:
+        return (), "exact_item_johd_recovery_projection_account_empty"
+    audit_reason = _landed_audit_account_failure_reason(
+        receipt,
+        audit,
+        authorized_rule_ids=frozenset({recovery_rule}),
+    )
+    if audit_reason is not None:
+        return (), f"exact_item_johd_recovery_{audit_reason}"
+    return tuple(projections), None
+
+
 def _exact_sparse_parent_child_recovery_projections(
     rop: ResolvedOp,
     evidence: AppliedGroupMemberEvidence,
@@ -2179,6 +2362,74 @@ def emit_landed_recovery_timeline_ops(
         receipt = evidence.write_receipt
         audit = evidence.write_audit
         source = _timeline_source_for_rop(rop, group_source)
+        item_johd_projections, item_johd_reason = (
+            _exact_item_johd_recovery_projections(
+                rop,
+                evidence,
+                source=source,
+                amendment_id=amendment_id,
+                path_hint=path_hint,
+            )
+        )
+        if item_johd_reason is not None:
+            if source_pathologies_out is not None:
+                source_pathologies_out.append(
+                    build_timeline_export_authority_unresolved_pathology(
+                        source_statute=source.statute_id,
+                        target_path=(
+                            _normalize_receipt_path_for_comparison(
+                                tuple(rop.resolved_target_address.path)
+                            )
+                            if rop.resolved_target_address is not None
+                            else ()
+                        ),
+                        op_id=rop.op_id or "",
+                        reason_code=item_johd_reason,
+                        source_clause=source.raw_text,
+                    )
+                )
+            continue
+        if item_johd_projections:
+            template = rop.op.lo
+            if template is None:
+                raise RuntimeError(
+                    "FI_ITEM_JOHD_RECOVERY_EXPORT_TEMPLATE_VALIDATION_LOST"
+                )
+            for child_index, projection in enumerate(
+                item_johd_projections,
+                start=1,
+            ):
+                lo_ops_out.append(
+                    dc_replace(
+                        template,
+                        op_id=(
+                            "item_johd_recovery_timeline_"
+                            f"{rop.op_id or group_sequence}_{child_index}"
+                        ),
+                        sequence=evidence.apply_sequence,
+                        action=projection.action,
+                        target=LegalAddress(path=projection.target_path),
+                        payload=projection.payload,
+                        anchor=None,
+                        destination=None,
+                        move_destination=None,
+                        text_patch=None,
+                        source=source,
+                        group_id=f"finland-johto:{amendment_id}",
+                        provenance_tags=tuple(
+                            dict.fromkeys(
+                                (
+                                    *template.provenance_tags,
+                                    projection.recovery_rule_id,
+                                    ITEM_JOHD_RECOVERY_PROJECTION_RULE_ID,
+                                )
+                            )
+                        ),
+                        witness_rule_id=ITEM_JOHD_RECOVERY_PROJECTION_RULE_ID,
+                        execution_authorization=None,
+                    )
+                )
+            continue
         sparse_parent_projections, sparse_parent_reason = (
             _exact_sparse_parent_child_recovery_projections(
                 rop,
