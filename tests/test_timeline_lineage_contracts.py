@@ -324,6 +324,46 @@ class TestLineageDagAcyclicity:
         )
         assert_acyclic((e1, e2))  # must not raise
 
+    def test_assert_acyclic_keeps_ordinal_distinct_addresses_distinct(self) -> None:
+        from lawvm.core.timeline_results import assert_acyclic
+
+        # LegalAddress.__str__ is a display form and intentionally omits
+        # ordinal occurrence identity.  These two independent migrations
+        # therefore look like 1 -> 2 and 2 -> 1 when rendered, but are a DAG
+        # over two distinct ordinal-bearing address pairs.
+        section_one_first = LegalAddress(
+            path=(("section", "1"),),
+            ordinals=((0, 1),),
+        )
+        section_two_first = LegalAddress(
+            path=(("section", "2"),),
+            ordinals=((0, 1),),
+        )
+        section_two_second = LegalAddress(
+            path=(("section", "2"),),
+            ordinals=((0, 2),),
+        )
+        section_one_second = LegalAddress(
+            path=(("section", "1"),),
+            ordinals=((0, 2),),
+        )
+        first = MigrationEvent(
+            event_id="m-ordinal-1",
+            kind="move",
+            from_address=section_one_first,
+            to_address=section_two_first,
+            effective="2024-01-01",
+        )
+        second = MigrationEvent(
+            event_id="m-ordinal-2",
+            kind="move",
+            from_address=section_two_second,
+            to_address=section_one_second,
+            effective="2024-01-02",
+        )
+
+        assert_acyclic((first, second))
+
     def test_assert_acyclic_silent_on_reflexive_event(self) -> None:
         from lawvm.core.timeline_results import assert_acyclic
 

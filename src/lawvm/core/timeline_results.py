@@ -111,8 +111,8 @@ class LineageCycleError(Exception):
 def assert_acyclic(migration_events: tuple[MigrationEvent, ...]) -> None:
     """Raise :class:`LineageCycleError` if the migration-event graph has a cycle.
 
-    Nodes are canonical :class:`LegalAddress` values keyed by their string form;
-    edges are non-degenerate ``MigrationEvent`` instances where
+    Nodes are canonical :class:`LegalAddress` values keyed by the typed address
+    itself; edges are non-degenerate ``MigrationEvent`` instances where
     ``from_address != to_address``.  Reflexive events (``from == to``) are
     ignored: a renumber-to-self is a benign identity no-op, not a cycle.
 
@@ -122,19 +122,19 @@ def assert_acyclic(migration_events: tuple[MigrationEvent, ...]) -> None:
     :class:`MaterializationLineagePlan` calls this in ``__post_init__`` so any
     production caller that builds a lineage plan fails loud at construction.
     """
-    adjacency: dict[str, list[MigrationEvent]] = {}
+    adjacency: dict[LegalAddress, list[MigrationEvent]] = {}
     for event in migration_events:
         if event.from_address == event.to_address:
             continue  # reflexive: benign identity no-op
-        adjacency.setdefault(str(event.from_address), []).append(event)
+        adjacency.setdefault(event.from_address, []).append(event)
 
     WHITE, GRAY, BLACK = 0, 1, 2
-    color: dict[str, int] = {}
-    parent_edge: dict[str, MigrationEvent] = {}
+    color: dict[LegalAddress, int] = {}
+    parent_edge: dict[LegalAddress, MigrationEvent] = {}
 
-    def _visit(root: str) -> tuple[MigrationEvent, ...] | None:
+    def _visit(root: LegalAddress) -> tuple[MigrationEvent, ...] | None:
         # Iterative DFS; returns cycle events in chronological order if found.
-        stack: list[tuple[str, int]] = [(root, 0)]
+        stack: list[tuple[LegalAddress, int]] = [(root, 0)]
         color[root] = GRAY
         while stack:
             node, idx = stack[-1]
@@ -142,7 +142,7 @@ def assert_acyclic(migration_events: tuple[MigrationEvent, ...]) -> None:
             if idx < len(edges):
                 stack[-1] = (node, idx + 1)
                 edge = edges[idx]
-                target = str(edge.to_address)
+                target = edge.to_address
                 target_color = color.get(target, WHITE)
                 if target_color == GRAY:
                     # Back-edge: cycle.  Walk parent_edge back from `node` to
@@ -155,7 +155,7 @@ def assert_acyclic(migration_events: tuple[MigrationEvent, ...]) -> None:
                         if p_edge is None:
                             break  # safety: should not happen, but don't hang
                         cycle.append(p_edge)
-                        walker = str(p_edge.from_address)
+                        walker = p_edge.from_address
                     cycle.append(edge)  # closing back-edge
                     return tuple(cycle)
                 if target_color == WHITE and target in adjacency:
