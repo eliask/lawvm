@@ -8206,6 +8206,69 @@ def test_materialize_pit_falls_back_to_permanent_version_after_temporary_expiry(
     assert irnode_to_text(sec) == "permanent text"
 
 
+def test_materialize_pit_suppresses_ordinal_child_expiry_under_parent() -> None:
+    parent_addr = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 1),),
+    )
+    child_addr = LegalAddress(
+        path=(("section", "1"), ("subsection", "1")),
+        ordinals=((0, 1), (1, 1)),
+    )
+    parent_source = OperationSource(
+        statute_id="temporary/parent",
+        enacted="2020-01-01",
+        effective="2020-01-01",
+        expires="2021-01-01",
+    )
+    child_source = OperationSource(
+        statute_id="temporary/child",
+        enacted="2020-01-01",
+        effective="2020-01-01",
+        expires="2021-01-01",
+    )
+    timelines = {
+        parent_addr: ProvisionTimeline(
+            address=parent_addr,
+            versions=(
+                ProvisionVersion(
+                    effective="2020-01-01",
+                    enacted="2020-01-01",
+                    expires="2021-01-01",
+                    variant_kind="temporary",
+                    content=IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="1",
+                        text="temporary parent",
+                    ),
+                    source=parent_source,
+                ),
+            ),
+        ),
+        child_addr: ProvisionTimeline(
+            address=child_addr,
+            versions=(
+                ProvisionVersion(
+                    effective="2020-01-01",
+                    enacted="2020-01-01",
+                    expires="2021-01-01",
+                    variant_kind="temporary",
+                    content=IRNode(
+                        kind=IRNodeKind.SUBSECTION,
+                        label="1",
+                        text="temporary child",
+                    ),
+                    source=child_source,
+                ),
+            ),
+        ),
+    }
+
+    result = materialize_pit_ex(timelines, "2022-01-01")
+
+    assert tuple(tombstone.address for tombstone in result.tombstones) == (parent_addr,)
+
+
 def test_materialize_pit_restores_base_owned_permanent_amendment_after_temporary_chain() -> None:
     """Expired temporary overlays must not erase a durable base-owned provision."""
     base = IRStatute(

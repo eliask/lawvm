@@ -675,24 +675,25 @@ def compile_timelines(
                 node = matches[0]
             return node
 
-        for depth in range(len(target.path) - 1, 0, -1):
-            parent = LegalAddress(path=target.path[:depth])
+        parent = target.parent()
+        while parent is not None:
             parent_timeline = timelines.get(parent)
             if parent_timeline is None:
+                parent = parent.parent()
                 continue
             parent_active = _select_active_cached(parent_timeline, effective).version
-            if parent_active is None or parent_active.content is None:
-                continue
-            resolved = _resolve_relative_path(
-                parent_active.content,
-                target.path[depth:],
-            )
-            if resolved is not None:
-                return dc_replace(
-                    parent_active,
-                    content=resolved,
-                    content_hash=irnode_content_hash(resolved),
+            if parent_active is not None and parent_active.content is not None:
+                resolved = _resolve_relative_path(
+                    parent_active.content,
+                    target.path[len(parent.path) :],
                 )
+                if resolved is not None:
+                    return dc_replace(
+                        parent_active,
+                        content=resolved,
+                        content_hash=irnode_content_hash(resolved),
+                    )
+            parent = parent.parent()
         return None
 
     def _same_wave_migration_destination_event(
@@ -775,8 +776,8 @@ def compile_timelines(
                     return prev_active.expires
                 return ""
 
-        current = LegalAddress(path=target.path[:-1])
-        while current.path:
+        current = target.parent()
+        while current is not None:
             tl = timelines.get(current)
             if tl is not None:
                 prev_active = _select_active_cached(tl, effective).version
@@ -788,7 +789,7 @@ def compile_timelines(
                 # is regime-internal, not a superseding replace).
                 if prev_active is not None and prev_active.expires and prev_active.expires > effective:
                     return prev_active.expires
-            current = LegalAddress(path=current.path[:-1])
+            current = current.parent()
         return ""
 
     # Step 2: apply operations in explicit temporal-carrier order
@@ -2179,10 +2180,11 @@ def _collect_temporary_expiry_tombstones(
         candidate_addresses.add(address)
 
     def _has_tombstoned_ancestor(address: LegalAddress) -> bool:
-        for depth in range(1, len(address.path)):
-            ancestor = LegalAddress(path=address.path[:depth])
+        ancestor = address.parent()
+        while ancestor is not None:
             if ancestor in already_tombstoned or ancestor in candidate_addresses:
                 return True
+            ancestor = ancestor.parent()
         return False
 
     tombstones: list[TombstoneRecord] = []
