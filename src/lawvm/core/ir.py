@@ -145,11 +145,17 @@ class LegalAddress:
     def has_prefix(self, prefix: "LegalAddress") -> bool:
         """Return True when ``prefix`` matches this address path and facet."""
 
+        if self.root != prefix.root:
+            return False
         if not self.has_path_prefix(prefix):
             return False
         if prefix.special:
-            return prefix.special == self.special
-        return True
+            if prefix.special != self.special:
+                return False
+        return all(
+            self.ordinal_at(index) == prefix.ordinal_at(index)
+            for index in range(len(prefix.path))
+        )
 
     def has_path_prefix(self, prefix: "LegalAddress | Tuple[Tuple[str, str], ...]") -> bool:
         """Return True when ``prefix`` matches this address path, ignoring facets."""

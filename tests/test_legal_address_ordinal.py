@@ -125,6 +125,31 @@ def test_parent_preserves_ancestor_ordinals_and_drops_leaf() -> None:
     assert plain_parent is not None and plain_parent.ordinals == ()
 
 
+def test_address_prefix_respects_ordinal_and_root_identity() -> None:
+    first = LegalAddress(
+        path=((_SECTION, "5"), (_ITEM, "1")),
+        ordinals=((0, 1),),
+    )
+    second = LegalAddress(
+        path=((_SECTION, "5"), (_ITEM, "1")),
+        ordinals=((0, 2),),
+    )
+    first_prefix = LegalAddress(
+        path=((_SECTION, "5"),),
+        ordinals=((0, 1),),
+    )
+    supplement_prefix = LegalAddress(
+        path=((_SECTION, "5"),),
+        ordinals=((0, 1),),
+        root="supplements",
+    )
+
+    assert first.has_prefix(first_prefix)
+    assert not second.has_prefix(first_prefix)
+    assert first.has_path_prefix(first_prefix)
+    assert not first.has_prefix(supplement_prefix)
+
+
 # ---------------------------------------------------------------------------
 # Resolver: resolve_with_ordinals
 # ---------------------------------------------------------------------------
