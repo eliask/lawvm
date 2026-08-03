@@ -1119,6 +1119,51 @@ def _at_phrase_end(scan: _Scan) -> bool:
     return t.cat in ("END", "END_SENTINEL_SPAN")
 
 
+_APPENDIX_RESIDUE_FILLER = frozenset(
+    {
+        "COMMA",
+        "CONJ",
+        "DASH",
+        "SEKA",
+        "UUSI",
+        "LIITE",
+        "NUM",
+        "LETTER",
+        "END",
+        "END_SENTINEL_SPAN",
+    }
+)
+
+
+def _terminal_uusi_liite_residue_start(scan: _Scan, hard: int) -> int | None:
+    """Locate a terminal ``[sep] uusi liite [numbers]`` residue.
+
+    The incumbent parser accepts the operative section/chapter arms before this
+    construction and then drops the appendix arm.  The grammar must therefore
+    bound its current arm's structural scan at the separator that opens this
+    *known benign* residue, while still declining any tail containing another
+    legal structural noun.  This helper is intentionally narrower than the
+    general appendix recognizer: it only recognizes an explicit ``uusi liite``
+    arm and requires the rest of the stream to contain appendix label fragments
+    and separators through the clause terminator.
+    """
+    toks = scan.cur.tokens
+    start = scan.pos
+    for i in range(start, min(hard, len(toks))):
+        if toks[i].cat != "UUSI":
+            continue
+        if i > start and toks[i - 1].cat not in {"COMMA", "CONJ", "SEKA", "DASH"}:
+            continue
+        if i + 1 >= hard or toks[i + 1].cat != "LIITE":
+            continue
+        for token in toks[i:hard]:
+            if token.cat not in _APPENDIX_RESIDUE_FILLER:
+                break
+        else:
+            return i if i == start else i - 1
+    return None
+
+
 def recognize_bare_uusi_whole_target(
     scan: _Scan, chapter: str, part: str
 ) -> Optional[list[InsNode]]:
@@ -1164,7 +1209,11 @@ def recognize_bare_uusi_whole_target(
     # to the next VERB / END. (Provenance spans are deliberately NOT scanned — they
     # legitimately trail the target and are left for the outer separator loop.)
     hard = _next_verb_or_end(scan)
-    if _phrase_has_oos_token(scan, hard, _OOS_STRUCTURAL_CATS):
+    appendix_residue_start = _terminal_uusi_liite_residue_start(scan, hard)
+    structural_scan_end = (
+        hard if appendix_residue_start is None else appendix_residue_start
+    )
+    if _phrase_has_oos_token(scan, structural_scan_end, _OOS_STRUCTURAL_CATS):
         return None
 
     if not _consume_uusi(scan):
@@ -2460,6 +2509,26 @@ def _fold_doc_section_continuation(
         if _sep(scan) is None:
             scan.goto(cont_saved)
             return True
+        # A clean chapter insertion may precede a terminal ``uusi liite`` arm:
+        # ``lakiin uusi 29 a §, uusi 10 a luku ja uusi liite 4``.  The legacy
+        # parser keeps the section and chapter nodes and drops the appendix
+        # arm.  Let the driver own the chapter arm separately, but bound this
+        # DOC-level fold before the known benign appendix residue so it does not
+        # reject the whole preceding batch merely because LIITE is downstream.
+        chapter_probe = scan.pos
+        doc_token = scan.peek()
+        if doc_token is not None and doc_token.cat == "DOC" and doc_token.case == "ILL":
+            scan.advance()
+        if _consume_uusi(scan):
+            chapter_nums = _number_list(scan)
+            if chapter_nums and _at_cat_case(scan, "LUKU", "NOM"):
+                scan.advance()
+                if _terminal_uusi_liite_residue_start(
+                    scan, _next_verb_or_end(scan)
+                ) is not None:
+                    scan.goto(cont_saved)
+                    return True
+        scan.goto(chapter_probe)
         # A chapter-scoped heading arm can be folded away by the legacy target
         # list when a later insertion remains operative.  Keep that exact
         # residue behavior here, before the DOC/whole-section continuation

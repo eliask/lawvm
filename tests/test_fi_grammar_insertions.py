@@ -469,6 +469,35 @@ def test_real_2021_387_reinstated_doc_insert_chain_is_zero_delta() -> None:
     assert report.equal, report.summary()
 
 
+def test_terminal_uusi_liite_residue_preserves_prior_chapter_insert() -> None:
+    """A dropped appendix tail must not hide preceding section/chapter inserts."""
+    text = "lisätään lakiin uusi 29 a §, uusi 10 a luku ja uusi liite 4"
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, report.summary()
+
+
+def test_real_2018_1166_terminal_uusi_liite_residue_is_zero_delta() -> None:
+    """Pin the production chain that motivated the terminal appendix boundary."""
+    from pathlib import Path
+
+    from farchive import Farchive
+
+    from lawvm.finland.metadata import get_johtolause
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+    from lawvm.tools.parse_bench import _archive_path
+
+    archive_path = Path(_archive_path())
+    if not archive_path.exists():
+        pytest.skip("canonical Finland farchive is unavailable")
+    store = TransparentCorpusStore(Farchive(archive_path, readonly=True))
+    xml = store.read_source("2018/1166") or store.read_amendment("2018/1166")
+    if not xml:
+        pytest.skip("2018/1166 is absent from the canonical Finland farchive")
+    text = get_johtolause(xml)
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, report.summary()
+
+
 def test_whole_section_insert_carries_section_witness() -> None:
     model = parse_text_with("lisätään lakiin uusi 5 a § seuraavasti:", new_parser.parse)
     (vg,) = model.verb_groups
