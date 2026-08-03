@@ -124,6 +124,9 @@ TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0 = (
 TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ALL_WRITE_PROFILE_RC0 = (
     "lawvm.transition_account_validation.ordered_multi_member_all_write.rc0"
 )
+TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ONE_AUTHORIZED_NOOP_PROFILE_RC0 = (
+    "lawvm.transition_account_validation.ordered_multi_member_one_authorized_noop.rc0"
+)
 
 
 def occupancy_slot_identity_for_resolver_path(target_path: TreePath) -> SlotIdentity:
@@ -864,15 +867,18 @@ def _is_supported_rc0_validation_profile(validation_profile_id: str) -> bool:
         validation_profile_id == TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0
         or validation_profile_id
         == TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ALL_WRITE_PROFILE_RC0
+        or validation_profile_id
+        == TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ONE_AUTHORIZED_NOOP_PROFILE_RC0
     )
 
 
 def _empty_all_write_profile_lane_mismatch(
     content: _TransitionAccountContentRC0,
+    *,
+    allow_authorized_noops: bool = False,
 ) -> tuple[str, str] | None:
     empty_lanes = (
         ("migrations", content.migrations),
-        ("authorized_noops", content.authorized_noops),
         ("rejected_items", content.rejected_items),
         ("residuals", content.residuals),
     )
@@ -882,6 +888,11 @@ def _empty_all_write_profile_lane_mismatch(
                 carrier_path,
                 f"RC0 requires an empty {carrier_path} lane",
             )
+    if not allow_authorized_noops and content.authorized_noops:
+        return (
+            "authorized_noops",
+            "RC0 requires an empty authorized_noops lane",
+        )
     return None
 
 
@@ -934,12 +945,61 @@ def _rc0_profile_mismatch(
                     "ordered-multi-member RC0 requires exactly one "
                     f"{carrier_path} entry per subject member",
                 )
+    elif (
+        profile_id
+        == TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ONE_AUTHORIZED_NOOP_PROFILE_RC0
+    ):
+        if content.execution_subject.kind is not SubjectKind.ATOMIC_GROUP:
+            return (
+                "execution_subject.kind",
+                "ordered-multi-member authorized-noop RC0 requires an ATOMIC_GROUP subject",
+            )
+        member_count = len(content.execution_subject.members)
+        if member_count < 2:
+            return (
+                "execution_subject.members",
+                "ordered-multi-member authorized-noop RC0 requires at least two subject members",
+            )
+        if len(content.authorized_noops) != 1:
+            return (
+                "authorized_noops",
+                "ordered-multi-member authorized-noop RC0 requires exactly one authorized no-op",
+            )
+        for carrier_path, lane in (
+            ("closed_operation_subjects", content.closed_operation_subjects),
+            ("resolver_bindings", content.resolver_bindings),
+            ("mutation_boundary_proofs", content.mutation_boundary_proofs),
+            ("accepted_items", content.accepted_items),
+        ):
+            if len(lane) != member_count:
+                return (
+                    carrier_path,
+                    "ordered-multi-member authorized-noop RC0 requires exactly one "
+                    f"{carrier_path} entry per subject member",
+                )
+        for carrier_path, lane in (
+            ("write_receipts", content.write_receipts),
+            ("observed_write_audits", content.observed_write_audits),
+            ("occupancy_proofs", content.occupancy_proofs),
+        ):
+            if len(lane) != member_count - 1:
+                return (
+                    carrier_path,
+                    "ordered-multi-member authorized-noop RC0 requires exactly one "
+                    f"{carrier_path} entry per non-no-op subject member",
+                )
     else:
         return (
             "validation_profile_id",
             f"unsupported private RC0 validation profile: {profile_id}",
         )
-    return _empty_all_write_profile_lane_mismatch(content)
+    return _empty_all_write_profile_lane_mismatch(
+        content,
+        allow_authorized_noops=(
+            profile_id
+            == TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ONE_AUTHORIZED_NOOP_PROFILE_RC0
+        ),
+    )
 
 
 class TransitionAccountValidationStatusRC0(StrEnum):
@@ -3144,6 +3204,7 @@ def preflight_transition_account_inputs(
     occupancy_proofs: tuple[OccupancyProofRecord, ...],
     accepted_items: tuple[AcceptedAccountItem, ...],
     coverage: CoverageCertificate,
+    allow_ordered_authorized_noops: bool = False,
 ) -> CoreTransitionAccountPreflightOutcome:
     """Preflight exact partial joins and emit only a compact RC commitment.
 
@@ -3619,16 +3680,29 @@ def preflight_transition_account_inputs(
                 )
 
         captured_authorized_noops = captured.authorized_noops.records
-        if captured_authorized_noops and (
-            len(captured.subject.members) != 1
-            or len(captured_authorized_noops) != 1
-        ):
-            return _rejected(
-                TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_LANE_NOT_ADMITTED,
-                "the current authorized-noop preflight admits exactly one "
-                "no-op over one singleton execution subject",
-                carrier_path="authorized_noops",
-            )
+        if captured_authorized_noops:
+            if allow_ordered_authorized_noops:
+                if (
+                    captured.subject.subject.kind is not SubjectKind.ATOMIC_GROUP
+                    or len(captured.subject.members) < 2
+                    or len(captured_authorized_noops) != 1
+                ):
+                    return _rejected(
+                        TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_LANE_NOT_ADMITTED,
+                        "the ordered authorized-noop profile admits exactly one "
+                        "no-op over a multi-member ATOMIC_GROUP subject",
+                        carrier_path="authorized_noops",
+                    )
+            elif (
+                len(captured.subject.members) != 1
+                or len(captured_authorized_noops) != 1
+            ):
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_LANE_NOT_ADMITTED,
+                    "the current authorized-noop preflight admits exactly one "
+                    "no-op over one singleton execution subject",
+                    carrier_path="authorized_noops",
+                )
         authorized_noop_keys = tuple(
             record.subject_leaf_hash for record in captured_authorized_noops
         )
@@ -4192,6 +4266,10 @@ def validate_transition_account_rc0(
         occupancy_proofs=occupancy_proofs,
         accepted_items=accepted_items,
         coverage=coverage,
+        allow_ordered_authorized_noops=(
+            profile_id
+            == TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ONE_AUTHORIZED_NOOP_PROFILE_RC0
+        ),
     )
     if type(outcome) is CoreTransitionAccountChecksPassed:
         profile_mismatch = _rc0_profile_mismatch(
@@ -4273,6 +4351,9 @@ __all__ = [
     "CoreTransitionAccountChecksPassed",
     "CoreTransitionAccountPreflightOutcome",
     "TRANSITION_ACCOUNT_PREFLIGHT_PROFILE_ID",
+    "TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0",
+    "TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ALL_WRITE_PROFILE_RC0",
+    "TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ONE_AUTHORIZED_NOOP_PROFILE_RC0",
     "TransitionSelectionCoordinates",
     "TransitionAccountPreflightRejectionCode",
     "TransitionAccountPreflightRejection",

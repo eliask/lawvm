@@ -2959,6 +2959,54 @@ def test_rc0_validation_requires_explicit_ordered_multi_member_profile() -> None
     )
 
 
+def test_rc0_ordered_multi_member_profile_accepts_one_authorized_noop() -> None:
+    subject = _atomic_subject()
+    before, after = _landed_states("before", "after")
+    first_boundary = _mutation_boundary_evidence(subject, before, after).frames[0]
+    second_boundary = _mutation_boundary_evidence(subject, after, after).frames[1]
+    boundary = AccountLocalMutationBoundaryEvidence(
+        frames=(first_boundary, second_boundary)
+    )
+    proof_records = _mutation_boundary_proofs(subject, boundary)
+    resolver_evidence = _resolver_evidence(subject)
+    no_op_member = subject.members[1]
+    no_op_resolver = resolver_evidence.resolver_bindings[1]
+    no_op = _authorized_noop(
+        member_ordinal=no_op_member.member_ordinal,
+        subject_leaf_hash=no_op_member.member_leaf_hash,
+        resolver_binding_id=no_op_resolver.binding.binding_id,
+        mutation_boundary_proof_id=proof_records[1].proof.proof_id,
+    )
+    profile_id = (
+        transition_account_validation_module
+        .TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ONE_AUTHORIZED_NOOP_PROFILE_RC0
+    )
+
+    result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        occurrence_population=_occurrence_population(subject),
+        resolver_evidence=resolver_evidence,
+        landed_evidence=AccountLocalLandedEvidence(
+            frames=(_landed_frame(subject, before, after),)
+        ),
+        mutation_boundary_evidence=boundary,
+        authorized_noops=(no_op,),
+        occupancy_proofs=_occupancy_proofs(subject)[:1],
+        rc0_validation=True,
+        rc0_validation_profile_id=profile_id,
+    )
+
+    assert type(result) is TransitionAccountValidationResultRC0
+    assert result.validation_status is TransitionAccountValidationStatusRC0.VERIFIED
+    assert result.validation_profile_id == profile_id
+    assert result.account is not None
+    assert result._core_checks is not None
+    assert result._core_checks.retained_authorized_noops == (no_op,)
+    assert len(result._core_checks._captured_content.write_receipts) == 1
+
+
 def test_rc0_ordered_multi_member_profile_rejects_singleton_without_fallback() -> None:
     subject = _subject()
     before, after = _landed_states()

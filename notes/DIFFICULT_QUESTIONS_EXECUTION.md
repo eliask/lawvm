@@ -150,11 +150,50 @@ operation witness can justify a semantic repair. The five pre-classification
 multiple successors rather than choosing by event order, with a synthetic regression), not
 benchmark exclusions or a missing precedence rule.
 
+## Current-head measurement bundle (2026-08-03; measured at `5d854a525`)
+
+This is the current reproducibility snapshot for the exact LawVM head before the new neutral-account
+profile commit. The Finland source manifest remains
+`1e42b9c1b2c30c7abe1af2cdb29c695fb5bfb2b450f0831bd85941e1563ca8c8`. Heavy runs used bounded
+`systemd-run --user --scope` cgroups; these artifacts are evidence, not release or replay authority.
+
+* **Full FI `legal_pit` benchmark:** 3,544 `OK` rows, one `NO_TRUTH` row (`2017/368`), and one
+  blocking compile failure (`1998/238`, `2000/588:fi_cross_act_commencement_target_unqualified`).
+  Mean structural similarity is `0.9729479677` (2.7052% error), mean Levenshtein similarity
+  `0.9937627429`, and 2,458 rows are perfect. Run label `current-head-20260803`; CSV, evidence,
+  and diagnostics SHA-256 are respectively
+  `39f76c222f91f80130cd9d892b765023a50c96b3a208b2dedc2565cf7f28ec91`,
+  `19ef35a26d6ca5652994df58f5de91e99411ae22aa22a29c2e811ed2eda85cb9`, and
+  `a400fbfe43896af81edefbd6a7efc6f07bc3b3c3e048fa7b012f1fd752b82004`.
+* **Parser census:** 48,022 scanned, 32,358 amendment clauses, 31,035 clean, 1,323 dropped,
+  and 95.911% grammar coverage. The largest typed residue tiers are `unmatched_section=1,177`
+  and `verb_no_op=573`. JSON SHA-256:
+  `bbf4cf5f986d1b3ac60b1d6288caaa1a5b00fccabba4c2f95873d3b3b078c500`.
+* **Fallback/PIT impact:** 58,691 `johtolause` rows and 24,498 fallback firings partition as
+  `NON_AMENDMENT=23,994`, `LOAD_BEARING=504`, `MIGRATABLE=0`. Of the 504 load-bearing rows,
+  `PIT_VERSION_EMITTED=389`, `REPLAY_FAILED=61`, `NO_CANONICAL_OPERATION=44`,
+  `OPERATION_FAILED=6`, and `NOT_INDEXED=4`. The impact JSON SHA-256 is
+  `b5966debd2c54fe1a3157ec5c83a8b79c79295287e1cd7f91a0c3b320c3f2793`.
+* **Scope-confidence producer map:** 3,546 attempted and 3,545 compiled statutes; 32,099
+  pre-fix rows, 29,060 evidence rows, and 3,039 residuals. Residuals are
+  `producer_family_not_selected=2,968` (principally `recovered:body`/`recovered:scope`) and
+  `resolved_target_changed=71` (`grammar_no_recovery`). The eight historical scope witnesses
+  remain at zero residual. Full-map JSON SHA-256:
+  `909bbff24b2e6e19c42b0a6364d313b5d225302f2e85d65dea53db2980f83487`; the known typed
+  cross-act failure means the map covers the succeeded subset only.
+* **CTSF FI #183:** `PASS`, with the frozen nine-row residual set and no new billable, typed,
+  or resolved moves. JSON SHA-256: `3e047762dbf1908cb635565e636e709d75a42413e82ce36cb5effa12c14b0124`.
+* **Top-100 structural triage:** 799 oracle-stale sections, 451 editorial-convention sections,
+  338 source-pathology sections, 105 source-incomplete/reachability sections, and 139
+  replay-missing sections; only 37 sections are class-A candidates. JSON SHA-256:
+  `828133b048dcc0ccd7040e6eb79ea08179800ed8f9f2bcea217519ffaf056e44`. This confirms that
+  parser work must follow replay/PIT impact and source witnesses, not zero-fallback or raw score.
+
 ## Ranked work, with decisions
 
 | Rank | Difficult question | Decision / current state | Closure evidence |
 |---:|---|---|---|
-| 1 | Can any candidate, report, or source-use authorization mutate replay without completing the promotion chain? | **Contained; vertical completion open.** [PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md](PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md) separates non-granting assessment, neutral account validation/reconstruction, isolated dry-run/adjudication evidence, and exact-head process-local admission. The neutral dossier boundary now checks content-addressed assessment, dry-run, and adjudication links as well as the selected claim; `ExecutionAuthorization`, legacy permits, and landed writes do not grant mutation authority. | Compose the existing FI carriers in production without adding another family; the FI strict consolidated-law promotion path remains blocked, and actual receipts must equal the admitted transition. |
+| 1 | Can any candidate, report, or source-use authorization mutate replay without completing the promotion chain? | **Contained; vertical completion open.** [PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md](PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md) separates non-granting assessment, neutral account validation/reconstruction, isolated dry-run/adjudication evidence, and exact-head process-local admission. The neutral dossier boundary now checks content-addressed assessment, dry-run, and adjudication links as well as the selected claim; `ExecutionAuthorization`, legacy permits, and landed writes do not grant mutation authority. Core RC0 now has explicit singleton, ordered all-write, and ordered one-authorized-no-op validation profiles; each remains evidence-plane only. | Compose the existing FI carriers in production without adding another family; the FI strict consolidated-law promotion path remains blocked, and actual receipts must equal the admitted transition. |
 | 2 | What does HE `ReferenceExact` actually certify? | **Resolved by separation.** Native LawVM promotion proves `(action,target,payload)` for 61 cells in the frozen cohort. The wire certifies declared `/ToUnicode` payload equality for 44. The new operation overlay durably carries the native proof and cannot enter the wire or authorize replay. | Overlay count equals native RX; overlay loci are a subset of native RX; no payload text; no action/target appears in wire; both lineage ids and equivalence id retained. |
 | 3 | May born-digital official HE XML be used when no independent same-representation reference exists? | **Resolved as source-use, not documentary truth.** Authored pins plus manifestation identity can authorize the official source as input. Result remains `Unresolved(NO_INDEPENDENT_REFERENCE)`, unadjudicated, no-replay. | Live CLI happy path and tampered-manifestation full-path rejection; policy matrices; production module-role reachability. |
 | 4 | Why are the 44 wire RX cells **not visible-PDF exactness**, and what independent audit could add that evidence? | **Human frontier.** No machine path using the same pixels/text extraction is independent enough. Execute the already-ready blinded 44/44 audit only with registered human engine, sealed Stage A, credential, and exact census completeness. Until then K-22A remains open. | 44 sealed commitments followed by 44 typed verdicts; exact audit-id set equality; no pre-reveal candidate access; report-only statistical bound, never an authority gate. |
