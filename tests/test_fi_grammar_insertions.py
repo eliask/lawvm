@@ -491,6 +491,47 @@ def test_real_2007_1464_named_document_insert_heading_chain_is_zero_delta() -> N
     assert report.equal, report.summary()
 
 
+def test_doc_insertion_drops_terminal_appendix_reinstatement_residue() -> None:
+    """Keep an operative DOC insert when the legacy tail drops a C appendix."""
+    text = (
+        "lisätään 1 §:ään uusi 2 momentti, asetukseen uusi 142 a § ja "
+        "asetuksesta mainitulla 16 päivänä kesäkuuta 1995 annetulla asetuksella "
+        "kumotun C liitteen tilalle uusi C liite seuraavasti:"
+    )
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, report.summary()
+
+    model = parse_text_with(text, new_parser.parse)
+    labels = [
+        node.label
+        for node in model.verb_groups[0].nodes
+        if isinstance(node, SurfaceInsertion)
+    ]
+    assert labels == ["1", "142a"]
+
+
+def test_real_1996_473_terminal_appendix_reinstatement_is_zero_delta() -> None:
+    """Pin the large production chain that exposed the terminal residue."""
+    from pathlib import Path
+
+    from farchive import Farchive
+
+    from lawvm.finland.metadata import get_johtolause
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+    from lawvm.tools.parse_bench import _archive_path
+
+    archive_path = Path(_archive_path())
+    if not archive_path.exists():
+        pytest.skip("canonical Finland farchive is unavailable")
+    store = TransparentCorpusStore(Farchive(archive_path, readonly=True))
+    xml = store.read_source("1996/473") or store.read_amendment("1996/473")
+    if not xml:
+        pytest.skip("1996/473 is absent from the canonical Finland farchive")
+    text = get_johtolause(xml)
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, report.summary()
+
+
 def test_terminal_uusi_liite_residue_preserves_prior_chapter_insert() -> None:
     """A dropped appendix tail must not hide preceding section/chapter inserts."""
     text = "lisätään lakiin uusi 29 a §, uusi 10 a luku ja uusi liite 4"

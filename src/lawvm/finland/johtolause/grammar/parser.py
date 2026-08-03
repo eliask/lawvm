@@ -258,11 +258,11 @@ def _restamp_mixed_insertion_batch(
     this repair to the insertion arms before that residue; a later re-anchored
     insert keeps its own arm-local witness.
 
-    A leading ``STATUTE_NAME_SPAN`` sentinel is a distinct legacy batch shape:
-    the incumbent parser stamps each named-document insertion at its own target
-    arm, even when a typed heading placement occurs between the insertions.  In
-    that shape the local insertion witnesses are already authoritative and must
-    not be widened to the whole mixed list.
+    A leading ``STATUTE_NAME_SPAN`` sentinel is a distinct legacy batch shape,
+    and the ``fi.heading_edelle_luvun_otsikko`` heading witness independently
+    identifies the same arm-local stamping behavior.  In those shapes the
+    local insertion witnesses are already authoritative and must not be widened
+    to the whole mixed list.
     """
     if not any(isinstance(node, SurfaceHeadingPlacement) for node in nodes):
         return nodes
@@ -273,6 +273,13 @@ def _restamp_mixed_insertion_batch(
     # the whole mixed target-list span.
     if not any(
         isinstance(node, SurfaceInsertion) and node.sub_target is None
+        for node in nodes
+    ):
+        return nodes
+    if any(
+        isinstance(node, SurfaceHeadingPlacement)
+        and node.witness is not None
+        and node.witness.rule_id == "fi.heading_edelle_luvun_otsikko"
         for node in nodes
     ):
         return nodes
@@ -2993,6 +3000,8 @@ def _parse_verb_group(
             # re-introduces trailing appendix / table arms the old parser keeps —
             # decline. A SECTION batch legitimately reads a trailing out-of-family
             # arm as residue the old section path also drops — do not fail-loud.
+            if kind == "insertion" and _insertion_tail_is_appendix_drop(scan):
+                break
             if kind == "insertion" and not _tail_is_benign(scan):
                 raise OutOfScope("undecodable insertion tail (no separator)")
             if _try_skip_whole_provenance_remention_run(scan):
@@ -4026,6 +4035,7 @@ _APPENDIX_DROP_FILLER = frozenset(
         "DOC",
         "WORD",
         "UUSI",
+        "TILALLE",
         "NUM",
         "LETTER",
         "DASH",
