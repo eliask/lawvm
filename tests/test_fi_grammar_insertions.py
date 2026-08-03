@@ -1598,6 +1598,50 @@ def test_bare_uusi_recovery_owns_trailing_anaphoric_heading_residue() -> None:
     assert report.equal, f"delta on {text!r}:\n{report.summary()}"
 
 
+def test_bare_uusi_recovery_keeps_repeated_anaphoric_heading_chain() -> None:
+    # Each ``sen edelle uusi väliotsikko`` is a zero-node presentation residue;
+    # the following ``uusi`` arm remains an operative whole-section insert. The
+    # boundary helper closes one arm at a time and leaves later inserts to the
+    # normal typed recognizer.
+    text = (
+        "lisätään lakiin uusi 2 a § ja sen edelle uusi väliotsikko, uusi 5 § "
+        "ja sen edelle uusi väliotsikko, uusi 6 § ja sen edelle uusi väliotsikko "
+        "sekä uusi 7 §"
+    )
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, f"delta on {text!r}: {report.summary()}"
+    model = parse_text_with(text, new_parser.parse)
+    labels = [
+        node.label
+        for group in model.verb_groups
+        for node in group.nodes
+        if isinstance(node, SurfaceInsertion)
+    ]
+    assert labels == ["2a", "5", "6", "7"]
+
+
+def test_real_2005_795_repeated_anaphoric_heading_chain_is_zero_delta() -> None:
+    """Pin the production chain with three dropped anaphoric heading arms."""
+    from pathlib import Path
+
+    from farchive import Farchive
+
+    from lawvm.finland.metadata import get_johtolause
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+    from lawvm.tools.parse_bench import _archive_path
+
+    archive_path = Path(_archive_path())
+    if not archive_path.exists():
+        pytest.skip("canonical Finland farchive is unavailable")
+    store = TransparentCorpusStore(Farchive(archive_path, readonly=True))
+    xml = store.read_source("2005/795") or store.read_amendment("2005/795")
+    if not xml:
+        pytest.skip("2005/795 is absent from the canonical Finland farchive")
+    text = get_johtolause(xml)
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, report.summary()
+
+
 def test_bare_uusi_recovery_declines_on_explicit_target_heading_fold() -> None:
     # Self-guard control: the NON-anaphoric ``N §:n edelle uusi väliotsikko`` form
     # (an explicit §:GEN target before EDELLA) is one the old parser folds into the

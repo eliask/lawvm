@@ -1230,6 +1230,13 @@ def _terminal_appendix_reinstatement_residue(scan: _Scan, start: int) -> bool:
     return saw_source_liite and saw_tilalle and saw_uusi and saw_new_liite
 
 
+# Anaphor pronouns (``sen`` / ``niiden`` …) that introduce the placement of a new
+# heading relative to the JUST-INSERTED section(s).  Keep this vocabulary local to
+# the typed residue recognizers: a generic WORD + ``edellä`` predicate would make
+# arbitrary prose a legal continuation boundary.
+_ANAPHOR_HEADING_LEMMAS = frozenset({"se", "sen", "ne", "niiden", "niitä"})
+
+
 def _explicit_heading_continuation_start(scan: _Scan, hard: int) -> int | None:
     """Locate a separator-led explicit ``§:n edelle uusi otsikko`` arm.
 
@@ -1267,6 +1274,57 @@ def _explicit_heading_continuation_start(scan: _Scan, hard: int) -> int | None:
         if j >= hard or toks[j].cat not in {"OTSIKKO", "VALIOTSIKKO"}:
             continue
         return target_start - 1
+    return None
+
+
+def _anaphoric_heading_continuation_start(scan: _Scan, hard: int) -> int | None:
+    """Locate the first separator-led anaphoric heading residue.
+
+    A bare whole-target insertion may be followed by a *chain* of dropped
+    presentation residues, for example ``uusi 5 § ja sen edelle uusi
+    väliotsikko, uusi 6 § ja sen edelle uusi väliotsikko``.  The existing
+    terminal-residue helper intentionally handles only one residue; using it as
+    the whole-target guard therefore over-declines a real continuation chain.
+
+    This helper only returns a boundary for the exact typed residue shape the
+    parser driver already consumes without minting a node:
+
+    ``[separator] <known anaphor> EDELLA [UUSI] [N LUKU:GEN] (OTSIKKO|VALIOTSIKKO)``.
+
+    The returned index is the leading separator, so the current insertion arm
+    closes before the residue and the outer loop owns both the residue and any
+    following insertion arm.  Unknown words, explicit ``§:GEN edelle`` targets,
+    and malformed heading payloads fail closed and leave the clause out of scope.
+    """
+    toks = scan.cur.tokens
+    start = scan.pos
+    separators = {"COMMA", "CONJ", "SEKA", "DASH"}
+    for edella_idx in range(start, min(hard, len(toks))):
+        if toks[edella_idx].cat != "EDELLA" or edella_idx == 0:
+            continue
+        anaphor = toks[edella_idx - 1]
+        if (
+            anaphor.cat != "WORD"
+            or (anaphor.lemma or anaphor.text).lower() not in _ANAPHOR_HEADING_LEMMAS
+        ):
+            continue
+        leading = edella_idx - 2
+        if leading < start or toks[leading].cat not in separators:
+            continue
+
+        j = edella_idx + 1
+        if j < hard and toks[j].cat == "UUSI":
+            j += 1
+        if j < hard and toks[j].cat == "NUM":
+            j += 1
+            if j < hard and toks[j].cat == "LETTER":
+                j += 1
+            if j < hard and toks[j].cat == "LUKU" and toks[j].case == "GEN":
+                j += 1
+        elif j < hard and toks[j].cat == "LUKU" and toks[j].case == "GEN":
+            j += 1
+        if j < hard and toks[j].cat in {"OTSIKKO", "VALIOTSIKKO"}:
+            return leading
     return None
 
 
@@ -1317,9 +1375,14 @@ def recognize_bare_uusi_whole_target(
     hard = _next_verb_or_end(scan)
     appendix_residue_start = _terminal_uusi_liite_residue_start(scan, hard)
     heading_continuation_start = _explicit_heading_continuation_start(scan, hard)
+    anaphoric_heading_start = _anaphoric_heading_continuation_start(scan, hard)
     boundaries = tuple(
         boundary
-        for boundary in (appendix_residue_start, heading_continuation_start)
+        for boundary in (
+            appendix_residue_start,
+            heading_continuation_start,
+            anaphoric_heading_start,
+        )
         if boundary is not None
     )
     structural_scan_end = min(boundaries, default=hard)
@@ -1612,15 +1675,6 @@ def _whole_target_arm_boundary(scan: _Scan, hard: int) -> int:
             return i
         i += 1
     return hard
-
-
-# Anaphor pronouns (``sen`` / ``niiden`` …) that introduce the placement of a new
-# heading relative to the JUST-INSERTED section(s): ``[uusi N §] ja sen edelle uusi
-# väliotsikko``. The old parser consumes this tail but mints NO heading node for the
-# anaphoric form, dropping it entirely; the grammar driver's
-# ``_skip_anaphoric_heading_residue`` reproduces that drop after the section batch.
-_ANAPHOR_HEADING_LEMMAS = frozenset({"se", "sen", "ne", "niiden", "niitä"})
-
 
 def _trailing_anaphoric_heading_residue_start(scan: _Scan, hard: int) -> int | None:
     """Start index of a trailing anaphoric heading residue running to ``hard``.
