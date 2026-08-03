@@ -600,7 +600,36 @@ def _section_subtree_landed_touch_paths(
 
 def _path_explained_by_effect_roots(path: TreePath, roots: TreePaths) -> bool:
     """Mirror mutation-accounting target coverage for local allowance pruning."""
-    return path_has_prefix(path, roots) or any(path_is_strict_prefix(path, root) for root in roots)
+    return path_has_prefix(path, roots) or any(
+        path_is_strict_prefix(path, root) for root in roots
+    )
+
+
+def _path_is_alias_equivalent_effect_root(
+    path: TreePath,
+    roots: TreePaths,
+) -> bool:
+    """Recognize one FI item/paragraph spelling of an already declared root.
+
+    This deliberately handles only an exact root match after the existing FI
+    receipt canonicalization.  It does not suppress ordinary descendant paths:
+    those remain visible in the landed-touch account and keep the boundary
+    guard narrow.
+    """
+    normalized_path = _normalize_receipt_path_for_comparison(path)
+    path_aliases = tuple(
+        kind for kind, _label in path if kind in {"item", "subitem"}
+    )
+    for root in roots:
+        normalized_root = _normalize_receipt_path_for_comparison(root)
+        if normalized_path != normalized_root:
+            continue
+        root_aliases = tuple(
+            kind for kind, _label in root if kind in {"item", "subitem"}
+        )
+        if path_aliases != root_aliases:
+            return True
+    return False
 
 
 def _new_pathologies_include_recovery_kind(
@@ -1505,6 +1534,10 @@ def _apply_intent_section_level(
             + consumed_paths
             + placeholder_created_paths
         )
+        alias_effect_roots = tuple(
+            tuple(already_declared)
+            + ((parent_path,) if parent_path is not None else ())
+        )
         landed_paths = tuple(
             path
             for path in _section_subtree_landed_touch_paths(
@@ -1513,6 +1546,10 @@ def _apply_intent_section_level(
                 sec_path,
             )
             if path not in already_declared
+            and not _path_is_alias_equivalent_effect_root(
+                path,
+                alias_effect_roots,
+            )
         )
         declared_allowances = _subsection_dispatch_landed_recovery_allowances(
             new_pathologies=new_pathologies,

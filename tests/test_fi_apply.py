@@ -9450,6 +9450,140 @@ def test_apply_op_insert_new_section_declares_part_qualified_event_path() -> Non
     assert cross is None, f"undeclared touch recorded: {cross}"
 
 
+def test_fi_boundary_cross_check_reconciles_item_alias_with_ir_paragraph() -> None:
+    """FI item addresses and paragraph IR paths share one boundary region."""
+    from lawvm.core.mutation_boundary import diff_ir_paths_identity_pruned
+    from lawvm.finland.apply_resolved_op import cross_check_observed_vs_declared
+
+    before_sub = _sub(
+        "1",
+        IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            label="4",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SUBPARAGRAPH,
+                    label="c",
+                    children=(_content("existing c"),),
+                ),
+            ),
+        ),
+        _para("5", "existing five"),
+    )
+    after_sub = _sub(
+        "1",
+        IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            label="4",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SUBPARAGRAPH,
+                    label="c",
+                    children=(_content("existing c"),),
+                ),
+                IRNode(
+                    kind=IRNodeKind.SUBPARAGRAPH,
+                    label="d",
+                    children=(_content("inserted d"),),
+                ),
+            ),
+        ),
+        _para("5", "existing five"),
+    )
+    before = _make_state(_body(_sec("6", before_sub)))
+    after = _make_state(_body(_sec("6", after_sub)))
+    target = (
+        ("section", "6"),
+        ("subsection", "1"),
+        ("item", "4"),
+        ("subitem", "d"),
+    )
+    event = ApplyMutationEvent(
+        op_id="fi-item-alias",
+        source_statute="2023/505",
+        action="insert",
+        helper="_apply_deterministic_subsection_op",
+        outcome="applied",
+        resolved_target_path=target,
+        parent_path=target[:-1],
+        created_paths=(target,),
+    )
+
+    observed = diff_ir_paths_identity_pruned(before.ir, after.ir)
+    observed_results: list[Any] = []
+    assert (
+        cross_check_observed_vs_declared(
+            before,
+            after,
+            event.op_id,
+            [event],
+            observed_results,
+            observed_paths=observed,
+        )
+        is None
+    )
+    assert observed_results == []
+
+    outside_after = _make_state(
+        _body(
+            _sec(
+                "6",
+                _sub(
+                    "1",
+                    before_sub.children[0],
+                    _para("5", "unrelated sibling changed"),
+                ),
+            )
+        )
+    )
+    outside_event_results: list[Any] = []
+    outside_observed = diff_ir_paths_identity_pruned(
+        before.ir,
+        outside_after.ir,
+    )
+    outside_cross = cross_check_observed_vs_declared(
+        before,
+        outside_after,
+        event.op_id,
+        [event],
+        outside_event_results,
+        observed_paths=outside_observed,
+    )
+    assert outside_cross is not None
+    assert outside_cross.out_of_scope_paths == (
+        (
+            ("section", "6"),
+            ("subsection", "1"),
+            ("paragraph", "5"),
+            ("content", ""),
+        ),
+    )
+
+
+def test_real_2023_505_item_subitem_inserts_have_no_alias_boundary_residual() -> None:
+    """The known FI item/subitem insertion witness stays boundary-clean."""
+    from tests.corpus_pin_helpers import replay_xml_for_test
+
+    replay_meta: dict[str, Any] = {}
+    result = replay_xml_for_test(
+        "2011/621",
+        mode="legal_pit",
+        quiet=True,
+        replay_meta_out=replay_meta,
+    )
+    assert not [
+        finding
+        for finding in result.findings
+        if finding.kind == "REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET"
+        and finding.source_statute == "2023/505"
+    ]
+    assert not [
+        report
+        for report in replay_meta.get("apply_mutation_boundary_violations", ())
+        if report.get("source_statute") == "2023/505"
+    ]
+
+
 def test_apply_op_section_repeal_removes_non_base_insert_even_in_finlex_oracle() -> None:
     state = _make_state(_body(_sec("2a", _sub("1", _content("inserted later")))))
     op = _op(op_type=OpType.REPEAL, target_section="2a")

@@ -5613,7 +5613,7 @@ def test_materialize_body_suppresses_stale_ordinal_child_snapshot() -> None:
         label="1",
         text="stale child",
     )
-    active = {
+    active: dict[LegalAddress, IRNode | None] = {
         parent_address: parent,
         child_address: stale_child,
     }
@@ -5662,7 +5662,10 @@ def test_materialize_body_applies_ordinal_child_override_to_selected_duplicate()
         label="1",
         text="new second",
     )
-    active = {parent_address: parent, child_address: override}
+    active: dict[LegalAddress, IRNode | None] = {
+        parent_address: parent,
+        child_address: override,
+    }
     active_versions = {
         parent_address: ProvisionVersion(
             effective="2020-01-01",

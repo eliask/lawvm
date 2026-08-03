@@ -1581,6 +1581,54 @@ def _emit_landed_non_applied_write_finding(
     )
 
 
+def _canonicalize_fi_boundary_event(
+    event: ApplyMutationEvent,
+) -> ApplyMutationEvent:
+    """Project one FI event into the IR coordinate frame for boundary checks.
+
+    Mutation events remain in legal-address vocabulary in the public replay
+    evidence.  The independent observed-vs-declared check compares those
+    declarations with identity-pruned IR paths, where FI stores kohtas as
+    ``paragraph``/``subparagraph``.  Keep this adapter at the FI seam instead
+    of leaking a Finland-only alias relation into core mutation accounting.
+    """
+
+    def normalize_path(path: TreePath | None) -> TreePath | None:
+        if path is None:
+            return None
+        return _normalize_receipt_path_for_comparison(path)
+
+    def normalize_paths(paths: TreePaths) -> TreePaths:
+        return tuple(
+            normalized
+            for path in paths
+            if (normalized := normalize_path(path)) is not None
+        )
+
+    return dc_replace(
+        event,
+        resolved_target_path=normalize_path(event.resolved_target_path),
+        parent_path=normalize_path(event.parent_path),
+        declared_allowances=tuple(
+            dc_replace(allowance, paths=normalize_paths(allowance.paths))
+            for allowance in event.declared_allowances
+        ),
+        consumed_paths=normalize_paths(event.consumed_paths),
+        created_paths=normalize_paths(event.created_paths),
+        removed_paths=normalize_paths(event.removed_paths),
+        replaced_paths=normalize_paths(event.replaced_paths),
+        renumbered_paths=tuple(
+            (
+                _normalize_receipt_path_for_comparison(source_path),
+                _normalize_receipt_path_for_comparison(destination_path),
+            )
+            for source_path, destination_path in event.renumbered_paths
+        ),
+        placeholder_created_paths=normalize_paths(event.placeholder_created_paths),
+        placeholder_consumed_paths=normalize_paths(event.placeholder_consumed_paths),
+    )
+
+
 def cross_check_observed_vs_declared(
     prev_state: ReplayState,
     new_state: ReplayState,
@@ -1608,7 +1656,25 @@ def cross_check_observed_vs_declared(
     if not observed_paths:
         return None
     helper = events[-1].helper if events else ""
-    result = observed_vs_declared_cross_check(op_id, helper, observed_paths, events)
+    # The FI IR stores legal ``item``/``subitem`` nodes as
+    # ``paragraph``/``subparagraph``.  The event ledger intentionally retains
+    # the legal-address spelling for downstream evidence, so use a canonical
+    # comparison projection here rather than teaching the jurisdiction-neutral
+    # core accounting about FI's local aliases.  This projection is
+    # representation-only and cannot authorize or widen a write.
+    boundary_events = tuple(
+        _canonicalize_fi_boundary_event(event) for event in events
+    )
+    boundary_observed_paths = tuple(
+        _normalize_receipt_path_for_comparison(path)
+        for path in observed_paths
+    )
+    result = observed_vs_declared_cross_check(
+        op_id,
+        helper,
+        boundary_observed_paths,
+        boundary_events,
+    )
     if result is not None and observed_touch_results_out is not None:
         observed_touch_results_out.append(result)
     return result
