@@ -1241,8 +1241,6 @@ def _explicit_heading_continuation_start(scan: _Scan, hard: int) -> int | None:
     """
     toks = scan.cur.tokens
     start = scan.pos
-    if start == 0 or toks[start - 1].cat != "STATUTE_NAME_SPAN":
-        return None
     for i in range(start, min(hard, len(toks))):
         if toks[i].cat != "PYKALA" or toks[i].case != "GEN":
             continue
