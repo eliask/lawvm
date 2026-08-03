@@ -1232,6 +1232,14 @@ def test_numbered_appendix_insert_carries_label() -> None:
     assert node.witness.rule_id == "fi.insertion_other"
 
 
+# Plain appendix continuation after a section insertion stays in the outer
+# target-list family rather than being rejected by the insertion recognizer.
+def test_plain_appendix_continuation_after_doc_insert_is_zero_delta() -> None:
+    text = "lisätään lakiin uusi 9 a § sekä liite seuraavasti:"
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+
+
 # Real corpus johtolauses whose DOC:ILL appendix insert the old parser keeps as a
 # whole-appendix SurfaceInsertion. Each must round-trip 0-delta.
 LIITE_CORPUS_REGRESSIONS = [

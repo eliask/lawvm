@@ -64,6 +64,7 @@ from typing import Optional, Sequence
 
 from lawvm.core.semantic_types import FacetKind
 from lawvm.finland.johtolause.grammar.combinators import Span
+from lawvm.finland.johtolause.grammar.containers import recognize_appendix_ref
 from lawvm.finland.johtolause.grammar.sections import (
     NumSuffix,
     _Scan,
@@ -2443,6 +2444,19 @@ def _fold_doc_section_continuation(
     """
     while True:
         cont_saved = scan.pos
+        # A plain appendix target is a separate container continuation, not an
+        # unsupported insertion arm: ``lakiin uusi 9 a § sekä liite``. Let the
+        # outer target-list driver re-enter at the separator so the existing
+        # appendix recognizer emits its typed ``fi.appendix_ref`` node. This is
+        # deliberately limited to the plain target form; ``uusi liite`` remains
+        # an insertion-family shape and must still be handled (or declined) by
+        # the insertion recognizer itself.
+        scan.goto(cont_saved)
+        if _sep(scan) is not None:
+            if recognize_appendix_ref(scan) is not None:
+                scan.goto(cont_saved)
+                return True
+        scan.goto(cont_saved)
         if _sep(scan) is None:
             scan.goto(cont_saved)
             return True
