@@ -9,6 +9,9 @@ Run:
     uv run pytest tests/test_fi_migration_ledger.py -v
 """
 from __future__ import annotations
+
+import pytest
+
 from lawvm.core.ir import LegalAddress
 
 import datetime as dt
@@ -24,6 +27,7 @@ from lawvm.core.canonical_intent import (
 )
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.timeline_lineage import LineageBranchAmbiguityError, LineageCycleError
 from lawvm.finland.apply import apply_op
 from lawvm.finland.apply_events import ApplyMutationEvent
 from lawvm.finland.migration_ledger import MigrationLedger
@@ -149,6 +153,50 @@ class TestMigrationLedgerUnit:
         assert ledger.current_address_with_prefix_migrations(
             _addr(("part", "III"), ("chapter", "2"), ("section", "5"))
         ) == _addr(("part", "4"), ("chapter", "2"), ("section", "5"))
+
+    def test_prefix_branch_is_rejected_through_frontend_migration_ledger(self) -> None:
+        ledger = MigrationLedger()
+        ledger.record_move(
+            _addr(("chapter", "1")),
+            _addr(("chapter", "2")),
+            effective="2020-01-01",
+            source_statute="2020/1",
+            identity_discriminator="branch-a",
+        )
+        ledger.record_move(
+            _addr(("chapter", "1")),
+            _addr(("chapter", "3")),
+            effective="2020-01-01",
+            source_statute="2020/1",
+            identity_discriminator="branch-b",
+        )
+
+        with pytest.raises(LineageBranchAmbiguityError, match="LINEAGE.BRANCH_AMBIGUITY"):
+            ledger.current_address_with_prefix_migrations(
+                _addr(("chapter", "1"), ("section", "5")),
+                as_of_date="2020-12-31",
+            )
+
+    def test_prefix_cycle_is_rejected_through_frontend_migration_ledger(self) -> None:
+        ledger = MigrationLedger()
+        ledger.record_renumber(
+            _addr(("section", "1")),
+            _addr(("section", "2")),
+            effective="2020-01-01",
+            source_statute="2020/1",
+        )
+        ledger.record_renumber(
+            _addr(("section", "2")),
+            _addr(("section", "1")),
+            effective="2021-01-01",
+            source_statute="2021/1",
+        )
+
+        with pytest.raises(LineageCycleError, match="LINEAGE.CYCLE"):
+            ledger.current_address_with_prefix_migrations(
+                _addr(("section", "1")),
+                as_of_date="2022-01-01",
+            )
 
     def test_item_letter_i_is_not_roman_normalized(self) -> None:
         ledger = MigrationLedger()

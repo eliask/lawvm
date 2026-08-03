@@ -3058,6 +3058,69 @@ def test_current_address_from_migration_events_rejects_exact_branch() -> None:
         )
 
 
+def test_current_address_with_prefix_migrations_rejects_exact_branch() -> None:
+    """Prefix/wave resolution must not let ordering choose one successor."""
+
+    old_addr = LegalAddress(path=(("chapter", "1"), ("section", "5")))
+    events = (
+        MigrationEvent(
+            event_id="mig:test:chapter1-to-chapter2",
+            kind="move",
+            from_address=LegalAddress(path=(("chapter", "1"),)),
+            to_address=LegalAddress(path=(("chapter", "2"),)),
+            effective="2020-01-01",
+            source_statute="2000/1",
+        ),
+        MigrationEvent(
+            event_id="mig:test:chapter1-to-chapter3",
+            kind="move",
+            from_address=LegalAddress(path=(("chapter", "1"),)),
+            to_address=LegalAddress(path=(("chapter", "3"),)),
+            effective="2020-01-01",
+            source_statute="2000/1",
+        ),
+    )
+
+    with pytest.raises(LineageBranchAmbiguityError, match="LINEAGE.BRANCH_AMBIGUITY"):
+        current_address_with_prefix_migrations_from_events(
+            old_addr,
+            events,
+            as_of_date="2020-12-31",
+        )
+
+
+def test_current_address_with_prefix_migrations_rejects_cycle() -> None:
+    """Prefix/wave resolution must not silently truncate a reachable cycle."""
+
+    first = LegalAddress(path=(("section", "1"),))
+    second = LegalAddress(path=(("section", "2"),))
+    events = (
+        MigrationEvent(
+            event_id="mig:test:prefix-1to2",
+            kind="renumber",
+            from_address=first,
+            to_address=second,
+            effective="2020-01-01",
+            source_statute="2000/1",
+        ),
+        MigrationEvent(
+            event_id="mig:test:prefix-2to1",
+            kind="renumber",
+            from_address=second,
+            to_address=first,
+            effective="2021-01-01",
+            source_statute="2001/1",
+        ),
+    )
+
+    with pytest.raises(LineageCycleError, match="LINEAGE.CYCLE"):
+        current_address_with_prefix_migrations_from_events(
+            first,
+            events,
+            as_of_date="2022-01-01",
+        )
+
+
 def test_current_address_from_migration_events_rejects_cycle() -> None:
     """A direct resolver cannot silently truncate a cyclic migration walk."""
 
