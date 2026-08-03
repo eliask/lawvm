@@ -189,7 +189,7 @@ profile commit. The Finland source manifest remains
   `828133b048dcc0ccd7040e6eb79ea08179800ed8f9f2bcea217519ffaf056e44`. This confirms that
   parser work must follow replay/PIT impact and source witnesses, not zero-fallback or raw score.
 
-## Current-head evidence delta (2026-08-03; `4d830ef19` + `6fd330fbe`)
+## Current-head evidence delta (2026-08-03; `4d830ef19` + `6fd330fbe` + `8daab7e96` + `eb46f355a`)
 
 The evidence-only FI replay-sink repair is committed at `4d830ef19`; the benchmark, scope, and
 CTSF measurements below are bound to that exact tree. The parser/fallback delta is separately
@@ -248,6 +248,17 @@ write receipts are byte-semantic-neutral with the binding sink enabled. The bind
 `source_group_atomicity_unproved` and `replay_authorized=false`. It cannot yet feed a transition
 account because this seam has no candidate-claim, resolver, occurrence, or apply-account subject;
 adding those would be a new group compiler, not a harmless promotion of the evidence row.
+
+* **Fresh exact-head benchmark recheck:** a no-save full `legal_pit` run at `eb46f355a`, under
+  the bounded 24 GiB RAM / 4 GiB swap / 8-vCPU envelope, reproduced the same 3,544 scored rows,
+  one `NO_TRUTH` row (`2017/368`), and the same typed crash (`1998/238` →
+  `2000/588:fi_cross_act_commencement_target_unqualified`). It produced 2,458 perfect rows,
+  2,484 at least 99%, 2,894 at least 95%, and 330 below 90% (97.29% structural and 99.38%
+  Levenshtein at the displayed precision). The complete no-save log is hashed
+  `138a3a4426bc997130663bb769afab60c42818d84aebac4a05fd171389dee963`; the source manifest
+  remains `1e42b9c1b2c30c7abe1af2cdb29c695fb5bfb2b450f0831bd85941e1563ca8c8`. This confirms
+  that the bridge, prefix-lineage guard, and temporal-binding assertion changed evidence and
+  safety only, not the scored semantic population or its exclusion/crash boundary.
 
 ## Ranked work, with decisions
 
