@@ -413,6 +413,12 @@ class ScopeConfidenceResidual:
     source_statute: str
     canonical_target: LegalAddress | None = None
     resolved_target: LegalAddress | None = None
+    # A producer-family residual is intentionally not admitted merely because
+    # its target happens to look equivalent.  Keep the primary residual reason
+    # (the policy family is not selected) while recording the next structural
+    # blocker that a future promotion review would have to clear.  This is
+    # evidence-only diagnostics; it never changes the assessment or replay.
+    deferred_reason: ScopeConfidenceResidualReason | None = None
 
     def as_detail(self) -> Mapping[str, object]:
         return {
@@ -427,6 +433,11 @@ class ScopeConfidenceResidual:
             "source_statute": self.source_statute,
             "canonical_target": _address_detail(self.canonical_target),
             "resolved_target": _address_detail(self.resolved_target),
+            "deferred_reason_code": (
+                self.deferred_reason.value
+                if self.deferred_reason is not None
+                else ""
+            ),
             "blocking": False,
             "authorizes_replay": False,
         }
@@ -538,6 +549,7 @@ def _scope_residual(
     facts: ScopeConfidenceTotalityFacts,
     canonical_target: LegalAddress | None = None,
     resolved_target: LegalAddress | None = None,
+    deferred_reason: ScopeConfidenceResidualReason | None = None,
 ) -> ScopeConfidenceTotalityAssessment:
     return ScopeConfidenceTotalityAssessment(
         residual=ScopeConfidenceResidual(
@@ -552,8 +564,59 @@ def _scope_residual(
             source_statute=facts.source_statute,
             canonical_target=canonical_target,
             resolved_target=resolved_target,
+            deferred_reason=deferred_reason,
         )
     )
+
+
+def _deferred_scope_blocker(
+    facts: ScopeConfidenceTotalityFacts,
+) -> ScopeConfidenceResidualReason | None:
+    """Return the next structural blocker for a non-selected producer family.
+
+    ``PRODUCER_FAMILY_NOT_SELECTED`` remains the controlling LS-05 reason for
+    recovery-owned operations.  This helper only explains what the existing
+    canonical classifier would encounter after that policy boundary.  It is
+    deliberately evidence-only: no family is promoted and no target is
+    rewritten from this result.
+    """
+
+    if not facts.legal_operation_present:
+        return ScopeConfidenceResidualReason.CANONICAL_LEGAL_OPERATION_MISSING
+    if not facts.canonical_operation_id or not facts.op_id:
+        return ScopeConfidenceResidualReason.CANONICAL_OPERATION_ID_MISSING
+    if facts.canonical_operation_id != facts.op_id:
+        return ScopeConfidenceResidualReason.CANONICAL_OPERATION_ID_MISMATCH
+    if not facts.bound_source_statute:
+        return ScopeConfidenceResidualReason.SOURCE_WITNESS_MISSING
+    if facts.source_statute and facts.bound_source_statute != facts.source_statute:
+        return ScopeConfidenceResidualReason.SOURCE_STATUTE_MISMATCH
+
+    canonical_target = facts.canonical_target
+    if canonical_target is None or not canonical_target.path:
+        return ScopeConfidenceResidualReason.CANONICAL_TARGET_EMPTY
+    resolved_target = facts.resolved_target
+    if resolved_target is None:
+        return ScopeConfidenceResidualReason.RESOLVED_TARGET_MISSING
+    if canonical_target == resolved_target:
+        return None
+    if _canonicalize_replay_address(canonical_target) == resolved_target:
+        return None
+    if (
+        canonical_target.path == resolved_target.path
+        and canonical_target.ordinals == resolved_target.ordinals
+        and canonical_target.root == resolved_target.root
+        and canonical_target.special is FacetKind.HEADING
+        and resolved_target.special is None
+    ):
+        return None
+    if _resolver_bound_section_equivalence(
+        canonical_target=canonical_target,
+        resolved_target=resolved_target,
+        resolver_attempt=facts.resolver_attempt,
+    ):
+        return None
+    return ScopeConfidenceResidualReason.RESOLVED_TARGET_CHANGED
 
 
 def assess_scope_confidence_totality_from_facts(
@@ -567,7 +630,9 @@ def assess_scope_confidence_totality_from_facts(
         return _scope_residual(
             reason=ScopeConfidenceResidualReason.PRODUCER_FAMILY_NOT_SELECTED,
             facts=facts,
+            canonical_target=facts.canonical_target,
             resolved_target=facts.resolved_target,
+            deferred_reason=_deferred_scope_blocker(facts),
         )
 
     if not facts.legal_operation_present:

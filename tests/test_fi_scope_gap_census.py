@@ -473,6 +473,48 @@ def test_detached_typed_facts_use_the_same_canonical_finding_owner() -> None:
     )
 
 
+def test_recovery_residual_keeps_policy_blocker_and_deferred_shape_reason() -> None:
+    """Recovery is not promoted, but its next structural blocker is visible."""
+
+    facts = ScopeConfidenceTotalityFacts(
+        scope_confidence_present=False,
+        provenance=ScopeGapProvenance(
+            producer_family="recovered:body",
+            frontend_path="uncovered_body_recovery",
+            scope_source="absent",
+        ),
+        op_id="recovered-op",
+        op_type="INSERT",
+        target_unit_kind="section",
+        target_norm="3",
+        source_statute="2099/8",
+        legal_operation_present=False,
+        canonical_operation_id="",
+        bound_source_statute="",
+        canonical_target=None,
+        resolved_target=LegalAddress(path=(("chapter", "24"), ("section", "3"))),
+    )
+
+    finding = scope_confidence_totality_finding_from_facts(facts)
+    assert finding is not None
+    assert finding.kind == SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP_CODE
+    residual = finding.detail["scope_residual"]
+    assert (
+        residual["reason_code"]
+        == ScopeConfidenceResidualReason.PRODUCER_FAMILY_NOT_SELECTED.value
+    )
+    assert (
+        residual["deferred_reason_code"]
+        == ScopeConfidenceResidualReason.CANONICAL_LEGAL_OPERATION_MISSING.value
+    )
+    assert residual["canonical_target"]["path"] == ()
+    assert residual["resolved_target"]["path"] == (
+        ("chapter", "24"),
+        ("section", "3"),
+    )
+    assert residual["authorizes_replay"] is False
+
+
 def test_changed_target_remains_owned_typed_residual() -> None:
     canonical = LegalAddress(path=(("section", "5"),))
     resolved = LegalAddress(path=(("chapter", "2"), ("section", "5")))
