@@ -3302,17 +3302,26 @@ def _retry_target_after_word_skip(
         scan.advance()
     # The old WORD-skip fallback sits AFTER every other continuation handler, so
     # it is only safe to fire on the exact shape those handlers do NOT own: a
-    # clean ``uusi <whole-section list> §`` insert (``työjärjestykseen uusi 52 d
-    # §``). Require the WORD run to lead straight into ``uusi`` and the recognized
-    # batch to be pure whole-section insertions (no sub-target, no scope). Any
-    # other shape (a bare section ref, a §:ILL/§:GEN sub-target, a chapter/heading
-    # arm) is restored and left to decline, mirroring the old precedence.
+    # clean whole-section insertion arm. The inline document-name form
+    # (``itse lakiin uudet 35 a §``) has a typed ``DOC:ILL`` token after the
+    # unannotated WORD prefix; re-enter the normal recognizer at that document
+    # token instead of dropping the document anchor. This preserves the
+    # recognizer's statute-root scope reset. The existing ``WORD … uusi`` form
+    # (``työjärjestykseen uusi 52 d §``) still enters at ``UUSI``. Require the
+    # recognized batch to be pure whole-section insertions (no sub-target, no
+    # scope). Any other shape (a bare section ref, a §:ILL/§:GEN sub-target, a
+    # chapter/heading arm) is restored and left to decline, mirroring the old
+    # precedence.
     t = scan.peek()
-    if t is None or t.cat != "UUSI" or t.case != "NOM":
-        # Only the nominative ``uusi N §`` whole-section insert is in scope here.
-        # The genitive ``uuden N §:n`` past-tense form (``päätökseen uuden 2 a
-        # §:n``) is a different shape the old parser folds via its own arm, so
-        # leave it to decline rather than recover a divergent grouping.
+    if t is None or not (
+        (t.cat == "UUSI" and t.case == "NOM")
+        or (t.cat == "DOC" and t.case == "ILL")
+    ):
+        # Only a nominative ``uusi N §`` arm or a document-anchored
+        # ``DOC:ILL uusi N §`` arm is in scope here. The genitive ``uuden N §:n``
+        # past-tense form (``päätökseen uuden 2 a §:n``) is a different shape the
+        # old parser folds via its own arm, so leave it to decline rather than
+        # recover a divergent grouping.
         scan.goto(arm_start)
         return None
     try:

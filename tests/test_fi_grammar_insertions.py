@@ -510,11 +510,37 @@ def test_insertion_then_plain_section_arm_folds_in_one_group(text: str) -> None:
         "muutetaan 33 §:n 3 momentti, 37 § sekä lisätään työjärjestykseen "
         "uusi 52 d § seuraavasti:",
         "muutetaan 5 § ja 6 § sekä lisätään ohjesääntöön uusi 14 a § seuraavasti:",
+        # 1967/547 — the same continuation family with an unannotated WORD
+        # followed by a typed DOC:ILL anchor (``itse lakiin uudet …``). The old
+        # parser keeps the three whole-section inserts; the grammar must re-enter
+        # the normal document insertion recognizer rather than decline the arm.
+        "Eduskunnan päätöksen mukaisesti kumotaan 12 päivänä joulukuuta 1958 "
+        "annetun verotuslain (482/58) 155 § sekä muutetaan lain 3 §:n 2 "
+        "momentti, 30 §, 36 §:n 2 momentti, 37 §:n 6 momentti, V osan 3 luvun "
+        "otsake, 66 ja 67 § samoin kuin 68 ja 90 §, sellaisina kuin ne ovat "
+        "osittain muutettuna 4 päivänä heinäkuuta 1963 annetulla lailla (374/63), "
+        "sekä 136 §:n 2 momentti, sellaisena kuin se on 4 päivänä heinäkuuta 1963 "
+        "annetussa laissa (368/63), ja lisätään lain 37 §:ään uusi 7 momentti ja "
+        "46 §:ään uusi 8 kohta sekä itse lakiin uudet 35 a §, 43 a § ja 68 a § "
+        "seuraavasti:",
     ],
 )
 def test_inline_statute_name_word_before_insert_arm_is_zero_delta(text: str) -> None:
     report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
     assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+
+
+def test_inline_doc_word_skip_does_not_promote_genitive_reinstatement() -> None:
+    # ``itse lakiin uuden … §:n tilalle`` is a different, genitive
+    # reinstatement construction. The retry arm must leave it to the legacy
+    # parser rather than treating the DOC:ILL prefix as a clean whole-section
+    # insertion.
+    text = (
+        "muutetaan 1 § sekä lisätään itse lakiin uuden 2 a §:n tilalle "
+        "uusi 2 a § seuraavasti:"
+    )
+    with pytest.raises(OutOfScope, match="out-of-scope insertion shape"):
+        parse_text_with(text, new_parser.parse)
 
 
 def test_scoped_section_arm_after_insert_still_declines() -> None:
