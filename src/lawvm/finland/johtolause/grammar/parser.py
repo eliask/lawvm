@@ -75,6 +75,7 @@ from lawvm.finland.johtolause.grammar.insertions import (
     recognize_cross_verb_anaphoric_insert,
     recognize_insertion,
     recognize_numbered_bare_anaphoric_momentti_insert,
+    _skip_chapter_scoped_heading_residue,
 )
 from lawvm.finland.johtolause.grammar.moves import (
     apply_leading_move_destination_chapter,
@@ -3034,6 +3035,13 @@ def _parse_verb_group(
                 nodes.extend(hp_nodes)
                 last_batch = list(hp_nodes)
                 continue
+        # The legacy target-list parser consumes a chapter-scoped heading arm
+        # without emitting a heading node when a later insertion remains
+        # operative (``10 lukuun 6 §:n edelle uusi väliotsikko, 12 lukuun ...``).
+        # Keep that typed residue skip in the insertion continuation lane; the
+        # helper is successor-gated, so terminal headings still fail closed.
+        if kind == "insertion" and _skip_chapter_scoped_heading_residue(scan):
+            continue
         # A trailing anaphoric heading-placement (``[sen] edellä uusi [N luvun]
         # (väli|ala)otsikko``) after the separator — e.g. ``…uusi 29 a § ja sen
         # edelle uusi väliotsikko``. The old parser consumes this arm but mints NO

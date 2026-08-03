@@ -146,6 +146,41 @@ def test_doc_insert_then_section_heading_continuation_stays_reachable() -> None:
     assert insertions[2].sub_target.momentti == 3
 
 
+def test_chapter_heading_residue_keeps_later_insertion_scope() -> None:
+    # A legacy target-list quirk consumes the explicit ``10 lukuun 6 §:n edelle
+    # uusi väliotsikko`` arm without emitting a heading, then continues with the
+    # explicit ``12 lukuun`` insertion.  The heading is therefore a typed
+    # presentation residue, while the successor's chapter scope remains owned by
+    # its own source anchor rather than being inherited from the residue.
+    text = (
+        "lisätään 2 lukuun uusi 1 a §, 10 lukuun 6 §:n edelle uusi väliotsikko, "
+        "12 lukuun siitä lailla 467/1987 kumotun 11 §:n tilalle uusi 11 § sekä "
+        "21 lukuun uusi 2 a, 3 b ja 4 a § seuraavasti:"
+    )
+    model = parse_text_with(text, new_parser.parse)
+    (vg,) = model.verb_groups
+    insertions = [_as_insertion(node) for node in vg.nodes]
+    assert [(node.label, node.chapter) for node in insertions] == [
+        ("1a", "2"),
+        ("11", "12"),
+        ("2a", "21"),
+        ("3b", "21"),
+        ("4a", "21"),
+    ]
+    assert all(node.witness is not None for node in insertions)
+    assert all(node.witness.rule_id == "fi.insertion_section" for node in insertions)
+
+
+def test_terminal_chapter_heading_residue_stays_declined() -> None:
+    # The successor gate is essential: a terminal explicit heading cannot be
+    # consumed as residue without an operative insertion following it.
+    with pytest.raises(OutOfScope):
+        parse_text_with(
+            "lisätään 10 lukuun 6 §:n edelle uusi väliotsikko seuraavasti:",
+            new_parser.parse,
+        )
+
+
 def test_anaphoric_sen_section_heading_continuation_is_kept() -> None:
     # ``lisätään N lukuun uusi <sections> ja sen <M ja K> §:ään otsikko`` — a
     # chapter-scoped section-insert batch followed by a heading-insert continuation

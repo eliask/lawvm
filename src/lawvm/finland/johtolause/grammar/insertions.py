@@ -2289,6 +2289,102 @@ def _fold_same_whole_target_continuation(
         )
 
 
+def _skip_chapter_scoped_heading_residue(scan: _Scan) -> bool:
+    """Consume a chapter-scoped heading residue before a kept insert arm.
+
+    A historical ``lisätään`` list may place a heading before a section inside a
+    chapter and then continue with another insertion, e.g. ``10 lukuun 6 §:n
+    edelle uusi väliotsikko, 12 lukuun ... uusi 11 §``.  The incumbent parser
+    consumes the heading arm without emitting a heading node; the following
+    insertion is the operative continuation.  The insertion recognizer must
+    therefore skip this *only* when a typed insertion anchor follows.  A terminal
+    heading (or a heading followed by an unrelated target) remains out of scope
+    and is never silently discarded.
+
+    The successor check is deliberately category-based and bounded: it accepts a
+    numbered ``LUKU:ILL`` anchor, a bare ``LUKU:ILL`` continuation, or a ``DOC:ILL``
+    anchor whose reinstatement/provenance spans lead to ``UUSI``.  It does not
+    infer scope or mint a node; the next driver iteration owns the successor.
+    """
+    saved = scan.pos
+    nums = _number_list(scan)
+    if nums is None or len(nums) != 1 or not _at_cat_case(scan, "LUKU", "ILL"):
+        scan.goto(saved)
+        return False
+    scan.advance()  # chapter destination (``N lukuun``)
+
+    target_nums = _number_list(scan)
+    if target_nums is None or len(target_nums) != 1:
+        scan.goto(saved)
+        return False
+    if not _at_cat_case(scan, "PYKALA", "GEN"):
+        scan.goto(saved)
+        return False
+    scan.advance()
+    if not _at(scan, "EDELLA"):
+        scan.goto(saved)
+        return False
+    scan.advance()
+    _consume_uusi(scan)
+    if not _at(scan, "OTSIKKO", "VALIOTSIKKO"):
+        scan.goto(saved)
+        return False
+    scan.advance()
+
+    # The old parser only drops this heading when the target list continues.  Do
+    # not turn a terminal/otherwise unrelated heading into a silent success.
+    successor = scan.pos
+    while successor < len(scan.cur.tokens) and scan.cur.tokens[successor].cat in (
+        "COMMA",
+        "CONJ",
+        "SEKA",
+        "DASH",
+    ):
+        successor += 1
+    toks = scan.cur.tokens
+    if successor >= len(toks):
+        scan.goto(saved)
+        return False
+
+    cat = toks[successor].cat
+    if cat == "DOC" and toks[successor].case == "ILL":
+        successor += 1
+    elif cat == "LUKU" and toks[successor].case == "ILL":
+        successor += 1
+    elif cat == "NUM":
+        probe = successor
+        while probe < len(toks) and toks[probe].cat in (
+            "NUM",
+            "LETTER",
+            "DASH",
+            "CONJ",
+            "COMMA",
+        ):
+            probe += 1
+        if probe >= len(toks) or toks[probe].cat != "LUKU" or toks[probe].case != "ILL":
+            scan.goto(saved)
+            return False
+        successor = probe + 1
+    else:
+        scan.goto(saved)
+        return False
+
+    # The successor's ``uusi`` may follow the same bounded reinstatement spans
+    # that the insertion recognizers already own.  A bare ``TILALLE`` is kept out
+    # of this probe because it is not a typed insertion preamble in the DOC arm.
+    while successor < len(toks) and toks[successor].cat in (
+        "COMMA",
+        "REINST_SPAN",
+        "CITATION_SPAN",
+        "PROVENANCE_SPAN",
+    ):
+        successor += 1
+    if successor >= len(toks) or toks[successor].cat != "UUSI":
+        scan.goto(saved)
+        return False
+    return True
+
+
 # Heading-facet / postfix-chapter markers whose presence in a post-``§`` DOC
 # continuation arm means the old parser folds an arm this recogniser cannot
 # reproduce in-batch (heading placement / postfix chapter). Their presence
@@ -2319,6 +2415,16 @@ def _fold_doc_section_continuation(scan: _Scan, out_nodes: list[InsNode]) -> boo
         cont_saved = scan.pos
         if _sep(scan) is None:
             scan.goto(cont_saved)
+            return True
+        # A chapter-scoped heading arm can be folded away by the legacy target
+        # list when a later insertion remains operative.  Keep that exact
+        # residue behavior here, before the DOC/whole-section continuation
+        # dispatch; terminal headings still fail closed in the helper.
+        if _skip_chapter_scoped_heading_residue(scan):
+            # Leave the following separator for the driver's continuation loop.
+            # The next arm may be chapter- or document-scoped, so forcing it
+            # through this DOC-only fold would either mis-scope it or decline the
+            # otherwise recoverable insertion batch.
             return True
         # Optional ``…, lakiin uusi …`` re-anchor and repeated ``uusi``.
         if _at_cat_case(scan, "DOC", "ILL"):
