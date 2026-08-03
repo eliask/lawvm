@@ -354,6 +354,34 @@ _FI_RULE_SPECS_SUPPLEMENT: Dict[str, str] = {
         "A landed renumber operation exports timeline authority only when one exact "
         "typed migration event proves its source and destination addresses."
     ),
+    "fi.timeline.exact_intro_node_projection.v1": (
+        "An exact introductory-node timeline row is projected only from the source-owned "
+        "intro payload and its exact landed-write proof."
+    ),
+    "fi.timeline.exact_section_intro_carrier_projection.v1": (
+        "A section-intro carrier projection preserves only the source-owned carrier "
+        "children proved by the exact section write."
+    ),
+    "fi.timeline.exact_heading_node_projection.v1": (
+        "An exact heading-node timeline row is projected only from the source-owned "
+        "heading payload and its exact landed-write proof."
+    ),
+    "fi.timeline.exact_subparagraph_recovery_projection.v1": (
+        "A sparse recovered subparagraph is projected as a timeline row only when its "
+        "exact target, payload, and parent write delta are independently proved."
+    ),
+    "fi.timeline.item_johd_recovery_projection.v1": (
+        "An item johdanto recovery projection preserves the exact source-owned item "
+        "payload rather than exporting an unowned parent snapshot."
+    ),
+    "fi.timeline.source_complete_chapter_omission_repeal.v1": (
+        "A source-complete omitted chapter repeal is projected only when the chapter "
+        "membership, child account, and exact repeal write are all proved."
+    ),
+    "fi.insertion_malformed_section_luku_chapter": (
+        "The adjacent malformed '§ luku' serialization is an owned historical spelling "
+        "of a chapter insertion, not an ordinary section insertion."
+    ),
     "fi_flat_body_replace_scope_from_bracketing_live_siblings": (
         "A flat-body whole-section replacement infers its chapter from live sibling "
         "sections bracketing the replaced label."
@@ -361,6 +389,14 @@ _FI_RULE_SPECS_SUPPLEMENT: Dict[str, str] = {
     "fi_letter_suffix_insert_scope_from_stem_host": (
         "A letter-suffix section insert can inherit the stem section's live chapter "
         "when the source gives no stronger container scope."
+    ),
+    "fi_unique_live_section_chapter_scope": (
+        "A uniquely live section supplies chapter scope for a non-whole-section insert "
+        "only when the target is unique in the current legal tree."
+    ),
+    "fi_letter_suffix_stem_host_chapter_scope": (
+        "A letter-suffix section insert inherits the stem host's chapter only when the "
+        "source supplies no stronger container scope."
     ),
     "fi_same_amendment_stem_scope_for_letter_suffix_insert": (
         "A letter-suffix section insert can inherit chapter scope from a same-amendment "
