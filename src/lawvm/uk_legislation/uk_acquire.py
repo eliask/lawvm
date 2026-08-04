@@ -258,6 +258,18 @@ def _fetch_multiple_choice_candidate_sources(
     )
 
 
+def _parse_effects_feed(data: bytes) -> tuple[ET.Element | None, str | None]:
+    """Parse one effects response and reject XML that is not an Atom feed."""
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError:
+        return None, "malformed_effects_feed"
+    root_name = str(root.tag).rsplit("}", 1)[-1].casefold()
+    if root_name != "feed":
+        return None, "unexpected_effects_feed_root"
+    return root, None
+
+
 # ---------------------------------------------------------------------------
 # Per-statute acquisition logic
 # ---------------------------------------------------------------------------
@@ -313,14 +325,13 @@ def _fetch_effects_pages_for_statute(
     if not data:
         return 0, f"http_{status}" if status else "transport_error"
 
-    try:
-        root = ET.fromstring(data)
-    except ET.ParseError:
+    root, parse_error = _parse_effects_feed(data)
+    if parse_error is not None or root is None:
         # Do not cache or count a malformed effects response as a successful
         # one-page feed. Treating parse failure as ``total_pages=1`` silently
         # narrows the source effects stream and makes a corrupt response look
         # complete to the single-statute CLI.
-        return 0, "malformed_effects_feed"
+        return 0, parse_error or "malformed_effects_feed"
 
     _store_if_new(archive, p1_url, data, "xml")
     pages_fetched = 1
@@ -344,6 +355,9 @@ def _fetch_effects_pages_for_statute(
         pdata, pstatus = _http_get(purl, delay=delay, last_time=timer)
         if not pdata:
             return pages_fetched, f"http_{pstatus}" if pstatus else "transport_error"
+        _page_root, page_parse_error = _parse_effects_feed(pdata)
+        if page_parse_error is not None:
+            return pages_fetched, page_parse_error
         _store_if_new(archive, purl, pdata, "xml")
         pages_fetched += 1
 
