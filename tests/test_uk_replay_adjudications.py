@@ -784,6 +784,109 @@ def test_replay_uk_ops_emit_mutation_event_for_table_row_replace() -> None:
     assert event.reason_code == "source_owned_table_entry_selector"
 
 
+def _table_child_list_statute(metadata: str | None) -> IRStatute:
+    cell_attrs = (
+        {"source_ordered_list_units_json": metadata}
+        if metadata is not None
+        else {}
+    )
+    return IRStatute(
+        statute_id="ukpga/2006/52",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="132",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="1",
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.TABLE,
+                                    children=(
+                                        IRNode(
+                                            kind=IRNodeKind.ROW,
+                                            children=(
+                                                IRNode(kind=IRNodeKind.CELL, text="1"),
+                                                IRNode(kind=IRNodeKind.CELL, text="detention"),
+                                                IRNode(
+                                                    kind=IRNodeKind.CELL,
+                                                    text="leading rate;",
+                                                    attrs=cell_attrs,
+                                                ),
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+
+
+def _table_child_list_op() -> LegalOperation:
+    return LegalOperation(
+        op_id="uk-test-table-cell-child-list-metadata-residual",
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "132"), ("subsection", "1"))),
+        payload=IRNode(
+            kind=IRNodeKind.ITEM,
+            label="aa",
+            text="corporal in the Royal Marines;",
+            attrs={"source_list_type": "alpha", "source_list_decoration": "parens"},
+        ),
+        source=_source(),
+        sequence=1,
+        provenance_tags=(
+            "table_cell_child_list_insert_selector:"
+            + json.dumps(
+                {
+                    "source_table_row_number": "1",
+                    "source_table_column_index": "3",
+                    "table_child_anchor_kind": "paragraph",
+                    "table_child_anchor_label": "a",
+                    "table_child_insert_direction": "after",
+                }
+            ),
+        ),
+    )
+
+
+def test_table_cell_child_list_insert_accounts_ordered_list_metadata_residuals() -> None:
+    cases = (
+        (None, "missing"),
+        ("{not-json", "invalid_json"),
+        ("{}", "not_list"),
+        ("[]", "empty"),
+        ('[{"label":"a"}]', "item_invalid"),
+    )
+    for metadata, status in cases:
+        adjudications: list[CompileAdjudication] = []
+        replayed = replay_uk_ops(
+            _table_child_list_statute(metadata),
+            [_table_child_list_op()],
+            adjudications_out=adjudications,
+        )
+
+        cell = replayed.body.children[0].children[0].children[0].children[0].children[2]
+        assert cell.text == "leading rate;"
+        residual = next(
+            item
+            for item in adjudications
+            if item.kind == "uk_replay_table_cell_child_list_insert_unresolved"
+        )
+        assert residual.blocking is True
+        assert residual.detail["reason_code"] == f"ordered_list_metadata_{status}"
+        assert residual.detail["metadata_status"] == status
+
+
 def test_replay_uk_ops_emit_mutation_event_for_table_cell_child_list_insert() -> None:
     mutation_events: list[MutationEvent] = []
     selector = {

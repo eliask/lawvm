@@ -1735,3 +1735,15 @@ reports the residual count, and no manifest condition can select replay truth.
 Production-path tests cover invalid JSON plus a mixed valid/invalid candidate
 list and assert that the valid witness survives without hiding the rejected
 entries.
+
+### v126 ordered-list table carriers retain metadata failures (2026-08-05)
+
+The table-cell child-list replay seam now distinguishes a missing, empty,
+malformed-JSON, non-list, or malformed-item ``source_ordered_list_units_json``
+carrier from a valid carrier whose named anchor simply does not resolve. The
+operation remains fail-closed and no text is changed, but the blocking
+``uk_replay_table_cell_child_list_insert_unresolved`` adjudication now carries
+the metadata status and bounded carrier preview, making the source residual
+actionable without re-running extraction. Full replay-path regressions cover
+all five malformed/absent shapes; existing valid table-child and schedule
+compile suites remain green.

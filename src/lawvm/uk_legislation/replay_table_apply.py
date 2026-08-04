@@ -74,6 +74,12 @@ class _TableCellParagraphSubstitutionResult(NamedTuple):
     detail: dict[str, Any]
 
 
+class _TableCellOrderedListUnitsResult(NamedTuple):
+    units: tuple[dict[str, str], ...]
+    status: str
+    source_preview: str
+
+
 class _PendingTableColumnSpanAttrs(NamedTuple):
     spanner: IRNode
     attrs: dict[str, Any]
@@ -312,33 +318,61 @@ def _source_column_row_replacement_rows(
     )
 
 
-def _table_cell_ordered_list_units(cell: IRNode) -> list[dict[str, str]]:
+def _table_cell_ordered_list_units(cell: IRNode) -> _TableCellOrderedListUnitsResult:
     raw = cell.attrs.get("source_ordered_list_units_json")
+    if raw is None:
+        return _TableCellOrderedListUnitsResult((), "missing", "")
     if not isinstance(raw, str) or not raw:
-        return []
+        return _TableCellOrderedListUnitsResult((), "empty", str(raw)[:400])
     try:
         parsed = json.loads(raw)
     except json.JSONDecodeError:
-        return []
+        return _TableCellOrderedListUnitsResult(
+            (), "invalid_json", raw[:400]
+        )
     if not isinstance(parsed, list):
-        return []
+        return _TableCellOrderedListUnitsResult(
+            (), "not_list", raw[:400]
+        )
+    if not parsed:
+        return _TableCellOrderedListUnitsResult((), "empty", raw[:400])
     units: list[dict[str, str]] = []
     for item in parsed:
         if not isinstance(item, dict):
-            return []
-        label = str(item.get("label") or "").strip()
-        text = str(item.get("text") or "").strip()
+            return _TableCellOrderedListUnitsResult(
+                (), "item_invalid", raw[:400]
+            )
+        label = item.get("label")
+        text = item.get("text")
+        source_list_type = item.get("source_list_type", "")
+        source_list_decoration = item.get("source_list_decoration", "")
+        if not all(
+            isinstance(value, str)
+            for value in (
+                label,
+                text,
+                source_list_type,
+                source_list_decoration,
+            )
+        ):
+            return _TableCellOrderedListUnitsResult(
+                (), "item_invalid", raw[:400]
+            )
+        label = label.strip()
+        text = text.strip()
         if not label or not text:
-            return []
+            return _TableCellOrderedListUnitsResult(
+                (), "item_invalid", raw[:400]
+            )
         units.append(
             {
-                "source_list_type": str(item.get("source_list_type") or ""),
-                "source_list_decoration": str(item.get("source_list_decoration") or ""),
+                "source_list_type": source_list_type,
+                "source_list_decoration": source_list_decoration,
                 "label": label,
                 "text": text,
             }
         )
-    return units
+    return _TableCellOrderedListUnitsResult(tuple(units), "valid", raw[:400])
 
 
 def _replace_table_cell_ordered_list_text(
@@ -493,7 +527,30 @@ class UKReplayTableApplyMixin:
                 ),
             )
             return False
-        old_units = _table_cell_ordered_list_units(cell)
+        old_units_result = _table_cell_ordered_list_units(cell)
+        old_units = list(old_units_result.units)
+        if old_units_result.status != "valid":
+            _append_uk_replay_adjudication(
+                self.adjudications_out,
+                kind=_UK_REPLAY_TABLE_CELL_CHILD_LIST_INSERT_UNRESOLVED_RULE_ID,
+                message="UK replay could not use the table cell's ordered-list metadata carrier.",
+                op=op,
+                detail=uk_replay_blocking_action_target_detail(
+                    op,
+                    target,
+                    selector=dict(selector),
+                    reason_code=(
+                        "ordered_list_metadata_"
+                        f"{old_units_result.status}"
+                    ),
+                    metadata_status=old_units_result.status,
+                    metadata_source_preview=old_units_result.source_preview,
+                    physical_row_index=physical_row_index,
+                    **table_selection.detail,
+                    family="source_table_elaboration",
+                ),
+            )
+            return False
         anchor_indexes = [
             index
             for index, unit in enumerate(old_units)
