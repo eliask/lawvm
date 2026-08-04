@@ -574,6 +574,7 @@ UK_REPLAY_SOURCE_SHAPE_ADJUDICATION_KINDS = frozenset(
         "uk_replay_historical_table_chain_substitution_unresolved",
         "uk_replay_malformed_provenance_selector",
         "uk_replay_malformed_fragment_substitution_provenance",
+        "uk_replay_malformed_rewrite_witness_provenance",
     }
 )
 
@@ -927,6 +928,10 @@ _UK_REPLAY_SOURCE_SHAPE_RESIDUAL_KIND_PRIORITY: tuple[tuple[str, str], ...] = (
     (
         "uk_replay_malformed_fragment_substitution_provenance",
         "uk_malformed_fragment_substitution_provenance",
+    ),
+    (
+        "uk_replay_malformed_rewrite_witness_provenance",
+        "uk_malformed_rewrite_witness_provenance",
     ),
     (
         "uk_replay_replace_payload_target_leaf_mismatch_gap",

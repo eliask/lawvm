@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from lawvm.core.ir import LegalOperation
 
@@ -44,6 +44,23 @@ class UKMalformedSelectorNote:
     prefix: str
     reason: str
     raw_preview: str
+
+
+@dataclass(frozen=True, slots=True)
+class UKMalformedRewriteWitnessNote:
+    """A recognized rewrite-witness carrier that cannot be rehydrated.
+
+    ``rewrite_witness:`` is a typed sidecar, not an optional hint.  If its JSON
+    is corrupt (or its required witness shape is absent), replay must not let a
+    primary text path continue after the carrier that owned the recovery has
+    disappeared.  The bounded raw preview keeps the residual actionable
+    without re-running lowering.
+    """
+
+    carrier: str
+    reason: str
+    raw_preview: str
+    missing_keys: tuple[str, ...] = ()
 
 
 _SELECTOR_NOTE_PREFIXES: tuple[str, ...] = (
@@ -107,6 +124,94 @@ def _malformed_selector_note(op: LegalOperation) -> UKMalformedSelectorNote | No
                     raw_preview=note_text[:400],
                 )
             break
+    return None
+
+
+_REWRITE_WITNESS_REQUIRED_KEYS = frozenset(
+    {"effect_witness", "extraction_witness", "target_expansion_witness"}
+)
+
+
+def _decode_rewrite_witness_data(
+    data: object,
+    *,
+    carrier: str,
+    raw_preview: str,
+) -> tuple[object | None, UKMalformedRewriteWitnessNote | None]:
+    """Validate/rehydrate one JSON witness carrier without hiding failures.
+
+    The actual typed conversion lives in ``witness_sidecars``.  This local
+    decoder deliberately imports it lazily to avoid the existing module cycle
+    (``witness_sidecars`` imports these note constants).  The return keeps the
+    malformed carrier available to the replay boundary while callers that only
+    need a witness can safely receive ``None``.
+    """
+
+    if not isinstance(data, dict):
+        return None, UKMalformedRewriteWitnessNote(
+            carrier=carrier,
+            reason="non_object_payload",
+            raw_preview=raw_preview[:400],
+        )
+    missing_keys = tuple(
+        sorted(_REWRITE_WITNESS_REQUIRED_KEYS - set(data))
+    )
+    if missing_keys:
+        return None, UKMalformedRewriteWitnessNote(
+            carrier=carrier,
+            reason="missing_required_keys",
+            raw_preview=raw_preview[:400],
+            missing_keys=missing_keys,
+        )
+    # Importing here avoids provenance_notes ↔ witness_sidecars import cycle.
+    from lawvm.uk_legislation.witness_sidecars import _lowered_witness_from_payload_data
+
+    try:
+        return _lowered_witness_from_payload_data(cast(dict[str, Any], data)), None
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        return None, UKMalformedRewriteWitnessNote(
+            carrier=carrier,
+            reason=f"invalid_typed_shape:{type(exc).__name__}",
+            raw_preview=raw_preview[:400],
+        )
+
+
+def _malformed_rewrite_witness_note(
+    op: LegalOperation,
+) -> UKMalformedRewriteWitnessNote | None:
+    """Return the first malformed recognized rewrite-witness carrier."""
+
+    payload = getattr(op, "payload", None)
+    attrs = getattr(payload, "attrs", None) if payload is not None else None
+    if isinstance(attrs, dict) and "rewrite_witness" in attrs:
+        value = attrs.get("rewrite_witness")
+        note = _decode_rewrite_witness_data(
+            value,
+            carrier="payload.rewrite_witness",
+            raw_preview=repr(value),
+        )[1]
+        if note is not None:
+            return note
+    for note in getattr(op, "provenance_tags", ()) or ():
+        note_text = str(note)
+        if not note_text.startswith(NOTE_REWRITE_WITNESS):
+            continue
+        raw_payload = note_text[len(NOTE_REWRITE_WITNESS) :]
+        try:
+            parsed = json.loads(raw_payload) if raw_payload else None
+        except json.JSONDecodeError:
+            return UKMalformedRewriteWitnessNote(
+                carrier="provenance_tag",
+                reason="invalid_json",
+                raw_preview=note_text[:400],
+            )
+        malformed = _decode_rewrite_witness_data(
+            parsed,
+            carrier="provenance_tag",
+            raw_preview=note_text,
+        )[1]
+        if malformed is not None:
+            return malformed
     return None
 
 

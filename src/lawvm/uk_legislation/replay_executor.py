@@ -50,6 +50,7 @@ from lawvm.uk_legislation.replay_records import (
 )
 from lawvm.uk_legislation.provenance_notes import (
     _malformed_selector_note,
+    _malformed_rewrite_witness_note,
     _table_cell_selector,
     _table_row_insert_selector,
 )
@@ -79,6 +80,9 @@ _UK_REPLAY_MALFORMED_SELECTOR_NOTE_RULE_ID = (
 )
 _UK_REPLAY_MALFORMED_FRAGMENT_NOTE_RULE_ID = (
     "uk_replay_malformed_fragment_substitution_provenance"
+)
+_UK_REPLAY_MALFORMED_REWRITE_WITNESS_NOTE_RULE_ID = (
+    "uk_replay_malformed_rewrite_witness_provenance"
 )
 
 
@@ -258,6 +262,31 @@ class UKReplayExecutor(
                         reason=malformed_fragment.reason,
                         raw_note_preview=malformed_fragment.raw_preview,
                         item_index=malformed_fragment.item_index,
+                        strict_disposition="block",
+                        quirks_disposition="record",
+                    ),
+                )
+                return
+            malformed_rewrite_witness = _malformed_rewrite_witness_note(op)
+            if malformed_rewrite_witness is not None:
+                _append_uk_replay_adjudication(
+                    self.adjudications_out,
+                    kind=_UK_REPLAY_MALFORMED_REWRITE_WITNESS_NOTE_RULE_ID,
+                    message=(
+                        "UK replay blocked an operation whose rewrite-witness "
+                        "provenance carrier is malformed; no primary text path "
+                        "may reinterpret the operation after its typed witness "
+                        "disappears."
+                    ),
+                    op=op,
+                    detail=uk_replay_blocking_action_target_detail(
+                        op,
+                        op.target,
+                        family="rewrite_witness_provenance_decode",
+                        carrier=malformed_rewrite_witness.carrier,
+                        reason=malformed_rewrite_witness.reason,
+                        missing_keys=malformed_rewrite_witness.missing_keys,
+                        raw_note_preview=malformed_rewrite_witness.raw_preview,
                         strict_disposition="block",
                         quirks_disposition="record",
                     ),

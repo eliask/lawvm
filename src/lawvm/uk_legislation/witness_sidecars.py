@@ -9,6 +9,7 @@ from typing import Any, Optional
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import FacetKind, StructuralAction
 from lawvm.uk_legislation.provenance_notes import (
+    _malformed_rewrite_witness_note,
     NOTE_EFFECT_TYPE,
     NOTE_FRAGMENT_SUB,
     NOTE_METADATA_SOURCE_FALLBACK,
@@ -200,6 +201,12 @@ def _witness_for_op(op: LegalOperation) -> Optional[UKLoweredOperationWitness]:
     previously existed here was confirmed dead on the full smoke corpus (0 hits)
     and has been removed.
     """
+    # A present-but-corrupt typed carrier is not equivalent to an absent
+    # witness.  Replay performs the blocking adjudication before dispatch; the
+    # shared decoder also keeps non-replay callers from raising while silently
+    # falling through to a less authoritative representation.
+    if _malformed_rewrite_witness_note(op) is not None:
+        return None
     if op.payload is not None and isinstance(op.payload.attrs, dict):
         witness_data = op.payload.attrs.get("rewrite_witness")
         if isinstance(witness_data, dict) and _WITNESS_REQUIRED_KEYS <= set(witness_data):

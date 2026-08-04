@@ -1778,3 +1778,15 @@ payloads, and malformed entries emit a blocking
 bounded raw-note witness; the primary text selector cannot silently proceed
 after its typed recovery evidence disappears. A valid carrier still reaches
 the existing source-owned fallback lane, preserving the positive replay path.
+
+### v130 rewrite-witness provenance is fail-closed (2026-08-05)
+
+Replay now validates the ``rewrite_witness:`` sidecar before dispatch. Invalid
+JSON, non-object payloads, missing required witness sections, and typed-shape
+conversion failures emit a blocking
+``uk_replay_malformed_rewrite_witness_provenance`` adjudication with the
+carrier kind, bounded raw witness, and missing-key detail. A malformed witness
+cannot disappear into a primary text selector or a less authoritative
+provenance tag; the conserved replay wrapper records the normal
+``uk_apply_no_write`` rejection. Valid sidecars remain on the existing typed
+witness path.
