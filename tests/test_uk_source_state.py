@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from lawvm.uk_legislation.source_state import (
+    UKStatuteXmlAcquisitionStatus,
     UKStatuteXmlContentStatus,
     UKSourceStatus,
+    classify_uk_statute_xml_acquisition,
     classify_uk_statute_xml_content,
     classify_uk_source_blob,
     uk_multiple_choice_candidate_data_urls,
@@ -241,6 +243,36 @@ def test_uk_statute_xml_content_records_parse_error() -> None:
     assert state.xml_content_status is UKStatuteXmlContentStatus.PARSE_ERROR
     assert state.usable_as_replay_base is False
     assert state.parse_error
+
+
+def test_uk_statute_xml_acquisition_gate_distinguishes_transport_shapes() -> None:
+    malformed = classify_uk_statute_xml_acquisition(b"<Legislation>" + b"x" * 100)
+    assert malformed.acquisition_status is UKStatuteXmlAcquisitionStatus.XML_PARSE_ERROR
+    assert malformed.error_code == "xml_parse_error"
+    assert malformed.available is False
+    assert malformed.parse_error
+
+    html = classify_uk_statute_xml_acquisition(
+        b"<html><body>temporary error</body></html>" + b"x" * 100
+    )
+    assert html.acquisition_status is UKStatuteXmlAcquisitionStatus.NON_XML
+    assert html.error_code == "non_xml"
+    assert html.available is False
+
+
+def test_uk_statute_xml_acquisition_gate_accepts_metadata_only_source() -> None:
+    metadata_only = (
+        b"<?xml version=\"1.0\"?>\n"
+        b"<Legislation NumberOfProvisions=\"0\"><Metadata>"
+        + (b"x" * 100)
+        + b"</Metadata></Legislation>"
+    )
+
+    state = classify_uk_statute_xml_acquisition(metadata_only)
+
+    assert state.acquisition_status is UKStatuteXmlAcquisitionStatus.AVAILABLE
+    assert state.content_status is UKStatuteXmlContentStatus.METADATA_ONLY
+    assert state.error_code is None
 
 
 def test_affecting_act_xml_too_small_rejection_is_typed_source_diagnostic() -> None:

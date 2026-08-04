@@ -1530,3 +1530,19 @@ Production regressions cover both a 200/truncated response that is rejected
 without persistence and a fresh malformed enacted cache entry that is
 re-fetched and replaced. This keeps the two acquisition surfaces aligned
 without granting either one replay authority from cache presence alone.
+
+### v110 shared affecting-act XML acquisition gate (2026-08-05)
+
+The native corpus and single-statute fixes now share a typed
+``UKStatuteXmlAcquisitionState`` in ``source_state`` rather than maintaining a
+third copy of the size/shape/parse decision. The filesystem and archive-backed
+affecting-act prefetch lanes consume that carrier: HTML, malformed, too-small,
+and multiple-choice responses remain non-admissible, while metadata-only XML
+is retained as source evidence. A malformed cached affecting act emits a
+nonblocking ``uk_prefetch_*_cached_source_rejected`` receipt and is re-fetched;
+the rejected cache never becomes replay input.
+
+Synthetic production-path tests cover legacy-file rejection, archive fetch
+rejection, cache replacement, the exact size boundary with valid XML, and
+metadata-only acceptance. Existing threshold and source-witness contracts are
+preserved; only the unproved body admission was tightened.

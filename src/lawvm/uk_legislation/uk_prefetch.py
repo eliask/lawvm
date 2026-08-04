@@ -27,7 +27,10 @@ from lawvm.uk_legislation.phase_discipline import (
     uk_phase_owner_counts_for_diagnostics,
     uk_phase_owner_for_diagnostic,
 )
-from lawvm.uk_legislation.source_state import UKSourceStatus, classify_uk_source_blob
+from lawvm.uk_legislation.source_state import (
+    UKSourceStatus,
+    classify_uk_statute_xml_acquisition,
+)
 
 _LEG_BASE = "https://www.legislation.gov.uk"
 _USER_AGENT = LAWVM_USER_AGENT
@@ -47,6 +50,12 @@ def fetch_affecting_act(act_id: str, out_path: Path, dry_run: bool = False) -> b
         req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
         with urllib.request.urlopen(req, timeout=30) as resp:
             data = resp.read()
+        source_state = classify_uk_statute_xml_acquisition(data)
+        if not source_state.available:
+            print(
+                f"  ERROR refusing {url}: {source_state.error_code}"
+            )
+            return False
         out_path.write_bytes(data)
         meta = {
             "url": url,
@@ -334,18 +343,31 @@ def fetch_missing_for_statute(
 
         enacted_xml = get_affecting_act_enacted_xml_from_archive(act_id, archive)
         if enacted_xml:
-            return _EnactedSourcePrefetchResult(
-                0,
-                1,
-                0,
-                (
-                    _prefetch_cached_event(
-                        statute_id=sid,
-                        affecting_act_id=act_id,
-                        url=enacted_url,
-                        data=enacted_xml,
+            enacted_state = classify_uk_statute_xml_acquisition(enacted_xml)
+            if enacted_state.available:
+                return _EnactedSourcePrefetchResult(
+                    0,
+                    1,
+                    0,
+                    (
+                        _prefetch_cached_event(
+                            statute_id=sid,
+                            affecting_act_id=act_id,
+                            url=enacted_url,
+                            data=enacted_xml,
+                        ),
                     ),
-                ),
+                )
+            events.append(
+                _prefetch_event(
+                    statute_id=sid,
+                    affecting_act_id=act_id,
+                    url=enacted_url,
+                    prefetch_status="cached_source_rejected",
+                    rule_id="uk_prefetch_affecting_enacted_cached_source_rejected",
+                    reason=enacted_state.error_code or "xml_source_rejected",
+                    blocking=False,
+                )
             )
 
         if dry_run:
@@ -369,8 +391,14 @@ def fetch_missing_for_statute(
                 data = resp.read()
                 final_url = str(getattr(resp, "geturl", lambda: enacted_url)())
                 http_status = getattr(resp, "status", None)
-            source_state = classify_uk_source_blob(data)
-            if source_state.source_state_status is not UKSourceStatus.AVAILABLE:
+            source_state = classify_uk_statute_xml_acquisition(data)
+            if not source_state.available:
+                if source_state.source_status is not UKSourceStatus.AVAILABLE:
+                    rule_id = "uk_prefetch_affecting_enacted_suspicious_small_response"
+                    reason = f"suspiciously_small_response:{source_state.size}"
+                else:
+                    rule_id = "uk_prefetch_affecting_enacted_xml_rejected"
+                    reason = source_state.error_code or "xml_source_rejected"
                 return _EnactedSourcePrefetchResult(
                     0,
                     0,
@@ -381,8 +409,8 @@ def fetch_missing_for_statute(
                             affecting_act_id=act_id,
                             url=enacted_url,
                             prefetch_status="error",
-                            rule_id="uk_prefetch_affecting_enacted_suspicious_small_response",
-                            reason=f"suspiciously_small_response:{source_state.size}",
+                            rule_id=rule_id,
+                            reason=reason,
                             blocking=True,
                         ),
                     ),
@@ -485,23 +513,36 @@ def fetch_missing_for_statute(
         # Check cache first — no network round-trip if already stored.
         xml = get_affecting_act_xml_from_archive(act_id, archive)
         if xml:
-            cached += 1
+            source_state = classify_uk_statute_xml_acquisition(xml)
+            if source_state.available:
+                cached += 1
+                events.append(
+                    _prefetch_cached_event(
+                        statute_id=sid,
+                        affecting_act_id=act_id,
+                        url=url,
+                        data=xml,
+                    )
+                )
+                if verbose:
+                    print(f"  CACHED  {act_id}", file=sys.stderr)
+                enacted_result = _ensure_enacted_cached(act_id)
+                fetched += enacted_result.fetched_count
+                cached += enacted_result.already_cached_count
+                errors += enacted_result.error_count
+                events.extend(enacted_result.events)
+                continue
             events.append(
-                _prefetch_cached_event(
+                _prefetch_event(
                     statute_id=sid,
                     affecting_act_id=act_id,
                     url=url,
-                    data=xml,
+                    prefetch_status="cached_source_rejected",
+                    rule_id="uk_prefetch_affecting_act_cached_source_rejected",
+                    reason=source_state.error_code or "xml_source_rejected",
+                    blocking=False,
                 )
             )
-            if verbose:
-                print(f"  CACHED  {act_id}", file=sys.stderr)
-            enacted_result = _ensure_enacted_cached(act_id)
-            fetched += enacted_result.fetched_count
-            cached += enacted_result.already_cached_count
-            errors += enacted_result.error_count
-            events.extend(enacted_result.events)
-            continue
 
         if dry_run:
             print(f"  DRY-RUN would fetch: {url}")
@@ -521,10 +562,16 @@ def fetch_missing_for_statute(
                 data = resp.read()
                 final_url = str(getattr(resp, "geturl", lambda url=url: url)())
                 http_status = getattr(resp, "status", None)
-            source_state = classify_uk_source_blob(data)
-            if source_state.source_state_status is not UKSourceStatus.AVAILABLE:
+            source_state = classify_uk_statute_xml_acquisition(data)
+            if not source_state.available:
+                if source_state.source_status is not UKSourceStatus.AVAILABLE:
+                    rule_id = "uk_prefetch_suspicious_small_response"
+                    reason = f"suspiciously_small_response:{source_state.size}"
+                else:
+                    rule_id = "uk_prefetch_affecting_act_xml_rejected"
+                    reason = source_state.error_code or "xml_source_rejected"
                 print(
-                    f"  WARN: suspiciously small response ({source_state.size} bytes): {url}",
+                    f"  WARN: rejecting source response ({reason}): {url}",
                     file=sys.stderr,
                 )
                 errors += 1
@@ -534,8 +581,8 @@ def fetch_missing_for_statute(
                         affecting_act_id=act_id,
                         url=url,
                         prefetch_status="error",
-                        rule_id="uk_prefetch_suspicious_small_response",
-                        reason=f"suspiciously_small_response:{source_state.size}",
+                        rule_id=rule_id,
+                        reason=reason,
                         blocking=True,
                     )
                 )

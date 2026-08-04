@@ -31,9 +31,7 @@ from typing import Any
 from lawvm.core.http_identity import LAWVM_USER_AGENT
 from lawvm.uk_legislation.source_state import (
     UKSourceStatus,
-    UKStatuteXmlContentStatus,
-    classify_uk_source_blob,
-    classify_uk_statute_xml_content,
+    classify_uk_statute_xml_acquisition,
     fetch_uk_multiple_choice_candidate_sources,
 )
 
@@ -212,39 +210,17 @@ def _parse_statute_id(statute_id: str) -> tuple[str, str, str]:
     return parts[0], parts[1], parts[2]
 
 
-def _is_storable_xml_source_blob(data: bytes) -> bool:
-    head = data.lstrip(b"\xef\xbb\xbf \t\r\n")
-    lower_head = head[:64].lower()
-    if lower_head.startswith((b"<!doctype html", b"<html")):
-        return False
-    return head[:1] == b"<"
-
-
 def _source_fetch_error(data: bytes | None, http_status: int | None) -> str | None:
     if not data:
         return f"http_{http_status}" if http_status else "transport_error"
-    source_state = classify_uk_source_blob(data)
-    if source_state.source_state_status is not UKSourceStatus.AVAILABLE:
-        return source_state.source_state_status.value
-    if not _is_storable_xml_source_blob(data):
-        return "non_xml"
-    content_state = classify_uk_statute_xml_content(data)
-    if content_state.xml_content_status is UKStatuteXmlContentStatus.PARSE_ERROR:
-        return "xml_parse_error"
-    return None
+    return classify_uk_statute_xml_acquisition(data).error_code
 
 
 def _source_cached_available(archive: Any, url: str) -> bool:
     if not archive.has(url):
         return False
     data = archive.get(url)
-    if data is None or not _is_storable_xml_source_blob(data):
-        return False
-    source_state = classify_uk_source_blob(data)
-    if source_state.source_state_status is not UKSourceStatus.AVAILABLE:
-        return False
-    content_state = classify_uk_statute_xml_content(data)
-    return content_state.xml_content_status is not UKStatuteXmlContentStatus.PARSE_ERROR
+    return classify_uk_statute_xml_acquisition(data).available
 
 
 def _fetch_multiple_choice_candidate_sources(

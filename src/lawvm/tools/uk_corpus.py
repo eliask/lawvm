@@ -48,9 +48,7 @@ from lawvm.corpus_store import validate_farchive_create_path
 from lawvm.core.http_identity import LAWVM_USER_AGENT
 from lawvm.uk_legislation.source_state import (
     UKSourceStatus,
-    UKStatuteXmlContentStatus,
-    classify_uk_source_blob,
-    classify_uk_statute_xml_content,
+    classify_uk_statute_xml_acquisition,
     fetch_uk_multiple_choice_candidate_sources,
     uk_multiple_choice_candidate_data_urls,
 )
@@ -749,22 +747,10 @@ def _store_if_new(archive: Farchive, url: str, data: bytes, sc: str = "xml") -> 
 
 
 def _source_xml_status(data: bytes | None) -> UKSourceStatus:
-    source_status = classify_uk_source_blob(data).source_state_status
-    if source_status is not UKSourceStatus.AVAILABLE:
-        return source_status
-    if data is None:
+    state = classify_uk_statute_xml_acquisition(data)
+    if not state.available and state.source_status is UKSourceStatus.AVAILABLE:
         return UKSourceStatus.ABSENT
-    # ``UKSourceStatus.AVAILABLE`` is a size/transport gate.  A cached body
-    # that starts with ``<`` can still be an HTML error page or truncated XML;
-    # treat that body as unavailable so a fresh acquisition is attempted
-    # instead of allowing malformed source to become a fresh, permanent cache
-    # hit.
-    if not _is_storable_xml(data):
-        return UKSourceStatus.ABSENT
-    content_status = classify_uk_statute_xml_content(data).xml_content_status
-    if content_status is UKStatuteXmlContentStatus.PARSE_ERROR:
-        return UKSourceStatus.ABSENT
-    return source_status
+    return state.source_status
 
 
 def _cached_source_xml_status(archive: Farchive, url: str) -> UKSourceStatus:
@@ -776,15 +762,7 @@ def _cached_source_xml_status(archive: Farchive, url: str) -> UKSourceStatus:
 def _source_xml_fetch_error(data: bytes | None, http_status: int | None) -> str | None:
     if not data:
         return f"http_{http_status}" if http_status is not None else "transport_error"
-    raw_source_status = classify_uk_source_blob(data).source_state_status
-    if raw_source_status is not UKSourceStatus.AVAILABLE:
-        return raw_source_status.value
-    if not _is_storable_xml(data):
-        return "non_xml"
-    content_status = classify_uk_statute_xml_content(data).xml_content_status
-    if content_status is UKStatuteXmlContentStatus.PARSE_ERROR:
-        return "xml_parse_error"
-    return None
+    return classify_uk_statute_xml_acquisition(data).error_code
 
 
 def _store_source_xml_if_available(

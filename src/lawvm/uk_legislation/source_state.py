@@ -108,6 +108,17 @@ class UKStatuteXmlContentStatus(StrEnum):
     AVAILABLE = "available"
 
 
+class UKStatuteXmlAcquisitionStatus(StrEnum):
+    """Admission state for a downloaded/cached act-level XML body."""
+
+    ABSENT = "absent"
+    TOO_SMALL = "too_small"
+    MULTIPLE_CHOICES = "multiple_choices"
+    NON_XML = "non_xml"
+    XML_PARSE_ERROR = "xml_parse_error"
+    AVAILABLE = "available"
+
+
 @dataclass(frozen=True)
 class UKSourceState:
     source_state_status: UKSourceStatus
@@ -163,6 +174,45 @@ class UKStatuteXmlContentState:
             row["multiple_choice_candidates"] = [
                 candidate.to_dict() for candidate in self.multiple_choice_candidates
             ]
+        return row
+
+
+@dataclass(frozen=True, slots=True)
+class UKStatuteXmlAcquisitionState:
+    """Typed source gate shared by UK XML acquisition surfaces.
+
+    ``UKSourceStatus.AVAILABLE`` is only a size/transport observation.  This
+    carrier adds the XML-shape and well-formedness checks that authorize a body
+    to enter an XML cache. Metadata-only envelopes remain available source
+    evidence; they are not silently upgraded to replayable legal text.
+    """
+
+    acquisition_status: UKStatuteXmlAcquisitionStatus
+    source_status: UKSourceStatus
+    content_status: UKStatuteXmlContentStatus
+    size: int
+    parse_error: str = ""
+
+    @property
+    def available(self) -> bool:
+        return self.acquisition_status is UKStatuteXmlAcquisitionStatus.AVAILABLE
+
+    @property
+    def error_code(self) -> str | None:
+        if self.available:
+            return None
+        return self.acquisition_status.value
+
+    def to_dict(self) -> dict[str, Any]:
+        row: dict[str, Any] = {
+            "acquisition_status": self.acquisition_status.value,
+            "source_status": self.source_status.value,
+            "content_status": self.content_status.value,
+            "size": self.size,
+            "available": self.available,
+        }
+        if self.parse_error:
+            row["parse_error"] = self.parse_error
         return row
 
 
@@ -248,6 +298,50 @@ def classify_uk_statute_xml_content(blob: bytes | None) -> UKStatuteXmlContentSt
     )
 
 
+def classify_uk_statute_xml_acquisition(
+    blob: bytes | None,
+) -> UKStatuteXmlAcquisitionState:
+    """Classify whether a body may enter an act-level XML cache.
+
+    This is the shared acquisition gate for native corpus, single-statute,
+    and affecting-act prefetch lanes. It composes the cheap source-status
+    check with a transport-shape prefilter and the typed XML-content parser;
+    it does not claim that an ``AVAILABLE`` body is replayable legal text.
+    """
+    source_state = classify_uk_source_blob(blob)
+    source_status = source_state.source_state_status
+    if source_status is not UKSourceStatus.AVAILABLE:
+        return UKStatuteXmlAcquisitionState(
+            acquisition_status=UKStatuteXmlAcquisitionStatus(source_status.value),
+            source_status=source_status,
+            content_status=UKStatuteXmlContentStatus(source_status.value),
+            size=source_state.size,
+        )
+    assert blob is not None
+    if not _is_uk_xml_source_shape(blob):
+        return UKStatuteXmlAcquisitionState(
+            acquisition_status=UKStatuteXmlAcquisitionStatus.NON_XML,
+            source_status=source_status,
+            content_status=UKStatuteXmlContentStatus.AVAILABLE,
+            size=source_state.size,
+        )
+    content_state = classify_uk_statute_xml_content(blob)
+    if content_state.xml_content_status is UKStatuteXmlContentStatus.PARSE_ERROR:
+        return UKStatuteXmlAcquisitionState(
+            acquisition_status=UKStatuteXmlAcquisitionStatus.XML_PARSE_ERROR,
+            source_status=source_status,
+            content_status=content_state.xml_content_status,
+            size=source_state.size,
+            parse_error=content_state.parse_error,
+        )
+    return UKStatuteXmlAcquisitionState(
+        acquisition_status=UKStatuteXmlAcquisitionStatus.AVAILABLE,
+        source_status=source_status,
+        content_status=content_state.xml_content_status,
+        size=source_state.size,
+    )
+
+
 def _uk_root_is_metadata_only(
     number_of_provisions: str, *, has_body: bool, has_schedules: bool
 ) -> bool:
@@ -327,6 +421,19 @@ def _is_uk_multiple_choices_blob(blob: bytes) -> bool:
             or "the link that you've followed could mean any of the following" in preview
         )
     )
+
+
+def _is_uk_xml_source_shape(blob: bytes) -> bool:
+    """Return whether a response has an XML-like leading shape.
+
+    This is only a transport prefilter. XML well-formedness and content status
+    are owned by :func:`classify_uk_statute_xml_content` above.
+    """
+    head = blob.lstrip(b"\xef\xbb\xbf \t\r\n")
+    lower_head = head[:64].lower()
+    if lower_head.startswith((b"<!doctype html", b"<html")):
+        return False
+    return head[:1] == b"<"
 
 
 class _UKMultipleChoiceHTMLParser(HTMLParser):

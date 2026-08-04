@@ -71,6 +71,8 @@ def _make_nonstructural_candidate_effect(act_id: str) -> UKEffectRecord:
 
 
 def test_fetch_affecting_act_writes_sha256_metadata(monkeypatch, tmp_path) -> None:
+    data = b"<Legislation>" + (b"affecting" * 20) + b"</Legislation>"
+
     class _FakeResponse:
         def __enter__(self):
             return self
@@ -79,7 +81,7 @@ def test_fetch_affecting_act_writes_sha256_metadata(monkeypatch, tmp_path) -> No
             return False
 
         def read(self) -> bytes:
-            return b"<Legislation>affecting</Legislation>"
+            return data
 
     def fake_urlopen(req, timeout: int):
         assert timeout == 30
@@ -91,13 +93,36 @@ def test_fetch_affecting_act_writes_sha256_metadata(monkeypatch, tmp_path) -> No
 
     assert fetch_affecting_act("ukpga/2025/1", out_path) is True
 
-    assert out_path.read_bytes() == b"<Legislation>affecting</Legislation>"
+    assert out_path.read_bytes() == data
     meta = json.loads(out_path.with_suffix(".xml.meta.json").read_text(encoding="utf-8"))
     assert meta == {
         "url": "https://www.legislation.gov.uk/ukpga/2025/1/data.xml",
-        "bytes": len(b"<Legislation>affecting</Legislation>"),
-        "sha256": hashlib.sha256(b"<Legislation>affecting</Legislation>").hexdigest(),
+        "bytes": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
     }
+
+
+def test_fetch_affecting_act_rejects_malformed_xml_without_writing(monkeypatch, tmp_path) -> None:
+    class _FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb) -> bool:
+            return False
+
+        def read(self) -> bytes:
+            return b"<Legislation>" + (b"truncated" * 20)
+
+    monkeypatch.setattr(
+        uk_prefetch.urllib.request,
+        "urlopen",
+        lambda _req, timeout=30: _FakeResponse(),
+    )
+    out_path = tmp_path / "ukpga-2025-2.xml"
+
+    assert fetch_affecting_act("ukpga/2025/2", out_path) is False
+    assert not out_path.exists()
+    assert not out_path.with_suffix(".xml.meta.json").exists()
 
 
 def _make_commencement_effect(act_id: str) -> UKEffectRecord:
@@ -298,7 +323,8 @@ def test_fetch_missing_for_statute_stores_shared_available_threshold_boundary(mo
     sid = "ukpga/2010/1"
     act_id = "ukpga/1995/18"
     archive = _FakeArchive()
-    data = b"x" * 100
+    data = b"<Legislation>" + (b"x" * 73) + b"</Legislation>"
+    assert len(data) == 100
 
     class _FakeResponse:
         status = 200
@@ -333,6 +359,47 @@ def test_fetch_missing_for_statute_stores_shared_available_threshold_boundary(mo
     assert report.events[0]["rule_id"] == "uk_prefetch_affecting_act_fetched"
     assert report.events[0]["bytes"] == 100
     assert report.events[0]["blocking"] is False
+
+
+def test_fetch_missing_for_statute_rejects_malformed_xml_response(monkeypatch) -> None:
+    sid = "ukpga/2010/1"
+    act_id = "ukpga/1995/18a"
+    archive = _FakeArchive()
+    malformed = b"<Legislation>" + (b"truncated" * 20)
+
+    class _FakeResponse:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb) -> bool:
+            return False
+
+        def read(self) -> bytes:
+            return malformed
+
+    monkeypatch.setattr(
+        "lawvm.uk_legislation.effects.load_effects_for_statute_from_archive",
+        lambda _sid, _archive, **_kwargs: _make_structural_effects(act_id),
+    )
+    monkeypatch.setattr(
+        "lawvm.uk_legislation.effects.get_affecting_act_xml_from_archive",
+        lambda _act_id, _archive: None,
+    )
+    monkeypatch.setattr(uk_prefetch.time, "sleep", lambda _secs: None)
+    monkeypatch.setattr(
+        uk_prefetch.urllib.request,
+        "urlopen",
+        lambda _req, timeout=30: _FakeResponse(),
+    )
+
+    report = uk_prefetch.fetch_missing_for_statute(sid, archive, delay=0.0)
+
+    assert (report.fetched_count, report.already_cached_count, report.error_count) == (0, 0, 1)
+    assert archive.store_calls == []
+    assert report.events[0]["rule_id"] == "uk_prefetch_affecting_act_xml_rejected"
+    assert report.events[0]["reason"] == "xml_parse_error"
 
 
 def test_fetch_missing_for_statute_includes_supported_nonstructural_replay_families(
@@ -445,7 +512,7 @@ def test_fetch_missing_for_statute_records_cached_source_witness(monkeypatch) ->
     sid = "ukpga/2010/1"
     act_id = "ukpga/1995/16"
     archive = _FakeArchive()
-    data = b"<Legislation>cached affecting source</Legislation>"
+    data = b"<Legislation>" + (b"cached affecting source" * 6) + b"</Legislation>"
 
     monkeypatch.setattr(
         "lawvm.uk_legislation.effects.load_effects_for_statute_from_archive",
@@ -491,11 +558,59 @@ def test_fetch_missing_for_statute_records_cached_source_witness(monkeypatch) ->
     assert report.to_dict()["blocking_event_owner_phase_counts"] == {}
 
 
+def test_fetch_missing_for_statute_replaces_rejected_cached_source(monkeypatch) -> None:
+    sid = "ukpga/2010/1"
+    act_id = "ukpga/1995/19"
+    archive = _FakeArchive()
+    malformed = b"<Legislation>" + (b"truncated" * 20)
+    recovered = b"<Legislation>" + (b"recovered" * 20) + b"</Legislation>"
+
+    monkeypatch.setattr(
+        "lawvm.uk_legislation.effects.load_effects_for_statute_from_archive",
+        lambda _sid, _archive, **_kwargs: _make_structural_effects(act_id),
+    )
+    monkeypatch.setattr(
+        "lawvm.uk_legislation.effects.get_affecting_act_xml_from_archive",
+        lambda _act_id, _archive: malformed,
+    )
+    monkeypatch.setattr(uk_prefetch.time, "sleep", lambda _secs: None)
+
+    class _FakeResponse:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb) -> bool:
+            return False
+
+        def read(self) -> bytes:
+            return recovered
+
+        def geturl(self) -> str:
+            return f"https://www.legislation.gov.uk/{act_id}/data.xml"
+
+    monkeypatch.setattr(
+        uk_prefetch.urllib.request,
+        "urlopen",
+        lambda _req, timeout=30: _FakeResponse(),
+    )
+
+    report = uk_prefetch.fetch_missing_for_statute(sid, archive, delay=0.0)
+
+    assert (report.fetched_count, report.already_cached_count, report.error_count) == (1, 0, 0)
+    assert [event["rule_id"] for event in report.events] == [
+        "uk_prefetch_affecting_act_cached_source_rejected",
+        "uk_prefetch_affecting_act_fetched",
+    ]
+    assert report.events[0]["reason"] == "xml_parse_error"
+
+
 def test_fetch_missing_for_statute_can_fetch_enacted_affecting_lane(monkeypatch) -> None:
     sid = "ukpga/2010/1"
     act_id = "ukpga/1995/16"
     archive = _FakeArchive()
-    current_data = b"<Legislation>cached current affecting source</Legislation>"
+    current_data = b"<Legislation>" + (b"cached current affecting source" * 5) + b"</Legislation>"
     enacted_data = b"<Legislation>" + (b"fetched enacted affecting source" * 4) + b"</Legislation>"
 
     monkeypatch.setattr(
