@@ -3390,7 +3390,9 @@ def _parse_verb_group(
             # ``uusi <whole-section>`` insert: ``_retry_target_after_word_skip``
             # self-restricts to that shape, declining anything an earlier old
             # handler would have owned.
-            retry = _retry_target_after_word_skip(scan, more_batch_start, chapter, part)
+            retry = _retry_target_after_word_skip(
+                scan, more_batch_start, chapter, part, verb, nodes
+            )
             if retry is not None:
                 more, more_kind = retry
                 nodes.extend(more)
@@ -3554,8 +3556,47 @@ def _mixed_continuation_is_foldable(
     return True
 
 
+_INLINE_GENITIVE_DOCUMENT_WORDS = frozenset({"päätökseen"})
+
+
+def _is_terminal_inline_genitive_section_shape(scan: _Scan) -> bool:
+    """Recognize the one closed ``päätökseen uuden N a §:n`` tape we own.
+
+    This is deliberately a token-shape guard, not a surface-text authority
+    predicate.  The section insertion recognizer remains the owner of the
+    emitted node; this helper only proves that the word-skip continuation has
+    no second target, scope marker, provenance span, or other residue after the
+    complete genitive section identity.
+    """
+    tokens = scan.cur.tokens
+    i = scan.pos
+    if i + 4 >= len(tokens):
+        return False
+    expected = (
+        ("UUSI", "GEN"),
+        ("NUM", None),
+        ("LETTER", None),
+        ("PYKALA", "GEN"),
+    )
+    if not all(
+        tokens[i + offset].cat == category
+        and (case is None or tokens[i + offset].case == case)
+        for offset, (category, case) in enumerate(expected)
+    ):
+        return False
+    # Annotation turns the textual ``seuraavasti:`` terminator into an owned
+    # END_SENTINEL_SPAN; the unannotated parser tests use END.  Both are the
+    # same typed terminal and neither permits an additional legal token.
+    return tokens[i + len(expected)].cat in {"END", "END_SENTINEL_SPAN"}
+
+
 def _retry_target_after_word_skip(
-    scan: _Scan, arm_start: int, chapter: str, part: str
+    scan: _Scan,
+    arm_start: int,
+    chapter: str,
+    part: str,
+    verb: Optional[SourceVerb],
+    prior_nodes: Sequence[SurfaceNode],
 ) -> Optional[tuple[list[SurfaceNode], FamilyKind]]:
     """Skip a leading inline statute-name WORD run, then re-attempt the target.
 
@@ -3571,6 +3612,17 @@ def _retry_target_after_word_skip(
     first (a citation may sit between the separator and the WORD). On no leading
     WORD, or when the re-attempt still declines, the cursor is restored to
     ``arm_start`` and ``None`` is returned so the caller's decline path runs.
+
+    One additional production is owned here because the lexer leaves the
+    document-location word ``päätökseen`` bare in a recurring terminal arm:
+    ``…, ja päätökseen uuden 4 a §:n``.  It is accepted only under a typed
+    ``LISÄTÄÄN`` group, with exactly that one word, an unscoped whole-section
+    insertion, and the exact ``UUSI(GEN) NUM LETTER PYKALA(GEN) END`` tape.
+    The existing ``fi.insertion_section`` witness remains the semantic owner;
+    no word is used to infer scope or authority.  A prefix with adjacent plain
+    section references is also left declined: that typed accumulation marks the
+    mixed-list shape witnessed by 1990/707, whose earlier target delta must not
+    be exposed merely because its final arm happens to match this production.
     """
     scan.goto(arm_start)
     _skip_sentinels(scan)
@@ -3578,6 +3630,7 @@ def _retry_target_after_word_skip(
     if t is None or t.cat != "WORD":
         scan.goto(arm_start)
         return None
+    leading_word = t
     # An anaphoric-insert determiner (``sanottuun lakiin uusi …``) is NOT a plain
     # statute-name WORD: the old parser routes it through
     # ``_parse_anaphoric_determiner_insert`` FIRST (sp:4212, before the generic
@@ -3587,7 +3640,9 @@ def _retry_target_after_word_skip(
     if (t.text or "").lower() in _ANAPHORIC_INSERT_DETERMINERS:
         scan.goto(arm_start)
         return None
+    leading_word_count = 0
     while (t := scan.peek()) is not None and t.cat == "WORD":
+        leading_word_count += 1
         scan.advance()
     # The old WORD-skip fallback sits AFTER every other continuation handler, so
     # it is only safe to fire on the exact shape those handlers do NOT own: a
@@ -3602,15 +3657,33 @@ def _retry_target_after_word_skip(
     # chapter/heading arm) is restored and left to decline, mirroring the old
     # precedence.
     t = scan.peek()
+    inline_genitive = t is not None and t.cat == "UUSI" and t.case == "GEN"
+    if inline_genitive:
+        if (
+            verb is not SourceVerb.LISATA
+            or leading_word_count != 1
+            or (leading_word.text or "").lower()
+            not in _INLINE_GENITIVE_DOCUMENT_WORDS
+            or chapter
+            or part
+            or any(
+                isinstance(left, SurfaceTargetRef)
+                and isinstance(right, SurfaceTargetRef)
+                for left, right in zip(prior_nodes, prior_nodes[1:], strict=False)
+            )
+            or not _is_terminal_inline_genitive_section_shape(scan)
+        ):
+            scan.goto(arm_start)
+            return None
     if t is None or not (
         (t.cat == "UUSI" and t.case == "NOM")
+        or inline_genitive
         or (t.cat == "DOC" and t.case == "ILL")
     ):
         # Only a nominative ``uusi N §`` arm or a document-anchored
         # ``DOC:ILL uusi N §`` arm is in scope here. The genitive ``uuden N §:n``
-        # past-tense form (``päätökseen uuden 2 a §:n``) is a different shape the
-        # old parser folds via its own arm, so leave it to decline rather than
-        # recover a divergent grouping.
+        # continuation is accepted above only for the exact terminal
+        # ``päätökseen uuden N a §:n`` production.
         scan.goto(arm_start)
         return None
     try:
@@ -3619,6 +3692,16 @@ def _retry_target_after_word_skip(
         scan.goto(arm_start)
         return None
     if more_kind != "insertion" or not _is_clean_whole_section_insert_batch(more):
+        scan.goto(arm_start)
+        return None
+    if inline_genitive and any(
+        not isinstance(node, SurfaceInsertion)
+        or node.kind is not TargetKind.SECTION
+        or node.sub_target is not None
+        or node.chapter
+        or node.part
+        for node in more
+    ):
         scan.goto(arm_start)
         return None
     return more, more_kind
