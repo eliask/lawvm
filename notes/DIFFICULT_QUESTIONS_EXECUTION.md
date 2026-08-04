@@ -496,6 +496,16 @@ count-based promotion. JSON SHA-256:
 `91c80b5aba2c47ca1cae7a3ea314f9c3a98d1ad7c50ceb9627b0fdf222f15f8f`. The same typed
 cross-act commencement refusal (`1998/238` → `2000/588`) remains the sole compile frontier.
 
+The follow-up `jolloin` closure keeps the grammar-owned `ParseWitness(rule_id="fi.jolloin_renumber")`
+as the scope proof, including destinations whose clause omits the enclosing chapter; the generic
+legacy `renumber_clause` field is not interpreted as authority. The moment-renumber supplement now
+also carries its exact section witness. Focused FI verification passed 109 tests, Ruff, and ty. The
+bounded map covers 3,545 of 3,546 statutes with 31,557 candidate rows, 29,120 evidenced rows, and
+2,437 residuals (`recovered:body` 2,328, `recovered:payload` 65, `recovered:scope` 44), a reduction
+of 256 residuals from the preceding map. No replay state, text, or admission authority changed;
+the residuals remain typed and unpromoted. JSON SHA-256:
+`4dca565ae9896fffbaae8ef6cafafeddd3a622a97fff6baed8d2d04190879ae5`.
+
 ## Ranked work, with decisions
 
 | Rank | Difficult question | Decision / current state | Closure evidence |

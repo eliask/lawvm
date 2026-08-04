@@ -2,6 +2,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
+from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.finland.scope import (
@@ -968,6 +969,36 @@ def test_assign_scope_from_renumber_destinations_witnesses_exact_jolloin_pair() 
     assert witness is not None
     assert witness.tag == "target_scope_from_jolloin_renumber_pair"
     assert witness.rung_id == "explicit_source"
+
+
+def test_assign_scope_from_renumber_destinations_uses_typed_jolloin_parse_witness() -> None:
+    renumber = LegalOperation(
+        op_id="renumber_unqualified_destination",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=LegalAddress(
+            path=(
+                ("chapter", "10"),
+                ("section", "2"),
+                ("subsection", "4"),
+            )
+        ),
+        destination=LegalAddress(
+            path=(("section", "2"), ("subsection", "5"))
+        ),
+        # The grammar-owned parse witness is the canonical ``jolloin`` proof;
+        # the legacy operation field carries only the generic clause label.
+        parse_witness=ParseWitness(rule_id="fi.jolloin_renumber"),
+        witness_rule_id="renumber_clause",
+    )
+
+    (scoped,) = assign_scope_from_renumber_destinations([renumber])
+
+    witness = lo_scope_confidence(scoped)
+    assert witness is not None
+    assert witness.tag == "target_scope_from_jolloin_renumber_pair"
+    assert witness.rung_id == "explicit_source"
+    assert witness.resolved_chapter == "10"
 
 
 def test_assign_scope_from_renumber_destinations_does_not_witness_cross_parent_pair() -> None:

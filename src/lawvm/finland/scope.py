@@ -28,6 +28,7 @@ from lawvm.finland.body_pairing import ObservedBodyUnit, build_observed_body_inv
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.johto_scope_mentions import collect_johto_chapter_scope_mentions
 from lawvm.finland.op_provenance import (
+    OpProvenance,
     RecognizerId,
     has_recognizer,
     provenance_from_witness_and_tags,
@@ -2243,7 +2244,7 @@ def _assign_explicit_jolloin_target_scope(
             lo.witness_rule_id,
             lo.provenance_tags,
         )
-        if not has_recognizer(provenance, RecognizerId.JOLLOIN_RENUMBER):
+        if not _is_jolloin_renumber_operation(lo, provenance):
             continue
         if lo_scope_confidence(lo) is not None:
             continue
@@ -2252,10 +2253,14 @@ def _assign_explicit_jolloin_target_scope(
             continue
         target_path = lo.target.path
         destination_path = destination.path
+        target_parent = target_path[:-1]
+        destination_parent = destination_path[:-1]
         if (
             len(target_path) < 2
-            or len(target_path) != len(destination_path)
-            or target_path[:-1] != destination_path[:-1]
+            or len(destination_path) < 2
+            or len(destination_path) > len(target_path)
+            or len(destination_parent) > len(target_parent)
+            or target_parent[-len(destination_parent) :] != destination_parent
             or target_path[-1][0] != destination_path[-1][0]
             or target_path[-1][1] == destination_path[-1][1]
         ):
@@ -2288,8 +2293,8 @@ def _assign_jolloin_renumber_scope_from_companion_targets(
     source_counts: dict[tuple[object | None, Optional[str]], int] = {}
     for lo in los:
         lo_prov = provenance_from_witness_and_tags(lo.witness_rule_id, lo.provenance_tags)
-        if lo.action is StructuralAction.RENUMBER and has_recognizer(
-            lo_prov, RecognizerId.JOLLOIN_RENUMBER
+        if lo.action is StructuralAction.RENUMBER and _is_jolloin_renumber_operation(
+            lo, lo_prov
         ):
             key = (lo.source, lo.group_id)
             source_counts[key] = source_counts.get(key, 0) + 1
@@ -2298,7 +2303,7 @@ def _assign_jolloin_renumber_scope_from_companion_targets(
         if lo.action is not StructuralAction.RENUMBER:
             continue
         lo_prov = provenance_from_witness_and_tags(lo.witness_rule_id, lo.provenance_tags)
-        if not has_recognizer(lo_prov, RecognizerId.JOLLOIN_RENUMBER):
+        if not _is_jolloin_renumber_operation(lo, lo_prov):
             continue
         if source_counts.get((lo.source, lo.group_id), 0) != 1:
             continue
@@ -2337,6 +2342,28 @@ def _assign_jolloin_renumber_scope_from_companion_targets(
             ),
             "jolloin_renumber_scope_from_companion_target",
         )
+
+
+def _is_jolloin_renumber_operation(
+    lo: _LegalOperation,
+    provenance: OpProvenance | None,
+) -> bool:
+    """Recognize the typed ``jolloin`` renumber owner at the scope seam.
+
+    The grammar lowers the source-tail witness into ``ParseWitness`` while the
+    legacy operation field remains ``renumber_clause``. Both are typed
+    carriers; requiring either the durable recognizer stamp or the parse-witness
+    rule keeps this resolver independent of raw prose and avoids treating the
+    generic legacy field as legal authority.
+    """
+
+    if has_recognizer(provenance, RecognizerId.JOLLOIN_RENUMBER):
+        return True
+    parse_witness = lo.parse_witness
+    return (
+        parse_witness is not None
+        and parse_witness.rule_id == RecognizerId.JOLLOIN_RENUMBER.value
+    )
 
 
 def _jolloin_companion_scope(

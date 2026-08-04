@@ -15394,6 +15394,19 @@ def test_supplement_jolloin_moment_renumber_ops_recovers_insert_continuation_shi
         op.extraction_provenance_tags == ("jolloin_moment_renumber_supplement",)
         for op in renumbers
     )
+    assert all(op.scope_confidence is not None for op in renumbers)
+    assert all(
+        op.scope_confidence is not None
+        and op.scope_confidence.tag == "jolloin_moment_renumber_supplement"
+        and op.scope_confidence.rung_id == "explicit_source"
+        and op.scope_confidence.resolved_chapter is None
+        for op in renumbers
+    )
+    assert all(
+        op.scope_confidence is not None
+        and op.scope_confidence.rung_id == "explicit_source"
+        for op in recovered_inserts
+    )
 
 
 def test_supplement_mixed_explicit_clause_ops_recovers_skipped_targets() -> None:

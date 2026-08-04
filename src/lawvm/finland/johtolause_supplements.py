@@ -999,6 +999,16 @@ def _supplement_jolloin_moment_renumber_ops(
                 destination=destination,
                 provenance_tags=(_JOLLOIN_MOMENT_RENUMBER_SUPPLEMENT_TAG,),
                 witness_rule_id="fi.jolloin_renumber",
+                # The scanner-owned clause names the exact section and both
+                # moment endpoints.  Preserve that source witness without
+                # inventing an enclosing chapter that the clause did not
+                # carry.
+                scope_confidence=ScopeConfidence(
+                    tag=_JOLLOIN_MOMENT_RENUMBER_SUPPLEMENT_TAG,
+                    source=ScopeResolutionSource.EXPLICIT_CHUNK,
+                    confidence=ScopeResolutionConfidence.EXPLICIT,
+                    resolved_chapter=None,
+                ),
             ),
             len(supplemented),
         )
@@ -1034,6 +1044,12 @@ def _supplement_jolloin_moment_renumber_ops(
                     ),
                     extraction_provenance_tags=(_JOLLOIN_MOMENT_RENUMBER_SUPPLEMENT_TAG,),
                     witness_rule_id="fi.jolloin_renumber",
+                    scope_confidence=ScopeConfidence(
+                        tag=_JOLLOIN_MOMENT_RENUMBER_SUPPLEMENT_TAG,
+                        source=ScopeResolutionSource.EXPLICIT_CHUNK,
+                        confidence=ScopeResolutionConfidence.EXPLICIT,
+                        resolved_chapter=None,
+                    ),
                 )
             )
     return supplemented
