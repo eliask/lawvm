@@ -1711,3 +1711,15 @@ the enacted-source worklist. The normal ``affecting --events-jsonl`` lane carrie
 the receipts; stats mode keeps them audible on stderr when no sink is present.
 Production-path coverage proves regnal extraction, root rejection, malformed
 XML rejection, and nonblocking unknown-type accounting together.
+
+### v124 legacy pager owns the explicit empty-feed boundary (2026-08-05)
+
+The legacy on-disk effects pager now treats a validated ``totalPages=0``
+declaration as an explicit empty generation, matching the archive-backed
+acquisition seam: it publishes the page-one witness, removes only superseded
+numbered pages, and returns zero rather than misreporting one page. A zero-page
+payload that contains an entry or a nonzero/invalid OpenSearch result count is
+rejected with a typed ``uk_legacy_effects_feed_page_count_rejected`` failure and
+the prior local generation remains untouched. Production-path tests cover the
+valid empty publication, contradictory source shapes, and bounded stale-page
+cleanup.

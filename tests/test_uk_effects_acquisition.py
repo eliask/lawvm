@@ -116,6 +116,66 @@ def test_fetch_effects_for_statute_validates_each_page_before_writing(
     assert (dest_dir / "pages" / "page-2.feed").read_bytes() == payloads[second_url]
 
 
+def test_fetch_effects_for_statute_publishes_source_proved_empty_feed(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    payload = _feed(
+        total_pages="0",
+        body=(
+            '<openSearch:totalResults xmlns:openSearch="'
+            'http://a9.com/-/spec/opensearch/1.1/">0</openSearch:totalResults>'
+        ),
+    )
+    dest_dir = tmp_path / "effects"
+    pages_dir = dest_dir / "pages"
+    pages_dir.mkdir(parents=True)
+    (pages_dir / "page-2.feed").write_bytes(b"old numbered page")
+    (pages_dir / "notes.feed").write_bytes(b"keep auxiliary artifact")
+
+    monkeypatch.setattr(effects, "_download_bytes", lambda _url: payload)
+
+    assert fetch_effects_for_statute("ukpga/2020/17", dest_dir) == 0
+    assert (dest_dir / "data.feed").read_bytes() == payload
+    assert not (pages_dir / "page-2.feed").exists()
+    assert (pages_dir / "notes.feed").read_bytes() == b"keep auxiliary artifact"
+
+
+@pytest.mark.parametrize(
+    ("body", "reason_code"),
+    [
+        ("<entry/>", "zero_page_count_with_entries"),
+        (
+            '<openSearch:totalResults xmlns:openSearch="'
+            'http://a9.com/-/spec/opensearch/1.1/">2</openSearch:totalResults>',
+            "zero_page_count_with_results",
+        ),
+    ],
+)
+def test_fetch_effects_for_statute_rejects_contradictory_empty_feed(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    body: str,
+    reason_code: str,
+) -> None:
+    payload = _feed(total_pages="0", body=body)
+    dest_dir = tmp_path / "effects"
+    dest_dir.mkdir()
+    prior = _feed(total_pages="1")
+    (dest_dir / "data.feed").write_bytes(prior)
+
+    monkeypatch.setattr(effects, "_download_bytes", lambda _url: payload)
+
+    with pytest.raises(UKEffectsFeedAcquisitionError) as caught:
+        fetch_effects_for_statute("ukpga/2020/17", dest_dir)
+
+    failure = caught.value.failure
+    assert failure.rule_id == "uk_legacy_effects_feed_page_count_rejected"
+    assert failure.reason_code == reason_code
+    assert failure.source_preview == payload.decode()
+    assert (dest_dir / "data.feed").read_bytes() == prior
+
+
 def test_fetch_effects_for_statute_removes_only_superseded_numbered_pages(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

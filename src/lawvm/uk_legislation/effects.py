@@ -1099,6 +1099,60 @@ def fetch_effects_for_statute(statute_id: str, dest_dir: Path) -> int:
             )
         )
 
+    if total_pages == 0:
+        # ``totalPages=0`` is a source-proved empty-feed generation, not a
+        # malformed one-page feed.  Keep the same contradiction checks as the
+        # archive-backed pager: an entry or a nonzero OpenSearch result count
+        # means the publisher's completeness witness cannot be trusted.
+        entry_count = sum(
+            1
+            for element in p1_root.iter()
+            if isinstance(element.tag, str)
+            and element.tag.rsplit("}", 1)[-1].casefold() == "entry"
+        )
+        if entry_count:
+            raise UKEffectsFeedAcquisitionError(
+                UKEffectsFeedAcquisitionFailure(
+                    statute_id=statute_id,
+                    page=1,
+                    url=base_url,
+                    rule_id="uk_legacy_effects_feed_page_count_rejected",
+                    reason_code="zero_page_count_with_entries",
+                    source_preview=_effects_feed_source_preview(p1_data),
+                )
+            )
+        total_results_el = p1_root.find(
+            ".//{http://a9.com/-/spec/opensearch/1.1/}totalResults"
+        )
+        if total_results_el is not None and total_results_el.text:
+            try:
+                total_results = int(total_results_el.text.strip())
+            except (TypeError, ValueError) as exc:
+                raise UKEffectsFeedAcquisitionError(
+                    UKEffectsFeedAcquisitionFailure(
+                        statute_id=statute_id,
+                        page=1,
+                        url=base_url,
+                        rule_id="uk_legacy_effects_feed_page_count_rejected",
+                        reason_code="zero_page_count_invalid_results",
+                        source_preview=_effects_feed_source_preview(p1_data),
+                    )
+                ) from exc
+            if total_results != 0:
+                raise UKEffectsFeedAcquisitionError(
+                    UKEffectsFeedAcquisitionFailure(
+                        statute_id=statute_id,
+                        page=1,
+                        url=base_url,
+                        rule_id="uk_legacy_effects_feed_page_count_rejected",
+                        reason_code="zero_page_count_with_results",
+                        source_preview=_effects_feed_source_preview(p1_data),
+                    )
+                )
+        p1_file.write_bytes(p1_data)
+        _remove_stale_effect_feed_pages(pages_dir, last_page=0)
+        return 0
+
     # Stage a non-empty generation until every declared page has passed the
     # feed-root gate. Writing page one before a later page is validated can
     # expose a partial refresh (or overwrite a prior generation) to the
