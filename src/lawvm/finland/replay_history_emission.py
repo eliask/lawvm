@@ -108,6 +108,9 @@ FI_SOURCE_COMPLETE_CHAPTER_INSERT_PARENT_LANDING_RULE_ID = (
 FI_SOURCE_COMPLETE_CHAPTER_REPLACE_PARENT_LANDING_RULE_ID = (
     "fi.timeline.source_complete_chapter_replace_parent_landing.v1"
 )
+FI_UNSCOPED_CHAPTER_REPEAL_PARENT_LANDING_RULE_ID = (
+    "fi.timeline.unscoped_chapter_repeal_parent_landing.v1"
+)
 FI_SOURCE_COMPLETE_CHAPTER_REPLACE_OMISSION_REPEAL_RULE_ID = (
     "fi.timeline.source_complete_chapter_replace_omission_repeal.v1"
 )
@@ -166,6 +169,19 @@ class _SourceCompleteChapterReplaceProof:
     apply_sequence: int
 
     rule_id: str = FI_SOURCE_COMPLETE_CHAPTER_REPLACE_PARENT_LANDING_RULE_ID
+
+
+@dataclass(frozen=True, slots=True)
+class _UnscopedChapterRepealProof:
+    """Typed proof that an unscoped chapter repeal landed through its part."""
+
+    target_path: tuple[tuple[str, str], ...]
+    parent_path: tuple[tuple[str, str], ...]
+    source: OperationSource
+    template: _LegalOperation
+    apply_sequence: int
+
+    rule_id: str = FI_UNSCOPED_CHAPTER_REPEAL_PARENT_LANDING_RULE_ID
 
 
 def _stamp_complete_chapter_payload(payload: IRNode) -> IRNode:
@@ -4818,6 +4834,153 @@ def _source_complete_chapter_replace_projection(
     )
 
 
+def _unscoped_chapter_repeal_projection(
+    rop: ResolvedOp,
+    evidence: AppliedGroupMemberEvidence,
+    *,
+    receipt: WriteReceipt,
+    audit: ObservedWriteAudit,
+    source: OperationSource,
+    amendment_id: str,
+    path_hint: tuple[tuple[str, str], ...] | None,
+) -> tuple[_UnscopedChapterRepealProof | None, str | None]:
+    """Prove an unscoped whole-chapter REPEAL landed through one part.
+
+    Container repeal is a legitimate parent landing: deleting a chapter changes
+    the containing part's child sequence, so the identity-pruned diff reports
+    only that part.  The canonical operation still owns the unscoped chapter
+    target.  Admit the qualified chapter row only when the receipt/audit account
+    is clean, the parent has exactly one matching chapter before and none after,
+    and an independent whole-tree transition proves that exact repeal.
+    """
+
+    address = rop.resolved_target_address
+    template = rop.op.lo
+    candidate = (
+        rop.resolved_action_type == "REPEAL"
+        and rop.target_unit_kind == "chapter"
+        and address is not None
+        and address.special is None
+        and not address.root
+        and not address.ordinals
+        and len(address.path) == 1
+        and address.path[0][0] == "chapter"
+        and template is not None
+        and template.action is StructuralAction.REPEAL
+        and template.parse_witness is not None
+        and receipt.landed_primary_path is not None
+        and bool(receipt.landed_primary_path)
+        and receipt.landed_primary_path[-1][0] == "part"
+    )
+    if not candidate:
+        return None, None
+
+    target_path = _normalize_receipt_path_for_comparison(tuple(address.path))
+    parent_path = _normalize_receipt_path_for_comparison(
+        tuple(receipt.landed_primary_path)
+    )
+    binding_reason = _canonical_lo_binding_failure_reason(
+        rop,
+        expected_target_path=target_path,
+        source=source,
+        expected_amendment_id=amendment_id,
+        path_hint=path_hint,
+        expected_template_action=StructuralAction.REPEAL,
+    )
+    if binding_reason is not None:
+        return None, f"unscoped_chapter_repeal_{binding_reason}"
+    if (
+        evidence.disposition != "APPLIED"
+        or evidence.migration_events
+        or evidence.full_tree_before is None
+        or evidence.full_tree_after is None
+    ):
+        return None, "unscoped_chapter_repeal_apply_evidence_missing"
+    boundary_reason = _mutation_boundary_failure_reason(evidence)
+    if boundary_reason is not None:
+        return None, f"unscoped_chapter_repeal_{boundary_reason}"
+    if (
+        receipt.op_id != (rop.op_id or "")
+        or audit.op_id != receipt.op_id
+        or receipt.action != "repeal"
+        or receipt.bound_target_path != target_path
+        or receipt.declared_footprint != (parent_path,)
+        or receipt.landed_primary_path != parent_path
+        or receipt.created_paths
+        or receipt.replaced_paths != (parent_path,)
+        or receipt.removed_paths
+        or receipt.consumed_paths
+        or receipt.renumbered_paths
+        or receipt.placeholder_created_paths
+        or receipt.placeholder_consumed_paths
+        or receipt.recovery_rule_ids
+        or receipt.migration_rule_ids
+        or receipt.fallback_rule_ids
+        or receipt.named_rule_ids
+        or receipt.divergence_kind is not DivergenceKind.UNEXPLAINED_DIVERGENCE
+    ):
+        return None, "unscoped_chapter_repeal_receipt_invalid"
+    state_reason = _landed_state_hash_account_failure_reason(
+        receipt,
+        dc_replace(evidence, exact_target_state=None),
+    )
+    if state_reason is not None:
+        return None, f"unscoped_chapter_repeal_{state_reason}"
+    audit_reason = _landed_audit_account_failure_reason(
+        receipt,
+        audit,
+        authorized_rule_ids=frozenset(),
+    )
+    if audit_reason is not None:
+        return None, f"unscoped_chapter_repeal_{audit_reason}"
+    if audit.audit_status != "clean" or audit.matched_rule_ids:
+        return None, "unscoped_chapter_repeal_audit_not_clean"
+    if len(evidence.path_states) != 1:
+        return None, "unscoped_chapter_repeal_parent_state_invalid"
+    parent_state = evidence.path_states[0]
+    if (
+        parent_state.path != parent_path
+        or parent_state.before_node is None
+        or parent_state.after_node is None
+        or parent_state.before_node.kind is not IRNodeKind.PART
+        or parent_state.after_node.kind is not IRNodeKind.PART
+    ):
+        return None, "unscoped_chapter_repeal_parent_state_invalid"
+    chapter_label = normalized_label_key(target_path[-1][1])
+    before_matches = tuple(
+        child
+        for child in parent_state.before_node.children
+        if child.kind is IRNodeKind.CHAPTER
+        and normalized_label_key(child.label) == chapter_label
+    )
+    after_matches = tuple(
+        child
+        for child in parent_state.after_node.children
+        if child.kind is IRNodeKind.CHAPTER
+        and normalized_label_key(child.label) == chapter_label
+    )
+    if len(before_matches) != 1 or after_matches:
+        return None, "unscoped_chapter_repeal_parent_occupancy_invalid"
+    qualified_path = (*parent_path, target_path[-1])
+    if not _proves_exact_full_tree_transition(
+        evidence.full_tree_before,
+        evidence.full_tree_after,
+        target_path=qualified_path,
+        action="REPEAL",
+    ):
+        return None, "unscoped_chapter_repeal_full_tree_delta_invalid"
+    return (
+        _UnscopedChapterRepealProof(
+            target_path=qualified_path,
+            parent_path=parent_path,
+            source=source,
+            template=template,
+            apply_sequence=evidence.apply_sequence,
+        ),
+        None,
+    )
+
+
 def emit_landed_exact_timeline_ops(
     group_rops: list[ResolvedOp],
     apply_evidence: tuple[AppliedGroupMemberEvidence, ...],
@@ -5061,6 +5224,64 @@ def emit_landed_exact_timeline_ops(
                         )
                     ),
                     execution_authorization=proof.template.execution_authorization,
+                )
+            )
+            continue
+        unscoped_chapter_repeal_proof, unscoped_chapter_repeal_reason = (
+            _unscoped_chapter_repeal_projection(
+                rop,
+                evidence,
+                receipt=receipt,
+                audit=audit,
+                source=source,
+                amendment_id=amendment_id,
+                path_hint=path_hint,
+            )
+        )
+        if unscoped_chapter_repeal_reason is not None:
+            failures.append(
+                _TimelineExportFailure(
+                    op_id=rop.op_id or "",
+                    target_path=(
+                        receipt.bound_target_path
+                        or _normalize_receipt_path_for_comparison(
+                            tuple(rop.resolved_target_address.path)
+                        )
+                        if rop.resolved_target_address is not None
+                        else ()
+                    ),
+                    source=source,
+                    reason_code=unscoped_chapter_repeal_reason,
+                )
+            )
+            continue
+        if unscoped_chapter_repeal_proof is not None:
+            proof = unscoped_chapter_repeal_proof
+            rows.append(
+                dc_replace(
+                    proof.template,
+                    op_id=(
+                        "unscoped_chapter_repeal_timeline_"
+                        f"{rop.op_id or group_sequence}"
+                    ),
+                    sequence=proof.apply_sequence,
+                    action=StructuralAction.REPEAL,
+                    target=LegalAddress(path=proof.target_path),
+                    payload=None,
+                    anchor=None,
+                    destination=None,
+                    move_destination=None,
+                    text_patch=None,
+                    source=proof.source,
+                    group_id=f"finland-johto:{amendment_id}",
+                    witness_rule_id=proof.rule_id,
+                    provenance_tags=tuple(
+                        dict.fromkeys(
+                            (*proof.template.provenance_tags, proof.rule_id)
+                        )
+                    ),
+                    execution_authorization=proof.template.execution_authorization,
+                    target_version_dependency=None,
                 )
             )
             continue

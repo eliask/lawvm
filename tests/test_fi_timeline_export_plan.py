@@ -75,6 +75,7 @@ from lawvm.finland.replay_history_emission import (
     EXACT_SECTION_INTRO_CARRIER_PROJECTION_RULE_ID,
     FI_SOURCE_COMPLETE_CHAPTER_INSERT_PARENT_LANDING_RULE_ID,
     FI_SOURCE_COMPLETE_CHAPTER_OMISSION_REPEAL_RULE_ID,
+    FI_UNSCOPED_CHAPTER_REPEAL_PARENT_LANDING_RULE_ID,
     _has_unproved_semantic_projection_attrs,
     _exact_recovery_semantic_failure_reason,
     _omission_merge_source_payload_matches_landed,
@@ -659,6 +660,201 @@ def test_complete_chapter_insert_parent_landing_rejects_sibling_touch() -> None:
     assert any(
         pathology.detail.get("reason_code")
         == "source_complete_chapter_insert_full_tree_delta_invalid"
+        for pathology in pathologies
+    )
+
+
+def _unscoped_chapter_repeal_parent_landing_fixture() -> tuple[
+    ResolvedOp,
+    AppliedGroupMemberEvidence,
+    IRNode,
+]:
+    """Build an unscoped whole-chapter REPEAL whose diff lands on its part."""
+
+    parent_path = (("part", "3"),)
+    chapter_path = (("chapter", "7"),)
+    retained_chapter = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="6",
+        children=(_section("1", _content("retained")),),
+    )
+    repealed_chapter = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="7",
+        children=(_section("1", _content("repealed")),),
+    )
+    before_part = IRNode(
+        kind=IRNodeKind.PART,
+        label="3",
+        children=(retained_chapter, repealed_chapter),
+    )
+    after_part = IRNode(
+        kind=IRNodeKind.PART,
+        label="3",
+        children=(retained_chapter,),
+    )
+    before_body = _body(before_part)
+    after_body = _body(after_part)
+    source = OperationSource(
+        statute_id="2099/413",
+        effective="2099-01-01",
+        raw_text="kumotaan 7 luku",
+    )
+    op = AmendmentOp(
+        op_id="repeal-chapter-7-through-part",
+        op_type=OpType.REPEAL,
+        target_unit_kind="chapter",
+        target_section="7",
+        source_statute=source.statute_id,
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=6,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=chapter_path),
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.unscoped_chapter_repeal"),
+        witness_rule_id="fi.test.unscoped_chapter_repeal",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="chapter",
+        target_norm="7",
+        target_chapter=None,
+        target_address=LegalAddress(path=chapter_path),
+        op_source=source,
+    )
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="fi.test.unscoped_chapter_repeal_parent",
+        action="repeal",
+        bound_target_path=chapter_path,
+        landed_primary_path=parent_path,
+        replaced_paths=(parent_path,),
+        pre_hashes={
+            receipt_address_string(parent_path): structural_subtree_hash(before_part)
+        },
+        post_hashes={
+            receipt_address_string(parent_path): structural_subtree_hash(after_part)
+        },
+        divergence_kind=DivergenceKind.UNEXPLAINED_DIVERGENCE,
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=ObservedWriteAudit(
+            op_id=op.op_id,
+            observed_changed_paths=(parent_path,),
+            receipt_declared_paths=(parent_path,),
+            undeclared_paths=(),
+            unobserved_declared_paths=(),
+            audit_status="clean",
+        ),
+        path_states=(AppliedPathState(parent_path, before_part, after_part),),
+        apply_sequence=6,
+        full_tree_before=before_body,
+        full_tree_after=after_body,
+    )
+    return rop, evidence, after_body
+
+
+def test_unscoped_chapter_repeal_parent_landing_projects_qualified_repeal() -> None:
+    rop, evidence, after_body = _unscoped_chapter_repeal_parent_landing_fixture()
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(ir=after_body),
+            group=ApplyGroupState(
+                prev_group_key=rop.resolved_group_key_view,
+                group_rops=[rop],
+                group_path_hint=(("part", "3"),),
+                member_evidence=[evidence],
+            ),
+            amendment_id="2099/413",
+            source_title="Unscoped chapter repeal",
+            amendment_issue_date=None,
+            amendment_effective_date=dt.date(2099, 1, 1),
+            migration_ledger=None,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=rows,
+            source_pathologies_out=pathologies,
+        ),
+    )
+
+    assert len(rows) == 1
+    assert rows[0].action is StructuralAction.REPEAL
+    assert rows[0].target.path == (("part", "3"), ("chapter", "7"))
+    assert rows[0].witness_rule_id == (
+        FI_UNSCOPED_CHAPTER_REPEAL_PARENT_LANDING_RULE_ID
+    )
+    assert pathologies == []
+
+
+def test_unscoped_chapter_repeal_parent_landing_rejects_sibling_touch() -> None:
+    rop, evidence, _ = _unscoped_chapter_repeal_parent_landing_fixture()
+    assert evidence.write_receipt is not None
+    before_part = evidence.path_states[0].before_node
+    after_part = evidence.path_states[0].after_node
+    assert before_part is not None and after_part is not None
+    changed_retained = dc_replace(
+        before_part.children[0],
+        children=(_section("1", _content("silently changed")),),
+    )
+    hostile_after_part = dc_replace(
+        after_part,
+        children=(changed_retained,),
+    )
+    hostile_after = _body(hostile_after_part)
+    parent_path = (("part", "3"),)
+    hostile_receipt = dc_replace(
+        evidence.write_receipt,
+        post_hashes={
+            receipt_address_string(parent_path): structural_subtree_hash(
+                hostile_after_part
+            )
+        },
+    )
+    hostile_evidence = dc_replace(
+        evidence,
+        write_receipt=hostile_receipt,
+        path_states=(AppliedPathState(parent_path, before_part, hostile_after_part),),
+        full_tree_after=hostile_after,
+    )
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(ir=hostile_after),
+            group=ApplyGroupState(
+                prev_group_key=rop.resolved_group_key_view,
+                group_rops=[rop],
+                group_path_hint=parent_path,
+                member_evidence=[hostile_evidence],
+            ),
+            amendment_id="2099/413",
+            source_title="Unscoped chapter repeal",
+            amendment_issue_date=None,
+            amendment_effective_date=dt.date(2099, 1, 1),
+            migration_ledger=None,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=rows,
+            source_pathologies_out=pathologies,
+        ),
+    )
+
+    assert rows == []
+    assert any(
+        pathology.detail.get("reason_code")
+        == "unscoped_chapter_repeal_full_tree_delta_invalid"
         for pathology in pathologies
     )
 

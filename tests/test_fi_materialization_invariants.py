@@ -17,7 +17,7 @@ from typing import Any, cast
 
 import pytest
 
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
@@ -535,6 +535,46 @@ class TestNoOmissionsInPIT:
 
 class TestNoDuplicatesInPIT:
     """Sparse merge duplicate children must be deduped before materialization."""
+
+    def test_2002_1290_unscoped_chapter_repeal_lands_under_part(self) -> None:
+        """2026/49's whole-chapter repeal must survive PIT timeline export.
+
+        The live apply removes part 3/chapter 7, while identity-pruned write
+        accounting observes the containing part.  The timeline must retain a
+        typed qualified repeal rather than replaying the stale chapter.
+        """
+        lo_ops: list[LegalOperation] = []
+        replay = cast(
+            ReplayResult,
+            pinned_replay(
+                "2002/1290",
+                mode="legal_pit",
+                quiet=True,
+                lo_ops_out=lo_ops,
+            ),
+        )
+        part_3 = next(
+            child
+            for child in replay.ir.children
+            if child.kind is IRNodeKind.PART and child.label == "3"
+        )
+        assert not any(
+            child.kind is IRNodeKind.CHAPTER and child.label == "7"
+            for child in part_3.children
+        )
+        repeal_rows = [
+            operation
+            for operation in lo_ops
+            if operation.source is not None
+            and operation.source.statute_id == "2026/49"
+            and operation.action is StructuralAction.REPEAL
+            and operation.target.path
+            == (("part", "3"), ("chapter", "7"))
+        ]
+        assert len(repeal_rows) == 1
+        assert repeal_rows[0].witness_rule_id == (
+            "fi.timeline.unscoped_chapter_repeal_parent_landing.v1"
+        )
 
     def test_1868_31_section_85_missing_chapter_is_accounted_not_materialized(self) -> None:
         """An absent base chapter must remain a typed PIT residual, not become an insert.
