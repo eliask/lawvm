@@ -1364,3 +1364,21 @@ two-quoted-word forms. On the 1970/9 broad replay, four of eight former
 remaining four are source rows without an explicit Table-column witness. The
 two multi-word operations whose earlier table state lacks the quoted text stay
 typed ``cell_text_not_found`` residuals.
+### v97 bounded CSV title-quote repair (2026-08-04)
+
+The live EUR CSV feed contains publisher rows with literal quotes inside a
+quoted title but without CSV escaping. `csv.DictReader` then shifts the
+remaining links and makes YEAR/NUMBER appear absent, which previously stopped
+the whole corpus manifest at that page. Enumeration now repairs only the
+source-proved shape with one identity, one shifted self-link, one unique
+YEAR/NUMBER pair, and extra fields wholly inside TITLE. It reconstructs the
+exact title span from the raw source line, emits a typed
+``uk_corpus_csv_unescaped_title_quote_repair`` receipt (act type, page, row,
+source ID, and shift counts), and leaves every other malformed row blocking.
+
+Synthetic production-page tests cover exact title preservation and a wrong
+shifted identity remains rejected. The live EUR page 55 witness contains two
+such rows (``eur/2002/1325`` and ``eur/2002/1241``); both now enumerate with
+their original titles and explicit receipts. A complete all-types acquisition
+is running separately so its terminal manifest/download counts can qualify
+the repair without turning an incomplete fetch into a corpus claim.

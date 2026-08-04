@@ -79,6 +79,9 @@ _TTL_EFFECTS = 300 * 86400
 
 _DEFAULT_ARCHIVE = Path(__file__).resolve().parents[3] / "data" / "uk_legislation.farchive"
 UKActRow = dict[str, str]
+_UK_CSV_UNESCAPED_TITLE_QUOTE_REPAIR_RULE_ID = (
+    "uk_corpus_csv_unescaped_title_quote_repair"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,6 +120,26 @@ class UKCorpusEnumerationFallback:
     fallback_page_size: int
     fallback_pages: tuple[int, ...]
     partial_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class UKCorpusEnumerationRepair:
+    """Witness for one bounded repair of a malformed CSV title field.
+
+    The legislation.gov.uk export has emitted literal quotes inside a quoted
+    title without CSV escaping.  The row remains identifiable by its ID and a
+    unique YEAR/NUMBER pair; the parser rejoins only the extra title fragments
+    and preserves the repair as acquisition evidence.
+    """
+
+    act_type: str
+    page: int
+    row_index: int
+    url: str
+    rule_id: str
+    source_id: str
+    extra_field_count: int
+    title_fragment_count: int
 
 
 class UKCorpusEnumerationError(RuntimeError):
@@ -306,16 +329,154 @@ def _is_stale(archive: Farchive, url: str, ttl: float) -> bool:
     return (time.time() - last.timestamp()) > ttl
 
 
+def _repair_csv_title_quote_row(
+    *,
+    fieldnames: list[str],
+    values: list[str],
+    act_type: str,
+    source_text: str = "",
+) -> tuple[dict[str, str], int, int] | None:
+    """Recover one CSV row whose title contains unescaped literal quotes.
+
+    ``csv.DictReader`` exposes extra fields for this publisher defect.  The
+    repair is admitted only when the row has one unique year/number pair,
+    identity is in column zero, the extra fields occur wholly in the title,
+    and the shifted self-link still equals the row identity.  Every other
+    malformed shape remains rejectable by strict enumeration.
+    """
+    expected_count = len(fieldnames)
+    if len(values) <= expected_count:
+        return None
+    upper_names = [str(name).strip().upper() for name in fieldnames]
+    try:
+        year_header_index = upper_names.index("YEAR")
+        number_header_index = upper_names.index("NUMBER")
+    except ValueError:
+        return None
+    if year_header_index + 1 != number_header_index or year_header_index <= 1:
+        return None
+    source_id = str(values[0] or "").strip()
+    if not source_id or re.match(
+        rf"https?://www\.legislation\.gov\.uk/id/{re.escape(act_type)}/",
+        source_id,
+        flags=re.I,
+    ) is None:
+        return None
+    pairs = tuple(
+        index
+        for index in range(len(values) - 1)
+        if re.fullmatch(r"\d{4}", str(values[index] or "").strip())
+        and re.fullmatch(r"\d+[A-Za-z]*", str(values[index + 1] or "").strip())
+    )
+    if len(pairs) != 1:
+        return None
+    year_index = pairs[0]
+    extra_count = year_index - year_header_index
+    if extra_count < 1 or len(values) != expected_count + extra_count:
+        return None
+    title_end = 1 + extra_count + 1
+    if title_end >= len(values):
+        return None
+    title_fragments = values[1:title_end]
+    shifted_self_link = str(values[title_end] or "").strip()
+    if shifted_self_link != source_id:
+        return None
+    if not any('"' in str(fragment) for fragment in title_fragments):
+        return None
+    if year_index != year_header_index + extra_count:
+        return None
+    canonical_title = ", ".join(
+        str(fragment or "").strip() for fragment in title_fragments
+    )
+    # When the source line is available, recover the exact title span between
+    # the first and second identity markers.  This retains literal inner quote
+    # characters that ``csv.reader`` discards while recovering the malformed
+    # field; the fragment join below remains the bounded fallback for callers
+    # that provide only parsed values.
+    first_marker = second_marker = marker_length = -1
+    if source_text:
+        for identity_marker in (f'"{source_id}",', f"{source_id},"):
+            candidate_first = source_text.find(identity_marker)
+            candidate_second = (
+                source_text.find(
+                    identity_marker,
+                    candidate_first + len(identity_marker),
+                )
+                if candidate_first >= 0
+                else -1
+            )
+            if candidate_second > candidate_first:
+                first_marker = candidate_first
+                second_marker = candidate_second
+                marker_length = len(identity_marker)
+                break
+    if first_marker >= 0 and second_marker > first_marker:
+        raw_title = source_text[
+            first_marker + marker_length : second_marker
+        ].strip()
+        if raw_title.endswith(","):
+            raw_title = raw_title[:-1].rstrip()
+        if len(raw_title) >= 2 and raw_title[0] == '"' and raw_title[-1] == '"':
+            canonical_title = raw_title[1:-1]
+    canonical_values = [
+        values[0],
+        canonical_title,
+        *values[title_end:],
+    ]
+    if len(canonical_values) != expected_count:
+        return None
+    return (
+        {
+            str(name): str(value or "")
+            for name, value in zip(fieldnames, canonical_values, strict=True)
+        },
+        extra_count,
+        len(title_fragments),
+    )
+
+
 def _parse_csv_acts(
     act_type: str,
     data: bytes,
     *,
     strict: bool = False,
+    repairs_out: list[UKCorpusEnumerationRepair] | None = None,
+    page: int = 0,
+    url: str = "",
 ) -> list[UKActRow]:
     text = data.decode("utf-8-sig", errors="replace")
     acts: list[UKActRow] = []
     reader = csv.DictReader(io.StringIO(text))
     for row_index, row in enumerate(reader, start=2):
+        row_values: list[str] = []
+        if reader.fieldnames is not None:
+            for fieldname in reader.fieldnames:
+                value = row.get(fieldname, "")
+                row_values.append(str(value or ""))
+            extras = row.get(None, [])
+            if isinstance(extras, list):
+                row_values.extend(str(value or "") for value in extras)
+            repaired = _repair_csv_title_quote_row(
+                fieldnames=list(reader.fieldnames),
+                values=row_values,
+                act_type=act_type,
+                source_text=text,
+            )
+            if repaired is not None:
+                row, extra_count, title_fragment_count = repaired
+                if repairs_out is not None:
+                    repairs_out.append(
+                        UKCorpusEnumerationRepair(
+                            act_type=act_type,
+                            page=page,
+                            row_index=row_index,
+                            url=url,
+                            rule_id=_UK_CSV_UNESCAPED_TITLE_QUOTE_REPAIR_RULE_ID,
+                            source_id=str(row.get("ID") or ""),
+                            extra_field_count=extra_count,
+                            title_fragment_count=title_fragment_count,
+                        )
+                    )
         year = (row.get("YEAR") or row.get("Year") or "").strip()
         num = (row.get("NUMBER") or row.get("Number") or "").strip()
         title = (row.get("TITLE") or row.get("Title") or "").strip()
@@ -341,6 +502,7 @@ def _parse_csv_page(
     url: str,
     status: int | None,
     partial_count: int,
+    repairs_out: list[UKCorpusEnumerationRepair] | None = None,
 ) -> list[UKActRow]:
     """Parse and validate one enumeration page with its source locator."""
 
@@ -373,7 +535,14 @@ def _parse_csv_page(
             )
         )
     try:
-        return _parse_csv_acts(act_type, data, strict=True)
+        return _parse_csv_acts(
+            act_type,
+            data,
+            strict=True,
+            repairs_out=repairs_out,
+            page=page,
+            url=url,
+        )
     except ValueError as exc:
         raise UKCorpusEnumerationError(
             UKCorpusEnumerationFailure(
@@ -394,6 +563,7 @@ def _enumerate_type_smaller_pages(
     failed_page: int,
     partial_count: int,
     primary_status: int | None,
+    repairs_out: list[UKCorpusEnumerationRepair] | None = None,
 ) -> tuple[list[UKActRow], tuple[int, ...], bool] | None:
     """Recover one failed primary window through smaller complete pages.
 
@@ -454,6 +624,7 @@ def _enumerate_type_smaller_pages(
             url=url,
             status=status,
             partial_count=partial_count + len(recovered),
+            repairs_out=repairs_out,
         )
         recovered.extend(acts)
         pages.append(fallback_page)
@@ -467,6 +638,7 @@ def _enumerate_type(
     http: _HTTP,
     *,
     fallbacks_out: list[UKCorpusEnumerationFallback] | None = None,
+    repairs_out: list[UKCorpusEnumerationRepair] | None = None,
 ) -> list[UKActRow]:
     all_acts: list[UKActRow] = []
     page = 1
@@ -480,6 +652,7 @@ def _enumerate_type(
                 failed_page=page,
                 partial_count=len(all_acts),
                 primary_status=status,
+                repairs_out=repairs_out,
             )
             if smaller_pages is not None:
                 recovered, fallback_pages, source_ended = smaller_pages
@@ -528,6 +701,7 @@ def _enumerate_type(
             url=url,
             status=status,
             partial_count=len(all_acts),
+            repairs_out=repairs_out,
         )
         all_acts.extend(acts)
         if len(acts) < _CSV_PAGE_SIZE:
@@ -806,11 +980,17 @@ def do_enumerate(
     http: _HTTP,
     *,
     fallbacks_out: list[UKCorpusEnumerationFallback] | None = None,
+    repairs_out: list[UKCorpusEnumerationRepair] | None = None,
 ) -> dict[str, list[UKActRow]]:
     manifest: dict[str, list[UKActRow]] = {}
     total = 0
     for t in types:
-        acts = _enumerate_type(t, http, fallbacks_out=fallbacks_out)
+        acts = _enumerate_type(
+            t,
+            http,
+            fallbacks_out=fallbacks_out,
+            repairs_out=repairs_out,
+        )
         manifest[t] = acts
         total += len(acts)
         print(f"  {t}: {len(acts):,} acts")
@@ -1344,14 +1524,26 @@ def _manifest(
     http: _HTTP,
     *,
     fallbacks_out: list[UKCorpusEnumerationFallback] | None = None,
+    repairs_out: list[UKCorpusEnumerationRepair] | None = None,
 ) -> dict[str, list[UKActRow]]:
     print("\n[enumerate] CSV feeds (not stored)")
-    return do_enumerate(types, http, fallbacks_out=fallbacks_out)
+    return do_enumerate(
+        types,
+        http,
+        fallbacks_out=fallbacks_out,
+        repairs_out=repairs_out,
+    )
 
 
 def run_acquire(archive: Farchive, http: _HTTP, *, types: list[str], enacted_only: bool) -> None:
     enumeration_fallbacks: list[UKCorpusEnumerationFallback] = []
-    manifest = _manifest(types, http, fallbacks_out=enumeration_fallbacks)
+    enumeration_repairs: list[UKCorpusEnumerationRepair] = []
+    manifest = _manifest(
+        types,
+        http,
+        fallbacks_out=enumeration_fallbacks,
+        repairs_out=enumeration_repairs,
+    )
     if enumeration_fallbacks:
         for fallback in enumeration_fallbacks:
             pages = ",".join(str(page) for page in fallback.fallback_pages)
@@ -1362,6 +1554,14 @@ def run_acquire(archive: Farchive, http: _HTTP, *, types: list[str], enacted_onl
                 f"results-count={fallback.fallback_page_size} pages={pages} "
                 f"partial_count={fallback.partial_count}"
             )
+    for repair in enumeration_repairs:
+        print(
+            "  [enumeration-repair] "
+            f"{repair.act_type} page={repair.page} row={repair.row_index} "
+            f"source={repair.source_id} rule={repair.rule_id} "
+            f"extra_fields={repair.extra_field_count} "
+            f"title_fragments={repair.title_fragment_count}"
+        )
     print(f"\n[download] enacted={'only' if enacted_only else '+current+effects'}")
     r = do_download(manifest, archive, http, enacted_only=enacted_only)
     print(
@@ -1539,6 +1739,7 @@ __all__ = [
     "SECONDARY_TYPES",
     "UKCorpusEnumerationFailure",
     "UKCorpusEnumerationFallback",
+    "UKCorpusEnumerationRepair",
     "UKCorpusEnumerationError",
     "do_affecting",
     "do_download",
