@@ -85,6 +85,7 @@ from lawvm.uk_legislation.table_sources import (
     _uk_table_driven_repeal_table_parent_child_text_repeal_split,
     _uk_table_driven_repeal_table_quoted_words_text_repeal,
     _uk_table_driven_repeal_table_structural_repeal,
+    _uk_unmapped_affected_class_detail,
 )
 from lawvm.uk_legislation.witness_builders import (
     _uk_target_expansion_witness,
@@ -1500,6 +1501,32 @@ def try_lower_repeal_table_effect(
 ) -> UKTableBatchLoweringResult:
     if not _is_repeal_table_effect_type_candidate(effect.effect_type):
         return UKTableBatchLoweringResult(handled=False)
+    unmapped_affected_class = _uk_unmapped_affected_class_detail(effect)
+    if unmapped_affected_class is not None and (
+        lowering_rejections_out is None
+        or not any(
+            isinstance(row, dict)
+            and row.get("rule_id") == "uk_effect_repeal_table_affected_class_unmapped"
+            and row.get("effect_id") == effect.effect_id
+            for row in lowering_rejections_out
+        )
+    ):
+        _append_uk_effect_lowering_observation(
+            lowering_rejections_out,
+            rule_id="uk_effect_repeal_table_affected_class_unmapped",
+            family="source_repeal_table_elaboration",
+            reason_code="affected_class_slug_unresolved",
+            reason=(
+                "UK repeal-table matching could not derive a document-type slug "
+                "from the affected class or URI. The generic short-citation "
+                "prefilter is withheld; title/year evidence may still prove the "
+                "source row, but no guessed class slug is allowed."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail=unmapped_affected_class,
+        )
     pseudo_definition_parent_target = _uk_definition_pseudo_parent_target(target)
     if pseudo_definition_parent_target is not None:
         pseudo_definition_text_repeal = _uk_table_driven_repeal_table_quoted_words_text_repeal(

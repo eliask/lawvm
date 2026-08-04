@@ -12,6 +12,12 @@ from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.uk_legislation.canonicalize import UK_SUPPLEMENTS_ROOT
 from lawvm.uk_legislation.affecting_act_commencement import _normalize_schedule_part_label
+from lawvm.uk_legislation.affecting_class import (
+    _UK_AFFECTING_URI_SLUG_RE,
+    UnmappedAffectingClass,
+    affecting_class_slug,
+    is_affecting_class_recognized,
+)
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.lowering_records import (
     _append_uk_effect_lowering_observation,
@@ -172,6 +178,10 @@ _UK_SHORT_ASP_CITATION_RE = re.compile(r"\basp\s*\d+\b")
 _UK_SHORT_UKPGA_CITATION_RE = re.compile(r"\bc\.?\s*\d+\b")
 _UK_SHORT_UKSI_CITATION_RE = re.compile(
     r"\b(?:s\.?\s*i\.?|si|uksi)\s*\d{4}\s*/\s*\d+\b"
+)
+_UK_RELATIVE_AFFECTED_URI_SLUG_RE = re.compile(
+    r"(?:^|/)id/([a-z]{1,16})/(\d{1,9})/(\d{1,9})(?:/|$)",
+    flags=re.I,
 )
 _UK_SECTIONS_WORD_RE = re.compile(r"\bsections\b")
 _UK_REPEAL_TABLE_COLUMN_ENTRY_TEXT_REPEAL_RULE_ID = (
@@ -626,23 +636,59 @@ def _strip_outer_uk_quotes(text: str) -> str:
 
 
 def _uk_effect_act_slug(effect: UKEffectRecord) -> str:
-    cls_map = {
-        "UnitedKingdomPublicGeneralAct": "ukpga",
-        "UnitedKingdomStatutoryInstrument": "uksi",
-        "WelshParliamentAct": "asc",
-        "WelshStatutoryInstrument": "wsi",
-        "ScottishAct": "asp",
-        "ScottishStatutoryInstrument": "ssi",
-        "NorthernIrelandAssemblyMeasure": "mnia",
-        "NorthernIrelandParliamentAct": "apni",
-        "NorthernIrelandStatutoryRule": "nisr",
-        "UnitedKingdomChurchInstrument": "ukci",
-        "UnitedKingdomMinisterialOrder": "ukmo",
-        "EuropeanUnionRegulation": "eur",
-        "EuropeanUnionDecision": "eudn",
-        "EuropeanUnionDirective": "eudr",
-    }
-    return cls_map.get(effect.affected_class, effect.affected_class.lower())
+    """Return the affected-act slug, or an empty value for an unresolved class.
+
+    ``affected_class.lower()`` is not a legal document-type mapping: for
+    example, ``NorthernIrelandAct`` would manufacture the invalid
+    ``northernirelandact`` slug.  Prefer the authoritative affected URI, then
+    use the shared class map.  The caller emits a typed source-pathology
+    observation for an unmapped non-empty class; returning an empty slug here
+    only withholds the generic citation prefilter and never authorizes replay.
+    """
+    affected_uri = str(effect.affected_uri or "")
+    uri_match = _UK_AFFECTING_URI_SLUG_RE.search(affected_uri)
+    if uri_match is None:
+        uri_match = _UK_RELATIVE_AFFECTED_URI_SLUG_RE.search(affected_uri)
+    if uri_match:
+        return uri_match.group(1)
+    cls = str(effect.affected_class or "").strip()
+    if not cls:
+        return ""
+    try:
+        return affecting_class_slug(
+            cls,
+            year=str(effect.affected_year or "") or None,
+            number=str(effect.affected_number or "") or None,
+        )
+    except UnmappedAffectingClass:
+        return ""
+
+
+def _uk_unmapped_affected_class_detail(
+    effect: UKEffectRecord,
+) -> dict[str, str] | None:
+    """Return self-evidencing detail when an affected class has no slug owner."""
+    cls = str(effect.affected_class or "").strip()
+    if not cls or _uk_effect_act_slug(effect) or is_affecting_class_recognized(
+        cls=cls,
+        uri=str(effect.affected_uri or ""),
+    ):
+        return None
+    try:
+        affecting_class_slug(
+            cls,
+            year=str(effect.affected_year or "") or None,
+            number=str(effect.affected_number or "") or None,
+        )
+    except UnmappedAffectingClass as exc:
+        return {
+            "affected_class": exc.cls,
+            "affected_year": str(exc.year or ""),
+            "affected_number": str(exc.number or ""),
+            "affected_uri": str(effect.affected_uri or ""),
+            "hint": exc.hint,
+        }
+    return None
 
 
 def _normalize_uk_enactment_title(text: str) -> str:
@@ -692,7 +738,7 @@ def _uk_repeal_table_enactment_match_basis(cell_text: str, effect: UKEffectRecor
                 is not None
                 else ""
             )
-    else:
+    elif slug:
         if _uk_short_generic_citation_any_number_re(slug).search(text):
             return (
                 "explicit_short_citation"
