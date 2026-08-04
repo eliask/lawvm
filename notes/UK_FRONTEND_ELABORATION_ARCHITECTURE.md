@@ -1448,3 +1448,14 @@ through to the default one-page interpretation. Valid feeds without a
 ``totalPages`` element retain the existing one-page behavior. The production
 ``acquire_statute`` regression proves the malformed response remains absent
 from the archive and visible in the report.
+
+### v103 single-statute pagination completeness (2026-08-05)
+
+The single-statute effects pager now keeps a declared page walk complete: an
+unavailable later page returns a typed ``http_<status>`` or
+``transport_error`` report instead of silently returning the first page as a
+successful partial feed. Non-integer and negative ``totalPages`` values are
+also rejected as ``invalid_effects_page_count``. The page-2 production-path
+regression preserves the fetched first page for resumability, records the
+blocking error, and proves that the missing page is not fabricated or counted
+as fetched.

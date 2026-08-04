@@ -326,16 +326,26 @@ def _fetch_effects_pages_for_statute(
     pages_fetched = 1
 
     el = root.find(".//{http://www.legislation.gov.uk/namespaces/legislation}totalPages")
-    total_pages = int(el.text) if el is not None and el.text else 1
+    page_count_text = (el.text or "").strip() if el is not None else ""
+    if not page_count_text:
+        total_pages = 1
+    else:
+        try:
+            total_pages = int(page_count_text)
+        except (TypeError, ValueError):
+            return pages_fetched, "invalid_effects_page_count"
+        if total_pages < 0:
+            return pages_fetched, "invalid_effects_page_count"
 
     for p in range(2, total_pages + 1):
         purl = f"{p1_url}&page={p}"
         if not force and not _is_stale(archive, purl, _TTL_EFFECTS):
             continue
         pdata, pstatus = _http_get(purl, delay=delay, last_time=timer)
-        if pdata:
-            _store_if_new(archive, purl, pdata, "xml")
-            pages_fetched += 1
+        if not pdata:
+            return pages_fetched, f"http_{pstatus}" if pstatus else "transport_error"
+        _store_if_new(archive, purl, pdata, "xml")
+        pages_fetched += 1
 
     return pages_fetched, None
 
