@@ -47,6 +47,10 @@ class TestAffectingClassSlug:
             affecting_class_slug("ScottishAct", year="2000", number="6") == "asp"
         )
         assert (
+            affecting_class_slug("ActOfSeneddCymru", year="2023", number="1")
+            == "asc"
+        )
+        assert (
             affecting_class_slug("NorthernIrelandAssemblyMeasure", year="2011", number="2")
             == "mnia"
         )

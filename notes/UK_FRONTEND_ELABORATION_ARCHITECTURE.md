@@ -1562,3 +1562,21 @@ replay-base usability.
 
 Production-path tests cover a valid metadata write and malformed, non-XML, and
 too-small responses that preserve the prior file byte-for-byte.
+
+### v112 affected-act table citation slug ownership (2026-08-05)
+
+UK repeal-table matching no longer derives a citation prefix by lower-casing an
+unmapped ``AffectedClass``. The matcher now delegates mapped classes to the
+shared affecting-class slug owner, prefers the typed affected URI (including
+the relative ``/id/<slug>/<year>/<number>`` form carried by effects feeds),
+and withholds the generic short-citation prefilter when neither source proves a
+slug. The lowering seam emits one nonblocking
+``uk_effect_repeal_table_affected_class_unmapped`` observation with the class,
+year, number, URI, and concrete mapping/URI hint; title/year evidence may still
+prove a row, but a guessed slug can never authorize replay. ``ActOfSeneddCymru``
+is registered as the known ``asc`` class mapping, fixing its existing source
+fixtures without broadening unknown classes.
+
+Synthetic and production-path regressions cover malformed-slug rejection,
+absolute and relative URI ownership, the observation payload, and the complete
+UK schedule-compile shard.

@@ -31,6 +31,7 @@ _UK_AFFECTING_CLASS_SLUG_MAP: dict[str, str] = {
     "UnitedKingdomPublicGeneralAct": "ukpga",
     "UnitedKingdomStatutoryInstrument": "uksi",
     "WelshParliamentAct": "asc",
+    "ActOfSeneddCymru": "asc",
     "WelshStatutoryInstrument": "wsi",
     "ScottishAct": "asp",
     "ScottishStatutoryInstrument": "ssi",
