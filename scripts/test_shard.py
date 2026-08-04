@@ -1703,6 +1703,15 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     ".gitignore": ("tools_audit_release",),
     "scripts/ci.sh": ("tools_audit_release",),
     "scripts/ci_sharded.sh": ("tools_audit_release",),
+    # The parser-smell inventory is imported by the regex, frozen-residue,
+    # classifier-wrap, and inventory tests.  Keep all of those direct owners
+    # in the bounded closure; otherwise editing the sensor itself would pass
+    # an affected gate without exercising the ratchets it governs.
+    "scripts/inventory_parser_smells.py": (
+        "core_discipline_gates",
+        "core_ir_contracts",
+        "tools_bench_inventory",
+    ),
     "scripts/test_shard.py": ("tools_audit_release",),
     "scripts/test_shard.sh": ("tools_audit_release",),
     "scripts/release_hygiene.sh": ("tools_audit_release",),
@@ -2144,9 +2153,18 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/data/ctsf_gate_us_residual_baseline.json": ("tools_ctsf_gate",),
     # T4a LS-05 scope-gap census golden (consumed by test_fi_scope_gap_census.py).
     "tests/data/fi_scope_gap_census_golden.json": ("tools_cli_debug",),
+    # The producer-map golden is the second committed input consumed by the
+    # same hermetic census test; keep it on that exact bounded shard as well.
+    "tests/data/fi_scope_confidence_producer_map_golden.json": ("tools_cli_debug",),
     "tests/data/module_roles_baseline.json": ("core_ir_contracts",),
     "tests/data/replay_coverage_snapshot.json": ("core_ir_contracts",),
     "tests/data/regex_ratchet_baseline.json": ("core_ir_contracts",),
+    # The Finland evidence-policy registry is read by both the evidence-kernel
+    # tests and the manual-frontier/source-claim replay tests.
+    "data/fi/v1/evidence_policy/lawvm.fi.v1.evidence_policy.v0.json": (
+        "evidence_claims",
+        "finland_replay_rules",
+    ),
     "src/lawvm/core/ctsf_gate.py": ("tools_ctsf_gate",),
     # XP-06 parity is read-mostly audit/report code. It is not on the replay
     # execution path, so edits need the parity shard, not every frontend shard.
