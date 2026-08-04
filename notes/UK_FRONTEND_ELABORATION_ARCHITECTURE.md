@@ -1628,3 +1628,16 @@ receipt. The page-one witness is retained even for the source-proved
 ``totalPages=0`` empty-feed shape. This prevents a refresh that shrinks the
 feed from replaying obsolete historical pages without erasing the explicit
 empty-feed observation.
+
+### v117 atomic native effect-feed generations (2026-08-05)
+
+The native ``uk-corpus`` effects pager now stages newly fetched pages for a
+non-empty feed and publishes them only after every declared page has passed the
+HTTP, XML, and Atom-root gates. A later-page failure therefore cannot overwrite
+a previously valid page-one cache with an incomplete new generation; a
+successful refresh still stores the validated pages in page order. Source-proved
+zero-page feeds remain the immediate, explicit empty-feed publication path.
+The pagination failure retains the fetched-page receipt, while the archive
+remains at its prior complete generation (or has no new generation at all).
+Regression tests cover both a first-generation later-page failure and
+preservation of an existing prior generation.

@@ -1120,8 +1120,49 @@ def test_fetch_effects_pages_rejects_missing_page_instead_of_returning_partial_s
         http_status=503,
         fetched_pages=(1,),
     )
-    assert archive.has(feed_url)
+    # Non-empty generations publish atomically: a later-page failure must not
+    # leave a newly fetched page-one prefix that can be mistaken for a complete
+    # feed.  An already valid prior generation would remain untouched.
+    assert not archive.has(feed_url)
     assert not archive.has(page_two_url)
+
+
+def test_fetch_effects_pages_preserves_prior_generation_on_later_page_failure() -> None:
+    act_type, year, number = "ukpga", "2020", "20"
+    feed_url = (
+        f"{acquire_uk_corpus._LEG_BASE}/changes/affected/{act_type}/{year}/{number}/"
+        "data.feed?results-count=50&sort=modified"
+    )
+    page_two_url = f"{feed_url}&page=2"
+    prior_feed = (
+        b'<feed xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation">'
+        b"<leg:totalPages>1</leg:totalPages></feed>"
+    )
+    refreshed_feed = (
+        b'<feed xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation">'
+        b"<leg:totalPages>2</leg:totalPages></feed>"
+    )
+    archive = _FakeArchive()
+    archive.store(feed_url, prior_feed)
+    archive.store_calls.clear()
+    http = _FakeHTTP(
+        {feed_url: 200, page_two_url: 503},
+        data_by_url={feed_url: refreshed_feed},
+    )
+
+    with pytest.raises(acquire_uk_corpus.UKEffectsPaginationError):
+        acquire_uk_corpus._fetch_effects_pages(
+            act_type,
+            year,
+            number,
+            cast(Any, archive),
+            cast(Any, http),
+            force=True,
+        )
+
+    assert archive.get(feed_url) == prior_feed
+    assert not archive.has(page_two_url)
+    assert archive.store_calls == []
 
 
 def test_fetch_effects_pages_rejects_well_formed_non_feed_later_page() -> None:
@@ -1162,7 +1203,7 @@ def test_fetch_effects_pages_rejects_well_formed_non_feed_later_page() -> None:
         http_status=200,
         fetched_pages=(1,),
     )
-    assert archive.has(feed_url)
+    assert not archive.has(feed_url)
     assert not archive.has(page_two_url)
 
 

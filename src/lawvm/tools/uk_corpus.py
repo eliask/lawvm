@@ -980,7 +980,14 @@ def _fetch_effects_pages(
             fetched_pages=(),
         )
 
-    _store_if_new(archive, p1_url, data, "xml")
+    # Stage a non-empty generation until every declared page has passed the
+    # transport, XML, and feed-root gates below.  The previous implementation
+    # stored page one before walking later pages; a failed page two therefore
+    # replaced a previously valid page-one generation with a new, unusable
+    # prefix.  A generation is an acquisition unit: keep the old cache intact
+    # on failure and publish newly fetched pages only after the complete
+    # declaration has been witnessed.
+    pending_stores: list[tuple[str, bytes]] = [(p1_url, data)]
     fetched_pages = (1,)
     for p in range(2, total_pages + 1):
         purl = f"{p1_url}&page={p}"
@@ -1023,8 +1030,10 @@ def _fetch_effects_pages(
                 http_status=page_status,
                 fetched_pages=fetched_pages,
             )
-        _store_if_new(archive, purl, pdata, "xml")
+        pending_stores.append((purl, pdata))
         fetched_pages += (p,)
+    for pending_url, pending_data in pending_stores:
+        _store_if_new(archive, pending_url, pending_data, "xml")
     return total_pages
 
 
