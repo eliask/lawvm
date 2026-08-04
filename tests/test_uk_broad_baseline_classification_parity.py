@@ -1,6 +1,6 @@
 """Tests for the D10 ``COMPARE.DETERMINISTIC_GAP_VS_MANUAL_FRONTIER_PARITY`` audit.
 
-Per :file:`notes_internal/audit_impl_D10.md` + AGENTS.md §0: every
+Per :file: + AGENTS.md §0: every
 replay-vs-oracle divergence must classify into EXACTLY ONE of
 {deterministic_gap, manual_compilation_frontier, oracle_suspect}. Per-EID
 taxonomic uniqueness is the contract. The audit surfaces double-classified
@@ -12,12 +12,9 @@ audit lives next to its emitter — the broad-baseline driver — and not as
 core; a generic core compile-adjudication-parity audit is deferred until
 FI/EE/NZ emit an equivalent per-EID triple-classification surface).
 
-Honest scope: the audit helper + AdjudicationRow/EidClassificationConflict
-carriers + this regression test are LANDED here; the wire into
-``summarize_results`` (after manual_frontier_records + the per-EID
-oracle_suspect / deterministic_gap projections exist) is staged follow-up
-per the D7/D8/D11 staged-wire discipline, declared via ``NO_FIRE_DRILL_YET``
-in ``tests/test_fi_guard_liveness.py``.
+Honest scope: the audit helper, typed carriers, JSON-waist restoration, and
+the ``summarize_results`` production wire are landed here. The audit remains
+evidence/reporting output and never grants replay authority.
 """
 
 from __future__ import annotations
@@ -264,6 +261,74 @@ def test_empty_adjudication_set_returns_zero_observations() -> None:
     n, observations = bb.assert_classification_exclusive([])
     assert n == 0
     assert observations == ()
+
+
+def test_json_shaped_adjudication_rows_restore_typed_carrier_at_summary_waist() -> None:
+    """The JSONable score row must still drive the production D10 audit.
+
+    ``score_one`` serializes its typed rows before the driver aggregates them;
+    this is the representation crossing the raw-snapshot/report waist.  A
+    double-classified EID must remain visible after that round trip rather than
+    crashing or being dropped from the totality audit.
+    """
+    statute_id = "ukpga/2020/1-json-waist"
+    summary = bb.summarize_results(
+        [
+            {
+                "statute_id": statute_id,
+                "score_status": "scored",
+                "compare_adjudication_rows": [
+                    {
+                        "statute_id": statute_id,
+                        "eid": "section-5",
+                        "classification": "deterministic_gap",
+                        "source_rule_id": "uk_compare_deterministic_gap_replay_extra_eid",
+                        "witness": "replay witness",
+                    },
+                    {
+                        "statute_id": statute_id,
+                        "eid": "section-5",
+                        "classification": "oracle_suspect",
+                        "source_rule_id": "uk_compare_oracle_suspect_extra_eid",
+                        "witness": "oracle witness",
+                    },
+                ],
+                "effect_diagnostics": (),
+                "deterministic_frontend_candidates": (),
+            }
+        ]
+    )
+    assert summary["compare_eid_double_classified_count"] == 1
+    assert summary["compare_eid_double_classified_observations"][0]["eid"] == (
+        "section-5"
+    )
+
+
+def test_json_shaped_adjudication_row_missing_required_field_fails_loudly() -> None:
+    """A malformed serialized carrier cannot disappear from the audit stream."""
+    try:
+        bb.summarize_results(
+            [
+                {
+                    "statute_id": "ukpga/2020/1-json-waist-invalid",
+                    "score_status": "scored",
+                    "compare_adjudication_rows": [
+                        {
+                            "statute_id": "ukpga/2020/1-json-waist-invalid",
+                            "eid": "section-5",
+                            "classification": "deterministic_gap",
+                            "witness": "missing source rule",
+                        }
+                    ],
+                    "effect_diagnostics": (),
+                    "deterministic_frontend_candidates": (),
+                }
+            ]
+        )
+    except ValueError as exc:
+        assert "source_rule_id" in str(exc)
+    else:
+        raise AssertionError("malformed serialized AdjudicationRow was accepted")
 
 
 # --------------------------------------------------------------------------- #
