@@ -394,6 +394,31 @@ def _malformed_fragment_substitution_note(
                     raw_preview=note_text[:400],
                     item_index=index,
                 )
+            for field_name in ("occurrence", "end_occurrence"):
+                raw_index = item_payload.get(field_name)
+                if raw_index is None:
+                    continue
+                if isinstance(raw_index, bool):
+                    return UKMalformedFragmentSubstitutionNote(
+                        reason=f"item_{field_name}_not_integer",
+                        raw_preview=note_text[:400],
+                        item_index=index,
+                    )
+                try:
+                    parsed_index = int(str(raw_index).strip())
+                except (TypeError, ValueError):
+                    return UKMalformedFragmentSubstitutionNote(
+                        reason=f"item_{field_name}_not_integer",
+                        raw_preview=note_text[:400],
+                        item_index=index,
+                    )
+                minimum = -1 if field_name == "occurrence" else 0
+                if parsed_index < minimum:
+                    return UKMalformedFragmentSubstitutionNote(
+                        reason=f"item_{field_name}_negative",
+                        raw_preview=note_text[:400],
+                        item_index=index,
+                    )
         break
     return None
 

@@ -805,6 +805,47 @@ def test_replay_blocks_malformed_fragment_substitution_note() -> None:
     assert detail["strict_disposition"] == "block"
 
 
+def test_replay_blocks_non_numeric_fragment_occurrence_witness() -> None:
+    """Optional fragment indices are typed selectors, not free-form text."""
+
+    op = LegalOperation(
+        op_id="uk-test-malformed-fragment-occurrence",
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("section", "1"),)),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="Section one.", occurrence=0),
+            replacement="Changed.",
+        ),
+        source=_source(),
+        sequence=1,
+        provenance_tags=(
+            "fragment_substitution:"
+            + json.dumps(
+                [
+                    {
+                        "original": "Section one.",
+                        "replacement": "Changed.",
+                        "occurrence": "not-a-number",
+                    }
+                ]
+            ),
+        ),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(_base_statute(), [op], adjudications_out=adjudications)
+
+    assert replayed == _base_statute()
+    assert len(adjudications) == 1
+    assert adjudications[0].kind == (
+        "uk_replay_malformed_fragment_substitution_provenance"
+    )
+    detail = adjudications[0].detail
+    assert detail["reason"] == "item_occurrence_not_integer"
+    assert detail["item_index"] == 0
+
+
 def test_replay_blocks_malformed_rewrite_witness_note_without_text_fallback() -> None:
     """A corrupt rewrite witness cannot disappear into the primary selector."""
 

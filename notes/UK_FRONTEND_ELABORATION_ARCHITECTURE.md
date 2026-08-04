@@ -1790,3 +1790,13 @@ cannot disappear into a primary text selector or a less authoritative
 provenance tag; the conserved replay wrapper records the normal
 ``uk_apply_no_write`` rejection. Valid sidecars remain on the existing typed
 witness path.
+
+### v131 fragment-substitution indices are typed (2026-08-05)
+
+The fail-closed fragment-substitution validator now checks optional
+``occurrence`` and ``end_occurrence`` fields for non-negative integer values.
+Malformed indices emit the existing blocking
+``uk_replay_malformed_fragment_substitution_provenance`` adjudication with
+the item index, rather than reaching a later ``int(...)`` conversion and
+raising or silently losing the recovery lane. Valid numeric indices retain the
+existing fallback behavior.
