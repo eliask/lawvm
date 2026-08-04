@@ -14,6 +14,7 @@ from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.phase_result import Finding, VIOLATION_ROLE
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.substrate.canonical_json import CanonicalJsonError, JsonValue, canonical_json_bytes
 
 if TYPE_CHECKING:
     from lawvm.core.evidence_kernel import AuthorizationResult
@@ -49,9 +50,10 @@ class ExecutionAuthorization:
     # projected EvidenceKernel result) for human/report consumption. It drives
     # NO control flow: the executable/effect_execution_authorization two-flag promotion plus
     # ``forbidden_shortcuts`` are the canonical authority waist, and nothing in
-    # this module branches on ``detail`` contents. ``Mapping[str, Any]`` is the
-    # intended type here precisely because no caller may treat it as authority.
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    # this module branches on ``detail`` contents.  The witness is nevertheless
+    # closed to canonical JSON so arbitrary Python objects cannot cross the
+    # semantic boundary disguised as evidence.
+    detail: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "authorization_status", str(self.authorization_status or ""))
@@ -64,6 +66,12 @@ class ExecutionAuthorization:
         object.__setattr__(self, "forbidden_shortcuts", tuple(str(item) for item in self.forbidden_shortcuts))
         if not isinstance(self.detail, Mapping):
             raise ValueError("ExecutionAuthorization.detail must be a mapping")
+        try:
+            canonical_json_bytes(cast(JsonValue, self.detail))
+        except CanonicalJsonError as exc:
+            raise ValueError(
+                "ExecutionAuthorization.detail must be canonical JSON evidence"
+            ) from exc
         object.__setattr__(self, "detail", freeze_mapping(self.detail))
         issues = validate_execution_authorization(self.to_dict())
         if issues:
@@ -120,6 +128,11 @@ def validate_execution_authorization(row: Mapping[str, Any]) -> tuple[str, ...]:
     detail = row.get("detail", {})
     if detail is not None and not isinstance(detail, Mapping):
         issues.append("detail must be a mapping when present")
+    elif isinstance(detail, Mapping):
+        try:
+            canonical_json_bytes(cast(JsonValue, detail))
+        except CanonicalJsonError as exc:
+            issues.append(f"detail must be canonical JSON evidence: {exc}")
     return tuple(issues)
 
 
@@ -136,7 +149,7 @@ def execution_authorization_from_kernel_result(
     required_proofs: tuple[str, ...] = (),
     safe_default: str = "",
     forbidden_shortcuts: tuple[str, ...] = (),
-    detail: Mapping[str, Any] | None = None,
+    detail: Mapping[str, JsonValue] | None = None,
 ) -> ExecutionAuthorization:
     """Project EvidenceKernel output into the shared replay-authorization shape.
 

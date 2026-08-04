@@ -43,7 +43,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Mapping, Optional
+from typing import Mapping, Optional, cast
 
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.ir import LegalAddress
@@ -103,8 +103,9 @@ def _cited_policy_id(authorization: ExecutionAuthorization) -> str:
     detail = authorization.detail
     if not isinstance(detail, Mapping):
         return ""
-    kernel = detail.get("evidence_kernel")
-    if isinstance(kernel, Mapping):
+    kernel_value = detail.get("evidence_kernel")
+    if isinstance(kernel_value, Mapping):
+        kernel = cast("Mapping[str, object]", kernel_value)
         return str(kernel.get("policy_id") or "")
     return ""
 
