@@ -1064,9 +1064,16 @@ def fetch_effects_for_statute(statute_id: str, dest_dir: Path) -> int:
     try:
         total_pages_el = p1_root.find(".//leg:totalPages", ns)
         if total_pages_el is None or not total_pages_el.text:
-            p1_file.write_bytes(p1_data)
-            _remove_stale_effect_feed_pages(pages_dir, last_page=1)
-            return 1
+            raise UKEffectsFeedAcquisitionError(
+                UKEffectsFeedAcquisitionFailure(
+                    statute_id=statute_id,
+                    page=1,
+                    url=base_url,
+                    rule_id="uk_legacy_effects_feed_page_count_rejected",
+                    reason_code="missing_effects_page_count",
+                    source_preview=_effects_feed_source_preview(p1_data),
+                )
+            )
         total_pages = int(total_pages_el.text)
     except (ValueError, TypeError) as exc:
         raise UKEffectsFeedAcquisitionError(

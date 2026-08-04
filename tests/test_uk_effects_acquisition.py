@@ -243,6 +243,25 @@ def test_fetch_effects_for_statute_rejects_invalid_page_count_without_persisting
     assert not (dest_dir / "data.feed").exists()
 
 
+def test_fetch_effects_for_statute_rejects_missing_page_count_without_persisting(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    payload = b'<feed xmlns:leg="' + _LEG_NS.encode() + b'"><entry/></feed>'
+    monkeypatch.setattr(effects, "_download_bytes", lambda _url: payload)
+    dest_dir = tmp_path / "effects"
+
+    with pytest.raises(UKEffectsFeedAcquisitionError) as caught:
+        fetch_effects_for_statute("ukpga/2020/17", dest_dir)
+
+    failure = caught.value.failure
+    assert failure.page == 1
+    assert failure.reason_code == "missing_effects_page_count"
+    assert failure.rule_id == "uk_legacy_effects_feed_page_count_rejected"
+    assert failure.source_preview == payload.decode()
+    assert not (dest_dir / "data.feed").exists()
+
+
 def test_fetch_effects_for_statute_rejects_later_page_without_persisting_it(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

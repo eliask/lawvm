@@ -1687,3 +1687,14 @@ cleanup still runs only after successful publication. Single-page and
 source-proved no-pagination feeds retain their existing immediate page-one
 witness path. Production-path regressions cover both first-generation failure
 and byte-for-byte preservation of an existing prior generation.
+
+### v122 legacy effects page counts are completeness witnesses (2026-08-05)
+
+The legacy effects pager no longer interprets a missing ``totalPages`` element
+as an implicit one-page feed. Without a declared page count, completeness is
+unproven, so the source-root-valid payload is withheld and a typed
+``uk_legacy_effects_feed_page_count_rejected`` failure records the bounded
+preview and ``missing_effects_page_count`` reason. This matches the native
+pager's no-silent-narrowing rule and keeps a malformed first page from entering
+the local source lane. A production-path regression asserts the failure and
+the no-publication boundary.
