@@ -17,14 +17,16 @@ from __future__ import annotations
 
 import pytest
 
+from lawvm.corpus_store import get_corpus_store
 from lawvm.core.semantic_types import FacetKind
-from lawvm.finland.johtolause import surface_parse
+from lawvm.finland.johtolause import parse_clause, surface_parse
 from lawvm.finland.johtolause.grammar import parser as new_parser
 from lawvm.finland.johtolause.grammar.diff import (
     compare_surface_parsers,
     parse_text_with,
 )
 from lawvm.finland.johtolause.grammar.parser import OutOfScope
+from lawvm.finland.metadata import get_johtolause
 from lawvm.finland.johtolause.surface_model import (
     SurfaceHeadingPlacement,
     SurfaceInsertion,
@@ -900,6 +902,106 @@ def test_gen_plain_whole_section_is_recovered(text: str) -> None:
     # old parser (it was previously declined as out of scope).
     report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
     assert report.equal
+
+
+def test_terminal_inline_genitive_word_skip_is_zero_delta() -> None:
+    # The lexer leaves the document-location word ``päätökseen`` bare only in
+    # this recurring continuation shape.  The typed insertion recognizer owns
+    # the complete ``uuden 4 a §:n`` identity; the word contributes neither
+    # scope nor authority.
+    text = "lisätään 4 §:ään uusi 2 momentti ja päätökseen uuden 4 a §:n seuraavasti:"
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, report.summary()
+    model = parse_text_with(text, new_parser.parse)
+    nodes = [node for group in model.verb_groups for node in group.nodes]
+    insertions = [_as_insertion(node) for node in nodes]
+    assert [(node.label, node.sub_target) for node in insertions] == [
+        ("4", SurfaceSubRef(momentti=2)),
+        ("4a", None),
+    ]
+    assert insertions[-1].witness is not None
+    assert insertions[-1].witness.rule_id == "fi.insertion_section"
+
+    # Drive the real normalize -> resolve -> lower seam as well; the
+    # compatibility ParsedOp projection is checked only for its typed target
+    # identity and parser-lane ownership.
+    production = parse_clause(text)
+    assert production.parser_lane == "grammar_owned"
+    assert production.grammar_decline_reason is None
+    assert [op.code() for op in production.parsed_ops] == ["L P 4 2", "L P 4a"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A second target after the genitive identity is not terminal residue.
+        "lisätään 4 §:ään uusi 2 momentti ja päätökseen uuden 4 a §:n ja 5 § seuraavasti:",
+        # A non-document word must not be admitted by the WORD skip.
+        "lisätään 4 §:ään uusi 2 momentti ja poikkeukseen uuden 4 a §:n seuraavasti:",
+        # An inherited chapter scope must not be silently carried into the
+        # document-location arm.
+        "lisätään 2 lukuun uusi 3 § ja päätökseen uuden 4 a §:n seuraavasti:",
+    ],
+)
+def test_terminal_inline_genitive_word_skip_declines_unowned_shape(text: str) -> None:
+    with pytest.raises(OutOfScope):
+        parse_text_with(text, new_parser.parse)
+
+
+def test_terminal_inline_genitive_word_skip_does_not_promote_non_lisata() -> None:
+    # The same surface tail under MUUTTAA is not an insertion production.  The
+    # grammar and incumbent parser must stay byte-identical on that lane.
+    text = "muutetaan 4 § ja päätökseen uuden 4 a §:n seuraavasti:"
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, report.summary()
+    model = parse_text_with(text, new_parser.parse)
+    assert all(getattr(node, "label", None) != "4a" for group in model.verb_groups for node in group.nodes)
+
+
+@pytest.mark.parametrize(
+    "amendment_id",
+    [
+        "1981/227",
+        "1994/1134",
+        "1995/49",
+        "1995/780",
+        "1997/843",
+        "1998/1198",
+        "1998/366",
+    ],
+)
+def test_terminal_inline_genitive_word_skip_real_source_parity(amendment_id: str) -> None:
+    # These are the clean source witnesses from the current corpus census;
+    # read the actual archived clause rather than duplicating a normalized copy.
+    store = get_corpus_store(readonly=True)
+    source = store.read_source(amendment_id)
+    assert source is not None
+    text = " ".join(get_johtolause(source).split())
+    assert "päätökseen uuden" in text
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, f"{amendment_id}: {report.summary()}"
+    model = parse_text_with(text, new_parser.parse)
+    nodes = [node for group in model.verb_groups for node in group.nodes]
+    assert any(
+        isinstance(node, SurfaceInsertion)
+        and node.label.endswith("a")
+        and node.witness is not None
+        and node.witness.rule_id == "fi.insertion_section"
+        for node in nodes
+    )
+
+
+def test_terminal_inline_genitive_word_skip_keeps_1990_707_declined() -> None:
+    # 1990/707 has the same terminal tail but an unrelated pre-existing mixed
+    # target-list delta before it.  The ambiguity guard must keep the whole
+    # clause on the incumbent lane rather than exposing that delta as grammar
+    # authority.
+    store = get_corpus_store(readonly=True)
+    source = store.read_source("1990/707")
+    assert source is not None
+    text = " ".join(get_johtolause(source).split())
+    with pytest.raises(OutOfScope, match="undecodable insertion continuation"):
+        parse_text_with(text, new_parser.parse)
 
 
 @pytest.mark.parametrize(
