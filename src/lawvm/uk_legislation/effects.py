@@ -785,7 +785,7 @@ def load_effects_for_statute_from_archive(
     """Load effects for a statute from a Farchive."""
     pattern = f"%/changes/affected/{statute_id}/%"
     rows = archive._conn.execute(
-        "SELECT DISTINCT locator FROM locator_span WHERE locator LIKE ?",
+        "SELECT DISTINCT locator FROM locator_span WHERE locator LIKE ? ORDER BY locator",
         (pattern,),
     ).fetchall()
 
@@ -949,6 +949,7 @@ def fetch_effects_for_statute(statute_id: str, dest_dir: Path) -> int:
         total_pages_el = p1_root.find(".//leg:totalPages", ns)
         if total_pages_el is None or not total_pages_el.text:
             p1_file.write_bytes(p1_data)
+            _remove_stale_effect_feed_pages(pages_dir, last_page=1)
             return 1
         total_pages = int(total_pages_el.text)
     except (ValueError, TypeError) as exc:
@@ -977,6 +978,7 @@ def fetch_effects_for_statute(statute_id: str, dest_dir: Path) -> int:
 
     p1_file.write_bytes(p1_data)
     if total_pages <= 1:
+        _remove_stale_effect_feed_pages(pages_dir, last_page=1)
         return 1
 
     print(f"Found {total_pages} pages in total.")
@@ -993,7 +995,39 @@ def fetch_effects_for_statute(statute_id: str, dest_dir: Path) -> int:
         )
         dest.write_bytes(page_data)
 
+    # Only clean old numbered pages after every newly declared page has passed
+    # the admission gate. A failed refresh therefore cannot destroy the prior
+    # numbered-page cache, while a successful refresh cannot leave a superseded
+    # page to be silently loaded alongside the new generation.
+    _remove_stale_effect_feed_pages(pages_dir, last_page=total_pages)
     return total_pages
+
+
+def _remove_stale_effect_feed_pages(pages_dir: Path, *, last_page: int) -> None:
+    """Remove numbered page artifacts beyond a completed feed refresh.
+
+    The legacy loader consumes every ``*.feed`` file under ``pages``. Without
+    this bounded cleanup, a refresh whose ``totalPages`` shrinks leaves old
+    pages in the directory and silently reintroduces obsolete effect records.
+    Unrecognised filenames are left untouched so this helper cannot broaden
+    its deletion scope beyond artifacts emitted by the pager itself.
+    """
+    for candidate in pages_dir.glob("page-*.feed"):
+        page_text = candidate.name.removeprefix("page-").removesuffix(".feed")
+        if not page_text.isdecimal() or int(page_text) <= last_page:
+            continue
+        if candidate.is_file():
+            candidate.unlink()
+
+
+def _effect_feed_path_sort_key(path: Path) -> tuple[int, int, str]:
+    """Order the page-one feed, numbered pages, then auxiliary feed files."""
+    if path.name == "data.feed":
+        return (0, 0, path.name)
+    page_text = path.name.removeprefix("page-").removesuffix(".feed")
+    if page_text.isdecimal():
+        return (1, int(page_text), path.name)
+    return (2, 0, path.name)
 
 
 def fetch_metadata_for_statute(statute_id: str, dest_file: Path) -> None:
@@ -1014,9 +1048,10 @@ def load_effects_for_statute(
     stat_dir = base_dir / statute_id
     pages_dir = stat_dir / "pages"
 
-    feed_files = list(pages_dir.glob("*.feed"))
+    feed_files: list[Path] = []
     if (stat_dir / "data.feed").exists():
         feed_files.append(stat_dir / "data.feed")
+    feed_files.extend(sorted(pages_dir.glob("*.feed"), key=_effect_feed_path_sort_key))
 
     atom_effects = parse_effects_from_feeds(
         feed_files,

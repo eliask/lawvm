@@ -1580,3 +1580,16 @@ fixtures without broadening unknown classes.
 Synthetic and production-path regressions cover malformed-slug rejection,
 absolute and relative URI ownership, the observation payload, and the complete
 UK schedule-compile shard.
+
+### v113 deterministic effect-feed generations (2026-08-05)
+
+The legacy on-disk effects pager now removes only numbered page artifacts that
+fall outside a successfully validated refresh; a failed later-page fetch leaves
+the prior numbered-page cache intact. This prevents a smaller subsequent
+``totalPages`` value from silently mixing obsolete effect pages into the next
+load, while unrelated ``*.feed`` artifacts remain outside the cleanup scope.
+Local loading orders the page-one feed followed by numerically ordered numbered
+pages, and archive-backed effect locators request an explicit ``ORDER BY
+locator`` so feed iteration never depends on filesystem or SQLite row order.
+Production-path tests cover bounded stale-page cleanup and the
+``page-2``/``page-10`` ordering witness.

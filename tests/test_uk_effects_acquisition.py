@@ -12,6 +12,7 @@ from lawvm.uk_legislation.effects import (
     UKEffectsFeedAcquisitionError,
     fetch_effects_for_statute,
     fetch_metadata_for_statute,
+    load_effects_for_statute,
 )
 
 
@@ -32,6 +33,15 @@ def _metadata_xml(*, number_of_provisions: str = "0") -> bytes:
         + "\"><MetaData><Title>"
         + ("A sufficiently long metadata title for the XML acquisition gate." * 2)
         + "</Title></MetaData></Legislation>"
+    ).encode()
+
+
+def _effect_feed(effect_id: str) -> bytes:
+    return (
+        '<feed xmlns="http://www.w3.org/2005/Atom" '
+        'xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata">'
+        f"<entry><ukm:Effect EffectId=\"{effect_id}\" Type=\"inserted\" "
+        'Applied="true"/></entry></feed>'
     ).encode()
 
 
@@ -103,6 +113,49 @@ def test_fetch_effects_for_statute_validates_each_page_before_writing(
     assert calls == [first_url, second_url]
     assert (dest_dir / "data.feed").read_bytes() == payloads[first_url]
     assert (dest_dir / "pages" / "page-2.feed").read_bytes() == payloads[second_url]
+
+
+def test_fetch_effects_for_statute_removes_only_superseded_numbered_pages(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    dest_dir = tmp_path / "effects"
+    pages_dir = dest_dir / "pages"
+    pages_dir.mkdir(parents=True)
+    (pages_dir / "page-2.feed").write_bytes(b"old page 2")
+    (pages_dir / "page-9.feed").write_bytes(b"old page 9")
+    (pages_dir / "notes.feed").write_bytes(b"keep auxiliary artifact")
+
+    monkeypatch.setattr(
+        effects,
+        "_download_bytes",
+        lambda _url: _feed(total_pages="1"),
+    )
+
+    assert fetch_effects_for_statute("ukpga/2020/17", dest_dir) == 1
+
+    assert not (pages_dir / "page-2.feed").exists()
+    assert not (pages_dir / "page-9.feed").exists()
+    assert (pages_dir / "notes.feed").read_bytes() == b"keep auxiliary artifact"
+
+
+def test_load_effects_for_statute_orders_numbered_pages_numerically(
+    tmp_path: Path,
+) -> None:
+    stat_dir = tmp_path / "ukpga/2020/17"
+    pages_dir = stat_dir / "pages"
+    pages_dir.mkdir(parents=True)
+    (pages_dir / "page-10.feed").write_bytes(_effect_feed("page-10"))
+    (pages_dir / "page-2.feed").write_bytes(_effect_feed("page-2"))
+    (stat_dir / "data.feed").write_bytes(_effect_feed("page-1"))
+
+    effects_loaded = load_effects_for_statute("ukpga/2020/17", tmp_path)
+
+    assert [effect.effect_id for effect in effects_loaded] == [
+        "page-1",
+        "page-2",
+        "page-10",
+    ]
 
 
 @pytest.mark.parametrize(
