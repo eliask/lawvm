@@ -576,6 +576,66 @@ class TestNoDuplicatesInPIT:
             "fi.timeline.unscoped_chapter_repeal_parent_landing.v1"
         )
 
+    def test_2002_1290_complete_chapter_insert_base_merge_lands_under_part(self) -> None:
+        """2022/669's complete chapter INSERT must replace the occupied base slot.
+
+        The authored target is the unscoped ``9 luku`` address, while the
+        structural apply helper merges the complete payload into part 3's
+        existing chapter slot.  PIT timeline export must preserve that
+        qualified transition instead of leaving the pre-2022 chapter behind.
+        """
+        lo_ops: list[LegalOperation] = []
+        replay = cast(
+            ReplayResult,
+            pinned_replay(
+                "2002/1290",
+                mode="legal_pit",
+                quiet=True,
+                lo_ops_out=lo_ops,
+            ),
+        )
+        part_3 = next(
+            child
+            for child in replay.materialized_state.ir.children
+            if child.kind is IRNodeKind.PART and child.label == "3"
+        )
+        chapter_9 = next(
+            child
+            for child in part_3.children
+            if child.kind is IRNodeKind.CHAPTER and child.label == "9"
+        )
+        section_labels = [
+            child.label
+            for child in chapter_9.children
+            if child.kind is IRNodeKind.SECTION
+        ]
+        assert {"1", "3", "4", "5", "6"}.issubset(section_labels)
+        section_4 = next(
+            child
+            for child in chapter_9.children
+            if child.kind is IRNodeKind.SECTION and child.label == "4"
+        )
+        section_6 = next(
+            child
+            for child in chapter_9.children
+            if child.kind is IRNodeKind.SECTION and child.label == "6"
+        )
+        assert "Muutosturvarahan toimeenpano" in irnode_to_text(section_4)
+        assert "Asetuksenantovaltuus" in irnode_to_text(section_6)
+        insert_rows = [
+            operation
+            for operation in lo_ops
+            if operation.source is not None
+            and operation.source.statute_id == "2022/669"
+            and operation.action is StructuralAction.INSERT
+            and operation.target.path
+            == (("part", "3"), ("chapter", "9"))
+        ]
+        assert len(insert_rows) == 1
+        assert insert_rows[0].witness_rule_id == (
+            "fi.timeline.source_complete_chapter_insert_base_merge.v1"
+        )
+
     def test_1868_31_section_85_missing_chapter_is_accounted_not_materialized(self) -> None:
         """An absent base chapter must remain a typed PIT residual, not become an insert.
 
