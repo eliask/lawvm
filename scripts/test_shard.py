@@ -1094,6 +1094,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_label_algebra.py",
     ),
     "core_compile_projection": (
+        "test_canonical_intent_projection.py",
         "test_compile_metadata_default_fail_loud.py",
         "test_fi_effect_lifecycle_projection.py",
         "test_fi_compile_facade.py",
