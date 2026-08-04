@@ -38,7 +38,7 @@ import zlib
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any, Iterable, NoReturn, Optional
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -113,6 +113,36 @@ class UKCorpusEnumerationError(RuntimeError):
             "UK corpus enumeration incomplete: "
             f"type={failure.act_type!r} page={failure.page} "
             f"partial_count={failure.partial_count} {status} "
+            f"reason={failure.reason}; url={failure.url}"
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class UKEffectsPaginationFailure:
+    """Evidence for an incomplete effects-feed page chain."""
+
+    statute_id: str
+    page: int
+    url: str
+    reason: str
+    http_status: int | None
+    fetched_pages: tuple[int, ...]
+
+
+class UKEffectsPaginationError(RuntimeError):
+    """Raised when an effects feed cannot be proved page-complete."""
+
+    def __init__(self, failure: UKEffectsPaginationFailure) -> None:
+        self.failure = failure
+        status = (
+            f"http_status={failure.http_status}"
+            if failure.http_status is not None
+            else "http_status=unknown"
+        )
+        super().__init__(
+            "UK effects pagination incomplete: "
+            f"statute_id={failure.statute_id!r} page={failure.page} "
+            f"fetched_pages={failure.fetched_pages} {status} "
             f"reason={failure.reason}; url={failure.url}"
         )
 
@@ -450,39 +480,133 @@ def _available_candidate_source_count(
 def _fetch_effects_pages(
     act_type: str, year: str, number: str, archive: Farchive, http: _HTTP, *, force: bool = False
 ) -> int:
+    statute_id = f"{act_type}/{year}/{number}"
     base = f"{_LEG_BASE}/changes/affected/{act_type}/{year}/{number}/data.feed"
     p1_url = f"{base}?results-count=50&sort=modified"
     ns = "{http://www.legislation.gov.uk/namespaces/legislation}totalPages"
 
+    def fail(
+        *,
+        page: int,
+        url: str,
+        reason: str,
+        http_status: int | None,
+        fetched_pages: tuple[int, ...],
+    ) -> NoReturn:
+        raise UKEffectsPaginationError(
+            UKEffectsPaginationFailure(
+                statute_id=statute_id,
+                page=page,
+                url=url,
+                reason=reason,
+                http_status=http_status,
+                fetched_pages=fetched_pages,
+            )
+        )
+
     if not force and not _is_stale(archive, p1_url, _TTL_EFFECTS):
         data = archive.get(p1_url)
-        if data:
-            try:
-                root = ET.fromstring(data)
-                el = root.find(f".//{ns}")
-                return int(el.text) if el is not None and el.text else 1
-            except Exception:
-                return 1
-        return 0
-
-    data = http.get(p1_url)
-    if not data:
-        return 0
-    _store_if_new(archive, p1_url, data, "xml")
-    total_pages = 1
+        if data is None:
+            fail(
+                page=1,
+                url=p1_url,
+                reason="cached_page_payload_unavailable",
+                http_status=None,
+                fetched_pages=(),
+            )
+        http_status: int | None = None
+    else:
+        data, http_status = http.get_with_status(p1_url)
+        if data is None:
+            fail(
+                page=1,
+                url=p1_url,
+                reason="page_payload_unavailable",
+                http_status=http_status,
+                fetched_pages=(),
+            )
+        if http_status is not None and http_status != 200:
+            fail(
+                page=1,
+                url=p1_url,
+                reason="unexpected_http_status",
+                http_status=http_status,
+                fetched_pages=(),
+            )
     try:
         root = ET.fromstring(data)
-        el = root.find(f".//{ns}")
-        total_pages = int(el.text) if el is not None and el.text else 1
-    except Exception:
-        pass
+    except ET.ParseError as exc:
+        fail(
+            page=1,
+            url=p1_url,
+            reason=f"page_xml_parse_failed:{exc}",
+            http_status=http_status,
+            fetched_pages=(),
+        )
+    el = root.find(f".//{ns}")
+    if el is None or not el.text:
+        fail(
+            page=1,
+            url=p1_url,
+            reason="page_total_pages_missing",
+            http_status=http_status,
+            fetched_pages=(),
+        )
+    try:
+        total_pages = int(el.text)
+    except ValueError as exc:
+        fail(
+            page=1,
+            url=p1_url,
+            reason=f"page_total_pages_invalid:{exc}",
+            http_status=http_status,
+            fetched_pages=(),
+        )
+    if total_pages < 1:
+        fail(
+            page=1,
+            url=p1_url,
+            reason="page_total_pages_non_positive",
+            http_status=http_status,
+            fetched_pages=(),
+        )
+
+    _store_if_new(archive, p1_url, data, "xml")
+    fetched_pages = (1,)
     for p in range(2, total_pages + 1):
         purl = f"{p1_url}&page={p}"
         if not force and not _is_stale(archive, purl, _TTL_EFFECTS):
+            fetched_pages += (p,)
             continue
-        pdata = http.get(purl)
-        if pdata:
-            _store_if_new(archive, purl, pdata, "xml")
+        pdata, page_status = http.get_with_status(purl)
+        if pdata is None:
+            fail(
+                page=p,
+                url=purl,
+                reason="page_payload_unavailable",
+                http_status=page_status,
+                fetched_pages=fetched_pages,
+            )
+        if page_status is not None and page_status != 200:
+            fail(
+                page=p,
+                url=purl,
+                reason="unexpected_http_status",
+                http_status=page_status,
+                fetched_pages=fetched_pages,
+            )
+        try:
+            ET.fromstring(pdata)
+        except ET.ParseError as exc:
+            fail(
+                page=p,
+                url=purl,
+                reason=f"page_xml_parse_failed:{exc}",
+                http_status=page_status,
+                fetched_pages=fetched_pages,
+            )
+        _store_if_new(archive, purl, pdata, "xml")
+        fetched_pages += (p,)
     return total_pages
 
 
