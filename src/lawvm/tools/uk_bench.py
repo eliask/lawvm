@@ -26,6 +26,7 @@ from __future__ import annotations
 import csv
 import json
 import hashlib
+import inspect
 import os
 import re
 import sys
@@ -280,6 +281,7 @@ _WORKER_AUTHORITY_MODE: str = "current_mixed"
 _WORKER_ALLOW_METADATA_ONLY_EFFECTS: bool = True
 _WORKER_SCORE_TEXT: bool = True
 _WORKER_RECORD_REPLAY_SUBPHASES: bool = False
+_WORKER_REQUIRE_EFFECT_ACCOUNTING: bool = False
 
 _UK_REPLAY_HEAVY_EFFECT_THRESHOLD = 50
 _UK_REPLAY_HEAVY_SOURCE_BYTES_THRESHOLD = 12 * 1024 * 1024
@@ -297,12 +299,14 @@ def _configure_uk_bench_worker(
     allow_metadata_only_effects: bool,
     score_text: bool,
     record_replay_subphases: bool,
+    require_effect_accounting: bool,
 ) -> None:
     """Configure module globals used by ProcessPool worker rows."""
     global _WORKER_DB_PATH, _WORKER_DO_REPLAY, _WORKER_REPO_ROOT, _WORKER_DO_COMMENCEMENT
     global _WORKER_ALLOW_METADATA_BACKFILL, _WORKER_ALLOW_ORACLE_ALIGNMENT
     global _WORKER_ALLOW_METADATA_ONLY_EFFECTS, _WORKER_SCORE_TEXT
     global _WORKER_RECORD_REPLAY_SUBPHASES
+    global _WORKER_REQUIRE_EFFECT_ACCOUNTING
     global _WORKER_APPLICABILITY_MODE, _WORKER_AUTHORITY_MODE
 
     _WORKER_DB_PATH = db_path
@@ -316,6 +320,7 @@ def _configure_uk_bench_worker(
     _WORKER_ALLOW_METADATA_ONLY_EFFECTS = allow_metadata_only_effects
     _WORKER_SCORE_TEXT = score_text
     _WORKER_RECORD_REPLAY_SUBPHASES = record_replay_subphases
+    _WORKER_REQUIRE_EFFECT_ACCOUNTING = require_effect_accounting
 
 
 _LEG_BASE = "https://www.legislation.gov.uk"
@@ -584,6 +589,28 @@ def _source_sha256(blob: bytes | None) -> str:
     if blob is None:
         return ""
     return hashlib.sha256(blob).hexdigest()
+
+
+def _archive_locator_has_dated_observation(archive: Farchive, url: str) -> bool:
+    """Return whether *url* has a persisted archive observation timestamp.
+
+    A successful byte lookup is not a dated source chain: the archive must also
+    retain the locator's ``observed_from`` and ``last_confirmed_at`` metadata.
+    The check is deliberately read-only and uses the archive's existing
+    locator index rather than inventing a timestamp from process time.
+    """
+
+    if not url:
+        return False
+    row = archive._conn.execute(
+        "SELECT observed_from, last_confirmed_at "
+        "FROM locator_span WHERE locator = ? "
+        "ORDER BY observed_from DESC LIMIT 1",
+        (url,),
+    ).fetchone()
+    if row is None:
+        return False
+    return int(row[0] or 0) > 0 and int(row[1] or 0) > 0
 
 
 def _rule_counts(rows: Sequence[dict[str, Any]]) -> dict[str, int]:
@@ -1073,6 +1100,30 @@ class _ResidualClaimClassification(NamedTuple):
     section_claim_count: int
 
 
+class UKEffectAccountingError(RuntimeError):
+    """Strict source-first gate failure for an unaccounted effect ledger."""
+
+    def __init__(self, *, statute_id: str, violations: Sequence[str]) -> None:
+        self.statute_id = str(statute_id or "")
+        self.violations = tuple(str(item) for item in violations)
+        super().__init__(
+            f"UK effect accounting failed for {self.statute_id}: "
+            + "; ".join(self.violations[:8])
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class UKEffectAccountingGateFailure:
+    statute_id: str
+    violations: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class UKGuardLivenessGateFailure:
+    statute_id: str
+    reason: str
+
+
 def _coerce_effect_row_counts(value: _EffectRowCounts | tuple[Any, ...]) -> _EffectRowCounts:
     if isinstance(value, _EffectRowCounts):
         return value
@@ -1192,6 +1243,13 @@ class _BenchResult:
     replay_adjudication_count: int = 0
     replay_adjudication_kind_counts: dict[str, int] = field(default_factory=dict)
     replay_adjudications: tuple[dict[str, Any], ...] = ()
+    # Compile-waist source-effect conservation.  These fields are additive
+    # evidence; the strict source-first loop may promote a non-clean row to a
+    # gate failure, but ordinary bench runs retain the row and its diagnostics.
+    effect_accounting_clean: bool = False
+    effect_accounting_disposition_counts: dict[str, int] = field(default_factory=dict)
+    effect_accounting_violation_count: int = 0
+    effect_accounting_violations: tuple[str, ...] = ()
     uk_residual_claim_tier: str = "UNRESOLVED"
     uk_residual_claim_kind: str = "not_run"
     uk_residual_claim_comparison_class: str = ""
@@ -1931,6 +1989,7 @@ def _score_statute(
     allow_metadata_only_effects: bool = True,
     score_text: bool = True,
     record_replay_subphases: bool = False,
+    require_effect_accounting: bool = False,
 ) -> _BenchResult:
     sid = entry["statute_id"]
     act_type = entry["type"]
@@ -1944,6 +2003,7 @@ def _score_statute(
     effect_feed_observation_rule_counts: dict[str, int] = {}
     effect_feed_observations: tuple[dict[str, Any], ...] = ()
     parsed_effects_for_statute: tuple["UKEffectRecord", ...] = ()
+    effect_records_for_replay: list["UKEffectRecord"] = []
     effect_feed_count_error = ""
     source_parse_observations: list[dict[str, Any]] = []
 
@@ -1976,6 +2036,9 @@ def _score_statute(
     source_acquisition_observation_rule_counts: dict[str, int] = {}
     source_acquisition_rejection_count = 0
     source_acquisition_rejection_rule_counts: dict[str, int] = {}
+    effect_accounting_clean = False
+    effect_accounting_disposition_counts: dict[str, int] = {}
+    effect_accounting_violations: tuple[str, ...] = ()
     phase_timings: dict[str, float] = {}
     phase_t0 = time.perf_counter()
 
@@ -2005,6 +2068,7 @@ def _score_statute(
             effect_feed_observation_rule_counts = effect_row_counts.observation_rule_counts
             effect_feed_observations = effect_row_counts.observations
             parsed_effects_for_statute = effect_row_counts.effects
+            effect_records_for_replay = list(parsed_effects_for_statute)
         except Exception as effect_count_exc:
             # Bench row scoring should survive acquisition/parse diagnostics,
             # but the source-fact loss must remain visible in saved runs.
@@ -2370,9 +2434,30 @@ def _score_statute(
                 )
                 from lawvm.uk_legislation.replay_conserved import replay_uk_ops_conserved
                 from lawvm.uk_legislation.oracle_align import align_uk_replay_to_oracle_with_report
+                from lawvm.uk_legislation.manual_claim_store import (
+                    load_manual_claims_for_statute,
+                )
+                from lawvm.uk_legislation.historical_source_chain_claim import (
+                    build_historical_source_chain_effect,
+                )
+                from lawvm.uk_legislation.historical_source_chain_substitution_claim import (
+                    build_historical_source_chain_substitution_effect,
+                )
+                from lawvm.uk_legislation.historical_table_chain_claim import (
+                    build_historical_table_chain_substitution_effect,
+                )
+                from lawvm.uk_legislation.historical_table_effect_claim import (
+                    build_historical_table_effect_effect,
+                )
 
                 pipeline = UKReplayPipeline(repo_root)
                 compile_phase_timings: dict[str, float] = {}
+                manual_claims = load_manual_claims_for_statute(sid)
+                manual_claim_kwargs = (
+                    {}
+                    if manual_claims.is_empty()
+                    else manual_claims.compile_kwargs()
+                )
                 ops = pipeline.compile_ops_for_statute(
                     sid,
                     archive=archive,
@@ -2385,11 +2470,124 @@ def _score_statute(
                     effect_diagnostics_out=effect_diagnostics,
                     compile_phase_timings_out=compile_phase_timings,
                     preloaded_effects=parsed_effects_for_statute or None,
+                    **manual_claim_kwargs,
                 )
                 if compile_phase_timings:
                     _mark_external_phases(compile_phase_timings)
                 else:
                     _mark_phase("compile_ops")
+                from lawvm.uk_legislation.effect_accounting import (
+                    build_uk_effect_accounting,
+                )
+
+                validated_historical_claim_ids = {
+                    str(row.get("claim_id") or "")
+                    for row in effect_diagnostics
+                    if row.get("rule_id")
+                    == "uk_historical_source_chain_insertion_claim_validated"
+                    and bool(row.get("validated"))
+                }
+                validated_historical_substitution_claim_ids = {
+                    str(row.get("claim_id") or "")
+                    for row in effect_diagnostics
+                    if row.get("rule_id")
+                    == "uk_historical_source_chain_substitution_claim_validated"
+                    and bool(row.get("validated"))
+                }
+                validated_historical_table_substitution_claim_ids = {
+                    str(row.get("claim_id") or "")
+                    for row in effect_diagnostics
+                    if row.get("rule_id")
+                    == "uk_historical_table_chain_substitution_claim_validated"
+                    and bool(row.get("validated"))
+                }
+                validated_historical_table_effect_claim_ids = {
+                    str(row.get("claim_id") or "")
+                    for row in effect_diagnostics
+                    if row.get("rule_id")
+                    == "uk_historical_table_effect_claim_validated"
+                    and bool(row.get("validated"))
+                }
+                admitted_historical_effects = [
+                    build_historical_source_chain_effect(claim)
+                    for claim in manual_claims.historical_source_chain_claims
+                    if claim.claim_id in validated_historical_claim_ids
+                ]
+                admitted_historical_substitution_effects = [
+                    build_historical_source_chain_substitution_effect(claim)
+                    for claim in manual_claims.historical_source_chain_substitution_claims
+                    if claim.claim_id in validated_historical_substitution_claim_ids
+                ]
+                admitted_historical_table_substitution_effects = [
+                    build_historical_table_chain_substitution_effect(claim)
+                    for claim in manual_claims.historical_table_chain_substitution_claims
+                    if claim.claim_id in validated_historical_table_substitution_claim_ids
+                ]
+                admitted_historical_table_effects = [
+                    build_historical_table_effect_effect(claim)
+                    for claim in manual_claims.historical_table_effect_claims
+                    if claim.claim_id in validated_historical_table_effect_claim_ids
+                ]
+                effect_records_for_replay = [
+                    *parsed_effects_for_statute,
+                    *admitted_historical_effects,
+                    *admitted_historical_substitution_effects,
+                    *admitted_historical_table_substitution_effects,
+                    *admitted_historical_table_effects,
+                ]
+                effect_accounting = build_uk_effect_accounting(
+                    unit_id=sid,
+                    effects=effect_records_for_replay,
+                    ops=ops,
+                    diagnostics=effect_diagnostics,
+                )
+                effect_accounting_clean = effect_accounting.clean
+                effect_accounting_disposition_counts = (
+                    effect_accounting.disposition_counts()
+                )
+                effect_accounting_violations = effect_accounting.violations
+                if require_effect_accounting:
+                    effect_diagnostics.append(
+                        {
+                            "rule_id": "uk_effect_accounting_ledger",
+                            "family": "replay_conservation",
+                            "phase": "canonical_op_compilation",
+                            "statute_id": sid,
+                            "effect_count": len(effect_records_for_replay),
+                            "emitted_op_count": effect_accounting.emitted_op_count,
+                            "disposition_counts": effect_accounting_disposition_counts,
+                            "violation_count": len(effect_accounting_violations),
+                            "clean": effect_accounting_clean,
+                            "blocking": False,
+                            "authorization_status": (
+                                "effect_accounting_verified"
+                                if effect_accounting_clean
+                                else "effect_accounting_gate_blocked"
+                            ),
+                        }
+                    )
+                if effect_accounting_violations and require_effect_accounting:
+                    effect_diagnostics.extend(
+                        {
+                            "rule_id": "uk_effect_accounting_violation",
+                            "family": "replay_conservation",
+                            "phase": "canonical_op_compilation",
+                            "reason": violation,
+                            "blocking": bool(require_effect_accounting),
+                            "statute_id": sid,
+                            "authorization_status": (
+                                "effect_accounting_gate_blocked"
+                                if require_effect_accounting
+                                else "effect_accounting_observation"
+                            ),
+                        }
+                        for violation in effect_accounting_violations
+                    )
+                if require_effect_accounting and not effect_accounting_clean:
+                    raise UKEffectAccountingError(
+                        statute_id=sid,
+                        violations=effect_accounting_violations,
+                    )
                 _record_compile_diagnostics()
                 n_ops = len(ops)
                 uk_replay_regime_fields = _uk_bench_replay_regime_result_fields(
@@ -2414,15 +2612,35 @@ def _score_statute(
                 # returns its statute (byte-identical replay output — an additive
                 # instrumentation superset); we consume ``.statute`` here so the
                 # downstream oracle comparison is unchanged.
-                uk_apply_result = replay_uk_ops_conserved(
-                    enacted_ir,
-                    ops,
-                    eid_map=eid_map,
-                    text_map=text_map,
-                    allow_oracle_alignment=allow_oracle_alignment,
-                    adjudications_out=replay_adjudications,
-                    replay_phase_timings_out=replay_phase_timings,
-                )
+                replay_kwargs: dict[str, Any] = {
+                    "eid_map": eid_map,
+                    "text_map": text_map,
+                    "allow_oracle_alignment": allow_oracle_alignment,
+                    "adjudications_out": replay_adjudications,
+                    "replay_phase_timings_out": replay_phase_timings,
+                    "effect_records": effect_records_for_replay,
+                    "effect_diagnostics": tuple(
+                        (*effect_diagnostics, *lowering_rejections, *authority_rejections)
+                    ),
+                }
+                # Keep the benchmark seam compatible with a deliberately small
+                # replay adapter used by tooling/tests.  The production wrapper
+                # accepts the two evidence-context keywords; an adapter that
+                # does not expose them must not receive unknown kwargs, while
+                # every supported context field remains present on the real
+                # path.  Signature inspection is limited to this local plumbing
+                # boundary; it never decides legal meaning or replay scope.
+                replay_parameters = inspect.signature(replay_uk_ops_conserved).parameters
+                if not any(
+                    parameter.kind is inspect.Parameter.VAR_KEYWORD
+                    for parameter in replay_parameters.values()
+                ):
+                    replay_kwargs = {
+                        key: value
+                        for key, value in replay_kwargs.items()
+                        if key in replay_parameters
+                    }
+                uk_apply_result = replay_uk_ops_conserved(enacted_ir, ops, **replay_kwargs)
                 replayed_ir = uk_apply_result.statute
                 if replay_phase_timings:
                     _mark_external_phases(replay_phase_timings)
@@ -2475,7 +2693,7 @@ def _score_statute(
                 # effects accept either form (temporal application of an
                 # uncommenced effect is PIT/editorial dependent).
                 presence_ambiguous_eids = uk_prospective_only_presence_ambiguous_eids(
-                    parsed_effects_for_statute or (),
+                    effect_records_for_replay,
                     ops,
                     enacted_statute=enacted_ir,
                     replayed_statute=replayed_ir,
@@ -2618,7 +2836,7 @@ def _score_statute(
                 )
 
                 if parsed_effects_for_statute:
-                    all_effects = list(parsed_effects_for_statute)
+                    all_effects = list(effect_records_for_replay)
                 else:
                     from lawvm.uk_legislation.effects import (
                         load_effects_for_statute_from_archive,
@@ -2783,6 +3001,10 @@ def _score_statute(
             replay_adjudication_count=replay_adjudication_count,
             replay_adjudication_kind_counts=replay_adjudication_kind_counts,
             replay_adjudications=replay_adjudication_records,
+            effect_accounting_clean=effect_accounting_clean,
+            effect_accounting_disposition_counts=effect_accounting_disposition_counts,
+            effect_accounting_violation_count=len(effect_accounting_violations),
+            effect_accounting_violations=effect_accounting_violations,
             uk_residual_claim_tier=uk_residual_claim_tier,
             uk_residual_claim_kind=uk_residual_claim_kind,
             uk_residual_claim_comparison_class=uk_residual_claim_comparison_class,
@@ -2917,6 +3139,10 @@ def _score_statute(
             source_acquisition_observation_rule_counts=source_acquisition_observation_rule_counts,
             source_acquisition_rejection_count=source_acquisition_rejection_count,
             source_acquisition_rejection_rule_counts=source_acquisition_rejection_rule_counts,
+            effect_accounting_clean=effect_accounting_clean,
+            effect_accounting_disposition_counts=effect_accounting_disposition_counts,
+            effect_accounting_violation_count=len(effect_accounting_violations),
+            effect_accounting_violations=effect_accounting_violations,
             error=f"{type(exc).__name__}: {exc}"[:200],
             comparison_class="exception",
             core_benchmark=False,
@@ -2973,6 +3199,7 @@ def _score_statute_worker(entry: dict[str, Any]) -> _BenchResult:
             allow_metadata_only_effects=_WORKER_ALLOW_METADATA_ONLY_EFFECTS,
             score_text=_WORKER_SCORE_TEXT,
             record_replay_subphases=_WORKER_RECORD_REPLAY_SUBPHASES,
+            require_effect_accounting=_WORKER_REQUIRE_EFFECT_ACCOUNTING,
         )
     except Exception as exc:
         result = _bench_exception_result(
@@ -3497,6 +3724,7 @@ def _run_bench_parallel_entries(
     allow_metadata_only_effects: bool,
     score_text: bool,
     record_replay_subphases: bool,
+    require_effect_accounting: bool,
     worker_max_tasks_per_child: int | None,
     progress_start: Callable[[int, int, Mapping[str, object]], None] | None = None,
     progress_start_offset: int = 0,
@@ -3516,6 +3744,7 @@ def _run_bench_parallel_entries(
         allow_metadata_only_effects,
         score_text,
         record_replay_subphases,
+        require_effect_accounting,
     )
     # Always pass the initializer so worker config survives forkserver/spawn
     # re-import (the start method on this host is forkserver on py3.14, which
@@ -3614,6 +3843,7 @@ def _run_bench(
     allow_metadata_only_effects: bool = True,
     score_text: bool = True,
     record_replay_subphases: bool = False,
+    require_effect_accounting: bool = False,
     worker_max_tasks_per_child: int | None = None,
     progress_start: Callable[[int, int, Mapping[str, object]], None] | None = None,
 ) -> Generator[_BenchResult, None, None]:
@@ -3637,6 +3867,7 @@ def _run_bench(
                 allow_metadata_only_effects=allow_metadata_only_effects,
                 score_text=score_text,
                 record_replay_subphases=record_replay_subphases,
+                require_effect_accounting=require_effect_accounting,
                 worker_max_tasks_per_child=worker_max_tasks_per_child,
                 progress_start=progress_start,
                 progress_start_offset=0,
@@ -3657,6 +3888,7 @@ def _run_bench(
                 allow_metadata_only_effects=allow_metadata_only_effects,
                 score_text=score_text,
                 record_replay_subphases=record_replay_subphases,
+                require_effect_accounting=require_effect_accounting,
                 worker_max_tasks_per_child=1,
                 progress_start=progress_start,
                 progress_start_offset=len(ordinary_corpus),
@@ -3684,6 +3916,7 @@ def _run_bench(
                 allow_metadata_only_effects=allow_metadata_only_effects,
                 score_text=score_text,
                 record_replay_subphases=record_replay_subphases,
+                require_effect_accounting=require_effect_accounting,
             )
         except Exception as exc:
             r = _bench_exception_result(
@@ -3836,6 +4069,9 @@ _UK_MANUAL_TEXT_PATCH_PREIMAGE_CHAIN_GAP_REASON = (
     "apply time; acquire or prove the missing intermediate source chain before "
     "treating this row as deterministic frontend support."
 )
+_UK_MANUAL_TEXT_PATCH_PREIMAGE_AUTHORIZATION_RECONCILED_RULE_ID = (
+    "uk_manual_frontier_preimage_gap_authorization_reconciled"
+)
 
 
 def _apply_replay_preimage_frontier_to_effect_diagnostics(
@@ -3868,6 +4104,64 @@ def _apply_replay_preimage_frontier_to_effect_diagnostics(
         row["manual_compile_rule_id"] = _UK_MANUAL_TEXT_PATCH_PREIMAGE_CHAIN_GAP_RULE_ID
         row["manual_compile_reason"] = _UK_MANUAL_TEXT_PATCH_PREIMAGE_CHAIN_GAP_REASON
         row["replay_adjudication_kind"] = replay_kind
+
+        # Replay evidence is a later proof boundary than compile-time
+        # classification.  Keep every authorization projection monotone with
+        # that new evidence: a row that is now source-insufficient cannot leave
+        # an earlier ``effect_execution_authorization=True`` packet behind.
+        # Rebuild the typed packet through the same owner used by lowering
+        # rather than hand-editing only one status field.
+        from lawvm.uk_legislation.execution_authorization import (
+            uk_execution_authorization_from_manual_frontier,
+        )
+
+        authorization = uk_execution_authorization_from_manual_frontier(
+            manual_compile_status="source_insufficient",
+            manual_compile_rule_id=_UK_MANUAL_TEXT_PATCH_PREIMAGE_CHAIN_GAP_RULE_ID,
+            owner_phase=str(row.get("owner_phase") or "canonical_op_compilation"),
+            strict_disposition=str(row.get("strict_disposition") or "record"),
+            quirks_disposition=row.get("quirks_disposition", "record"),
+            validator_status=str(row.get("validator_status") or ""),
+        ).to_dict()
+        row["execution_authorization"] = authorization
+        row["executable"] = authorization["executable"]
+        row["effect_execution_authorization"] = authorization[
+            "effect_execution_authorization"
+        ]
+        row["authorization_status"] = authorization["authorization_status"]
+        row["authorization_rule_id"] = authorization["authorization_rule_id"]
+        row["required_proofs"] = authorization["required_proofs"]
+        row["safe_default"] = authorization["safe_default"]
+        row["forbidden_shortcuts"] = authorization["forbidden_shortcuts"]
+        row["validator_status"] = authorization["validator_status"]
+        row["authorization_reconciliation_rule_id"] = (
+            _UK_MANUAL_TEXT_PATCH_PREIMAGE_AUTHORIZATION_RECONCILED_RULE_ID
+        )
+        row["authorization_reconciliation_reason"] = (
+            "Replay preimage evidence downgraded the compile-time authorization "
+            "to source_insufficient; all authorization projections were rebuilt."
+        )
+
+        # Some callers already carry a projected frontier work item.  Update it
+        # in place as well; do not let a nested projection retain stale replay
+        # authority after the owning diagnostic has been downgraded.
+        frontier_work_item = row.get("frontier_work_item")
+        if isinstance(frontier_work_item, dict):
+            frontier_work_item["executable"] = authorization["executable"]
+            frontier_work_item["effect_execution_authorization"] = authorization[
+                "effect_execution_authorization"
+            ]
+            frontier_work_item["authorization_status"] = authorization[
+                "authorization_status"
+            ]
+            frontier_work_item["required_proofs"] = authorization["required_proofs"]
+            frontier_work_item["safe_default"] = authorization["safe_default"]
+            frontier_work_item["forbidden_shortcuts"] = authorization[
+                "forbidden_shortcuts"
+            ]
+            detail = frontier_work_item.get("detail")
+            if isinstance(detail, dict):
+                detail["execution_authorization"] = authorization
 
 
 def _bench_row_evidence_context(result: _BenchResult) -> str:
@@ -7578,7 +7872,9 @@ def _corpus_source_closure_summary(
 
     row_closure_counts: Counter[str] = Counter()
     row_closure_statuses: dict[str, str] = {}
+    row_required_act_ids: dict[str, tuple[str, ...]] = {}
     required_act_status_cache: dict[str, str] = {}
+    required_act_locator_cache: dict[str, str] = {}
     required_effect_count = 0
     effect_row_count = 0
     required_act_ref_count = 0
@@ -7618,6 +7914,7 @@ def _corpus_source_closure_summary(
             if act_id:
                 required_act_ids.add(act_id)
         required_act_ref_count += len(required_act_ids)
+        row_required_act_ids[statute_id] = tuple(sorted(required_act_ids))
         if not required_act_ids:
             closure_status = "not_required"
             row_closure_counts[closure_status] += 1
@@ -7627,6 +7924,9 @@ def _corpus_source_closure_summary(
         statuses: list[str] = []
         for act_id in sorted(required_act_ids):
             if act_id not in required_act_status_cache:
+                required_act_locator_cache[act_id] = (
+                    f"{_LEG_BASE}/{act_id}/data.xml"
+                )
                 required_act_status_cache[act_id] = _source_state(
                     get_affecting_act_xml_from_archive(act_id, archive)
                 )[0]
@@ -7647,8 +7947,12 @@ def _corpus_source_closure_summary(
         "unique_required_affecting_act_count": len(required_act_status_cache),
         "row_closure_counts": dict(sorted(row_closure_counts.items())),
         "row_closure_statuses": dict(sorted(row_closure_statuses.items())),
+        "row_required_affecting_act_ids": dict(sorted(row_required_act_ids.items())),
         "required_affecting_act_source_status_counts": dict(
             sorted(Counter(required_act_status_cache.values()).items())
+        ),
+        "required_affecting_act_locators": dict(
+            sorted(required_act_locator_cache.items())
         ),
         "effect_feed_observation_count": feed_observation_count,
         "effect_feed_observation_rule_counts": dict(
@@ -7659,6 +7963,113 @@ def _corpus_source_closure_summary(
             sorted(feed_rejection_rule_counts.items())
         ),
     }
+
+
+@dataclass(frozen=True, slots=True)
+class UKSourceClosureViolation:
+    """One row that cannot enter the source-first replay lane.
+
+    This is deliberately a gate witness rather than a filter: a tight replay
+    run must fail before compiling a row whose enacted/oracle XML or required
+    affecting-act XML is absent.  Keeping the statute id and reason codes in a
+    typed carrier prevents a missing source from being mistaken for a benign
+    zero-op result.
+    """
+
+    statute_id: str
+    reason_codes: tuple[str, ...]
+
+
+def _source_closure_gate_violations(
+    entries: Sequence[dict[str, object]],
+    *,
+    source_closure_summary: Mapping[str, object],
+    archive: Farchive | None = None,
+) -> tuple[UKSourceClosureViolation, ...]:
+    """Return source-closure violations for a selected replay corpus.
+
+    The gate is intentionally stricter than the curation helper.  It checks
+    both sides of the source chain: base enacted/oracle XML must be marked
+    available *and hash-backed* in the corpus manifest, and every
+    replay-required affecting act must be ``full`` or ``not_required`` in the
+    archive-backed closure map.  When ``archive`` is supplied, the two base
+    locators are read and their bytes are checked against those manifest
+    hashes as well.  Unknown/missing manifest fields are violations, never
+    implicit pass-through.
+    """
+
+    raw_statuses = source_closure_summary.get("row_closure_statuses")
+    closure_statuses: Mapping[str, object] = (
+        cast(Mapping[str, object], raw_statuses)
+        if isinstance(raw_statuses, Mapping)
+        else {}
+    )
+    raw_row_act_ids = source_closure_summary.get("row_required_affecting_act_ids")
+    row_act_ids: Mapping[str, object] = (
+        cast(Mapping[str, object], raw_row_act_ids)
+        if isinstance(raw_row_act_ids, Mapping)
+        else {}
+    )
+    raw_act_locators = source_closure_summary.get("required_affecting_act_locators")
+    act_locators: Mapping[str, object] = (
+        cast(Mapping[str, object], raw_act_locators)
+        if isinstance(raw_act_locators, Mapping)
+        else {}
+    )
+    violations: list[UKSourceClosureViolation] = []
+    for entry in entries:
+        statute_id = str(entry.get("statute_id") or "")
+        reasons: list[str] = []
+        if not statute_id:
+            reasons.append("missing_statute_id")
+        if str(entry.get("enacted_source_status") or "") != "available":
+            reasons.append("enacted_source_unavailable")
+        if str(entry.get("oracle_source_status") or "") != "available":
+            reasons.append("oracle_source_unavailable")
+        enacted_hash = str(entry.get("enacted_source_sha256") or "")
+        oracle_hash = str(entry.get("oracle_source_sha256") or "")
+        if not enacted_hash:
+            reasons.append("enacted_source_hash_missing")
+        if not oracle_hash:
+            reasons.append("oracle_source_hash_missing")
+        if archive is not None:
+            for side, url_key, expected_hash in (
+                ("enacted", "enacted_url", enacted_hash),
+                ("oracle", "current_url", oracle_hash),
+            ):
+                url = str(entry.get(url_key) or "")
+                blob = archive.get(url) if url else None
+                status, _size = _source_state(blob)
+                if status != "available":
+                    reasons.append(f"{side}_source_archive_unavailable")
+                elif expected_hash and _source_sha256(blob) != expected_hash:
+                    reasons.append(f"{side}_source_hash_mismatch")
+            raw_required_ids = row_act_ids.get(statute_id)
+            required_ids = (
+                tuple(str(item) for item in raw_required_ids)
+                if isinstance(raw_required_ids, (tuple, list))
+                else ()
+            )
+            for act_id in required_ids:
+                locator = str(act_locators.get(act_id) or "")
+                if not _archive_locator_has_dated_observation(archive, locator):
+                    reasons.append(
+                        "affecting_source_observation_missing:" + act_id
+                    )
+        closure_status = str(closure_statuses.get(statute_id) or "")
+        if closure_status not in {"full", "not_required"}:
+            reasons.append(
+                "affecting_source_closure_"
+                + (closure_status or "unknown")
+            )
+        if reasons:
+            violations.append(
+                UKSourceClosureViolation(
+                    statute_id=statute_id or "<missing>",
+                    reason_codes=tuple(sorted(set(reasons))),
+                )
+            )
+    return tuple(violations)
 
 
 def _print_corpus_stats(
@@ -8060,6 +8471,95 @@ def main(args) -> None:
 
     do_replay = getattr(args, "replay", False)
     replay_regime = _normalize_uk_bench_replay_regime(args)
+    require_source_closure = bool(getattr(args, "require_source_closure", False))
+    require_effect_accounting = bool(
+        getattr(args, "require_effect_accounting", False)
+    )
+    guard_liveness = bool(getattr(args, "guard_liveness", False))
+    if require_source_closure and not do_replay:
+        print(
+            "error: --require-source-closure is only valid with --replay; "
+            "otherwise no replay source chain is being evaluated",
+            file=sys.stderr,
+        )
+        archive.close()
+        sys.exit(2)
+    if require_effect_accounting and not do_replay:
+        print(
+            "error: --require-effect-accounting is only valid with --replay; "
+            "otherwise no canonical replay operation stream is being evaluated",
+            file=sys.stderr,
+        )
+        archive.close()
+        sys.exit(2)
+    if guard_liveness and not do_replay:
+        print(
+            "error: --guard-liveness is only valid with --replay; otherwise "
+            "the UK fold-exit replay probes have no production fold to audit",
+            file=sys.stderr,
+        )
+        archive.close()
+        sys.exit(2)
+    if guard_liveness:
+        for probe_flag in (
+            "LAWVM_UK_MATERIALIZE_TOTALITY_PROBE",
+            "LAWVM_UK_MUTATION_BOUNDARY_PER_OP",
+            "LAWVM_UK_IDENTITY_INTRINSIC_PROBE",
+            "LAWVM_UK_LINEAGE_ACYCLIC_PROBE",
+            "LAWVM_UK_COMMENCEMENT_EFFECT_TOTALITY_PROBE",
+            "LAWVM_UK_OVERLAY_AUTHORIZATION_PROBE",
+            "LAWVM_UK_OBSERVATION_PROMOTED_TO_AUTHORITY_PROBE",
+            "LAWVM_UK_UNKNOWN_ATTESTATION_POLICY_PROBE",
+            "LAWVM_UK_TIMELINE_INVARIANTS_PROBE",
+            "LAWVM_UK_TARGET_PLACEMENT_PROBE",
+            "LAWVM_UK_CITATION_GRAPH_TOTALITY_PROBE",
+            "LAWVM_UK_TEMPORAL_EXTENT_TOTALITY_PROBE",
+        ):
+            os.environ[probe_flag] = "1"
+        os.environ["LAWVM_UK_GUARD_LIVENESS"] = "1"
+        # The profile is intentionally the deny-by-default UK preset.  Loading
+        # it makes every strict-profile consume site observable in the same
+        # worker process while preserving the over-retention-safe disposition.
+        os.environ.setdefault("LAWVM_UK_STRICT_PROFILE", "uk_ingestion_v1")
+    if require_source_closure:
+        closure_summary = _corpus_source_closure_summary(
+            corpus,
+            archive=archive,
+            applicability_mode=replay_regime.applicability_mode,
+        )
+        closure_violations = _source_closure_gate_violations(
+            corpus,
+            source_closure_summary=closure_summary,
+            archive=archive,
+        )
+        print(
+            "Replay source-closure gate: "
+            f"rows={len(corpus)} "
+            f"required_effects={closure_summary['required_effect_count']} "
+            f"required_affecting_act_refs={closure_summary['required_affecting_act_ref_count']} "
+            f"statuses={closure_summary['row_closure_counts']}"
+        )
+        if closure_violations:
+            print(
+                "error: source-first replay requires enacted/oracle XML and "
+                "full/not_required affecting-source closure; refusing to run "
+                f"{len(closure_violations)} row(s)",
+                file=sys.stderr,
+            )
+            for violation in closure_violations[:20]:
+                print(
+                    f"  {violation.statute_id}: "
+                    f"{','.join(violation.reason_codes)}",
+                    file=sys.stderr,
+                )
+            if len(closure_violations) > 20:
+                print(
+                    f"  ... {len(closure_violations) - 20} more",
+                    file=sys.stderr,
+                )
+            archive.close()
+            sys.exit(2)
+        print("  Source-closure gate: PASS (full/not_required for every row)")
     if do_replay:
         print("Replay mode: will run amendment replay for each statute")
         print(
@@ -8070,6 +8570,11 @@ def main(args) -> None:
             f"applicability={replay_regime.applicability_mode} "
             f"authority={replay_regime.authority_mode}"
         )
+        if guard_liveness:
+            print(
+                "Guard-liveness mode: all UK totality probes enabled on the "
+                "conserved fold-exit (deny-by-default strict profile)"
+            )
 
     do_commencement = not getattr(args, "no_commencement", False)
     if do_commencement:
@@ -8151,6 +8656,8 @@ def main(args) -> None:
         "score_text": score_text,
         "record_replay_subphases": getattr(args, "phase_timings", False),
     }
+    if require_effect_accounting:
+        run_kwargs["require_effect_accounting"] = True
     if worker_max_tasks is not None:
         run_kwargs["worker_max_tasks_per_child"] = worker_max_tasks
 
@@ -8169,6 +8676,8 @@ def main(args) -> None:
     run_kwargs["progress_start"] = _print_row_start
 
     unit_results: list[BenchUnitResult] = []
+    accounting_gate_failures: list[UKEffectAccountingGateFailure] = []
+    guard_liveness_failures: list[UKGuardLivenessGateFailure] = []
     try:
         for r in _run_bench(corpus, archive, **run_kwargs):
             acc.feed(r)
@@ -8178,6 +8687,45 @@ def main(args) -> None:
             unit_results.append(
                 uk_bench_unit_result(r, has_commencement=do_commencement)
             )
+            if r.effect_accounting_violation_count:
+                accounting_gate_failures.append(
+                    UKEffectAccountingGateFailure(
+                        statute_id=r.statute_id,
+                        violations=tuple(r.effect_accounting_violations),
+                    )
+                )
+            if guard_liveness and not any(
+                str(adjudication.get("kind") or "")
+                == "uk_replay_guard_liveness_executed"
+                for adjudication in r.replay_adjudications
+            ):
+                guard_liveness_failures.append(
+                    UKGuardLivenessGateFailure(
+                        statute_id=r.statute_id,
+                        reason=(
+                            "conserved replay fold returned no "
+                            "uk_replay_guard_liveness_executed receipt"
+                        ),
+                    )
+                )
+            if guard_liveness:
+                skipped_probe_kinds = tuple(
+                    str(adjudication.get("kind") or "")
+                    for adjudication in r.replay_adjudications
+                    if str(adjudication.get("kind") or "").endswith(
+                        "_probe_skipped"
+                    )
+                )
+                if skipped_probe_kinds:
+                    guard_liveness_failures.append(
+                        UKGuardLivenessGateFailure(
+                            statute_id=r.statute_id,
+                            reason=(
+                                "one or more fold-exit probes emitted a skip: "
+                                + ",".join(skipped_probe_kinds[:8])
+                            ),
+                        )
+                    )
 
             done = acc.total_count
 
@@ -8287,3 +8835,44 @@ def main(args) -> None:
 
     if getattr(args, "phase_timings", False) and not getattr(args, "summary_only", False):
         _print_phase_timing_rows(acc)
+
+    if require_effect_accounting:
+        if accounting_gate_failures:
+            print(
+                "Effect-accounting gate: FAIL "
+                f"rows={len(accounting_gate_failures)}",
+                file=sys.stderr,
+            )
+            for failure in accounting_gate_failures[:20]:
+                print(
+                    f"  {failure.statute_id}: "
+                    f"{'; '.join(failure.violations[:8])}",
+                    file=sys.stderr,
+                )
+            if len(accounting_gate_failures) > 20:
+                print(
+                    f"  ... {len(accounting_gate_failures) - 20} more",
+                    file=sys.stderr,
+                )
+            sys.exit(1)
+        print("Effect-accounting gate: PASS (every selected row is conserved)")
+
+    if guard_liveness:
+        if guard_liveness_failures:
+            print(
+                "Guard-liveness gate: FAIL "
+                f"rows={len(guard_liveness_failures)}",
+                file=sys.stderr,
+            )
+            for failure in guard_liveness_failures[:20]:
+                print(
+                    f"  {failure.statute_id}: {failure.reason}",
+                    file=sys.stderr,
+                )
+            if len(guard_liveness_failures) > 20:
+                print(
+                    f"  ... {len(guard_liveness_failures) - 20} more",
+                    file=sys.stderr,
+                )
+            sys.exit(1)
+        print("Guard-liveness gate: PASS (conserved fold receipt observed for every row)")

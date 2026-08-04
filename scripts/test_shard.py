@@ -1632,6 +1632,9 @@ SHARD_GROUPS: dict[str, tuple[str, ...]] = {
 }
 
 SOURCE_SHARD_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    # Authored UK manual-compilation claims are replay inputs, not documentation;
+    # changes must select the bounded UK frontend shard.
+    ("data/uk/manual_claims/", ("uk",)),
     (
         "data/finland/corrigendum_manual.yaml",
         ("finland_replay_products_core", "finland_replay_rules"),

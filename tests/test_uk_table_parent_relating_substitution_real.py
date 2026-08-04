@@ -114,4 +114,3 @@ def test_real_uksi_2009_2035_carried_entry_fragment_remains_blocked() -> None:
         and row.get("blocking") is True
         for row in lowering_records
     )
-

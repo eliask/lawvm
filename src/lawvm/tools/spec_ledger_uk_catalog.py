@@ -55,6 +55,22 @@ _UK_DYNAMIC_RULE_ID_SUFFIXES: Tuple[str, ...] = (
 
 
 _UK_RULE_SPECS: Dict[str, str] = {
+    "uk_effect_crossheading_structural_insert_before_target":
+        "An explicit 'immediately before section/article X insert — Y' instruction creates one typed cross-heading sibling immediately before the uniquely resolved named target; the target's identity and subtree remain unchanged, and the source anchor is retained as evidence.",
+    "uk_replay_crossheading_structural_wrapper_parent_recovered":
+        "When the named section is nested under transparent UK p1group/crossheading wrappers, structural cross-heading insertion climbs only to the nearest legal ancestor and inserts before that wrapper, preserving the target identity and recording the placement witness.",
+    "uk_effect_child_qualified_final_word_omission_target_refined":
+        "A child-qualified final-word omission narrows the mutation target to the explicitly named child occurrence rather than allowing a parent-level omission to consume adjacent children.",
+    "uk_effect_prospective_affecting_provision_start_date_missing":
+        "When an affecting provision is prospective but its source chain supplies no authoritative commencement date, the compiler records a typed missing-date residual and does not invent a timeline boundary.",
+    "uk_effect_prospective_affecting_provision_inherited_start_date_observed":
+        "When a prospective affecting provision has no leaf-level RestrictStartDate but its nearest versioned UK source container exposes one unique date, the compiler records that inherited source witness without promoting it to replay authority.",
+    "uk_effect_prospective_affecting_provision_source_unavailable":
+        "When a prospective affecting provision's dated source artifact cannot be acquired, the compiler records the unavailable source witness and keeps the resulting temporal effect unresolved rather than guessing its start date.",
+    "uk_effect_table_note_after_final_paragraph_insert":
+        "An explicit table note insertion after the final paragraph is lowered against the table's verified final-row/paragraph anchor, preserving row geometry and refusing to fall back to an unscoped table replacement.",
+    "uk_effect_table_entries_relating_cells_text_patch":
+        "A source sentence naming a table column and multiple relating entries replaces only the uniquely resolved target-column cells, after replay verifies every live cell preimage; it never invents replacement rows or mutates other columns.",
     # -- Repeal payload hygiene -------------------------------------------------
     "uk_effect_repeal_payload_dropped":
         "A UK REPEAL/TEXT_REPEAL effect arriving at the generic single-target mint boundary with a synthesised non-None payload has that payload coerced to None (a repeal removes its target, so a content payload is contradictory); the drop is recorded as a non-blocking observation, never silently applied.",
@@ -348,6 +364,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A parent-scoped substitution range payload is lowered to rewrite the spanned parent text.",
     "uk_effect_source_parent_word_range_substitution_text_patch":
         "A parent-scoped word-range substitution rewrites the spanned text within the parent.",
+    "uk_effect_nested_renumber_split_lowered":
+        "An explicit UK subsection-creation renumber is lowered to a typed split of named text anchors into lettered paragraphs.",
     "uk_effect_source_sibling_except_occurrence_substitution_text_patch":
         "A sibling-scoped substitution rewrites every occurrence except the named excluded one.",
     "uk_effect_target_scoped_each_child_after_word_insert_text_patch":
@@ -388,6 +406,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A definition child structural substitution is lowered to replace that child node.",
     "uk_effect_flat_p1para_schedule_paragraph_insert_payload_lowered":
         "A flat P1para schedule paragraph payload is lowered to a structural schedule-paragraph insert.",
+    "uk_effect_quoted_structural_payload_label_normalized":
+        "A bounded quotation mark on a structural payload label is stripped only when the normalized label equals the explicit effect target, preserving the source spelling as evidence.",
     "uk_effect_nonaddressable_schedule_part_insert_target_normalized":
         "A non-addressable schedule Part insert target is normalized to an addressable insert anchor.",
     "uk_effect_source_parent_whole_schedule_insert_inferred":
@@ -420,12 +440,26 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A repeal-table row whose extent column names a whole provision repeals that provision structurally.",
     "uk_effect_repeal_table_quoted_words_text_repeal":
         "A repeal-table row naming quoted words omits those words as a text repeal at the target.",
+    "uk_effect_repeal_table_source_group_scoped":
+        "A repeal-table lookup is scoped to the one source-named schedule part and numbered table group when that reference uniquely selects one XML table.",
+    "uk_effect_repeal_table_comment_row_disambiguated":
+        "When one repeal-table group contains repeated target rows, an exact quoted feed-comment witness may select the unique extent row containing that quote.",
+    "uk_effect_repeal_table_source_ancestor_target_recovered":
+        "When a repeal-table extent clause names an exact containing provision/table but feed extraction exposes a synthetic descendant, lowering targets that immediate source-proven parent only when the clause does not narrow descendants.",
+    "uk_effect_repeal_table_multiple_quoted_words_selector":
+        "A repeal-table clause that explicitly joins two quoted word sets with 'and' lowers both exact source strings as separate text deletes; ranges, definition/entry lists, and occurrence-qualified clauses remain with their owning selectors.",
     "uk_effect_repeal_table_sentence_text_repeal":
         "A repeal-table row naming a sentence omits that sentence as a text repeal.",
     "uk_effect_repeal_table_reference_text_repeal":
         "A repeal-table row naming a cross-reference omits that reference as a text repeal.",
     "uk_effect_repeal_table_column_entry_text_repeal":
         "A repeal-table column entry is lowered to a text repeal of the named words.",
+    "uk_effect_repeal_table_grouped_column_entry_text_repeal":
+        "A source-witnessed repeal-table column clause naming multiple exact entries is lowered to one bounded text repeal per entry only after the source-named column and every quoted entry are uniquely proved.",
+    "uk_effect_repeal_table_source_entry_text_repeal":
+        "An affecting Act's exact child entry under an omit-entries instruction is lowered to a source-owned table-cell text repeal after replay proves one unique cell.",
+    "uk_effect_repeal_table_source_entry_instruction":
+        "A source-owned repeal-table entry instruction carries the exact source entry identity used to authorize a bounded cell-text deletion.",
     "uk_effect_repeal_table_definition_entry_text_repeal":
         "A repeal-table row naming a definition entry omits that whole definition entry.",
     "uk_effect_repeal_table_definition_child_text_repeal":
@@ -472,6 +506,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A table-entry 'relating to' patch rewrites the relating text of the addressed entry.",
     "uk_effect_table_entry_row_insert":
         "A table-entry row insert adds a new row into the addressed table.",
+    "uk_effect_table_deictic_this_subsection_insert_lowered":
+        "A source-witnessed 'this subsection' table reference is rendered from the affecting subsection identity and inserted only at the explicitly named column end.",
     "uk_effect_table_entry_row_replace":
         "A table-entry row replace substitutes the addressed table row with the payload.",
     "uk_effect_table_entry_text_patch":
@@ -480,6 +516,10 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A table-row column patch rewrites the text of the named column in the addressed row.",
     "uk_effect_source_parent_table_column_entry_omission_text_patch":
         "A parent-scoped table-column entry omission deletes that column entry's text under the parent.",
+    "uk_effect_source_parent_single_table_column_entry_omission_text_patch":
+        "A singular child table-entry omission inherits only an explicit parent table-column scope and deletes one uniquely preimaged full cell.",
+    "uk_effect_source_parent_table_entry_relating_substitution_text_patch":
+        "A child table-entry substitution inherits only an explicit parent column and a source-proven Table witness, then replaces one uniquely resolved non-empty full cell.",
     "uk_effect_source_previous_table_column_entry_omission_text_patch":
         "A table-column entry omission scoped to the previous entry deletes that prior entry's text.",
     "uk_effect_embedded_table_payload_structural_insertion_preserved":
@@ -550,6 +590,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A numbered schedule-entry repeal target is refined to the specific numbered entry.",
     "uk_effect_source_text_schedule_paragraph_target_overrides_metadata":
         "Source-text schedule-paragraph addressing overrides conflicting effect metadata for the target.",
+    "uk_effect_source_child_at_end_insert_target_expanded":
+        "A source clause naming the end of one child provision expands a containing effect-feed target to that exact child before lowering the text-end insert.",
     "uk_effect_fee_target_refinement_failed":
         "A fee-target refinement that cannot pin the addressed fee provision fails rather than guessing.",
     "uk_effect_substituted_for_label_changing_target_rebound":
@@ -570,10 +612,24 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A prospective (not-yet-in-force) effect is applied to the current text only when warranted.",
     "uk_repeal_target_not_source_warranted":
         "A repeal whose target is not warranted by the source text is flagged rather than applied.",
+    "uk_effect_prospective_affecting_provision_start_date_observed":
+        "A prospective effect's exact affecting provision supplies a source-backed start-date witness for the temporal lane.",
+    "uk_effect_prospective_affecting_provision_start_date_ambiguous":
+        "Conflicting exact-provision start-date witnesses remain ambiguous and do not silently choose a temporal date.",
+    "uk_effect_prospective_never_in_force_source_note":
+        "An affecting source note saying the provision never came into force is preserved as non-authorizing temporal evidence.",
+    "uk_effect_affecting_source_extent_witness":
+        "The affecting instrument's root extent is retained as a source witness without authorizing territorial replay by itself.",
+    "uk_manual_frontier_territorial_extent_with_modifications_out_of_scope":
+        "A territorial-extent-with-modifications effect remains on the manual frontier until its modified territorial scope is owned.",
 
     # -- Replay-time target resolution ------------------------------------------
     "uk_replay_target_resolved_by_recursive_descent":
         "A replay target absent at the addressed level is resolved by recursive descent into descendants.",
+    "uk_replay_target_physical_path_bound":
+        "An explicitly resolved UK target is bound to its unique enacted physical wrapper path for mutation-boundary accounting; the binding remains a strict-mode recovery witness, not a silent target widening.",
+    "uk_replay_physical_snapshot_path_bound":
+        "When a replay-owned mutation path proves one physical wrapper/leaf for a source-named target, the ops-first timeline snapshot follows that path; ambiguous paths remain unresolved and never choose by iteration order.",
     "uk_replay_target_ambiguous_recursive_descent":
         "A recursive-descent target resolution that finds multiple candidates is reported ambiguous, not chosen.",
     "uk_replay_descendant_renumber_provision":
@@ -654,6 +710,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A table-entry inline text insertion that cannot resolve its anchor is left unresolved.",
     "uk_replay_table_entry_inline_text_preimage_gap":
         "A table-entry inline text insertion whose preimage is missing records a preimage gap, not a guess.",
+    "uk_replay_table_cell_statutory_alias_preimage_resolved":
+        "A source-witnessed table-cell citation using FA YYYY or FA (No. 2) YYYY may resolve to one unique live full Finance Act title as its preimage; the alias and chosen cell remain recorded and ambiguity stays unresolved.",
     "uk_replay_table_entry_row_insert_unresolved":
         "A table-entry row insert that cannot resolve its position is left unresolved.",
     "uk_replay_table_entry_row_replace_unresolved":
@@ -716,6 +774,12 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A schedule list-entry effect at the frontier of deterministic schedule-list lowering.",
     "uk_manual_frontier_appropriate_place_definition_entry_candidate":
         "An 'in the appropriate place' definition-entry insert needing manual placement judgement.",
+    "uk_effect_appropriate_place_definition_entry_insert_text_patch":
+        "A source-owned appropriate-place definition entry is lowered to a typed insertion marker; replay may apply it only on a source-marked Definition list after verifying the live alphabetical preimage.",
+    "uk_definition_list_alphabetical_order_verified":
+        "Replay's typed appropriate-place definition compiler verifies a strict normalized alphabetical order and records the live preimage before choosing the insertion boundary.",
+    "uk_definition_unordered_list_source_marker":
+        "The UK source parser marks a provision that directly owns a Definition unordered-list surface; the marker is evidence for replay placement and carries no mutation authority by itself.",
     "uk_manual_frontier_appropriate_place_index_entry_candidate":
         "An 'in the appropriate place' index-entry insert needing manual placement judgement.",
     "uk_manual_frontier_appropriate_place_candidate":
@@ -821,6 +885,10 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A validated contingent-commencement claim withholds its conditional repeal because the owned resolution is not the trigger the repeal fires on, preventing over-repeal.",
     "uk_manual_frontier_same_moment_cross_act_precedence_resolution_candidate":
         "A same-moment cross-act incompatible-payload conflict that an owned same-moment-precedence claim can resolve by naming which affecting act prevails on a recognized basis.",
+    "uk_same_moment_cross_act_incompatible_payload_withheld":
+        "An unresolved same-moment cross-act incompatible-payload conflict is withheld at the effect admission boundary; no lexical affecting-act order is allowed to mutate legal state before an owned precedence claim proves a winner.",
+    "uk_effect_same_moment_cross_act_precedence_required":
+        "A source effect participating in an unresolved same-moment cross-act incompatible-payload conflict is rejected with an effect-level conservation witness until a validated precedence claim authorizes the collision.",
     "uk_same_moment_precedence_claim_validated":
         "A same-moment-precedence claim is well-formed, bound to a real detected cross-act conflict with exactly those acts, and names a conflicting act as winner on a recognized basis, so it may resolve the ordering ambiguity.",
     "uk_same_moment_precedence_claim_rejected_schema":
@@ -979,8 +1047,12 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A per-target call for a sibling paragraph (e.g. 161A/161B) of a 'words before the table substitute' block is consumed without separate lowering and records a typed deferral to the base-target effect (which lowers the whole P1 series), making the deferral visible in the census rather than a silent drop.",
 
     # -- Savings-qualified whole-target repeal block ----------------------------
+    "uk_effect_savings_reference_text_repeal_admitted":
+        "A source-bound savings-qualified repeal whose canonical lowering result contains only witnessed structural repeal/text-delete operations is admitted; the savings reference remains an applicability-evidence rider and does not widen the text mutation.",
+    "uk_effect_savings_reference_text_repeal_rejected":
+        "A source-bound savings-qualified repeal is rejected from the promotion lane because lowering emitted a blocking diagnostic, no typed repeal, a missing source witness, or a widening/non-repeal operation shape.",
     "uk_effect_savings_references_qualified_repeal_blocked":
-        "A whole-target repeal/omission carrying a savings reference to an explicit schedule of the affecting instrument is blocked from replay (no ops) until the savings scope is resolved, rather than removing the saved target.",
+        "A whole-target repeal/omission carrying a savings reference to an explicit schedule of the affecting instrument is blocked when no bounded source-owned text mutation is proved, rather than guessing through an unresolved saved-effect or payload boundary.",
 
     # -- Manual-frontier: source adjudication verdicts --------------------------
     "uk_manual_frontier_body_section_schedule_payload_candidate":

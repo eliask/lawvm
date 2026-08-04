@@ -1949,6 +1949,35 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         ),
     )
     bench_p.add_argument(
+        "--require-source-closure",
+        dest="require_source_closure",
+        action="store_true",
+        help=(
+            "[-j uk --replay] require every selected row's replay-required "
+            "affecting-act XML closure to be full or not_required; fail before "
+            "replay when source closure is partial or missing"
+        ),
+    )
+    bench_p.add_argument(
+        "--require-effect-accounting",
+        dest="require_effect_accounting",
+        action="store_true",
+        help=(
+            "[-j uk --replay] require every source effect to have exactly one "
+            "typed compile disposition and every emitted op to carry a source "
+            "warrant; fail the run on a conservation gap"
+        ),
+    )
+    bench_p.add_argument(
+        "--guard-liveness",
+        dest="guard_liveness",
+        action="store_true",
+        help=(
+            "[-j uk --replay] execute all UK fold-exit totality probes on the "
+            "conserved production lane and emit a guard-reachability receipt"
+        ),
+    )
+    bench_p.add_argument(
         "--limit",
         type=int,
         metavar="N",

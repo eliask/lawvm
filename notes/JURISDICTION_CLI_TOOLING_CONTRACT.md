@@ -102,6 +102,26 @@ Tracked UK source-closed fixtures currently include
 the hard smoke/tight presets: enacted and oracle XML are available, and every
 replay-required affecting-act current XML is either available or not required.
 
+Run a bounded source-first promotion loop with the explicit replay admission
+gate:
+
+```bash
+uv run lawvm bench -j uk --corpus data/uk/bench_corpus_hard_tight_source_closed.csv --replay --source-first-candidate --require-source-closure --require-effect-accounting --guard-liveness --no-save
+```
+
+`--require-source-closure` checks the selected rows' enacted/oracle source
+statuses and the archive-backed affecting-act closure, then refuses to run if
+any row is partial, missing, or unknown. A passing gate proves only that the
+source chain is closed; it does not promote unresolved lowering or temporal
+frontiers into executable law.
+
+`--require-effect-accounting` turns the shared effect-conservation ledger into a
+strict compile gate: every source effect must have one typed disposition and
+every emitted operation must retain a source warrant. `--guard-liveness` runs
+the UK totality probes on the same conserved fold used by the bench workers and
+requires a fold-exit execution receipt for every row; probe findings remain
+observational until a separate typed promotion decision.
+
 Regression guards must fail on structurally incomparable inputs. In particular,
 a saved-run comparison with zero common scored rows is not a successful
 zero-regression run, and an enabled duration guard with zero common `duration_s`

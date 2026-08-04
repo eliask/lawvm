@@ -1257,6 +1257,7 @@ def test_test_shard_affected_plan_explains_excluded_all_and_unknown_blocking() -
         "finland_replay_rules",
         "finland_sources",
     ]
+    assert module.affected_shards(["data/uk/manual_claims/ukpga__1970__9.json"]) == ["uk"]
     assert module.affected_shards(
         [
             "src/lawvm/finland/frontend_compile.py",
