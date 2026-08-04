@@ -43,7 +43,7 @@ transition replay, or documentary-reading verification.
 
 | Frontend/domain | source identity | token / syntax | surface families | canonical op | apply receipt | timeline / PIT | certificate | projection | overlay | Controlling limitation |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Finland enacted law | TYPED | TYPED | TYPED | REPLAY | REPLAY | PIT | RESIDUAL | REPLAY | TYPED | Deepest reference lane, but production dossier/adjudication/status composition, identity migration, and temporal edge families remain. The historical eight scope-confidence gaps are closed; current residuals are bound to the fresh full-census artifact rather than the stale 84,920 headline. |
+| Finland enacted law | TYPED | TYPED | TYPED | REPLAY | REPLAY | PIT | RESIDUAL | REPLAY | TYPED | Deepest reference lane; the exact singleton pilot now has production dossier/adjudication composition, while heterogeneous qualification, declared denominator/current-status composition, identity migration, and temporal edge families remain. The historical eight scope-confidence gaps are closed; current residuals are bound to the fresh full-census artifact rather than the stale 84,920 headline. |
 | Finland HE/proposals | TYPED | TYPED | TYPED | CANDIDATE | DRY-RUN | RESIDUAL | RESIDUAL | TYPED | TYPED | Draft branch is not enacted state. Native operation equality and wire equality are separate; a wire cell is not visible-PDF exactness and that audit remains external. |
 | Estonia | TYPED | TYPED | TYPED | REPLAY | REPLAY | PIT | NONE | TYPED | RESIDUAL | Guard-liveness and source/identity/temporal corpus closure still bound claims. |
 | European Union | TYPED | TYPED | CANDIDATE | CANDIDATE | DRY-RUN | RESIDUAL | NONE | TYPED | RESIDUAL | Instrument/expression/language/corrigendum authority and temporal applicability need explicit closure before legal-state claims. |
@@ -83,10 +83,12 @@ bundle as independently checked.
 
 ### Finland enacted law
 
-The next generalized waist is **production composition of the neutral account,
-validation/reconstruction, dossier/adjudication, and exact-head admission**,
-not more replay heuristics. Then address scope-confidence producer families and
-intrinsic identity without erasing current residuals.
+The next generalized waist is **heterogeneous qualification of the already
+composed neutral-account, validation/reconstruction, dossier/adjudication, and
+exact-head admission path**, not more replay heuristics. Declare the occurrence
+denominator and current-status boundary before broadening; then address
+scope-confidence producer families and intrinsic identity without erasing
+current residuals.
 
 ### Finland HE/proposals
 

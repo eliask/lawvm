@@ -330,9 +330,10 @@ Landed:
 
 Not yet established:
 
-- production composition of a complete FI dossier and adjudication row (the
-  neutral downstream-link check is landed, but the complete FI vertical still
-  needs heterogeneous qualification and the remaining current-status seam);
+- heterogeneous production qualification of the FI dossier/adjudication
+  vertical beyond the exact singleton pilot (the singleton carrier-complete
+  dossier and adjudication projection are landed; the broader declared
+  denominator and remaining current-status seam are not);
 - a portable/public transition-account schema or independent general verifier;
 - durable replay history, publication, finality, or current reliance proof;
 - complete source-to-operation or L2 transition checking in the substrate;
@@ -348,9 +349,10 @@ No current type may be described as supplying an item in the second list.
 2. Keep `LegacyExecutionPermitV1` loadable and permanently non-authorizing;
    any future strict consumer must reject it. No strict consolidated-law
    consumer exists today, and the rejection helper has no production caller.
-3. Compose the existing FI source, candidate, account, validation,
-   reconstruction, admission, receipt, timeline, and adjudication objects into
-   one production vertical without adding another carrier family.
+3. Preserve the landed exact-singleton FI source, candidate, account,
+   validation, reconstruction, admission, receipt, timeline, and adjudication
+   composition; extend it to heterogeneous production cases without adding
+   another carrier family.
 4. Leave every missing link as a typed residual/incomplete dossier result.
 5. Falsify the account/admission grammar on heterogeneous real or
    source-faithful cases before extracting a shared/public schema.
@@ -401,8 +403,9 @@ Resolved:
 
 Open:
 
-- production dossier/adjudication/current-status composition for the real FI
-  vertical;
+- heterogeneous dossier/adjudication qualification and the remaining
+  current-status composition for the FI vertical (the exact singleton
+  production dossier/adjudication projection is landed);
 - the declared occurrence denominator beyond the singleton pilot source block;
 - heterogeneous qualification and the boundary of shared account semantics;
 - transactional/durable publication and reliance semantics, if the product
