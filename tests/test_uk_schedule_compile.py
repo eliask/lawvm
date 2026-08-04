@@ -25434,7 +25434,59 @@ def test_compile_table_column_omission_uses_parent_carrier_context() -> None:
     assert selector["rule_id"] == "uk_effect_table_column_text_patch"
     assert selector["source_parent_id"] == "schedule-17-paragraph-2"
     assert selector["source_names_containing_target"] is True
+    assert selector["allow_unique_descendant_table"] is True
+    assert selector["table_marker_parent_target"] == "section:98"
+    assert (
+        selector["table_carrier_recovery_rule"]
+        == "uk_replay_table_carrier_anchor_filtered_descendant_table"
+    )
     assert selector["table_column_text_action"] == "delete_text"
+
+    table = IRNode(
+        kind=IRNodeKind.TABLE,
+        children=(
+            IRNode(
+                kind=IRNodeKind.ROW,
+                children=(
+                    IRNode(kind=IRNodeKind.CELL, text="section 765A(2)(b);"),
+                    IRNode(kind=IRNodeKind.CELL, text="section 765A(2)(a);"),
+                ),
+            ),
+        ),
+    )
+    base = IRStatute(
+        statute_id="ukpga/1970/9",
+        title="Taxes Management Act 1970",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="98",
+                    children=(
+                        IRNode(kind=IRNodeKind.HEADING, text="special returns etc"),
+                        IRNode(kind=IRNodeKind.SUBSECTION, label="1"),
+                        IRNode(kind=IRNodeKind.SUBSECTION, label="2"),
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="3",
+                            children=(table,),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+    adjudications: list[CompileAdjudication] = []
+    replayed = replay_uk_ops(base, ops, adjudications_out=adjudications)
+    replayed_table = replayed.body.children[0].children[3].children[0]
+    assert replayed_table.children[0].children[0].text == ""
+    assert replayed_table.children[0].children[1].text == "section 765A(2)(a);"
+    assert not any(
+        row.kind == "uk_replay_table_entry_inline_text_insertion_unresolved"
+        for row in adjudications
+    )
 
 
 def test_compile_table_entry_label_column_append_uses_owned_cell_selector() -> None:

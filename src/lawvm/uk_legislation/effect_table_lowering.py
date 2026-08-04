@@ -2428,6 +2428,12 @@ def prepare_table_cell_text_patch_context(
             "table" in t_str.lower()
             or table_cell_selector.get("source_context") == "metadata_target_column_only"
             or relating_anchor_descendant_recovery
+            # The source-parent parser has already proved that the source
+            # names this exact affected provision (for example, ``In section
+            # 98 ... in the first column of the Table``).  That typed carrier
+            # witness is sufficient to admit the provision's one descendant
+            # table; replay still rejects zero or multiple candidates.
+            or bool(table_cell_selector.get("source_names_containing_target"))
         )
     ):
         table_cell_selector = {

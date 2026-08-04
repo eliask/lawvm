@@ -1322,3 +1322,23 @@ recovery) instead of degrading to ``http_status=unknown``. Network failures
 without an HTTP response remain explicitly statusless. The client-level
 regression drives three retry attempts through the production
 ``get_with_status`` seam and asserts the preserved status.
+
+### v95 source-named nested table carrier (2026-08-04)
+
+The source-parent table selector already carries a typed witness when the
+amendment clause names the affected provision itself (for example, ``In
+section 98 ... in the first column of the Table``). The text-patch lowering
+seam now consumes that witness when admitting a unique descendant table under
+the named provision. Replay still requires exactly one candidate and records
+``table_not_unique`` or a source-preimage gap instead of guessing when the
+carrier is absent or ambiguous. This closes the carrier-shape gap without
+re-scanning source prose or using the current consolidation as authority.
+
+The synthetic compile/replay witness deletes only the named first-column cell
+and preserves its sibling; the nearby wrong-carrier regression remains
+blocked. A real archive witness from ``ukpga/2009/10`` Sch. 17 para. 2(b)
+pins the source parent, section target, and descendant-table carrier. In the
+1970/9 broad replay the five former ``table_not_unique`` residuals now resolve
+the table geometry and, where their historical preimage is still absent,
+remain explicit ``cell_text_not_found`` residuals rather than becoming
+unowned mutations.

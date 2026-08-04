@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -188,4 +189,44 @@ def test_real_ukpga_2012_14_deictic_table_omission_lowers_with_nearest_schedule_
         and row.get("blocking") is False
         and row.get("match_text") == expected_match
         for row in lowering_records
+    )
+
+
+def test_real_ukpga_2009_10_section_98_column_omission_admits_named_table_carrier() -> None:
+    """The live 2009/10 source names s. 98, whose table is nested under s. 98(3)."""
+    effect_id = "key-9d0dac4c7b57983be5e108db0990ed29"
+    with Farchive(_DB_PATH, readonly=True) as archive:
+        effects = load_effects_for_statute_from_archive("ukpga/1970/9", archive)
+        effect = next(effect for effect in effects if effect.effect_id == effect_id)
+        selection = select_source_for_effect(
+            effect=effect,
+            archive=archive,
+            applicability_mode="effective_date_plus_feed_applied",
+            extraction_cache={},
+            enacted_extraction_cache={},
+            effect_diagnostics_out=[],
+        )
+        lowering_records: list[dict[str, object]] = []
+        try:
+            ops = compile_effect_to_ir_ops(
+                effect,
+                selection.extracted_el,
+                source_root=selection.source_context.root,
+                lowering_rejections_out=lowering_records,
+            )
+        finally:
+            evict_source_root_caches(selection.source_context.root)
+
+    assert len(ops) == 1
+    selector_tag = next(
+        tag for tag in ops[0].provenance_tags if tag.startswith("table_cell_selector:")
+    )
+    selector = json.loads(selector_tag.removeprefix("table_cell_selector:"))
+    assert selector["source_names_containing_target"] is True
+    assert selector["source_parent_id"] == "schedule-17-paragraph-2"
+    assert selector["allow_unique_descendant_table"] is True
+    assert selector["table_marker_parent_target"] == "section:98"
+    assert (
+        selector["table_carrier_recovery_rule"]
+        == "uk_replay_table_carrier_anchor_filtered_descendant_table"
     )
