@@ -577,7 +577,12 @@ conservative implementation accounts, never replay authority.
 
 ## Current-head evidence and finite-selection disposition (2026-08-04)
 
-The current-head Finland run is bound to LawVM `688f9f064689a73bffb1a4984c2f4eac87659dda`,
+The code head advanced during this measurement window to `788c5e0b47889cc14eee22bfc079a30e95a681fc`
+through a UK-only merge: the exact `688f9f064..788c5e0b4` diff touches seven UK files and no
+Finland/core path. The Finland benchmark, parser, and scope artifacts below are therefore bound to
+their exact semantic base `688f9f064689a73bffb1a4984c2f4eac87659dda`, not mislabelled as a fresh
+all-head benchmark; the UK-only delta cannot change those FI results. The benchmark is bound to LawVM
+`688f9f064689a73bffb1a4984c2f4eac87659dda`,
 corpus manifest `data/finland/bench_corpus.csv` (`sha256:1e42b9c1b2c30c7abe1af2cdb29c695fb5bfb2b450f0831bd85941e1563ca8c8`), and log
 `/tmp/lawvm_bench_current_HEAD_688f9f064.log` (`sha256:57a4476950e5a462c096a74c2185f70fabadab5f7ce1aec35f3543aba8410968`). It scored 3,544 statutes (structural 97.33%, Levenshtein 99.44%), with one `NO_TRUTH` exclusion (`2017/368`) and one crash (`1998/238`, `fi_cross_act_commencement_target_unqualified`). The run is evidence only; the crash remains an investigation item.
 
@@ -586,11 +591,12 @@ The crash is source-frontier evidence, not a replay repair candidate: `2000/588`
 only attachment links to PDFs and no addressable annex tree. Until an authoritative attachment lane
 supplies the target and replacement, the blocking residual is the source-faithful result.
 
-The exact-head read-only census refresh is bound by artifact digests: parser
+The read-only census refresh is bound by artifact digests: parser
 `db133d60574740066c74002729d550059b21f5539b2c540f076cab5b2a4bf589` (48,022 scanned, 32,358
 amendments, 31,035 clean, 1,323 dropped); scope
-`4a18bf2a7c9b6711a5275eeaef9a11173fc12faabebe9b77255b7a6c4e51445c` (31,557 pre-fix rows,
-31,425 evidence, 132 residual over 3,545 succeeded statutes); fallback no-replay
+`4a18bf2a7c9b6711a5275eeaef9a11173fc12faabebe9b77255b7a6c4e51445c` (same 688-bound FI run;
+31,557 pre-fix rows, 31,425 evidence, 132 residual over 3,545 succeeded statutes); the fallback
+and CTSF measurements ran after the UK-only merge at `788c5e0b4`: fallback no-replay
 `67a2cce8190378d01c64248027acbd43d5d52d50c57ca28db2e2374978958c9f`; and fallback replay/PIT
 `46531ce55e413401610f6df7c2c8d43a413a43c7bec840b6a24f3dffbb47401c` (495 load-bearing rows,
 388 PIT versions, 59 source-unavailable, 31 no canonical operation, 12 landed-without-PIT,
