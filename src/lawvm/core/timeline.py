@@ -740,6 +740,61 @@ def compile_timelines(
             return None
         return candidates[0]
 
+    def _migration_history_source_snapshot(
+        target: LegalAddress,
+        effective: str,
+        source_statute: str,
+        wave_snapshots: Dict[LegalAddress, Optional[ProvisionVersion]],
+    ) -> tuple[Optional[ProvisionVersion], tuple[str, ...]]:
+        """Resolve an absent RENUMBER source through typed prior migrations.
+
+        A suffix insertion can introduce the next source slot and shift the
+        existing occupant in the same effective wave.  The lowered RENUMBER
+        therefore reaches timeline compilation before an exact address row
+        exists.  The migration ledger is the only authority allowed to bridge
+        that absence: walk a unique, acyclic predecessor chain and use the
+        wave's pre-apply snapshot for the first concrete source.  Same-date
+        predecessors are admitted only within the same source statute, which
+        preserves the explicit order of one atomic suffix wave while refusing
+        unrelated Python/list ordering as legal precedence.
+        """
+        cursor = _norm_addr(target)
+        visited_addresses: set[LegalAddress] = set()
+        witness_event_ids: list[str] = []
+        max_steps = len(migration_events) + 1
+        for _ in range(max_steps):
+            if cursor in visited_addresses:
+                return None, ()
+            visited_addresses.add(cursor)
+            snapshot = wave_snapshots.get(cursor)
+            if snapshot is not None and snapshot.content is not None:
+                return snapshot, tuple(witness_event_ids)
+            candidates = tuple(
+                event
+                for event in migration_events
+                if event.kind in {"renumber", "move"}
+                and _norm_addr(event.to_address) == cursor
+                and event.effective
+                and (
+                    event.effective < effective
+                    or (
+                        event.effective == effective
+                        and event.source_statute == source_statute
+                    )
+                )
+            )
+            if len(candidates) == 1:
+                predecessor = candidates[0]
+                witness_event_ids.append(predecessor.event_id)
+                cursor = _norm_addr(predecessor.from_address)
+                continue
+            # A snapshot that was present at the start of this wave is the
+            # only non-event fallback.  An address created mid-wave must be
+            # justified by its predecessor migration, never by the mutable
+            # timeline map after another op has landed.
+            return None, ()
+        return None, ()
+
     def _active_temporary_expiry_for_target_or_ancestor(
         target: LegalAddress,
         effective: str,
@@ -1516,6 +1571,21 @@ def compile_timelines(
             continue
 
         source_id = op.source.statute_id if op.source is not None else ""
+        if target is None and op.action is StructuralAction.RENUMBER:
+            normalized_target = _norm_addr(op.target)
+            exact_migration_witness = any(
+                event.kind in {"renumber", "move"}
+                and _norm_addr(event.from_address) == normalized_target
+                and event.source_statute == source_id
+                and event.effective == effective
+                for event in migration_events
+            )
+            if exact_migration_witness:
+                # A typed migration event may prove an absent source slot.
+                # Keep the exact normalized address here; the source witness
+                # is checked in the RENUMBER branch below rather than
+                # broadening target resolution to a live unique label.
+                target = normalized_target
         dependency = op.target_version_dependency
         producer_commitment = (
             same_moment_producer_commitments
@@ -1679,6 +1749,42 @@ def compile_timelines(
                     for address, timeline in timelines.items()
                 }
             source_active = renumber_wave_source_snapshots[wave_key].get(target)
+            if source_active is None or source_active.content is None:
+                historical_source, witness_event_ids = (
+                    _migration_history_source_snapshot(
+                        target,
+                        effective,
+                        source_id,
+                        renumber_wave_source_snapshots[wave_key],
+                    )
+                )
+                if historical_source is not None:
+                    source_active = historical_source
+                    renumber_wave_source_snapshots[wave_key][target] = (
+                        historical_source
+                    )
+                    _record_timeline_issue(
+                        issue_sink,
+                        kind="renumber_source_bound_from_migration_history",
+                        message=(
+                            "compile_timelines: bound absent RENUMBER source "
+                            f"{target} through a unique typed migration-history "
+                            "predecessor chain"
+                        ),
+                        address=target,
+                        source_statute=source_id,
+                        witness_event_ids=witness_event_ids,
+                        witness_source_statutes=tuple(
+                            event.source_statute
+                            for event in migration_events
+                            if event.event_id in witness_event_ids
+                        ),
+                        witness_execution_dates=tuple(
+                            event.effective
+                            for event in migration_events
+                            if event.event_id in witness_event_ids
+                        ),
+                    )
             ancestor_active = _active_target_version_from_ancestor(
                 target,
                 effective,
@@ -1780,7 +1886,22 @@ def compile_timelines(
             if destination not in timelines:
                 timelines[destination] = ProvisionTimeline(address=destination)
             if target not in timelines:
-                timelines[target] = ProvisionTimeline(address=target)
+                if source_active is not None and source_active.content is not None:
+                    bound_content = _retarget_root_node(
+                        source_active.content,
+                        target,
+                    )
+                    bound_snapshot = dc_replace(
+                        source_active,
+                        content=bound_content,
+                        content_hash=irnode_content_hash(bound_content),
+                    )
+                    timelines[target] = ProvisionTimeline(
+                        address=target,
+                        versions=(bound_snapshot,),
+                    )
+                else:
+                    timelines[target] = ProvisionTimeline(address=target)
             migrated_expires = temporal_overrides.expires if temporal_overrides.matched else source_active.expires
             migrated_applicability = (
                 list(temporal_overrides.applicability)

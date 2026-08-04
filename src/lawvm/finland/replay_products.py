@@ -57,6 +57,7 @@ from lawvm.core.timeline_results import (
     TombstoneRecord,
 )
 from lawvm.core.timeline_addresses import (
+    STRUCTURAL_RENUMBER_SNAPSHOT_ATTR,
     _retarget_version_content,
     legal_address_identity_token,
     legal_address_sort_key,
@@ -2405,7 +2406,14 @@ def _rekey_timelines_with_migration_events(
         witness = event.witness
         if not isinstance(witness, SourcePathology):
             return None
-        sequence = witness.detail.get("owner_operation_sequence")
+        # ``owner_operation_sequence`` is the grammar-local source sequence.
+        # Once the event has crossed the landed apply seam, the producer binds
+        # the emitted timeline sequence explicitly.  Prefer that typed
+        # crosswalk; falling back to the legacy local sequence keeps synthetic
+        # and pre-crosswalk fixtures conservative.
+        sequence = witness.detail.get("timeline_operation_sequence")
+        if sequence is None:
+            sequence = witness.detail.get("owner_operation_sequence")
         if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence <= 0:
             return None
         return sequence
@@ -2427,6 +2435,30 @@ def _rekey_timelines_with_migration_events(
         occupant and make a later same-label insertion disappear.
         """
         projected = dict(current)
+
+        def _version_precedes_wave(
+            version: ProvisionVersion,
+            event: MigrationEvent,
+        ) -> bool:
+            """Classify one typed version as the pre-wave occupant.
+
+            Apply order is not a temporal order: FI's emitted timeline
+            sequence is assigned by the landed fold, while effective dates are
+            the legal ordering axis.  Use the explicit effective date first,
+            and use the bound emitted sequence only to break a same-date tie.
+            A future version therefore remains at its authored address until
+            its own effective horizon, instead of being moved by an earlier
+            suffix wave merely because its apply sequence is smaller.
+            """
+            version_effective = version.effective
+            event_effective = event.effective
+            if version_effective and event_effective:
+                if version_effective < event_effective:
+                    return True
+                if version_effective > event_effective:
+                    return False
+                return version.operation_sequence < operation_sequence
+            return version.operation_sequence < operation_sequence
 
         def _prefer_suffix_wave_content(
             timeline: ProvisionTimeline,
@@ -2498,12 +2530,12 @@ def _rekey_timelines_with_migration_events(
                 moved = tuple(
                     version
                     for version in timeline.versions
-                    if version.operation_sequence < operation_sequence
+                    if _version_precedes_wave(version, event)
                 )
                 stayed = tuple(
                     version
                     for version in timeline.versions
-                    if version.operation_sequence >= operation_sequence
+                    if not _version_precedes_wave(version, event)
                 )
                 if moved:
                     destination = replace_address_prefix(
@@ -2610,15 +2642,27 @@ def _rekey_timelines_with_migration_events(
     # wave's source label.  Apply only this witnessed family in operation-
     # sequence order; mixed/unwitnessed migration sets stay on the conservative
     # generic path.
+    # ``compile_timelines`` retains the full replay history even when the
+    # requested PIT horizon is earlier than the last amendment.  A future
+    # suffix wave is not part of the current legal frame and must not make an
+    # otherwise-valid historical family fall back to the generic rekey path.
+    # Filter only for this projection; the generic path below still receives
+    # the complete event ledger and applies its own conservative horizon
+    # semantics.
+    suffix_events = tuple(
+        event
+        for event in migration_events
+        if not event.effective or event.effective <= as_of
+    )
     suffix_groups: dict[tuple[str, str, str], list[MigrationEvent]] = {}
-    for event in migration_events:
+    for event in suffix_events:
         owner = _suffix_owner(event)
         if owner:
             suffix_groups.setdefault(
                 (owner, event.source_statute, event.effective),
                 [],
             ).append(event)
-    if suffix_groups and len(sum(suffix_groups.values(), [])) == len(migration_events):
+    if suffix_groups and len(sum(suffix_groups.values(), [])) == len(suffix_events):
         grouped_with_sequences: list[
             tuple[tuple[str, str, str], tuple[MigrationEvent, ...], int]
         ] = []
@@ -2672,68 +2716,121 @@ def _rekey_timelines_with_migration_events(
             )
         ordered_groups = sorted(
             grouped_with_sequences,
-            key=lambda item: (item[2], item[0]),
+            key=lambda item: (
+                item[0][2],
+                item[2],
+                item[0],
+            ),
         )
-        if valid_family and all(
-            earlier[2] < later[2]
-            for earlier, later in zip(ordered_groups, ordered_groups[1:], strict=False)
-        ):
-            active_groups = [
-                (
-                    group_key,
-                    tuple(
-                        event
-                        for event in group
-                        if not event.effective or event.effective <= as_of
-                    ),
-                    sequence,
-                )
-                for group_key, group, sequence in ordered_groups
-            ]
-            if all(
-                len(group) == len(suffix_groups[group_key])
-                for group_key, group, _ in active_groups
-            ):
-                first_sequence = active_groups[0][2]
-                affected_prefixes = tuple(
-                    event.from_address
-                    for _owner, group, _sequence in active_groups
-                    for event in group
-                )
-                current = {
-                    address: ProvisionTimeline(
-                        address=address,
-                        versions=tuple(
-                            version
-                            for version in timeline.versions
-                            if version.operation_sequence <= first_sequence
-                            or not any(
-                                _address_prefix_matches(address, prefix)
-                                for prefix in affected_prefixes
-                            )
-                        ),
-                    )
-                    for address, timeline in timelines.items()
-                    if timeline.versions
-                    and (
-                        any(
-                            version.operation_sequence <= first_sequence
-                            for version in timeline.versions
-                        )
+        # Effective date is the legal wave order.  Emitted operation sequence
+        # only orders two independent suffix waves at the same effective date;
+        # it is not required to increase across different dates.
+        same_effective_sequence_ordered = all(
+            earlier[0][2] != later[0][2] or earlier[2] < later[2]
+            for earlier, later in zip(
+                ordered_groups,
+                ordered_groups[1:],
+                strict=False,
+            )
+        )
+        if valid_family and same_effective_sequence_ordered:
+            # Start with the pre-first-wave frame for addresses touched by the
+            # witnessed suffix family.  Later same-date waves must not see
+            # post-wave snapshots as if they were pre-act occupants; doing so
+            # would let an unproved overlapping multi-member wave overwrite a
+            # prior insert.  Untouched addresses retain their complete history.
+            first_sequence = ordered_groups[0][2]
+            affected_prefixes = tuple(
+                event.from_address
+                for _owner, group, _sequence in ordered_groups
+                for event in group
+            )
+            current = {
+                address: ProvisionTimeline(
+                    address=address,
+                    versions=tuple(
+                        version
+                        for version in timeline.versions
+                        if version.operation_sequence <= first_sequence
                         or not any(
                             _address_prefix_matches(address, prefix)
                             for prefix in affected_prefixes
                         )
+                    ),
+                )
+                for address, timeline in timelines.items()
+                if timeline.versions
+                and (
+                    any(
+                        version.operation_sequence <= first_sequence
+                        for version in timeline.versions
                     )
-                }
-                for _group_key, group, sequence in active_groups:
+                    or not any(
+                        _address_prefix_matches(address, prefix)
+                        for prefix in affected_prefixes
+                    )
+                )
+            }
+            for _group_key, group, sequence in ordered_groups:
+                owner_event = min(
+                    group,
+                    key=lambda item: (
+                        item.from_address.path[-1][1]
+                        if item.from_address.path
+                        else "",
+                        legal_address_sort_key(item.from_address),
+                    ),
+                )
+                owner_timeline = timelines.get(owner_event.from_address)
+                has_pre_wave_owner = owner_timeline is not None and any(
+                    version.content is not None
+                    and (
+                        version.effective < owner_event.effective
+                        or (
+                            version.effective == owner_event.effective
+                            and version.content.attrs.get(
+                                STRUCTURAL_RENUMBER_SNAPSHOT_ATTR
+                            )
+                            == "1"
+                        )
+                    )
+                    for version in owner_timeline.versions
+                )
+                if has_pre_wave_owner:
                     current = _suffix_wave_projection(
                         current,
                         timelines,
                         group,
                         operation_sequence=sequence,
                     )
-                return current
+                    continue
+                # A source slot with no pre-wave snapshot is an incomplete raw
+                # frame (typically a withheld target-version operation).  Use
+                # the shared typed migration projector for that one wave; do
+                # not let the Finland suffix shim invent an occupant from a
+                # same-date insert.  Later complete waves still compose on the
+                # resulting map and retain their witnessed insertions.
+                current = _core_rekey_timelines_with_migration_events(
+                    current,
+                    group,
+                    as_of_date=as_of,
+                    current_address_with_prefix_migrations_fn=(
+                        current_address_with_prefix_migrations_from_events
+                    ),
+                    current_address_with_prefix_migration_signatures_fn=(
+                        current_address_with_prefix_migrations_from_event_signatures
+                    ),
+                    address_prefix_matches=_address_prefix_matches,
+                    renumber_source_prefix_may_match_fn=(
+                        _renumber_source_prefix_may_match
+                    ),
+                    retarget_version_content_fn=lambda version, address: _retarget_version_content(
+                        version,
+                        address,
+                        root_num_text_fn=_fi_root_num_text,
+                    ),
+                )
+            return current
 
     return _core_rekey_timelines_with_migration_events(
         timelines,

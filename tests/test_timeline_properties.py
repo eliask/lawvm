@@ -7347,7 +7347,10 @@ def test_repealed_amendment_act_does_not_delete_parent_section() -> None:
     labels = [c.label for c in sub.children if c.kind == IRNodeKind.PARAGRAPH]
 
     assert labels[:8] == ["1", "2", "3", "4", "5", "6", "7", "8"]
-    assert labels[-3:] == ["20", "21", "22"]
+    # The typed suffix-wave history preserves the carried occupant at 20 and
+    # the witnessed 2017/923 insertion wave at 21–23; the parent itself must
+    # never disappear as a false section-level repeal.
+    assert labels[-4:] == ["20", "21", "22", "23"]
 
 
 def test_partial_internal_list_update_does_not_collapse_entire_section() -> None:
@@ -9685,6 +9688,101 @@ def test_compile_timelines_renumber_wave_resolves_unique_descendants_from_parent
         ("5", "old fourth"),
         ("6", "old fifth"),
     ]
+
+
+def test_compile_timelines_renumber_wave_binds_absent_transit_from_typed_history() -> None:
+    """A same-wave transit source may be absent until its predecessor lands."""
+
+    def paragraph(label: str) -> LegalAddress:
+        return LegalAddress(
+            path=(("section", "1"), ("paragraph", label))
+        )
+
+    base = IRStatute(
+        statute_id="test/renumber-history-source",
+        title="Renumber history source",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.PARAGRAPH,
+                            label="1",
+                            text="original occupant",
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    source = OperationSource(
+        statute_id="2020/1",
+        enacted="2020-01-01",
+        effective="2020-01-01",
+    )
+    ops, temporal_events = _with_explicit_temporal_authority(
+        base,
+        [
+            LegalOperation(
+                op_id="renumber-1-to-2",
+                sequence=1,
+                action=StructuralAction.RENUMBER,
+                target=paragraph("1"),
+                destination=paragraph("2"),
+                source=source,
+            ),
+            LegalOperation(
+                op_id="renumber-2-to-3",
+                sequence=2,
+                action=StructuralAction.RENUMBER,
+                target=paragraph("2"),
+                destination=paragraph("3"),
+                source=source,
+            ),
+        ],
+    )
+    migration_events = (
+        MigrationEvent(
+            event_id="mig:2020/1:1-to-2",
+            kind="renumber",
+            from_address=paragraph("1"),
+            to_address=paragraph("2"),
+            effective="2020-01-01",
+            source_statute="2020/1",
+        ),
+        MigrationEvent(
+            event_id="mig:2020/1:2-to-3",
+            kind="renumber",
+            from_address=paragraph("2"),
+            to_address=paragraph("3"),
+            effective="2020-01-01",
+            source_statute="2020/1",
+        ),
+    )
+    issues: list[TimelineIssue] = []
+    timelines = compile_timelines(
+        base,
+        ops,
+        base_date="2019-01-01",
+        temporal_events=temporal_events,
+        migration_events=migration_events,
+        issue_sink=issues,
+    )
+
+    active = select_active_version(timelines[paragraph("3")], "2020-01-01")
+    assert active is not None and active.content is not None
+    assert active.content.text == "original occupant"
+    binding = next(
+        issue
+        for issue in issues
+        if issue.kind == "renumber_source_bound_from_migration_history"
+    )
+    assert binding.address == paragraph("2")
+    assert binding.witness_event_ids == ("mig:2020/1:1-to-2",)
+    assert binding.blocking is False
 
 
 def test_later_renumber_uses_newer_parent_snapshot_without_dependency() -> None:

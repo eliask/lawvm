@@ -11,8 +11,10 @@ from dataclasses import replace as dc_replace
 from typing import TYPE_CHECKING
 
 from lawvm.core import tree_ops as _tops
+from lawvm.core.compile_result import SourcePathology
 from lawvm.core.ir import LegalAddress, OperationSource
 from lawvm.core.phase_result import Finding
+from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.amendment_chapter_precreate import (
     FI_CHAPTER_MEMBERSHIP_MIGRATION_RULE_ID,
@@ -1138,6 +1140,28 @@ def _apply_ops_to_tree_typed(
             raise RuntimeError(
                 "FI_APPLY_RESULT_MIGRATION_EVENT_SLICE_MISMATCH"
             )
+        # The grammar-owned suffix-wave witness carries a local source
+        # operation sequence.  Timeline rows use the landed apply sequence
+        # assigned by the typed group state.  Bind that emitted sequence at the
+        # seam where both facts are available; PIT projection must never guess
+        # across the two identity axes (AGENTS.md §1.6 / §2.8).
+        bound_migration_events = _new_migration_events
+        if migration_ledger is not None and _new_migration_events:
+            for event in _new_migration_events:
+                witness = event.witness
+                if not (
+                    isinstance(witness, SourcePathology)
+                    and witness.detail.get("recovery_kind")
+                    == RecoveryKind.ITEM_INSERT_SUFFIX_RENUMBER
+                ):
+                    continue
+                migration_ledger.bind_timeline_operation_sequence(
+                    event.event_id,
+                    grp.next_apply_sequence,
+                )
+            bound_migration_events = tuple(
+                migration_ledger.events[_migration_cursor:]
+            )
         state = _apply_result.state
         _disposition = _apply_result.disposition
         if pilot_prewrite_commit is not None:
@@ -1190,9 +1214,7 @@ def _apply_ops_to_tree_typed(
                 if _landed_evidence is not None
                 else None
             ),
-            migration_events=(
-                _apply_result.migration_events
-            ),
+            migration_events=bound_migration_events,
             full_tree_before=(
                 _landed_evidence.full_tree_before
                 if _landed_evidence is not None

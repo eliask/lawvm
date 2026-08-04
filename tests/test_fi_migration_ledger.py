@@ -25,6 +25,7 @@ from lawvm.core.canonical_intent import (
     OccupancyPolicy,
     Relabel,
 )
+from lawvm.core.compile_result import SourcePathology
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.timeline_lineage import LineageBranchAmbiguityError, LineageCycleError
@@ -123,6 +124,37 @@ class TestMigrationLedgerUnit:
         assert event.from_address == from_addr
         assert event.to_address == to_addr
         assert len(ledger) == 1
+
+    def test_bind_timeline_operation_sequence_is_explicit_and_idempotent(self) -> None:
+        ledger = MigrationLedger()
+        event = ledger.record_renumber(
+            _addr(("section", "1")),
+            _addr(("section", "2")),
+            effective="2020-01-01",
+            source_statute="2020/100",
+            witness=SourcePathology(
+                code="DESTRUCTIVE_SHAPE_LOSS_RISK",
+                message="suffix wave",
+                target_unit_kind="section",
+                target_label="1",
+                detail={
+                    "recovery_kind": "item_insert_suffix_renumber",
+                    "owner_operation_sequence": 1,
+                },
+            ),
+            identity_discriminator="op-1",
+        )
+
+        bound = ledger.bind_timeline_operation_sequence(event.event_id, 7)
+        assert isinstance(bound.witness, SourcePathology)
+        assert bound.witness.detail["timeline_operation_sequence"] == 7
+        assert bound.witness.detail["timeline_sequence_rule_id"] == (
+            "fi.timeline.suffix_wave_operation_sequence_binding.v1"
+        )
+        assert ledger.bind_timeline_operation_sequence(event.event_id, 7) == bound
+
+        with pytest.raises(ValueError, match="TIMELINE_SEQUENCE_CONFLICT"):
+            ledger.bind_timeline_operation_sequence(event.event_id, 8)
 
     def test_record_renumber_strips_empty_label_wrappers(self) -> None:
         ledger = MigrationLedger()
