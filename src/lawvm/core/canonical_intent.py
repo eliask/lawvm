@@ -41,15 +41,17 @@ intentionally outside this module, and a few interop helpers remain.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import FrozenSet, Literal, Optional, Protocol, Union
 
 import icontract
 
-from lawvm.core.ir import LegalAddress
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.occupancy import OccupancyClass
-from lawvm.core.semantic_types import FacetKind
+from lawvm.core.semantic_types import FacetKind, StructuralAction
+from lawvm.core.stage_result import Residual, StageResult
 
 
 # ---------------------------------------------------------------------------
@@ -552,3 +554,200 @@ class Move:
 # ---------------------------------------------------------------------------
 
 CanonicalIntent = Union[Replace, Insert, Repeal, TextPatch, Relabel, Move]
+
+
+# Observation-only cross-waist adapter.  This lives beside the canonical
+# intent algebra so it is discoverable from an already production-reachable
+# core module without creating a producerless semantic module.  It does not
+# lower, replay, or alter the originating LegalOperation.
+_PROJECTION_RESIDUAL_KIND = "canonical_intent_projection_rejected"
+_PROJECTION_SOURCE_TEXT_LIMIT = 400
+
+
+def _projection_residual(
+    operation: LegalOperation,
+    *,
+    code: str,
+    reason: str,
+) -> Residual:
+    return Residual(
+        kind=_PROJECTION_RESIDUAL_KIND,
+        reason=f"{code}: {reason}",
+        scope=operation.op_id,
+        source_unit_id=operation.source.statute_id if operation.source else "",
+        text=operation.raw_text[:_PROJECTION_SOURCE_TEXT_LIMIT],
+        blocking=True,
+    )
+
+
+def _projection_unsupported_riders(
+    operation: LegalOperation,
+) -> Iterable[tuple[str, str]]:
+    """Yield populated operation riders outside the exact REPLACE slice."""
+
+    if operation.anchor is not None:
+        yield "anchor_present", "insert anchor is not represented"
+    if operation.destination is not None:
+        yield "destination_present", "relocation destination is not represented"
+    if operation.applicability:
+        yield "applicability_present", "applicability predicates are not represented"
+    if operation.text_patch is not None:
+        yield "text_patch_present", "text patch is not represented"
+    if operation.move_destination is not None:
+        yield "move_destination_present", "move-scope destination is not represented"
+    if operation.target_version_dependency is not None:
+        yield "target_version_dependency_present", (
+            "target-version dependency is not represented"
+        )
+    if operation.text_split is not None:
+        yield "text_split_present", "text split is not represented"
+    if operation.execution_authorization is not None:
+        yield "execution_authorization_present", (
+            "execution authorization is not represented by the neutral projection"
+        )
+
+
+def validate_exact_node_replace_projection(
+    operation: LegalOperation,
+    proposed_intent: CanonicalIntent,
+) -> StageResult[CanonicalIntent | None]:
+    """Validate one exact whole-node REPLACE proposal without authority.
+
+    The proposal must already be frontend-elaborated and target-shaped.  Any
+    unsupported operation rider remains a blocking typed residual; successful
+    output is still neutral evidence and replay continues to consume the
+    originating ``LegalOperation``.
+    """
+
+    if not isinstance(operation, LegalOperation):
+        raise TypeError("operation must be a LegalOperation")
+
+    residuals: list[Residual] = []
+    if operation.action is not StructuralAction.REPLACE:
+        residuals.append(
+            _projection_residual(
+                operation,
+                code="action_not_replace",
+                reason=f"operation action is {operation.action.value!r}",
+            )
+        )
+    if not isinstance(proposed_intent, Replace):
+        residuals.append(
+            _projection_residual(
+                operation,
+                code="proposal_not_replace",
+                reason="proposal is not CanonicalIntent.Replace",
+            )
+        )
+        return StageResult(value=None, residuals=tuple(residuals))
+
+    if not isinstance(proposed_intent.target, NodeTarget):
+        residuals.append(
+            _projection_residual(
+                operation,
+                code="target_not_node",
+                reason="proposal targets a facet rather than a whole node",
+            )
+        )
+    elif proposed_intent.target.address != operation.target:
+        residuals.append(
+            _projection_residual(
+                operation,
+                code="target_address_mismatch",
+                reason=(
+                    f"proposal target {proposed_intent.target.address} differs from "
+                    f"operation target {operation.target}"
+                ),
+            )
+        )
+
+    if not isinstance(proposed_intent.payload, IRNode):
+        residuals.append(
+            _projection_residual(
+                operation,
+                code="proposal_payload_not_ir_node",
+                reason="proposal payload is not an elaborated IRNode",
+            )
+        )
+    else:
+        expected_kind = operation.target.leaf_kind().lower()
+        actual_kind = proposed_intent.payload.kind.value.lower()
+        if expected_kind and actual_kind != expected_kind:
+            residuals.append(
+                _projection_residual(
+                    operation,
+                    code="proposal_payload_kind_mismatch",
+                    reason=(
+                        f"payload kind {actual_kind!r} does not match target kind "
+                        f"{expected_kind!r}"
+                    ),
+                )
+            )
+
+    if operation.payload is None:
+        residuals.append(
+            _projection_residual(
+                operation,
+                code="operation_payload_missing",
+                reason="originating REPLACE has no structural payload",
+            )
+        )
+    elif not isinstance(operation.payload, IRNode):
+        residuals.append(
+            _projection_residual(
+                operation,
+                code="operation_payload_not_ir_node",
+                reason="originating payload is not an IRNode",
+            )
+        )
+    elif operation.payload.kind.value.lower() == "content":
+        residuals.append(
+            _projection_residual(
+                operation,
+                code="operation_payload_raw_content",
+                reason="CONTENT payload has not been elaborated to the target shape",
+            )
+        )
+    elif operation.payload.kind.value.lower() != operation.target.leaf_kind().lower():
+        residuals.append(
+            _projection_residual(
+                operation,
+                code="operation_payload_kind_mismatch",
+                reason=(
+                    f"payload kind {operation.payload.kind.value.lower()!r} does not "
+                    f"match target kind {operation.target.leaf_kind().lower()!r}"
+                ),
+            )
+        )
+
+    if proposed_intent.contract.coverage is not CoverageMode.EXACT:
+        residuals.append(
+            _projection_residual(
+                operation,
+                code="coverage_not_exact",
+                reason="projection requires CoverageMode.EXACT",
+            )
+        )
+    if proposed_intent.contract.insert_order is not None:
+        residuals.append(
+            _projection_residual(
+                operation,
+                code="insert_order_present",
+                reason="replace projection cannot carry insert ordering",
+            )
+        )
+    if proposed_intent.contract.placeholder is not None:
+        residuals.append(
+            _projection_residual(
+                operation,
+                code="placeholder_present",
+                reason="replace projection cannot carry placeholder behavior",
+            )
+        )
+
+    for code, reason in _projection_unsupported_riders(operation):
+        residuals.append(_projection_residual(operation, code=code, reason=reason))
+
+    if residuals:
+        return StageResult(value=None, residuals=tuple(residuals))
+    return StageResult(value=proposed_intent)
