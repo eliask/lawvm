@@ -163,6 +163,16 @@ def _load_xml_root(path: Path) -> ET.Element[str]:
     return ET.parse(path).getroot()
 
 
+def _effects_feed_payload_error(data: bytes) -> str | None:
+    """Return a named error when a downloaded effects body is not an Atom feed."""
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError:
+        return "malformed_effects_feed"
+    root_name = str(root.tag).rsplit("}", 1)[-1].casefold()
+    return None if root_name == "feed" else "unexpected_effects_feed_root"
+
+
 def _download_metadata(*, requested_url: str, final_url: str, data: bytes) -> dict[str, Any]:
     return {
         "requested_url": requested_url,
@@ -272,6 +282,11 @@ def fetch_effects_pages(seed_feed: Path, out_dir: Path, dry_run: bool = False) -
         except (HTTPError, URLError) as exc:
             failures += 1
             print(f"ERROR: {exc}", file=sys.stderr)
+            continue
+        payload_error = _effects_feed_payload_error(download_result.data)
+        if payload_error is not None:
+            failures += 1
+            print(f"ERROR: {url}: {payload_error}", file=sys.stderr)
             continue
         dest.write_bytes(download_result.data)
         dest.with_suffix(dest.suffix + ".meta.json").write_text(

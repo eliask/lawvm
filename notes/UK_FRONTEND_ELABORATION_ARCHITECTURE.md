@@ -1477,3 +1477,12 @@ and negative counts therefore produce ``invalid_effects_page_count`` without
 leaving an invalid feed in the archive. Parameterized production-path tests
 cover both malformed count shapes and assert zero effects pages were fetched
 or stored.
+
+### v106 bootstrap effects payload validation (2026-08-05)
+
+The standalone ``uk bootstrap fetch-effects-pages`` utility now applies the
+same feed-root check as the single-statute acquisition path. A malformed or
+HTML download is counted as a named failure and is not written to the page
+directory; valid Atom feeds retain their existing metadata sidecar behavior.
+The bootstrap regression drives a 200/HTML page through the real download seam
+and asserts that neither the page nor its digest sidecar is created.

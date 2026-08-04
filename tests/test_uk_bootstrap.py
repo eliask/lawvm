@@ -109,6 +109,34 @@ def test_fetch_effects_pages_writes_sha256_metadata(monkeypatch, tmp_path: Path)
     }
 
 
+def test_fetch_effects_pages_rejects_non_feed_download_without_writing(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    feed = tmp_path / "seed.feed"
+    feed.write_text(
+        """<feed xmlns=\"http://www.w3.org/2005/Atom\"
+                  xmlns:leg=\"http://www.legislation.gov.uk/namespaces/legislation\">
+          <leg:totalPages>2</leg:totalPages>
+          <link rel=\"self\" href=\"https://example.test/effects?page=1\"/>
+        </feed>""",
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "pages"
+    monkeypatch.setattr(
+        bootstrap,
+        "_download",
+        lambda _url: bootstrap._UKDownloadResult(
+            b"<html><body>temporary error</body></html>",
+            "https://example.test/effects?page=2",
+        ),
+    )
+
+    assert fetch_effects_pages(feed, out_dir) == 1
+    assert not (out_dir / "page-2.feed").exists()
+    assert not (out_dir / "page-2.feed.meta.json").exists()
+
+
 def test_parse_effect_entries_records_entry_without_effect(tmp_path: Path) -> None:
     feed = tmp_path / "effects.feed"
     feed.write_text(
