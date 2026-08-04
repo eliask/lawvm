@@ -3794,8 +3794,11 @@ def test_emit_section_snapshot_prefers_prior_scoped_timeline_path_over_global_ho
     snapshot = next(
         op
         for op in lo_ops
-        if op.source is not None and op.source.statute_id == "2013/922" and op.op_id == "snapshot_section_2"
+        if op.source is not None
+        and op.source.statute_id == "2013/922"
+        and op.target.path == (("part", "2"), ("chapter", "5"), ("section", "2"))
     )
+    assert snapshot.op_id.startswith("snapshot_section_2")
     assert snapshot.target.path == (("part", "2"), ("chapter", "5"), ("section", "2"))
     assert snapshot.payload is not None
     assert [irnode_to_text(child) for child in snapshot.payload.children] == ["new scoped subsection"]
@@ -4093,7 +4096,11 @@ def test_descendant_scope_live_fold_normalizes_roman_part_scope_before_rebase() 
     )
 
     snapshot = next(
-        op for op in reversed(lo_ops) if op.op_id == "snapshot_section_51"
+        op
+        for op in reversed(lo_ops)
+        if op.source is not None
+        and op.source.statute_id == "2020/2"
+        and op.target.path[-1] == ("section", "51")
     )
     assert snapshot.target.path == (
         ("part", "II"),
@@ -4617,9 +4624,9 @@ def test_emit_section_snapshot_does_not_prune_complete_child_from_prior_sparse_c
     complete_parent = [
         op
         for op in lo_ops
-        if op.op_id == "snapshot_section_1"
-        and op.source is not None
+        if op.source is not None
         and op.source.statute_id == "2023/1117"
+        and op.target.path == (("section", "1"),)
     ][-1]
     assert complete_parent.payload is not None
     complete_subsection = next(
@@ -4732,7 +4739,9 @@ def test_emit_section_snapshot_rebases_sparse_item_replace_and_repeal_group() ->
     )
 
     section_snapshot = [
-        op for op in lo_ops if op.op_id == "snapshot_section_1"
+        op
+        for op in lo_ops
+        if op.source is not None and op.source.statute_id == "2026/138"
     ][-1]
     assert section_snapshot.payload is not None
     subsection = next(
@@ -5564,8 +5573,11 @@ def test_emit_section_snapshot_uses_insert_for_scoped_commencement_on_replay_own
     section_snapshot = next(
         op
         for op in lo_ops
-        if op.op_id == "snapshot_section_1" and op.source is not None and op.source.statute_id == "2021/1242"
+        if op.source is not None
+        and op.source.statute_id == "2021/1242"
+        and op.target.path == (("chapter", "12"), ("section", "1"))
     )
+    assert section_snapshot.op_id.startswith("snapshot_section_1")
     assert section_snapshot.action is StructuralAction.INSERT
     assert not any(
         op.op_id == "snapshot_subsection_1_from_section_1"
