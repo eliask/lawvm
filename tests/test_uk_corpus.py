@@ -85,7 +85,9 @@ def _csv_page(*rows: tuple[str, str, str]) -> bytes:
 
 
 def test_enumerate_type_accepts_a_complete_short_csv_page() -> None:
-    url = f"{acquire_uk_corpus._LEG_BASE}/ukpga/data.csv?results-count=500&page=1"
+    url = acquire_uk_corpus._csv_page_url(
+        "ukpga", page_size=acquire_uk_corpus._CSV_PAGE_SIZE, page=1
+    )
     http = _FakeHTTP(
         {url: 200},
         data_by_url={url: _csv_page(("2020", "1", "One Act"))},
@@ -240,7 +242,9 @@ def test_enumerate_type_rejects_an_unavailable_page_instead_of_truncating(
 
 
 def test_enumerate_type_rejects_non_csv_payload() -> None:
-    url = f"{acquire_uk_corpus._LEG_BASE}/ukpga/data.csv?results-count=500&page=1"
+    url = acquire_uk_corpus._csv_page_url(
+        "ukpga", page_size=acquire_uk_corpus._CSV_PAGE_SIZE, page=1
+    )
     http = _FakeHTTP(
         {url: 200},
         data_by_url={url: b"<html><body>temporary error</body></html>"},
@@ -253,7 +257,9 @@ def test_enumerate_type_rejects_non_csv_payload() -> None:
 
 
 def test_enumerate_type_rejects_rows_missing_identity_columns() -> None:
-    url = f"{acquire_uk_corpus._LEG_BASE}/ukpga/data.csv?results-count=500&page=1"
+    url = acquire_uk_corpus._csv_page_url(
+        "ukpga", page_size=acquire_uk_corpus._CSV_PAGE_SIZE, page=1
+    )
     http = _FakeHTTP(
         {url: 200},
         data_by_url={url: b"YEAR,NUMBER,TITLE\n2020,,Missing number\n"},
@@ -1105,6 +1111,124 @@ def test_fetch_effects_pages_rejects_missing_page_instead_of_returning_partial_s
     assert not archive.has(page_two_url)
 
 
+def test_fetch_effects_pages_accepts_source_proved_empty_feed() -> None:
+    act_type, year, number = "ukpga", "2026", "27"
+    feed_url = (
+        f"{acquire_uk_corpus._LEG_BASE}/changes/affected/{act_type}/{year}/{number}/"
+        "data.feed?results-count=50&sort=modified"
+    )
+    feed = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom" '
+        b'xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation" '
+        b'xmlns:openSearch="http://a9.com/-/spec/opensearch/1.1/">'
+        b"<leg:totalPages>0</leg:totalPages>"
+        b"<openSearch:totalResults>0</openSearch:totalResults>"
+        b"</feed>"
+    )
+    archive = _FakeArchive()
+    http = _FakeHTTP({feed_url: 200}, data_by_url={feed_url: feed})
+    empty_feeds: list[acquire_uk_corpus.UKEffectsEmptyFeed] = []
+
+    assert (
+        acquire_uk_corpus._fetch_effects_pages(
+            act_type,
+            year,
+            number,
+            cast(Any, archive),
+            cast(Any, http),
+            force=True,
+            empty_feeds_out=empty_feeds,
+        )
+        == 0
+    )
+    assert http.calls == [feed_url]
+    assert archive.has(feed_url)
+    assert empty_feeds == [
+        acquire_uk_corpus.UKEffectsEmptyFeed(
+            statute_id="ukpga/2026/27",
+            url=feed_url,
+            http_status=200,
+            total_pages=0,
+            total_results=0,
+            entry_count=0,
+        )
+    ]
+
+
+def test_fetch_effects_pages_rejects_zero_page_feed_with_entries() -> None:
+    act_type, year, number = "ukpga", "2026", "28"
+    feed_url = (
+        f"{acquire_uk_corpus._LEG_BASE}/changes/affected/{act_type}/{year}/{number}/"
+        "data.feed?results-count=50&sort=modified"
+    )
+    feed = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom" '
+        b'xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation">'
+        b"<leg:totalPages>0</leg:totalPages><entry/></feed>"
+    )
+    archive = _FakeArchive()
+    http = _FakeHTTP({feed_url: 200}, data_by_url={feed_url: feed})
+
+    with pytest.raises(acquire_uk_corpus.UKEffectsPaginationError) as caught:
+        acquire_uk_corpus._fetch_effects_pages(
+            act_type,
+            year,
+            number,
+            cast(Any, archive),
+            cast(Any, http),
+            force=True,
+        )
+
+    assert caught.value.failure.reason == "page_total_pages_zero_with_entries"
+    assert not archive.has(feed_url)
+
+
+def test_do_download_records_empty_effects_feed_without_counting_effects() -> None:
+    statute_id = "ukpga/2026/27"
+    feed_url = (
+        f"{acquire_uk_corpus._LEG_BASE}/changes/affected/{statute_id}/"
+        "data.feed?results-count=50&sort=modified"
+    )
+    feed = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom" '
+        b'xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation" '
+        b'xmlns:openSearch="http://a9.com/-/spec/opensearch/1.1/">'
+        b"<leg:totalPages>0</leg:totalPages>"
+        b"<openSearch:totalResults>0</openSearch:totalResults>"
+        b"</feed>"
+    )
+    archive = _FakeArchive()
+    base = f"{acquire_uk_corpus._LEG_BASE}/{statute_id}"
+    http = _FakeHTTP(
+        {
+            f"{base}/enacted/data.xml": 404,
+            f"{base}/data.xml": 404,
+            feed_url: 200,
+        },
+        data_by_url={feed_url: feed},
+    )
+    empty_feeds: list[acquire_uk_corpus.UKEffectsEmptyFeed] = []
+
+    result = acquire_uk_corpus.do_download(
+        {"ukpga": [{"type": "ukpga", "year": "2026", "num": "27"}]},
+        cast(Any, archive),
+        cast(Any, http),
+        empty_effects_out=empty_feeds,
+    )
+
+    assert result == {
+        "enacted": 0,
+        "current": 0,
+        "effects": 0,
+        "multiple_choices": 0,
+        "candidate_sources": 0,
+    }
+    assert http.calls == [f"{base}/enacted/data.xml", f"{base}/data.xml", feed_url]
+    assert archive.has(feed_url)
+    assert len(empty_feeds) == 1
+    assert empty_feeds[0].statute_id == statute_id
+
+
 def test_fetch_effects_pages_rejects_malformed_first_page_without_caching_it() -> None:
     act_type, year, number = "ukpga", "2020", "18"
     feed_url = (
@@ -1150,9 +1274,11 @@ def test_main_targeted_refresh_skips_corpus_enumeration(monkeypatch, tmp_path, c
         *,
         statute_ids: set[str] | None,
         force: bool,
+        empty_effects_out: list[object] | None,
     ) -> dict[str, int]:
         calls["statute_ids"] = statute_ids
         calls["force"] = force
+        assert empty_effects_out == []
         return {"current": 1, "effects": 1}
 
     def fail_enumerate(*_args: object, **_kwargs: object) -> list[dict[str, str]]:

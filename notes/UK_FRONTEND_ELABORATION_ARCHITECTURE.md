@@ -1394,3 +1394,37 @@ checks. A real ``ukpga/2001/2`` witness pins the numeric-column form. The
 1970/9 replay therefore closes one further table-shape residual; three rows
 remain because their source clauses do not provide an explicit physical Table
 column or instead name ordinary section text.
+
+### v99 bounded CSV page windows (2026-08-04)
+
+The live legislation.gov.uk CSV service can leave 500-row windows open without
+payload even while the same feed responds normally to smaller windows. The
+enumerator now uses a 100-row primary window with a 50-row bounded fallback for
+all act types. This is transport-only normalization: the page walk still
+requires a complete short page, preserves retryable HTTP status, validates
+every row, and rejects any unavailable or malformed fallback page. Smaller
+windows therefore improve end-to-end liveness without widening, truncating, or
+silently dropping the source manifest.
+
+The existing synthetic fallback tests cover the production seam, and live
+probes on EUR pages 1--10 confirm the 100-row shape returns complete CSV
+payloads where several 500-row windows stall. The acquisition receipt remains
+the terminal evidence: no archive download begins until all page windows have
+been accounted for.
+
+### v100 explicit empty effects feeds (2026-08-04)
+
+An effects feed can be a complete source result with ``totalPages=0`` and
+``totalResults=0`` (the live ``ukpga/2026/27`` feed is a witness). The effects
+pager now stores that validated XML and returns zero pages, while emitting a
+typed ``uk_effects_feed_explicit_empty`` receipt carrying the statute, locator,
+status, page/result counts, and Atom entry count. A zero-page feed containing
+entries or nonzero results remains blocking; missing, malformed, negative, or
+otherwise inconsistent pagination is not downgraded. This keeps the empty
+result source-owned and auditable while allowing the complete corpus walk to
+continue.
+
+Synthetic production-path tests cover the accepted empty feed and the
+zero-page-with-entry rejection. The live feed probe is the real-corpus
+witness; the next end-to-end run will qualify its occurrence count across all
+primary types.
