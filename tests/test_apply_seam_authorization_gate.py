@@ -229,3 +229,27 @@ def test_resolved_authorization_closes_the_gate() -> None:
     mutating, without_auth = _measure_gap(profile, [_replace("a", "1")])
     assert mutating == 1
     assert without_auth == 0, "a resolved authorization must close the observe gate"
+
+
+def test_blocked_authorization_with_rule_id_does_not_close_the_gate() -> None:
+    """A status/rule label cannot turn a blocked proof into authority."""
+
+    def _resolver(_op: LegalOperation) -> ExecutionAuthorization:
+        return ExecutionAuthorization(
+            executable=False,
+            effect_execution_authorization=False,
+            authorization_status="phase_replay_gate_blocked",
+            authorization_rule_id="phase-gate/blocked",
+            owner_phase="apply",
+            strict_disposition="block",
+            required_proofs=("phase_local_replay_gate",),
+            safe_default="block_until_phase_local_replay_gate_is_satisfied",
+        )
+
+    profile = _profile("no", authorization_resolver=_resolver)
+    mutating, without_auth = _measure_gap(profile, [_replace("a", "1")])
+    assert mutating == 1
+    assert without_auth == 1, (
+        "a blocked/non-authorized proof must remain visible to the firewall "
+        "even when it carries a rule id"
+    )
