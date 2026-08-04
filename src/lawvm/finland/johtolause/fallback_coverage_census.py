@@ -60,13 +60,39 @@ from collections import Counter
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from itertools import islice
-from typing import Callable, Iterable, Iterator, Mapping, Sequence, TypeVar
+from typing import TYPE_CHECKING, Callable, Iterable, Iterator, Mapping, Sequence, TypeVar
 
 from lawvm.finland.johtolause.fallback_residue import generalize_decline_reason
 from lawvm.finland.parser_facade import GrammarDeclineEvidence
 
+if TYPE_CHECKING:
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+
 _PoolInput = TypeVar("_PoolInput")
 _PoolOutput = TypeVar("_PoolOutput")
+
+# One read-only archive handle per worker process. Opening the 5.6 GiB archive
+# for every statute eventually exposed transient schema-version reads and also
+# retained avoidable SQLite/Farchive state. The worker process is recycled by
+# ``_map_in_recycling_pool``; its handle therefore has the same bounded
+# lifetime as the source-read batch.
+_FALLBACK_SCAN_STORE: TransparentCorpusStore | None = None
+
+
+def _fallback_scan_store() -> TransparentCorpusStore:
+    """Return the process-local read-only corpus store used by scan workers."""
+
+    global _FALLBACK_SCAN_STORE
+    if _FALLBACK_SCAN_STORE is None:
+        from farchive import Farchive
+
+        from lawvm.finland.transparent_store import TransparentCorpusStore
+        from lawvm.tools.parse_bench import _archive_path
+
+        _FALLBACK_SCAN_STORE = TransparentCorpusStore(
+            Farchive(_archive_path(), readonly=True)
+        )
+    return _FALLBACK_SCAN_STORE
 
 
 def _map_in_recycling_pool(
@@ -300,14 +326,10 @@ class FallbackCoverageScanRow:
 
 
 def _scan_one(sid: str) -> FallbackCoverageScanRow | None:
-    from farchive import Farchive
-
     from lawvm.finland.johtolause.api import parse_clause
     from lawvm.finland.metadata import get_johtolause
-    from lawvm.finland.transparent_store import TransparentCorpusStore
-    from lawvm.tools.parse_bench import _archive_path
 
-    store = TransparentCorpusStore(Farchive(_archive_path(), readonly=True))
+    store = _fallback_scan_store()
     xb = store.read_source(sid) or store.read_amendment(sid)
     if not xb:
         return None
@@ -666,8 +688,11 @@ def census_fallback_coverage(
     if migratable_todo is None:
         migratable_todo = FI_FALLBACK_MIGRATABLE_TODO_V0
 
-    store = TransparentCorpusStore(Farchive(_archive_path(), readonly=True))
-    ids = store.list_statute_ids()
+    archive = Farchive(_archive_path(), readonly=True)
+    try:
+        ids = TransparentCorpusStore(archive).list_statute_ids()
+    finally:
+        archive.close()
     if limit:
         ids = ids[:limit]
 

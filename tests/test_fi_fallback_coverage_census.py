@@ -139,6 +139,37 @@ def test_parallel_census_uses_finite_bounded_pool_generations(
     assert imap_chunksizes == [2, 2]
 
 
+def test_scan_store_reuses_one_read_only_handle_per_process(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The scan worker does not reopen the multi-gigabyte archive per statute."""
+
+    archive_calls: list[tuple[object, bool]] = []
+
+    class FakeArchive:
+        def __init__(self, path: object, *, readonly: bool) -> None:
+            archive_calls.append((path, readonly))
+
+    class FakeStore:
+        def __init__(self, archive: FakeArchive) -> None:
+            self.archive = archive
+
+    import farchive
+    import lawvm.finland.transparent_store as transparent_store
+    import lawvm.tools.parse_bench as parse_bench
+
+    monkeypatch.setattr(coverage_census, "_FALLBACK_SCAN_STORE", None)
+    monkeypatch.setattr(farchive, "Farchive", FakeArchive)
+    monkeypatch.setattr(transparent_store, "TransparentCorpusStore", FakeStore)
+    monkeypatch.setattr(parse_bench, "_archive_path", lambda: "archive.farchive")
+
+    first = coverage_census._fallback_scan_store()
+    second = coverage_census._fallback_scan_store()
+
+    assert first is second
+    assert archive_calls == [("archive.farchive", True)]
+
+
 def _load_bearing_row(
     statute_id: str,
     *,
