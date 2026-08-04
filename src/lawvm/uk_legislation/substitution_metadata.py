@@ -443,3 +443,53 @@ def _expand_child_beginning_insert_targets_from_text(
         return None
     base = prov_str.rstrip()
     return [f"{base}({label})" for label in labels]
+
+
+def _expand_child_at_end_insert_targets_from_text(
+    prov_str: str,
+    extracted_text: Optional[str],
+) -> Optional[list[str]]:
+    """Expand a parent feed target for one explicitly named child end insert.
+
+    A common UK drafting shape says ``at the end of paragraph (c) add ...``
+    while the effect feed records the containing subsection (``s. 6(1)``).
+    The source names one child and an exact end boundary, so the safe target is
+    the parent citation plus that child label.  The helper deliberately admits
+    only one child, one bounded parenthetical aside, and an insert/add verb;
+    ranges, deictic references, and replacement prose remain residuals.
+    """
+    if not extracted_text:
+        return None
+    text = " ".join(str(extracted_text).split())
+    match = re.search(
+        r"\bat\s+the\s+end\s+of\s+"
+        r"(?P<child_kind>sub-?paragraph|paragraph|subsection|item)\s*"
+        r"\(\s*(?P<child_label>[0-9A-Za-z]+)\s*\)"
+        r"(?:\s*\([^()]{0,300}\))?\s*,?\s*"
+        r"(?:(?:there\s+(?:is|are|shall\s+be)\s+)?(?:add|added|insert|inserted))\b",
+        text,
+        flags=re.I,
+    )
+    if match is None:
+        return None
+    child_kind = re.sub(r"[^a-z]+", "", match.group("child_kind").lower())
+    if child_kind == "subparagraph":
+        child_kind = "subparagraph"
+    child_label = _clean_num(match.group("child_label"))
+    if not child_label:
+        return None
+    try:
+        parent_target = canonicalize_uk_address(_parse_affected_target(prov_str))
+    except ValueError:
+        return None
+    expected_parent_kind = {
+        "paragraph": "subsection",
+        "subparagraph": "paragraph",
+        "subsection": "section",
+        "item": "subparagraph",
+    }.get(child_kind)
+    if expected_parent_kind is None or _addr_leaf_kind(parent_target) != expected_parent_kind:
+        return None
+    if parent_target.special is not None:
+        return None
+    return [f"{prov_str.rstrip()}({child_label})"]

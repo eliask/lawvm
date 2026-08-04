@@ -22,24 +22,40 @@ from lawvm.uk_legislation.provision_extractor import (
     _INSTRUCTION_TEXT_CACHE,
     _build_extraction_context,
     _get_id_sequence,
+    _get_ref_sequence,
+    _instruction_text_before_amendment_container,
     _match_node,
+    _parse_ref,
     _sequence_tokens,
     extract_provision_element_from_bytes,
 )
 from lawvm.uk_legislation.nlp_parser import parse_fragment_substitution
+from lawvm.uk_legislation.lowering_actions import (
+    _is_uk_word_level_effect_type,
+    _uk_effect_type_action,
+)
 from lawvm.uk_legislation.source_state import (
     uk_affecting_act_article_schedule_payload_source_extracted,
     uk_affecting_act_block_amendment_payload_descendant_ref_rejection,
+    uk_affecting_act_block_amendment_target_source_selected,
     uk_affecting_act_compound_payload_only_block_amendment_selected,
     uk_affecting_act_compound_reference_split_fallback,
     uk_affecting_act_current_editorial_gap_enacted_source_selected,
+    uk_affecting_act_current_embedded_table_gap_enacted_source_selected,
+    uk_affecting_act_current_nonoperative_enacted_source_selected,
+    uk_affecting_act_current_placement_enacted_source_selected,
     uk_affecting_act_current_shell_enacted_source_selected,
+    uk_affecting_act_duplicate_structural_label_sibling_selected,
+    uk_affecting_act_shared_block_amendment_payload_for_placement_selected,
     uk_affecting_act_enacted_schedule_table_row_source_extracted,
     uk_affecting_act_implicit_first_subparagraph_context_ignored,
     uk_affecting_act_missing_current_enacted_source_selected,
     uk_affecting_act_nonaddressable_schedule_part_context_ignored,
     uk_affecting_act_outdented_child_source_selected,
     uk_affecting_act_parenthesized_range_source_extracted,
+    uk_affecting_act_parenthesized_source_suffix_operational_sibling_selected,
+    uk_affecting_act_parenthesized_source_suffix_ambiguous_rejected,
+    uk_affecting_act_parenthesized_source_suffix_selected,
     uk_affecting_act_same_level_parenthetical_source_component_selected,
     uk_affecting_act_single_unnumbered_schedule_context_ignored,
     uk_affecting_act_schedule_part_standalone_split_rejection,
@@ -100,6 +116,13 @@ _NON_SUBSTANTIVE_SHELL_LABEL_RE = re.compile(
     r"^[0-9A-Za-z]+(?:\([0-9A-Za-z]+\))?\s+"
 )
 _ASCII_LETTER_RE = re.compile(r"[A-Za-z]")
+_SHARED_BLOCK_AMENDMENT_PLACEMENT_RE = re.compile(
+    r"^\s*(?:[A-Za-z]\s+)?in\s+section\s+(?P<section>[0-9A-Za-z]+)\b"
+    r".{0,240}?\bafter\s+subsection\s*\((?P<anchor>[0-9A-Za-z]+)\)"
+    r"\s*,?\s*as\s+subsection\s*\((?P<inserted>[0-9A-Za-z]+)\)"
+    r"\s*[.;]?\s*$",
+    flags=re.I,
+)
 
 
 @dataclass(frozen=True)
@@ -141,6 +164,23 @@ class UKSelectedAffectingSource(NamedTuple):
 class UKSourceExtractionResult(NamedTuple):
     extracted_element: Optional[ET._Element]
     observations: tuple[dict[str, Any], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class UKSharedBlockAmendmentPlacement:
+    """Typed source-language parse for a shared-payload placement sibling."""
+
+    section_label: str
+    anchor_subsection_label: str
+    inserted_subsection_label: str
+
+
+class UKSharedPayloadSelection(NamedTuple):
+    payload_element: Optional[ET._Element]
+    observations: tuple[dict[str, Any], ...]
+
+
+_NO_SHARED_PAYLOAD_SELECTION = UKSharedPayloadSelection(None, ())
 
 
 _NO_SOURCE_EXTRACTION = UKSourceExtractionResult(extracted_element=None, observations=())
@@ -608,12 +648,114 @@ def _looks_like_source_effective_date_companion(text: str) -> bool:
 def _looks_like_operative_source_component(text: str) -> bool:
     return (
         re.search(
-            r"\b(?:substitute|insert|omit|repeal|replace|amend)\b",
+            r"\b(?:substitut\w*|insert\w*|omit\w*|repeal\w*|replac\w*|amend\w*)\b",
             " ".join((text or "").split()),
             flags=re.I,
         )
         is not None
     )
+
+
+def _source_table_descendant_count(el: Optional[ET._Element]) -> int:
+    """Count source table elements under one extracted provision."""
+    if el is None:
+        return 0
+    return sum(1 for node in el.iter() if _tag(node).lower() == "table")
+
+
+def _source_local_text(
+    el: ET._Element,
+    *,
+    structural_tags: frozenset[str],
+    is_root: bool = True,
+) -> str:
+    """Collect local source prose without nested provision/table content."""
+    parts: list[str] = []
+    if el.text:
+        parts.append(el.text)
+    for child in el:
+        tag = _tag(child)
+        if not is_root and tag in structural_tags:
+            if child.tail:
+                parts.append(child.tail)
+            continue
+        if tag in structural_tags or tag.lower() in {"table", "tabular"}:
+            if child.tail:
+                parts.append(child.tail)
+            continue
+        parts.append(
+            _source_local_text(
+                child,
+                structural_tags=structural_tags,
+                is_root=False,
+            )
+        )
+        if child.tail:
+            parts.append(child.tail)
+    return " ".join(" ".join(parts).split())
+
+
+def _source_following_table_owner_count(el: Optional[ET._Element]) -> int:
+    """Count structural source nodes that own a following-table payload."""
+    if el is None:
+        return 0
+    structural_tags = frozenset(
+        {
+            "P1",
+            "P2",
+            "P3",
+            "P4",
+            "P5",
+            "P6",
+            "P7",
+            "P8",
+            "P9",
+            "P10",
+            "P11",
+            "P12",
+            "Section",
+            "Subsection",
+            "Paragraph",
+        }
+    )
+    count = 0
+    for node in el.iter():
+        if _tag(node) not in structural_tags:
+            continue
+        text = _source_local_text(node, structural_tags=structural_tags)
+        if re.search(r"\bfollowing\s+table\b", text, flags=re.I) is None:
+            continue
+        if _source_table_descendant_count(node) > 0:
+            count += 1
+    return count
+
+
+def _looks_like_current_embedded_table_gap(
+    *,
+    current_el: Optional[ET._Element],
+    effect: UKEffectRecord,
+) -> bool:
+    """Recognize a candidate current-source table payload omission.
+
+    This is only a lane-selection prefilter.  It requires an insert/replace
+    effect, operative source wording, the explicit ``following table`` phrase,
+    and no table owned by the structural child carrying that phrase.  The
+    enacted lane is admitted only after the caller proves that the exact
+    enacted provision does contain that owned table.
+    """
+    if current_el is None:
+        return False
+    if _uk_effect_type_action(str(effect.effect_type or "")) not in {
+        "insert",
+        "replace",
+    }:
+        return False
+    normalized = " ".join(_extracted_element_text(current_el).split())
+    if not re.search(r"\bfollowing\s+table\b", normalized, flags=re.I):
+        return False
+    if _source_following_table_owner_count(current_el) > 0:
+        return False
+    return _looks_like_operative_source_component(normalized)
 
 
 def _same_level_parenthetical_source_component(
@@ -865,6 +1007,315 @@ def _extract_source_ref_with_schedule_part_context(
     return normalized_el
 
 
+def _parenthesized_source_suffix_recovery(
+    context: UKAffectingSourceContext,
+    effect: UKEffectRecord,
+    provision_ref: str,
+) -> UKSourceExtractionResult:
+    """Select a unique structural suffix from a flattened source citation.
+
+    Effects feeds occasionally concatenate sibling source branches into one
+    parenthesized path (``para. 11(1)(2)(a)``).  The recovery is deliberately
+    sequence-map-only: it considers suffixes of the typed parsed labels,
+    chooses the unique longest structural match, and otherwise returns the
+    unresolved result.  It never searches by prose or broadens to a parent.
+    """
+    if context.root is None or "(" not in provision_ref:
+        return _NO_SOURCE_EXTRACTION
+    # Compound citations carry a second typed container (usually a broad
+    # repeal/extent part).  Treating every untyped suffix as a child of the
+    # first schedule creates false ties such as ``Sch. 3 para. 3(4) Sch. 27
+    # Pt. 3(2)``.  Let the dedicated compound splitter establish the candidate
+    # set and retain its explicit split receipt instead.
+    if _compound_reference_parts(provision_ref) is not None:
+        return _NO_SOURCE_EXTRACTION
+    path = _parse_ref(provision_ref)
+    first_untyped = next(
+        (index for index, (kind, _label) in enumerate(path) if kind is None),
+        None,
+    )
+    if first_untyped is None or first_untyped < 2:
+        return _NO_SOURCE_EXTRACTION
+    if path[0][0] != "schedule" or path[1][0] != "paragraph":
+        return _NO_SOURCE_EXTRACTION
+    base_path = path[:first_untyped]
+    labels = tuple(
+        str(label)
+        for kind, label in path[first_untyped:]
+        if kind is None and str(label or "")
+    )
+    if len(labels) < 2:
+        return _NO_SOURCE_EXTRACTION
+
+    candidates: list[tuple[int, int, int, ET._Element]] = []
+    for start in range(len(labels)):
+        for end in range(start + 1, len(labels) + 1):
+            candidate_path = (
+                *base_path,
+                *((None, label) for label in labels[start:end]),
+            )
+            sequence = _get_ref_sequence(candidate_path)
+            candidate = context.sequence_map.get(sequence)
+            if candidate is None or not (candidate.get("id") or candidate.get("Id")):
+                continue
+            if _tag(candidate) in {"BlockAmendment", "InlineAmendment"}:
+                continue
+            candidates.append((end - start, start, end, candidate))
+    if not candidates:
+        return _NO_SOURCE_EXTRACTION
+    longest = max(length for length, _start, _end, _candidate in candidates)
+    longest_candidates = [
+        (start, end, candidate)
+        for length, start, end, candidate in candidates
+        if length == longest
+    ]
+    if len({id(candidate) for _start, _end, candidate in longest_candidates}) != 1:
+        # A narrow, source-owned exception to the ordinary ambiguity rule.  A
+        # few archived UK instruments preserve an omitted branch as a dot-only
+        # P3 while the feed flattens it together with the operative sibling
+        # (for example Sch. 2 para. 13(1)(a)(2)(d)).  The canonical fragment
+        # parser must prove that exactly one candidate belongs to the effect's
+        # action family; every other candidate must be a typed non-substantive
+        # shell.  Otherwise the tie remains unresolved below.
+        effect_action = _uk_effect_type_action(str(effect.effect_type or ""))
+        operational: list[tuple[int, int, ET._Element]] = []
+        non_substantive: list[ET._Element] = []
+        for start, end, candidate in longest_candidates:
+            candidate_text = _text_content(candidate)
+            candidate_num = _direct_structural_num(candidate)
+            candidate_shell_text = " ".join(candidate_text.split()).strip()
+            if candidate_num:
+                # ``_text_content`` carries both ``Pnumber`` and the leading
+                # number in ``Text`` for these XML shells (``d d . . .``).
+                # Remove the structural label occurrences before applying the
+                # existing dot-leader classifier; never classify arbitrary
+                # prose by punctuation alone.
+                prefix = f"{candidate_num} "
+                while candidate_shell_text.lower().startswith(prefix.lower()):
+                    candidate_shell_text = candidate_shell_text[len(prefix) :].lstrip()
+            if _looks_like_non_substantive_shell_text(candidate_shell_text):
+                non_substantive.append(candidate)
+                continue
+            fragments = parse_fragment_substitution(candidate_text)
+            normalized_text = " ".join(candidate_text.split()).lower()
+            action_matches = (
+                effect_action == "insert" and "insert" in normalized_text
+            ) or (
+                effect_action == "replace"
+                and any(
+                    marker in normalized_text
+                    for marker in ("substitut", "replac", "omit", "repeal")
+                )
+            ) or (
+                effect_action == "repeal"
+                and any(
+                    marker in normalized_text
+                    for marker in ("repeal", "omit", "delete", "ceas")
+                )
+            )
+            if fragments and action_matches:
+                operational.append((start, end, candidate))
+        if (
+            effect_action
+            and len(operational) == 1
+            and len(non_substantive) == len(longest_candidates) - 1
+        ):
+            selected_start, selected_end, selected = operational[0]
+            base_text = provision_ref.split("(", 1)[0].strip()
+            normalized_ref = (
+                f"{base_text}"
+                f"{''.join(f'({label})' for label in labels[selected_start:selected_end])}"
+            )
+            observation = (
+                uk_affecting_act_parenthesized_source_suffix_operational_sibling_selected(
+                    effect_id=str(effect.effect_id or ""),
+                    affecting_act_id=str(effect.affecting_act_id or ""),
+                    affecting_provisions=str(effect.affecting_provisions or ""),
+                    locator=context.locator,
+                    authority_layer=context.authority_layer,
+                    normalized_affecting_provisions=normalized_ref,
+                    extracted_element_id=str(
+                        selected.get("id") or selected.get("Id") or ""
+                    ),
+                    extracted_element_tag=_tag(selected),
+                    candidate_element_ids=[
+                        str(candidate.get("id") or candidate.get("Id") or "")
+                        for _start, _end, candidate in longest_candidates
+                    ],
+                    non_substantive_candidate_ids=[
+                        str(candidate.get("id") or candidate.get("Id") or "")
+                        for candidate in non_substantive
+                    ],
+                    effect_action=effect_action,
+                )
+            )
+            return UKSourceExtractionResult(selected, (observation,))
+    candidate_ids = [
+        str(candidate.get("id") or candidate.get("Id") or "")
+        for _start, _end, candidate in longest_candidates
+    ]
+    if len({id(candidate) for _start, _end, candidate in longest_candidates}) != 1:
+        observation = uk_affecting_act_parenthesized_source_suffix_ambiguous_rejected(
+            effect_id=str(effect.effect_id or ""),
+            affecting_act_id=str(effect.affecting_act_id or ""),
+            affecting_provisions=str(effect.affecting_provisions or ""),
+            locator=context.locator,
+            authority_layer=context.authority_layer,
+            candidate_element_ids=candidate_ids,
+            candidate_length=longest,
+        )
+        return UKSourceExtractionResult(None, (observation,))
+    selected_start, selected_end, selected = longest_candidates[0]
+    base_text = provision_ref.split("(", 1)[0].strip()
+    normalized_ref = f"{base_text}{''.join(f'({label})' for label in labels[selected_start:selected_end])}"
+    dropped_prefix = "".join(f"({label})" for label in labels[:selected_start])
+    dropped_suffix = "".join(f"({label})" for label in labels[selected_end:])
+    observation = uk_affecting_act_parenthesized_source_suffix_selected(
+        effect_id=str(effect.effect_id or ""),
+        affecting_act_id=str(effect.affecting_act_id or ""),
+        affecting_provisions=str(effect.affecting_provisions or ""),
+        locator=context.locator,
+        authority_layer=context.authority_layer,
+        normalized_affecting_provisions=normalized_ref,
+        extracted_element_id=str(selected.get("id") or selected.get("Id") or ""),
+        extracted_element_tag=_tag(selected),
+        dropped_parenthesized_prefix=dropped_prefix,
+        dropped_parenthesized_suffix=dropped_suffix,
+    )
+    return UKSourceExtractionResult(selected, (observation,))
+
+
+def _duplicate_structural_label_sibling_recovery(
+    context: UKAffectingSourceContext,
+    effect: UKEffectRecord,
+    provision_ref: str,
+) -> UKSourceExtractionResult:
+    """Recover a cited sibling when official XML repeats one visible label.
+
+    This is intentionally source-lane-only.  The resolver starts from the
+    exact parsed parent path, considers only its direct structural children,
+    and admits a unique candidate whose first-level amendment payload labels
+    cover the typed affected-target suffix.  The ordinary lowering parser still
+    owns the resulting legal operation.
+    """
+    if context.root is None or context.parent_map is None:
+        return _NO_SOURCE_EXTRACTION
+    path = _parse_ref(provision_ref)
+    if len(path) < 3 or path[-1][0] is not None:
+        return _NO_SOURCE_EXTRACTION
+    requested_label = _clean_num(str(path[-1][1] or ""))
+    if not requested_label:
+        return _NO_SOURCE_EXTRACTION
+    parent_sequence = _get_ref_sequence(path[:-1])
+    parent = context.sequence_map.get(parent_sequence)
+    if parent is None:
+        return _NO_SOURCE_EXTRACTION
+    structural_children = tuple(
+        child
+        for child in _direct_structural_children(parent)
+        if str(child.get("id") or child.get("Id") or "")
+    )
+    candidate_children = tuple(
+        child
+        for child in structural_children
+        if _clean_num(_direct_structural_num(child)).lower() == requested_label.lower()
+    )
+    if len(candidate_children) < 2:
+        # Some official XML snapshots duplicate one visible child label while
+        # the effects feed calls the later branch by its intended label (for
+        # example two ``a`` nodes cited as ``(a)`` and ``(b)``).  Keep the
+        # candidate set exact: recover only when there is one repeated-label
+        # group under this parent and no candidate bears the requested label.
+        by_label: dict[str, list[ET._Element]] = {}
+        for child in structural_children:
+            child_label = _clean_num(_direct_structural_num(child)).lower()
+            if child_label:
+                by_label.setdefault(child_label, []).append(child)
+        duplicate_groups = [
+            tuple(group)
+            for label, group in by_label.items()
+            if len(group) >= 2 and label != requested_label.lower()
+        ]
+        if len(duplicate_groups) == 1:
+            candidate_children = duplicate_groups[0]
+    candidate_ids = [
+        str(child.get("id") or child.get("Id") or "") for child in candidate_children
+    ]
+    if len(candidate_children) < 2 or len(set(candidate_ids)) != len(candidate_ids):
+        return _NO_SOURCE_EXTRACTION
+
+    from lawvm.uk_legislation.target_parser import _parse_affected_target
+
+    target = _parse_affected_target(str(effect.affected_provisions or ""))
+    target_suffix_labels = [
+        _clean_num(str(label or ""))
+        for _kind, label in target.path[1:]
+        if _clean_num(str(label or ""))
+    ]
+    if not target_suffix_labels:
+        return _NO_SOURCE_EXTRACTION
+    effect_action = _uk_effect_type_action(str(effect.effect_type or ""))
+    if not effect_action:
+        return _NO_SOURCE_EXTRACTION
+
+    operational: list[tuple[ET._Element, list[str]]] = []
+    for candidate in candidate_children:
+        containers = tuple(
+            descendant
+            for descendant in candidate.iter()
+            if _tag(descendant) in {"BlockAmendment", "InlineAmendment"}
+        )
+        if len(containers) != 1:
+            continue
+        payload_labels = [
+            _clean_num(_direct_structural_num(payload))
+            for payload in _direct_structural_children(containers[0])
+            if _clean_num(_direct_structural_num(payload))
+        ]
+        if sorted(payload_labels) != sorted(target_suffix_labels):
+            continue
+        normalized_text = " ".join(_text_content(candidate).split()).lower()
+        # These markers are only candidate prefilters.  Structural payload
+        # geometry above is the typed witness, and the lowering parser remains
+        # the authority for the emitted operation.
+        action_marker = {
+            "insert": "insert" in normalized_text,
+            "replace": any(
+                marker in normalized_text
+                for marker in ("substitut", "replac", "omit", "repeal")
+            ),
+            "repeal": any(
+                marker in normalized_text
+                for marker in ("repeal", "omit", "delete", "ceas")
+            ),
+        }.get(effect_action, False)
+        if action_marker:
+            operational.append((candidate, payload_labels))
+    if len(operational) != 1:
+        return _NO_SOURCE_EXTRACTION
+
+    selected, payload_labels = operational[0]
+    selected_id = str(selected.get("id") or selected.get("Id") or "")
+    parent_id = str(parent.get("id") or parent.get("Id") or "")
+    observation = uk_affecting_act_duplicate_structural_label_sibling_selected(
+        effect_id=str(effect.effect_id or ""),
+        affecting_act_id=str(effect.affecting_act_id or ""),
+        affected_provisions=str(effect.affected_provisions or ""),
+        affecting_provisions=provision_ref,
+        locator=context.locator,
+        authority_layer=context.authority_layer,
+        parent_element_id=parent_id,
+        requested_label=requested_label,
+        candidate_element_ids=candidate_ids,
+        selected_element_id=selected_id,
+        selected_element_tag=_tag(selected),
+        payload_labels=payload_labels,
+        target_suffix_labels=target_suffix_labels,
+        effect_action=effect_action,
+    )
+    return UKSourceExtractionResult(selected, (observation,))
+
+
 def _source_range_child_with_context(
     context: UKAffectingSourceContext,
     el: ET._Element,
@@ -973,6 +1424,199 @@ def _single_amendment_child_source(
     return UKSourceExtractionResult(selected, (observation,))
 
 
+def parse_uk_shared_block_amendment_placement(
+    text: str,
+) -> Optional[UKSharedBlockAmendmentPlacement]:
+    """Parse one explicit ``in section … as subsection …`` placement clause.
+
+    This parser owns only the source-language placement witness.  It does not
+    decide a replay action or an insertion position; callers must still bind
+    the parsed section/subsection to the typed effect target and prove the
+    unique sibling payload geometry.
+    """
+    normalized = " ".join((text or "").split()).strip()
+    if not normalized:
+        return None
+    match = _SHARED_BLOCK_AMENDMENT_PLACEMENT_RE.fullmatch(normalized)
+    if match is None:
+        return None
+    section_label = _clean_num(match.group("section"))
+    anchor_label = _clean_num(match.group("anchor"))
+    inserted_label = _clean_num(match.group("inserted"))
+    if not section_label or not anchor_label or not inserted_label:
+        return None
+    return UKSharedBlockAmendmentPlacement(
+        section_label=section_label,
+        anchor_subsection_label=anchor_label,
+        inserted_subsection_label=inserted_label,
+    )
+
+
+def shared_block_amendment_payload_for_placement(
+    context: UKAffectingSourceContext,
+    effect: UKEffectRecord,
+    extracted_el: Optional[ET._Element],
+) -> UKSharedPayloadSelection:
+    """Select a sole sibling payload for an explicit placement instruction.
+
+    Some UK instruments put the inserted provision under one numbered source
+    paragraph and put its destinations under sibling paragraphs.  The effects
+    feed cites the destination paragraph, so ordinary extraction returns an
+    instruction as if it were payload.  This recovery is accepted only for a
+    typed placement parse, an exact affected section/subsection match, one
+    preceding same-container sibling with exactly one ``BlockAmendment`` and
+    one blank-labelled structural child, and no competing amendment sibling.
+    """
+    if (
+        extracted_el is None
+        or context.parent_map is None
+        or _tag(extracted_el) not in {"P3", "P4"}
+        or _uk_effect_type_action(str(effect.effect_type or "")) != "insert"
+    ):
+        return _NO_SHARED_PAYLOAD_SELECTION
+    placement = parse_uk_shared_block_amendment_placement(_text_content(extracted_el))
+    if placement is None:
+        return _NO_SHARED_PAYLOAD_SELECTION
+
+    from lawvm.uk_legislation.target_parser import _parse_affected_target
+
+    target = _parse_affected_target(str(effect.affected_provisions or ""))
+    if len(target.path) != 2:
+        return _NO_SHARED_PAYLOAD_SELECTION
+    (target_kind, target_section), (leaf_kind, target_leaf) = target.path
+    if (
+        target_kind != "section"
+        or _clean_num(str(target_section)) != placement.section_label
+        or leaf_kind != "subsection"
+        or _clean_num(str(target_leaf)) != placement.inserted_subsection_label
+    ):
+        return _NO_SHARED_PAYLOAD_SELECTION
+
+    # The extraction context deliberately maps each node to its immediate XML
+    # parent.  In the published XML a cited placement P3 is commonly wrapped
+    # by P3para/P2para before reaching its structural P2 sibling.  Climb only
+    # through those non-structural carriers; never search the whole source
+    # tree or treat a parent-level text match as a payload claim.
+    selected_parent = context.parent_map.get(extracted_el)
+    structural_parent_tags = {
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "Section",
+        "Subsection",
+        "Paragraph",
+    }
+    while (
+        selected_parent is not None
+        and _tag(selected_parent) not in structural_parent_tags
+    ):
+        selected_parent = context.parent_map.get(selected_parent)
+    if selected_parent is None or _tag(selected_parent) not in {"P2", "Subsection"}:
+        return _NO_SHARED_PAYLOAD_SELECTION
+    containing_parent = context.parent_map.get(selected_parent)
+    if containing_parent is None:
+        return _NO_SHARED_PAYLOAD_SELECTION
+    structural_siblings = tuple(
+        child
+        for child in containing_parent
+        if _tag(child) in {"P1", "P2", "P3", "P4", "P5", "P6", "Paragraph", "Subsection"}
+    )
+    try:
+        selected_index = structural_siblings.index(selected_parent)
+    except ValueError:
+        return _NO_SHARED_PAYLOAD_SELECTION
+
+    amendment_sibling_ids: list[str] = []
+    amendment_sibling_count = 0
+    payload_candidates: list[tuple[ET._Element, ET._Element, ET._Element]] = []
+    for sibling_index, sibling in enumerate(structural_siblings):
+        if sibling_index >= selected_index:
+            continue
+        amendment_containers = tuple(
+            node
+            for node in sibling.iter()
+            if _tag(node) in {"BlockAmendment", "InlineAmendment"}
+        )
+        if not amendment_containers:
+            continue
+        amendment_sibling_count += 1
+        sibling_id = str(sibling.get("id") or sibling.get("Id") or "")
+        if sibling_id:
+            amendment_sibling_ids.append(sibling_id)
+        if len(amendment_containers) != 1:
+            continue
+        amendment_container = amendment_containers[0]
+        payload_children = tuple(
+            child
+            for child in amendment_container
+            if _tag(child)
+            in {"P1", "P2", "P3", "P4", "P5", "P6", "Section", "Subsection", "Paragraph"}
+        )
+        if len(payload_children) != 1:
+            continue
+        payload_child = payload_children[0]
+        if _clean_num(_direct_structural_num(payload_child)):
+            continue
+        lead_in = " ".join(_instruction_text_before_amendment_container(sibling).split())
+        if not re.search(r"\bfollowing\s+subsection\b", lead_in, flags=re.I):
+            continue
+        payload_candidates.append((sibling, amendment_container, payload_child))
+
+    if amendment_sibling_count != 1 or len(payload_candidates) != 1:
+        return _NO_SHARED_PAYLOAD_SELECTION
+    payload_source, amendment_container, payload_child = payload_candidates[0]
+    payload_source_id = str(payload_source.get("id") or payload_source.get("Id") or "")
+    placement_instruction_id = str(extracted_el.get("id") or extracted_el.get("Id") or "")
+    amendment_container_id = str(
+        amendment_container.get("id") or amendment_container.get("Id") or ""
+    )
+    if not payload_source_id or not placement_instruction_id:
+        return _NO_SHARED_PAYLOAD_SELECTION
+
+    # The source payload is intentionally blank-labelled: the following
+    # placement sibling supplies the inserted subsection label.  Return a
+    # detached witness clone with that typed label filled in; the parsed source
+    # tree remains immutable, and the ordinary payload normalizer can now
+    # consume the exact structural node without falling back to instruction
+    # prose.
+    payload_element = copy.deepcopy(payload_child)
+    payload_number = next(
+        (
+            child
+            for child in payload_element
+            if _tag(child) in {"Pnumber", "Number"}
+        ),
+        None,
+    )
+    if payload_number is None:
+        return _NO_SHARED_PAYLOAD_SELECTION
+    payload_number.text = placement.inserted_subsection_label
+
+    observation = uk_affecting_act_shared_block_amendment_payload_for_placement_selected(
+        effect_id=str(effect.effect_id or ""),
+        affecting_act_id=str(effect.affecting_act_id or ""),
+        affected_provisions=str(effect.affected_provisions or ""),
+        affecting_provisions=str(effect.affecting_provisions or ""),
+        locator=context.locator,
+        authority_layer=context.authority_layer,
+        placement_instruction_id=placement_instruction_id,
+        placement_instruction_tag=_tag(extracted_el),
+        placement_instruction_text_preview=_source_preview(_text_content(extracted_el)),
+        payload_source_id=payload_source_id,
+        payload_source_tag=_tag(payload_source),
+        payload_container_tag=_tag(amendment_container),
+        payload_container_id=amendment_container_id,
+        candidate_source_ids=amendment_sibling_ids,
+        target_section_label=placement.section_label,
+        target_anchor_subsection_label=placement.anchor_subsection_label,
+        target_inserted_subsection_label=placement.inserted_subsection_label,
+    )
+    return UKSharedPayloadSelection(payload_element, (observation,))
+
+
 def _payload_source_instruction_ancestor(
     context: UKAffectingSourceContext,
     el: ET._Element,
@@ -1056,6 +1700,116 @@ def _block_amendment_payload_descendant_source_rejection(
         if source_instruction_ancestor is not None
         else "",
     )
+
+
+_SOURCE_PAYLOAD_TARGET_KIND_BY_TAG = {
+    "Section": "section",
+    "P1": "section",
+    "Article": "section",
+    "Rule": "section",
+    "Regulation": "section",
+    "Subsection": "subsection",
+    "P2": "subsection",
+    "Paragraph": "paragraph",
+    "P3": "paragraph",
+    "Subparagraph": "subparagraph",
+    "P4": "subparagraph",
+    "Item": "item",
+    "P5": "item",
+    "P6": "subitem",
+}
+
+
+def _affected_target_root_witness(effect: UKEffectRecord) -> tuple[str, str] | None:
+    """Return the typed top-level affected target step for source matching.
+
+    ``target_parser`` imports heading helpers that in turn import this module,
+    so the import is deliberately local. This helper only validates a source
+    witness; it does not authorize a replay operation.
+    """
+    from lawvm.uk_legislation.target_parser import _parse_affected_target
+
+    target = _parse_affected_target(str(effect.affected_provisions or ""))
+    if not target.path:
+        return None
+    kind, label = target.path[0]
+    normalized_label = _clean_num(str(label or ""))
+    if not kind or not normalized_label:
+        return None
+    return str(kind), normalized_label
+
+
+def _block_amendment_target_source_recovery(
+    context: UKAffectingSourceContext,
+    effect: UKEffectRecord,
+    el: Optional[ET._Element],
+    rejection: dict[str, Any] | None,
+) -> UKSourceExtractionResult | None:
+    """Recover one exact source instruction from an anonymous payload hit.
+
+    The recovery is intentionally narrow: the rejected element must have one
+    source-instruction ancestor, that ancestor must contain one amendment
+    container, and exactly one first-level structural payload target must match
+    the affected target's top-level typed kind and label. No text predicate or
+    broad ancestor fallback may admit the source.
+    """
+    if rejection is None or el is None:
+        return None
+    source_instruction_ancestor = _payload_source_instruction_ancestor(context, el)
+    if source_instruction_ancestor is None:
+        return None
+    amendment_container = _first_amendment_container(source_instruction_ancestor)
+    if amendment_container is None:
+        return None
+    target_witness = _affected_target_root_witness(effect)
+    if target_witness is None:
+        return None
+    target_kind, target_label = target_witness
+
+    payload_candidates: list[ET._Element] = []
+    seen_ids: set[int] = set()
+    for candidate in _direct_structural_children(amendment_container):
+        candidate_identity = id(candidate)
+        if candidate_identity in seen_ids:
+            continue
+        seen_ids.add(candidate_identity)
+        candidate_kind = _SOURCE_PAYLOAD_TARGET_KIND_BY_TAG.get(_tag(candidate))
+        candidate_label = _clean_num(_direct_structural_num(candidate))
+        if candidate_kind == target_kind and candidate_label == target_label:
+            payload_candidates.append(candidate)
+    if len(payload_candidates) != 1:
+        return None
+
+    payload_target = payload_candidates[0]
+    source_instruction_id = str(
+        source_instruction_ancestor.get("id") or source_instruction_ancestor.get("Id") or ""
+    )
+    if not source_instruction_id:
+        return None
+    observation = uk_affecting_act_block_amendment_target_source_selected(
+        effect_id=str(effect.effect_id or ""),
+        affecting_act_id=str(effect.affecting_act_id or ""),
+        affected_provisions=str(effect.affected_provisions or ""),
+        affecting_provisions=str(effect.affecting_provisions or ""),
+        locator=context.locator,
+        authority_layer=context.authority_layer,
+        source_instruction_ancestor_tag=_tag(source_instruction_ancestor),
+        source_instruction_ancestor_id=source_instruction_id,
+        source_instruction_ancestor_label=_clean_num(
+            _direct_structural_num(source_instruction_ancestor)
+        ),
+        source_instruction_ancestor_text_preview=_source_preview(
+            _text_content(source_instruction_ancestor)
+        ),
+        payload_container_tag=_tag(amendment_container),
+        payload_target_tag=_tag(payload_target),
+        payload_target_id=str(payload_target.get("id") or payload_target.get("Id") or ""),
+        payload_target_label=_clean_num(_direct_structural_num(payload_target)),
+        rejected_extracted_tag=str(rejection.get("extracted_tag") or ""),
+        rejected_extracted_label=str(rejection.get("extracted_label") or ""),
+        rejected_extracted_text_preview=str(rejection.get("extracted_text_preview") or ""),
+    )
+    return UKSourceExtractionResult(source_instruction_ancestor, (observation,))
 
 
 def _schedule_part_context_normalized_ref(provision_ref: str) -> tuple[str, str] | None:
@@ -1578,7 +2332,46 @@ def _extract_from_affecting_source_context_with_observations(
     context: UKAffectingSourceContext,
     effect: UKEffectRecord,
 ) -> UKSourceExtractionResult:
-    provision_ref = str(effect.affecting_provisions or "")
+    # Historical source-chain claims can carry a typed source instruction and
+    # a separately cited complete payload (for example s.57 → Sch.6).  Once
+    # that carrier exists, extraction follows the declared payload reference;
+    # it never re-derives payload ownership from the instruction's surface or
+    # from the current consolidation.  Diagnostics still retain the original
+    # affecting_provisions witness through the effect object.
+    provision_ref = str(
+        effect.source_payload_provision or effect.affecting_provisions or ""
+    )
+    # This citation shape is a deliberate source-language construction, not a
+    # generic parenthetical-suffix recovery.  Prefer its typed normalized
+    # schedule reference before the broader suffix recognizer so the evidence
+    # ledger records the precise ``(1)``-omission rule that supplied the source
+    # witness.
+    implicit_first_ref = _implicit_first_subparagraph_context_normalized_ref(provision_ref)
+    if implicit_first_ref is not None:
+        implicit_first_el = _extract_from_affecting_source_context(
+            context,
+            implicit_first_ref,
+        )
+        if implicit_first_el is not None:
+            observation = uk_affecting_act_implicit_first_subparagraph_context_ignored(
+                effect_id=str(effect.effect_id or ""),
+                affecting_act_id=str(effect.affecting_act_id or ""),
+                affecting_provisions=provision_ref,
+                locator=context.locator,
+                authority_layer=context.authority_layer,
+                normalized_affecting_provisions=implicit_first_ref,
+                extracted_element_id=str(
+                    implicit_first_el.get("id") or implicit_first_el.get("Id") or ""
+                ),
+            )
+            return UKSourceExtractionResult(implicit_first_el, (observation,))
+    suffix_recovery = _parenthesized_source_suffix_recovery(
+        context,
+        effect,
+        provision_ref,
+    )
+    if suffix_recovery.extracted_element is not None or suffix_recovery.observations:
+        return suffix_recovery
     el = _extract_from_affecting_source_context(context, provision_ref)
     if el is not None:
         same_level_component = _same_level_parenthetical_source_component(
@@ -1626,6 +2419,27 @@ def _extract_from_affecting_source_context_with_observations(
                             ),
                         ),
                     )
+                if first_el is not None and second_el is None and first_el is not el:
+                    # The greedy full citation can land inside a payload while
+                    # the second typed component is a broad part/table witness
+                    # that has no addressable node.  The exact first component
+                    # remains the only source instruction candidate; preserve
+                    # the existing compound receipt rather than returning the
+                    # anonymous payload descendant.
+                    return UKSourceExtractionResult(
+                        first_el,
+                        (
+                            _compound_reference_split_observation(
+                                context=context,
+                                effect=effect,
+                                first_part=first_part,
+                                second_part=second_part,
+                                selected_part="first",
+                                split_el=first_el,
+                            ),
+                            *second_observations,
+                        ),
+                    )
                 if second_el is not None and second_el is not el:
                     second_el, payload_only_observations = _compound_payload_only_amendment_container(
                         context,
@@ -1640,6 +2454,14 @@ def _extract_from_affecting_source_context_with_observations(
                         second_el,
                     )
                     if payload_descendant_rejection is not None:
+                        recovered = _block_amendment_target_source_recovery(
+                            context,
+                            effect,
+                            second_el,
+                            payload_descendant_rejection,
+                        )
+                        if recovered is not None:
+                            return recovered
                         return UKSourceExtractionResult(None, (payload_descendant_rejection,))
                     return UKSourceExtractionResult(
                         second_el,
@@ -1669,8 +2491,24 @@ def _extract_from_affecting_source_context_with_observations(
             )
             if outdented_el is not None:
                 return UKSourceExtractionResult(outdented_el, outdented_observations)
+            recovered = _block_amendment_target_source_recovery(
+                context,
+                effect,
+                el,
+                payload_descendant_rejection,
+            )
+            if recovered is not None:
+                return recovered
             return UKSourceExtractionResult(None, (payload_descendant_rejection,))
         return UKSourceExtractionResult(el, ())
+
+    duplicate_label_recovery = _duplicate_structural_label_sibling_recovery(
+        context,
+        effect,
+        provision_ref,
+    )
+    if duplicate_label_recovery.extracted_element is not None:
+        return duplicate_label_recovery
 
     range_el, range_observations = _extract_parenthesized_range_source(context, effect)
     if range_el is not None:
@@ -1765,6 +2603,14 @@ def _extract_from_affecting_source_context_with_observations(
                 split_el,
             )
             if payload_descendant_rejection is not None:
+                recovered = _block_amendment_target_source_recovery(
+                    context,
+                    effect,
+                    split_el,
+                    payload_descendant_rejection,
+                )
+                if recovered is not None:
+                    return recovered
                 return UKSourceExtractionResult(None, (payload_descendant_rejection,))
             observation = _compound_reference_split_observation(
                 context=context,
@@ -1826,6 +2672,33 @@ def _looks_like_non_substantive_shell_element(el: Optional[ET._Element]) -> bool
             _looks_like_non_substantive_shell_text(_text_content(child))
             for child in children
         )
+    # Current UK XML occasionally carries a provision shell whose only
+    # surviving text is its structural label (for example ``181``).  The
+    # dotted TOC-shell detector above deliberately does not classify a bare
+    # label, but treating that label as operative source would make the
+    # source-first lane compile a payload-free fragment while the enacted XML
+    # still contains the actual amendatory instruction.  Keep this recovery
+    # narrow: only a numbered structural element whose complete surface is
+    # exactly its own structural number is eligible for the enacted-source
+    # lane; a heading/body containing any additional text remains untouched.
+    if _tag(el) in {
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10",
+        "P11",
+        "P12",
+    }:
+        normalized = " ".join(_extracted_element_text(el).split()).strip()
+        structural_num = " ".join(_direct_structural_num(el).split()).strip()
+        if normalized and structural_num and normalized == structural_num:
+            return True
     return _looks_like_non_substantive_shell_text(_extracted_element_text(el))
 
 
@@ -1836,6 +2709,12 @@ def _looks_like_specified_provisions_editorial_gap_text(text: str) -> bool:
         and "substitute" in normalized
         and ". . . ." in normalized
     )
+
+
+def _looks_like_editorial_ellipsis_gap(text: str) -> bool:
+    """Return true for a substantive source fragment containing dot gaps."""
+    normalized = " ".join((text or "").split())
+    return ". . ." in normalized or "..." in normalized
 
 
 def _specified_provisions_editorial_gap_is_filled_by_enacted(
@@ -1867,7 +2746,42 @@ def _select_enacted_source_for_current_shell(
     current_editorial_gap_candidate = _looks_like_specified_provisions_editorial_gap_text(
         _extracted_element_text(current_el),
     )
-    if not current_missing and not current_shell and not current_editorial_gap_candidate:
+    current_shared_placement_candidate = (
+        current_el is not None
+        and _uk_effect_type_action(str(effect.effect_type or "")) == "insert"
+        and parse_uk_shared_block_amendment_placement(_text_content(current_el))
+        is not None
+    )
+    current_embedded_table_gap_candidate = _looks_like_current_embedded_table_gap(
+        current_el=current_el,
+        effect=effect,
+    )
+    current_text = _extracted_element_text(current_el)
+    normalized_effect_type = " ".join(
+        str(effect.effect_type or "").strip().lower().split()
+    )
+    source_lane_action = _uk_effect_type_action(normalized_effect_type)
+    if source_lane_action is None and "renumber" in normalized_effect_type:
+        source_lane_action = "replace"
+    current_nonoperative_candidate = (
+        current_el is not None
+        and not current_shell
+        and not current_missing
+        and not _is_uk_word_level_effect_type(str(effect.effect_type or ""))
+        and source_lane_action in {"insert", "replace", "repeal"}
+        and (
+            not _looks_like_operative_source_component(current_text)
+            or _looks_like_editorial_ellipsis_gap(current_text)
+        )
+    )
+    if (
+        not current_missing
+        and not current_shell
+        and not current_editorial_gap_candidate
+        and not current_shared_placement_candidate
+        and not current_embedded_table_gap_candidate
+        and not current_nonoperative_candidate
+    ):
         return UKSelectedAffectingSource(current_context, current_el, ())
 
     act_id = str(effect.affecting_act_id or "")
@@ -1907,6 +2821,7 @@ def _select_enacted_source_for_current_shell(
     if (
         _compound_reference_parts(provision_ref) is not None
         or _parenthesized_range_source_ref(provision_ref) is not None
+        or current_shared_placement_candidate
     ):
         enacted_el, enacted_source_observations = (
             _extract_from_affecting_source_context_with_observations(
@@ -1939,6 +2854,84 @@ def _select_enacted_source_for_current_shell(
     enacted_text = _extracted_element_text(enacted_el)
     if enacted_el is None or _looks_like_non_substantive_shell_element(enacted_el):
         return UKSelectedAffectingSource(current_context, current_el, ())
+
+    if current_shared_placement_candidate:
+        enacted_payload_selection = shared_block_amendment_payload_for_placement(
+            enacted_context,
+            effect,
+            enacted_el,
+        )
+        if enacted_payload_selection.payload_element is None:
+            # The enacted lane is only a candidate until the exact payload
+            # geometry is proven.  Preserve the current source rather than
+            # promoting a merely similar placement instruction.
+            return UKSelectedAffectingSource(current_context, current_el, ())
+        observation = uk_affecting_act_current_placement_enacted_source_selected(
+            effect_id=str(effect.effect_id or ""),
+            affecting_act_id=act_id,
+            affecting_provisions=str(effect.affecting_provisions or ""),
+            current_locator=current_context.locator,
+            enacted_locator=enacted_context.locator,
+            current_source_size=current_context.source_size,
+            enacted_source_size=enacted_context.source_size,
+            current_text_preview=_preview_source_text(_extracted_element_text(current_el)),
+            enacted_text_preview=_preview_source_text(enacted_text),
+        )
+        return UKSelectedAffectingSource(
+            enacted_context,
+            enacted_el,
+            (observation, *enacted_source_observations),
+        )
+
+    enacted_table_count = _source_following_table_owner_count(enacted_el)
+    current_table_count = _source_following_table_owner_count(current_el)
+    if current_embedded_table_gap_candidate and enacted_table_count > 0:
+        observation = uk_affecting_act_current_embedded_table_gap_enacted_source_selected(
+            effect_id=str(effect.effect_id or ""),
+            affecting_act_id=act_id,
+            affecting_provisions=str(effect.affecting_provisions or ""),
+            current_locator=current_context.locator,
+            enacted_locator=enacted_context.locator,
+            current_source_size=current_context.source_size,
+            enacted_source_size=enacted_context.source_size,
+            current_text_preview=_preview_source_text(current_text),
+            enacted_text_preview=_preview_source_text(enacted_text),
+            current_table_count=current_table_count,
+            enacted_table_count=enacted_table_count,
+        )
+        return UKSelectedAffectingSource(
+            enacted_context,
+            enacted_el,
+            (observation, *enacted_source_observations),
+        )
+
+    if current_nonoperative_candidate:
+        enacted_has_operative_source = _looks_like_operative_source_component(enacted_text)
+        enacted_has_no_ellipsis_gap = not _looks_like_editorial_ellipsis_gap(enacted_text)
+        if not enacted_has_operative_source or not enacted_has_no_ellipsis_gap:
+            return UKSelectedAffectingSource(current_context, current_el, ())
+        trigger = (
+            "current_editorial_ellipsis_gap"
+            if _looks_like_editorial_ellipsis_gap(current_text)
+            else "current_nonoperative_consolidated_text"
+        )
+        observation = uk_affecting_act_current_nonoperative_enacted_source_selected(
+            effect_id=str(effect.effect_id or ""),
+            affecting_act_id=act_id,
+            affecting_provisions=str(effect.affecting_provisions or ""),
+            current_locator=current_context.locator,
+            enacted_locator=enacted_context.locator,
+            current_source_size=current_context.source_size,
+            enacted_source_size=enacted_context.source_size,
+            current_text_preview=_preview_source_text(current_text),
+            enacted_text_preview=_preview_source_text(enacted_text),
+            trigger=trigger,
+        )
+        return UKSelectedAffectingSource(
+            enacted_context,
+            enacted_el,
+            (observation, *enacted_source_observations),
+        )
 
     current_editorial_gap = _specified_provisions_editorial_gap_is_filled_by_enacted(
         current_el=current_el,

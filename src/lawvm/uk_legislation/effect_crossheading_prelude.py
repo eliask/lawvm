@@ -27,6 +27,8 @@ from lawvm.uk_legislation.heading_facets import (
     _heading_facet_append_fragment,
     _heading_facet_full_replacement_fragment,
     _heading_facet_source_parent_full_replacement_fragment,
+    _crossheading_inline_insert_fragment,
+    UK_CROSSHEADING_INLINE_INSERT_TEXT_PATCH_RULE,
     _is_crossheading_ref,
     _is_heading_only_ref,
 )
@@ -118,6 +120,8 @@ def build_crossheading_context(
         if action == "replace" and is_crossheading
         else None
     )
+    if text_patch_fragment is None and action == "insert" and is_crossheading:
+        text_patch_fragment = _crossheading_inline_insert_fragment(extracted_text)
     if text_patch_fragment is None and action == "replace" and is_crossheading:
         text_patch_fragment = _crossheading_metadata_target_deictic_text_patch_fragment(
             extracted_text,
@@ -412,15 +416,22 @@ def reject_crossheading_source_without_crossheading_target(
     lowering_rejections_out: Optional[list[dict[str, Any]]],
 ) -> bool:
     """Block generic text lowering for source text that names a cross-heading facet."""
-    if action != "replace" or _is_crossheading_ref(t_str) or _is_heading_only_ref(t_str):
+    if action not in {"replace", "insert"} or _is_crossheading_ref(t_str) or _is_heading_only_ref(t_str):
         return False
     text = " ".join((extracted_text or "").split())
-    if not re.search(
-        r"\b(?:in\s+the\s+)?(?:cross-heading|cross heading|heading)\s+before\s+"
-        r"(?:that\s+)?(?:paragraph|section|article)\b",
-        text,
-        flags=re.I,
-    ):
+    source_names_crossheading = (
+        _crossheading_inline_insert_fragment(text) is not None
+        if action == "insert"
+        else bool(
+            re.search(
+                r"\b(?:in\s+the\s+)?(?:cross-heading|cross heading|heading)\s+before\s+"
+                r"(?:that\s+)?(?:paragraph|section|article)\b",
+                text,
+                flags=re.I,
+            )
+        )
+    )
+    if not source_names_crossheading:
         return False
     _append_uk_effect_lowering_rejection(
         lowering_rejections_out,
@@ -495,14 +506,19 @@ def refine_crossheading_or_heading_facet_target(
             _CROSSHEADING_SOURCE_PARENT_REFERENCE_SUBSTITUTION_RULE,
             _CROSSHEADING_SOURCE_PARENT_TAIL_SUBSTITUTION_RULE,
         }
+        inline_insert = (
+            fragment_rule_id == UK_CROSSHEADING_INLINE_INSERT_TEXT_PATCH_RULE
+        )
         observation_rule_id = (
             fragment_rule_id
-            if source_parent_rule
+            if source_parent_rule or inline_insert
             else "uk_effect_crossheading_before_anchor_text_patch_lowered"
         )
         reason_code = (
             "crossheading_text_patch_resolved_from_source_parent"
             if source_parent_rule
+            else "explicit_crossheading_inline_insert_text_patch"
+            if inline_insert
             else "explicit_crossheading_before_anchor_text_patch"
         )
         reason = (
@@ -511,7 +527,11 @@ def refine_crossheading_or_heading_facet_target(
             "those source-local facts instead of mutating the host provision body."
             if source_parent_rule
             else (
-                "UK cross-heading replacement lowered as a typed heading "
+                "UK existing cross-heading text insertion lowered as a typed "
+                "heading-facet text patch; replay mutates only the heading "
+                "carrier."
+                if inline_insert
+                else "UK cross-heading replacement lowered as a typed heading "
                 "facet text patch anchored by the named following provision"
             )
         )

@@ -19,6 +19,7 @@ NOTE_CROSSHEADING_GROUP_REPEAL_SELECTOR = "crossheading_group_repeal_selector:"
 NOTE_TABLE_CELL_SELECTOR = "table_cell_selector:"
 NOTE_TABLE_ROW_INSERT_SELECTOR = "table_row_insert_selector:"
 NOTE_TABLE_ROW_REPLACE_SELECTOR = "table_row_replace_selector:"
+NOTE_HISTORICAL_TABLE_REPLACE_SELECTOR = "historical_table_replace_selector:"
 NOTE_TABLE_COLUMN_INSERT_SELECTOR = "table_column_insert_selector:"
 NOTE_TABLE_CELL_CHILD_LIST_INSERT_SELECTOR = "table_cell_child_list_insert_selector:"
 NOTE_SCHEDULE_LIST_ENTRY_SELECTOR = "schedule_list_entry_selector:"
@@ -61,6 +62,17 @@ def _table_row_insert_selector(op: LegalOperation) -> dict[str, Any] | None:
 def _table_row_replace_selector(op: LegalOperation) -> dict[str, Any] | None:
     """Return UK table-row replacement selector data carried on a lowered replace op."""
     return _json_dict_note(op, NOTE_TABLE_ROW_REPLACE_SELECTOR)
+
+
+def _historical_table_replace_selector(op: LegalOperation) -> dict[str, Any] | None:
+    """Return the source-pinned selector for a logical table substitution.
+
+    A UK source may name ``s. 98 Table`` while the enacted IR stores the table
+    below a transparent subsection/paragraph carrier.  This selector is emitted
+    only by the validated historical-table lowering lane; replay uses it to
+    resolve one physical descendant table, never to broaden a normal replace.
+    """
+    return _json_dict_note(op, NOTE_HISTORICAL_TABLE_REPLACE_SELECTOR)
 
 
 def _table_column_insert_selector(op: LegalOperation) -> dict[str, Any] | None:

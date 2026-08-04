@@ -50,6 +50,10 @@ def _target_schedule_part(schedule: str, part: str) -> LegalAddress:
     return LegalAddress(path=(("schedule", schedule), ("part", part)))
 
 
+def _target_schedule(schedule: str) -> LegalAddress:
+    return LegalAddress(path=(("schedule", schedule),))
+
+
 def _target_schedule_part_paragraph(
     schedule: str, part: str, paragraph: str
 ) -> LegalAddress:
@@ -161,6 +165,43 @@ def test_schedule_part_insert_p1group_payload_unchanged() -> None:
     assert wrapper.children[0].label == "22A"
     rule_ids = [obs.get("rule_id") for obs in observations]
     assert _UK_EFFECT_SCHEDULE_PART_P1GROUP_WRAPPER_RULE_ID not in rule_ids
+
+
+def test_whole_schedule_insert_wraps_direct_part_paragraphs() -> None:
+    """Whole-schedule payloads apply the same Part-boundary normalization."""
+    content_ir = _node(
+        "schedule",
+        "10",
+        children=[
+            _node(
+                "part",
+                "II",
+                children=[_node("paragraph", "3", text="Supporting documents.")],
+            )
+        ],
+    )
+    observations: list[dict[str, Any]] = []
+    result = _call_prepare(
+        content_ir=content_ir,
+        target=_target_schedule("10"),
+        target_ref="Sch. 10",
+        observations=observations,
+    )
+    assert result.payload_node is not None
+    part = result.payload_node.children[0]
+    assert part.kind == IRNodeKind.PART
+    assert len(part.children) == 1
+    wrapper = part.children[0]
+    assert wrapper.kind == IRNodeKind.P1GROUP
+    assert wrapper.children[0].kind == IRNodeKind.PARAGRAPH
+    assert wrapper.children[0].label == "3"
+    assert any(
+        observation.get("rule_id")
+        == _UK_EFFECT_SCHEDULE_PART_P1GROUP_WRAPPER_RULE_ID
+        and observation.get("target")
+        == "schedule:10/part:II"
+        for observation in observations
+    )
 
 
 def test_schedule_part_insert_table_wrapped_in_paragraph_p1group() -> None:

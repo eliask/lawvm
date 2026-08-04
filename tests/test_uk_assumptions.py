@@ -129,7 +129,7 @@ def test_uk_manual_compilation_frontier_assumption_is_well_formed() -> None:
     assert "execution-authorization" in entry.expires_when or "promotion" in entry.expires_when
 
 
-def test_uk_no_strict_profile_observation_default_assumption_is_well_formed() -> None:
+def test_uk_partial_strict_profile_observation_default_assumption_is_well_formed() -> None:
     register = build_uk_assumption_register()
     entry = next(
         a
@@ -137,14 +137,17 @@ def test_uk_no_strict_profile_observation_default_assumption_is_well_formed() ->
         if a.witness_rule_id
         == "uk_replay_materialization_totality_silent_drop_observed"
     )
-    # Capability gap (no strict_profile built yet), NOT a doctrine debt.
+    # The UK recovery-branch carrier exists; the remaining capability gap is
+    # the post-fold dossier gate, NOT a doctrine debt.
     assert entry.kind == "parser_incomplete"
     # The claim is QUALIFIED, not out of scope: the probes fire observations,
     # they just don't enforce.
     assert entry.effect == "qualifies"
-    # The observation-only posture is the load-bearing fact — named in scope.
+    # The observation-only fold-probe posture is the load-bearing fact — named
+    # in scope alongside the partial strict-profile carrier.
     assert "observation" in entry.scope or "observed" in entry.scope
-    assert "strict_profile" in entry.scope or "strict_profile" in entry.expires_when
+    assert "strict_profile" in entry.scope
+    assert "post-fold" in entry.expires_when
     # The probes' module docstrings are cross-linked (the load-bearing source
     # of the "non-blocking `uk_replay_*_observed`" claim).
     assert any(
@@ -194,7 +197,7 @@ def test_uk_fixed_term_expiry_absent_assumption_is_well_formed() -> None:
     )
 
 
-def test_uk_repeal_reinsert_no_lineage_migration_assumption_is_well_formed() -> None:
+def test_uk_repeal_reinsert_partial_lineage_assumption_is_well_formed() -> None:
     register = build_uk_assumption_register()
     entry = next(
         a
@@ -202,9 +205,10 @@ def test_uk_repeal_reinsert_no_lineage_migration_assumption_is_well_formed() -> 
         if a.witness_rule_id
         == "uk_effect_repeal_no_double_entry_duplicate_rejected"
     )
-    # Doctrine debt (AGENTS.md §2.8 requires lineage/migration semantics; UK
-    # records structural MutationEvents but emits no MigrationEvents), NOT a
-    # capability-miss classifier — the contract requires the carrier.
+    # Doctrine debt (AGENTS.md §2.8 requires complete lineage/migration
+    # semantics; UK now projects a subset of structural MutationEvents into
+    # MigrationEvents, but does not yet model dated rebirth/PIT identity), NOT
+    # a capability-miss classifier — the contract requires the carrier.
     assert entry.kind == "doctrine_unresolved"
     # The claim is QUALIFIED — the no-double-entry half IS implemented; the
     # no-revive half and the migration-event emission are the debt.
@@ -216,6 +220,8 @@ def test_uk_repeal_reinsert_no_lineage_migration_assumption_is_well_formed() -> 
     # The structural MutationEvent vs the lineage MigrationEvent distinction
     # is named so a reader does not conflate them.
     assert "MutationEvent" in entry.scope
+    assert "partially" in entry.scope.lower()
+    assert "derive_uk_migration_events" in entry.scope
     # expires_when names the concrete frontend-level emitter build-out, not
     # a hand-wave — the unblocker is a UK producer for an existing core
     # consumer.
@@ -227,6 +233,7 @@ def test_uk_repeal_reinsert_no_lineage_migration_assumption_is_well_formed() -> 
     # The core timeline_lineage.check_lineage_acyclic site is anchored — the
     # dead-code-against-UK claim is verifiable.
     assert any("timeline_lineage.py" in ref for ref in entry.finding_refs)
+    assert any("uk_migration_events.py" in ref for ref in entry.finding_refs)
     # AGENTS.md §2.8 is cross-linked (the load-bearing contract).
     assert any("AGENTS.md" in ref and "§2.8" in ref for ref in entry.finding_refs)
 

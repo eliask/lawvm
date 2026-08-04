@@ -1,12 +1,14 @@
 """UK replay executor and public replay API."""
 
 from __future__ import annotations
+import os
 from typing_extensions import override
 
 import time
 from collections import Counter
 from dataclasses import replace as dc_replace
-from typing import Any, List, Optional
+from datetime import date
+from typing import Any, List, Mapping, Optional, Sequence
 
 from lawvm.core.apply_seam import (
     AppliedOp,
@@ -16,9 +18,10 @@ from lawvm.core.apply_seam import (
 from lawvm.core.apply_seam import (
     apply_op as core_apply_op,
 )
-from lawvm.core.ir import IRNode, IRStatute, LegalOperation
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.provenance import MigrationEvent
 from lawvm.core.phase_result import Finding
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.replay_adjudication import CompileAdjudication
@@ -41,7 +44,13 @@ from lawvm.uk_legislation.replay_records import (
     UKReplayPrepareResult,
     append_replay_fold_text_duplication_adjudications,
     _append_uk_replay_adjudication,
+    uk_replay_action_target_detail,
     uk_replay_blocking_action_target_detail,
+    uk_replay_recovery_action_target_detail,
+)
+from lawvm.uk_legislation.provenance_notes import (
+    _table_cell_selector,
+    _table_row_insert_selector,
 )
 from lawvm.uk_legislation.replay_renumber_apply import UKReplayRenumberApplyMixin
 from lawvm.uk_legislation.replay_repeal_apply import UKReplayRepealApplyMixin
@@ -49,11 +58,16 @@ from lawvm.uk_legislation.replay_replace_apply import UKReplayReplaceApplyMixin
 from lawvm.uk_legislation.replay_schedule_list_apply import UKReplayScheduleListApplyMixin
 from lawvm.uk_legislation.replay_state import UKReplayStateMixin
 from lawvm.uk_legislation.replay_table_apply import UKReplayTableApplyMixin
+from lawvm.uk_legislation.replay_table_geometry import uk_table_selector_tables
 from lawvm.uk_legislation.replay_target_diagnostics import UKReplayTargetDiagnosticsMixin
-from lawvm.uk_legislation.replay_target_lookup import UKReplayTargetLookupMixin
+from lawvm.uk_legislation.replay_target_lookup import (
+    UKReplayTargetLookupMixin,
+    UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+)
 from lawvm.uk_legislation.replay_text_action_apply import UKReplayTextActionApplyMixin
 from lawvm.uk_legislation.replay_text_apply import UKReplayTextApplyMixin
 from lawvm.uk_legislation.totalization_table import UK_TOTALIZATION_TABLE
+from lawvm.uk_legislation.effects import UKEffectRecord
 
 
 class UKReplayExecutor(
@@ -110,6 +124,11 @@ class UKReplayExecutor(
         # debug stream shape, mirroring ``mutation_events_out`` / ``lo_ops_out``).
         self.write_receipts_out = write_receipts_out
         self._current_mutation_op: Optional[LegalOperation] = None
+        # Replay-owned physical paths touched by the current op. The timeline
+        # snapshot channel uses these only when ``lo_ops_out`` is requested;
+        # ``apply_op`` resets the list before every dispatch so a prior
+        # operation can never authorize a later snapshot.
+        self._uk_snapshot_physical_paths: list[TreePath] = []
         # §2.9 per-op carrier: when a recovery lane INTENTIONALLY retargets the
         # write to a node outside the op's nominal storage boundary (e.g. a
         # missing-leaf REPLACE recovered as an INSERT under the resolved parent /
@@ -168,6 +187,9 @@ class UKReplayExecutor(
         # (e.g. the missing-leaf REPLACE→INSERT lane) append the resolved write
         # parent path here during the dispatch below.
         self._uk_declared_recovery_paths = []
+        # Physical mutation paths belong to this op only. A later snapshot
+        # must never inherit evidence from an earlier dispatch.
+        self._uk_snapshot_physical_paths = []
         # §2.9 per-op mutation-boundary observation: the in-fold env-probe is
         # RETIRED. The seam's always-on observer (``core/apply_seam.apply_op``,
         # reached via ``seam_apply_op``→``_uk_materialize_one``) runs the IDENTICAL
@@ -191,6 +213,148 @@ class UKReplayExecutor(
             receipt = emit_uk_op_receipt(before_snapshot, after_snapshot, op)
             if receipt is not None:
                 self.write_receipts_out.append(receipt)
+
+    def _declare_uk_resolved_target_boundary(
+        self,
+        op: LegalOperation,
+        node: IRNode | None,
+        parent: IRNode | None,
+    ) -> None:
+        """Carry an exact physical target binding into the boundary audit.
+
+        UK effect rows commonly name a body section without the enacted IR's
+        transparent ``part``/``crossheading``/``p1group`` carrier.  The typed
+        target resolver has already selected one exact node at this point; the
+        CoW tree diff nevertheless reports the physical path.  Treating that
+        path as an implicit sibling escape produces a false §1.0 finding.  The
+        binding is therefore declared as a narrow, named recovery prefix and
+        emitted as evidence.  Missing or non-leaf/container selector matches
+        deliberately do not enter this lane.
+        """
+        if node is None or not op.target.path or op.action is StructuralAction.INSERT:
+            return
+        target_kind, target_label = op.target.path[-1]
+        node_kind = node.kind.value
+        if (
+            node_kind.casefold() != str(target_kind).casefold()
+            or (node.label or "").strip().casefold()
+            != str(target_label).strip().casefold()
+        ):
+            return
+        physical_path = self._tree_path_for_mutable_node(node)
+        if physical_path is None:
+            return
+        # This first increment owns the high-volume body shape: a source-named
+        # section is carried below an enacted Part.  Schedule-specific wrapper
+        # recoveries and facet carriers already have their own typed owners and
+        # stay on those adjudication lanes until their physical identities are
+        # separately modeled.
+        if str(physical_path[0][0]).casefold() != "part":
+            return
+        nominal_path = tuple(
+            (str(kind), str(label)) for kind, label in op.target.path
+        )
+        if physical_path == nominal_path:
+            return
+
+        boundary_path = physical_path
+        if op.action in {
+            StructuralAction.INSERT,
+            StructuralAction.REPEAL,
+            StructuralAction.RENUMBER,
+        }:
+            if parent is None:
+                return
+            parent_path = self._tree_path_for_mutable_node(parent)
+            if parent_path is None:
+                return
+            boundary_path = parent_path
+        elif op.action is StructuralAction.REPLACE and op.payload is not None:
+            target_kind, target_label = op.target.path[-1]
+            payload_kind = op.payload.kind.value
+            payload_key = (str(payload_kind), str(op.payload.label or ""))
+            if payload_key != (str(target_kind), str(target_label)):
+                if parent is None:
+                    return
+                parent_path = self._tree_path_for_mutable_node(parent)
+                if parent_path is None:
+                    return
+                boundary_path = parent_path
+        if not boundary_path:
+            return
+        if boundary_path in self._uk_declared_recovery_paths:
+            return
+        self._uk_declared_recovery_paths.append(boundary_path)
+        recovery_target = str(LegalAddress(path=physical_path))
+        _append_uk_replay_adjudication(
+            self.adjudications_out,
+            kind=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+            message=(
+                "UK replay bound an explicitly resolved source target to its "
+                "unique enacted physical path before mutation-boundary audit; "
+                "the wrapper path is retained as typed recovery evidence."
+            ),
+            op=op,
+            detail=uk_replay_recovery_action_target_detail(
+                op,
+                op.target,
+                family="target_resolution_recovery",
+                recovery_target=recovery_target,
+                source_shape="explicit_target_physical_wrapper",
+                physical_target_path="/".join(
+                    f"{kind}:{label}" for kind, label in physical_path
+                ),
+                declared_boundary_path="/".join(
+                    f"{kind}:{label}" for kind, label in boundary_path
+                ),
+            ),
+        )
+
+    def _declare_uk_insert_parent_boundary(
+        self,
+        op: LegalOperation,
+        target: LegalAddress,
+        parent: IRNode | None,
+    ) -> None:
+        """Account for an exact structural-insert parent under a UK Part."""
+        if parent is None or not target.path:
+            return
+        physical_path = self._tree_path_for_mutable_node(parent)
+        if physical_path is None or not physical_path:
+            return
+        if str(physical_path[0][0]).casefold() != "part":
+            return
+        nominal_parent = tuple(
+            (str(kind), str(label)) for kind, label in target.path[:-1]
+        )
+        if physical_path == nominal_parent:
+            return
+        if physical_path in self._uk_declared_recovery_paths:
+            return
+        self._uk_declared_recovery_paths.append(physical_path)
+        recovery_target = str(LegalAddress(path=physical_path))
+        _append_uk_replay_adjudication(
+            self.adjudications_out,
+            kind=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+            message=(
+                "UK replay bound a source-named structural insertion to its "
+                "unique enacted physical parent before mutation-boundary audit."
+            ),
+            op=op,
+            detail=uk_replay_recovery_action_target_detail(
+                op,
+                target,
+                family="target_resolution_recovery",
+                recovery_target=recovery_target,
+                source_shape="explicit_insert_parent_physical_wrapper",
+                physical_target_path="/".join(
+                    f"{kind}:{label}" for kind, label in physical_path
+                ),
+                declared_boundary_path="/".join(
+                    f"{kind}:{label}" for kind, label in physical_path
+                ),
+            ),
+        )
 
     # ── UK materializer (Wave 5, design §3.1/§3.5). ──────────────────────────
     # The per-op tree dispatch — UK's executor ``apply_op`` (the whole
@@ -368,6 +532,121 @@ class UKReplayExecutor(
                 allow_recursive_match=legacy_text_action_value(op) != "insert",
                 target_resolution_op=op,
             )
+        # A source-owned table-cell selector may deliberately carry the feed's
+        # pseudo target ``section:98/subsection:table`` while the enacted IR
+        # stores the table under a real subsection (or another transparent
+        # descendant).  Resolve only the explicitly declared parent container;
+        # the typed selector then proves one unique descendant table/cell.  Do
+        # not broaden ordinary targets or turn a missing structural target into
+        # a generic recursive fallback (§1.1/§1.11).
+        if (
+            node is None
+            and legacy_text_action_value(op) in {"text_replace", "text_repeal"}
+            and target.path
+            and target.leaf_label().casefold() == "table"
+        ):
+            table_selector = _table_cell_selector(op)
+            if table_selector is not None and bool(
+                table_selector.get("allow_unique_descendant_table")
+            ):
+                parent_target = target.parent()
+                if parent_target is not None:
+                    parent_node, parent_parent, parent_index = self._find_node_by_target(
+                        parent_target,
+                        allow_recursive_match=True,
+                    )
+                    if parent_node is not None:
+                        node, parent, idx = parent_node, parent_parent, parent_index
+                        _append_uk_replay_adjudication(
+                            self.adjudications_out,
+                            kind="uk_replay_target_resolved_by_recursive_descent",
+                            message=(
+                                "UK replay resolved a source-owned table selector "
+                                "against the explicitly addressed parent container; "
+                                "the selector must still prove one unique descendant table."
+                            ),
+                            op=op,
+                            detail={
+                                **uk_replay_action_target_detail(
+                                    op,
+                                    target,
+                                    blocking=False,
+                                ),
+                                "recovery_mode": "source_owned_table_descendant_parent",
+                                "resolved_parent_target": str(parent_target),
+                                "selector_mode": str(
+                                    table_selector.get("selector_mode") or ""
+                                ),
+                            },
+                        )
+        # A source-owned table-row insertion may name a subsection/paragraph
+        # that an earlier amendment renumbered away while retaining one table
+        # under its explicit parent section.  Admit this recovery only when the
+        # lowered selector explicitly names a table, opts into unique-descendant
+        # carrier resolution, and the immediate parent proves exactly one live
+        # table.  Ordinary INSERT targets never recurse or broaden (§1.1/§1.11).
+        if (
+            node is None
+            and legacy_text_action_value(op) == "insert"
+            and target.path
+        ):
+            row_selector = _table_row_insert_selector(op)
+            if (
+                row_selector is not None
+                and bool(row_selector.get("source_names_table"))
+                and bool(row_selector.get("allow_unique_descendant_table"))
+            ):
+                parent_target = target.parent()
+                if parent_target is not None:
+                    parent_node, parent_parent, parent_index = self._find_node_by_target(
+                        parent_target,
+                        allow_recursive_match=False,
+                    )
+                    if parent_node is not None:
+                        table_selection = uk_table_selector_tables(
+                            parent_node,
+                            row_selector,
+                        )
+                        if len(table_selection.tables) == 1:
+                            node, parent, idx = (
+                                parent_node,
+                                parent_parent,
+                                parent_index,
+                            )
+                            # The table apply helper resolves its target again
+                            # from the address it receives.  Thread the exact
+                            # proven parent through that local dispatch target;
+                            # the operation and selector still retain the
+                            # source-named child address as evidence.
+                            target = parent_target
+                            _append_uk_replay_adjudication(
+                                self.adjudications_out,
+                                kind="uk_replay_target_resolved_by_recursive_descent",
+                                message=(
+                                    "UK replay resolved a source-owned table-row "
+                                    "insertion against its explicit parent because "
+                                    "the parent proved one unique descendant table."
+                                ),
+                                op=op,
+                                detail={
+                                    **uk_replay_action_target_detail(
+                                        op,
+                                        target,
+                                        blocking=False,
+                                        family="target_resolution_recovery",
+                                    ),
+                                    "recovery_mode": (
+                                        "source_owned_table_descendant_parent_insert"
+                                    ),
+                                    "resolved_parent_target": str(parent_target),
+                                    "selector_mode": str(
+                                        row_selector.get("selector_mode") or ""
+                                    ),
+                                    "table_carrier": table_selection.detail.get(
+                                        "table_carrier", ""
+                                    ),
+                                },
+                            )
         insert_existing_target_resolution = ""
         if not node:
             node, parent, idx, insert_existing_target_resolution = (
@@ -379,6 +658,7 @@ class UKReplayExecutor(
                 op,
             )
         target_found = node is not None
+        self._declare_uk_resolved_target_boundary(op, node, parent)
         if not target_found and self._empty_schedule_root_shape_gap(target):
             _append_uk_replay_adjudication(
                 self.adjudications_out,
@@ -468,11 +748,14 @@ def replay_uk_ops(
     lo_ops_out: Optional[List[LegalOperation]] = None,
     adjudications_out: Optional[List[CompileAdjudication]] = None,
     mutation_events_out: Optional[list[MutationEvent]] = None,
+    migration_events_out: Optional[list[MigrationEvent]] = None,
     write_receipts_out: Optional[list[WriteReceipt]] = None,
     replay_phase_timings_out: Optional[dict[str, float]] = None,
     applied_op_ids_out: Optional[set[str]] = None,
     applied_op_id_counts_out: Optional["Counter[str]"] = None,
     seam_observations_out: Optional[list[Finding]] = None,
+    effect_records: Optional[Sequence[UKEffectRecord]] = None,
+    effect_diagnostics: Optional[Sequence[Mapping[str, Any]]] = None,
 ) -> IRStatute:
     """Apply compiled UK legal operations to enacted base, return amended statute.
 
@@ -501,6 +784,12 @@ def replay_uk_ops(
                     Optional list to collect core mutation events at UK replay
                     mutation sites. This is a debug/evidence stream, not a replay
                     control path.
+        migration_events_out:
+                    Optional list to collect frontend-owned ``MigrationEvent``
+                    projections for renumber/path-changing mutations. Supplying
+                    this sink also captures the structural mutation events needed
+                    for the projection; the emitted events are evidence for core
+                    PIT lineage and do not authorize or alter replay.
         write_receipts_out:
                     Optional list to collect per-op ``WriteReceipt`` records
                     (AGENTS.md §2.3 receipt contract). One receipt per APPLIED
@@ -544,6 +833,47 @@ def replay_uk_ops(
     if verbose:
         print(f"  replay_uk_ops: applying {len(ops)} ops to {base.statute_id}")
     replay_phase_t0 = time.perf_counter()
+    guard_liveness_enabled = os.environ.get("LAWVM_UK_GUARD_LIVENESS", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    # The fold-exit totality probes need the typed mutation-event ledger to
+    # distinguish a landed structural removal from a silent disappearance.  A
+    # caller may already request that ledger; otherwise collect a private,
+    # env-gated copy for the guard only.  Ordinary replay stays byte-identical
+    # and pays no event-allocation cost.
+    migration_capture: Optional[list[MutationEvent]] = (
+        [] if migration_events_out is not None and mutation_events_out is None else None
+    )
+    guard_mutation_events: Optional[list[MutationEvent]] = (
+        None
+        if mutation_events_out is not None or migration_capture is not None or not guard_liveness_enabled
+        else []
+    )
+    effective_mutation_events_out = (
+        mutation_events_out
+        if mutation_events_out is not None
+        else migration_capture if migration_capture is not None else guard_mutation_events
+    )
+    # The timeline probe is opt-in.  When its guard lane is enabled, collect a
+    # private physical-snapshot stream even if the caller did not request the
+    # public ``lo_ops_out`` projection.  The snapshots are evidence-only and
+    # are consumed by the probe's exact witness binder; ordinary replay and
+    # public output remain unchanged.
+    timeline_snapshot_sink: Optional[list[LegalOperation]] = (
+        lo_ops_out
+        if lo_ops_out is not None
+        else []
+        if guard_liveness_enabled
+        else None
+    )
+    mutation_event_start = (
+        len(effective_mutation_events_out)
+        if effective_mutation_events_out is not None
+        else 0
+    )
 
     def _mark_replay_phase(name: str) -> None:
         nonlocal replay_phase_t0
@@ -568,9 +898,9 @@ def replay_uk_ops(
         eid_map=(eid_map or {}) if allow_oracle_alignment else {},
         text_map=(text_map or {}) if allow_oracle_alignment else {},
         verbose=verbose,
-        lo_ops_out=lo_ops_out,
+        lo_ops_out=timeline_snapshot_sink,
         adjudications_out=adjudications_out,
-        mutation_events_out=mutation_events_out,
+        mutation_events_out=effective_mutation_events_out,
         write_receipts_out=write_receipts_out,
     )
     _mark_replay_phase("replay_executor_init")
@@ -646,5 +976,213 @@ def replay_uk_ops(
         _mark_replay_phase("replay_fold_text_duplication")
 
     replayed = executor.statute
+    if migration_events_out is not None:
+        from lawvm.uk_legislation.uk_migration_events import derive_uk_migration_events
+
+        current_mutation_events = tuple(effective_mutation_events_out or ())[
+            mutation_event_start:
+        ]
+        migration_events_out.extend(derive_uk_migration_events(current_mutation_events))
+    _run_uk_fold_exit_guard_liveness(
+        base=base,
+        replayed=replayed,
+        accepted_ops=prepared_ops.accepted_ops,
+        mutation_events=effective_mutation_events_out,
+        adjudications_out=adjudications_out,
+        pit_date=_uk_fold_guard_pit_date(base, prepared_ops.accepted_ops),
+        effect_records=effect_records,
+        effect_diagnostics=effect_diagnostics or (),
+        replay_snapshots=timeline_snapshot_sink,
+    )
     _mark_replay_phase("replay_to_ir")
     return replayed
+
+
+def _run_uk_fold_exit_guard_liveness(
+    *,
+    base: IRStatute,
+    replayed: IRStatute,
+    accepted_ops: list[LegalOperation] | tuple[LegalOperation, ...],
+    mutation_events: Optional[list[MutationEvent]],
+    adjudications_out: Optional[list[CompileAdjudication]],
+    pit_date: str = "",
+    effect_records: Optional[Sequence[UKEffectRecord]] = None,
+    effect_diagnostics: Sequence[Mapping[str, Any]] = (),
+    replay_snapshots: Optional[Sequence[LegalOperation]] = None,
+) -> None:
+    """Run the opt-in UK fold-exit probes on the conserved production fold.
+
+    ``UKReplayPipeline.apply_ops`` historically hosted these probes, while the
+    benchmark's conserved wrapper used ``replay_uk_ops`` directly.  That left
+    the guard-liveness tests disconnected from the real bench lane.  The
+    explicit environment gate keeps ordinary output byte-stable; the strict
+    source-first loop turns it on and receives one execution receipt plus any
+    probe findings.
+    """
+
+    if os.environ.get("LAWVM_UK_GUARD_LIVENESS", "").strip().lower() not in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }:
+        return
+    from lawvm.uk_legislation.materialization_totality_probe import (
+        probe_uk_materialization_totality,
+    )
+    from lawvm.uk_legislation.identity_intrinsic_probe import probe_uk_identity_intrinsic
+    from lawvm.uk_legislation.lineage_acyclic_probe import probe_uk_lineage_acyclic
+    from lawvm.uk_legislation.commencement_effect_totality_probe import (
+        probe_uk_commencement_effect_totality,
+    )
+    from lawvm.uk_legislation.overlay_authorization_probe import (
+        probe_uk_overlay_authorization,
+    )
+    from lawvm.uk_legislation.observation_promoted_to_authority_probe import (
+        probe_uk_observation_promoted_to_authority,
+    )
+    from lawvm.uk_legislation.unknown_attestation_policy_probe import (
+        probe_uk_unknown_attestation_policy,
+    )
+    from lawvm.uk_legislation.timeline_invariants_probe import (
+        probe_uk_timeline_invariants,
+    )
+    from lawvm.uk_legislation.target_placement_probe import (
+        probe_uk_target_placement,
+    )
+    from lawvm.uk_legislation.citation_graph_totality_probe import (
+        probe_uk_citation_graph_totality,
+    )
+    from lawvm.uk_legislation.temporal_extent_totality_probe import (
+        probe_uk_temporal_extent_totality,
+    )
+    from lawvm.uk_legislation.uk_migration_events import derive_uk_migration_events
+
+    source_statute = str(base.statute_id or "")
+    migration_events = derive_uk_migration_events(mutation_events or ())
+    if adjudications_out is not None:
+        adjudications_out.append(
+            CompileAdjudication(
+                kind="uk_replay_guard_liveness_executed",
+                message=(
+                    "UK fold-exit totality probes executed on the conserved "
+                    "production replay lane. This receipt is evidence of guard "
+                    "reachability, not replay authority."
+                ),
+                source_statute=source_statute,
+                blocking=False,
+                phase="replay",
+                detail={
+                    "guard_lane": "uk_conserved_replay_fold_exit",
+                    "probe_count": 12,
+                    "probe_mode": "observation_only",
+                },
+            )
+        )
+    probe_uk_materialization_totality(
+        base=base,
+        replayed=replayed,
+        adjudications_out=adjudications_out,
+        source_statute=source_statute,
+        mutation_events=mutation_events or (),
+    )
+    probe_uk_identity_intrinsic(
+        replayed,
+        adjudications_out=adjudications_out,
+        source_statute=source_statute,
+    )
+    probe_uk_lineage_acyclic(
+        mutation_events,
+        adjudications_out=adjudications_out,
+        source_statute=source_statute,
+    )
+    probe_uk_commencement_effect_totality(
+        accepted_ops,
+        adjudications_out=adjudications_out,
+        source_statute=source_statute,
+    )
+    probe_uk_overlay_authorization(
+        replayed,
+        adjudications_out=adjudications_out,
+        source_statute=source_statute,
+    )
+    probe_uk_observation_promoted_to_authority(
+        adjudications_out=adjudications_out,
+        source_statute=source_statute,
+    )
+    probe_uk_unknown_attestation_policy(
+        adjudications_out=adjudications_out,
+        source_statute=source_statute,
+    )
+    probe_uk_timeline_invariants(
+        base,
+        accepted_ops,
+        adjudications_out=adjudications_out,
+        source_statute=source_statute,
+        pit_date=pit_date,
+        materialized_ir=replayed,
+        migration_events=migration_events,
+        replay_snapshots=replay_snapshots,
+    )
+    probe_uk_target_placement(
+        mutation_events,
+        adjudications_out=adjudications_out,
+        source_statute=source_statute,
+    )
+    probe_uk_citation_graph_totality(
+        replayed,
+        adjudications_out=adjudications_out,
+        source_statute=source_statute,
+    )
+    # The source-effect ledger is available only to the source-first bench
+    # caller.  Direct replay callers retain the historical guard surface; the
+    # optional carrier prevents a missing acquisition lane from becoming an
+    # invented temporal/extent default.
+    if effect_records is not None:
+        probe_uk_temporal_extent_totality(
+            effect_records,
+            effect_diagnostics,
+            adjudications_out=adjudications_out,
+            source_statute=source_statute,
+        )
+
+
+def _uk_fold_guard_pit_date(
+    base: IRStatute,
+    accepted_ops: list[LegalOperation] | tuple[LegalOperation, ...],
+) -> str:
+    """Select the probe's as-of date from typed timeline evidence.
+
+    The guard is an audit of the fold, not a legal-state selector.  Prefer an
+    explicit PIT date carried by the parsed base; otherwise use the latest
+    valid effective date carried by accepted source operations.  A malformed
+    or absent date remains a typed probe skip (and therefore remains visible to
+    the strict guard gate) rather than being replaced with wall-clock time.
+    """
+
+    metadata = base.metadata or {}
+    explicit = str(metadata.get("pit_date") or "").strip()
+    if explicit:
+        try:
+            return date.fromisoformat(explicit).isoformat()
+        except ValueError:
+            return ""
+    candidates: list[str] = []
+    candidates.extend(
+        str(op.source.effective).strip()
+        for op in accepted_ops
+        if op.source is not None and str(op.source.effective).strip()
+    )
+    if not candidates:
+        return ""
+    valid: list[date] = []
+    for candidate in candidates:
+        try:
+            valid.append(date.fromisoformat(candidate))
+        except ValueError:
+            # Leave the invalid source date visible through the probe's
+            # ``pit_date_unavailable``/skip receipt; never guess a date.
+            continue
+    if not valid:
+        return ""
+    return max(valid).isoformat()

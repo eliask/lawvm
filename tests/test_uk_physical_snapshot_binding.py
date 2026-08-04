@@ -1,0 +1,279 @@
+"""Production-path tests for UK physical timeline snapshot binding."""
+
+from __future__ import annotations
+
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.timeline import compile_timelines, materialize_pit
+from lawvm.uk_legislation.replay_executor import UKReplayExecutor, replay_uk_ops
+from lawvm.uk_legislation.replay_state import UK_REPLAY_PHYSICAL_SNAPSHOT_BINDING_RULE_ID
+from lawvm.uk_legislation.timeline_invariants_probe import (
+    _timeline_ops_with_physical_snapshots,
+    probe_uk_timeline_invariants,
+)
+from lawvm.uk_legislation.witness_builders import _uk_temporal_events_from_ops
+
+
+def _section(label: str, text: str) -> IRNode:
+    return IRNode(
+        kind=IRNodeKind.SECTION,
+        label=label,
+        text=text,
+        attrs={"eId": f"section-{label}"},
+    )
+
+
+def _source() -> OperationSource:
+    return OperationSource(
+        statute_id="ukpga/2020/1",
+        title="Amending Act",
+        effective="2020-01-01",
+    )
+
+
+def _insert(label: str) -> LegalOperation:
+    return LegalOperation(
+        op_id=f"insert-{label}",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", label),)),
+        payload=_section(label, f"Inserted section {label}."),
+        source=_source(),
+        group_id="insert-group",
+    )
+
+
+def _wrapped_base() -> IRStatute:
+    part = IRNode(
+        kind=IRNodeKind.PART,
+        label="PART I",
+        children=(_section("1", "one"), _section("3", "three")),
+    )
+    return IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Test Act",
+        body=IRNode(kind=IRNodeKind.BODY, children=(part,)),
+    )
+
+
+def _flat_base() -> IRStatute:
+    return IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(_section("1", "one"), _section("3", "three")),
+        ),
+    )
+
+
+def _anonymous_wrapper_base() -> IRStatute:
+    """Two anonymous carriers model the repeated UK ``p1group`` shape."""
+
+    part = IRNode(
+        kind=IRNodeKind.PART,
+        label="PART I",
+        children=(
+            IRNode(
+                kind=IRNodeKind.P1GROUP,
+                children=(_section("1", "one"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.P1GROUP,
+                children=(_section("3", "three"),),
+            ),
+        ),
+    )
+    return IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Test Act",
+        body=IRNode(kind=IRNodeKind.BODY, children=(part,)),
+    )
+
+
+def test_production_insert_binds_snapshot_to_unique_physical_wrapper() -> None:
+    """The real UK fold uses the mutation-site path, even without event output."""
+
+    snapshots: list[LegalOperation] = []
+    replayed = replay_uk_ops(
+        _wrapped_base(),
+        [_insert("2A")],
+        lo_ops_out=snapshots,
+    )
+
+    assert replayed.body.children[0].children[1].label == "2A"
+    assert len(snapshots) == 1
+    snapshot = snapshots[0]
+    assert snapshot.target.path == (("part", "PART I"), ("section", "2A"))
+    assert snapshot.action is StructuralAction.INSERT
+    assert snapshot.witness_rule_id == UK_REPLAY_PHYSICAL_SNAPSHOT_BINDING_RULE_ID
+    assert snapshot.payload is not None
+    assert snapshot.payload.label == "2A"
+
+    timelines = compile_timelines(
+        _wrapped_base(),
+        snapshots,
+        base_date="2000-01-01",
+        temporal_events=_uk_temporal_events_from_ops(
+            snapshots,
+            target_statute="ukpga/2000/1",
+        ),
+    )
+    physical_address = LegalAddress(
+        path=(("part", "PART I"), ("section", "2A")),
+    )
+    assert physical_address in timelines
+    materialized = materialize_pit(timelines, "2021-01-01", base=_wrapped_base())
+    assert [child.label for child in materialized.body.children[0].children] == [
+        "1",
+        "2A",
+        "3",
+    ]
+
+
+def test_production_insert_keeps_canonical_snapshot_for_flat_body() -> None:
+    """A normal body-root insertion must not acquire a wrapper alias."""
+
+    snapshots: list[LegalOperation] = []
+    replay_uk_ops(_flat_base(), [_insert("2A")], lo_ops_out=snapshots)
+
+    assert len(snapshots) == 1
+    assert snapshots[0].target.path == (("section", "2A"),)
+    assert snapshots[0].witness_rule_id is None
+
+
+def test_production_snapshot_resolves_unique_leaf_through_repeated_anonymous_wrappers() -> None:
+    """Repeated carriers do not force a broad Part snapshot when the leaf is unique."""
+
+    part = IRNode(
+        kind=IRNodeKind.PART,
+        label="PART I",
+        children=(
+            IRNode(kind=IRNodeKind.P1GROUP, children=(_section("1", "one"),)),
+            IRNode(
+                kind=IRNodeKind.P1GROUP,
+                children=(_section("2A", "old"),),
+            ),
+        ),
+    )
+    base = IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Test Act",
+        body=IRNode(kind=IRNodeKind.BODY, children=(part,)),
+    )
+    operation = LegalOperation(
+        op_id="replace-2A",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "2A"),)),
+        payload=_section("2A", "new"),
+        source=_source(),
+        group_id="replace-group",
+    )
+    snapshots: list[LegalOperation] = []
+    replayed = replay_uk_ops(
+        base,
+        [operation],
+        allow_oracle_alignment=False,
+        lo_ops_out=snapshots,
+    )
+
+    assert len(snapshots) == 1
+    snapshot = snapshots[0]
+    assert snapshot.target.path == (
+        ("part", "PART I"),
+        ("section", "2A"),
+    )
+    assert snapshot.action is StructuralAction.REPLACE
+    assert snapshot.witness_rule_id == UK_REPLAY_PHYSICAL_SNAPSHOT_BINDING_RULE_ID
+    assert replayed.body.children[0].children[1].children[0].text == "new"
+
+    violations = probe_uk_timeline_invariants(
+        base,
+        (operation,),
+        pit_date="2021-01-01",
+        materialized_ir=replayed,
+        replay_snapshots=snapshots,
+    )
+    assert not {
+        violation.kind
+        for violation in violations
+        if violation.kind
+        in {"ir_without_timeline", "timeline_without_ir", "content_mismatch"}
+    }
+
+
+def test_ambiguous_physical_roots_do_not_choose_by_iteration_order() -> None:
+    """The projection helper leaves an unresolved canonical target untouched."""
+
+    snapshots: list[LegalOperation] = []
+    executor = UKReplayExecutor(_wrapped_base(), lo_ops_out=snapshots)
+    op = _insert("2A")
+    executor._current_mutation_op = op
+    executor._uk_snapshot_physical_paths = [
+        (("part", "PART I"), ("section", "2A")),
+        (("part", "PART II"), ("section", "2A")),
+    ]
+
+    executor._emit_top_section_snapshot(op)
+
+    assert snapshots == []
+
+
+def test_snapshot_path_keeps_labeled_transparent_wrapper() -> None:
+    """Canonical projection drops only anonymous carriers, never named scope."""
+
+    path = (
+        ("part", "PART I"),
+        ("crossheading", "Definitions"),
+        ("p1group", ""),
+        ("section", "2A"),
+    )
+
+    assert UKReplayExecutor._canonical_snapshot_path(path) == (
+        ("part", "PART I"),
+        ("crossheading", "Definitions"),
+        ("section", "2A"),
+    )
+
+
+def test_timeline_probe_consumes_unique_physical_snapshot(monkeypatch) -> None:
+    """The guard projection follows replay-owned wrapper evidence."""
+
+    monkeypatch.setenv("LAWVM_UK_TIMELINE_INVARIANTS_PROBE", "1")
+    snapshots: list[LegalOperation] = []
+    replayed = replay_uk_ops(_wrapped_base(), [_insert("2A")], lo_ops_out=snapshots)
+    violations = probe_uk_timeline_invariants(
+        _wrapped_base(),
+        (_insert("2A"),),
+        pit_date="2021-01-01",
+        materialized_ir=replayed,
+        replay_snapshots=snapshots,
+    )
+
+    assert not {
+        violation.kind
+        for violation in violations
+        if violation.kind
+        in {"ir_without_timeline", "timeline_without_ir", "content_mismatch"}
+    }
+
+
+def test_timeline_projection_rejects_wrapper_root_snapshot() -> None:
+    """A broad physical root never stands in for a leaf source operation."""
+
+    operation = _insert("2A")
+    root_snapshot = LegalOperation(
+        op_id="uk_snapshot_part_PART_I_insert-2A",
+        sequence=operation.sequence,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("part", "PART I"),)),
+        payload=_wrapped_base().body.children[0],
+        source=operation.source,
+        group_id=operation.group_id,
+        witness_rule_id=UK_REPLAY_PHYSICAL_SNAPSHOT_BINDING_RULE_ID,
+    )
+
+    projected = _timeline_ops_with_physical_snapshots((operation,), (root_snapshot,))
+
+    assert projected == [operation]

@@ -50,6 +50,7 @@ class UKQuoteOnlyOmissionLowering:
     op_text_match: Optional[str]
     op_text_replacement: Optional[str]
     op_text_occurrence: Optional[int] = None
+    target: Optional[LegalAddress] = None
 
 
 UK_EFFECT_WORD_SUBSTITUTION_STRUCTURAL_CHILD_REPLACEMENT_RULE_ID = (
@@ -342,11 +343,15 @@ _PREFIX_SUBSECTION_CONJOINED_PARAGRAPH_WORD_OMISSION_RE = re.compile(
 )
 _CHILD_QUALIFIED_FINAL_WORD_OMISSION_RE = re.compile(
     r"^\s*(|(?:[0-9A-Za-z]+|[ivxlcdm]+)[.)]? |(?:[0-9A-Za-z]+|[ivxlcdm]+)[.)]? (?:[0-9A-Za-z]+|[ivxlcdm]+)[.)]? )"
-    r"(|the )(?:word )?[\"\u201c](?P<fragment>.*?)[\"\u201d]\s+"
+    r"(?:omit\s+)?(|the )(?:word )?[\"\u201c](?P<fragment>.*?)[\"\u201d]\s+"
     r"at\s+the\s+end\s+of\s+"
     r"(?P<child_kind>paragraph|sub-?paragraph|subsection|section)\s+"
     r"\(?(?P<child_label>[0-9A-Za-z]+)\)?\s*,?\s*(?:and)?\s*;?\s*\.?\s*$",
     flags=re.I | re.S,
+)
+
+UK_EFFECT_CHILD_QUALIFIED_FINAL_WORD_OMISSION_TARGET_REFINED_RULE_ID = (
+    "uk_effect_child_qualified_final_word_omission_target_refined"
 )
 
 
@@ -539,7 +544,17 @@ def _child_qualified_final_word_omission_payload_match(
     source_label = _source_child_label(match.group("child_label"))
     target_kind = _addr_leaf_kind(target)
     target_label = _source_child_label(_addr_leaf_label(target) or "")
-    if source_kind != target_kind or not source_label or source_label != target_label:
+    source_target_kind_matches = source_kind == target_kind
+    source_target_kind_is_refinable = (
+        source_kind == "paragraph"
+        and target_kind == "subsection"
+        and len(target.path) >= 2
+        and target.path[-2][0] == "section"
+    )
+    if (
+        not source_target_kind_matches
+        and not source_target_kind_is_refinable
+    ) or not source_label or source_label != target_label:
         return None
     fragment = " ".join(match.group("fragment").split()).strip()
     if not fragment:
@@ -550,6 +565,44 @@ def _child_qualified_final_word_omission_payload_match(
         "source_child_label": source_label,
         "matched_instruction": match.group(0),
     }
+
+
+def _refine_child_qualified_final_word_omission_target(
+    *,
+    target: LegalAddress,
+    omission: dict[str, str],
+) -> Optional[LegalAddress]:
+    """Refine a one-parenthetical section target when source names a paragraph.
+
+    UK section bodies commonly carry lettered paragraphs directly under the
+    section (for example ``s. 103ZA(d)``).  The generic citation parser keeps a
+    one-parenthetical target at the subsection waist, so an explicit source
+    phrase ``paragraph (d)`` is the typed evidence that changes only that leaf
+    kind.  The refinement is deliberately narrow: section → one-letter
+    subsection, source paragraph with the same label.  Any other shape remains
+    unresolved rather than broadening the target.
+    """
+    source_kind = str(omission.get("source_child_kind") or "").strip().lower()
+    source_label = _source_child_label(str(omission.get("source_child_label") or ""))
+    if source_kind != "paragraph" or not source_label:
+        return None
+    if len(target.path) < 2 or target.path[-2][0] != "section":
+        return None
+    target_kind, target_label = target.path[-1]
+    if target_kind != "subsection" or _source_child_label(target_label) != source_label:
+        return None
+    refined_path = (*target.path[:-1], ("paragraph", source_label))
+    refined_ordinals = tuple(
+        (index, ordinal)
+        for index, ordinal in target.ordinals
+        if index < len(target.path) - 1
+    )
+    return LegalAddress(
+        path=refined_path,
+        special=target.special,
+        ordinals=refined_ordinals,
+        root=target.root,
+    )
 
 
 def _source_child_label(label: str) -> str:
@@ -742,6 +795,38 @@ def lower_quote_only_word_omission(
     )
     if child_qualified_final_omission is not None:
         op_text_match = child_qualified_final_omission["fragment"]
+        refined_target = _refine_child_qualified_final_word_omission_target(
+            target=target,
+            omission=child_qualified_final_omission,
+        )
+        omission_target = refined_target or target
+        if refined_target is not None:
+            _append_uk_effect_lowering_observation(
+                lowering_rejections_out,
+                rule_id=UK_EFFECT_CHILD_QUALIFIED_FINAL_WORD_OMISSION_TARGET_REFINED_RULE_ID,
+                family="target_resolution_recovery",
+                reason_code="source_explicit_paragraph_refines_one_parenthetical_section_target",
+                reason=(
+                    "UK source explicitly names a paragraph child while the "
+                    "generic citation parser represented the one-parenthetical "
+                    "section target at subsection level; lowering replaces only "
+                    "that leaf kind after exact-label agreement."
+                ),
+                effect=effect,
+                extracted_el=extracted_el,
+                extracted_text=extracted_text,
+                detail={
+                    "target_ref": target_ref,
+                    "original_target": str(target),
+                    "refined_target": str(refined_target),
+                    "source_child_kind": child_qualified_final_omission.get(
+                        "source_child_kind", ""
+                    ),
+                    "source_child_label": child_qualified_final_omission.get(
+                        "source_child_label", ""
+                    ),
+                },
+            )
         _append_uk_effect_lowering_observation(
             lowering_rejections_out,
             rule_id="uk_effect_child_qualified_final_word_omission_text_patch",
@@ -757,7 +842,8 @@ def lower_quote_only_word_omission(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": str(omission_target),
+                "original_target": str(target),
                 "occurrence": -1,
                 **child_qualified_final_omission,
             },
@@ -777,6 +863,7 @@ def lower_quote_only_word_omission(
             op_text_match=op_text_match,
             op_text_replacement="",
             op_text_occurrence=-1,
+            target=omission_target,
         )
 
     quote_only_definition_omission = _quote_only_definition_list_omission_payload_match(

@@ -46,6 +46,7 @@ from lawvm.uk_legislation.effect_table_lowering import (
     try_lower_table_column_entry_omission,
     try_lower_table_column_insert,
     try_lower_table_cell_child_list_insert,
+    try_lower_table_note_after_final_paragraph_insert,
     try_lower_table_row_insert,
     try_lower_table_row_replace,
 )
@@ -155,6 +156,7 @@ class _EffectTargetLoweringInput:
     effect_witness: UKEffectWitness
     extraction_witness: UKProvisionExtractionWitness
     extracted_el: Optional[ET._Element]
+    payload_extracted_el: Optional[ET._Element]
     extracted_text: Optional[str]
     lowering_extracted_text: Optional[str]
     source_root: Optional[ET._Element]
@@ -181,6 +183,11 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
     action = ctx.action
     t_str = ctx.target_ref
     extracted_el = ctx.extracted_el
+    payload_extracted_el = (
+        ctx.payload_extracted_el
+        if ctx.payload_extracted_el is not None
+        else extracted_el
+    )
     extracted_text = ctx.extracted_text
     lowering_rejections_out = ctx.lowering_rejections_out
     target_ops: list[LegalOperation] = []
@@ -297,6 +304,12 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
     crossheading_replacement_text = crossheading_context.replacement_text
     crossheading_replacement_rule_id = crossheading_context.replacement_rule_id
     crossheading_text_patch_fragment = crossheading_context.text_patch_fragment
+    # Existing cross-heading beginning/end insertions are heading-facet text
+    # patches, not schedule/list structural inserts.  Carry the typed facet
+    # status into the lowerers that run before the final refinement so generic
+    # entry-insertion selectors cannot claim the source payload.
+    if crossheading_text_patch_fragment is not None and action == "insert":
+        heading_facet_target = True
     crossheading_compound_heading_text = crossheading_context.compound_heading_text
     crossheading_group_repeal_selector = crossheading_context.group_repeal_selector
     repeal_table_effect = try_lower_repeal_table_effect(
@@ -424,7 +437,28 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
     )
     if _extend_handled_lowering_ops(target_ops, schedule_list_entry):
         return unchanged
+    # Table selectors may need the owning source instruction when the
+    # extraction waist handed us only a BlockAmendment payload fragment.  The
+    # compiler's typed augmentation keeps the raw fragment in the witness;
+    # this text is used only to classify a source-owned table shape.
+    table_selector_text = ctx.lowering_extracted_text or extracted_text
     table_column_insert = try_lower_table_column_insert(
+        effect=effect,
+        action=action,
+        t_str=t_str,
+        target=target,
+        extracted_el=extracted_el,
+        extracted_text=table_selector_text,
+        source_root=ctx.source_root,
+        sequence=ctx.sequence,
+        effect_witness=ctx.effect_witness,
+        extraction_witness=ctx.extraction_witness,
+        original_targets_str=ctx.original_targets_str,
+        lowering_rejections_out=lowering_rejections_out,
+    )
+    if _append_handled_lowering_op(target_ops, table_column_insert):
+        return unchanged
+    table_note_after_final_paragraph = try_lower_table_note_after_final_paragraph_insert(
         effect=effect,
         action=action,
         t_str=t_str,
@@ -437,8 +471,13 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
         original_targets_str=ctx.original_targets_str,
         lowering_rejections_out=lowering_rejections_out,
     )
-    if _append_handled_lowering_op(target_ops, table_column_insert):
+    if _append_handled_lowering_op(target_ops, table_note_after_final_paragraph):
         return unchanged
+    # Keep the row payload parser on the extracted child text.  The augmented
+    # instruction context is evidence for recognition, but including it in the
+    # selector's payload span would smuggle the parent legal formula into the
+    # inserted cell.  The row selector itself recovers and records the owning
+    # source parent from ``source_root`` when the child is a carried fragment.
     table_row_insert = try_lower_table_row_insert(
         effect=effect,
         action=action,
@@ -461,7 +500,8 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
         t_str=t_str,
         target=target,
         extracted_el=extracted_el,
-        extracted_text=extracted_text,
+        extracted_text=table_selector_text,
+        source_root=ctx.source_root,
         sequence=ctx.sequence,
         effect_witness=ctx.effect_witness,
         extraction_witness=ctx.extraction_witness,
@@ -475,7 +515,7 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
         t_str=t_str,
         target=target,
         extracted_el=extracted_el,
-        extracted_text=extracted_text,
+        extracted_text=table_selector_text,
         source_root=ctx.source_root,
         sequence=ctx.sequence,
         effect_witness=ctx.effect_witness,
@@ -491,7 +531,7 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
         t_str=t_str,
         target=target,
         extracted_el=extracted_el,
-        extracted_text=extracted_text,
+        extracted_text=table_selector_text,
         source_root=ctx.source_root,
         sequence=ctx.sequence,
         effect_witness=ctx.effect_witness,
@@ -506,7 +546,7 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
         t_str=t_str,
         target=target,
         extracted_el=extracted_el,
-        extracted_text=extracted_text,
+        extracted_text=table_selector_text,
         source_root=ctx.source_root,
         lowering_rejections_out=lowering_rejections_out,
     )
@@ -552,7 +592,7 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
         target_ref=t_str,
         target=target,
         payload_match_target=payload_match_target,
-        extracted_el=extracted_el,
+        extracted_el=payload_extracted_el,
         extracted_text=extracted_text,
         fallback_target_eid=_fallback_target_eid,
         lowering_rejections_out=lowering_rejections_out,

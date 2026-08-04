@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from enum import Enum
 from typing import Any, NamedTuple, Optional, Sequence
 
 from lawvm.core.cross_act_same_moment import (
@@ -13,6 +14,7 @@ from lawvm.core.cross_act_same_moment import (
     same_moment_conflict_finding_kind,
 )
 from lawvm.core.diagnostic_records import diagnostic_detail
+from lawvm.core.filter_result import FilterResult, RejectedItem, filter_result_from_parts
 from lawvm.core.ir import LegalOperation
 from lawvm.core.semantic_types import TextPatchKindEnum, legacy_text_action_value
 from lawvm.roman import roman_to_arabic as _shared_roman_to_arabic
@@ -46,21 +48,46 @@ from lawvm.uk_legislation.uk_grafter import _clean_num
 _UK_WHOLE_TARGET_DESTRUCTIVE_EFFECT_TYPES = frozenset(
     {
         "repealed",
-        "entry repealed",
         "repealed in part",
         "omitted",
-        "entry omitted",
     }
 )
 _UK_WHOLE_TARGET_REPLACEMENT_EFFECT_TYPES = frozenset(
     {
         "substituted",
-        "entry substituted",
     }
 )
 _UK_WHOLE_TARGET_STRUCTURAL_EFFECT_TYPES = (
     _UK_WHOLE_TARGET_DESTRUCTIVE_EFFECT_TYPES | _UK_WHOLE_TARGET_REPLACEMENT_EFFECT_TYPES
 )
+
+# The sensor finding is deliberately separate from the per-effect admission
+# witness below.  A group finding explains *why* the collision exists; each
+# rejected effect needs its own typed owner so source-effect accounting can prove
+# that no feed row silently disappeared from replay.
+UK_SAME_MOMENT_CONFLICT_WITHHELD_RULE_ID = (
+    "uk_same_moment_cross_act_incompatible_payload_withheld"
+)
+UK_SAME_MOMENT_CONFLICT_WITHHELD_EFFECT_RULE_ID = (
+    "uk_effect_same_moment_cross_act_precedence_required"
+)
+UK_SAME_MOMENT_CONFLICT_WITHHELD_RESOLUTION = (
+    "withheld_pending_precedence_claim"
+)
+
+
+class UKSameMomentConflictMode(str, Enum):
+    """Admission policy for same-moment cross-Act effect collisions.
+
+    ``WITHHOLD_UNRESOLVED`` is the production-safe default: a whole-target
+    collision cannot mutate legal state until an owned precedence claim proves a
+    winner.  ``OBSERVE_LEXICAL`` is retained only for compatibility/sensor
+    experiments and preserves the historical lexical ordering; it is not a
+    source-faithful execution mode.
+    """
+
+    WITHHOLD_UNRESOLVED = "withhold_unresolved"
+    OBSERVE_LEXICAL = "observe_lexical"
 
 
 def _uk_normalized_effect_type(effect: UKEffectRecord) -> str:
@@ -91,12 +118,18 @@ def _uk_same_moment_payloads_incompatible(
     right_destructive = right_type in _UK_WHOLE_TARGET_DESTRUCTIVE_EFFECT_TYPES
     # A whole-target repeal/omission against any other structural change to the
     # same provision is incompatible: you cannot both delete the provision and
-    # amend it at the same instant.
+    # amend it at the same instant.  ``entry omitted``/``entry repealed`` are
+    # deliberately not in the whole-target set: they are table-row fragments,
+    # and may coexist with another source-owned row/word fragment on the same
+    # table carrier.  They still conflict with a genuine whole-target change
+    # through the whole-vs-fragment branch below.
     if left_destructive or right_destructive:
         return True
-    # Otherwise both are whole-target replacements: two distinct substitutions of
-    # the same provision each overwrite it, so only one can win.
-    return True
+    # A whole-target replacement against a fragment is also order-sensitive: the
+    # replacement can erase the fragment's host.  Two fragment-level changes,
+    # including entry-level table changes, can both stand and are not a §1.7
+    # collision merely because their feed target strings are equal.
+    return left_whole or right_whole
 
 
 _UK_SOURCE_PROVISION_ORDER_TOKEN_RE = re.compile(
@@ -212,7 +245,11 @@ def _order_uk_effects_for_replay(
     ordering: for a resolved conflict the claimed winner's act is ordered ahead
     of ``affecting_act_id`` lexical order, and the ambiguity finding records
     ``resolved_by_claim`` instead of ``affecting_act_id_lexical_order_unproven``.
-    With no claim authored, ordering and the finding are byte-unchanged.
+    This helper is the ordering/sensor surface and retains its historical
+    lexical result when no claim is supplied.  Production compilation performs
+    the separate ``filter_uk_effects_for_same_moment_conflicts`` admission step
+    first, which withholds unresolved conflicts; callers must not treat this
+    helper's lexical result as replay authority.
     """
 
     original = list(effects)
@@ -224,7 +261,8 @@ def _order_uk_effects_for_replay(
     # §1.7 precedence resolution: index VALIDATED precedence claims by the
     # (effective_date, affected_target) of the conflict they resolve, mapping to
     # the winning affecting act. With no claims authored the index is empty and
-    # the precedence rank below is constant, so ordering is byte-unchanged.
+    # the precedence rank below is constant, so this sensor ordering is
+    # byte-unchanged; production admission happens in the dedicated filter.
     precedence_winner_by_conflict = _validated_same_moment_precedence_winners(
         original,
         effective_date_of=_effective_date,
@@ -414,6 +452,138 @@ def conflicts_from_effects(
     return detected
 
 
+def filter_uk_effects_for_same_moment_conflicts(
+    effects: Sequence[UKEffectRecord],
+    *,
+    effective_date_overrides: Optional[Mapping[str, str]] = None,
+    same_moment_precedence_claims: Optional[Sequence[SameMomentPrecedenceClaim]] = None,
+    mode: UKSameMomentConflictMode = UKSameMomentConflictMode.WITHHOLD_UNRESOLVED,
+    diagnostics_out: Optional[list[dict[str, Any]]] = None,
+    lowering_observations_out: Optional[list[dict[str, Any]]] = None,
+) -> FilterResult[UKEffectRecord]:
+    """Admit or withhold feed effects involved in same-moment conflicts.
+
+    This is the execution-admission boundary for §1.7.  The detector remains
+    effect-level because lowering has not happened yet; a conflicting effect is
+    withheld as a typed ``RejectedItem`` unless a validated precedence claim
+    binds the entire conflict.  The caller may still use ``OBSERVE_LEXICAL`` for
+    a compatibility/sensor run, but that mode is explicitly not a
+    source-faithful replay authority.
+
+    The returned ``FilterResult`` is lossless: every input effect is either in
+    ``accepted_items`` or has one rejection witness.  The per-effect diagnostic
+    carries ``effect_id`` so the UK source-effect ledger can account for the
+    withheld row without relying on the group finding's aggregate shape.
+    """
+    if not isinstance(mode, UKSameMomentConflictMode):
+        raise TypeError(
+            "mode must be a UKSameMomentConflictMode; refusing an untyped "
+            f"same-moment admission policy ({mode!r})"
+        )
+
+    original = list(effects)
+    date_overrides = effective_date_overrides or {}
+
+    def _effective_date(effect: UKEffectRecord) -> str:
+        return date_overrides.get(effect.effect_id) or effect.effective_date
+
+    conflicts = _detect_same_moment_conflict_groups(
+        original, effective_date_of=_effective_date
+    )
+    winners = _validated_same_moment_precedence_winners(
+        original,
+        effective_date_of=_effective_date,
+        precedence_claims=same_moment_precedence_claims,
+    )
+
+    unresolved_keys = {
+        key for key in conflicts if key not in winners
+    }
+    unresolved_effect_ids: set[str] = set()
+    for key in unresolved_keys:
+        for left, right in conflicts[key]:
+            unresolved_effect_ids.add(str(left.effect_id or ""))
+            unresolved_effect_ids.add(str(right.effect_id or ""))
+    unresolved_effect_ids.discard("")
+
+    # Emit one group-level finding for each collision before returning the
+    # partition.  ``_order_uk_effects_for_replay`` emits the same sensor only on
+    # its admitted stream; this call is the withheld-stream equivalent.
+    if (
+        mode is UKSameMomentConflictMode.WITHHOLD_UNRESOLVED
+        and unresolved_keys
+        and (diagnostics_out is not None or lowering_observations_out is not None)
+    ):
+        preview = sorted(
+            original,
+            key=lambda effect: (
+                _effective_date(effect) or "9999-99-99",
+                effect.affecting_act_id,
+                effect.effect_id,
+            ),
+        )
+        _emit_uk_same_moment_cross_act_conflict_findings(
+            original,
+            preview,
+            effective_date_of=_effective_date,
+            diagnostics_out=diagnostics_out,
+            lowering_observations_out=lowering_observations_out,
+            precedence_winner_by_conflict=winners,
+            withhold_unresolved=True,
+        )
+
+    accepted: list[UKEffectRecord] = []
+    rejected: list[RejectedItem[UKEffectRecord]] = []
+    for effect in original:
+        effect_id = str(effect.effect_id or "")
+        if (
+            mode is UKSameMomentConflictMode.WITHHOLD_UNRESOLVED
+            and effect_id in unresolved_effect_ids
+        ):
+            reason = (
+                "Same effective date and target carry incompatible whole-target "
+                "payloads from distinct affecting acts; replay is withheld until "
+                "a validated precedence claim proves the prevailing act."
+            )
+            rejected.append(
+                RejectedItem(
+                    item=effect,
+                    reason=reason,
+                    reason_code=UK_SAME_MOMENT_CONFLICT_WITHHELD_EFFECT_RULE_ID,
+                    blocking=True,
+                )
+            )
+            record = _uk_ordering_diagnostic(
+                rule_id=UK_SAME_MOMENT_CONFLICT_WITHHELD_EFFECT_RULE_ID,
+                reason=reason,
+                blocking=True,
+                effect_id=effect_id,
+                effective_date=_effective_date(effect),
+                affected_target=str(effect.affected_provisions or "").strip(),
+                affecting_act_id=effect.affecting_act_id,
+                effect_type=_uk_normalized_effect_type(effect),
+                reason_code=SAME_MOMENT_CONFLICT_REASON_CODE,
+                resolution=UK_SAME_MOMENT_CONFLICT_WITHHELD_RESOLUTION,
+                replay_authorized=False,
+                manual_compile_status="manual_compile_candidate",
+                manual_compile_rule_id=(
+                    "uk_manual_frontier_same_moment_cross_act_precedence_resolution_candidate"
+                ),
+                safe_default="over_retain_until_precedence_claim_is_validated",
+            )
+            if diagnostics_out is not None:
+                diagnostics_out.append(record)
+            if lowering_observations_out is not None:
+                lowering_observations_out.append(dict(record))
+        else:
+            accepted.append(effect)
+
+    return filter_result_from_parts(
+        accepted_items=accepted,
+        rejected_items=rejected,
+    )
+
+
 def _validated_same_moment_precedence_winners(
     original: Sequence[UKEffectRecord],
     *,
@@ -465,6 +635,7 @@ def _emit_uk_same_moment_cross_act_conflict_findings(
     diagnostics_out: Optional[list[dict[str, Any]]],
     lowering_observations_out: Optional[list[dict[str, Any]]],
     precedence_winner_by_conflict: Optional[dict[_SameMomentTargetKey, str]] = None,
+    withhold_unresolved: bool = False,
 ) -> None:
     """Emit a §1.7 ambiguity finding for same-moment cross-act incompatible payloads.
 
@@ -475,11 +646,13 @@ def _emit_uk_same_moment_cross_act_conflict_findings(
     That is "legal conflict resolved by Python accident" (§1.7): an ambiguity
     until a precedence rule proves otherwise.
 
-    The finding is ADDITIVE in the no-claim case: it records that the pick is
-    order-based and unproven so the conflict is visible (§1.8/§8) and rejectable
-    under strict mode (§1.7/§14). When a VALIDATED ``SameMomentPrecedenceClaim``
-    resolves the conflict (``precedence_winner_by_conflict``), the finding instead
-    records ``resolved_by_claim`` with the claimed winning act.
+    On the legacy/sensor path the finding is additive in the no-claim case: it
+    records that the pick is order-based and unproven.  The production admission
+    path passes ``withhold_unresolved=True`` and records a blocking withheld
+    finding with no lexical winner.  When a VALIDATED
+    ``SameMomentPrecedenceClaim`` resolves the conflict
+    (``precedence_winner_by_conflict``), the finding instead records
+    ``resolved_by_claim`` with the claimed winning act.
     """
     if diagnostics_out is None and lowering_observations_out is None:
         return
@@ -505,24 +678,38 @@ def _emit_uk_same_moment_cross_act_conflict_findings(
         claimed_winner_act = winner_by_conflict.get(key)
         if claimed_winner_act is not None:
             resolution = RESOLUTION_RESOLVED_BY_CLAIM
+        elif withhold_unresolved:
+            order_based_winner = None
+            resolution = UK_SAME_MOMENT_CONFLICT_WITHHELD_RESOLUTION
         else:
             resolution = RESOLUTION_LEXICAL_ORDER_UNPROVEN
+        if claimed_winner_act is not None:
+            reason_suffix = (
+                "A validated same-moment precedence claim proves which act "
+                "prevails; the materialized winner follows the claim."
+            )
+        elif withhold_unresolved:
+            reason_suffix = (
+                "No validated same-moment precedence claim proves a winner, so "
+                "the conflicting effects are withheld and the base text is "
+                "preserved until an owned claim resolves the collision."
+            )
+        else:
+            reason_suffix = (
+                "The materialized winner is currently chosen by affecting_act_id "
+                "lexical order with no precedence rule; this is a §1.7 ambiguity "
+                "until a precedence claim proves which act prevails."
+            )
         record = _uk_ordering_diagnostic(
-            rule_id=same_moment_conflict_finding_kind("uk"),
+            rule_id=(
+                UK_SAME_MOMENT_CONFLICT_WITHHELD_RULE_ID
+                if withhold_unresolved and claimed_winner_act is None
+                else same_moment_conflict_finding_kind("uk")
+            ),
             reason=(
                 "Two or more affecting acts change the same target at the same "
                 "effective date with incompatible whole-target payloads. "
-                + (
-                    "A validated same-moment precedence claim proves which act "
-                    "prevails; the materialized winner follows the claim."
-                    if claimed_winner_act is not None
-                    else (
-                        "The materialized winner is currently chosen by "
-                        "affecting_act_id lexical order with no precedence rule; "
-                        "this is a §1.7 ambiguity until a precedence claim proves "
-                        "which act prevails."
-                    )
-                )
+                + reason_suffix
             ),
             blocking=claimed_winner_act is None,
             effective_date=key.effective_date,

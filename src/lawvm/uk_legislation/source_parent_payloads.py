@@ -118,9 +118,56 @@ SOURCE_PARENT_TABLE_ENTRY_INSERT_RE = re.compile(
     r"(?:(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+column|"
     r"column\s+\d+)"
     r".*?\binsert(?:ed)?\b|"
+    r"in\s+each\s+column\b.{0,320}?\b(?:before|after)\s+[“\"'‘][^”\"'’]{1,400}[”\"'’]"
+    r".{0,120}?\b(?:there\s+(?:is|are|shall\s+be)\s+)?insert(?:ed)?\b|"
     r"words\s+[“\"'‘].*?[”\"'’]\s+"
     r"(?:shall\s+be|is|are)\s+inserted\b.*?"
     r"(?:before|after)\s+[“\"'‘].*?[”\"'’])",
+    flags=re.I | re.S,
+)
+
+
+def source_local_instruction_is_table_context(
+    instruction: str,
+    carried_text: str = "",
+) -> bool:
+    """Recognize a local table-entry production before looking outward.
+
+    A provision-level child may omit the word ``table`` while still carrying a
+    complete table-entry instruction (for example, ``after the entry in the
+    first column ... there shall be inserted``).  This is a typed source
+    production, not permission to search the live tree.  Keeping it here lets
+    the source-parent and selector lanes share the same boundary decision.
+    """
+    normalized = " ".join(str(instruction or "").split()).strip()
+    carried = " ".join(str(carried_text or "").split()).strip()
+    if not normalized:
+        normalized = carried
+    elif carried:
+        # Some UK XML puts the operative lead-in (``the words ... shall be
+        # inserted—``) in the parent and the column/entry grammar in a child
+        # paragraph.  The pair is the source-owned instruction; testing only
+        # the lead-in would incorrectly stop before the table production.
+        normalized = f"{normalized} {carried}"
+    if not normalized:
+        return False
+    if "table" in normalized.casefold():
+        return True
+    return SOURCE_PARENT_TABLE_ENTRY_INSERT_RE.search(normalized) is not None
+SOURCE_PARENT_TABLE_FIRST_SECOND_COLUMNS_INSERT_RE = re.compile(
+    r"(?:"
+    r"\b(?:there\s+(?:is|are|shall\s+be)\s+inserted|insert(?:ed)?)\s+"
+    r"in\s+(?:the\s+)?first\s+and\s+second\s+columns?\b"
+    r".{0,500}?\bafter\s+(?:the\s+)?entry\s+"
+    r"(?:relating\s+to|relation\s+to|for)\b"
+    r"|"
+    r"\bafter\s+(?:the\s+)?entry\s+in\s+(?:the\s+)?first\s+column\s+"
+    r"(?:relating\s+to|relation\s+to|for)\s+[^.;]{1,400}?\s+"
+    r"and\s+after\s+(?:the\s+)?entry\s+in\s+(?:the\s+)?second\s+column\s+"
+    r"(?:relating\s+to|relation\s+to|for)\s+[^.;]{1,400}?\s*,?\s+"
+    r"there\s+(?:is|are|shall\s+be|shall,\s+in\s+each\s+case,\s+be)\s+"
+    r"insert(?:ed)?\b"
+    r")",
     flags=re.I | re.S,
 )
 
@@ -497,6 +544,7 @@ def _source_parent_instruction_with_payload(
     source_root: Optional[ET._Element],
     extracted_text: Optional[str],
     instruction_pattern: re.Pattern[str],
+    stop_at_nearest_non_table_provision: bool = False,
 ) -> Optional[dict[str, str]]:
     """Combine a payload-only extracted amendment with its parent instruction."""
     payload_text = " ".join((extracted_text or "").split()).strip()
@@ -505,6 +553,32 @@ def _source_parent_instruction_with_payload(
     ancestors = _source_ancestor_chain(source_root, extracted_el)
     for ancestor_index, ancestor in enumerate(ancestors):
         instruction_text = _instruction_text_before_amendment_container(ancestor)
+        if stop_at_nearest_non_table_provision:
+            local_instruction = " ".join(
+                _source_local_instruction_text_for_carried_payload(ancestor).split()
+            ).strip()
+            ancestor_tag = _tag(ancestor)
+            if local_instruction and not source_local_instruction_is_table_context(
+                local_instruction,
+                payload_text,
+            ) and (
+                ancestor_tag in {"Para", "Item"}
+                or (
+                    ancestor_tag.startswith("P")
+                    and ancestor_tag.endswith("para")
+                    and ancestor_tag[1:-4].isdigit()
+                )
+            ):
+                return None
+            if ancestor_tag in {
+                "Legislation",
+                "Body",
+                "Pblock",
+                "Part",
+                "Chapter",
+                "Schedule",
+            }:
+                return None
         if (
             instruction_pattern is SOURCE_PARENT_SCHEDULE_ENTRY_INSERT_RE
             and not _could_match_source_parent_schedule_entry_insert(instruction_text)
@@ -533,6 +607,7 @@ def _source_parent_prefix_with_child_text(
     source_root: Optional[ET._Element],
     extracted_text: Optional[str],
     instruction_pattern: re.Pattern[str],
+    stop_at_nearest_non_table_provision: bool = False,
 ) -> Optional[dict[str, str]]:
     """Combine a source-local parent lead-in with only the current child text."""
     child_text = " ".join((extracted_text or "").split()).strip()
@@ -549,6 +624,32 @@ def _source_parent_prefix_with_child_text(
     extracted_id = str(extracted_el.get("id") or "")
     ancestors = _source_ancestor_chain(source_root, extracted_el)
     for ancestor_index, ancestor in enumerate(ancestors):
+        if stop_at_nearest_non_table_provision:
+            local_instruction = " ".join(
+                _source_local_instruction_text_for_carried_payload(ancestor).split()
+            ).strip()
+            ancestor_tag = _tag(ancestor)
+            if local_instruction and not source_local_instruction_is_table_context(
+                local_instruction,
+                child_text,
+            ) and (
+                ancestor_tag in {"Para", "Item"}
+                or (
+                    ancestor_tag.startswith("P")
+                    and ancestor_tag.endswith("para")
+                    and ancestor_tag[1:-4].isdigit()
+                )
+            ):
+                return None
+            if ancestor_tag in {
+                "Legislation",
+                "Body",
+                "Pblock",
+                "Part",
+                "Chapter",
+                "Schedule",
+            }:
+                return None
         parts: list[str] = []
         if ancestor.text:
             parts.append(ancestor.text)

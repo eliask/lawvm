@@ -90,6 +90,7 @@ from lawvm.uk_legislation.source_context import (
     _source_ancestor_chain,
 )
 from lawvm.uk_legislation.source_definition_fragments import (
+    parse_uk_appropriate_place_definition_entry,
     _fragment_substitution_source_carried_quoted_text_substitution,
 )
 from lawvm.uk_legislation.source_fragment_context import (
@@ -7194,8 +7195,16 @@ def test_compile_child_tail_sibling_insert_rejects_non_contiguous_label() -> Non
         == []
     )
 
-    assert len(lowering_records) == 1
-    rejection = lowering_records[0]
+    assert any(
+        row["rule_id"] == "uk_effect_source_child_at_end_insert_target_expanded"
+        and row["blocking"] is False
+        for row in lowering_records
+    )
+    rejection = next(
+        row
+        for row in lowering_records
+        if row["rule_id"] == "uk_effect_structural_sibling_insert_rejected"
+    )
     assert rejection["rule_id"] == "uk_effect_structural_sibling_insert_rejected"
     assert rejection["reason_code"] == "structural_sibling_insert_requires_owned_parent_anchor_payload"
     assert rejection["blocking"] is True
@@ -11067,6 +11076,53 @@ def test_compile_child_qualified_final_word_omission_rejects_target_mismatch() -
         == "uk_effect_child_qualified_word_omission_target_mismatch_rejected"
     )
     assert lowering_records[-1]["reason_code"] == "child_qualified_word_omission_target_mismatch"
+
+
+def test_compile_child_qualified_final_word_omission_accepts_explicit_omit_prefix() -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P3 xmlns="{_LEG_NS}" id="section-103za-d">
+          <Pnumber>a</Pnumber>
+          <Text>a omit  “or” at the end of paragraph (d), and</Text>
+        </P3>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_child_qualified_final_word_omission_omit_prefix",
+        effect_type="word omitted",
+        applied=True,
+        requires_applied=True,
+        modified="2025-05-13",
+        affected_uri="/id/ukpga/1970/9/section/103ZA/paragraph/d",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="1970",
+        affected_number="9",
+        affected_provisions="s. 103ZA(d)",
+        affecting_uri="/id/ukpga/2011/11",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2011",
+        affecting_number="11",
+        affecting_provisions="Sch. 23 para. 51(5)(a)",
+        affecting_title="Finance Act 2011",
+        in_force_dates=[{"date": "2012-04-01", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert len(ops) == 1
+    assert ops[0].action is StructuralAction.TEXT_PATCH
+    assert ops[0].target.path == (("section", "103za"), ("paragraph", "d"))
+    assert ops[0].text_patch is not None
+    assert ops[0].text_patch.selector.match_text == "or"
+    assert ops[0].text_patch.selector.occurrence == -1
+    assert lowering_records[-1]["rule_id"] == "uk_effect_child_qualified_final_word_omission_text_patch"
+    assert lowering_records[-1]["blocking"] is False
 
 
 def test_compile_at_end_definition_insert() -> None:
@@ -15316,6 +15372,175 @@ def test_compile_appropriate_place_definition_entry_insert_rejects_without_ancho
     assert observations[0]["reason_code"] == (
         "appropriate_place_definition_entry_requires_anchor_claim"
     )
+
+
+def test_parse_appropriate_place_definition_entry_is_source_typed_and_bounded() -> None:
+    parsed = parse_uk_appropriate_place_definition_entry(
+        "54 In section 118 (interpretation), in subsection (1), at the appropriate "
+        "place insert— “ NRCGT return ” has the meaning given by section 12ZB; ."
+    )
+    assert parsed is not None
+    assert parsed["definition_term"] == "NRCGT return"
+    assert parsed["original"] == "TEXT_APPROPRIATE_DEFINITION_ENTRY_NRCGT return"
+    assert parsed["ordering_rule_id"] == "uk_definition_list_alphabetical_order_verified"
+    assert parse_uk_appropriate_place_definition_entry(
+        "Before section 118, insert— “ not a definition ” means a marker."
+    ) is None
+
+
+def test_replay_appropriate_place_definition_entry_requires_source_list_and_proves_order() -> None:
+    parsed = parse_uk_appropriate_place_definition_entry(
+        "2 At the appropriate place insert— “ partnership return ” has the meaning "
+        "given by section 12AA(10A) of this Act, ."
+    )
+    assert parsed is not None
+    op = LegalOperation(
+        op_id="uk_test_appropriate_place_definition_entry",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("section", "118"), ("subsection", "1"))),
+        provenance_tags=(f"{_NOTE_TEXT_REWRITE_RULE}{parsed['rule_id']}",),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text=parsed["original"], occurrence=0),
+            replacement=parsed["replacement"],
+        ),
+    )
+    base = IRStatute(
+        statute_id="ukpga/1970/9",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="118",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="1",
+                            attrs={
+                                "source_definition_list_class": "Definition",
+                                "source_definition_list_rule_id": (
+                                    "uk_definition_unordered_list_source_marker"
+                                ),
+                            },
+                            text=(
+                                'In this Act— " Act " includes an Act, '
+                                '" neglect " means negligence, '
+                                '" the principal Act " means the Income Tax Act.'
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(base, [op], adjudications_out=adjudications)
+
+    text = replayed.body.children[0].children[0].text
+    assert '" neglect " means negligence, “ partnership return ” has the meaning given by section 12AA(10A) of this Act, " the principal Act "' in text
+    assert any(
+        "uk_replay_appropriate_place_definition_entry_insert_resolved" in str(item.detail)
+        for item in adjudications
+    )
+
+    # The same typed op cannot mutate an unmarked target, even if its text looks
+    # like a definition list.  This is the source-carrier firewall.
+    unmarked = dc_replace(
+        base.body.children[0].children[0],
+        attrs={},
+    )
+    unmarked_base = dc_replace(
+        base,
+        body=dc_replace(
+            base.body,
+            children=(
+                dc_replace(
+                    base.body.children[0],
+                    children=(unmarked,),
+                ),
+            ),
+        ),
+    )
+    blocked: list[CompileAdjudication] = []
+    blocked_replayed = replay_uk_ops(unmarked_base, [op], adjudications_out=blocked)
+    assert blocked_replayed.body.children[0].children[0].text == base.body.children[0].children[0].text
+    assert any(item.detail.get("blocking") is True for item in blocked)
+
+
+def test_replay_appropriate_place_definition_entries_use_unique_live_boundaries_after_prior_insertions() -> None:
+    source_entries = (
+        "2 At the appropriate place insert— “ partnership return ” has the meaning "
+        "given by section 12AA(10A) of this Act, .",
+        "b at the appropriate place insert— “ CTA 2010 ” means the Corporation Tax Act 2010, .",
+        "54 In section 118 (interpretation), in subsection (1), at the appropriate place "
+        "insert— “ NRCGT return ” has the meaning given by section 12ZB; .",
+    )
+    parsed_entries = [parse_uk_appropriate_place_definition_entry(text) for text in source_entries]
+    assert all(parsed_entries)
+    ops = [
+        LegalOperation(
+            op_id=f"uk_test_appropriate_place_definition_entry_{index}",
+            sequence=index,
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(path=(("section", "118"), ("subsection", "1"))),
+            provenance_tags=(f"{_NOTE_TEXT_REWRITE_RULE}{parsed['rule_id']}",),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text=parsed["original"], occurrence=0),
+                replacement=parsed["replacement"],
+            ),
+        )
+        for index, parsed in enumerate(parsed_entries, start=1)
+        if parsed is not None
+    ]
+    base = IRStatute(
+        statute_id="ukpga/1970/9",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="118",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="1",
+                            attrs={
+                                "source_definition_list_class": "Definition",
+                                "source_definition_list_rule_id": (
+                                    "uk_definition_unordered_list_source_marker"
+                                ),
+                            },
+                            text=(
+                                'In this Act— " Act " includes an Act, '
+                                '" neglect " means negligence, '
+                                '" the principal Act " means the Income Tax Act.'
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+    adjudications: list[CompileAdjudication] = []
+    replayed = replay_uk_ops(base, ops, adjudications_out=adjudications)
+    text = replayed.body.children[0].children[0].text
+    assert '" Act " includes an Act, “ CTA 2010 ” means the Corporation Tax Act 2010, ' in text
+    assert '" neglect " means negligence, “ NRCGT return ” has the meaning given by section 12ZB, ' in text
+    assert '“ partnership return ” has the meaning given by section 12AA(10A) of this Act, ' in text
+    resolved = [
+        item
+        for item in adjudications
+        if "uk_replay_appropriate_place_definition_entry_insert_resolved" in str(item.detail)
+    ]
+    assert len(resolved) == 3
 
 
 def test_compile_parent_owned_appropriate_place_definition_block_rejects_without_anchor_claim() -> None:
@@ -21379,6 +21604,234 @@ def test_replay_table_entry_relating_text_patch_anchor_filters_descendant_tables
     assert second_table.children[0].children[0].text == "electronic compliance monitoring requirement"
 
 
+def test_replay_table_entry_relating_cells_text_patch_replaces_only_named_column_cells() -> None:
+    """A flattened source row replacement remains a typed, all-or-nothing cell patch."""
+    selector = {
+        "rule_id": "uk_effect_table_entries_relating_cells_text_patch",
+        "selector_mode": "unique_relating_cells",
+        "relating_texts": (
+            "section 432 of ITEPA 2003",
+            "section 433 of ITEPA 2003",
+        ),
+        "relation_scope": "row_any_cell",
+        "column_index": 2,
+        "match_text": "TABLE_CELL_WHOLE_TEXT",
+        "replacement_text": "Section 421J(3) of ITEPA 2003.",
+        "allow_unique_descendant_table": True,
+    }
+    op = LegalOperation(
+        op_id="uk_test_table_entry_relating_cells_text_patch",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("section", "98"),)),
+        provenance_tags=(f"{_NOTE_TABLE_CELL_SELECTOR}{json.dumps(selector)}",),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="TABLE_CELL_WHOLE_TEXT", occurrence=0),
+            replacement="Section 421J(3) of ITEPA 2003.",
+        ),
+    )
+    table = IRNode(
+        kind=IRNodeKind.TABLE,
+        children=(
+            IRNode(
+                kind=IRNodeKind.ROW,
+                children=(
+                    IRNode(kind=IRNodeKind.CELL, text="section 432 of ITEPA 2003"),
+                    IRNode(kind=IRNodeKind.CELL, text="old 432 consequence"),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.ROW,
+                children=(
+                    IRNode(kind=IRNodeKind.CELL, text="section 433 of ITEPA 2003"),
+                    IRNode(kind=IRNodeKind.CELL, text="old 433 consequence"),
+                ),
+            ),
+        ),
+    )
+    base = IRStatute(
+        statute_id="ukpga/1970/9",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="98",
+                    children=(IRNode(kind=IRNodeKind.SUBSECTION, label="3", children=(table,)),),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(base, [op], adjudications_out=adjudications)
+
+    rows = replayed.body.children[0].children[0].children[0].children
+    assert [cell.text for cell in rows[0].children] == [
+        "section 432 of ITEPA 2003",
+        "Section 421J(3) of ITEPA 2003.",
+    ]
+    assert [cell.text for cell in rows[1].children] == [
+        "section 433 of ITEPA 2003",
+        "Section 421J(3) of ITEPA 2003.",
+    ]
+    assert [item.kind for item in adjudications] == [
+        "uk_replay_table_entry_relating_cells_text_patch_resolved"
+    ]
+    assert adjudications[0].detail["preimage_texts"] == (
+        "old 432 consequence",
+        "old 433 consequence",
+    )
+    assert adjudications[0].detail["blocking"] is False
+
+
+def test_replay_table_entry_relating_cells_text_patch_rejects_partial_anchor_set() -> None:
+    """A missing named row must not permit a partial multi-cell mutation."""
+    selector = {
+        "rule_id": "uk_effect_table_entries_relating_cells_text_patch",
+        "selector_mode": "unique_relating_cells",
+        "relating_texts": (
+            "section 432 of ITEPA 2003",
+            "section 433 of ITEPA 2003",
+        ),
+        "relation_scope": "row_any_cell",
+        "column_index": 2,
+        "match_text": "TABLE_CELL_WHOLE_TEXT",
+        "replacement_text": "Section 421J(3) of ITEPA 2003.",
+        "allow_unique_descendant_table": True,
+    }
+    op = LegalOperation(
+        op_id="uk_test_table_entry_relating_cells_text_patch_missing_anchor",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("section", "98"),)),
+        provenance_tags=(f"{_NOTE_TABLE_CELL_SELECTOR}{json.dumps(selector)}",),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="TABLE_CELL_WHOLE_TEXT", occurrence=0),
+            replacement="Section 421J(3) of ITEPA 2003.",
+        ),
+    )
+    table = IRNode(
+        kind=IRNodeKind.TABLE,
+        children=(
+            IRNode(
+                kind=IRNodeKind.ROW,
+                children=(
+                    IRNode(kind=IRNodeKind.CELL, text="section 432 of ITEPA 2003"),
+                    IRNode(kind=IRNodeKind.CELL, text="old 432 consequence"),
+                ),
+            ),
+        ),
+    )
+    base = IRStatute(
+        statute_id="ukpga/1970/9",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="98",
+                    children=(IRNode(kind=IRNodeKind.SUBSECTION, label="3", children=(table,)),),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(base, [op], adjudications_out=adjudications)
+
+    row = replayed.body.children[0].children[0].children[0].children[0]
+    assert [cell.text for cell in row.children] == [
+        "section 432 of ITEPA 2003",
+        "old 432 consequence",
+    ]
+    unresolved = next(
+        item
+        for item in adjudications
+        if item.kind == "uk_replay_table_entry_inline_text_insertion_unresolved"
+    )
+    assert unresolved.detail["reason_code"] == "anchor_not_found"
+    assert unresolved.detail["blocking"] is True
+
+
+def test_replay_table_reference_group_rejects_missing_second_cell_atomically() -> None:
+    """A split reference group cannot partially replace its first live cell."""
+    selector = {
+        "rule_id": "uk_effect_table_reference_group_cells_text_patch",
+        "selector_mode": "unique_relating_cells",
+        "relating_texts": ("section 669", "section 680"),
+        "relation_scope": "column",
+        "relation_column_index": 1,
+        "column_index": 1,
+        "match_text": "TABLE_CELL_WHOLE_TEXT",
+        "replacement_text": "section 660F",
+        "source_reference_group": True,
+        "source_reference_group_act": "the Taxes Act 1988",
+        "allow_unique_descendant_table": True,
+    }
+    op = LegalOperation(
+        op_id="uk_test_table_reference_group_missing_anchor",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("section", "98"),)),
+        provenance_tags=(f"{_NOTE_TABLE_CELL_SELECTOR}{json.dumps(selector)}",),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="TABLE_CELL_WHOLE_TEXT", occurrence=0),
+            replacement="section 660F",
+        ),
+    )
+    table = IRNode(
+        kind=IRNodeKind.TABLE,
+        children=(
+            IRNode(
+                kind=IRNodeKind.ROW,
+                children=(
+                    IRNode(kind=IRNodeKind.CELL, text="section 669"),
+                    IRNode(kind=IRNodeKind.CELL, text="old 669 consequence"),
+                ),
+            ),
+        ),
+    )
+    base = IRStatute(
+        statute_id="ukpga/1970/9",
+        title="Taxes Management Act 1970",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="98",
+                    children=(IRNode(kind=IRNodeKind.SUBSECTION, label="3", children=(table,)),),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(base, [op], adjudications_out=adjudications)
+
+    row = replayed.body.children[0].children[0].children[0].children[0]
+    assert [cell.text for cell in row.children] == [
+        "section 669",
+        "old 669 consequence",
+    ]
+    unresolved = next(
+        item
+        for item in adjudications
+        if item.kind == "uk_replay_table_entry_inline_text_insertion_unresolved"
+    )
+    assert unresolved.detail["reason_code"] == "anchor_not_found"
+    assert unresolved.detail["blocking"] is True
+
+
 def test_compile_table_row_column_text_patch_uses_owned_cell_selector() -> None:
     extracted_el = ET.fromstring(
         f"""
@@ -21740,6 +22193,73 @@ def test_compile_direct_table_column_entry_omission_rejects_deictic_entry() -> N
     )
 
 
+def test_compile_direct_table_column_entry_omission_resolves_nearest_act_witness() -> None:
+    source_root = ET.fromstring(
+        f"""
+        <P1para xmlns="{_LEG_NS}">
+          <P2 id="schedule-12-paragraph-7-2">
+            <Pnumber>2</Pnumber>
+            <Text>2 In the first column of the Table, omit the entry relating to
+            section 561(8) of the Taxes Act 1988.</Text>
+          </P2>
+          <P2 id="schedule-12-paragraph-7-3">
+            <Pnumber>3</Pnumber>
+            <Text>3 In the second column of the Table, omit the entry relating to
+            regulations under section 566(1), (2) or (2A) of that Act.</Text>
+          </P2>
+        </P1para>
+        """
+    )
+    extracted_el = source_root.find(f".//{{{_LEG_NS}}}P2[@id='schedule-12-paragraph-7-3']")
+    assert extracted_el is not None
+    effect = UKEffectRecord(
+        effect_id="uk_test_direct_table_column_entry_omission_deictic_witness",
+        effect_type="entry repealed",
+        applied=True,
+        requires_applied=True,
+        modified="2004-07-22",
+        affected_uri="/id/ukpga/1970/9/section/98",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="1970",
+        affected_number="9",
+        affected_provisions="s. 98 Table",
+        affecting_uri="/id/ukpga/2004/12",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2004",
+        affecting_number="12",
+        affecting_provisions="Sch. 12 para. 7(3)",
+        affecting_title="Finance Act 2004",
+        in_force_dates=[{"date": "2004-07-22", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        source_root=source_root,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert len(ops) == 1
+    assert ops[0].action is StructuralAction.TEXT_PATCH
+    assert ops[0].text_patch is not None
+    assert (
+        ops[0].text_patch.selector.match_text
+        == "regulations under section 566(1), (2) or (2A) of the Taxes Act 1988"
+    )
+    selector_tag = next(tag for tag in ops[0].provenance_tags if tag.startswith(_NOTE_TABLE_CELL_SELECTOR))
+    selector = json.loads(selector_tag.removeprefix(_NOTE_TABLE_CELL_SELECTOR))
+    assert selector["column_index"] == 2
+    assert selector["match_scope"] == "full_cell"
+    assert selector["source_deictic_antecedent_id"] == "schedule-12-paragraph-7-2"
+    assert any(
+        record["rule_id"] == "uk_effect_table_column_entry_omission_text_patch"
+        and record["blocking"] is False
+        and record["match_text"] == selector["match_text"]
+        for record in lowering_records
+    )
+
+
 def test_compile_table_column_entry_omission_uses_previous_column_context() -> None:
     source_root = ET.fromstring(
         f"""
@@ -21931,6 +22451,139 @@ def test_compile_source_parent_grouped_table_entry_omission_deletes_child_cell_t
     )
 
 
+def test_compile_source_parent_single_table_entry_omission_deletes_child_cell_text() -> None:
+    source_root = ET.fromstring(
+        f"""
+        <P2 xmlns="{_LEG_NS}" id="schedule-paragraph-single-entry">
+          <Pnumber>2</Pnumber>
+          <P2para>
+            <Text>In section 98 of the Taxes Management Act 1970,
+            in the first column of the Table—</Text>
+            <P3 id="schedule-paragraph-single-entry-a">
+              <Pnumber>a</Pnumber>
+              <P3para><Text>a omit the entry relating to section 468P(6) of ICTA,</Text></P3para>
+            </P3>
+          </P2para>
+        </P2>
+        """
+    )
+    extracted_el = source_root.find(f".//{{{_LEG_NS}}}P3")
+    assert extracted_el is not None
+    effect = UKEffectRecord(
+        effect_id="uk_test_source_parent_single_table_entry_omission",
+        effect_type="entry omitted",
+        applied=True,
+        requires_applied=True,
+        modified="2006-04-01",
+        affected_uri="/id/ukpga/1970/9/section/98",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="1970",
+        affected_number="9",
+        affected_provisions="s. 98 Table",
+        affecting_uri="/id/uksi/2006/964",
+        affecting_class="UnitedKingdomStatutoryInstrument",
+        affecting_year="2006",
+        affecting_number="964",
+        affecting_provisions="reg. 87(2)(b)(i)",
+        affecting_title="Test Amendment Regulations",
+        in_force_dates=[{"date": "2006-04-01", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        source_root=source_root,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert len(ops) == 1
+    assert ops[0].action is StructuralAction.TEXT_PATCH
+    assert ops[0].target.path == (("section", "98"),)
+    assert ops[0].text_patch is not None
+    assert ops[0].text_patch.kind is TextPatchKindEnum.DELETE
+    assert ops[0].text_patch.selector.match_text == "section 468P(6) of ICTA"
+    assert (
+        ops[0].witness_rule_id
+        == "uk_effect_source_parent_single_table_column_entry_omission_text_patch"
+    )
+    selector_tag = next(
+        tag for tag in ops[0].provenance_tags if tag.startswith(_NOTE_TABLE_CELL_SELECTOR)
+    )
+    selector = json.loads(selector_tag.removeprefix(_NOTE_TABLE_CELL_SELECTOR))
+    assert selector["selector_mode"] == "unique_column_text"
+    assert selector["column_index"] == 1
+    assert selector["match_scope"] == "full_cell"
+    assert selector["source_parent_id"] == "schedule-paragraph-single-entry"
+    assert selector["source_parent_mode"] == "single_entry_relating_to"
+    assert any(
+        record["rule_id"]
+        == "uk_effect_source_parent_single_table_column_entry_omission_text_patch"
+        and record["reason_code"] == "explicit_table_column_entry_omission_selector"
+        and record["blocking"] is False
+        for record in lowering_records
+    )
+
+
+def test_compile_source_parent_single_table_entry_omission_rejects_unowned_deictic_child() -> None:
+    source_root = ET.fromstring(
+        f"""
+        <P2 xmlns="{_LEG_NS}" id="schedule-paragraph-single-entry-deictic">
+          <Pnumber>2</Pnumber>
+          <P2para>
+            <Text>In section 98 of the Taxes Management Act 1970,
+            in the first column of the Table—</Text>
+            <P3 id="schedule-paragraph-single-entry-deictic-a">
+              <Pnumber>a</Pnumber>
+              <P3para><Text>a omit the entry relating to paragraph 4 of that Act,</Text></P3para>
+            </P3>
+          </P2para>
+        </P2>
+        """
+    )
+    extracted_el = source_root.find(f".//{{{_LEG_NS}}}P3")
+    assert extracted_el is not None
+    effect = UKEffectRecord(
+        effect_id="uk_test_source_parent_single_table_entry_omission_deictic",
+        effect_type="entry omitted",
+        applied=True,
+        requires_applied=True,
+        modified="2006-04-01",
+        affected_uri="/id/ukpga/1970/9/section/98",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="1970",
+        affected_number="9",
+        affected_provisions="s. 98 Table",
+        affecting_uri="/id/ukpga/2006/9",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2006",
+        affecting_number="9",
+        affecting_provisions="Sch. 1 para. 1(a)",
+        affecting_title="Test Amendment Act",
+        in_force_dates=[{"date": "2006-04-01", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        source_root=source_root,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert ops == []
+    assert not any(
+        record["rule_id"]
+        == "uk_effect_source_parent_single_table_column_entry_omission_text_patch"
+        for record in lowering_records
+    )
+    assert any(
+        record["rule_id"] == "uk_effect_table_entry_instruction_rejected"
+        and record["blocking"] is True
+        for record in lowering_records
+    )
+
+
 def test_compile_source_parent_grouped_table_entry_omission_rejects_deictic_child() -> None:
     source_root = ET.fromstring(
         f"""
@@ -22069,6 +22722,164 @@ def test_compile_source_parent_omitted_table_entry_child_fragment() -> None:
     )
 
 
+def test_compile_source_parent_omitted_table_entry_child_fragment_accepts_table_suffix() -> None:
+    source_root = ET.fromstring(
+        f"""
+        <P1 xmlns="{_LEG_NS}" id="schedule-25-paragraph-9">
+          <Pnumber>9</Pnumber>
+          <P1para>
+            <Text>Omit the following provisions (which relate to repealed provisions)—</Text>
+            <P2 id="schedule-25-paragraph-9-3">
+              <Pnumber>3</Pnumber>
+              <P2para>
+                <P3 id="schedule-25-paragraph-9-3-a">
+                  <Pnumber>a</Pnumber>
+                  <P3para><Text>a in TMA 1970, in section 98, in column 1 of the Table,
+                  the entry relating to section 730(8) of ICTA,</Text></P3para>
+                </P3>
+              </P2para>
+            </P2>
+          </P1para>
+        </P1>
+        """
+    )
+    extracted_el = source_root.find(f".//{{{_LEG_NS}}}P3")
+    assert extracted_el is not None
+    effect = UKEffectRecord(
+        effect_id="uk_test_source_parent_omitted_table_entry_child_table_suffix",
+        effect_type="entry omitted",
+        applied=True,
+        requires_applied=True,
+        modified="2009-07-21",
+        affected_uri="/id/ukpga/1970/9/section/98",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="1970",
+        affected_number="9",
+        affected_provisions="s. 98",
+        affecting_uri="/id/ukpga/2009/10",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2009",
+        affecting_number="10",
+        affecting_provisions="Sch. 25 para. 9(3)(a)",
+        affecting_title="Test Finance Act",
+        in_force_dates=[{"date": "2009-07-21", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        source_root=source_root,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert len(ops) == 1
+    assert ops[0].target.path == (("section", "98"),)
+    assert ops[0].text_patch is not None
+    assert ops[0].text_patch.kind is TextPatchKindEnum.DELETE
+    assert ops[0].text_patch.selector.match_text == "section 730(8) of ICTA"
+    assert (
+        ops[0].witness_rule_id
+        == "uk_effect_source_parent_table_column_entry_omission_text_patch"
+    )
+    selector_tag = next(
+        tag for tag in ops[0].provenance_tags if tag.startswith(_NOTE_TABLE_CELL_SELECTOR)
+    )
+    selector = json.loads(selector_tag.removeprefix(_NOTE_TABLE_CELL_SELECTOR))
+    assert selector["column_index"] == 1
+    assert selector["source_parent_mode"] == "omitted_following_provisions"
+    assert selector["source_parent_id"] == ""
+    assert any(
+        record["rule_id"] == "uk_effect_source_parent_table_column_entry_omission_text_patch"
+        and record["blocking"] is False
+        for record in lowering_records
+    )
+
+
+def test_compile_source_parent_omitted_table_entry_resolves_nearest_schedule_witness() -> None:
+    source_root = ET.fromstring(
+        f"""
+        <P2 xmlns="{_LEG_NS}" id="schedule-39-paragraph-5-2">
+          <Pnumber>2</Pnumber>
+          <P2para>
+            <Text>In consequence of the provision made by sub-paragraph (1),
+            omit the following provisions—</Text>
+            <P3 id="schedule-39-paragraph-5-2-a">
+              <Pnumber>a</Pnumber>
+              <P3para>
+                <P4 id="schedule-39-paragraph-5-2-a-i">
+                  <Pnumber>i</Pnumber>
+                  <Text>i in the first column, the entry relating to paragraph
+                  11 of Schedule 35 to FA 2002, and</Text>
+                </P4>
+                <P4 id="schedule-39-paragraph-5-2-a-ii">
+                  <Pnumber>ii</Pnumber>
+                  <Text>ii in the second column, the entry relating to paragraph
+                  7 of that Schedule;</Text>
+                </P4>
+              </P3para>
+            </P3>
+          </P2para>
+        </P2>
+        """
+    )
+    extracted_el = source_root.find(
+        f".//{{{_LEG_NS}}}P4[@id='schedule-39-paragraph-5-2-a-ii']"
+    )
+    assert extracted_el is not None
+    effect = UKEffectRecord(
+        effect_id="uk_test_source_parent_omitted_table_entry_schedule_deictic",
+        effect_type="words omitted",
+        applied=True,
+        requires_applied=True,
+        modified="2012-07-17",
+        affected_uri="/id/ukpga/1970/9/section/98",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="1970",
+        affected_number="9",
+        affected_provisions="s. 98 Table",
+        affecting_uri="/id/ukpga/2012/14",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2012",
+        affecting_number="14",
+        affecting_provisions="Sch. 39 para. 5(2)(a)(ii)",
+        affecting_title="Finance Act 2012",
+        in_force_dates=[{"date": "2012-07-17", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        source_root=source_root,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert len(ops) == 1
+    op = ops[0]
+    assert op.text_patch is not None
+    assert op.text_patch.selector.match_text == (
+        "paragraph 7 of Schedule 35 to FA 2002"
+    )
+    selector_tag = next(
+        tag for tag in op.provenance_tags if tag.startswith(_NOTE_TABLE_CELL_SELECTOR)
+    )
+    selector = json.loads(selector_tag.removeprefix(_NOTE_TABLE_CELL_SELECTOR))
+    assert selector["column_index"] == 2
+    assert selector["source_parent_mode"] == "omitted_following_provisions"
+    assert selector["source_deictic_antecedent_id"] == (
+        "schedule-39-paragraph-5-2-a-i"
+    )
+    assert selector["source_deictic_antecedent_kind"] == "schedule"
+    assert selector["source_deictic_reference"] == "Schedule 35 to FA 2002"
+    assert any(
+        record["rule_id"] == "uk_effect_source_parent_table_column_entry_omission_text_patch"
+        and record["blocking"] is False
+        and record["match_text"] == "paragraph 7 of Schedule 35 to FA 2002"
+        for record in lowering_records
+    )
+
+
 def test_compile_source_parent_omitted_table_entry_child_fragment_rejects_deictic() -> None:
     source_root = ET.fromstring(
         f"""
@@ -22129,6 +22940,302 @@ def test_compile_source_parent_omitted_table_entry_child_fragment_rejects_deicti
         and record["blocking"] is True
         for record in lowering_records
     )
+
+
+def test_compile_source_parent_table_entry_relating_substitution_replaces_full_cell() -> None:
+    source_root = ET.fromstring(
+        f"""
+        <P1 xmlns="{_LEG_NS}" id="schedule-8-paragraph-8">
+          <Pnumber>8</Pnumber>
+          <P1para>
+            <Text>1 In section 98 (special returns etc), the Table is amended as follows.</Text>
+            <P2 id="schedule-8-paragraph-8-2">
+              <Pnumber>2</Pnumber>
+              <P2para>
+                <Text>In the first column—</Text>
+                <P3 id="schedule-8-paragraph-8-2-a">
+                  <Pnumber>a</Pnumber>
+                  <P3para><Text>a for the entry relating to section 217 of the Income and Corporation Taxes Act 1988 substitute “section 217(4);”;</Text></P3para>
+                </P3>
+              </P2para>
+            </P2>
+          </P1para>
+        </P1>
+        """
+    )
+    extracted_el = source_root.find(f".//{{{_LEG_NS}}}P3")
+    assert extracted_el is not None
+    effect = UKEffectRecord(
+        effect_id="uk_test_source_parent_table_entry_relating_substitution",
+        effect_type="words substituted",
+        applied=True,
+        requires_applied=True,
+        modified="2009-07-21",
+        affected_uri="/id/ukpga/1970/9/section/98",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="1970",
+        affected_number="9",
+        affected_provisions="s. 98 Table",
+        affecting_uri="/id/uksi/2009/2035",
+        affecting_class="UnitedKingdomStatutoryInstrument",
+        affecting_year="2009",
+        affecting_number="2035",
+        affecting_provisions="Sch. para. 8(2)(a)",
+        affecting_title="Test Order",
+        in_force_dates=[{"date": "2009-08-13", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        source_root=source_root,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert len(ops) == 1
+    op = ops[0]
+    assert op.action is StructuralAction.TEXT_PATCH
+    assert op.target.path == (("section", "98"),)
+    assert op.text_patch is not None
+    assert op.text_patch.selector.match_text == "TABLE_CELL_WHOLE_TEXT"
+    assert op.text_patch.replacement == "section 217(4);"
+    assert (
+        "text_rewrite_rule:uk_effect_source_parent_table_entry_relating_substitution_text_patch"
+        in op.provenance_tags
+    )
+    selector_tag = next(
+        tag for tag in op.provenance_tags if tag.startswith(_NOTE_TABLE_CELL_SELECTOR)
+    )
+    selector = json.loads(selector_tag.removeprefix(_NOTE_TABLE_CELL_SELECTOR))
+    assert selector["selector_mode"] == "unique_relating_cell"
+    assert selector["column_index"] == 1
+    assert selector["relating_text"] == "section 217 of ICTA"
+    assert selector["match_scope"] == "full_cell"
+    assert selector["preimage_mode"] == "whole_cell_nonempty"
+    assert selector["source_parent_mode"] == "single_entry_relating_to"
+    assert selector["source_table_witness_id"] == "schedule-8-paragraph-8"
+    assert any(
+        record["rule_id"]
+        == "uk_effect_source_parent_table_entry_relating_substitution_text_patch"
+        and record["blocking"] is False
+        for record in lowering_records
+    )
+
+
+def test_compile_source_parent_table_entry_relating_substitution_rejects_unowned_deictic() -> None:
+    source_root = ET.fromstring(
+        f"""
+        <P1 xmlns="{_LEG_NS}" id="schedule-8-paragraph-8">
+          <Pnumber>8</Pnumber>
+          <P1para>
+            <Text>1 In section 98 (special returns etc), the Table is amended as follows.</Text>
+            <P2 id="schedule-8-paragraph-8-2">
+              <Pnumber>2</Pnumber>
+              <P2para>
+                <Text>In the first column—</Text>
+                <P3 id="schedule-8-paragraph-8-2-c">
+                  <Pnumber>c</Pnumber>
+                  <P3para><Text>c for the entry relating to section 250(6) and (7) of that Act substitute “section 250(6);”;</Text></P3para>
+                </P3>
+              </P2para>
+            </P2>
+          </P1para>
+        </P1>
+        """
+    )
+    extracted_el = source_root.find(f".//{{{_LEG_NS}}}P3")
+    assert extracted_el is not None
+    effect = UKEffectRecord(
+        effect_id="uk_test_source_parent_table_entry_relating_substitution_deictic",
+        effect_type="words substituted",
+        applied=True,
+        requires_applied=True,
+        modified="2009-07-21",
+        affected_uri="/id/ukpga/1970/9/section/98",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="1970",
+        affected_number="9",
+        affected_provisions="s. 98 Table",
+        affecting_uri="/id/uksi/2009/2035",
+        affecting_class="UnitedKingdomStatutoryInstrument",
+        affecting_year="2009",
+        affecting_number="2035",
+        affecting_provisions="Sch. para. 8(2)(c)",
+        affecting_title="Test Order",
+        in_force_dates=[{"date": "2009-08-13", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        source_root=source_root,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert ops == []
+    assert not any(
+        record["rule_id"]
+        == "uk_effect_source_parent_table_entry_relating_substitution_text_patch"
+        for record in lowering_records
+    )
+    assert any(
+        record["rule_id"] == "uk_effect_table_entry_instruction_rejected"
+        and record["blocking"] is True
+        for record in lowering_records
+    )
+
+
+def test_replay_source_parent_table_entry_relating_substitution_replaces_one_full_cell() -> None:
+    selector = {
+        "rule_id": "uk_effect_source_parent_table_entry_relating_substitution_text_patch",
+        "selector_mode": "unique_relating_cell",
+        "relating_text": "section 217 of ICTA",
+        "column_index": 1,
+        "match_text": "TABLE_CELL_WHOLE_TEXT",
+        "preimage_mode": "whole_cell_nonempty",
+        "replacement_text": "section 217(4);",
+        "target_ref": "s. 98 Table",
+        "original_target": "section:98/table:Table",
+        "allow_unique_descendant_table": True,
+    }
+    op = LegalOperation(
+        op_id="uk_test_source_parent_table_entry_relating_substitution_replay",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("section", "98"),)),
+        provenance_tags=(f"{_NOTE_TABLE_CELL_SELECTOR}{json.dumps(selector)}",),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="TABLE_CELL_WHOLE_TEXT", occurrence=0),
+            replacement="section 217(4);",
+        ),
+    )
+    table = IRNode(
+        kind=IRNodeKind.TABLE,
+        children=(
+            IRNode(
+                kind=IRNodeKind.ROW,
+                children=(
+                    IRNode(kind=IRNodeKind.CELL, text="section 217 of ICTA"),
+                    IRNode(kind=IRNodeKind.CELL, text="unchanged second column"),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.ROW,
+                children=(
+                    IRNode(kind=IRNodeKind.CELL, text="section 226(4)"),
+                    IRNode(kind=IRNodeKind.CELL, text="unchanged sibling"),
+                ),
+            ),
+        ),
+    )
+    base = IRStatute(
+        statute_id="ukpga/1970/9",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="98",
+                    children=(table,),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+
+    replayed = replay_uk_ops(base, [op])
+
+    replayed_table = replayed.body.children[0].children[0]
+    assert replayed_table.children[0].children[0].text == "section 217(4);"
+    assert replayed_table.children[0].children[1].text == "unchanged second column"
+    assert replayed_table.children[1].children[0].text == "section 226(4)"
+
+
+def test_replay_source_parent_table_entry_relating_substitution_preserves_missing_preimage_witness() -> None:
+    selector = {
+        "rule_id": "uk_effect_source_parent_table_entry_relating_substitution_text_patch",
+        "selector_mode": "unique_relating_cell",
+        "relating_text": "section 217 of ICTA",
+        "column_index": 1,
+        "match_text": "TABLE_CELL_WHOLE_TEXT",
+        "preimage_mode": "whole_cell_nonempty",
+        "replacement_text": "section 217(4);",
+        "source_parent_mode": "single_entry_relating_to",
+        "source_parent_id": "schedule-8-paragraph-8-2",
+        "source_table_witness_id": "schedule-8-paragraph-8",
+        "source_table_witness_text": (
+            "1 In section 98 of the Taxes Management Act 1970, the Table is amended."
+        ),
+        "target_ref": "s. 98 Table",
+        "original_target": "section:98/table:Table",
+        "allow_unique_descendant_table": True,
+    }
+    op = LegalOperation(
+        op_id="uk_test_source_parent_table_entry_relating_substitution_missing_preimage",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("section", "98"),)),
+        provenance_tags=(f"{_NOTE_TABLE_CELL_SELECTOR}{json.dumps(selector)}",),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="TABLE_CELL_WHOLE_TEXT", occurrence=0),
+            replacement="section 217(4);",
+        ),
+    )
+    table = IRNode(
+        kind=IRNodeKind.TABLE,
+        children=(
+            IRNode(
+                kind=IRNodeKind.ROW,
+                children=(
+                    IRNode(kind=IRNodeKind.CELL, text="section 219 of ICTA"),
+                    IRNode(kind=IRNodeKind.CELL, text="unchanged second column"),
+                ),
+            ),
+        ),
+    )
+    base = IRStatute(
+        statute_id="ukpga/1970/9",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="98",
+                    children=(table,),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(base, [op], adjudications_out=adjudications)
+
+    replayed_table = replayed.body.children[0].children[0]
+    assert replayed_table.children[0].children[0].text == "section 219 of ICTA"
+    unresolved = next(
+        row
+        for row in adjudications
+        if row.kind == "uk_replay_table_entry_inline_text_insertion_unresolved"
+    )
+    assert unresolved.detail["reason_code"] == (
+        "source_parent_relating_cell_preimage_missing"
+    )
+    assert unresolved.detail["source_parent_preimage_status"] == (
+        "absent_at_replay_state"
+    )
+    assert unresolved.detail["source_parent_preimage_gap_class"] == (
+        "historical_or_prior_effect_gap"
+    )
+    assert unresolved.detail["source_table_witness_id"] == "schedule-8-paragraph-8"
+    assert unresolved.detail["relating_text"] == "section 217 of ICTA"
+    assert unresolved.detail["blocking"] is True
 
 
 def test_replay_direct_table_column_entry_omission_requires_full_cell_match() -> None:
@@ -22194,6 +23301,172 @@ def test_replay_direct_table_column_entry_omission_requires_full_cell_match() ->
     assert table.children[0].children[1].text == "unchanged row"
     assert table.children[1].children[0].text == ""
     assert table.children[1].children[1].text == "selected row sibling"
+
+
+def test_replay_direct_deictic_table_omission_preserves_missing_preimage_witness() -> None:
+    selector = {
+        "rule_id": "uk_effect_table_column_entry_omission_text_patch",
+        "selector_mode": "unique_column_text",
+        "column_index": 2,
+        "match_text": (
+            "regulations under section 566(1), (2) or (2A) of the Taxes Act 1988"
+        ),
+        "match_scope": "full_cell",
+        "table_column_entry_action": "delete_entry_text",
+        "source_deictic_antecedent_id": "schedule-12-paragraph-7-2",
+        "source_deictic_antecedent_text": (
+            "2 In the first column of the Table, omit the entry relating to "
+            "section 561(8) of the Taxes Act 1988."
+        ),
+        "source_deictic_context": "preceding_source_sibling_named_act",
+        "source_deictic_reference": "Taxes Act 1988",
+        "allow_unique_descendant_table": True,
+    }
+    op = LegalOperation(
+        op_id="uk_test_direct_deictic_table_omission_missing_preimage",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("section", "98"),)),
+        provenance_tags=(f"{_NOTE_TABLE_CELL_SELECTOR}{json.dumps(selector)}",),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.DELETE,
+            selector=TextSelector(match_text=selector["match_text"], occurrence=0),
+        ),
+    )
+    base = IRStatute(
+        statute_id="ukpga/1970/9",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="98",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.TABLE,
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.ROW,
+                                    children=(
+                                        IRNode(kind=IRNodeKind.CELL, text="unrelated first"),
+                                        IRNode(kind=IRNodeKind.CELL, text="unrelated second"),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(base, [op], adjudications_out=adjudications)
+
+    assert replayed.body.children[0].children[0].children[0].children[1].text == (
+        "unrelated second"
+    )
+    unresolved = next(
+        row
+        for row in adjudications
+        if row.kind == "uk_replay_table_entry_inline_text_insertion_unresolved"
+    )
+    assert unresolved.detail["reason_code"] == (
+        "source_deictic_table_cell_preimage_missing"
+    )
+    assert unresolved.detail["source_deictic_preimage_status"] == (
+        "absent_at_replay_state"
+    )
+    assert unresolved.detail["source_deictic_preimage_gap_class"] == (
+        "historical_or_prior_effect_gap"
+    )
+    assert unresolved.detail["source_deictic_antecedent_id"] == (
+        "schedule-12-paragraph-7-2"
+    )
+    assert unresolved.detail["column_index"] == 2
+    assert unresolved.detail["match_text"] == selector["match_text"]
+    assert unresolved.detail["blocking"] is True
+
+
+def test_replay_schedule_deictic_table_omission_preserves_schedule_witness() -> None:
+    selector = {
+        "rule_id": "uk_effect_source_parent_table_column_entry_omission_text_patch",
+        "selector_mode": "unique_column_text",
+        "column_index": 2,
+        "match_text": "paragraph 7 of Schedule 35 to FA 2002",
+        "match_scope": "full_cell",
+        "table_column_entry_action": "delete_entry_text",
+        "source_parent_mode": "omitted_following_provisions",
+        "source_deictic_antecedent_id": "schedule-39-paragraph-5-2-a-i",
+        "source_deictic_antecedent_kind": "schedule",
+        "source_deictic_antecedent_text": (
+            "i in the first column, the entry relating to paragraph 11 of "
+            "Schedule 35 to FA 2002, and"
+        ),
+        "source_deictic_context": "preceding_source_sibling_named_schedule",
+        "source_deictic_reference": "Schedule 35 to FA 2002",
+        "allow_unique_descendant_table": True,
+    }
+    op = LegalOperation(
+        op_id="uk_test_schedule_deictic_table_omission_missing_preimage",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("section", "98"),)),
+        provenance_tags=(f"{_NOTE_TABLE_CELL_SELECTOR}{json.dumps(selector)}",),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.DELETE,
+            selector=TextSelector(match_text=selector["match_text"], occurrence=0),
+        ),
+    )
+    base = IRStatute(
+        statute_id="ukpga/1970/9",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="98",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.TABLE,
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.ROW,
+                                    children=(
+                                        IRNode(kind=IRNodeKind.CELL, text="unrelated first"),
+                                        IRNode(kind=IRNodeKind.CELL, text="unrelated second"),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(base, [op], adjudications_out=adjudications)
+
+    assert replayed.body.children[0].children[0].children[0].children[1].text == (
+        "unrelated second"
+    )
+    unresolved = next(
+        row
+        for row in adjudications
+        if row.kind == "uk_replay_table_entry_inline_text_insertion_unresolved"
+    )
+    assert unresolved.detail["reason_code"] == (
+        "source_deictic_table_cell_preimage_missing"
+    )
+    assert unresolved.detail["source_deictic_antecedent_kind"] == "schedule"
+    assert unresolved.detail["source_deictic_antecedent_id"] == (
+        "schedule-39-paragraph-5-2-a-i"
+    )
 
 
 def test_compile_table_entry_for_column_after_anchor_insert_uses_owned_cell_selector() -> None:
@@ -24031,18 +25304,22 @@ def test_compile_table_target_column_reference_substitution_uses_owned_cell_sele
     assert len(ops) == 1
     assert ops[0].target.path == (("section", "98"),)
     assert ops[0].text_patch is not None
-    assert ops[0].text_patch.selector.match_text == "section 669 and 680 of the Taxes Act 1988"
+    assert ops[0].text_patch.selector.match_text == "TABLE_CELL_WHOLE_TEXT"
     assert ops[0].text_patch.replacement == "section 660F"
     selector_tag = next(tag for tag in ops[0].provenance_tags if tag.startswith(_NOTE_TABLE_CELL_SELECTOR))
     selector = json.loads(selector_tag.removeprefix(_NOTE_TABLE_CELL_SELECTOR))
-    assert selector["rule_id"] == "uk_effect_table_column_text_patch"
-    assert selector["selector_mode"] == "unique_column_text"
+    assert selector["rule_id"] == "uk_effect_table_reference_group_cells_text_patch"
+    assert selector["selector_mode"] == "unique_relating_cells"
+    assert selector["relating_texts"] == ["section 669", "section 680"]
+    assert selector["relation_scope"] == "column"
+    assert selector["relation_column_index"] == 1
+    assert selector["source_reference_group_act"] == "the Taxes Act 1988"
     assert selector["column_index"] == 1
-    assert selector["match_text"] == "section 669 and 680 of the Taxes Act 1988"
+    assert selector["match_text"] == "TABLE_CELL_WHOLE_TEXT"
     assert selector["replacement_text"] == "section 660F"
     assert any(
-        record["rule_id"] == "uk_effect_table_column_text_patch"
-        and record["reason_code"] == "explicit_table_column_preimage_selector"
+        record["rule_id"] == "uk_effect_table_reference_group_cells_text_patch"
+        and record["reason_code"] == "explicit_table_reference_group_selector"
         and record["blocking"] is False
         for record in lowering_records
     )
@@ -43086,7 +44363,12 @@ def test_compile_source_parent_distributed_table_column_entry_insert() -> None:
     assert selector["selector_mode"] == "column_entry"
     assert selector["direction"] == "after"
     assert selector["column_index"] == 2
-    assert selector["relating_text"] == "section 375(5) of that Act"
+    assert selector["relating_text"] == "section 375(5) of the Taxes Act 1988"
+    assert selector["source_relating_text"] == "section 375(5) of that Act"
+    assert selector["source_deictic_reference"] == "the Taxes Act 1988"
+    assert selector["source_table_alias_rule_id"] == (
+        "uk_replay_table_entry_row_source_alias_resolved"
+    )
     assert selector["inserted_text"] == "regulations under section 431E(1) or 441A(3)"
     assert selector["source_parent_id"] == "schedule-8-paragraph-50"
     assert any(

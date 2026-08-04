@@ -22,6 +22,7 @@ from lawvm.uk_legislation.source_context import (
     _build_affecting_source_context,
     _extract_from_affecting_source_context_with_observations,
     _select_enacted_source_for_current_shell,
+    shared_block_amendment_payload_for_placement,
 )
 
 
@@ -30,6 +31,7 @@ class EffectSourceSelection:
     source_context: UKAffectingSourceContext
     extracted_el: Optional[ET._Element]
     source_required_for_replay: bool
+    payload_element: Optional[ET._Element] = None
 
 
 class ExtractedTagAndText(NamedTuple):
@@ -173,13 +175,20 @@ def select_source_for_effect(
         )
     )
     _mark_source_phase("compile_source_select_enacted")
+    payload_element, payload_observations = shared_block_amendment_payload_for_placement(
+        source_context,
+        effect,
+        extracted_el,
+    )
     if effect_diagnostics_out is not None:
         effect_diagnostics_out.extend(source_extraction_observations)
         effect_diagnostics_out.extend(source_lane_observations)
+        effect_diagnostics_out.extend(payload_observations)
     return EffectSourceSelection(
         source_context=source_context,
         extracted_el=extracted_el,
         source_required_for_replay=source_required_for_replay,
+        payload_element=payload_element,
     )
 
 

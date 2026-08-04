@@ -7,9 +7,9 @@ import re
 from lxml import etree as ET
 from typing import Any, Optional
 
-from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.regex_safety import compile_classifier_regex
-from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.uk_legislation.canonicalize import canonicalize_uk_address
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.lowering_records import (
@@ -24,22 +24,33 @@ from lawvm.uk_legislation.source_parent_payloads import (
     UK_SOURCE_PARENT_SUBSTITUTION_RANGE_PAYLOAD_RULE_ID as _UK_SOURCE_PARENT_SUBSTITUTION_RANGE_PAYLOAD_RULE_ID,
 )
 from lawvm.uk_legislation.source_context import _source_ancestor_chain
+from lawvm.uk_legislation.table_selectors import (
+    _uk_source_parent_table_entry_following_replacement_context,
+)
 from lawvm.uk_legislation.source_definition_fragments import (
+    _looks_like_definition_entry_payload,
     _looks_like_appropriate_place_definition_entry_insert_text,
     _source_parent_appropriate_place_definition_entry_insert_context,
 )
 from lawvm.uk_legislation.source_payload_elaboration import (
     _extract_crossheading_payload_from_extracted,
 )
+from lawvm.uk_legislation.heading_facets import (
+    UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID,
+    _crossheading_structural_insert_fragment,
+    _is_crossheading_only_ref,
+)
 from lawvm.uk_legislation.specified_provisions import (
     target_appears_in_specified_provisions_preview,
 )
 from lawvm.uk_legislation.target_parser import _parse_affected_target
 from lawvm.uk_legislation.target_anchors import (
+    _fallback_target_eid,
     _source_after_insertion_anchor,
     _source_before_insertion_anchor,
 )
 from lawvm.uk_legislation.witness_builders import (
+    _uk_insertion_anchor_witness,
     _uk_target_expansion_witness,
     _uk_temporal_group_id,
 )
@@ -52,6 +63,8 @@ from lawvm.uk_legislation.witnesses import (
     UKLoweredOperationWitness,
     UKProvisionExtractionWitness,
 )
+from lawvm.uk_legislation.uk_grafter import _clean_num
+from lawvm.uk_legislation.xml_helpers import _tag
 
 
 @dataclass(frozen=True)
@@ -285,6 +298,7 @@ def augment_extracted_text_with_instruction_context(
     extracted_text: Optional[str],
     extracted_el: Optional[ET._Element],
     source_root: Optional[ET._Element],
+    target_ref: Optional[str] = None,
 ) -> Optional[str]:
     """Recover a complete instruction when only a payload fragment was extracted.
 
@@ -304,12 +318,56 @@ def augment_extracted_text_with_instruction_context(
         return None
     if _UK_OVERLAP_ACTION_WORD_RE.search(payload_text) is not None:
         return None
+    # One historical table-entry family carries the complete action formula
+    # on the source parent while the BlockAmendment child contains only the
+    # replacement entries.  Admit that exact typed source-parent context; the
+    # generic flat-table guard below remains fail-closed for every other shape.
+    source_following_context = (
+        _uk_source_parent_table_entry_following_replacement_context(
+            target_ref=target_ref,
+            extracted_el=extracted_el,
+            source_root=source_root,
+        )
+        if target_ref
+        else None
+    )
+    if source_following_context is not None:
+        return (
+            f"{source_following_context.source_parent_instruction} "
+            f"{payload_text}"
+        ).strip()
     ancestor, instruction_text = _source_payload_parent_instruction_ancestor(
         extracted_el=extracted_el,
         source_root=source_root,
         extracted_text=extracted_text,
     )
     if not instruction_text:
+        return None
+    # ``after the definition of ... insert—`` is a definition-entry family,
+    # not a generic word insertion.  If the carried payload does not contain a
+    # bounded definition predicate, leave it for the typed source-payload
+    # rejection rather than smuggling the parent formula into a generic text
+    # patch.  Valid definition-child lowerers run earlier on the raw child and
+    # are unaffected by this guard.
+    if (
+        re.search(r"\bafter\s+the\s+definition\s+of\b", instruction_text, re.I)
+        and not _looks_like_definition_entry_payload(payload_text)
+    ):
+        return None
+    # A flat Text-only payload under a table-entry substitution is not a typed
+    # cell/row payload.  Keep it on the source-payload residual lane so the
+    # diagnostic retains the parent instruction instead of smuggling the
+    # parent formula into the generic text-rewrite/table classifier.
+    if (
+        extracted_el is not None
+        and _tag(extracted_el) in {"BlockAmendment", "InlineAmendment"}
+        and {_tag(child) for child in list(extracted_el)} == {"Text"}
+        and re.search(
+            r"\b(?:in\s+the\s+)?table\b.*\bfor\s+the\s+entry\b.*\bsubstitut",
+            instruction_text,
+            re.I,
+        )
+    ):
         return None
     # Find overlap between instruction suffix and payload prefix so they are
     # not duplicated when concatenated.
@@ -822,21 +880,83 @@ def build_crossheading_insert_ops(
     *,
     effect: UKEffectRecord,
     extracted_el: Optional[ET._Element],
+    extracted_text: Optional[str] = None,
+    target_refs: Optional[list[str]] = None,
     sequence: int,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
+    lowering_rejections_out: Optional[list[dict[str, Any]]] = None,
 ) -> list[LegalOperation]:
     crossheading_payload = _extract_crossheading_payload_from_extracted(
         effect.affected_provisions,
         extracted_el,
     )
+    crossheading_target: LegalAddress | None = None
+    structural_fragment = None
+    structural_target_ref = None
     if crossheading_payload is None:
+        structural_fragment = _crossheading_structural_insert_fragment(extracted_text)
+        if structural_fragment is None:
+            return []
+        for candidate_ref in target_refs or []:
+            if _is_crossheading_only_ref(candidate_ref):
+                parsed_candidate = canonicalize_uk_address(_parse_affected_target(candidate_ref))
+                candidate_path = tuple(parsed_candidate.path)
+                if (
+                    candidate_path
+                    and candidate_path[-1][0] == structural_fragment["target_kind"]
+                    and _clean_num(candidate_path[-1][1])
+                    == _clean_num(structural_fragment["target_label"])
+                ):
+                    structural_target_ref = candidate_ref
+                    crossheading_target = parsed_candidate
+                    break
+        if structural_target_ref is None:
+            return []
+        crossheading_payload = IRNode(
+            kind=IRNodeKind.CROSSHEADING,
+            label=None,
+            text=structural_fragment["title"],
+            attrs={
+                "source_rule_id": UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID,
+                "placement_mode": structural_fragment["placement"],
+                "target_ref": structural_target_ref,
+                "target_kind": structural_fragment["target_kind"],
+                "target_label": structural_fragment["target_label"],
+                # This is a stable identity crosswalk for the newly introduced
+                # facet.  It is derived from the named target, never from a
+                # sibling ordinal or live-tree position.
+                "identity_key": (
+                    "crossheading-before-"
+                    f"{structural_fragment['target_kind']}-"
+                    f"{_clean_num(structural_fragment['target_label'])}"
+                ),
+            },
+        )
+    else:
+        crossheading_target = canonicalize_uk_address(
+            LegalAddress(path=(("crossheading", ""),))
+        )
+
+    # The structural branch can only authorize an insertion after it has
+    # resolved the source-named target.  Keep that proof boundary explicit so
+    # an incomplete candidate can never fall through to a guessed address.
+    if crossheading_target is None:
         return []
 
-    crossheading_target = canonicalize_uk_address(LegalAddress(path=(("crossheading", ""),)))
+    target_expansion_ref = structural_target_ref or "cross-heading"
     crossheading_target_witness = _uk_target_expansion_witness(
-        "cross-heading",
-        ["cross-heading"],
+        target_expansion_ref,
+        [target_expansion_ref],
+    )
+    insertion_anchor_witness = (
+        _uk_insertion_anchor_witness(
+            None,
+            following_eid=_fallback_target_eid(crossheading_target),
+            anchor_source="source_structural_crossheading_before_named_target",
+        )
+        if structural_fragment is not None
+        else None
     )
     crossheading_lowered_witness = UKLoweredOperationWitness(
         op_id=f"{effect.effect_id}_crossheading",
@@ -854,8 +974,30 @@ def build_crossheading_insert_ops(
         extraction_witness=extraction_witness,
         target_expansion_witness=crossheading_target_witness,
         text_rewrite_witness=None,
-        insertion_anchor_witness=None,
+        insertion_anchor_witness=insertion_anchor_witness,
     )
+    if structural_fragment is not None:
+        _append_uk_effect_lowering_observation(
+            lowering_rejections_out,
+            rule_id=UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID,
+            family="crossheading_structural_insert",
+            reason_code="explicit_crossheading_before_named_target",
+            reason=(
+                "UK source explicitly inserts one quoted cross-heading before a "
+                "named section/article; lowering emits a typed wrapper payload "
+                "with an exact following-target anchor and stable identity key."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "target_ref": structural_target_ref,
+                "target": str(crossheading_target),
+                "identity_key": crossheading_payload.attrs.get("identity_key", ""),
+                "placement_mode": structural_fragment["placement"],
+                "strict_disposition": "record",
+            },
+        )
     return [
         LegalOperation(
             op_id=crossheading_lowered_witness.op_id,

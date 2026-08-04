@@ -12,9 +12,11 @@ reason text in ``shortfall_probe_skip_reason``.
 """
 from __future__ import annotations
 
+from collections import defaultdict
 from typing import List, Optional, Sequence
 
 from lawvm.core.ir import IRStatute, LegalOperation
+from lawvm.core.provenance import MigrationEvent
 from lawvm.core.timeline import Timelines, compile_timelines
 from lawvm.core.timeline_invariants import (
     TimelineInvariantViolation,
@@ -29,6 +31,9 @@ from lawvm.uk_legislation.probe_base import (
     probe_env_enabled,
 )
 from lawvm.uk_legislation.witness_builders import _uk_temporal_events_from_ops
+from lawvm.uk_legislation.replay_state import (
+    UK_REPLAY_PHYSICAL_SNAPSHOT_BINDING_RULE_ID,
+)
 
 UK_TIMELINE_INVARIANTS_KIND = "uk_replay_timeline_invariants_observed"
 
@@ -52,6 +57,77 @@ _PROBE_SPEC = ProbeSpec(
 )
 
 
+def _timeline_ops_with_physical_snapshots(
+    ops: Sequence[LegalOperation],
+    replay_snapshots: Sequence[LegalOperation],
+) -> list[LegalOperation]:
+    """Bind timeline projection to one exact replay-owned physical snapshot.
+
+    UK effect rows often address ``section:N`` while the enacted IR stores that
+    section below a transparent ``part``/``crossheading`` carrier.  The replay
+    executor already records a physical snapshot at the mutation site, with a
+    stable witness rule and an op-id suffix naming its source operation.  This
+    helper uses that evidence only for the timeline *projection*; it never
+    changes the replay operation stream or resolves a target from raw text.
+
+    A snapshot is admitted only when exactly one source operation matches its
+    sequence/group/source identity and the snapshot id has that operation's
+    exact suffix.  If no unique witness exists, the original operation remains
+    in the stream so the invariant probe reports the unresolved address instead
+    of silently selecting by list order.
+    """
+    if not ops or not replay_snapshots:
+        return list(ops)
+
+    indexed: dict[tuple[int, str, str], list[tuple[int, LegalOperation]]] = defaultdict(list)
+    for index, operation in enumerate(ops):
+        source_id = operation.source.statute_id if operation.source is not None else ""
+        indexed[(operation.sequence, str(operation.group_id or ""), source_id)].append(
+            (index, operation)
+        )
+
+    snapshots_by_index: dict[int, list[LegalOperation]] = defaultdict(list)
+    for snapshot in replay_snapshots:
+        if snapshot.witness_rule_id != UK_REPLAY_PHYSICAL_SNAPSHOT_BINDING_RULE_ID:
+            continue
+        source_id = snapshot.source.statute_id if snapshot.source is not None else ""
+        key = (snapshot.sequence, str(snapshot.group_id or ""), source_id)
+        candidates = [
+            (index, operation)
+            for index, operation in indexed.get(key, ())
+            if snapshot.op_id.endswith("_" + operation.op_id)
+        ]
+        if len(candidates) == 1:
+            snapshots_by_index[candidates[0][0]].append(snapshot)
+
+    projected: list[LegalOperation] = []
+    for index, operation in enumerate(ops):
+        candidates = snapshots_by_index.get(index, ())
+        if len(candidates) == 1:
+            snapshot = next(iter(candidates))
+            # Admit only an exact *leaf* binding: the physical path must be a
+            # strict wrapper extension whose suffix is the source path.  A
+            # wrapper-root snapshot (for example ``part:PART I``) is too broad
+            # to stand in for a section operation and stays on the source op.
+            source_path = tuple(
+                (str(kind).strip().casefold(), str(label).strip().casefold())
+                for kind, label in operation.target.path
+            )
+            physical_path = tuple(
+                (str(kind).strip().casefold(), str(label).strip().casefold())
+                for kind, label in snapshot.target.path
+            )
+            suffix = physical_path[-len(source_path):] if source_path else ()
+            if (
+                len(physical_path) > len(source_path)
+                and suffix == source_path
+            ):
+                projected.append(snapshot)
+                continue
+        projected.append(operation)
+    return projected
+
+
 def probe_uk_timeline_invariants(
     base_ir: Optional[IRStatute],
     ops: Optional[Sequence[LegalOperation]],
@@ -59,6 +135,9 @@ def probe_uk_timeline_invariants(
     adjudications_out: Optional[list[CompileAdjudication]] = None,
     source_statute: str = "",
     pit_date: str = "",
+    materialized_ir: Optional[IRStatute] = None,
+    migration_events: Optional[Sequence[MigrationEvent]] = None,
+    replay_snapshots: Optional[Sequence[LegalOperation]] = None,
 ) -> List[TimelineInvariantViolation]:
     """Run the timeline-invariants probe, appending a non-blocking
     ``CompileAdjudication`` per ``TimelineInvariantViolation``.
@@ -73,6 +152,13 @@ def probe_uk_timeline_invariants(
     if base_ir is None or not ops:
         return []
     statute_id = str(source_statute or base_ir.statute_id or "")
+    # Timelines are compiled from the enacted base plus accepted operations,
+    # but replay consistency must be checked against the materialized PIT tree.
+    # The old UK wire passed ``base_ir`` to both sides, which made every active
+    # inserted provision look like ``timeline_without_ir`` even when replay had
+    # landed it.  Keep the base as the backwards-compatible default for direct
+    # probe callers; production folds pass the replayed IR explicitly.
+    materialized = materialized_ir if materialized_ir is not None else base_ir
     if not pit_date:
         metadata = base_ir.metadata or {}
         pit_date = str(
@@ -99,20 +185,25 @@ def probe_uk_timeline_invariants(
             )
         return []
     try:
-        temporal_events = _uk_temporal_events_from_ops(
+        timeline_ops = _timeline_ops_with_physical_snapshots(
             ops,
+            tuple(replay_snapshots or ()),
+        )
+        temporal_events = _uk_temporal_events_from_ops(
+            timeline_ops,
             target_statute=statute_id,
         )
         timelines: Timelines = compile_timelines(
             base_ir,
-            list(ops),
+            timeline_ops,
             temporal_events=temporal_events,
+            migration_events=tuple(migration_events or ()),
             issue_sink=None,
             authorizations=(),
         )
         violations: List[TimelineInvariantViolation] = (
             check_all_timeline_invariants_typed(
-                base_ir,
+                materialized,
                 timelines,
                 pit_date,
                 families=None,

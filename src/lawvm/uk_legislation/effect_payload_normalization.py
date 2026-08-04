@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace as dc_replace
 from lxml import etree as ET
+import re
 from typing import Any, Callable, Optional
 
 from lawvm.core.ir import IRNode, LegalAddress
@@ -79,6 +80,38 @@ _UK_EFFECT_SCHEDULE_PART_P1GROUP_WRAPPER_RULE_ID = (
 _UK_EFFECT_SCHEDULE_SUBPARAGRAPH_DEFINITION_ENTRIES_RULE_ID = (
     "uk_effect_schedule_subparagraph_definition_entries_lowered"
 )
+_UK_EFFECT_QUOTED_STRUCTURAL_PAYLOAD_LABEL_RULE_ID = (
+    "uk_effect_quoted_structural_payload_label_normalized"
+)
+
+
+_UK_STRUCTURAL_PAYLOAD_LABEL_QUOTE_RE = re.compile(
+    r"^[\s“\"'‘]+|[\s”\"'’.)]+$"
+)
+
+
+def _quoted_structural_payload_label_match(
+    raw_label: str,
+    target_label: str,
+) -> tuple[bool, bool, str]:
+    """Match a payload label, recording the narrow XML quote repair.
+
+    Some legislation.gov.uk amendment payloads put an opening quotation mark
+    in the ``Pnumber`` of the inserted structural child (``“g``), because the
+    quote belongs to the surrounding inline text rather than the label.  The
+    label remains source-owned when stripping only the boundary quote makes it
+    equal to the explicit effect-feed target.  The second tuple value tells
+    the caller to emit the named observation; no other label broadening is
+    permitted.
+    """
+    if not target_label:
+        return True, False, raw_label
+    if _clean_num(raw_label) == _clean_num(target_label):
+        return True, False, raw_label
+    normalized = _UK_STRUCTURAL_PAYLOAD_LABEL_QUOTE_RE.sub("", str(raw_label)).strip()
+    if normalized != raw_label and _clean_num(normalized) == _clean_num(target_label):
+        return True, True, normalized
+    return False, False, raw_label
 
 
 def _is_schedule_target(target: LegalAddress) -> bool:
@@ -277,6 +310,69 @@ def _normalize_inserted_schedule_part_direct_child_p1group_wrapping(
         },
     )
     return wrapper
+
+
+def _normalize_inserted_whole_schedule_part_p1group_wrapping(
+    payload_node_mut: Optional[IRNode],
+    curr_action: str,
+    target: LegalAddress,
+    effect: UKEffectRecord,
+    target_ref: str,
+    extracted_el: Optional[ET._Element],
+    extracted_text: Optional[str],
+    lowering_rejections_out: Optional[list[dict[str, Any]]],
+) -> Optional[IRNode]:
+    """Normalize direct Part paragraphs inside a whole-schedule payload.
+
+    A whole schedule can be inserted by a single effect.  In that shape the
+    payload root is ``schedule`` rather than ``part``, so the existing Part
+    normalizer cannot see direct ``paragraph`` children nested below it.  The
+    UK source XML legitimately uses that form (for example Schedule 3A Part
+    II), while the canonical IR requires a transparent ``p1group``/``pblock``
+    container between a Part and its paragraphs.  Walk only the payload and
+    reuse the existing, witnessed Part normalization at each Part boundary;
+    never inspect or mutate the live replay tree here.
+    """
+    if payload_node_mut is None:
+        return None
+    if curr_action not in ("insert", "replace"):
+        return payload_node_mut
+    if not _is_schedule_target(target) or _addr_leaf_kind(target) != "schedule":
+        return payload_node_mut
+    if payload_node_mut.kind.value != "schedule":
+        return payload_node_mut
+
+    schedule_label = _addr_field(target, "schedule") or payload_node_mut.label or ""
+    if not schedule_label:
+        return payload_node_mut
+
+    def _walk(node: IRNode) -> IRNode:
+        children = [_walk(child) for child in node.children]
+        if any(
+            new_child is not old_child
+            for new_child, old_child in zip(children, node.children, strict=True)
+        ):
+            node = dc_replace(node, children=children)
+        if node.kind.value != "part":
+            return node
+        part_label = node.label or ""
+        if not part_label:
+            return node
+        part_target = LegalAddress(
+            path=(("schedule", schedule_label), ("part", part_label))
+        )
+        return _normalize_inserted_schedule_part_p1group_wrapping(
+            node,
+            curr_action=curr_action,
+            target=part_target,
+            effect=effect,
+            target_ref=target_ref,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            lowering_rejections_out=lowering_rejections_out,
+        ) or node
+
+    return _walk(payload_node_mut)
 
 
 def _normalize_schedule_subparagraph_definition_schedule_entries(
@@ -752,6 +848,42 @@ def extract_uk_structural_payload_ir(
     elif content_ir is None and actual_el is not None and actual_el is not extracted_el:
         actual_el = _with_trailing_subordinate_siblings(actual_el, extracted_el)
 
+    quoted_payload_label_override: Optional[str] = None
+    if content_ir is None and actual_el is not None:
+        raw_payload_label = _direct_structural_num(actual_el)
+        target_payload_label = _addr_leaf_label(payload_match_target) or ""
+        _matches, quoted_label_normalized, normalized_payload_label = (
+            _quoted_structural_payload_label_match(
+                raw_payload_label,
+                target_payload_label,
+            )
+        )
+        if quoted_label_normalized:
+            quoted_payload_label_override = normalized_payload_label
+            _append_uk_effect_lowering_observation(
+                lowering_rejections_out,
+                rule_id=_UK_EFFECT_QUOTED_STRUCTURAL_PAYLOAD_LABEL_RULE_ID,
+                family="payload_normalization",
+                reason_code="quoted_structural_payload_label_matches_explicit_target",
+                reason=(
+                    "UK amendment XML carried an opening or closing quotation mark "
+                    "on a structural payload Pnumber; the bounded label repair "
+                    "matches the explicit effect target and does not alter the "
+                    "payload text or any sibling node."
+                ),
+                effect=effect,
+                extracted_el=extracted_el,
+                extracted_text=extracted_text,
+                detail={
+                    "target_ref": target_ref,
+                    "target": str(payload_match_target),
+                    "source_tag": _tag(actual_el),
+                    "raw_payload_label": raw_payload_label,
+                    "normalized_payload_label": normalized_payload_label,
+                    "source_rule_id": _UK_EFFECT_QUOTED_STRUCTURAL_PAYLOAD_LABEL_RULE_ID,
+                },
+            )
+
     if content_ir is None and actual_el is not None:
         parse_context = "schedule" if _addr_container(target) == "schedule" else ""
         is_eur = effect.affected_class == "EuropeanUnionRegulation" or "/eur/" in getattr(effect, "affected_uri", "")
@@ -760,6 +892,12 @@ def extract_uk_structural_payload_ir(
             direct_text = _direct_payload_text(actual_el)
             if direct_text:
                 content_ir["text"] = direct_text
+            if quoted_payload_label_override:
+                # ``content_ir`` is a fresh parser dict, so rebuilding its
+                # label is a payload normalization rather than a mutation of
+                # the source XML node.  Keep the original Pnumber in the
+                # observation above as the source witness.
+                content_ir["label"] = quoted_payload_label_override
             prepend_inserted_p1group_heading_carrier(
                 effect=effect,
                 target_ref=target_ref,
@@ -938,6 +1076,16 @@ def prepare_uk_operation_payload_node(
             extracted_text=extracted_text,
             lowering_rejections_out=lowering_rejections_out,
         )
+        payload_node_mut = _normalize_inserted_whole_schedule_part_p1group_wrapping(
+            payload_node_mut,
+            curr_action=curr_action,
+            target=target,
+            effect=effect,
+            target_ref=target_ref,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            lowering_rejections_out=lowering_rejections_out,
+        )
         payload_node_mut = _normalize_schedule_subparagraph_definition_schedule_entries(
             payload_node_mut,
             curr_action=curr_action,
@@ -1059,7 +1207,11 @@ def _find_matching_structural_payload_element(
                 continue
             c_num = _direct_structural_num(child)
             target_num = _addr_leaf_label(payload_match_target)
-            if not target_num or _clean_num(c_num) == _clean_num(target_num):
+            matches, _quoted_label_normalized, _ = _quoted_structural_payload_label_match(
+                c_num,
+                target_num or "",
+            )
+            if matches:
                 return _with_trailing_subordinate_siblings(child, am)
     return None
 

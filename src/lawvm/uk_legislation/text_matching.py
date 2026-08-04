@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 import re
 from typing import Any, Optional
 
@@ -45,6 +46,15 @@ class _UKTextNodeWalkEntry:
 class _UKTextMatchCandidate:
     path: tuple[int, ...]
     node: Any
+    match: re.Match[str]
+
+
+@dataclass(frozen=True, slots=True)
+class UKWhitespaceElisionCandidate:
+    """One unique source phrase whose only surface drift is whitespace."""
+
+    path: tuple[int, ...]
+    node: IRNode
     match: re.Match[str]
 
 
@@ -112,6 +122,70 @@ def _text_patch_pattern(
             pattern,
         )
     return pattern
+
+
+@lru_cache(maxsize=2048)
+def _compile_whitespace_elision_pattern(normalized: str) -> re.Pattern[str] | None:
+    """Compile a bounded pattern that permits only source-space elision.
+
+    This is deliberately narrower than ``_compact_normalized_text``: every
+    non-whitespace source character must remain present and in order.  The
+    caller still requires one unique match before authorizing a mutation.
+    """
+    if not normalized or " " not in normalized:
+        return None
+    pattern = re.escape(normalized).replace(r"\ ", r"\s{0,64}")
+    if normalized[0].isalnum():
+        pattern = rf"(?<![A-Za-z0-9]){pattern}"
+    if normalized[-1].isalnum():
+        pattern = rf"{pattern}(?![A-Za-z0-9])"
+    return re.compile(pattern)
+
+
+def _unique_whitespace_elision_match(
+    node: IRNode,
+    match: str,
+    occurrence: int,
+    end_occurrence: int = 0,
+) -> UKWhitespaceElisionCandidate | None:
+    """Return one unique target-local whitespace-only preimage candidate.
+
+    The resolver is intentionally observation-grade: it accepts only the
+    default single-occurrence selector, requires a phrase containing a source
+    space, and rejects every ambiguous or punctuation-changing match.  It is
+    therefore safe to use as a named replay recovery, not as a fuzzy fallback.
+    """
+    if occurrence != 0 or end_occurrence != 0:
+        return None
+    normalized = " ".join(str(match or "").split())
+    pattern = _compile_whitespace_elision_pattern(normalized)
+    if pattern is None:
+        return None
+    required_literal = next(
+        (part for part in normalized.split(" ") if part),
+        "",
+    )
+    candidates: list[UKWhitespaceElisionCandidate] = []
+    for walk_entry in _walk_text_nodes(node):
+        text = str(walk_entry.node.text or "")
+        if required_literal not in text:
+            continue
+        for match_obj in pattern.finditer(text):
+            actual = match_obj.group(0)
+            if actual == normalized:
+                continue
+            if re.sub(r"\s+", "", actual) != re.sub(r"\s+", "", normalized):
+                continue
+            candidates.append(
+                UKWhitespaceElisionCandidate(
+                    path=walk_entry.path,
+                    node=walk_entry.node,
+                    match=match_obj,
+                )
+            )
+            if len(candidates) > 1:
+                return None
+    return candidates[0] if candidates else None
 
 
 def _text_match_has_word_punctuation_elision_candidate(match: str) -> bool:

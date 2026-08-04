@@ -15,18 +15,33 @@ notes carried inside a body-amendment instruction.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from lxml import etree as ET
+from pathlib import Path
 
-from lawvm.core.ir import LegalAddress
-from lawvm.core.semantic_types import FacetKind
+import pytest
+
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress
+from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.heading_facets import (
+    UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID,
+    UK_CROSSHEADING_INLINE_INSERT_TEXT_PATCH_RULE,
+    _crossheading_inline_insert_fragment,
+    _crossheading_structural_insert_fragment,
     _heading_facet_full_replacement_fragment,
     _is_heading_facet_word_patch_supported,
 )
-from lawvm.uk_legislation.uk_amendment_replay import compile_effect_to_ir_ops
+from lawvm.uk_legislation.uk_amendment_replay import (
+    UKReplayExecutor,
+    compile_effect_to_ir_ops,
+)
+from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
+from lawvm.uk_legislation.effects import load_effects_for_statute_from_archive
+from lawvm.uk_legislation.source_context import evict_source_root_caches
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
+_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
 
 
 def _heading_substitute_effect(
@@ -103,6 +118,55 @@ def test_heading_to_chapter_and_schedule_substitute_fragment_recognized() -> Non
         assert fragment["replacement"] == expected
 
 
+def test_existing_crossheading_inline_insert_fragment_is_bounded() -> None:
+    positives = [
+        (
+            'a in the heading, at the end insert " or tribunal determination of partnership dispute ";',
+            "TEXT_FROM__TO_END",
+            "or tribunal determination of partnership dispute",
+        ),
+        (
+            'In the italic cross-heading before section 12A, at the beginning insert "UK Economic Interest Groupings and".',
+            "TEXT_BEGINNING",
+            "UK Economic Interest Groupings and",
+        ),
+    ]
+    for text, original, replacement in positives:
+        fragment = _crossheading_inline_insert_fragment(text)
+        assert fragment is not None
+        assert fragment["rule_id"] == UK_CROSSHEADING_INLINE_INSERT_TEXT_PATCH_RULE
+        assert fragment["original"] == original
+        assert fragment["replacement"] == replacement
+
+    # A structural wrapper insertion and an inline heading instruction without
+    # an explicit existing-heading context are not text-facet witnesses.
+    assert _crossheading_inline_insert_fragment(
+        'Immediately before section 59G insert— "Managed payment plans".'
+    ) is None
+    assert _crossheading_inline_insert_fragment(
+        'before section 221 insert the heading "Payments".'
+    ) is None
+
+
+def test_structural_crossheading_insert_fragment_is_source_owned() -> None:
+    fragment = _crossheading_structural_insert_fragment(
+        '3 Immediately before section 59G insert— “ Managed payment plans ” .'
+    )
+    assert fragment == {
+        "target_kind": "section",
+        "target_label": "59G",
+        "title": "Managed payment plans",
+        "rule_id": UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID,
+        "placement": "before_named_target",
+    }
+    assert _crossheading_structural_insert_fragment(
+        'Immediately before section 59G insert— "Managed payment plans".'
+    ) == fragment
+    assert _crossheading_structural_insert_fragment(
+        'Before section 59G insert— “Managed payment plans”.'
+    ) is None
+
+
 # --------------------------------------------------------------------------
 # Op-level lowering: heading-only TEXT_ALL patch, no body mutation
 # --------------------------------------------------------------------------
@@ -132,6 +196,226 @@ def test_compile_heading_to_part_substitute_lowers_to_heading_facet_replacement(
     assert not any(
         record["rule_id"] == "uk_effect_heading_only_ref_rejected"
         for record in lowering_rejections
+    )
+
+
+def _crossheading_inline_insert_effect(
+    text: str,
+    *,
+    effect_id: str,
+    provisions: str = "s. 12A cross-heading",
+    effect_type: str = "words inserted",
+) -> tuple[UKEffectRecord, ET._Element]:
+    extracted_el = ET.fromstring(
+        f"""
+        <P2 xmlns="{_LEG_NS}" id="regulation-2-2">
+          <Pnumber>2</Pnumber>
+          <Text>{text}</Text>
+        </P2>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id=effect_id,
+        effect_type=effect_type,
+        applied=True,
+        requires_applied=True,
+        modified="2020-12-31",
+        affected_uri="/id/ukpga/2000/1",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2000",
+        affected_number="1",
+        affected_provisions=provisions,
+        affecting_uri="/id/uksi/2019/689",
+        affecting_class="UnitedKingdomStatutoryInstrument",
+        affecting_year="2019",
+        affecting_number="689",
+        affecting_provisions="reg. 2(2)",
+        affecting_title="Test instrument",
+        in_force_dates=[{"date": "2020-12-31", "prospective": "false"}],
+    )
+    return effect, extracted_el
+
+
+def test_existing_crossheading_inline_insert_replays_only_heading_carrier() -> None:
+    for text, expected in [
+        (
+            'In the italic cross-heading before section 12A, at the beginning insert "UK Economic Interest Groupings and".',
+            "UK Economic Interest Groupings and Existing heading.",
+        ),
+        (
+            'In the cross-heading, at the end insert "and disputes".',
+            "Existing heading. and disputes",
+        ),
+    ]:
+        effect, extracted_el = _crossheading_inline_insert_effect(
+            text, effect_id="uk_test_crossheading_inline_insert_replay"
+        )
+        lowering_rejections: list[dict[str, object]] = []
+        ops = compile_effect_to_ir_ops(
+            effect, extracted_el, sequence=0, lowering_rejections_out=lowering_rejections
+        )
+        assert len(ops) == 1
+        assert ops[0].target == LegalAddress(
+            path=(("section", "12a"),), special=FacetKind.HEADING
+        )
+        assert not [row for row in lowering_rejections if row.get("blocking")]
+
+        heading = IRNode(kind=IRNodeKind.HEADING, label=None, text="Existing heading.")
+        statute = IRStatute(
+            statute_id="ukpga/2000/1",
+            title="Test Act",
+            body=IRNode(
+                kind=IRNodeKind.BODY,
+                label=None,
+                text="",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="12a",
+                        text="",
+                        children=(heading,),
+                    ),
+                ),
+            ),
+            supplements=(),
+        )
+        adjudications = []
+        executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+        executor.apply_op(ops[0])
+        section = executor.statute.body.children[0]
+        assert section.children[0].text == expected
+        assert not [row for row in adjudications if row.blocking]
+
+
+def test_existing_crossheading_inline_insert_does_not_widen_to_body_target() -> None:
+    effect, extracted_el = _crossheading_inline_insert_effect(
+        'In the italic cross-heading before section 12A, at the beginning insert "UK Economic Interest Groupings and".',
+        effect_id="uk_test_crossheading_inline_insert_body_mismatch",
+    )
+    effect = replace(effect, affected_provisions="s. 12A")
+    lowering_rejections: list[dict[str, object]] = []
+    assert compile_effect_to_ir_ops(
+        effect, extracted_el, sequence=0, lowering_rejections_out=lowering_rejections
+    ) == []
+    assert any(
+        row.get("rule_id") == "uk_effect_crossheading_source_target_mismatch_rejected"
+        and row.get("blocking")
+        for row in lowering_rejections
+    )
+
+
+@pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
+def test_real_crossheading_inline_inserts_lower_and_structural_insert_stays_frontier() -> None:
+    from farchive import Farchive
+
+    expected = {
+        "key-291313483a3e2f2e3c3da431d8b4b167": "text_patch",
+        "key-9c0baa659a8d3ef91f9a21ed2d18e642": "text_patch",
+        "key-512d20b5bad3b69628249202d254dde1": "structural",
+    }
+    with Farchive(str(_DB_PATH), readonly=True) as archive:
+        effects = {
+            effect.effect_id: effect
+            for effect in load_effects_for_statute_from_archive("ukpga/1970/9", archive)
+        }
+        for effect_id, disposition in expected.items():
+            effect = effects[effect_id]
+            selection = select_source_for_effect(
+                effect=effect,
+                archive=archive,
+                applicability_mode="effective_date_plus_feed_applied",
+                extraction_cache={},
+                enacted_extraction_cache={},
+                effect_diagnostics_out=[],
+            )
+            try:
+                lowering_rejections: list[dict[str, object]] = []
+                ops = compile_effect_to_ir_ops(
+                    effect,
+                    selection.extracted_el,
+                    source_root=selection.source_context.root,
+                    lowering_rejections_out=lowering_rejections,
+                    allow_payload_identity_synthesis=False,
+                )
+                if disposition == "text_patch":
+                    assert len(ops) == 1
+                    assert str(ops[0].action) == "text_patch"
+                    assert ops[0].target.special is FacetKind.HEADING
+                    assert not [row for row in lowering_rejections if row.get("blocking")]
+                else:
+                    assert len(ops) == 1
+                    op = ops[0]
+                    assert op.target == LegalAddress(path=(("section", "59g"),))
+                    assert op.payload is not None
+                    assert op.payload.kind is IRNodeKind.CROSSHEADING
+                    assert op.payload.text == "Managed payment plans"
+                    assert op.payload.attrs["source_rule_id"] == (
+                        UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID
+                    )
+                    assert op.payload.attrs["identity_key"] == (
+                        "crossheading-before-section-59g"
+                    )
+                    assert not [row for row in lowering_rejections if row.get("blocking")]
+            finally:
+                evict_source_root_caches(selection.source_context.root)
+
+
+def test_structural_crossheading_insert_replays_before_named_target() -> None:
+    effect, extracted_el = _crossheading_inline_insert_effect(
+        '3 Immediately before section 59G insert— “ Managed payment plans ” .',
+        effect_id="uk_test_crossheading_structural_insert",
+        provisions="s. 59G cross-heading",
+        effect_type="inserted",
+    )
+    lowering_rejections: list[dict[str, object]] = []
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_rejections,
+    )
+    assert len(ops) == 1
+    op = ops[0]
+    assert op.target == LegalAddress(path=(("section", "59g"),))
+    assert op.payload is not None
+    assert op.payload.kind is IRNodeKind.CROSSHEADING
+    assert not [row for row in lowering_rejections if row.get("blocking")]
+
+    target = IRNode(kind=IRNodeKind.SECTION, label="59g", text="59G body")
+    sibling = IRNode(kind=IRNodeKind.SECTION, label="59h", text="59H body")
+    group = IRNode(kind=IRNodeKind.P1GROUP, label=None, text="", children=(target, sibling))
+    statute = IRStatute(
+        statute_id="ukpga/1970/9",
+        title="Test Act",
+        body=IRNode(kind=IRNodeKind.BODY, label=None, text="", children=(group,)),
+        supplements=(),
+    )
+    adjudications = []
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+    executor.apply_op(op)
+    replayed_crossheading = executor.statute.body.children[0]
+    assert replayed_crossheading.kind is IRNodeKind.CROSSHEADING
+    assert replayed_crossheading.text == "Managed payment plans"
+    replayed_group = executor.statute.body.children[1]
+    assert replayed_group.kind is IRNodeKind.P1GROUP
+    assert [child.kind for child in replayed_group.children] == [
+        IRNodeKind.SECTION,
+        IRNodeKind.SECTION,
+    ]
+    assert replayed_group.children[0].label == "59g"
+    assert replayed_group.children[0].text == "59G body"
+    resolved = next(
+        row
+        for row in adjudications
+        if row.kind == "uk_replay_crossheading_structural_insert_resolved"
+    )
+    assert resolved.blocking is False
+    assert resolved.detail["identity_crosswalk"]["target_address"] == "section:59g"
+    assert resolved.detail["migration_evidence"]["status"] == (
+        "no_migration_required_target_identity_preserved"
+    )
+    assert resolved.detail["placement_recovery"]["rule_id"] == (
+        "uk_replay_crossheading_structural_wrapper_parent_recovered"
     )
 
 

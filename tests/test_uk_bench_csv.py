@@ -1319,6 +1319,10 @@ def test_uk_bench_corpus_source_closure_summary_separates_affecting_xml(
         "available": 1,
         "too_small": 1,
     }
+    assert summary["row_required_affecting_act_ids"] == {
+        "ukpga/2000/1": ("ukpga/2020/1",),
+        "ukpga/2000/2": ("ukpga/2020/2", "ukpga/2020/3"),
+    }
 
 
 def test_uk_bench_filter_replay_source_closed_entries_keeps_full_or_not_required() -> None:
@@ -1345,6 +1349,68 @@ def test_uk_bench_filter_replay_source_closed_entries_keeps_full_or_not_required
         {"statute_id": "ukpga/2000/1"},
         {"statute_id": "ukpga/2000/4"},
     ]
+
+
+def test_uk_bench_source_closure_gate_requires_base_and_affecting_sources() -> None:
+    rows = [
+        {
+            "statute_id": "ukpga/2000/1",
+            "enacted_source_status": "available",
+            "oracle_source_status": "available",
+            "enacted_source_sha256": "a" * 64,
+            "oracle_source_sha256": "b" * 64,
+        },
+        {
+            "statute_id": "ukpga/2000/2",
+            "enacted_source_status": "available",
+            "oracle_source_status": "too_small",
+            "enacted_source_sha256": "e" * 64,
+        },
+        {
+            "statute_id": "ukpga/2000/3",
+            "enacted_source_status": "available",
+            "oracle_source_status": "available",
+            "enacted_source_sha256": "c" * 64,
+            "oracle_source_sha256": "d" * 64,
+        },
+    ]
+
+    violations = uk_bench._source_closure_gate_violations(
+        cast(list[dict[str, object]], rows),
+        source_closure_summary={
+            "row_closure_statuses": {
+                "ukpga/2000/1": "full",
+                "ukpga/2000/2": "full",
+                "ukpga/2000/3": "partial",
+            }
+        },
+    )
+
+    assert violations == (
+        uk_bench.UKSourceClosureViolation(
+            statute_id="ukpga/2000/2",
+            reason_codes=("oracle_source_hash_missing", "oracle_source_unavailable"),
+        ),
+        uk_bench.UKSourceClosureViolation(
+            statute_id="ukpga/2000/3",
+            reason_codes=("affecting_source_closure_partial",),
+        ),
+    )
+
+
+def test_uk_bench_source_closure_gate_does_not_treat_unknown_status_as_closed() -> None:
+    violations = uk_bench._source_closure_gate_violations(
+        [{"statute_id": "ukpga/2000/1"}],
+        source_closure_summary={"row_closure_statuses": {"ukpga/2000/1": "full"}},
+    )
+
+    assert violations[0].statute_id == "ukpga/2000/1"
+    assert violations[0].reason_codes == (
+        "enacted_source_hash_missing",
+        "enacted_source_unavailable",
+        "oracle_source_hash_missing",
+        "oracle_source_unavailable",
+    )
 
 
 def test_uk_bench_hard_curated_sample_keeps_source_complete_effectful_heavy_rows() -> None:
@@ -6095,9 +6161,32 @@ def test_uk_bench_replay_preimage_gap_reclassifies_manual_frontier_row() -> None
         {
             "rule_id": "uk_manual_compile_frontier_classified",
             "effect_id": "key-gap",
+            "owner_phase": "canonical_op_compilation",
             "manual_compile_status": "deterministic_frontend_supported",
             "manual_compile_rule_id": "uk_manual_frontier_deterministic_supported",
             "manual_compile_reason": "The row already lowers to replay operations.",
+            "execution_authorization": {
+                "executable": True,
+                "effect_execution_authorization": True,
+                "authorization_status": "effect_execution_authorization",
+                "authorization_rule_id": "uk_execution_authorization_deterministic_supported",
+            },
+            "executable": True,
+            "effect_execution_authorization": True,
+            "authorization_status": "effect_execution_authorization",
+            "authorization_rule_id": "uk_execution_authorization_deterministic_supported",
+            "frontier_work_item": {
+                "executable": True,
+                "effect_execution_authorization": True,
+                "authorization_status": "effect_execution_authorization",
+                "detail": {
+                    "execution_authorization": {
+                        "executable": True,
+                        "effect_execution_authorization": True,
+                        "authorization_status": "effect_execution_authorization",
+                    }
+                },
+            },
             "blocking": False,
         },
         {
@@ -6128,6 +6217,20 @@ def test_uk_bench_replay_preimage_gap_reclassifies_manual_frontier_row() -> None
     assert diagnostics[0]["replay_adjudication_kind"] == (
         "uk_replay_text_monetary_amount_preimage_gap"
     )
+    assert diagnostics[0]["executable"] is False
+    assert diagnostics[0]["effect_execution_authorization"] is False
+    assert diagnostics[0]["authorization_status"] == "source_insufficient"
+    assert diagnostics[0]["authorization_rule_id"] == (
+        "uk_execution_authorization_source_insufficient"
+    )
+    assert diagnostics[0]["execution_authorization"]["effect_execution_authorization"] is False
+    assert diagnostics[0]["authorization_reconciliation_rule_id"] == (
+        "uk_manual_frontier_preimage_gap_authorization_reconciled"
+    )
+    assert diagnostics[0]["frontier_work_item"]["effect_execution_authorization"] is False
+    assert diagnostics[0]["frontier_work_item"]["detail"]["execution_authorization"][
+        "effect_execution_authorization"
+    ] is False
     assert diagnostics[1]["manual_compile_status"] == "deterministic_frontend_supported"
     assert diagnostics[1]["manual_compile_rule_id"] == "uk_manual_frontier_deterministic_supported"
 

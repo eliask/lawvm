@@ -27,6 +27,7 @@ from lawvm.uk_legislation.source_table_entry_paragraph import (
 )
 from lawvm.uk_legislation.source_parent_payloads import (
     SOURCE_PARENT_TABLE_ENTRY_INSERT_RE as _SOURCE_PARENT_TABLE_ENTRY_INSERT_RE,
+    SOURCE_PARENT_TABLE_FIRST_SECOND_COLUMNS_INSERT_RE as _SOURCE_PARENT_TABLE_FIRST_SECOND_COLUMNS_INSERT_RE,
     _source_parent_instruction_with_payload,
     _source_parent_prefix_with_child_text,
 )
@@ -34,11 +35,19 @@ from lawvm.uk_legislation.table_selectors import (
     UK_EMBEDDED_TABLE_STRUCTURAL_INSERTION_RULE_ID as _UK_EMBEDDED_TABLE_STRUCTURAL_INSERTION_RULE_ID,
     UK_EMBEDDED_TABLE_STRUCTURAL_SUBSTITUTION_RULE_ID as _UK_EMBEDDED_TABLE_STRUCTURAL_SUBSTITUTION_RULE_ID,
     UK_TABLE_COLUMN_INSERT_RULE_ID as _UK_TABLE_COLUMN_INSERT_RULE_ID,
+    UK_TABLE_DEICTIC_SUBSECTION_INSERT_RULE_ID as _UK_TABLE_DEICTIC_SUBSECTION_INSERT_RULE_ID,
     UK_TABLE_COLUMN_ENTRY_OMISSION_TEXT_RULE_ID as _UK_TABLE_COLUMN_ENTRY_OMISSION_TEXT_RULE_ID,
     UK_TABLE_ENTRY_INLINE_TEXT_RULE_ID as _UK_TABLE_ENTRY_INLINE_TEXT_RULE_ID,
     UK_TABLE_ENTRY_INSTRUCTION_REJECTED_RULE_ID as _UK_TABLE_ENTRY_INSTRUCTION_REJECTED_RULE_ID,
     UK_TABLE_ENTRY_ROW_INSERT_RULE_ID as _UK_TABLE_ENTRY_ROW_INSERT_RULE_ID,
     UK_TABLE_ENTRY_ROW_REPLACE_RULE_ID as _UK_TABLE_ENTRY_ROW_REPLACE_RULE_ID,
+    UK_TABLE_ENTRY_ROW_REPLACE_COLUMN_PRESERVATION_RULE_ID as _UK_TABLE_ENTRY_ROW_REPLACE_COLUMN_PRESERVATION_RULE_ID,
+    UK_TABLE_ENTRY_GROUP_SOURCE_COLUMN_RULE_ID as _UK_TABLE_ENTRY_GROUP_SOURCE_COLUMN_RULE_ID,
+    UK_TABLE_ENTRY_ROW_THIS_ACT_ALIAS_RULE_ID as _UK_TABLE_ENTRY_ROW_THIS_ACT_ALIAS_RULE_ID,
+    UK_TABLE_SOURCE_PARENT_CONTEXT_RULE_ID as _UK_TABLE_SOURCE_PARENT_CONTEXT_RULE_ID,
+    UK_TABLE_SOURCE_PARENT_CONTEXT_BOUNDARY_RULE_ID as _UK_TABLE_SOURCE_PARENT_CONTEXT_BOUNDARY_RULE_ID,
+    UK_TABLE_TYPED_TARGET_TABLE_CARRIER_RULE_ID as _UK_TABLE_TYPED_TARGET_TABLE_CARRIER_RULE_ID,
+    UK_TABLE_TYPED_TARGET_ENTRY_GROUP_RELATING_ROW_RULE_ID as _UK_TABLE_TYPED_TARGET_ENTRY_GROUP_RELATING_ROW_RULE_ID,
     _uk_broad_table_entry_instruction,
     _uk_column_entry_list_row_payload,
     _uk_embedded_table_payload_structural_insertion,
@@ -54,11 +63,19 @@ from lawvm.uk_legislation.table_selectors import (
     _uk_table_entry_inline_text_selector,
     _uk_table_entry_row_insert_selector,
     _uk_table_entry_row_replace_selector,
+    _uk_source_parent_table_entry_following_replacement_context,
+    _uk_source_parent_table_entry_following_replacement_payload,
+    bind_uk_table_cell_selector_source_witness,
+    bind_uk_table_source_live_column_recovery,
+    bind_uk_table_row_selector_source_witness,
+    source_table_context_boundary_detail,
     source_names_explicit_table_carrier_provision,
 )
 from lawvm.uk_legislation.table_sources import (
     _UK_FLAT_REPEAL_SCHEDULE_QUOTED_WORDS_TEXT_REPEAL_RULE_ID,
     _UK_REPEAL_TABLE_COLUMN_ENTRY_TEXT_REPEAL_RULE_ID,
+    _UK_REPEAL_TABLE_GROUPED_COLUMN_ENTRY_TEXT_REPEAL_RULE_ID,
+    _UK_REPEAL_TABLE_SOURCE_ENTRY_TEXT_REPEAL_RULE_ID,
     _UK_REPEAL_TABLE_DEFINITION_CHILD_TEXT_REPEAL_RULE_ID,
     _UK_REPEAL_TABLE_DEFINITION_ENTRY_TEXT_REPEAL_RULE_ID,
     _UK_REPEAL_TABLE_PARENT_CHILD_TEXT_REPEAL_SPLIT_RULE_ID,
@@ -109,6 +126,50 @@ _NON_REPEAL_TABLE_EFFECT_TYPE_MARKERS = (
     "restrict",
     "exclud",
 )
+
+
+UK_TABLE_NOTE_AFTER_FINAL_PARAGRAPH_INSERT_RULE_ID = (
+    "uk_effect_table_note_after_final_paragraph_insert"
+)
+
+# This is a fixed source-language construction, not a target authorizer.  The
+# structural checks below (one InlineAmendment and the exact source sentence)
+# own the admission.  Parse the short instruction prefix and quote boundary
+# without a long-text wildcard; the inline payload remains the typed witness.
+_TABLE_NOTE_AFTER_FINAL_PARAGRAPH_PREFIX = (
+    "after the paragraph at the end of the table insert"
+)
+_TABLE_NOTE_DASHES = frozenset({"—", "–", "-"})
+_TABLE_NOTE_OPEN_QUOTES = frozenset({'"', "“", "‘", "'"})
+_TABLE_NOTE_CLOSE_QUOTES = frozenset({'"', "”", "’", "'"})
+
+
+def _table_note_after_final_paragraph_payload(
+    extracted_text: Optional[str],
+) -> Optional[str]:
+    """Return the quoted payload for the exact table-note instruction shell."""
+    text = " ".join(str(extracted_text or "").split()).strip()
+    if not text:
+        return None
+    folded = text.casefold()
+    prefix = _TABLE_NOTE_AFTER_FINAL_PARAGRAPH_PREFIX
+    if not folded.startswith(prefix):
+        parts = folded.split(" ", 1)
+        if len(parts) != 2 or not parts[0].isalnum() or not parts[1].startswith(prefix):
+            return None
+        prefix_start = len(parts[0]) + 1
+    else:
+        prefix_start = 0
+    remainder = text[prefix_start + len(prefix) :].lstrip()
+    if not remainder or remainder[0] not in _TABLE_NOTE_DASHES:
+        return None
+    remainder = remainder[1:].lstrip()
+    if len(remainder) < 2:
+        return None
+    if remainder[0] not in _TABLE_NOTE_OPEN_QUOTES or remainder[-1] not in _TABLE_NOTE_CLOSE_QUOTES:
+        return None
+    payload = remainder[1:-1].strip()
+    return payload if 0 < len(payload) <= 4000 else None
 
 
 def _is_repeal_table_effect_type_candidate(effect_type: str | None) -> bool:
@@ -175,6 +236,117 @@ class UKTableCellContext:
 _UK_TABLE_CELL_CHILD_LIST_INSERT_RULE_ID = "uk_effect_table_cell_child_list_insert"
 
 
+def try_lower_table_note_after_final_paragraph_insert(
+    *,
+    effect: UKEffectRecord,
+    action: str,
+    t_str: str,
+    target: LegalAddress,
+    extracted_el: Optional[ET._Element],
+    extracted_text: Optional[str],
+    sequence: int,
+    effect_witness: UKEffectWitness,
+    extraction_witness: UKProvisionExtractionWitness,
+    original_targets_str: list[str],
+    lowering_rejections_out: Optional[list[dict[str, Any]]],
+) -> UKTableLoweringResult:
+    """Lower the bounded ``after the paragraph at the end of the Table`` form.
+
+    This source construction inserts a prose note *after* the table, rather
+    than a row *inside* it.  The source carries one quoted ``InlineAmendment``
+    and therefore owns a direct paragraph payload.  Replay performs the
+    source-authorized table uniqueness/finality check against the affected
+    provision before inserting the sibling.
+    """
+    if action != "insert" or extracted_el is None or not extracted_text:
+        return UKTableLoweringResult(handled=False)
+    # A BlockAmendment is a row/list/table carrier and belongs to the row
+    # family.  Do not reinterpret it as a prose note merely because its text
+    # happens to contain the same words.
+    if any(_tag(node) == "BlockAmendment" for node in extracted_el.iter()):
+        return UKTableLoweringResult(handled=False)
+    inline_amendments = [
+        node for node in extracted_el.iter() if _tag(node) == "InlineAmendment"
+    ]
+    if len(inline_amendments) != 1:
+        return UKTableLoweringResult(handled=False)
+    captured_text = _table_note_after_final_paragraph_payload(extracted_text)
+    if captured_text is None:
+        return UKTableLoweringResult(handled=False)
+    inline_text = " ".join(
+        str(part) for part in inline_amendments[0].itertext()
+    )
+    inline_text = " ".join(inline_text.split())
+    if len(inline_text) < 2 or inline_text[0] not in "\"“‘'" or inline_text[-1] not in "\"”’'":
+        return UKTableLoweringResult(handled=False)
+    payload_text = inline_text[1:-1].strip()
+    if not payload_text or payload_text != captured_text:
+        return UKTableLoweringResult(handled=False)
+    if _addr_leaf_kind(target) not in {
+        "section",
+        "subsection",
+        "paragraph",
+        "schedule",
+        "part",
+        "chapter",
+    }:
+        return UKTableLoweringResult(handled=False)
+
+    selector = {
+        "rule_id": UK_TABLE_NOTE_AFTER_FINAL_PARAGRAPH_INSERT_RULE_ID,
+        "selector_mode": "table_note_after_final_paragraph",
+        "source_anchor": "paragraph_at_table_end",
+        "target_ref": t_str,
+        "original_target": str(target),
+        "inserted_text": payload_text,
+    }
+    _append_uk_effect_lowering_observation(
+        lowering_rejections_out,
+        rule_id=UK_TABLE_NOTE_AFTER_FINAL_PARAGRAPH_INSERT_RULE_ID,
+        family="source_table_elaboration",
+        reason_code="source_table_note_after_final_paragraph",
+        reason=(
+            "UK source text explicitly inserts one quoted prose note after "
+            "the paragraph at the end of a named table; lowering emits a "
+            "paragraph payload and replay must require one final table in the "
+            "affected provision before inserting its sibling."
+        ),
+        effect=effect,
+        extracted_el=extracted_el,
+        extracted_text=extracted_text,
+        detail=selector,
+    )
+    payload_node = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label=None,
+        text=payload_text,
+        attrs={
+            "source_rule_id": UK_TABLE_NOTE_AFTER_FINAL_PARAGRAPH_INSERT_RULE_ID,
+            "selector_mode": "table_note_after_final_paragraph",
+            "source_anchor": "paragraph_at_table_end",
+        },
+        children=(),
+    )
+    return UKTableLoweringResult(
+        handled=True,
+        op=_build_table_payload_op(
+            effect=effect,
+            sequence=sequence,
+            target=target,
+            payload=payload_node,
+            effect_witness=effect_witness,
+            extraction_witness=extraction_witness,
+            original_targets_str=original_targets_str,
+            t_str=t_str,
+            provenance_note=(
+                "uk_table_note_after_final_paragraph_selector:"
+                f"{json.dumps(selector, ensure_ascii=False)}"
+            ),
+            witness_rule_id=UK_TABLE_NOTE_AFTER_FINAL_PARAGRAPH_INSERT_RULE_ID,
+        ),
+    )
+
+
 def _uk_definition_pseudo_parent_target(target: LegalAddress) -> Optional[LegalAddress]:
     """Return the owning provision for feed pseudo-targets like s.167(1) defn."""
     for index, (kind, label) in enumerate(target.path):
@@ -194,6 +366,7 @@ def try_lower_table_column_insert(
     target: LegalAddress,
     extracted_el: Optional[ET._Element],
     extracted_text: Optional[str],
+    source_root: Optional[ET._Element],
     sequence: int,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
@@ -307,23 +480,111 @@ def try_lower_table_row_insert(
     original_targets_str: list[str],
     lowering_rejections_out: Optional[list[dict[str, Any]]],
 ) -> UKTableLoweringResult:
+    selector_text = extracted_text
+    if extracted_el is not None and _tag(extracted_el) in {"BlockAmendment", "InlineAmendment"}:
+        payload_text = " ".join(str(part) for part in extracted_el.itertext()).strip()
+        if payload_text:
+            # The parent instruction may be carried in ``extracted_text`` for
+            # recognition, but a Block/Inline amendment owns only its child
+            # payload.  Parse the payload fragment and recover the parent via
+            # ``source_root`` so the instruction cannot enter the inserted row.
+            selector_text = payload_text
     table_row_insert_selector = (
         _uk_table_entry_row_insert_selector(
             target_ref=t_str,
             target=target,
-            extracted_text=extracted_text,
+            extracted_text=selector_text,
             extracted_el=extracted_el,
             source_root=source_root,
+            source_reference=effect.affecting_provisions,
+            source_title=effect.affecting_title,
         )
         if action == "insert"
         else None
     )
+    if table_row_insert_selector is None and action == "insert":
+        boundary_detail = source_table_context_boundary_detail(
+            extracted_el=extracted_el,
+            source_root=source_root,
+        )
+        if boundary_detail is not None:
+            _append_uk_effect_lowering_observation(
+                lowering_rejections_out,
+                rule_id=_UK_TABLE_SOURCE_PARENT_CONTEXT_BOUNDARY_RULE_ID,
+                family="source_table_elaboration",
+                reason_code="outer_table_context_blocked_by_nearest_non_table_provision",
+                reason=(
+                    "UK table context on a broad outer source container was not "
+                    "carried across a nearer non-table provision instruction."
+                ),
+                effect=effect,
+                extracted_el=extracted_el,
+                extracted_text=selector_text,
+                detail=boundary_detail,
+            )
+    if (
+        table_row_insert_selector is not None
+        and action == "insert"
+        and "source_parent_id" not in table_row_insert_selector
+    ):
+        # A distributed table instruction can already be fully recognizable
+        # from the carried child (for example, ``in column 1 ... after ...``),
+        # so the selector is returned before the payload-parent fallback runs.
+        # Attach the nearest exact parent formula as evidence without changing
+        # the selector's child-owned payload text.
+        source_parent_table_entry_insert = _source_parent_prefix_with_child_text(
+            extracted_el=extracted_el,
+            source_root=source_root,
+            extracted_text=selector_text,
+            instruction_pattern=_SOURCE_PARENT_TABLE_ENTRY_INSERT_RE,
+            stop_at_nearest_non_table_provision=True,
+        )
+        if source_parent_table_entry_insert is not None:
+            table_row_insert_selector = {
+                **table_row_insert_selector,
+                "source_parent_id": source_parent_table_entry_insert["source_parent_id"],
+                "source_parent_instruction": source_parent_table_entry_insert[
+                    "source_parent_instruction"
+                ],
+            }
+    source_parent_table_selected_columns_insert = (
+        _source_parent_instruction_with_payload(
+            extracted_el=extracted_el,
+            source_root=source_root,
+            extracted_text=selector_text,
+            instruction_pattern=_SOURCE_PARENT_TABLE_FIRST_SECOND_COLUMNS_INSERT_RE,
+            stop_at_nearest_non_table_provision=True,
+        )
+        if table_row_insert_selector is None and action == "insert"
+        else None
+    )
+    if source_parent_table_selected_columns_insert is not None:
+        table_row_insert_selector = _uk_table_entry_row_insert_selector(
+            target_ref=t_str,
+            target=target,
+            extracted_text=source_parent_table_selected_columns_insert["combined_text"],
+            extracted_el=extracted_el,
+            source_root=source_root,
+            source_reference=effect.affecting_provisions,
+            source_title=effect.affecting_title,
+        )
+        if table_row_insert_selector is not None:
+            table_row_insert_selector = {
+                **table_row_insert_selector,
+                "source_parent_id": source_parent_table_selected_columns_insert[
+                    "source_parent_id"
+                ],
+                "source_parent_instruction": source_parent_table_selected_columns_insert[
+                    "source_parent_instruction"
+                ],
+            }
     source_parent_table_entry_insert = (
         _source_parent_instruction_with_payload(
             extracted_el=extracted_el,
             source_root=source_root,
-            extracted_text=extracted_text,
+            extracted_text=selector_text,
             instruction_pattern=_SOURCE_PARENT_TABLE_ENTRY_INSERT_RE,
+            stop_at_nearest_non_table_provision=True,
         )
         if table_row_insert_selector is None and action == "insert"
         else None
@@ -335,6 +596,8 @@ def try_lower_table_row_insert(
             extracted_text=source_parent_table_entry_insert["combined_text"],
             extracted_el=extracted_el,
             source_root=source_root,
+            source_reference=effect.affecting_provisions,
+            source_title=effect.affecting_title,
         )
         if table_row_insert_selector is not None:
             table_row_insert_selector = {
@@ -348,8 +611,9 @@ def try_lower_table_row_insert(
         source_parent_table_entry_insert = _source_parent_prefix_with_child_text(
             extracted_el=extracted_el,
             source_root=source_root,
-            extracted_text=extracted_text,
+            extracted_text=selector_text,
             instruction_pattern=_SOURCE_PARENT_TABLE_ENTRY_INSERT_RE,
+            stop_at_nearest_non_table_provision=True,
         )
         if source_parent_table_entry_insert is not None:
             table_row_insert_selector = _uk_table_entry_row_insert_selector(
@@ -358,6 +622,8 @@ def try_lower_table_row_insert(
                 extracted_text=source_parent_table_entry_insert["combined_text"],
                 extracted_el=extracted_el,
                 source_root=source_root,
+                source_reference=effect.affecting_provisions,
+                source_title=effect.affecting_title,
             )
             if table_row_insert_selector is not None:
                 table_row_insert_selector = {
@@ -367,6 +633,139 @@ def try_lower_table_row_insert(
                         "source_parent_instruction"
                     ],
                 }
+    if table_row_insert_selector is not None:
+        table_row_insert_selector = bind_uk_table_row_selector_source_witness(
+            table_row_insert_selector,
+            effect_target_title=effect.affected_title,
+            extracted_el=extracted_el,
+            source_root=source_root,
+        )
+        if (
+            effect.source_table_column_recovery_rule_id
+            or effect.source_table_column_recovery
+        ):
+            table_row_insert_selector = bind_uk_table_source_live_column_recovery(
+                table_row_insert_selector,
+                rule_id=effect.source_table_column_recovery_rule_id,
+                recovery=effect.source_table_column_recovery,
+            )
+        if (
+            str(table_row_insert_selector.get("source_table_context_rule_id") or "")
+            == _UK_TABLE_SOURCE_PARENT_CONTEXT_RULE_ID
+        ):
+            _append_uk_effect_lowering_observation(
+                lowering_rejections_out,
+                rule_id=_UK_TABLE_SOURCE_PARENT_CONTEXT_RULE_ID,
+                family="source_table_elaboration",
+                reason_code="source_parent_table_context_recovered",
+                reason=(
+                    "UK row insertion inherited an explicit table carrier from "
+                    "the nearest source-parent instruction naming the same "
+                    "target section."
+                ),
+                effect=effect,
+                extracted_el=extracted_el,
+                extracted_text=extracted_text,
+                detail={
+                    "source_table_context_instruction": str(
+                        table_row_insert_selector.get(
+                            "source_table_context_instruction"
+                        )
+                        or ""
+                    ),
+                    "source_table_context_parent_id": str(
+                        table_row_insert_selector.get("source_table_context_parent_id")
+                        or ""
+                    ),
+                    "source_table_context_section": str(
+                        table_row_insert_selector.get("source_table_context_section")
+                        or ""
+                    ),
+                    "selector_mode": str(
+                        table_row_insert_selector.get("selector_mode") or ""
+                    ),
+                    "target": str(target),
+                },
+            )
+        if (
+            str(
+                table_row_insert_selector.get(
+                    "source_table_entry_group_column_rule_id"
+                )
+                or ""
+            )
+            == _UK_TABLE_ENTRY_GROUP_SOURCE_COLUMN_RULE_ID
+        ):
+            _append_uk_effect_lowering_observation(
+                lowering_rejections_out,
+                rule_id=_UK_TABLE_ENTRY_GROUP_SOURCE_COLUMN_RULE_ID,
+                family="source_table_elaboration",
+                reason_code="source_entry_group_column_witness_recovered",
+                reason=(
+                    "UK row insertion carried an explicit source column witness "
+                    "for an entry-group payload; replay will resolve the named "
+                    "cell and insert the whole source row after that physical row."
+                ),
+                effect=effect,
+                extracted_el=extracted_el,
+                extracted_text=extracted_text,
+                detail={
+                    "source_selector_mode": str(
+                        table_row_insert_selector.get("source_selector_mode") or ""
+                    ),
+                    "selector_mode": str(
+                        table_row_insert_selector.get("selector_mode") or ""
+                    ),
+                    "source_table_entry_group_column_index": int(
+                        table_row_insert_selector.get(
+                            "source_table_entry_group_column_index"
+                        )
+                        or 0
+                    ),
+                    "source_table_entry_group_column_instruction": str(
+                        table_row_insert_selector.get(
+                            "source_table_entry_group_column_instruction"
+                        )
+                        or ""
+                    ),
+                    "target": str(target),
+                },
+            )
+        if (
+            str(table_row_insert_selector.get("source_table_alias_rule_id") or "")
+            == _UK_TABLE_ENTRY_ROW_THIS_ACT_ALIAS_RULE_ID
+        ):
+            _append_uk_effect_lowering_observation(
+                lowering_rejections_out,
+                rule_id=_UK_TABLE_ENTRY_ROW_THIS_ACT_ALIAS_RULE_ID,
+                family="source_table_elaboration",
+                reason_code="source_target_title_this_act_alias_recovered",
+                reason=(
+                    "UK row insertion normalized a source-spelled affected Act "
+                    "title to the table's source-owned 'this Act' heading."
+                ),
+                effect=effect,
+                extracted_el=extracted_el,
+                extracted_text=extracted_text,
+                detail={
+                    "source_relating_text": str(
+                        table_row_insert_selector.get("source_relating_text") or ""
+                    ),
+                    "source_table_alias_normalized_text": str(
+                        table_row_insert_selector.get(
+                            "source_table_alias_normalized_text"
+                        )
+                        or ""
+                    ),
+                    "source_table_alias_match_mode": str(
+                        table_row_insert_selector.get(
+                            "source_table_alias_match_mode"
+                        )
+                        or ""
+                    ),
+                    "target": str(target),
+                },
+            )
     if table_row_insert_selector is None:
         return UKTableLoweringResult(handled=False)
 
@@ -388,15 +787,101 @@ def try_lower_table_row_insert(
     if (
         parent_target is not None
         and str(table_row_insert_selector.get("selector_mode") or "")
-        in {"column_entry", "column_final_entry", "each_column_entry", "each_column_final_entry"}
-        and bool(table_row_insert_selector.get("source_names_table"))
+        in {
+            "column_entry",
+            "column_final_entry",
+            "each_column_entry",
+            "each_column_final_entry",
+            "selected_columns_entry",
+            "entry_group_heading",
+        }
+        and (
+            bool(table_row_insert_selector.get("source_names_table"))
+            or table_marker_parent is not None
+        )
     ):
+        typed_target_table_carrier = (
+            table_marker_parent is not None
+            and not bool(table_row_insert_selector.get("source_names_table"))
+        )
         table_row_insert_selector = {
             **table_row_insert_selector,
             "allow_unique_descendant_table": True,
             "table_marker_parent_target": str(parent_target),
             "table_carrier_recovery_rule": "uk_replay_table_carrier_unique_descendant_table",
+            **(
+                {
+                    "table_carrier_source": "typed_effect_target",
+                    "table_carrier_rule_id": _UK_TABLE_TYPED_TARGET_TABLE_CARRIER_RULE_ID,
+                }
+                if typed_target_table_carrier
+                else {}
+            ),
         }
+        if (
+            typed_target_table_carrier
+            and str(table_row_insert_selector.get("selector_mode") or "")
+            == "entry_group_heading"
+        ):
+            # ``entry_group_heading`` is deliberately strict: it only accepts
+            # one-cell (or blank-carried) group rows.  A typed Table target can
+            # still own a whole-row insertion whose source says ``after the
+            # entry for ...`` while the physical preimage is a two-cell row.
+            # Preserve the source mode and switch replay to the unique
+            # all-cell anchor resolver; it remains exact/unique and therefore
+            # fails closed on an ambiguous or absent preimage.
+            table_row_insert_selector = {
+                **table_row_insert_selector,
+                "source_selector_mode": "entry_group_heading",
+                "selector_mode": "relating_entry",
+                "column_index": 1,
+                "entry_index": 1,
+                "table_carrier_entry_group_recovery_rule": (
+                    _UK_TABLE_TYPED_TARGET_ENTRY_GROUP_RELATING_ROW_RULE_ID
+                ),
+            }
+            _append_uk_effect_lowering_observation(
+                lowering_rejections_out,
+                rule_id=_UK_TABLE_TYPED_TARGET_ENTRY_GROUP_RELATING_ROW_RULE_ID,
+                family="source_table_elaboration",
+                reason_code="typed_target_entry_group_two_cell_row_admitted",
+                reason=(
+                    "UK table-row insertion retained the source entry-group "
+                    "witness but used the exact all-cell anchor resolver because "
+                    "the typed Table target owns a physical multi-cell row."
+                ),
+                effect=effect,
+                extracted_el=extracted_el,
+                extracted_text=extracted_text,
+                detail={
+                    "source_selector_mode": "entry_group_heading",
+                    "replay_selector_mode": "relating_entry",
+                    "target": str(target),
+                    "containing_target": str(parent_target),
+                },
+            )
+        if typed_target_table_carrier:
+            _append_uk_effect_lowering_observation(
+                lowering_rejections_out,
+                rule_id=_UK_TABLE_TYPED_TARGET_TABLE_CARRIER_RULE_ID,
+                family="source_table_elaboration",
+                reason_code="typed_target_table_carrier_admitted",
+                reason=(
+                    "UK table-row insertion used the typed affected target's "
+                    "Table marker as the carrier witness; replay must still "
+                    "prove exactly one descendant table."
+                ),
+                effect=effect,
+                extracted_el=extracted_el,
+                extracted_text=extracted_text,
+                detail={
+                    "target": str(target),
+                    "containing_target": str(parent_target),
+                    "selector_mode": str(
+                        table_row_insert_selector.get("selector_mode") or ""
+                    ),
+                },
+            )
     if (
         parent_target is not None
         and len(parent_target.path) >= 2
@@ -460,6 +945,29 @@ def try_lower_table_row_insert(
         )
         if str(table_row_insert_selector.get("source_payload_mode") or "")
         == "column_entry_list_rows"
+        else None
+    )
+    raw_selected_columns = table_row_insert_selector.get("column_indices")
+    selected_column_indices = (
+        tuple(int(index) for index in raw_selected_columns)
+        if isinstance(raw_selected_columns, (list, tuple))
+        else ()
+    )
+    source_selected_columns_entry_list_payload = (
+        _uk_column_entry_list_row_payload(
+            extracted_el,
+            source_root=source_root,
+            column_indices=selected_column_indices,
+            allow_direct_text=(
+                str(table_row_insert_selector.get("source_payload_shape") or "")
+                in {
+                    "distinct_first_second_columns_direct_list_entry",
+                    "coordinated_first_second_columns_direct_text",
+                }
+            ),
+        )
+        if str(table_row_insert_selector.get("source_payload_mode") or "")
+        == "selected_columns_entry_list_rows"
         else None
     )
     source_logical_entry_group_payload = (
@@ -576,9 +1084,50 @@ def try_lower_table_row_insert(
             },
         )
         return UKTableLoweringResult(handled=True)
-    if _source_parent_flat_block_text_table_row_insert(
-        table_row_insert_selector,
-        extracted_el,
+    if (
+        str(table_row_insert_selector.get("source_payload_mode") or "")
+        == "selected_columns_entry_list_rows"
+        and source_selected_columns_entry_list_payload is None
+        and str(table_row_insert_selector.get("source_payload_shape") or "")
+        != "coordinated_first_second_columns_direct_text"
+    ):
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=_UK_TABLE_ENTRY_ROW_INSERT_RULE_ID,
+            family="source_table_elaboration",
+            reason_code="selected_columns_table_entry_insert_without_owned_list_payload",
+            reason=(
+                "UK first-and-second-column table-row insertion resolved an "
+                "explicit multi-column source parent, but the source does not "
+                "carry exactly one owned list payload; lowering blocks instead "
+                "of flattening text into two cells."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "target_ref": t_str,
+                "original_target": str(target),
+                "containing_target": str(parent_target),
+                **table_row_insert_selector,
+            },
+        )
+        return UKTableLoweringResult(handled=True)
+    direct_text_following_entry = (
+        str(table_row_insert_selector.get("source_payload_shape") or "")
+        == "direct_text_following_entry"
+    )
+    coordinated_direct_text = (
+        str(table_row_insert_selector.get("source_payload_shape") or "")
+        == "coordinated_first_second_columns_direct_text"
+    )
+    if (
+        _source_parent_flat_block_text_table_row_insert(
+            table_row_insert_selector,
+            extracted_el,
+        )
+        and not direct_text_following_entry
+        and not coordinated_direct_text
     ):
         _append_uk_effect_lowering_rejection(
             lowering_rejections_out,
@@ -603,13 +1152,47 @@ def try_lower_table_row_insert(
         )
         return UKTableLoweringResult(handled=True)
 
+    selector_rule_id = str(
+        table_row_insert_selector.get("rule_id") or _UK_TABLE_ENTRY_ROW_INSERT_RULE_ID
+    )
+    is_deictic_subsection_insert = (
+        selector_rule_id == _UK_TABLE_DEICTIC_SUBSECTION_INSERT_RULE_ID
+    )
     _append_uk_effect_lowering_observation(
         lowering_rejections_out,
-        rule_id=_UK_TABLE_ENTRY_ROW_INSERT_RULE_ID,
+        rule_id=selector_rule_id,
         family="source_table_elaboration",
-        reason_code="explicit_table_entry_row_insert_selector",
+        reason_code=(
+            "source_deictic_affecting_subsection_reference_column_final_entry"
+            if is_deictic_subsection_insert
+            else
+            "source_parent_following_entry_direct_text_row"
+            if direct_text_following_entry
+            else "source_coordinated_first_second_columns_direct_text_row"
+            if coordinated_direct_text
+            else "explicit_table_entry_row_insert_selector"
+        ),
         reason=(
-            "UK table-row insertion lowered as a typed row insert; "
+            "UK source says to insert a reference to 'this subsection' at the "
+            "end of a named table column; the source subsection id, affecting "
+            "provision, and affecting-act title jointly render one typed cell "
+            "reference, and replay must resolve the unique column final-entry "
+            "position before inserting it."
+            if is_deictic_subsection_insert
+            else
+            "UK source parent explicitly names a column entry and says "
+            "to insert the following entry; the direct source text is "
+            "lowered into the named column as a typed row with blank "
+            "unmentioned cells, and replay must resolve the source-owned "
+            "anchor before mutating table structure."
+            if direct_text_following_entry
+            else
+            "UK source explicitly coordinates one quoted entry across the "
+            "first and second columns; the canonical source recognizer owns "
+            "both anchors and lowers the quoted text into two typed cells, "
+            "with replay resolving each named column independently."
+            if coordinated_direct_text
+            else "UK table-row insertion lowered as a typed row insert; "
             "replay must resolve the source-owned table row before "
             "mutating table structure."
         ),
@@ -628,6 +1211,7 @@ def try_lower_table_row_insert(
         source_row_payload=source_row_payload,
         source_table_payload=source_table_payload,
         source_column_entry_list_payload=source_column_entry_list_payload,
+        source_selected_columns_entry_list_payload=source_selected_columns_entry_list_payload,
         source_logical_entry_group_payload=source_logical_entry_group_payload,
         logical_entry_group_payload=logical_entry_group_payload,
     )
@@ -646,7 +1230,7 @@ def try_lower_table_row_insert(
                 f"{_NOTE_TABLE_ROW_INSERT_SELECTOR}"
                 f"{json.dumps(table_row_insert_selector, ensure_ascii=False)}"
             ),
-            witness_rule_id=_UK_TABLE_ENTRY_ROW_INSERT_RULE_ID,
+            witness_rule_id=selector_rule_id,
         ),
     )
 
@@ -659,17 +1243,30 @@ def try_lower_table_row_replace(
     target: LegalAddress,
     extracted_el: Optional[ET._Element],
     extracted_text: Optional[str],
+    source_root: Optional[ET._Element],
     sequence: int,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     original_targets_str: list[str],
     lowering_rejections_out: Optional[list[dict[str, Any]]],
 ) -> UKTableLoweringResult:
+    source_following_context = (
+        _uk_source_parent_table_entry_following_replacement_context(
+            target_ref=t_str,
+            extracted_el=extracted_el,
+            source_root=source_root,
+        )
+        if action == "replace"
+        else None
+    )
     table_row_replace_selector = (
         _uk_table_entry_row_replace_selector(
             target_ref=t_str,
             target=target,
             extracted_text=extracted_text,
+            extracted_el=extracted_el,
+            source_root=source_root,
+            source_context=source_following_context,
         )
         if action == "replace"
         else None
@@ -686,7 +1283,13 @@ def try_lower_table_row_replace(
         in {"section", "subsection", "paragraph", "schedule", "part", "chapter"}
     ):
         parent_target = target
-    source_table_payload = _uk_schedule_list_entry_table_payload(extracted_el)
+    source_table_payload = (
+        _uk_source_parent_table_entry_following_replacement_payload(
+            source_following_context
+        )
+        if source_following_context is not None
+        else _uk_schedule_list_entry_table_payload(extracted_el)
+    )
     if parent_target is None or source_table_payload is None:
         _append_uk_effect_lowering_rejection(
             lowering_rejections_out,
@@ -695,11 +1298,16 @@ def try_lower_table_row_replace(
             reason_code=(
                 "table_marker_parent_missing"
                 if parent_target is None
-                else "table_entry_replace_without_table_payload"
+                else (
+                    "table_entry_replace_direct_text_payload_missing"
+                    if source_following_context is not None
+                    else "table_entry_replace_without_table_payload"
+                )
             ),
             reason=(
                 "UK table-entry replacement needs both a containing table "
-                "target and a BlockAmendment table payload; lowering blocks "
+                "target and either a BlockAmendment table payload or an exact "
+                "source-parent following-entries witness; lowering blocks "
                 "instead of inventing replacement rows from flattened text."
             ),
             effect=effect,
@@ -727,6 +1335,7 @@ def try_lower_table_row_replace(
             "original_target": str(target),
             "containing_target": str(parent_target),
             "replacement_row_count": len(source_table_payload.children),
+            "source_column_only": source_following_context is not None,
             **table_row_replace_selector,
         },
     )
@@ -736,6 +1345,25 @@ def try_lower_table_row_replace(
             **dict(source_table_payload.attrs or {}),
             "source_rule_id": "uk_table_entry_row_replace_payload",
             "relating_texts": tuple(table_row_replace_selector["relating_texts"]),
+            **(
+                {
+                    "source_column_only": "true",
+                    "source_column_index": str(
+                        table_row_replace_selector.get("column_index") or ""
+                    ),
+                    "source_payload_shape": str(
+                        table_row_replace_selector.get("source_payload_shape") or ""
+                    ),
+                    "source_parent_rule_id": str(
+                        table_row_replace_selector.get("source_parent_rule_id") or ""
+                    ),
+                    "source_column_preservation_rule_id": (
+                        _UK_TABLE_ENTRY_ROW_REPLACE_COLUMN_PRESERVATION_RULE_ID
+                    ),
+                }
+                if source_following_context is not None
+                else {}
+            ),
         },
     )
     return UKTableLoweringResult(
@@ -923,6 +1551,21 @@ def try_lower_repeal_table_effect(
                     "originals": pseudo_definition_originals,
                     "occurrence": pseudo_definition_text_repeal.occurrence,
                     "end_occurrence": pseudo_definition_text_repeal.end_occurrence,
+                    **(
+                        pseudo_definition_text_repeal.source_group_scope.as_detail()
+                        if pseudo_definition_text_repeal.source_group_scope is not None
+                        else {}
+                    ),
+                    **(
+                        pseudo_definition_text_repeal.source_comment_witness.as_detail()
+                        if pseudo_definition_text_repeal.source_comment_witness is not None
+                        else {}
+                    ),
+                    **(
+                        pseudo_definition_text_repeal.source_target_recovery.as_detail()
+                        if pseudo_definition_text_repeal.source_target_recovery is not None
+                        else {}
+                    ),
                 },
             )
             return UKTableBatchLoweringResult(
@@ -930,7 +1573,10 @@ def try_lower_repeal_table_effect(
                 ops=_build_repeal_table_text_ops(
                     effect=effect,
                     sequence=sequence,
-                    target=pseudo_definition_parent_target,
+                    target=(
+                        pseudo_definition_text_repeal.replay_target
+                        or pseudo_definition_parent_target
+                    ),
                     originals=pseudo_definition_originals,
                     occurrence=pseudo_definition_text_repeal.occurrence,
                     end_occurrence=pseudo_definition_text_repeal.end_occurrence,
@@ -1297,6 +1943,21 @@ def try_lower_repeal_table_effect(
                 "entry repeal; lowering emits a table-cell text delete instead "
                 "of replaying the broad repeal schedule."
             )
+        elif repeal_table_rule_id == _UK_REPEAL_TABLE_GROUPED_COLUMN_ENTRY_TEXT_REPEAL_RULE_ID:
+            reason_code = "source_proved_grouped_repeal_table_column_entries"
+            reason = (
+                "The affecting Act's addressed amendment node supplies an "
+                "exact first/second-column witness for an enumerated repeal-table "
+                "entry list; lowering emits one text delete per source-listed "
+                "entry while preserving the source grammar and column witness."
+            )
+        elif repeal_table_rule_id == _UK_REPEAL_TABLE_SOURCE_ENTRY_TEXT_REPEAL_RULE_ID:
+            reason_code = "source_list_entry_instruction_text_patch"
+            reason = (
+                "The affecting Act's addressed child and parent instruction name "
+                "one table entry to omit; lowering emits a source-owned text delete "
+                "whose replay resolver must prove one unique live cell."
+            )
         elif repeal_table_rule_id == _UK_REPEAL_TABLE_REFERENCE_TEXT_REPEAL_RULE_ID:
             reason_code = "unique_repeal_table_extent_row_reference"
             reason = (
@@ -1324,6 +1985,33 @@ def try_lower_repeal_table_effect(
             repeal_table_text_repeal.original,
             *repeal_table_text_repeal.additional_originals,
         )
+        repeal_table_target = repeal_table_text_repeal.replay_target or target
+        repeal_table_selector = repeal_table_text_repeal.table_cell_selector
+        # Repeal-table rows can carry the explicit feed pseudo-target
+        # ``section:98/subsection:table`` while the enacted IR stores the table
+        # below a real subsection/container.  Preserve that source-named
+        # carrier as typed selector metadata.  Replay is then allowed to look
+        # only below the explicit parent and must still prove one unique table
+        # and one exact cell preimage; it never broadens an ordinary target.
+        if (
+            repeal_table_selector is not None
+            and repeal_table_target.path
+            and str(repeal_table_target.path[-1][1] or "").casefold() == "table"
+        ):
+            table_marker_parent = repeal_table_target.parent()
+            if table_marker_parent is not None:
+                repeal_table_selector = {
+                    **repeal_table_selector,
+                    "allow_unique_descendant_table": True,
+                    "table_marker_parent_target": str(table_marker_parent),
+                    "table_carrier_recovery_rule": (
+                        "uk_replay_table_carrier_anchor_filtered_descendant_table"
+                    ),
+                }
+        if repeal_table_selector is not None:
+            repeal_table_selector = bind_uk_table_cell_selector_source_witness(
+                repeal_table_selector
+            )
         _append_uk_effect_lowering_observation(
             lowering_rejections_out,
             rule_id=repeal_table_rule_id,
@@ -1346,16 +2034,31 @@ def try_lower_repeal_table_effect(
                 "occurrence": repeal_table_text_repeal.occurrence,
                 "end_occurrence": repeal_table_text_repeal.end_occurrence,
                 **(
-                    {"table_cell_selector": repeal_table_text_repeal.table_cell_selector}
-                    if repeal_table_text_repeal.table_cell_selector is not None
+                    {"table_cell_selector": repeal_table_selector}
+                    if repeal_table_selector is not None
+                    else {}
+                ),
+                **(
+                    repeal_table_text_repeal.source_group_scope.as_detail()
+                    if repeal_table_text_repeal.source_group_scope is not None
+                    else {}
+                ),
+                **(
+                    repeal_table_text_repeal.source_comment_witness.as_detail()
+                    if repeal_table_text_repeal.source_comment_witness is not None
+                    else {}
+                ),
+                **(
+                    repeal_table_text_repeal.source_target_recovery.as_detail()
+                    if repeal_table_text_repeal.source_target_recovery is not None
                     else {}
                 ),
             },
         )
         provenance_note = (
             f"{_NOTE_TABLE_CELL_SELECTOR}"
-            f"{json.dumps(repeal_table_text_repeal.table_cell_selector, ensure_ascii=False)}"
-            if repeal_table_text_repeal.table_cell_selector is not None
+            f"{json.dumps(repeal_table_selector, ensure_ascii=False)}"
+            if repeal_table_selector is not None
             else ""
         )
         return UKTableBatchLoweringResult(
@@ -1364,7 +2067,7 @@ def try_lower_repeal_table_effect(
                 effect=effect,
                 sequence=sequence,
                 target=_uk_contextual_word_repeal_text_target(
-                    target,
+                    repeal_table_target,
                     originals=repeal_table_originals,
                 ),
                 originals=repeal_table_originals,
@@ -1406,6 +2109,21 @@ def try_lower_repeal_table_effect(
                 "enactment_cell": repeal_table_text_repeal.enactment_cell,
                 "extent_cell": repeal_table_text_repeal.extent_cell,
                 "enactment_match_basis": repeal_table_text_repeal.enactment_match_basis,
+                **(
+                    repeal_table_text_repeal.source_group_scope.as_detail()
+                    if repeal_table_text_repeal.source_group_scope is not None
+                    else {}
+                ),
+                **(
+                    repeal_table_text_repeal.source_comment_witness.as_detail()
+                    if repeal_table_text_repeal.source_comment_witness is not None
+                    else {}
+                ),
+                **(
+                    repeal_table_text_repeal.source_target_recovery.as_detail()
+                    if repeal_table_text_repeal.source_target_recovery is not None
+                    else {}
+                ),
             },
         )
         return UKTableBatchLoweringResult(handled=True)
@@ -1481,6 +2199,7 @@ def try_lower_table_column_entry_omission(
             "table_marker_parent_target": str(parent_target),
             "table_carrier_recovery_rule": "uk_replay_table_carrier_anchor_filtered_descendant_table",
         }
+    selector = bind_uk_table_cell_selector_source_witness(selector)
     _append_uk_effect_lowering_observation(
         lowering_rejections_out,
         rule_id=rule_id,
@@ -1634,13 +2353,24 @@ def prepare_table_cell_text_patch_context(
             return UKTableCellContext(handled=True, target=target)
         return UKTableCellContext(handled=False, target=target)
 
+    # The selector parser owns the source citation.  Carry only its typed
+    # singular stem forward; replay remains responsible for delimiter and
+    # uniqueness checks against the live table state.
+    table_cell_selector = bind_uk_table_cell_selector_source_witness(
+        table_cell_selector
+    )
     selector_rule_id = str(table_cell_selector.get("rule_id") or _UK_TABLE_ENTRY_INLINE_TEXT_RULE_ID)
     selector_mode = str(table_cell_selector.get("selector_mode") or "")
     table_marker_parent = _uk_parent_target_before_table_marker(target)
     parent_target = (
         target
         if (
-            selector_mode in {"unique_column_text", "unique_entry_cell", "unique_table_text"}
+            selector_mode in {
+                "unique_column_text",
+                "unique_entry_cell",
+                "unique_table_text",
+                "unique_relating_cells",
+            }
             or (
                 selector_mode == "unique_relating_cell"
                 and bool(table_cell_selector.get("source_names_containing_target"))
@@ -1670,7 +2400,8 @@ def prepare_table_cell_text_patch_context(
     relating_anchor_descendant_recovery = (
         parent_target is None
         and table_marker_parent is None
-        and selector_mode in {"unique_relating_cell", "unique_relating_text"}
+        and selector_mode
+        in {"unique_relating_cell", "unique_relating_text", "unique_relating_cells"}
         and _addr_leaf_kind(target) in _RELATING_TABLE_OWNER_LEAF_KINDS
         # If the source names an explicit carrier provision that was not the
         # affected target, the table lives under that other provision; falling
@@ -1686,7 +2417,13 @@ def prepare_table_cell_text_patch_context(
     if (
         parent_target is not None
         and selector_mode
-        in {"unique_column_text", "unique_relating_cell", "unique_table_text", "unique_relating_text"}
+        in {
+            "unique_column_text",
+            "unique_relating_cell",
+            "unique_table_text",
+            "unique_relating_text",
+            "unique_relating_cells",
+        }
         and (
             "table" in t_str.lower()
             or table_cell_selector.get("source_context") == "metadata_target_column_only"
@@ -1738,6 +2475,8 @@ def prepare_table_cell_text_patch_context(
             if selector_mode == "unique_column_text"
             else "explicit_table_entry_preimage_selector"
             if selector_mode == "unique_table_text"
+            else "explicit_table_reference_group_selector"
+            if selector_rule_id == "uk_effect_table_reference_group_cells_text_patch"
             else "source_parent_table_entry_paragraph_selector"
             if selector_mode == "unique_entry_cell"
             else "explicit_table_entry_column_selector"
@@ -1781,9 +2520,81 @@ def _source_parent_flat_block_text_table_row_insert(
         "column_entry_text",
         "each_column_entry_text",
         "each_column_final_entry_text",
+        "selected_columns_entry_list_rows",
     }:
         return False
+    if (
+        str(selector.get("source_payload_shape") or "")
+        in {
+            "distinct_first_second_columns_direct_list_entry",
+            "coordinated_first_second_columns_direct_text",
+        }
+    ):
+        # This exact source construction is admitted by the typed payload
+        # extractor only when the BlockAmendment has one direct Text child.
+        # It is therefore not an unowned flattening fallback.
+        return False
     return {_tag(child) for child in list(extracted_el)} == {"Text"}
+
+
+def _coordinated_first_second_columns_direct_text_payload(
+    selector: dict[str, Any],
+) -> IRNode:
+    """Build the exact two-cell payload for the historical coordinated form.
+
+    Finance Act 1995 Schedule 8 paragraph 50 carries the quoted row on the
+    source ``P1`` and puts the first/second-column destinations in sibling
+    ``P3`` clauses; there is no ``BlockAmendment`` list container to parse.
+    The canonical selector has already proved the complete construction and
+    extracted the quoted payload, so this narrow lane materializes only the
+    two explicitly named destination cells.  It is deliberately not a
+    general flat-text fallback.
+    """
+    raw_columns = selector.get("column_indices")
+    selected_columns = (
+        tuple(int(index) for index in raw_columns)
+        if isinstance(raw_columns, (list, tuple))
+        else ()
+    )
+    if selected_columns != (1, 2):
+        raise ValueError(
+            "coordinated direct table entry requires exactly first and second columns"
+        )
+    inserted_text = str(selector.get("inserted_text") or "").strip()
+    if not inserted_text:
+        raise ValueError("coordinated direct table entry requires non-empty quoted text")
+    cells = tuple(
+        IRNode(
+            kind=IRNodeKind.CELL,
+            label=None,
+            text=inserted_text if index in selected_columns else "",
+            attrs={
+                "source_rule_id": (
+                    "uk_table_coordinated_first_second_columns_direct_text_cell"
+                ),
+                "column_index": str(index),
+                "column_scope": "selected_columns",
+            },
+        )
+        for index in range(1, max(selected_columns) + 1)
+    )
+    return IRNode(
+        kind=IRNodeKind.ROW,
+        label=None,
+        text="",
+        attrs={
+            "source_rule_id": (
+                "uk_table_coordinated_first_second_columns_direct_text_payload"
+            ),
+            "source_payload_shape": str(selector["source_payload_shape"]),
+            "target_column_scope": "selected_columns",
+            "target_column_indices": "1,2",
+            "source_construct_rule_id": str(
+                selector.get("source_construct_rule_id") or ""
+            ),
+        },
+        children=cells,
+    )
 
 
 def _table_row_insert_payload(
@@ -1792,6 +2603,7 @@ def _table_row_insert_payload(
     source_row_payload: Optional[IRNode],
     source_table_payload: Optional[IRNode],
     source_column_entry_list_payload: Optional[IRNode],
+    source_selected_columns_entry_list_payload: Optional[IRNode],
     source_logical_entry_group_payload: Optional[IRNode],
     logical_entry_group_payload: bool,
 ) -> IRNode:
@@ -1803,7 +2615,10 @@ def _table_row_insert_payload(
             attrs={
                 **dict(source_table_payload.attrs or {}),
                 "source_rule_id": "uk_table_entry_group_insert_payload"
-                if selector_mode == "entry_group_heading"
+                if selector_mode in {"entry_group_heading", "column_entry"}
+                or selector_mode == "relating_entry"
+                else "uk_table_final_entry_insert_payload"
+                if selector_mode == "table_final_entry"
                 else "uk_table_row_number_insert_payload"
                 if selector_mode == "row_number"
                 else "uk_table_entry_label_insert_payload",
@@ -1812,7 +2627,13 @@ def _table_row_insert_payload(
                     {
                         "relating_text": str(selector["relating_text"]),
                     }
-                    if selector_mode == "entry_group_heading"
+                    if selector_mode
+                    in {
+                        "entry_group_heading",
+                        "column_entry",
+                        "relating_entry",
+                        "table_final_entry",
+                    }
                     else {
                         "row_number": str(selector["row_number"]),
                     }
@@ -1831,6 +2652,35 @@ def _table_row_insert_payload(
                 **dict(source_column_entry_list_payload.attrs or {}),
                 "source_rule_id": "uk_table_column_entry_list_rows_payload",
                 "anchor_direction": str(selector["direction"]),
+                "relating_text": str(selector["relating_text"]),
+            },
+        )
+    if (
+        str(selector.get("source_payload_mode") or "")
+        == "selected_columns_entry_list_rows"
+    ):
+        raw_selected_columns = selector.get("column_indices")
+        selected_columns = (
+            tuple(int(index) for index in raw_selected_columns)
+            if isinstance(raw_selected_columns, (list, tuple))
+            else ()
+        )
+        if (
+            source_selected_columns_entry_list_payload is None
+            and str(selector.get("source_payload_shape") or "")
+            == "coordinated_first_second_columns_direct_text"
+        ):
+            return _coordinated_first_second_columns_direct_text_payload(selector)
+        assert source_selected_columns_entry_list_payload is not None
+        return dc_replace(
+            source_selected_columns_entry_list_payload,
+            attrs={
+                **dict(source_selected_columns_entry_list_payload.attrs or {}),
+                "source_rule_id": "uk_table_selected_columns_entry_list_rows_payload",
+                "target_column_scope": "selected_columns",
+                "target_column_indices": ",".join(
+                    str(index) for index in selected_columns
+                ),
                 "relating_text": str(selector["relating_text"]),
             },
         )

@@ -74,6 +74,16 @@ UK_REPLAY_RECOVERY_OBSERVATIONS: dict[str, UKReplayRecoveryObservation] = {
         strict_disposition="record",
         source_shape="definition_entry_selector",
     ),
+    "uk_replay_appropriate_place_definition_entry_insert_resolved": UKReplayRecoveryObservation(
+        message=(
+            "UK replay inserted an appropriate-place definition entry only after "
+            "the target carried a source-marked Definition list and the live "
+            "entry order supplied a unique alphabetical insertion boundary."
+        ),
+        family="definition_list_placement_recovery",
+        strict_disposition="record",
+        source_shape="appropriate_place_definition_entry_selector",
+    ),
     "uk_replay_contextual_word_text_rewrite_applied": UKReplayRecoveryObservation(
         message=(
             "UK replay applied a contextual adjacent-word text rewrite "

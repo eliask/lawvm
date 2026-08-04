@@ -1,0 +1,181 @@
+"""Source-effect conservation for the UK compile waist.
+
+The UK bench already carries every effect feed row and every lowering
+diagnostic, but that evidence was not previously reduced to the shared
+``EffectLedger`` contract.  This module is the small, deterministic adapter at
+that seam: each source effect receives exactly one typed disposition and every
+emitted operation is tied back to a source effect witness.
+
+This is accounting only.  It never creates an operation, changes a target, or
+turns a residual into replay authority.  A missing witness is reported as a
+violation rather than guessed from source prose.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass
+from typing import Any, Mapping, Sequence
+
+from lawvm.core.ir import LegalOperation
+from lawvm.core.replay_conservation import (
+    EffectDisposition,
+    EffectLedger,
+    EffectReceipt,
+    conservation_violations,
+)
+from lawvm.uk_legislation.effects import UKEffectRecord
+from lawvm.uk_legislation.witness_sidecars import _witness_for_op
+
+
+@dataclass(frozen=True, slots=True)
+class UKEffectAccounting:
+    """Typed source-effect ledger plus all seam violations."""
+
+    ledger: EffectLedger
+    violations: tuple[str, ...] = ()
+
+    @property
+    def clean(self) -> bool:
+        return not self.violations
+
+    @property
+    def emitted_op_count(self) -> int:
+        return self.ledger.emitted_op_total
+
+    def disposition_counts(self) -> dict[str, int]:
+        return self.ledger.disposition_counts()
+
+
+def build_uk_effect_accounting(
+    *,
+    unit_id: str,
+    effects: Sequence[UKEffectRecord],
+    ops: Sequence[LegalOperation],
+    diagnostics: Sequence[Mapping[str, Any]],
+) -> UKEffectAccounting:
+    """Build the UK source-effect ledger at the compile boundary.
+
+    Lowered operations use the typed UK witness sidecar.  A validated manual
+    claim operation may not carry that sidecar, so it is admitted only when its
+    typed ``op_id`` has exactly one source-effect prefix; ambiguous or missing
+    prefixes remain violations.  Diagnostics are matched by the typed
+    ``effect_id`` field, never by rescanning raw source text.
+    """
+
+    source_effect_ids: list[str] = []
+    violations: list[str] = []
+    for effect in effects:
+        effect_id = str(effect.effect_id or "")
+        if not effect_id:
+            violations.append(
+                "uk_effect_accounting_missing_effect_id: source effect has no stable id"
+            )
+            continue
+        source_effect_ids.append(effect_id)
+
+    source_id_set = set(source_effect_ids)
+    emitted_counts: Counter[str] = Counter()
+    unwarranted_ops: list[str] = []
+    for op in ops:
+        effect_id = _effect_id_for_op(op, source_effect_ids)
+        if effect_id is None:
+            unwarranted_ops.append(op.op_id)
+            continue
+        if effect_id not in source_id_set:
+            unwarranted_ops.append(op.op_id)
+            violations.append(
+                f"uk_effect_accounting_phantom_effect:{op.op_id}:{effect_id}"
+            )
+            continue
+        emitted_counts[effect_id] += 1
+
+    if unwarranted_ops:
+        violations.append(
+            "uk_effect_accounting_unwarranted_ops:" + ",".join(
+                sorted(str(op_id) for op_id in unwarranted_ops)
+            )
+        )
+
+    diagnostics_by_effect: dict[str, list[Mapping[str, Any]]] = {}
+    for diagnostic in diagnostics:
+        effect_id = str(diagnostic.get("effect_id") or "")
+        if effect_id:
+            diagnostics_by_effect.setdefault(effect_id, []).append(diagnostic)
+
+    receipts: list[EffectReceipt] = []
+    for effect_id in source_effect_ids:
+        op_count = emitted_counts.get(effect_id, 0)
+        if op_count:
+            receipts.append(
+                EffectReceipt(
+                    effect_id=effect_id,
+                    disposition=EffectDisposition.OP_EMITTED,
+                    op_count=op_count,
+                    warrant=f"uk-effect:{effect_id}",
+                )
+            )
+            continue
+
+        matching = diagnostics_by_effect.get(effect_id, [])
+        if matching:
+            blocking = any(bool(row.get("blocking")) for row in matching)
+            disposition = (
+                EffectDisposition.TYPED_REJECTION
+                if blocking
+                else EffectDisposition.TYPED_OBSERVATION
+            )
+            finding_kind = _diagnostic_kind(matching)
+        else:
+            # Preserve the missing owner as a typed receipt so the ledger is
+            # total while also failing the gate.  This is deliberately not a
+            # success/default disposition.
+            disposition = EffectDisposition.TYPED_REJECTION
+            finding_kind = "uk_effect_accounting_missing_receipt"
+            violations.append(
+                f"uk_effect_accounting_silent_effect:{effect_id}"
+            )
+        receipts.append(
+            EffectReceipt(
+                effect_id=effect_id,
+                disposition=disposition,
+                finding_kind=finding_kind,
+            )
+        )
+
+    ledger = EffectLedger(
+        unit_id=str(unit_id or ""),
+        source_effect_ids=tuple(source_effect_ids),
+        receipts=tuple(receipts),
+    )
+    violations.extend(conservation_violations(ledger))
+    return UKEffectAccounting(ledger=ledger, violations=tuple(dict.fromkeys(violations)))
+
+
+def _diagnostic_kind(rows: Sequence[Mapping[str, Any]]) -> str:
+    for row in rows:
+        rule_id = str(row.get("rule_id") or "")
+        if rule_id:
+            return rule_id
+    return "uk_effect_accounting_typed_diagnostic"
+
+
+def _effect_id_for_op(
+    op: LegalOperation,
+    source_effect_ids: Sequence[str],
+) -> str | None:
+    witness = _witness_for_op(op)
+    if witness is not None and witness.effect_witness.effect_id:
+        return str(witness.effect_witness.effect_id)
+    op_id = str(op.op_id or "")
+    matches = [
+        effect_id
+        for effect_id in source_effect_ids
+        if op_id == effect_id or op_id.startswith(effect_id + "_")
+    ]
+    if len(matches) == 1:
+        return matches[0]
+    return None
+
+
+__all__ = ["UKEffectAccounting", "build_uk_effect_accounting"]

@@ -18,6 +18,10 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKin
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.lowering_records import _append_uk_effect_lowering_observation
 from lawvm.uk_legislation.metadata_rewrites import UKMetadataRenumberTargets
+from lawvm.uk_legislation.source_nested_renumber import (
+    UKNestedRenumberSplitProgram,
+    UK_NESTED_RENUMBER_SPLIT_RULE_ID,
+)
 from lawvm.uk_legislation.source_definition_fragments import (
     UK_DEFINITION_CHILD_RANGE_SUBSTITUTION_RULE_ID,
 )
@@ -163,6 +167,81 @@ def lower_uk_metadata_renumber_effect(
             group_id=_uk_temporal_group_id(effect),
             provenance_tags=_uk_lowered_op_provenance_tags(lowered_witness),
             witness_rule_id=metadata_renumber_targets.rule_id,
+        )
+    ]
+
+
+def lower_uk_nested_renumber_split_effect(
+    *,
+    effect: UKEffectRecord,
+    extracted_el: Optional[ET._Element],
+    extracted_text: Optional[str],
+    sequence: int,
+    program: UKNestedRenumberSplitProgram,
+    effect_witness: UKEffectWitness,
+    extraction_witness: UKProvisionExtractionWitness,
+    lowering_rejections_out: Optional[list[dict[str, Any]]],
+) -> list[LegalOperation]:
+    """Lower an explicit nested-renumber source program into one typed op."""
+
+    _append_uk_effect_lowering_observation(
+        lowering_rejections_out,
+        rule_id=UK_NESTED_RENUMBER_SPLIT_RULE_ID,
+        family="lineage_normalization",
+        reason_code="explicit_subsection_creation_and_lettered_text_split",
+        reason=(
+            "The UK source explicitly creates subsection (1) and partitions "
+            "the existing provision at named text anchors into contiguous "
+            "lettered paragraphs; lowering carries that proof as a typed split "
+            "program instead of reusing the whole instruction as payload."
+        ),
+        effect=effect,
+        extracted_el=extracted_el,
+        extracted_text=extracted_text,
+        detail={
+            "source_target": str(program.source_target),
+            "destination_parent": str(program.destination_parent),
+            "effect_destination": str(program.effect_destination),
+            "labels": program.labels,
+            "anchors": program.anchors,
+        },
+    )
+    src = OperationSource(
+        statute_id=effect.affecting_act_id,
+        title=effect.affecting_title,
+        effective=effect_witness.applicability.effective_date or "",
+        raw_text=extraction_witness.extracted_text,
+    )
+    target_expansion_witness = _uk_target_expansion_witness(
+        effect.affected_provisions,
+        [effect.affected_provisions],
+        original_targets_str=[effect.affected_provisions],
+    )
+    lowered_witness = UKLoweredOperationWitness(
+        op_id=effect.effect_id,
+        sequence=sequence,
+        action=StructuralAction.RENUMBER,
+        target=program.source_target,
+        payload=None,
+        source=src,
+        effect_witness=effect_witness,
+        extraction_witness=extraction_witness,
+        target_expansion_witness=target_expansion_witness,
+        text_rewrite_witness=None,
+        insertion_anchor_witness=None,
+    )
+    return [
+        LegalOperation(
+            op_id=lowered_witness.op_id,
+            sequence=lowered_witness.sequence,
+            action=StructuralAction.RENUMBER,
+            target=program.source_target,
+            destination=program.destination_parent,
+            source=src,
+            group_id=_uk_temporal_group_id(effect),
+            provenance_tags=_uk_lowered_op_provenance_tags(lowered_witness),
+            witness_rule_id=UK_NESTED_RENUMBER_SPLIT_RULE_ID,
+            text_split=program.split_spec,
         )
     ]
 

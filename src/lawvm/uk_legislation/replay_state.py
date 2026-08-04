@@ -13,7 +13,10 @@ from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.tree_ops import with_children
 from lawvm.uk_legislation.addressing import _action_name
-from lawvm.uk_legislation.canonicalize import UKCanonicalNodeMatch
+from lawvm.uk_legislation.canonicalize import (
+    UKCanonicalNodeMatch,
+    uk_is_transparent_wrapper_kind,
+)
 from lawvm.uk_legislation.apply_rebuild import (
     uk_insert_child_sorted_cow,
     uk_insert_node_at_index_cow,
@@ -22,6 +25,18 @@ from lawvm.uk_legislation.apply_rebuild import (
 
 _UK_TOP_SCOPED_EID_PREFIXES = frozenset(
     {"annex", "article", "chapter", "division", "part", "schedule", "section"}
+)
+
+# A UK source instruction may name a section without spelling the transparent
+# ``part``/``crossheading``/``p1group`` carrier in which the enacted tree stores
+# it.  ``lo_ops_out`` is a legal-state timeline input, so a snapshot that keeps
+# the source-named top-level address in that shape simply disappears when the
+# physical section is nested under a wrapper.  This rule names the narrow
+# projection-only repair: use a *unique, replay-owned mutation path* to bind
+# the snapshot to the physical top-level node.  It never changes the replayed
+# tree or the source operation's target.
+UK_REPLAY_PHYSICAL_SNAPSHOT_BINDING_RULE_ID = (
+    "uk_replay_physical_snapshot_path_bound"
 )
 
 class NodeIndexEntry(NamedTuple):
@@ -161,6 +176,7 @@ class UKReplayStateMixin:
     lo_ops_out: Optional[list[LegalOperation]]
     mutation_events_out: Optional[list[MutationEvent]]
     _current_mutation_op: Optional[LegalOperation]
+    _uk_snapshot_physical_paths: list[TreePath]
     _repealed_target_prefixes: set[str]
     _structure_mutation_serial: int
     _eid_lookup_index: Optional[dict[str, NodeIndexEntry]]
@@ -770,7 +786,7 @@ class UKReplayStateMixin:
         self._add_eid_lookup_subtree(node, parent, idx)
         created_path = (
             self._tree_path_for_known_child(parent, node)
-            if self.mutation_events_out is not None
+            if self.mutation_events_out is not None or self.lo_ops_out is not None
             else None
         )
         self._note_structure_mutation()
@@ -859,7 +875,9 @@ class UKReplayStateMixin:
     def _record_supplement_inserted(self, node: IRNode) -> None:
         idx = _identity_index(self.statute.supplements, node)
         self._add_eid_lookup_subtree(node, None, idx)
-        created_path = ((_kind_str(node.kind), node.label or ""),)
+        created_path = ((_kind_str(node.kind), node.label or ""),) if (
+            self.mutation_events_out is not None or self.lo_ops_out is not None
+        ) else None
         self._note_structure_mutation()
         self._record_insert_node_mutation_event(
             created_path=created_path,
@@ -1161,12 +1179,28 @@ class UKReplayStateMixin:
             return None
         return parent_path + ((_kind_str(node.kind), node.label or ""),)
 
+    def _record_snapshot_physical_path(self, path: TreePath | None) -> None:
+        """Retain a replay-owned path for the current timeline snapshot.
+
+        The path is only needed when the caller requested ``lo_ops_out``.  It
+        is captured at the mutation site (where the typed parent/child or
+        replaced node is already known), rather than re-derived from source
+        prose, the oracle, or a rendered projection.  Multiple paths are kept
+        so the snapshot helper can refuse an ambiguous physical root instead
+        of letting list order choose one.
+        """
+        if self.lo_ops_out is None or not path:
+            return
+        if path not in self._uk_snapshot_physical_paths:
+            self._uk_snapshot_physical_paths.append(path)
+
     def _record_replace_node_mutation_event(
         self,
         *,
         old_path: TreePath | None,
         new_node: IRNode,
     ) -> None:
+        self._record_snapshot_physical_path(old_path)
         if self.mutation_events_out is None or old_path is None:
             return
         op = self._current_mutation_op
@@ -1174,6 +1208,7 @@ class UKReplayStateMixin:
             return
         parent_path = old_path[:-1] if old_path else ()
         new_path = parent_path + ((_kind_str(new_node.kind), new_node.label or ""),) if old_path else ()
+        self._record_snapshot_physical_path(new_path)
         removed_paths: TreePaths = ()
         created_paths: TreePaths = ()
         replaced_paths: TreePaths = (old_path,)
@@ -1202,6 +1237,7 @@ class UKReplayStateMixin:
         *,
         removed_path: TreePath | None,
     ) -> None:
+        self._record_snapshot_physical_path(removed_path)
         if self.mutation_events_out is None or removed_path is None:
             return
         op = self._current_mutation_op
@@ -1227,6 +1263,7 @@ class UKReplayStateMixin:
         created_path: TreePath | None,
         helper: str,
     ) -> None:
+        self._record_snapshot_physical_path(created_path)
         if self.mutation_events_out is None or created_path is None:
             return
         op = self._current_mutation_op
@@ -1254,13 +1291,16 @@ class UKReplayStateMixin:
         outcome: str,
         reason_code: str,
     ) -> None:
+        if self.mutation_events_out is None and self.lo_ops_out is None:
+            return
+        container_path = self._tree_path_for_mutable_node(container)
+        if container_path is None:
+            return
+        self._record_snapshot_physical_path(container_path)
         if self.mutation_events_out is None:
             return
         op = self._current_mutation_op
         if op is None:
-            return
-        container_path = self._tree_path_for_mutable_node(container)
-        if container_path is None:
             return
         source = op.source
         self.mutation_events_out.append(
@@ -1284,6 +1324,7 @@ class UKReplayStateMixin:
         new_node: IRNode,
         helper: str,
     ) -> None:
+        self._record_snapshot_physical_path(old_path)
         if self.mutation_events_out is None or old_path is None:
             return
         op = self._current_mutation_op
@@ -1291,6 +1332,7 @@ class UKReplayStateMixin:
             return
         parent_path = old_path[:-1] if old_path else ()
         new_path = parent_path + ((_kind_str(new_node.kind), new_node.label or ""),)
+        self._record_snapshot_physical_path(new_path)
         source = op.source
         self.mutation_events_out.append(
             MutationEvent(
@@ -1320,6 +1362,8 @@ class UKReplayStateMixin:
         in-place rewrite; this event carries the lineage so PIT materialization
         can see the relocation.
         """
+        self._record_snapshot_physical_path(old_path)
+        self._record_snapshot_physical_path(new_child_path)
         if self.mutation_events_out is None or old_path is None:
             return
         op = self._current_mutation_op
@@ -1348,6 +1392,11 @@ class UKReplayStateMixin:
         helper: str,
     ) -> None:
         """Record lineage for a child provision promoted to its parent's sibling."""
+        self._record_snapshot_physical_path(old_path)
+        if old_path is not None and len(old_path) >= 2:
+            self._record_snapshot_physical_path(
+                old_path[:-2] + ((_kind_str(new_node.kind), new_node.label or ""),)
+            )
         if self.mutation_events_out is None or old_path is None or len(old_path) < 2:
             return
         op = self._current_mutation_op
@@ -1383,7 +1432,11 @@ class UKReplayStateMixin:
 
     def _do_replace_node_in_statute(self, old_node: IRNode, new_node: IRNode) -> bool:
         structure_changed = self._structural_shape(old_node) != self._structural_shape(new_node)
-        old_path = self._tree_path_for_mutable_node(old_node) if self.mutation_events_out is not None else None
+        old_path = (
+            self._tree_path_for_mutable_node(old_node)
+            if self.mutation_events_out is not None or self.lo_ops_out is not None
+            else None
+        )
         # Sub-PR C+D (audit XJUR-02 / AGENTS.md §2.3): with ``self.statute``
         # being a frozen ``IRStatute``, every replace now goes through a CoW
         # chain that rebuilds the affected ancestor path bottom-up via
@@ -1782,7 +1835,7 @@ class UKReplayStateMixin:
         idx: Optional[int],
     ) -> bool:
         removed_path = None
-        if self.mutation_events_out is not None:
+        if self.mutation_events_out is not None or self.lo_ops_out is not None:
             if parent is not None:
                 removed_path = self._tree_path_for_known_child(parent, node)
             else:
@@ -1992,19 +2045,194 @@ class UKReplayStateMixin:
                 return True
         return False
 
-    def _emit_top_section_snapshot(self, op: LegalOperation) -> None:
-        """Emit a top-level section/schedule snapshot to lo_ops_out after an op is applied.
+    def _snapshot_physical_top_path(
+        self,
+        op: LegalOperation,
+        canonical_top: tuple[str, str],
+    ) -> tuple[str, str] | None:
+        """Choose one replay-owned physical root for a timeline snapshot.
 
-        Finds the top-level node (first path segment) affected by *op* in the
-        current statute state and appends a LegalOperation snapshot to lo_ops_out.
-        This gives compile_timelines() section-level content for overlay
-        materialization, mirroring the Finland lo_ops_out pattern.
+        ``_record_*_mutation_event`` captures paths at the typed mutation site
+        even when the caller did not request the public mutation-event stream.
+        A physical binding is admitted only when every path touched by this op
+        points to the same top-level root and that root is still present.  If
+        the source-named root is already present, a differing physical root is
+        accepted only when one touched path has the exact normalized leaf named
+        by the operation; otherwise the snapshot remains on its canonical path.
+        This is deliberately a projection decision, not a target re-resolution
+        or a legal-state mutation.
+        """
+        roots = {
+            path[0]
+            for path in self._uk_snapshot_physical_paths
+            if path
+        }
+        if len(roots) != 1:
+            return None
+        physical_top = next(iter(roots))
+        if physical_top == canonical_top:
+            return physical_top
+
+        def _node_at_root(root_path: tuple[str, str]) -> IRNode | None:
+            root_kind, root_label = root_path
+            for child in self.statute.body.children:
+                if (
+                    str(child.kind) == root_kind
+                    and (child.label or "") == root_label
+                ):
+                    return child
+            for supplement in self.statute.supplements:
+                if (
+                    str(supplement.kind) == root_kind
+                    and (supplement.label or "") == root_label
+                ):
+                    return supplement
+            return None
+
+        if _node_at_root(physical_top) is None:
+            return None
+
+        canonical_node = _node_at_root(canonical_top)
+        if canonical_node is None:
+            return physical_top
+
+        if not op.target.path:
+            return None
+        target_kind, target_label = op.target.path[-1]
+        target_leaf = (
+            " ".join(str(target_kind or "").strip().lower().split()),
+            " ".join(str(target_label or "").strip().lower().split()),
+        )
+        for path in self._uk_snapshot_physical_paths:
+            if not path:
+                continue
+            leaf_kind, leaf_label = path[-1]
+            if (
+                " ".join(str(leaf_kind or "").strip().lower().split()),
+                " ".join(str(leaf_label or "").strip().lower().split()),
+            ) == target_leaf:
+                return physical_top
+        return None
+
+    def _snapshot_physical_leaf_binding(
+        self,
+        op: LegalOperation,
+    ) -> tuple[TreePath, IRNode | None] | None:
+        """Return one exact physical leaf touched by the current op.
+
+        A leaf binding is narrower than the wrapper-root fallback: the touched
+        path must have the same normalized kind/label as the typed operation
+        target, must differ from the source path, and must resolve to at most
+        one live node in the post-op tree.  This lets an inserted section under
+        a ``part`` become one nested ``INSERT`` snapshot instead of repeating a
+        full-part ``REPLACE`` snapshot for every later amendment.
+        """
+        if not op.target.path:
+            return None
+        target_kind, target_label = op.target.path[-1]
+        target_leaf = (
+            " ".join(str(target_kind or "").strip().lower().split()),
+            " ".join(str(target_label or "").strip().lower().split()),
+        )
+
+        def _normalised_path(path: TreePath) -> tuple[tuple[str, str], ...]:
+            return tuple(
+                (
+                    " ".join(str(kind or "").strip().lower().split()),
+                    " ".join(str(label or "").strip().lower().split()),
+                )
+                for kind, label in path
+            )
+
+        source_path = _normalised_path(tuple(op.target.path))
+        candidates = tuple(
+            path
+            for path in self._uk_snapshot_physical_paths
+            if path
+            and _normalised_path(path)[-1:] == (target_leaf,)
+            and _normalised_path(path) != source_path
+        )
+        if len(candidates) != 1:
+            return None
+        path = candidates[0]
+
+        def _resolve(path_to_node: TreePath) -> IRNode | None:
+            """Resolve the replay-owned path without picking an ambiguous leaf.
+
+            UK enacted XML may repeat anonymous ``p1group``/crossheading
+            carriers.  The mutation-site path still identifies the inserted
+            leaf, but a strict one-child-at-each-level walk rejects that path
+            merely because an intermediate transparent wrapper is repeated.
+            Walk every exact path branch and admit the projection only when
+            exactly one terminal node survives.  A duplicate terminal leaf is
+            still rejected, so this cannot turn iteration order into timeline
+            authority.
+            """
+            if not path_to_node:
+                return None
+            kind, label = path_to_node[0]
+            frontier = tuple(
+                child
+                for child in self.statute.body.children
+                if str(child.kind) == kind and (child.label or "") == label
+            ) + tuple(
+                supplement
+                for supplement in self.statute.supplements
+                if str(supplement.kind) == kind
+                and (supplement.label or "") == label
+            )
+            if not frontier:
+                return None
+            for kind, label in path_to_node[1:]:
+                frontier = tuple(
+                    child
+                    for node in frontier
+                    for child in node.children
+                    if str(child.kind) == kind and (child.label or "") == label
+                )
+                if not frontier:
+                    return None
+            return frontier[0] if len(frontier) == 1 else None
+
+        return path, _resolve(path)
+
+    @staticmethod
+    def _canonical_snapshot_path(path: TreePath) -> TreePath:
+        """Drop only unlabeled transparent carriers from a snapshot address.
+
+        ``core.timeline_addresses`` uses the same address waist: an unlabeled
+        ``p1group``/``pblock``/``crossheading`` is structural context, not an
+        address segment.  Replay snapshots still retain the physical payload
+        node, but their target must use that canonical waist or the timeline
+        probe creates a second key such as ``part/section`` versus
+        ``part/p1group:/section``.  Labeled wrappers and every legal node are
+        preserved; malformed/ambiguous paths are not widened here.
+        """
+
+        return tuple(
+            (kind, label)
+            for kind, label in path
+            if not (
+                not str(label or "").strip()
+                and uk_is_transparent_wrapper_kind(str(kind or ""))
+            )
+        )
+
+    def _emit_top_section_snapshot(self, op: LegalOperation) -> None:
+        """Emit a top-level section/schedule snapshot to ``lo_ops_out``.
+
+        The default address is the source-named first path segment.  When the
+        current op's typed mutation paths prove one different physical wrapper
+        (for example ``part:PART II/.../section:12ABZB`` for a source target
+        ``section:12abzb``), the snapshot is bound to that wrapper under
+        ``UK_REPLAY_PHYSICAL_SNAPSHOT_BINDING_RULE_ID``.  Ambiguous or absent
+        paths retain the canonical behavior and remain visible to the timeline
+        residual ledger.
 
         For repeal ops the tombstone is recorded (payload=None, action="repeal").
         For all other structural ops the current node content is snapshotted
-        (action="replace" / "insert" depending on whether the node was already in
-        the base, but "replace" is used as the conservative choice since
-        compile_timelines handles both identically for existing addresses).
+        with ``replace``; ``compile_timelines`` treats this as the conservative
+        section-level state transition.
         """
         if self.lo_ops_out is None:
             return
@@ -2015,18 +2243,79 @@ class UKReplayStateMixin:
         # For body ops this is the first path segment (e.g. section:1 or part:I).
         # For schedule ops it is the schedule element itself.
         top_kind, top_label = target.path[0]
-        top_addr = LegalAddress(path=((top_kind, top_label),))
+        canonical_top = (top_kind, top_label)
+
+        # Prefer an exact nested leaf when the mutation site proves one. This
+        # keeps a wrapped insert/rewrite local in the timeline and avoids
+        # replaying a whole physical part as a new version for every child op.
+        leaf_binding = self._snapshot_physical_leaf_binding(op)
+        if leaf_binding is not None:
+            physical_path, physical_node = leaf_binding
+            snapshot_path = self._canonical_snapshot_path(physical_path)
+            if not snapshot_path:
+                return
+            if physical_node is not None:
+                action_name = _action_name(op.action)
+                snapshot_action = (
+                    StructuralAction.INSERT
+                    if action_name == "insert"
+                    else StructuralAction.REPLACE
+                )
+                self.lo_ops_out.append(
+                    LegalOperation(
+                        op_id=(
+                            "uk_snapshot_"
+                            + "_".join(f"{kind}_{label}" for kind, label in physical_path)
+                            + f"_{op.op_id}"
+                        ),
+                        sequence=op.sequence,
+                        action=snapshot_action,
+                        target=LegalAddress(path=snapshot_path),
+                        payload=physical_node,
+                        source=op.source,
+                        group_id=op.group_id,
+                        witness_rule_id=UK_REPLAY_PHYSICAL_SNAPSHOT_BINDING_RULE_ID,
+                    )
+                )
+                return
+            if _action_name(op.action) == "repeal":
+                self.lo_ops_out.append(
+                    LegalOperation(
+                        op_id=(
+                            "uk_snapshot_repeal_"
+                            + "_".join(f"{kind}_{label}" for kind, label in physical_path)
+                            + f"_{op.op_id}"
+                        ),
+                        sequence=op.sequence,
+                        action=StructuralAction.REPEAL,
+                        target=LegalAddress(path=snapshot_path),
+                        payload=None,
+                        source=op.source,
+                        group_id=op.group_id,
+                        witness_rule_id=UK_REPLAY_PHYSICAL_SNAPSHOT_BINDING_RULE_ID,
+                    )
+                )
+                return
+
+        physical_top = self._snapshot_physical_top_path(op, canonical_top)
+        snapshot_bound_physically = (
+            physical_top is not None and physical_top != canonical_top
+        )
+        snapshot_top = physical_top or canonical_top
+        top_addr = LegalAddress(path=(snapshot_top,))
 
         # Find the top-level node in the current (post-op) statute state.
         # We look in body children and schedules.
         top_node: Optional[IRNode] = None
         for child in self.statute.body.children:
-            if str(child.kind) == top_kind and (child.label is not None and child.label == top_label):
+            if str(child.kind) == snapshot_top[0] and (
+                child.label is not None and child.label == snapshot_top[1]
+            ):
                 top_node = child
                 break
         if top_node is None:
             for sch in self.statute.supplements:
-                if str(sch.kind) == top_kind and sch.label == top_label:
+                if str(sch.kind) == snapshot_top[0] and sch.label == snapshot_top[1]:
                     top_node = sch
                     break
 
@@ -2041,6 +2330,11 @@ class UKReplayStateMixin:
                     payload=None,
                     source=op.source,
                     group_id=op.group_id,
+                    witness_rule_id=(
+                        UK_REPLAY_PHYSICAL_SNAPSHOT_BINDING_RULE_ID
+                        if snapshot_bound_physically
+                        else None
+                    ),
                 )
             )
         elif top_node is not None:
@@ -2054,5 +2348,10 @@ class UKReplayStateMixin:
                     payload=top_node,
                     source=op.source,
                     group_id=op.group_id,
+                    witness_rule_id=(
+                        UK_REPLAY_PHYSICAL_SNAPSHOT_BINDING_RULE_ID
+                        if snapshot_bound_physically
+                        else None
+                    ),
                 )
             )

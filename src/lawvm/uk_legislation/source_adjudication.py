@@ -40,10 +40,61 @@ from lawvm.uk_legislation.effects import (
     uk_nonstructural_replay_candidate_family_for_effect_type,
 )
 
+# Keep these source-owned lowering rule ids local rather than importing
+# ``source_definition_fragments``: that module imports lowering-record helpers,
+# whose classifier hook points back here.  The stable ids are the typed
+# observation/witness values emitted by that lowering module.
+_UK_SOURCE_RANGE_DEFINITION_ENTRY_LIST_END_INSERT_RULE_ID = (
+    "uk_effect_source_range_definition_entry_list_end_schedule_entry_insert"
+)
+_UK_DIRECT_DEFINITION_ENTRY_LIST_END_INSERT_RULE_ID = (
+    "uk_effect_direct_definition_entry_list_end_schedule_entry_insert"
+)
+
 
 _UK_SOURCE_STRUCTURED_NONSTRUCTURAL_RULE_IDS: frozenset[str] = frozenset(
     {
         UK_SCHEDULE_WORDS_BEFORE_TABLE_SUBSTITUTION_RULE_ID,
+        # These are typed source-owned schedule-entry lowerings.  Keeping the
+        # rule ids in the classifier's allow-list makes the adjudication
+        # result follow the actual lowering waist instead of leaving already
+        # replayable rows in the deterministic-candidate frontier.
+        _UK_SOURCE_RANGE_DEFINITION_ENTRY_LIST_END_INSERT_RULE_ID,
+        _UK_DIRECT_DEFINITION_ENTRY_LIST_END_INSERT_RULE_ID,
+    }
+)
+
+# Table lowerings are source- and geometry-owned: the selector identifies the
+# table carrier/row/column and the lowering emits a typed operation.  A row
+# remains in the manual frontier when the selector or payload is rejected; the
+# classifier may only promote the exact successful observation when an op was
+# actually emitted and no blocking record remains.
+_UK_SOURCE_TYPED_TABLE_LOWERING_RULE_IDS: frozenset[str] = frozenset(
+    {
+        "uk_effect_table_entry_inline_text_insertion",
+        "uk_effect_table_entry_relating_text_patch",
+        "uk_effect_table_entry_relating_column_text_patch",
+        "uk_effect_table_entry_for_column_text_patch",
+        "uk_effect_table_entry_label_text_patch",
+        "uk_effect_table_entry_label_column_text_patch",
+        "uk_effect_table_entry_labels_column_text_patch",
+        "uk_effect_table_entry_deictic_label_column_text_patch",
+        "uk_effect_table_row_column_text_patch",
+        "uk_effect_table_column_heading_text_patch",
+        "uk_effect_table_column_text_patch",
+        "uk_effect_table_reference_group_cells_text_patch",
+        "uk_effect_table_column_entry_text_patch",
+        "uk_effect_table_column_entry_omission_text_patch",
+        "uk_effect_source_previous_table_column_entry_omission_text_patch",
+        "uk_effect_source_parent_table_column_entry_omission_text_patch",
+        "uk_effect_table_entry_text_patch",
+        "uk_effect_table_column_insert",
+        "uk_effect_table_entry_row_insert",
+        "uk_effect_table_entry_row_replace",
+        "uk_effect_embedded_table_payload_structural_substitution_preserved",
+        "uk_effect_embedded_table_payload_structural_insertion_preserved",
+        "uk_effect_schedule_table_end_rows_lowered",
+        "uk_historical_table_chain_substitution_unique_descendant_replay",
     }
 )
 
@@ -116,6 +167,7 @@ UK_EFFECT_COMPARE_SHAPE_CLASSES = frozenset(
 UK_COMPARE_TABLE_CELL_TEXT_PATCH_RULE_IDS = frozenset(
     {
         "uk_effect_table_column_text_patch",
+        "uk_effect_table_reference_group_cells_text_patch",
         "uk_effect_table_entry_deictic_label_column_text_patch",
         "uk_effect_table_entry_label_text_patch",
         "uk_effect_table_entry_label_column_text_patch",
@@ -410,6 +462,12 @@ _UK_SOURCE_CONTAINER_EID_CHILD_STARTS = {
 UK_REPLAY_BUG_ADJUDICATION_KINDS = frozenset(
     {
         "uk_replay_tree_invariant_violation",
+        # These probes are not comparison noise: they report a violated
+        # core conservation/boundary invariant on the produced legal state.
+        # Keep them in the replay-bug ledger so a run cannot hide real
+        # execution debt behind the generic ``unknown`` bucket.
+        "uk_replay_timeline_invariants_observed",
+        "uk_replay_mutation_boundary_per_op_violation_observed",
         "uk_replay_target_not_found",
         "uk_replay_payload_mismatch",
         "uk_replay_payload_missing",
@@ -457,6 +515,15 @@ UK_REPLAY_SOURCE_SHAPE_ADJUDICATION_KINDS = frozenset(
         "uk_replay_part_order_shape_gap",
         "uk_replay_chapter_order_shape_gap",
         "uk_replay_crossheading_and_structural_repeal_unresolved",
+        "uk_replay_crossheading_structural_anchor_mismatch",
+        "uk_replay_crossheading_structural_anchor_unresolved",
+        "uk_replay_crossheading_structural_identity_gap",
+        "uk_replay_crossheading_structural_insert_conflict",
+        "uk_replay_crossheading_structural_insert_failed",
+        "uk_replay_crossheading_structural_source_target_mismatch",
+        "uk_replay_crossheading_structural_target_shape_gap",
+        "uk_replay_nested_renumber_split_preimage_gap",
+        "uk_replay_nested_renumber_split_shape_gap",
         "uk_replay_crossheading_target_gap",
         "uk_replay_paragraph_order_shape_gap",
         "uk_replay_subparagraph_order_shape_gap",
@@ -485,6 +552,10 @@ UK_REPLAY_SOURCE_SHAPE_ADJUDICATION_KINDS = frozenset(
         "uk_replay_table_entry_row_replace_unresolved",
         "uk_replay_table_entry_inline_text_insertion_unresolved",
         "uk_replay_table_entry_inline_text_preimage_gap",
+        "uk_replay_table_note_parent_gap",
+        "uk_replay_table_note_table_not_unique",
+        "uk_replay_table_note_table_not_final",
+        "uk_replay_table_note_insert_failed",
         "uk_replay_schedule_list_entry_table_rows_insert_unresolved",
         "uk_replay_schedule_table_end_rows_insert_unresolved",
         "uk_replay_text_target_empty_surface_gap",
@@ -496,6 +567,7 @@ UK_REPLAY_SOURCE_SHAPE_ADJUDICATION_KINDS = frozenset(
         "uk_replay_text_patch_preimage_drift_multi_prior_same_target",
         "uk_replay_same_source_text_patch_overlap_blocked",
         "uk_replay_untyped_whole_container_structural_blocked",
+        "uk_replay_historical_table_chain_substitution_unresolved",
     }
 )
 
@@ -516,6 +588,10 @@ UK_REPLAY_TEXT_SURFACE_ADJUDICATION_KINDS = frozenset(
 
 UK_REPLAY_NONBLOCKING_OBSERVATION_KINDS = frozenset(
     {
+        # Probe observations that account for coverage/shape but do not, by
+        # themselves, prove that replay chose the wrong legal state.
+        "uk_replay_commencement_effect_totality_observed",
+        "flattened_sublist_family_warning",
         "text_duplication_warning",
         "uk_replay_after_definition_child_flat_ordinal_insert_applied",
         "uk_replay_after_definition_child_structured_insert_applied",
@@ -536,6 +612,25 @@ UK_REPLAY_NONBLOCKING_OBSERVATION_KINDS = frozenset(
         "uk_replay_definition_anchor_parenthetical_translation_normalized",
         "uk_replay_definition_anchor_qualifier_phrase_normalized",
         "uk_replay_definition_entry_already_absent_observed",
+        "uk_replay_appropriate_place_definition_entry_insert_resolved",
+        "uk_replay_crossheading_structural_insert_already_materialized",
+        "uk_replay_crossheading_structural_insert_resolved",
+        "uk_replay_crossheading_structural_wrapper_parent_recovered",
+        "uk_replay_nested_renumber_split_applied",
+        "uk_replay_table_entry_relating_cells_text_patch_resolved",
+        "uk_replay_guard_liveness_executed",
+        "uk_replay_target_placement_lineage_gap",
+        "uk_replay_physical_snapshot_path_bound",
+        "uk_replay_target_physical_path_bound",
+        "uk_replay_table_cell_statutory_alias_preimage_resolved",
+        "uk_replay_table_relating_anchor_exact_patch_preimage_resolved",
+        "uk_replay_table_entry_row_source_alias_resolved",
+        "uk_replay_table_source_live_column_recovery",
+        "uk_effect_table_entry_row_target_title_this_act_alias_resolved",
+        "uk_replay_table_entry_row_anchor_prefix_exact_resolved",
+        "uk_replay_table_entry_group_source_column_resolved",
+        "uk_replay_historical_table_chain_substitution_applied",
+        "uk_replay_temporal_extent_totality_observed",
         "uk_replay_definition_child_flat_ordinal_text_rewrite_applied",
         "uk_replay_definition_child_final_connector_rewrite_applied",
         "uk_replay_definition_child_structured_text_rewrite_applied",
@@ -594,6 +689,8 @@ UK_REPLAY_NONBLOCKING_OBSERVATION_KINDS = frozenset(
         "uk_effect_source_parent_each_provision_substitution_text_patch",
         "uk_replay_table_entry_multi_cell_text_patch_resolved",
         "uk_replay_table_cell_child_list_insert_resolved",
+        "uk_replay_table_note_already_materialized",
+        "uk_replay_table_note_after_final_paragraph_insert_resolved",
         "uk_replay_source_label_changing_substitution_resolved",
         "uk_replay_source_carried_after_child_text_rewrite_applied",
         "uk_replay_source_carried_before_child_text_rewrite_applied",
@@ -612,6 +709,7 @@ UK_REPLAY_NONBLOCKING_OBSERVATION_KINDS = frozenset(
         "uk_replay_text_fragment_substitution_fallback_applied",
         "uk_replay_fragment_substitution_child_range_deleted",
         "uk_replay_text_match_punctuation_space_normalized",
+        "uk_replay_text_match_whitespace_elision_normalized",
         "uk_replay_text_match_rotated_trailing_comma_omission",
         "uk_replay_text_match_word_punctuation_elided",
         "uk_replay_numeric_list_trailing_comma_anchor_normalized",
@@ -676,6 +774,42 @@ _UK_REPLAY_SOURCE_SHAPE_RESIDUAL_KIND_PRIORITY: tuple[tuple[str, str], ...] = (
     ("uk_replay_part_order_shape_gap", "uk_part_order_shape_gap"),
     ("uk_replay_chapter_order_shape_gap", "uk_chapter_order_shape_gap"),
     ("uk_replay_crossheading_target_gap", "uk_crossheading_target_gap"),
+    (
+        "uk_replay_crossheading_structural_anchor_mismatch",
+        "uk_crossheading_structural_anchor_mismatch",
+    ),
+    (
+        "uk_replay_crossheading_structural_anchor_unresolved",
+        "uk_crossheading_structural_anchor_unresolved",
+    ),
+    (
+        "uk_replay_crossheading_structural_identity_gap",
+        "uk_crossheading_structural_identity_gap",
+    ),
+    (
+        "uk_replay_crossheading_structural_insert_conflict",
+        "uk_crossheading_structural_insert_conflict",
+    ),
+    (
+        "uk_replay_crossheading_structural_insert_failed",
+        "uk_crossheading_structural_insert_failed",
+    ),
+    (
+        "uk_replay_crossheading_structural_source_target_mismatch",
+        "uk_crossheading_structural_source_target_mismatch",
+    ),
+    (
+        "uk_replay_crossheading_structural_target_shape_gap",
+        "uk_crossheading_structural_target_shape_gap",
+    ),
+    (
+        "uk_replay_nested_renumber_split_preimage_gap",
+        "uk_nested_renumber_split_preimage_gap",
+    ),
+    (
+        "uk_replay_nested_renumber_split_shape_gap",
+        "uk_nested_renumber_split_shape_gap",
+    ),
     (
         "uk_replay_broad_schedule_part_table_shape_gap",
         "uk_broad_schedule_part_table_shape_gap",
@@ -825,10 +959,15 @@ _UK_REPLAY_SOURCE_SHAPE_RESIDUAL_DEFAULT_ADJUDICATION_KINDS = frozenset(
         "uk_replay_table_column_insert_unresolved",
         "uk_replay_table_entry_inline_text_insertion_unresolved",
         "uk_replay_table_entry_inline_text_preimage_gap",
+        "uk_replay_table_note_parent_gap",
+        "uk_replay_table_note_table_not_unique",
+        "uk_replay_table_note_table_not_final",
+        "uk_replay_table_note_insert_failed",
         "uk_replay_table_entry_row_insert_unresolved",
         "uk_replay_table_entry_row_replace_unresolved",
         "uk_replay_target_ambiguous_recursive_descent",
         "uk_replay_untyped_whole_container_structural_blocked",
+        "uk_replay_historical_table_chain_substitution_unresolved",
     }
 )
 
@@ -3093,6 +3232,22 @@ def classify_uk_manual_compile_frontier(
     compare_shape_norm = str(compare_shape or "")
     extracted_tag_norm = str(extracted_tag or "")
     extracted_text_norm = " ".join(str(extracted_text or "").lower().split())
+
+    if (
+        compiled_op_count > 0
+        and replay_applicable
+        and not blocking_rules
+        and all_rules & _UK_SOURCE_TYPED_TABLE_LOWERING_RULE_IDS
+    ):
+        return {
+            "manual_frontier_status": UKManualFrontierStatus.DETERMINISTIC_FRONTEND_SUPPORTED.value,
+            "rule_id": "uk_manual_frontier_deterministic_supported",
+            "reason": (
+                "The source-owned table selector and payload lowered to a typed "
+                "table operation; unresolved selector/payload cases remain "
+                "blocking frontier records rather than being broadened here."
+            ),
+        }
 
     if source_pathology_norm in _UK_MANUAL_FRONTIER_OUT_OF_SCOPE_PATHOLOGIES:
         out_of_scope_result = _uk_manual_frontier_classification(

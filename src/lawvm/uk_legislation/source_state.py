@@ -15,7 +15,9 @@ from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.core.target_resolution import (
+    SCOPE_CONFIDENCE_EXPLICIT_SOURCE,
     SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT,
+    TARGET_AMBIGUOUS,
     TARGET_RECOVERED,
     TargetResolutionCoverage,
 )
@@ -64,17 +66,26 @@ UK_AFFECTING_ACT_XML_SOURCE_RULE_IDS = frozenset(
         "uk_affecting_act_xml_parse_rejected",
         "uk_affecting_act_xml_cached_recorded",
         "uk_affecting_act_current_shell_enacted_source_selected",
+        "uk_affecting_act_current_nonoperative_enacted_source_selected",
+        "uk_affecting_act_current_embedded_table_gap_enacted_source_selected",
+        "uk_affecting_act_current_placement_enacted_source_selected",
         "uk_affecting_act_missing_current_enacted_source_selected",
         "uk_affecting_act_single_amendment_child_source_selected",
         "uk_affecting_act_nonaddressable_schedule_part_context_ignored",
         "uk_affecting_act_single_unnumbered_schedule_context_ignored",
         "uk_affecting_act_implicit_first_subparagraph_context_ignored",
         "uk_affecting_act_parenthesized_range_source_extracted",
+        "uk_affecting_act_parenthesized_source_suffix_selected",
+        "uk_affecting_act_parenthesized_source_suffix_operational_sibling_selected",
+        "uk_affecting_act_duplicate_structural_label_sibling_selected",
+        "uk_affecting_act_shared_block_amendment_payload_for_placement_selected",
+        "uk_affecting_act_parenthesized_source_suffix_ambiguous_rejected",
         "uk_affecting_act_same_level_parenthetical_source_component_selected",
         "uk_affecting_act_enacted_schedule_table_row_source_extracted",
         "uk_affecting_act_article_schedule_payload_source_extracted",
         "uk_affecting_act_compound_payload_only_block_amendment_selected",
         "uk_affecting_act_block_amendment_payload_descendant_ref_rejected",
+        "uk_affecting_act_block_amendment_target_source_selected",
         "uk_affecting_act_compound_reference_split_fallback",
         "uk_affecting_act_schedule_part_standalone_split_rejected",
     }
@@ -675,6 +686,211 @@ def uk_affecting_act_current_shell_enacted_source_selected(
     ).to_diagnostic_detail()
 
 
+def uk_affecting_act_current_placement_enacted_source_selected(
+    *,
+    effect_id: str,
+    affecting_act_id: str,
+    affecting_provisions: str,
+    current_locator: str,
+    enacted_locator: str,
+    current_source_size: int,
+    enacted_source_size: int,
+    current_text_preview: str,
+    enacted_text_preview: str,
+) -> dict[str, Any]:
+    """Record a dated source-lane switch for a shared placement payload.
+
+    Current XML can retain the destination instruction while omitting the
+    sibling ``BlockAmendment`` that carries the inserted text.  Enacted XML is
+    selected only after the typed placement/payload resolver proves that exact
+    sibling geometry; this diagnostic records that acquisition fact without
+    granting replay authority by itself.
+    """
+    return SourceLaneSelectionEvidence(
+        rule_id="uk_affecting_act_current_placement_enacted_source_selected",
+        phase="acquisition",
+        reason=(
+            "UK current affecting-act XML exposed the placement instruction but "
+            "not its shared sibling BlockAmendment payload; the official enacted "
+            "XML preserved the exact payload witness."
+        ),
+        selected_lane="enacted_xml",
+        selected_locator=enacted_locator,
+        blocking=False,
+        attempts=(
+            SourceLaneAttempt(
+                lane="current_xml",
+                locator=current_locator,
+                lane_attempt_status="rejected_shared_payload_missing",
+                detail={
+                    "source_size": int(current_source_size),
+                    "text_preview": current_text_preview,
+                },
+            ),
+            SourceLaneAttempt(
+                lane="enacted_xml",
+                locator=enacted_locator,
+                lane_attempt_status="selected",
+                detail={
+                    "source_size": int(enacted_source_size),
+                    "text_preview": enacted_text_preview,
+                },
+            ),
+        ),
+        detail={
+            "effect_id": effect_id,
+            "affecting_act_id": affecting_act_id,
+            "affecting_provisions": affecting_provisions,
+            "current_locator": current_locator,
+            "enacted_locator": enacted_locator,
+            "current_source_size": int(current_source_size),
+            "enacted_source_size": int(enacted_source_size),
+            "current_text_preview": current_text_preview,
+            "enacted_text_preview": enacted_text_preview,
+        },
+    ).to_diagnostic_detail()
+
+
+def uk_affecting_act_current_nonoperative_enacted_source_selected(
+    *,
+    effect_id: str,
+    affecting_act_id: str,
+    affecting_provisions: str,
+    current_locator: str,
+    enacted_locator: str,
+    current_source_size: int,
+    enacted_source_size: int,
+    current_text_preview: str,
+    enacted_text_preview: str,
+    trigger: str,
+) -> dict[str, Any]:
+    """Record an enacted-lane switch when current XML is not amendatory text.
+
+    A current affecting-act snapshot can expose the already-consolidated target
+    provision at the cited source id.  For a structural effect, the enacted
+    snapshot is admissible only when it carries the corresponding operative
+    source language; this receipt records that typed lane comparison.
+    """
+    return SourceLaneSelectionEvidence(
+        rule_id="uk_affecting_act_current_nonoperative_enacted_source_selected",
+        phase="acquisition",
+        reason=(
+            "UK current affecting-act XML exposed a non-operative consolidated "
+            "provision (or an editorial ellipsis gap), while the exact enacted "
+            "source provision carried the structural amendment instruction."
+        ),
+        selected_lane="enacted_xml",
+        selected_locator=enacted_locator,
+        blocking=False,
+        attempts=(
+            SourceLaneAttempt(
+                lane="current_xml",
+                locator=current_locator,
+                lane_attempt_status="rejected_nonoperative_or_editorial_gap",
+                detail={
+                    "source_size": int(current_source_size),
+                    "text_preview": current_text_preview,
+                    "trigger": trigger,
+                },
+            ),
+            SourceLaneAttempt(
+                lane="enacted_xml",
+                locator=enacted_locator,
+                lane_attempt_status="selected",
+                detail={
+                    "source_size": int(enacted_source_size),
+                    "text_preview": enacted_text_preview,
+                },
+            ),
+        ),
+        detail={
+            "effect_id": effect_id,
+            "affecting_act_id": affecting_act_id,
+            "affecting_provisions": affecting_provisions,
+            "current_locator": current_locator,
+            "enacted_locator": enacted_locator,
+            "current_source_size": int(current_source_size),
+            "enacted_source_size": int(enacted_source_size),
+            "current_text_preview": current_text_preview,
+            "enacted_text_preview": enacted_text_preview,
+            "trigger": trigger,
+        },
+    ).to_diagnostic_detail()
+
+
+def uk_affecting_act_current_embedded_table_gap_enacted_source_selected(
+    *,
+    effect_id: str,
+    affecting_act_id: str,
+    affecting_provisions: str,
+    current_locator: str,
+    enacted_locator: str,
+    current_source_size: int,
+    enacted_source_size: int,
+    current_text_preview: str,
+    enacted_text_preview: str,
+    current_table_count: int,
+    enacted_table_count: int,
+) -> dict[str, Any]:
+    """Record a source-lane switch for a table-bearing amendment gap.
+
+    A consolidated affecting-act snapshot can retain the operative instruction
+    (for example, ``insert ... in the following table``) while dropping the
+    table payload that was present in the enacted XML.  The enacted lane is
+    selected only when the typed source comparison proves that exact shape:
+    the current provision has no table and the enacted provision has one or
+    more.  This receipt records the source pathology; it does not itself grant
+    replay authority.
+    """
+    return SourceLaneSelectionEvidence(
+        rule_id="uk_affecting_act_current_embedded_table_gap_enacted_source_selected",
+        phase="acquisition",
+        reason=(
+            "UK current affecting-act XML retained an operative instruction that "
+            "refers to a following table but omitted its table payload; the exact "
+            "enacted provision carried the table witness."
+        ),
+        selected_lane="enacted_xml",
+        selected_locator=enacted_locator,
+        blocking=False,
+        attempts=(
+            SourceLaneAttempt(
+                lane="current_xml",
+                locator=current_locator,
+                lane_attempt_status="rejected_embedded_table_payload_gap",
+                detail={
+                    "source_size": int(current_source_size),
+                    "text_preview": current_text_preview,
+                    "table_count": int(current_table_count),
+                },
+            ),
+            SourceLaneAttempt(
+                lane="enacted_xml",
+                locator=enacted_locator,
+                lane_attempt_status="selected",
+                detail={
+                    "source_size": int(enacted_source_size),
+                    "text_preview": enacted_text_preview,
+                    "table_count": int(enacted_table_count),
+                },
+            ),
+        ),
+        detail={
+            "effect_id": effect_id,
+            "affecting_act_id": affecting_act_id,
+            "affecting_provisions": affecting_provisions,
+            "current_locator": current_locator,
+            "enacted_locator": enacted_locator,
+            "current_source_size": int(current_source_size),
+            "enacted_source_size": int(enacted_source_size),
+            "current_text_preview": current_text_preview,
+            "enacted_text_preview": enacted_text_preview,
+            "current_table_count": int(current_table_count),
+            "enacted_table_count": int(enacted_table_count),
+        },
+    ).to_diagnostic_detail()
+
+
 def uk_affecting_act_current_editorial_gap_enacted_source_selected(
     *,
     effect_id: str,
@@ -1075,6 +1291,120 @@ def uk_affecting_act_parenthesized_range_source_extracted(
     )
 
 
+def uk_affecting_act_parenthesized_source_suffix_selected(
+    *,
+    effect_id: str,
+    affecting_act_id: str,
+    affecting_provisions: str,
+    locator: str,
+    authority_layer: str,
+    normalized_affecting_provisions: str,
+    extracted_element_id: str,
+    extracted_element_tag: str,
+    dropped_parenthesized_prefix: str,
+    dropped_parenthesized_suffix: str,
+) -> dict[str, Any]:
+    """Record a unique structural suffix selected from a flattened citation.
+
+    Some effects-feed citations concatenate sibling source branches (for
+    example ``para. 11(1)(2)(a)``) even though the enacted XML exposes one
+    addressable branch ``para. 11(2)(a)``.  This observation records the exact
+    typed sequence-map match; it is intentionally non-blocking and does not
+    authorize replay by itself.
+    """
+    return _uk_source_diagnostic(
+        rule_id="uk_affecting_act_parenthesized_source_suffix_selected",
+        family="target_resolution_recovery",
+        phase="extraction",
+        reason=(
+            "UK effects metadata flattened a parenthesized sibling path, but the "
+            "affecting XML exposed exactly one longer structural suffix. LawVM "
+            "selected that typed source node and recorded the dropped prefix; no "
+            "raw-text or oracle fallback was used."
+        ),
+        blocking=False,
+        effect_id=effect_id,
+        affecting_act_id=affecting_act_id,
+        affecting_provisions=affecting_provisions,
+        normalized_affecting_provisions=normalized_affecting_provisions,
+        dropped_parenthesized_prefix=dropped_parenthesized_prefix,
+        dropped_parenthesized_suffix=dropped_parenthesized_suffix,
+        extracted_element_id=extracted_element_id,
+        extracted_element_tag=extracted_element_tag,
+        locator=locator,
+        authority_layer=authority_layer,
+        target_resolution=TargetResolutionCoverage(
+            rule_id="uk_affecting_act_parenthesized_source_suffix_selected",
+            phase="extraction",
+            reason=(
+                "The source citation was normalized only to a unique typed "
+                "sequence-map suffix present in the official affecting XML."
+            ),
+            resolution_status=TARGET_RECOVERED,
+            source_target=affecting_provisions,
+            selected_target=normalized_affecting_provisions,
+            candidate_count=1,
+            scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT,
+            detail={
+                "dropped_parenthesized_prefix": dropped_parenthesized_prefix,
+                "dropped_parenthesized_suffix": dropped_parenthesized_suffix,
+                "extracted_element_id": extracted_element_id,
+                "extracted_element_tag": extracted_element_tag,
+                "authority_layer": authority_layer,
+            },
+        ).to_diagnostic_detail(),
+    )
+
+
+def uk_affecting_act_parenthesized_source_suffix_ambiguous_rejected(
+    *,
+    effect_id: str,
+    affecting_act_id: str,
+    affecting_provisions: str,
+    locator: str,
+    authority_layer: str,
+    candidate_element_ids: list[str],
+    candidate_length: int,
+) -> dict[str, Any]:
+    """Reject a flattened source citation whose longest suffix is not unique."""
+    return _uk_source_diagnostic(
+        rule_id="uk_affecting_act_parenthesized_source_suffix_ambiguous_rejected",
+        family="target_resolution_recovery",
+        phase="extraction",
+        reason=(
+            "UK effects metadata flattened parenthesized source branches, but the "
+            "longest structural suffix matched more than one official source node. "
+            "LawVM preserved the ambiguity instead of selecting by document order."
+        ),
+        blocking=True,
+        effect_id=effect_id,
+        affecting_act_id=affecting_act_id,
+        affecting_provisions=affecting_provisions,
+        locator=locator,
+        authority_layer=authority_layer,
+        candidate_element_ids=candidate_element_ids,
+        candidate_length=int(candidate_length),
+        target_resolution=TargetResolutionCoverage(
+            rule_id="uk_affecting_act_parenthesized_source_suffix_ambiguous_rejected",
+            phase="extraction",
+            reason=(
+                "More than one official source node matched the longest parsed "
+                "parenthesized suffix."
+            ),
+            resolution_status=TARGET_AMBIGUOUS,
+            source_target=affecting_provisions,
+            selected_target="",
+            candidate_count=len(candidate_element_ids),
+            scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE,
+            detail={
+                "candidate_element_ids": candidate_element_ids,
+                "candidate_length": int(candidate_length),
+                "authority_layer": authority_layer,
+            },
+        ).to_diagnostic_detail(),
+    )
+
+
 def uk_affecting_act_enacted_schedule_table_row_source_extracted(
     *,
     effect_id: str,
@@ -1129,6 +1459,81 @@ def uk_affecting_act_enacted_schedule_table_row_source_extracted(
             "source_row_text": source_row_text,
         },
     ).to_diagnostic_detail()
+
+
+def uk_affecting_act_parenthesized_source_suffix_operational_sibling_selected(
+    *,
+    effect_id: str,
+    affecting_act_id: str,
+    affecting_provisions: str,
+    locator: str,
+    authority_layer: str,
+    normalized_affecting_provisions: str,
+    extracted_element_id: str,
+    extracted_element_tag: str,
+    candidate_element_ids: list[str],
+    non_substantive_candidate_ids: list[str],
+    effect_action: str,
+) -> dict[str, Any]:
+    """Record a typed sibling tie resolved by source payload ownership.
+
+    The effects feed can flatten two sibling branches into one citation.  A
+    longest-suffix tie is normally ambiguous, but a narrow source shape is
+    deterministic: exactly one candidate contains an effect-family fragment
+    accepted by the canonical parser and every other candidate is an official
+    dot-placeholder node.  Keep this witness distinct from the unique-suffix
+    rule so the recovery remains auditable and strict-mode rejectable.
+    """
+    return _uk_source_diagnostic(
+        rule_id=(
+            "uk_affecting_act_parenthesized_source_suffix_"
+            "operational_sibling_selected"
+        ),
+        family="target_resolution_recovery",
+        phase="extraction",
+        reason=(
+            "UK effects metadata flattened parenthesized sibling branches, and "
+            "the official XML exposed one candidate whose typed amendment "
+            "fragment matches the effect action while every competing candidate "
+            "is a non-substantive dot placeholder. LawVM selected that source "
+            "instruction and preserved the tie witness; it did not choose by "
+            "document order or oracle text."
+        ),
+        blocking=False,
+        effect_id=effect_id,
+        affecting_act_id=affecting_act_id,
+        affecting_provisions=affecting_provisions,
+        normalized_affecting_provisions=normalized_affecting_provisions,
+        extracted_element_id=extracted_element_id,
+        extracted_element_tag=extracted_element_tag,
+        candidate_element_ids=candidate_element_ids,
+        non_substantive_candidate_ids=non_substantive_candidate_ids,
+        effect_action=effect_action,
+        locator=locator,
+        authority_layer=authority_layer,
+        target_resolution=TargetResolutionCoverage(
+            rule_id=(
+                "uk_affecting_act_parenthesized_source_suffix_"
+                "operational_sibling_selected"
+            ),
+            phase="extraction",
+            reason=(
+                "A typed effect-family fragment selected one operative source "
+                "sibling; all other longest-suffix candidates were dot shells."
+            ),
+            resolution_status=TARGET_RECOVERED,
+            source_target=affecting_provisions,
+            selected_target=normalized_affecting_provisions,
+            candidate_count=len(candidate_element_ids),
+            scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT,
+            detail={
+                "candidate_element_ids": candidate_element_ids,
+                "non_substantive_candidate_ids": non_substantive_candidate_ids,
+                "effect_action": effect_action,
+                "authority_layer": authority_layer,
+            },
+        ).to_diagnostic_detail(),
+    )
 
 
 def uk_affecting_act_compound_payload_only_block_amendment_selected(
@@ -1189,6 +1594,171 @@ def uk_affecting_act_compound_payload_only_block_amendment_selected(
     ).to_diagnostic_detail()
 
 
+def uk_affecting_act_duplicate_structural_label_sibling_selected(
+    *,
+    effect_id: str,
+    affecting_act_id: str,
+    affected_provisions: str,
+    affecting_provisions: str,
+    locator: str,
+    authority_layer: str,
+    parent_element_id: str,
+    requested_label: str,
+    candidate_element_ids: list[str],
+    selected_element_id: str,
+    selected_element_tag: str,
+    payload_labels: list[str],
+    target_suffix_labels: list[str],
+    effect_action: str,
+) -> dict[str, Any]:
+    """Record exact recovery from duplicate official structural labels.
+
+    A few UK XML snapshots give sibling source branches the same visible
+    ``Pnumber`` (for example two ``a`` children).  The effects feed still
+    supplies a target, and one sibling can be selected when its first-level
+    typed payload labels exactly cover that target's suffix.  This is a
+    source-lane witness only: replay receives authority only from the normal
+    typed lowering validator after extraction.
+    """
+    rule_id = "uk_affecting_act_duplicate_structural_label_sibling_selected"
+    return _uk_source_diagnostic(
+        rule_id=rule_id,
+        family="target_resolution_recovery",
+        phase="extraction",
+        reason=(
+            "UK official XML exposed duplicate same-parent structural labels. "
+            "LawVM selected the unique sibling whose first-level typed amendment "
+            "payload labels exactly covered the affected target suffix and whose "
+            "source action family matched the effect. The sibling set and target "
+            "geometry remain recorded; no document-order or oracle choice was used."
+        ),
+        blocking=False,
+        effect_id=effect_id,
+        affecting_act_id=affecting_act_id,
+        affected_provisions=affected_provisions,
+        affecting_provisions=affecting_provisions,
+        locator=locator,
+        authority_layer=authority_layer,
+        parent_element_id=parent_element_id,
+        requested_label=requested_label,
+        candidate_element_ids=candidate_element_ids,
+        selected_element_id=selected_element_id,
+        selected_element_tag=selected_element_tag,
+        payload_labels=payload_labels,
+        target_suffix_labels=target_suffix_labels,
+        effect_action=effect_action,
+        target_resolution=TargetResolutionCoverage(
+            rule_id=rule_id,
+            phase="extraction",
+            reason=(
+                "The exact same-parent candidate set had one sibling whose "
+                "typed payload labels matched the affected target suffix."
+            ),
+            resolution_status=TARGET_RECOVERED,
+            source_target=affecting_provisions,
+            selected_target=affecting_provisions,
+            candidate_count=len(candidate_element_ids),
+            scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT,
+            detail={
+                "parent_element_id": parent_element_id,
+                "requested_label": requested_label,
+                "candidate_element_ids": candidate_element_ids,
+                "selected_element_id": selected_element_id,
+                "payload_labels": payload_labels,
+                "target_suffix_labels": target_suffix_labels,
+                "effect_action": effect_action,
+                "replay_authorized": False,
+            },
+        ).to_diagnostic_detail(),
+    )
+
+
+def uk_affecting_act_shared_block_amendment_payload_for_placement_selected(
+    *,
+    effect_id: str,
+    affecting_act_id: str,
+    affected_provisions: str,
+    affecting_provisions: str,
+    locator: str,
+    authority_layer: str,
+    placement_instruction_id: str,
+    placement_instruction_tag: str,
+    placement_instruction_text_preview: str,
+    payload_source_id: str,
+    payload_source_tag: str,
+    payload_container_tag: str,
+    payload_container_id: str,
+    candidate_source_ids: list[str],
+    target_section_label: str,
+    target_anchor_subsection_label: str,
+    target_inserted_subsection_label: str,
+) -> dict[str, Any]:
+    """Record a source-owned payload shared by a placement-instruction sibling.
+
+    A narrow UK drafting shape puts the real ``BlockAmendment`` under one
+    numbered paragraph and puts the per-target placement instructions under a
+    following numbered paragraph.  The effects feed cites the latter.  The
+    source witness is deterministic only when one sibling carries exactly one
+    blank-labelled structural payload and the typed placement instruction names
+    the affected section/subsection.  This record keeps that cross-sibling
+    linkage explicit; it is not replay authority by itself.
+    """
+    rule_id = "uk_affecting_act_shared_block_amendment_payload_for_placement_selected"
+    return _uk_source_diagnostic(
+        rule_id=rule_id,
+        family="target_resolution_recovery",
+        phase="extraction",
+        reason=(
+            "UK source separates one structural amendment payload from its per-target "
+            "placement instructions. The cited placement sibling names the affected "
+            "section and inserted subsection, while exactly one sibling in the same "
+            "source container carries the sole blank-labelled BlockAmendment payload. "
+            "LawVM carries both source witnesses and does not select by document order."
+        ),
+        blocking=False,
+        effect_id=effect_id,
+        affecting_act_id=affecting_act_id,
+        affected_provisions=affected_provisions,
+        affecting_provisions=affecting_provisions,
+        locator=locator,
+        authority_layer=authority_layer,
+        placement_instruction_id=placement_instruction_id,
+        placement_instruction_tag=placement_instruction_tag,
+        placement_instruction_text_preview=placement_instruction_text_preview,
+        payload_source_id=payload_source_id,
+        payload_source_tag=payload_source_tag,
+        payload_container_tag=payload_container_tag,
+        payload_container_id=payload_container_id,
+        candidate_source_ids=candidate_source_ids,
+        target_section_label=target_section_label,
+        target_anchor_subsection_label=target_anchor_subsection_label,
+        target_inserted_subsection_label=target_inserted_subsection_label,
+        target_resolution=TargetResolutionCoverage(
+            rule_id=rule_id,
+            phase="extraction",
+            reason=(
+                "A typed placement instruction and a unique same-container payload "
+                "sibling jointly identify the source payload."
+            ),
+            resolution_status=TARGET_RECOVERED,
+            source_target=affecting_provisions,
+            selected_target=affected_provisions,
+            candidate_count=len(candidate_source_ids),
+            scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT,
+            detail={
+                "placement_instruction_id": placement_instruction_id,
+                "payload_source_id": payload_source_id,
+                "payload_container_id": payload_container_id,
+                "candidate_source_ids": candidate_source_ids,
+                "target_section_label": target_section_label,
+                "target_anchor_subsection_label": target_anchor_subsection_label,
+                "target_inserted_subsection_label": target_inserted_subsection_label,
+                "replay_authorized": False,
+            },
+        ).to_diagnostic_detail(),
+    )
+
+
 def uk_affecting_act_block_amendment_payload_descendant_ref_rejection(
     *,
     effect_id: str,
@@ -1231,6 +1801,98 @@ def uk_affecting_act_block_amendment_payload_descendant_ref_rejection(
         source_instruction_ancestor_label=source_instruction_ancestor_label,
         source_instruction_ancestor_text_preview=source_instruction_ancestor_text_preview,
     )
+
+
+def uk_affecting_act_block_amendment_target_source_selected(
+    *,
+    effect_id: str,
+    affecting_act_id: str,
+    affected_provisions: str,
+    affecting_provisions: str,
+    locator: str,
+    authority_layer: str,
+    source_instruction_ancestor_tag: str,
+    source_instruction_ancestor_id: str,
+    source_instruction_ancestor_label: str,
+    source_instruction_ancestor_text_preview: str,
+    payload_container_tag: str,
+    payload_target_tag: str,
+    payload_target_id: str,
+    payload_target_label: str,
+    rejected_extracted_tag: str,
+    rejected_extracted_label: str,
+    rejected_extracted_text_preview: str,
+) -> dict[str, Any]:
+    """Record an exact source-instruction recovery from a payload descendant.
+
+    The rejected descendant remains visible in the attempt ledger.  The
+    selected node is the source instruction ancestor, and admission is limited
+    to a unique first-level payload target whose typed structural kind/label
+    matches the effect's affected target.
+    """
+    selected_locator = f"{locator}#{source_instruction_ancestor_id}"
+    payload_locator = f"{selected_locator}/{payload_container_tag}/{payload_target_id}"
+    return SourceLaneSelectionEvidence(
+        rule_id="uk_affecting_act_block_amendment_target_source_selected",
+        phase="extraction",
+        reason=(
+            "UK greedy source extraction landed inside a BlockAmendment payload, "
+            "but the payload contained exactly one first-level structural target "
+            "whose typed kind and label matched the affected provision. LawVM "
+            "selected the source instruction ancestor while retaining the rejected "
+            "descendant as an explicit attempted lane."
+        ),
+        selected_lane="block_amendment_source_instruction",
+        selected_locator=selected_locator,
+        blocking=False,
+        attempts=(
+            SourceLaneAttempt(
+                lane="anonymous_payload_descendant",
+                locator=f"{locator}#{rejected_extracted_label}",
+                lane_attempt_status="rejected_payload_descendant",
+                detail={
+                    "extracted_tag": rejected_extracted_tag,
+                    "extracted_label": rejected_extracted_label,
+                    "extracted_text_preview": rejected_extracted_text_preview,
+                },
+            ),
+            SourceLaneAttempt(
+                lane="block_amendment_source_instruction",
+                locator=selected_locator,
+                lane_attempt_status="selected",
+                detail={
+                    "source_instruction_ancestor_tag": source_instruction_ancestor_tag,
+                    "source_instruction_ancestor_label": source_instruction_ancestor_label,
+                    "source_instruction_ancestor_text_preview": source_instruction_ancestor_text_preview,
+                    "payload_container_tag": payload_container_tag,
+                    "payload_target_tag": payload_target_tag,
+                    "payload_target_id": payload_target_id,
+                    "payload_target_label": payload_target_label,
+                    "payload_locator": payload_locator,
+                },
+            ),
+        ),
+        detail={
+            "effect_id": effect_id,
+            "affecting_act_id": affecting_act_id,
+            "affected_provisions": affected_provisions,
+            "affecting_provisions": affecting_provisions,
+            "locator": locator,
+            "authority_layer": authority_layer,
+            "source_instruction_ancestor_tag": source_instruction_ancestor_tag,
+            "source_instruction_ancestor_id": source_instruction_ancestor_id,
+            "source_instruction_ancestor_label": source_instruction_ancestor_label,
+            "source_instruction_ancestor_text_preview": source_instruction_ancestor_text_preview,
+            "payload_container_tag": payload_container_tag,
+            "payload_target_tag": payload_target_tag,
+            "payload_target_id": payload_target_id,
+            "payload_target_label": payload_target_label,
+            "rejected_extracted_tag": rejected_extracted_tag,
+            "rejected_extracted_label": rejected_extracted_label,
+            "rejected_extracted_text_preview": rejected_extracted_text_preview,
+            "recovered_from_rule_id": "uk_affecting_act_block_amendment_payload_descendant_ref_rejected",
+        },
+    ).to_diagnostic_detail()
 
 
 def uk_affecting_act_outdented_child_source_selected(

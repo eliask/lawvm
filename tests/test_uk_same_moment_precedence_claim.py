@@ -25,8 +25,10 @@ from lawvm.uk_legislation.manual_claim_templates import (
     UK_MANUAL_CLAIM_TEMPLATE_RULE_IDS,
 )
 from lawvm.uk_legislation.ordering import (
+    UKSameMomentConflictMode,
     _order_uk_effects_for_replay,
     conflicts_from_effects,
+    filter_uk_effects_for_same_moment_conflicts,
 )
 from lawvm.uk_legislation.same_moment_precedence_claim import (
     BASIS_DEVOLUTION_TERRITORIAL_EXTENT_SPLIT,
@@ -382,6 +384,17 @@ def test_validated_claim_reorders_to_winner_and_flips_finding() -> None:
     # Resolved conflict is no longer a blocking ambiguity.
     assert finding["blocking"] is False
     assert any(o.get("rule_id") == _CONFLICT_RULE_ID for o in observations)
+
+
+def test_validated_claim_admits_effects_at_execution_boundary() -> None:
+    claim = _valid_claim("wsi/2005/1806")
+    result = filter_uk_effects_for_same_moment_conflicts(
+        [_uk_si(), _welsh_si()],
+        same_moment_precedence_claims=[claim],
+        mode=UKSameMomentConflictMode.WITHHOLD_UNRESOLVED,
+    )
+    assert [effect.effect_id for effect in result.accepted_items] == ["eUK", "eWSI"]
+    assert result.rejected_items == ()
 
 
 def test_validated_claim_for_lexical_winner_keeps_order_but_flips_finding() -> None:

@@ -436,6 +436,42 @@ def test_uk_bench_parser_accepts_source_closure_stats_flag() -> None:
     assert args.source_closure_stats is True
 
 
+def test_uk_bench_parser_accepts_source_closure_replay_gate() -> None:
+    parser = cli._build_parser()
+
+    args = parser.parse_args(
+        [
+            "bench",
+            "-j",
+            "uk",
+            "--replay",
+            "--source-first-candidate",
+            "--require-source-closure",
+        ]
+    )
+
+    assert args.require_source_closure is True
+    assert args.uk_source_first_candidate is True
+
+
+def test_uk_bench_parser_accepts_effect_accounting_gate() -> None:
+    parser = cli._build_parser()
+
+    args = parser.parse_args(
+        ["bench", "-j", "uk", "--replay", "--require-effect-accounting"]
+    )
+
+    assert args.require_effect_accounting is True
+
+
+def test_uk_bench_parser_accepts_guard_liveness_gate() -> None:
+    parser = cli._build_parser()
+
+    args = parser.parse_args(["bench", "-j", "uk", "--replay", "--guard-liveness"])
+
+    assert args.guard_liveness is True
+
+
 def test_uk_bench_parser_accepts_source_closure_curation_gate() -> None:
     parser = cli._build_parser()
 

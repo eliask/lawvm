@@ -27,11 +27,15 @@ from lawvm.uk_legislation.source_context import (
 from lawvm.uk_legislation.source_fragment_context import (
     _source_local_instruction_text_for_carried_payload,
 )
+from lawvm.uk_legislation.source_parent_payloads import (
+    source_local_instruction_is_table_context,
+)
 from lawvm.uk_legislation.uk_grafter import (
     _alpha_label,
     _clean_num,
     _parse_table as _parse_uk_table_payload,
 )
+from lawvm.uk_legislation.effects import UKSourceTableColumnRecovery
 from lawvm.uk_legislation.xml_helpers import (
     _direct_structural_num,
     _RootScopedCache,
@@ -63,11 +67,227 @@ UK_SOURCE_PREVIOUS_TABLE_COLUMN_ENTRY_OMISSION_TEXT_RULE_ID = (
 UK_SOURCE_PARENT_TABLE_COLUMN_ENTRY_OMISSION_TEXT_RULE_ID = (
     "uk_effect_source_parent_table_column_entry_omission_text_patch"
 )
+UK_SOURCE_PARENT_SINGLE_TABLE_COLUMN_ENTRY_OMISSION_TEXT_RULE_ID = (
+    "uk_effect_source_parent_single_table_column_entry_omission_text_patch"
+)
+UK_SOURCE_PARENT_TABLE_ENTRY_RELATING_SUBSTITUTION_TEXT_RULE_ID = (
+    "uk_effect_source_parent_table_entry_relating_substitution_text_patch"
+)
 UK_TABLE_ENTRY_TEXT_RULE_ID = "uk_effect_table_entry_text_patch"
 UK_TABLE_COLUMN_INSERT_RULE_ID = "uk_effect_table_column_insert"
 UK_TABLE_ENTRY_ROW_INSERT_RULE_ID = "uk_effect_table_entry_row_insert"
+# Source construction witness for the historical wording
+# ``The words “X” shall be added at the end of each column``.  The canonical
+# action remains ``UK_TABLE_ENTRY_ROW_INSERT_RULE_ID``; this narrower rule is
+# carried as evidence so a future per-cell append family cannot accidentally
+# broaden this row-insertion lane.
+UK_TABLE_EACH_COLUMN_FINAL_WORDS_INSERT_RULE_ID = (
+    "uk_effect_table_each_column_final_words_row_insert"
+)
+# Source construction witness for ``in each column ... before/after the
+# entry``.  The replay owner resolves one exact anchor per physical column;
+# columns may be on different rows and are never forced into a shared row.
+UK_TABLE_EACH_COLUMN_ENTRY_INDEPENDENT_ANCHOR_RULE_ID = (
+    "uk_effect_table_each_column_entry_independent_anchor"
+)
+# Source construction witness for an insertion explicitly addressed to the
+# first and second columns.  This is intentionally not the ``each_column``
+# scope: replay must leave any later third (or subsequent) column untouched.
+UK_TABLE_FIRST_SECOND_COLUMNS_INSERT_RULE_ID = (
+    "uk_effect_table_first_second_columns_row_insert"
+)
+# Source construction witness for the coordinated UK form
+# ``after the entry in the first column ... and after the entry in the second
+# column ..., there shall, in each case, be inserted ...``.  The payload is one
+# source-owned row, but each selected column has its own typed anchor.
+UK_TABLE_DISTINCT_FIRST_SECOND_COLUMNS_INSERT_RULE_ID = (
+    "uk_effect_table_distinct_first_second_columns_row_insert"
+)
+# Source construction witness for the older coordinated form where the entry
+# payload precedes the two column clauses: ``the entry \"X\" shall be
+# inserted— a in the first column ... and b in the second column ...``.  It is
+# distinct from the newer ``after ... there shall, in each case, be inserted``
+# production above; both remain source-owned selected-column row inserts.
+UK_TABLE_COORDINATED_FIRST_SECOND_COLUMNS_DIRECT_INSERT_RULE_ID = (
+    "uk_effect_table_coordinated_first_second_columns_direct_row_insert"
+)
+# Source-owned recovery for an enacted table instruction whose named source
+# column and the source-derived live preimage column disagree.  The mapping is
+# opt-in and exact; replay still mutates only the source-named destination
+# column after one unique live anchor is found.
+UK_TABLE_SOURCE_LIVE_COLUMN_RECOVERY_RULE_ID = (
+    "uk_effect_table_source_live_column_recovery"
+)
+# Replay-side observation for a source-owned table-row anchor whose surface
+# citation was normalized from an explicitly witnessed deictic/statutory form.
+# The selector remains the authority for the row; this rule only records the
+# source witness and the exact normalized preimage used by replay.
+UK_TABLE_ENTRY_ROW_SOURCE_ALIAS_RULE_ID = (
+    "uk_replay_table_entry_row_source_alias_resolved"
+)
+# Narrow source-owned alias for a singular ``regulations under section N of the
+# principal Act`` row.  It is admitted only when the typed affected-title
+# witness names the same table host; ordinary ``section N of the principal
+# Act`` references remain unresolved without an explicit source title.
+UK_TABLE_REGULATIONS_PRINCIPAL_ACT_TARGET_RULE_ID = (
+    "uk_effect_table_regulations_principal_act_target_title_alias"
+)
+# Replay-side observation for a source-owned inline table-cell citation whose
+# live preimage carries a qualified descendant citation (for example, source
+# ``section 234`` versus live ``section 234(7)(b), (8) and (9);``).  The
+# selector remains the authority; replay still requires one unique cell.
+UK_TABLE_CELL_SOURCE_ALIAS_RULE_ID = (
+    "uk_replay_table_cell_statutory_alias_preimage_resolved"
+)
+# Source-side witness for a narrow preimage recovery: an inline substitution
+# names the exact words in a column entry but the live row's relation label is
+# editorially abbreviated (or omitted).  Replay may use the exact patch text
+# only when this marker is present and the candidate is unique.
+UK_TABLE_RELATING_ANCHOR_PREIMAGE_RULE_ID = (
+    "uk_effect_table_relating_anchor_exact_patch_preimage"
+)
+UK_TABLE_SOURCE_PARENT_CONTEXT_RULE_ID = (
+    "uk_effect_table_source_parent_table_context_recovered"
+)
+# Source-context guard for carried table children.  A table marker on a broad
+# enclosing Part/Body is not authority for a nearer provision whose own
+# instruction is non-table text.  The guard is an observation boundary, not a
+# replay fallback: callers must keep the ordinary text/structural lane when it
+# fires.
+UK_TABLE_SOURCE_PARENT_CONTEXT_BOUNDARY_RULE_ID = (
+    "uk_effect_table_source_parent_context_bounded_at_nearest_non_table_provision"
+)
+# A typed affected target ending in ``Table`` is an independent table carrier
+# witness.  It may authorize unique-descendant table resolution even when the
+# child clause says only ``after the entry ...`` and does not repeat "table".
+UK_TABLE_TYPED_TARGET_TABLE_CARRIER_RULE_ID = (
+    "uk_effect_table_typed_target_table_carrier"
+)
+# When a typed ``s. 98 Table`` target carries a whole table-row payload, the
+# child source may say only ``after the entry for ...``.  If that entry is a
+# two-cell physical row it is not an entry-group heading; lowering may preserve
+# the source grammar while switching replay to the unique all-cell anchor lane.
+UK_TABLE_TYPED_TARGET_ENTRY_GROUP_RELATING_ROW_RULE_ID = (
+    "uk_effect_table_typed_target_entry_group_relating_row"
+)
+_UK_SOURCE_TABLE_CONTEXT_PROVISION_BOUNDARY_TAGS = frozenset(
+    {"Para", "Item", *(f"P{index}para" for index in range(1, 11))}
+)
+_UK_SOURCE_TABLE_CONTEXT_BROAD_CONTAINER_TAGS = frozenset(
+    {"Legislation", "Body", "Pblock", "Part", "Chapter", "Schedule"}
+)
+# A source-owned entry-group selector may name the physical table column while
+# the payload is still a whole table row.  Carrying this witness lets replay
+# match the named column cell without pretending that an ordinary two-cell row
+# is a one-cell group heading.  The original selector mode remains in the
+# carrier for auditability; lowering records the named normalization.
+UK_TABLE_ENTRY_GROUP_SOURCE_COLUMN_RULE_ID = (
+    "uk_effect_table_entry_group_source_column_witness_recovered"
+)
+# A source-owned table anchor may spell the target statute out (``Part III of
+# the Taxes Management Act 1970``) while the table payload uses the statutory
+# deictic ``Part III of this Act``.  This is deliberately narrower than a
+# generic title alias: the source must name the exact affected title, and the
+# replay selector carries the before/after form as evidence.
+UK_TABLE_ENTRY_ROW_THIS_ACT_ALIAS_RULE_ID = (
+    "uk_effect_table_entry_row_target_title_this_act_alias_resolved"
+)
+# A narrowly owned deictic construction: an amending provision says that a
+# reference to *this subsection* is to be inserted at the end of a named table
+# column.  The source subsection identity and the affecting-act title are
+# supplied by the typed effect/source seam; the surface phrase alone never
+# authorizes replay.
+UK_TABLE_DEICTIC_SUBSECTION_INSERT_RULE_ID = (
+    "uk_effect_table_deictic_this_subsection_insert_lowered"
+)
+
+
+def bind_uk_table_source_live_column_recovery(
+    selector: dict[str, Any],
+    *,
+    rule_id: str,
+    recovery: tuple[UKSourceTableColumnRecovery, ...],
+) -> dict[str, Any]:
+    """Attach an explicitly admitted source/live column preimage witness.
+
+    The helper is deliberately fail-closed.  A malformed or out-of-scope
+    recovery is carried as an invalid selector marker so replay emits a
+    blocking receipt instead of silently dropping the author-carried claim.
+    """
+
+    raw_columns = selector.get("column_indices")
+    try:
+        if isinstance(raw_columns, str):
+            selected_columns = tuple(
+                int(part.strip())
+                for part in raw_columns.split(",")
+                if part.strip()
+            )
+        elif isinstance(raw_columns, (list, tuple)):
+            selected_columns = tuple(int(value) for value in raw_columns)
+        else:
+            selected_columns = ()
+    except (TypeError, ValueError):
+        selected_columns = ()
+    pairs = tuple((item.source_column, item.live_column) for item in recovery)
+    if (
+        rule_id != UK_TABLE_SOURCE_LIVE_COLUMN_RECOVERY_RULE_ID
+        or str(selector.get("selector_mode") or "") != "selected_columns_entry"
+        or not selected_columns
+        or not pairs
+        or tuple(source for source, _live in pairs) != selected_columns
+        or any(source < 1 or live < 1 for source, live in pairs)
+        or len({source for source, _live in pairs}) != len(pairs)
+    ):
+        return {
+            **selector,
+            "source_live_column_recovery_invalid": True,
+            "source_live_column_recovery_rule_id": rule_id,
+        }
+    return {
+        **selector,
+        "source_live_column_recovery_rule_id": rule_id,
+        "selected_column_live_anchor_indices": pairs,
+    }
+
+
 UK_TABLE_ENTRY_ROW_REPLACE_RULE_ID = "uk_effect_table_entry_row_replace"
+# Source-owned structural substitution for the historical form
+# ``for the entry relating to X there shall be substituted the following
+# entries`` when the affecting XML carries only a direct ``Text`` payload.
+# The parent names the physical table column, so replay preserves all
+# non-target columns while expanding the one resolved row.
+UK_TABLE_ENTRY_ROW_REPLACE_SOURCE_PARENT_RULE_ID = (
+    "uk_effect_table_entry_row_replace_source_parent_following_entries"
+)
+UK_TABLE_ENTRY_ROW_REPLACE_DIRECT_TEXT_PAYLOAD_RULE_ID = (
+    "uk_effect_table_entry_row_replace_direct_text_following_entries"
+)
+UK_TABLE_ENTRY_ROW_REPLACE_SOURCE_ANCHOR_STEM_RULE_ID = (
+    "uk_effect_table_entry_row_replace_source_anchor_citation_stem"
+)
+UK_TABLE_ENTRY_ROW_REPLACE_COLUMN_PRESERVATION_RULE_ID = (
+    "uk_replay_table_entry_row_replace_preserve_non_target_columns"
+)
 UK_TABLE_ENTRY_INSTRUCTION_REJECTED_RULE_ID = "uk_effect_table_entry_instruction_rejected"
+# The source form ``in the second column ... for the entries relating to
+# sections X, Y ... substitute \"Z\"`` replaces the text of several existing
+# cells.  It is deliberately distinct from the structural row-replace family:
+# the source carries no replacement-row payload, so replay must resolve and
+# preflight each named cell before changing only its text.
+UK_TABLE_CELL_WHOLE_TEXT_SENTINEL = "TABLE_CELL_WHOLE_TEXT"
+UK_TABLE_ENTRY_RELATING_CELLS_TEXT_RULE_ID = (
+    "uk_effect_table_entries_relating_cells_text_patch"
+)
+# A source clause can name several statutory references in one phrase even
+# when the enacted table stores each reference as its own physical row, e.g.
+# ``for the references to section 669 and 680 ... substitute ...``.  Keep this
+# lane distinct from the ``entries relating to`` grammar: the source owns a
+# reference group, and replay must resolve every listed cell before changing
+# any of them.
+UK_TABLE_REFERENCE_GROUP_CELLS_TEXT_RULE_ID = (
+    "uk_effect_table_reference_group_cells_text_patch"
+)
 UK_EMBEDDED_TABLE_STRUCTURAL_SUBSTITUTION_RULE_ID = (
     "uk_effect_embedded_table_payload_structural_substitution_preserved"
 )
@@ -86,6 +306,15 @@ _UK_THAT_ACT_SCHEDULE_COLUMN_RE = re.compile(
     r"\bthat\s+(?:act|schedule|column)\b",
     re.I,
 )
+_UK_EXPLICIT_NAMED_ACT_REFERENCE_RE = re.compile(
+    r"\b(?:the\s+)?[A-Z][^;\n]{0,120}\bAct\s+\d{4}\b",
+)
+_UK_EXPLICIT_NAMED_SCHEDULE_REFERENCE_RE = re.compile(
+    r"\bSchedule\s+[0-9A-Z]+(?:\s+to\s+"
+    r"(?:(?:the\s+)?[A-Za-z][^;,\n]{0,80}?\bAct\s+\d{4}\b|"
+    r"(?:FA|CTA|TMA|ICTA)\s+\d{4}\b))?",
+    re.I,
+)
 _UK_ENTRIES_RE = re.compile(r"\bentries\b", re.I)
 _UK_ENTRY_OR_ENTRIES_RE = re.compile(r"\b(?:entry|entries)\b", re.I)
 _UK_TABLE_TEXT_MUTATION_VERB_RE = re.compile(
@@ -101,6 +330,44 @@ _UK_TABLE_COLUMN_REFERENCES_SUBSTITUTION_RE = re.compile(
     r"\bfor\s+(?:the\s+)?references?\s+to\s+(?P<original>.+?)\s+"
     r"substitute[ds]?\s+"
     + _UK_NAMED_QUOTED_PAYLOAD_PATTERN.format(name="replacement"),
+    re.I,
+)
+_UK_TABLE_EACH_COLUMN_FINAL_WORDS_INSERT_RE = re.compile(
+    r"\bwords\s+[“\"'‘](?P<payload>[^”\"'’]{1,400})[”\"'’]\s+"
+    r"(?:shall\s+be|is|are)\s+(?:added|inserted)\s+at\s+the\s+end\s+"
+    r"of\s+each\s+column\b",
+    re.I,
+)
+_UK_TABLE_FIRST_SECOND_COLUMNS_INSERT_RE = re.compile(
+    r"\b(?:there\s+(?:shall\s+be|is|are)\s+inserted|insert(?:ed)?)\s+"
+    r"in\s+(?:the\s+)?first\s+and\s+second\s+columns?\b"
+    r".{0,500}?\bafter\s+(?:the\s+)?entry\s+"
+    r"(?:relating\s+to|relation\s+to|for)\s+"
+    r"(?P<anchor>.{1,400}?)\s*[—–-]\s*"
+    r"(?P<payload>.{1,1200})$",
+    re.I,
+)
+_UK_TABLE_DISTINCT_FIRST_SECOND_COLUMNS_INSERT_RE = re.compile(
+    r"\bafter\s+(?:the\s+)?entry\s+in\s+(?:the\s+)?first\s+column\s+"
+    r"(?:relating\s+to|relation\s+to|for)\s+"
+    r"(?P<first_anchor>[^.;]{1,400}?)\s+and\s+after\s+"
+    r"(?:the\s+)?entry\s+in\s+(?:the\s+)?second\s+column\s+"
+    r"(?:relating\s+to|relation\s+to|for)\s+"
+    r"(?P<second_anchor>[^.;]{1,400}?)\s*,?\s+"
+    r"there\s+(?:shall,\s+in\s+each\s+case,\s+be|shall\s+be|is|are)\s+"
+    r"insert(?:ed)?\s+(?:the\s+following\s+)?entry\b"
+    r"\s*[—–-]\s*(?P<payload>.{1,1200})$",
+    re.I | re.S,
+)
+_UK_TABLE_COORDINATED_FIRST_SECOND_COLUMNS_DIRECT_INSERT_RE = re.compile(
+    r"\bthe\s+entry\s+[“\"'‘](?P<payload>[^”\"'’]{1,400})[”\"'’]\s+"
+    r"shall\s+be\s+inserted\s*[—–-]\s*"
+    r"a\s+in\s+(?:the\s+)?first\s+column\s+after\s+"
+    r"(?:the\s+)?entry\s+(?:relating\s+to|for)\s+"
+    r"(?P<first_anchor>.{1,400}?)\s*,\s*and\s+b\s+in\s+"
+    r"(?:the\s+)?second\s+column\s+after\s+(?:the\s+)?entry\s+"
+    r"(?:relating\s+to|for)\s+(?P<second_anchor>.{1,400}?)"
+    r"(?:[.;]|$)",
     re.I,
 )
 _UK_EXPLICIT_ENTRY_LABEL_COLUMN_CLAIM_RE = re.compile(
@@ -150,6 +417,18 @@ _UK_QUOTED_PAYLOAD_BEFORE_SUBSTITUTE_RE = re.compile(
     r"[“\"'‘](?P<replacement>(?:(?![”\"'’]).)*)[”\"'’]",
     re.I,
 )
+_UK_RELATING_ENTRIES_COLUMN_SUBSTITUTION_RE = re.compile(
+    r"\bin\s+(?:the\s+)?"
+    r"(?P<column_ordinal>first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)"
+    r"\s+column\s+(?:of\s+(?:the\s+)?table\s*)?"
+    r",?\s*for\s+the\s+entries\s+relating\s+to\s+"
+    r"(?P<anchors>.{1,2400}?)\s+substitut(?:e|ed)\s*[—–-]?\s*"
+    r"[“\"'‘](?P<replacement>.{1,4000}?)[”\"'’]",
+    re.I,
+)
+_UK_RELATING_ENTRY_NUMBER_RE = re.compile(
+    r"\b\d+[A-Za-z]?(?:\([^)]{1,80}\))?\b"
+)
 
 # lxml _Element objects do not support weak references; use _RootScopedCache
 # so eviction is O(keys-for-this-root) via evict_source_root_caches() (§2.7).
@@ -181,11 +460,133 @@ _UK_OMIT_FROM_COLUMN_ENTRIES_RELATING_RE = re.compile(
     r".{0,300}?\b(?:the\s+)?entries\s+relating\s+to\s*[—–-]?\s*$",
     re.I,
 )
+_UK_SOURCE_PARENT_SINGLE_TABLE_COLUMN_RE = re.compile(
+    r"\bin\s+(?:the\s+)?"
+    r"(?:(?P<column_ordinal>first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)"
+    r"\s+column|column\s+(?P<column_number>\d+))\b"
+    r".{0,80}?\bof\s+(?:the\s+)?table\b",
+    re.I,
+)
+_UK_SOURCE_PARENT_TABLE_COLUMN_RE = re.compile(
+    r"\b(?:in|amend)\s+(?:the\s+)?"
+    r"(?:(?P<column_ordinal>first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)"
+    r"\s+column|column\s+(?P<column_number>\d+))\b"
+    r"(?:\s+of\s+(?:the\s+)?table)?",
+    re.I,
+)
+_UK_SOURCE_PART_TARGET_TITLE_RE = re.compile(
+    r"^(?P<part>(?:the\s+)?part\s+[0-9A-Za-z]+(?:\s*\([^)]{1,40}\))?)\s+"
+    r"of\s+(?:the\s+)?(?P<title>.+?)$",
+    re.I,
+)
+_UK_SOURCE_PARENT_SINGLE_TABLE_COLUMN_ENTRY_OMISSION_RE = re.compile(
+    r"\b(?:omit|repeal)\s+(?:the\s+)?entry\s+"
+    r"(?:relating\s+to|for)\s+(?P<entry>.+?)\s*(?:[.;,]|$)",
+    re.I,
+)
+_UK_SOURCE_PARENT_TABLE_ENTRY_RELATING_SUBSTITUTION_RE = re.compile(
+    r"\bfor\s+(?:the\s+)?entry\s+(?:relating\s+to|for)\s+"
+    r"(?P<relating>.+?)\s+substitut(?:e|ed)\s+"
+    r"[“\"'‘](?P<replacement>[^”\"'’]{1,4000})[”\"'’]"
+    r"\s*[.;,]?\s*$",
+    re.I,
+)
+_UK_SOURCE_PARENT_TABLE_ENTRY_FOLLOWING_REPLACEMENT_RE = re.compile(
+    r"\bfor\s+(?:the\s+)?entry\s+relating\s+to\s+"
+    r"(?P<relating>.{1,260}?)\s+there\s+shall\s+be\s+"
+    r"substitut(?:ed|e)\s+(?:the\s+)?following\s+entries\b",
+    re.I,
+)
+_UK_TABLE_ENTRY_ROW_REPLACE_DIRECT_TEXT_ENTRY_RE = re.compile(
+    r"^(?:sections?|regulations?|paragraphs?|schedules?)\s+"
+    r"[A-Za-z0-9][^—–-]{0,260}$",
+    re.I,
+)
+_SOURCE_PARENT_TABLE_COLUMN_END_INSERT_RE = re.compile(
+    r"\bat\s+the\s+end\s+of\s+(?:the\s+)?"
+    r"(?:(?:entries|entry)\s+in\s+(?:the\s+)?)?"
+    r"(?:(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d+)"
+    r"\s+column|column\s+\d+)"
+    r"(?:\s+of\s+(?:(?:the|that)\s+)?table)?\b"
+    r".{0,240}?\b(?:add|insert(?:ed)?)(?:\s+(?:the\s+)?following\s+entry)?\b",
+    re.I,
+)
+_SOURCE_PARENT_TABLE_END_INSERT_RE = re.compile(
+    r"\bat\s+the\s+end\s+of\s+(?:the\s+)?table\b"
+    r".{0,240}?\b(?:add|insert(?:ed)?)(?:\s+(?:the\s+)?following\s+entry)?\b",
+    re.I,
+)
+_SOURCE_PARENT_TABLE_COLUMN_INSERT_AT_END_RE = re.compile(
+    r"\bin\s+(?:the\s+)?"
+    r"(?:(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d+)"
+    r"\s+column|column\s+\d+)"
+    r"(?:\s+of\s+(?:(?:the|that)\s+)?table)?\b"
+    r".{0,240}?\b(?:add|insert(?:ed)?)\s+at\s+the\s+end\b",
+    re.I,
+)
+# A frequent historical drafting variant puts the column before the table
+# carrier (``in the second column in the Table ... there shall be added at the
+# end``), rather than saying ``at the end of the second column``.  Keep this
+# as a separate, bounded source-language production: it is used only while
+# recovering a carried BlockAmendment payload, never as a live-tree target
+# predicate.
+_SOURCE_PARENT_TABLE_LEADING_COLUMN_END_INSERT_RE = re.compile(
+    r"\bin\s+(?:the\s+)?"
+    r"(?:(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d+)\s+column)"
+    r"(?:\s+(?:in|of)\s+(?:(?:the|that)\s+)?table)?\b"
+    r".{0,320}?\b(?:add(?:ed)?|insert(?:ed)?)\s+at\s+the\s+end\b",
+    re.I,
+)
+_SOURCE_PARENT_OMIT_FOLLOWING_PROVISIONS_RE = re.compile(
+    r"\b(?:omit|repeal)\s+(?:the\s+)?following\s+provisions\b",
+    re.I,
+)
 
 
 class _TableCellSourceTargetContext(NamedTuple):
     source_names_containing_target: bool
     source_parent_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class UKSourceTableEntryFollowingReplacementContext:
+    """Typed witness for a direct-text table-column row expansion.
+
+    The source parent owns the action, affected table, relation anchor, and
+    physical column.  The direct ``Text`` child owns only the replacement
+    entries.  Keeping those facts together prevents the payload from being
+    mistaken for a whole-table or whole-provision replacement later in the
+    lowering pipeline.
+    """
+
+    source_parent_id: str
+    source_parent_instruction: str
+    source_parent_mode: str
+    source_table_section: str
+    source_anchor_text: str
+    source_anchor_normalized_text: str
+    column_index: int
+    payload_entries: tuple[str, ...]
+    payload_element_id: str
+    source_payload_shape: str
+    source_anchor_rule_id: str = UK_TABLE_ENTRY_ROW_REPLACE_SOURCE_ANCHOR_STEM_RULE_ID
+    rule_id: str = UK_TABLE_ENTRY_ROW_REPLACE_SOURCE_PARENT_RULE_ID
+
+    def selector_fields(self) -> dict[str, Any]:
+        return {
+            "source_parent_id": self.source_parent_id,
+            "source_parent_instruction": self.source_parent_instruction,
+            "source_parent_mode": self.source_parent_mode,
+            "source_table_section": self.source_table_section,
+            "source_anchor_text": self.source_anchor_text,
+            "source_anchor_normalized_text": self.source_anchor_normalized_text,
+            "source_anchor_rule_id": self.source_anchor_rule_id,
+            "source_payload_shape": self.source_payload_shape,
+            "source_payload_element_id": self.payload_element_id,
+            "source_parent_rule_id": self.rule_id,
+            "column_index": self.column_index,
+            "payload_entries": self.payload_entries,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -273,17 +674,139 @@ def _source_parent_table_instruction_text(
     extracted_el: Optional[ET._Element],
     source_root: Optional[ET._Element],
 ) -> tuple[str, str]:
-    """Return nearest source-local table instruction context for a carried child row."""
+    """Return nearest source-local table instruction context for a carried child row.
+
+    A carried payload must not inherit a table marker from an enclosing Part,
+    Body, or other broad container when the nearest provision-level instruction
+    is explicitly non-table.  Such containers often hold several sibling
+    amendments (one of which may happen to mention a table); using their
+    aggregate text can reroute an ordinary paragraph insertion into the table
+    replay lane.  If the nearest provision-level instruction is non-table, the
+    context search stops and returns no table witness.  A table instruction on
+    that same provision, or on a nearer payload carrier, remains admissible.
+    """
+    carried_text = ""
+    if extracted_el is not None:
+        carried_text = " ".join(_text_content(extracted_el).split()).strip()
     for ancestor in _source_ancestor_chain(source_root, extracted_el):
+        ancestor_tag = _tag(ancestor)
         instruction = " ".join(
             _source_local_instruction_text_for_carried_payload(ancestor).split()
         ).strip()
-        if not instruction:
+        if instruction and "table" in instruction.casefold():
+            return instruction, str(ancestor.get("id") or "")
+        # A child provision can own the entry/column grammar without naming
+        # the carrier (the enclosing provision may say ``In the Table in
+        # section 98 ...``).  Keep walking for that explicit carrier rather
+        # than treating the child grammar as a broad-table witness.
+        if instruction and source_local_instruction_is_table_context(
+            instruction,
+            carried_text,
+        ):
             continue
-        if "table" not in instruction.lower():
-            continue
-        return instruction, str(ancestor.get("id") or "")
+        if instruction and ancestor_tag in _UK_SOURCE_TABLE_CONTEXT_PROVISION_BOUNDARY_TAGS:
+            return "", ""
+        if ancestor_tag in _UK_SOURCE_TABLE_CONTEXT_BROAD_CONTAINER_TAGS:
+            return "", ""
     return "", ""
+
+
+def source_table_context_boundary_detail(
+    *,
+    extracted_el: Optional[ET._Element],
+    source_root: Optional[ET._Element],
+) -> dict[str, str] | None:
+    """Report a blocked outer table context for an ordinary child instruction.
+
+    This is an observation-only companion to
+    :func:`_source_parent_table_instruction_text`.  It identifies the source
+    shape in which a nearer provision-level instruction is non-table while a
+    broad outer ancestor mentions a table.  The detail lets lowering explain
+    why the table lane was deliberately not selected; it never grants replay
+    authority and never changes the returned operation.
+    """
+    carried_text = ""
+    if extracted_el is not None:
+        carried_text = " ".join(_text_content(extracted_el).split()).strip()
+    ancestors = _source_ancestor_chain(source_root, extracted_el)
+    boundary_index: int | None = None
+    boundary_instruction = ""
+    boundary_parent_id = ""
+    for index, ancestor in enumerate(ancestors):
+        ancestor_tag = _tag(ancestor)
+        instruction = " ".join(
+            _source_local_instruction_text_for_carried_payload(ancestor).split()
+        ).strip()
+        if (
+            instruction
+            and not source_local_instruction_is_table_context(
+                instruction,
+                carried_text,
+            )
+            and ancestor_tag in _UK_SOURCE_TABLE_CONTEXT_PROVISION_BOUNDARY_TAGS
+        ):
+            boundary_index = index
+            boundary_instruction = instruction[:400]
+            boundary_parent_id = str(ancestor.get("id") or ancestor.get("eId") or "")
+            break
+        if ancestor_tag in _UK_SOURCE_TABLE_CONTEXT_BROAD_CONTAINER_TAGS:
+            return None
+    if boundary_index is None:
+        return None
+    for ancestor in ancestors[boundary_index + 1 :]:
+        instruction = " ".join(
+            _source_local_instruction_text_for_carried_payload(ancestor).split()
+        ).strip()
+        if not source_local_instruction_is_table_context(
+            instruction,
+            carried_text,
+        ):
+            continue
+        return {
+            "rule_id": UK_TABLE_SOURCE_PARENT_CONTEXT_BOUNDARY_RULE_ID,
+            "boundary_parent_id": boundary_parent_id,
+            "boundary_instruction": boundary_instruction,
+            "outer_context_parent_id": str(
+                ancestor.get("id") or ancestor.get("eId") or ""
+            ),
+            "outer_context_instruction": instruction[:400],
+        }
+    return None
+
+
+def _source_parent_deictic_table_witness(
+    *,
+    extracted_text: Optional[str],
+    extracted_el: Optional[ET._Element],
+    source_root: Optional[ET._Element],
+) -> dict[str, Any] | None:
+    """Choose the source-local deictic witness matching the carried reference.
+
+    Some UK amendment XML presents a preceding ``Schedule ... to the Taxes
+    Act`` row.  The generic Act witness recognizer quite correctly records that
+    row as an Act-shaped witness, but a following child saying ``that Schedule``
+    must be resolved against the Schedule-shaped witness for the same row.  A
+    caller that picks the Act witness first therefore rejects an otherwise
+    source-proven selector even though the schedule antecedent is available.
+
+    This helper only selects between already-typed source witnesses; it never
+    derives a reference from raw prose or broadens the search.  A deictic
+    reference with no matching witness remains unresolved.
+    """
+    text = " ".join(str(extracted_text or "").split())
+    act_witness = _source_parent_deictic_act_witness(
+        extracted_el=extracted_el,
+        source_root=source_root,
+    )
+    schedule_witness = _source_parent_deictic_schedule_witness(
+        extracted_el=extracted_el,
+        source_root=source_root,
+    )
+    if re.search(r"\bthat\s+schedule\b", text, flags=re.I):
+        return schedule_witness
+    if re.search(r"\bthat\s+act\b", text, flags=re.I):
+        return act_witness
+    return act_witness or schedule_witness
 
 
 def _uk_table_child_structural_insert_detail(
@@ -536,6 +1059,231 @@ def _relating_cell_for_substitute_fragment(text: str) -> Optional[dict[str, str]
     return {"original": original, "replacement": replacement}
 
 
+def _canonical_uk_relating_entry_act(act_text: str) -> str:
+    """Canonicalize the act tail shared by a listed set of table anchors.
+
+    UK amendment prose commonly expands ``ITEPA 2003`` as ``the Income Tax
+    (Earnings and Pensions) Act 2003 (c. 1)`` in the affecting Act while the
+    table uses the abbreviation.  This is a source-language normalization,
+    not a replay guess: the section numbers and the common act tail remain
+    part of the typed selector and replay still requires a unique live row.
+    """
+    act = " ".join(str(act_text or "").split()).strip(" ,;.")
+    act = re.sub(r"\s*\(c\.\s*\d+\)\s*$", "", act, flags=re.I).strip()
+    if re.fullmatch(
+        r"(?:the\s+)?Income\s+Tax\s+\(Earnings\s+and\s+Pensions\)\s+Act\s+2003",
+        act,
+        flags=re.I,
+    ):
+        return "ITEPA 2003"
+    return act
+
+
+def _uk_statutory_citation_stem(text: str) -> str:
+    """Return the source-owned statutory stem for a qualified table row.
+
+    A source row may name ``section 234 of the principal Act`` while the live
+    table carries the same statutory entry with a parenthesised qualification,
+    such as ``section 234(7)(b), (8) and (9);``.  The stem is only carried as a
+    typed selector witness; replay still requires one unique physical row and
+    a delimiter after the number, so ``section 234A`` cannot alias ``section
+    234``.
+    """
+    candidate = " ".join(str(text or "").split()).strip(" ,;.")
+    match = re.match(
+        r"^(?:the\s+)?(?P<kind>sections?|paragraphs?)\s+"
+        r"(?P<label>[0-9]+[A-Za-z]*(?:\([0-9A-Za-z]+\))*)"
+        r"(?=$|[\s,;:.])",
+        candidate,
+        flags=re.I,
+    )
+    if match is None:
+        return ""
+    kind = str(match.group("kind") or "").lower()
+    singular_kind = "paragraph" if kind.startswith("paragraph") else "section"
+    return f"{singular_kind} {match.group('label')}"
+
+
+def _uk_regulations_citation_stem(text: str) -> str:
+    """Return a source-owned stem for a qualified ``regulations under`` row.
+
+    Older tables often print the regulatory section without the Act title,
+    while an amendment instruction identifies it as ``regulations under
+    section N of ...``.  The shared prefix is a typed citation identity only;
+    replay still requires one unique physical row and a delimiter after the
+    section label.
+    """
+    candidate = " ".join(str(text or "").split()).strip(" ,;.")
+    match = re.match(
+        r"^(?:the\s+)?regulations\s+under\s+(?P<kind>section|paragraph)\s+"
+        r"(?P<label>[0-9]+[A-Za-z]*(?:\([0-9A-Za-z]+\))*)"
+        r"(?=$|[\s,;:.])",
+        candidate,
+        flags=re.I,
+    )
+    if match is None:
+        return ""
+    return (
+        "regulations under "
+        f"{str(match.group('kind') or 'section').lower()} "
+        f"{match.group('label')}"
+    )
+
+
+def _uk_schedule_citation_stem(text: str) -> str:
+    """Return a source-owned stem for a qualified Schedule row.
+
+    Historical tables often retain ``Schedule 13;`` while a later amendment
+    identifies the same entry as ``Schedule 13 to the Taxes Act 1988``.  The
+    Schedule label is the only shared identity admitted here; replay still
+    requires one unique physical row and a delimiter after the label, so
+    ``Schedule 13A`` cannot alias ``Schedule 13``.
+    """
+    candidate = " ".join(str(text or "").split()).strip(" ,;.")
+    match = re.match(
+        r"^(?:the\s+)?Schedule\s+(?P<label>[0-9]+[A-Za-z]*)"
+        r"(?=$|[\s,;:.])",
+        candidate,
+        flags=re.I,
+    )
+    if match is None:
+        return ""
+    return f"Schedule {match.group('label')}"
+
+
+def _parse_uk_relating_entry_anchor_list(anchors_text: str) -> tuple[str, ...]:
+    """Parse a bounded ``sections 1, 2 and 3 of Act`` anchor list.
+
+    The parser intentionally accepts only a shared section/paragraph-number
+    list.  If the source does not expose that grammar, the caller leaves the
+    instruction as a typed residual rather than splitting arbitrary prose on
+    commas and risking a different legal target.
+    """
+    anchors = " ".join(str(anchors_text or "").split()).strip(" ,;.")
+    match = re.fullmatch(
+        r"(?P<kind>sections?|paragraphs?)\s+"
+        r"(?P<numbers>[0-9A-Za-z(),\s&and-]{1,700}?)\s+of\s+"
+        r"(?P<act>.+?)",
+        anchors,
+        flags=re.I,
+    )
+    if match is None:
+        return ()
+    kind = str(match.group("kind") or "section").lower()
+    singular_kind = "paragraph" if kind.startswith("paragraph") else "section"
+    numbers_text = str(match.group("numbers") or "")
+    numbers = tuple(_UK_RELATING_ENTRY_NUMBER_RE.findall(numbers_text))
+    if len(numbers) < 2:
+        # This lane is specifically for a multi-entry instruction.  A
+        # one-entry sentence has its own typed selector family.
+        return ()
+    act = _canonical_uk_relating_entry_act(str(match.group("act") or ""))
+    if not act:
+        return ()
+    return tuple(f"{singular_kind} {number} of {act}" for number in numbers)
+
+
+@dataclass(frozen=True, slots=True)
+class UKTableReferenceGroup:
+    """Typed source witness for a multi-reference table-cell substitution."""
+
+    source_text: str
+    anchors: tuple[str, ...]
+    act: str
+
+
+def _parse_uk_table_reference_group(original_text: str) -> UKTableReferenceGroup | None:
+    """Parse a shared-act reference list into exact physical-cell anchors.
+
+    The table source may say ``section 669 and 680 of the Taxes Act 1988``
+    while the live table cells contain only ``section 669`` and ``section
+    680``.  The shared-act list parser is deliberately reused here; if it
+    cannot prove one common section/paragraph kind and one common Act, the
+    caller keeps the original single-cell selector and replay will preserve a
+    typed residual rather than guessing how to split prose.
+    """
+    source_text = " ".join(str(original_text or "").split()).strip(" ,;.")
+    if not source_text:
+        return None
+    qualified_anchors = _parse_uk_relating_entry_anchor_list(source_text)
+    if len(qualified_anchors) < 2:
+        return None
+    stems: list[str] = []
+    acts: list[str] = []
+    for qualified_anchor in qualified_anchors:
+        stem = _uk_statutory_citation_stem(qualified_anchor)
+        if not stem:
+            return None
+        act_match = re.fullmatch(
+            r"(?:section|paragraph)\s+[0-9A-Za-z]+(?:\([^)]{1,80}\))*\s+of\s+(?P<act>.+)",
+            qualified_anchor,
+            flags=re.I,
+        )
+        if act_match is None:
+            return None
+        act = " ".join(str(act_match.group("act") or "").split()).strip(" ,;.")
+        if not act:
+            return None
+        stems.append(stem)
+        acts.append(act)
+    if len(set(stem.casefold() for stem in stems)) != len(stems):
+        # Duplicate source references are not a cell-group proof.  Leave the
+        # instruction in the ordinary exact-preimage lane so replay can reject
+        # it visibly instead of applying a duplicated replacement.
+        return None
+    normalized_acts = {act.casefold() for act in acts}
+    if len(normalized_acts) != 1:
+        return None
+    return UKTableReferenceGroup(
+        source_text=source_text,
+        anchors=tuple(stems),
+        act=acts[0],
+    )
+
+
+def _uk_table_entry_relating_cells_text_selector(
+    *,
+    target_ref: str,
+    target: LegalAddress,
+    extracted_text: Optional[str],
+    source_names_containing_target: bool,
+) -> dict[str, Any] | None:
+    """Recognize a source-owned multi-cell column substitution.
+
+    This is deliberately an inline *text* selector, not a row payload
+    selector.  The source names the relation anchors and target column but
+    does not carry replacement rows; replay must therefore resolve every row,
+    verify all selected cell preimages, and replace only the target cells.
+    """
+    text = " ".join((extracted_text or "").split())
+    match = _UK_RELATING_ENTRIES_COLUMN_SUBSTITUTION_RE.search(text)
+    if match is None:
+        return None
+    relating_texts = _parse_uk_relating_entry_anchor_list(match.group("anchors") or "")
+    column_index = _uk_ordinal_to_int(match.group("column_ordinal") or "")
+    replacement = " ".join(str(match.group("replacement") or "").split()).strip()
+    if len(relating_texts) < 2 or column_index is None or column_index < 1 or not replacement:
+        return None
+    return {
+        "rule_id": UK_TABLE_ENTRY_RELATING_CELLS_TEXT_RULE_ID,
+        "selector_mode": "unique_relating_cells",
+        "relating_texts": relating_texts,
+        # The drafting idiom says ``entries relating to`` rather than naming
+        # the relation column.  Preserve that scope explicitly: replay scans
+        # the named row's cells (including the target column) but never any
+        # other table.
+        "relation_scope": "row_any_cell",
+        "column_index": column_index,
+        "match_text": UK_TABLE_CELL_WHOLE_TEXT_SENTINEL,
+        "replacement_text": replacement,
+        "preimage_mode": "whole_cell_nonempty",
+        "table_label": "",
+        "original_target": str(target),
+        "target_ref": target_ref,
+        "source_names_containing_target": source_names_containing_target,
+    }
+
+
 def _uk_table_entry_inline_text_selector(
     *,
     target_ref: str,
@@ -555,6 +1303,30 @@ def _uk_table_entry_inline_text_selector(
         and not source_names_column
     ):
         return None
+    relating_cells_selector = _uk_table_entry_relating_cells_text_selector(
+        target_ref=target_ref,
+        target=target,
+        extracted_text=text,
+        source_names_containing_target=source_names_containing_target,
+    )
+    if relating_cells_selector is not None:
+        return relating_cells_selector
+    parent_relating_substitution = (
+        _uk_source_parent_table_entry_relating_substitution_text_patch_claim(
+            target_ref=target_ref,
+            target=target,
+            extracted_text=text,
+            extracted_el=extracted_el,
+            source_root=source_root,
+            target_names_table=target_names_table,
+            source_names_containing_target=source_names_containing_target,
+            source_parent_id="",
+        )
+        if extracted_el is not None and source_root is not None
+        else None
+    )
+    if parent_relating_substitution is not None:
+        return parent_relating_substitution
     column_entry_patch = _uk_table_column_entry_text_patch_claim(
         target_ref=target_ref,
         target=target,
@@ -683,6 +1455,16 @@ def _uk_table_entry_inline_text_selector(
             cell_fragment = _relating_cell_for_substitute_fragment(text)
             if cell_fragment is not None:
                 selector["match_text"] = cell_fragment["original"]
+            elif original_text:
+                # ``parse_fragment_substitution`` owns the typed quoted
+                # preimage for the older ``for the words X ... substituted
+                # the words Y`` drafting shell even when the narrower
+                # relating-cell quote helper does not match its wording.
+                selector["match_text"] = original_text
+            if selector.get("match_text"):
+                selector[
+                    "source_relating_anchor_preimage_rule_id"
+                ] = UK_TABLE_RELATING_ANCHOR_PREIMAGE_RULE_ID
             return selector
     relating_match = re.search(
         r"\bin\s+the\s+entry\s+relating\s+to\s+(?:the\s+)?(?P<relating>.*?)(?:,\s+for\b|,\s+after\b|,\s+omit\b|,\s+insert\b|$)",
@@ -727,6 +1509,12 @@ def _uk_table_entry_inline_text_selector(
             cell_fragment = _relating_cell_for_substitute_fragment(text)
             if cell_fragment is not None:
                 selector["match_text"] = cell_fragment["original"]
+            elif original_text:
+                selector["match_text"] = original_text
+            if selector.get("match_text"):
+                selector[
+                    "source_relating_anchor_preimage_rule_id"
+                ] = UK_TABLE_RELATING_ANCHOR_PREIMAGE_RULE_ID
             return selector
     column_first_entry_for_match = re.search(
         r"\bin\s+(?:the\s+)?"
@@ -983,7 +1771,11 @@ def _uk_table_column_entry_omission_text_patch_claim(
     entry = r"(?:entry\s+(?:relating\s+to|for)\s+(?P<entry>.*?))"
     patterns = (
         r"\bin\s+(?:the\s+)?" + column + r"(?:\s+of\s+(?:the\s+)?table)?\b"
-        r".*?\b(?:omit|repeal)\s+(?:the\s+)?" + entry + r"\s*(?:[.;,]|$)",
+        # Do not treat a comma inside a parenthesized section list as the end
+        # of the relating entry (e.g. ``566(1), (2) or (2A)``).  A source
+        # clause terminator is a full stop/semicolon or the end of the row;
+        # later punctuation is retained in the typed full-cell preimage.
+        r".*?\b(?:omit|repeal)\s+(?:the\s+)?" + entry + r"\s*(?:[.;]|$)",
         r"\bin\s+(?:the\s+)?" + column + r"(?:\s+of\s+(?:the\s+)?table)?\b"
         r".*?\b(?:the\s+)?" + entry + r"\s+(?:is|shall\s+be)\s+(?:omitted|repealed)\b",
     )
@@ -1007,6 +1799,20 @@ def _uk_table_column_entry_omission_text_patch_claim(
         )
         if source_previous_column_claim is not None:
             return source_previous_column_claim
+        source_single_parent_claim = (
+            _uk_source_parent_single_table_column_entry_omission_text_patch_claim(
+                target_ref=target_ref,
+                target=target,
+                extracted_text=text,
+                extracted_el=extracted_el,
+                source_root=source_root,
+                target_names_table=target_names_table,
+                source_names_containing_target=source_names_containing_target,
+                source_parent_id=source_parent_id,
+            )
+        )
+        if source_single_parent_claim is not None:
+            return source_single_parent_claim
         source_parent_claim = _uk_source_parent_table_column_entry_omission_text_patch_claim(
             target_ref=target_ref,
             target=target,
@@ -1029,7 +1835,19 @@ def _uk_table_column_entry_omission_text_patch_claim(
             source_names_containing_target=source_names_containing_target,
             source_parent_id=source_parent_id,
         )
-    if _UK_THAT_ACT_SCHEDULE_COLUMN_RE.search(text):
+    # ``that Act`` is safe only when the source-local deictic resolver found a
+    # named preceding Act.  The old unconditional rejection made the typed
+    # witness emitted by the parent-scoped lanes unusable for the direct
+    # single-entry form; the no-witness case must remain a residual.
+    deictic_witness = _source_parent_deictic_table_witness(
+        extracted_text=text,
+        extracted_el=extracted_el,
+        source_root=source_root,
+    )
+    if (
+        _UK_THAT_ACT_SCHEDULE_COLUMN_RE.search(text)
+        and deictic_witness is None
+    ):
         return None
     if _UK_ENTRIES_RE.search(text):
         return None
@@ -1043,13 +1861,30 @@ def _uk_table_column_entry_omission_text_patch_claim(
         " ".join((match.group("entry") or "").split()).strip(" ,;."),
         flags=re.I,
     ).strip(" ,;.")
-    if (
-        column_index is None
-        or column_index < 1
-        or not entry_text
-        or _UK_THAT_ACT_SCHEDULE_COLUMN_RE.search(entry_text)
-    ):
+    if column_index is None or column_index < 1 or not entry_text:
         return None
+    if _UK_THAT_ACT_SCHEDULE_COLUMN_RE.search(entry_text):
+        antecedent = str(
+            (deictic_witness or {}).get("source_deictic_antecedent_text") or ""
+        )
+        # Resolve only the two Act forms witnessed by this source family.  The
+        # result is still a full-cell selector and replay must find exactly one
+        # live preimage; this normalization does not invent a row.
+        if re.search(r"\bTaxes\s+Act\s+1988\b", antecedent, flags=re.I):
+            entry_text = re.sub(
+                r"\bthat\s+Act\b", "the Taxes Act 1988", entry_text, flags=re.I
+            )
+        elif re.search(
+            r"\bIncome\s+and\s+Corporation\s+Taxes\s+Act\s+1988\b",
+            antecedent,
+            flags=re.I,
+        ):
+            entry_text = re.sub(r"\bthat\s+Act\b", "ICTA", entry_text, flags=re.I)
+        else:
+            return None
+        entry_text = " ".join(entry_text.split()).strip(" ,;.")
+        if not entry_text or _UK_THAT_ACT_SCHEDULE_COLUMN_RE.search(entry_text):
+            return None
     return {
         "rule_id": UK_TABLE_COLUMN_ENTRY_OMISSION_TEXT_RULE_ID,
         "selector_mode": "unique_column_text",
@@ -1064,6 +1899,7 @@ def _uk_table_column_entry_omission_text_patch_claim(
         "table_column_entry_action": "delete_entry_text",
         "text_patch_original": entry_text,
         "text_patch_replacement": "",
+        **(deictic_witness or {}),
     }
 
 
@@ -1165,6 +2001,258 @@ def _source_previous_table_column_context(
     return None
 
 
+def _uk_source_parent_single_table_column_entry_omission_text_patch_claim(
+    *,
+    target_ref: str,
+    target: LegalAddress,
+    extracted_text: str,
+    extracted_el: Optional[ET._Element],
+    source_root: Optional[ET._Element],
+    target_names_table: bool,
+    source_names_containing_target: bool,
+    source_parent_id: str,
+) -> dict[str, Any] | None:
+    """Extract a singular child omission governed by a parent column clause.
+
+    A common XML shape carries the table carrier and column only on a parent
+    row (``in the first column of the Table—``), while each child row says
+    simply ``omit the entry relating to X``.  The child text is the complete
+    source action; the parent contributes only the explicit column scope.  We
+    therefore admit this lane only when both pieces are present in the same
+    source ancestor chain and retain the parent as a witness.
+    """
+    if extracted_el is None:
+        return None
+    deictic_witness = _source_parent_deictic_table_witness(
+        extracted_text=extracted_text,
+        extracted_el=extracted_el,
+        source_root=source_root,
+    )
+    if (
+        _UK_THAT_ACT_SCHEDULE_COLUMN_RE.search(extracted_text)
+        and deictic_witness is None
+    ):
+        return None
+    child_text = _strip_source_row_leading_label(extracted_text, extracted_el).strip()
+    match = _UK_SOURCE_PARENT_SINGLE_TABLE_COLUMN_ENTRY_OMISSION_RE.search(child_text)
+    if match is None:
+        return None
+    entry_text = " ".join((match.group("entry") or "").split()).strip(" ,;.")
+    if (
+        not entry_text
+        or (
+            _UK_THAT_ACT_SCHEDULE_COLUMN_RE.search(entry_text)
+            and deictic_witness is None
+        )
+    ):
+        return None
+    for ancestor in _source_ancestor_chain(source_root, extracted_el):
+        lead_text = _source_local_instruction_text_for_carried_payload(ancestor)
+        lead_text = " ".join(str(lead_text or "").split()).strip()
+        if not lead_text or "table" not in lead_text.lower():
+            continue
+        parent_names_target = _source_names_containing_target_for_table_cell(
+            _normalized_element_text(ancestor),
+            target,
+        )
+        if not target_names_table and not parent_names_target:
+            continue
+        column_match = _UK_SOURCE_PARENT_SINGLE_TABLE_COLUMN_RE.search(lead_text)
+        if column_match is None:
+            continue
+        column_token = (
+            column_match.group("column_ordinal")
+            or column_match.group("column_number")
+        )
+        column_index = _uk_ordinal_to_int(column_token or "")
+        if column_index is None or column_index < 1:
+            continue
+        resolved_parent_id = str(
+            ancestor.get("id") or ancestor.get("eId") or source_parent_id
+        )
+        return {
+            "rule_id": UK_SOURCE_PARENT_SINGLE_TABLE_COLUMN_ENTRY_OMISSION_TEXT_RULE_ID,
+            "selector_mode": "unique_column_text",
+            "column_index": column_index,
+            "match_text": entry_text,
+            "match_scope": "full_cell",
+            "table_label": "",
+            "original_target": str(target),
+            "target_ref": target_ref,
+            "source_names_containing_target": source_names_containing_target
+            or parent_names_target,
+            "source_parent_id": resolved_parent_id,
+            "source_parent_instruction": lead_text,
+            "source_parent_mode": "single_entry_relating_to",
+            "table_column_entry_action": "delete_entry_text",
+            "text_patch_original": entry_text,
+            "text_patch_replacement": "",
+            **(deictic_witness or {}),
+        }
+    return None
+
+
+def _uk_source_parent_table_entry_relating_substitution_text_patch_claim(
+    *,
+    target_ref: str,
+    target: LegalAddress,
+    extracted_text: str,
+    extracted_el: Optional[ET._Element],
+    source_root: Optional[ET._Element],
+    target_names_table: bool,
+    source_names_containing_target: bool,
+    source_parent_id: str,
+) -> dict[str, Any] | None:
+    """Extract a child substitution owned by a source parent column clause.
+
+    The UK XML for a table amendment often stores ``In the first column—`` on
+    a parent ``P2para`` and the executable child only says ``for the entry
+    relating to X substitute “Y”``.  The parent is admitted only with a
+    separate ancestor witness naming the affected section's Table; the child
+    supplies the row relation and replacement.  Replay receives a typed
+    whole-cell preimage marker so it cannot turn the child fragment into a
+    broad host-text replacement.
+    """
+    if extracted_el is None or source_root is None:
+        return None
+    child_text = _strip_source_row_leading_label(extracted_text, extracted_el).strip()
+    match = _UK_SOURCE_PARENT_TABLE_ENTRY_RELATING_SUBSTITUTION_RE.search(child_text)
+    if match is None:
+        return None
+    source_relating_text = " ".join(str(match.group("relating") or "").split()).strip(
+        " ,;."
+    )
+    replacement = " ".join(str(match.group("replacement") or "").split()).strip()
+    if not source_relating_text or not replacement:
+        return None
+
+    deictic_witness = _source_parent_deictic_table_witness(
+        extracted_text=extracted_text,
+        extracted_el=extracted_el,
+        source_root=source_root,
+    )
+    if (
+        _UK_THAT_ACT_SCHEDULE_COLUMN_RE.search(source_relating_text)
+        and deictic_witness is None
+    ):
+        return None
+
+    # Keep the source spelling as evidence, but normalize only named UK Act
+    # aliases that the live table conventionally abbreviates.  A deictic
+    # ``that Act`` is normalized only when the source-local preceding sibling
+    # names the corresponding Act; otherwise this lane remains blocked.
+    relating_text = source_relating_text
+    relating_text = re.sub(
+        r"\bthe\s+Income\s+and\s+Corporation\s+Taxes\s+Act\s+1988\b",
+        "ICTA",
+        relating_text,
+        flags=re.I,
+    )
+    relating_text = re.sub(
+        r"\bthe\s+Finance\s+Act\s+1989\b",
+        "FA 1989",
+        relating_text,
+        flags=re.I,
+    )
+    if re.search(r"\bthat\s+Act\b", relating_text, flags=re.I):
+        antecedent = str((deictic_witness or {}).get("source_deictic_antecedent_text") or "")
+        if re.search(
+            r"\bIncome\s+and\s+Corporation\s+Taxes\s+Act\s+1988\b",
+            antecedent,
+            flags=re.I,
+        ):
+            relating_text = re.sub(r"\bthat\s+Act\b", "ICTA", relating_text, flags=re.I)
+        else:
+            return None
+    relating_text = " ".join(relating_text.split()).strip(" ,;.")
+    if not relating_text:
+        return None
+
+    ancestors = _source_ancestor_chain(source_root, extracted_el)
+    table_witness: tuple[ET._Element, str] | None = None
+    table_witness_with_id: tuple[ET._Element, str] | None = None
+    for ancestor in ancestors:
+        ancestor_text = _normalized_element_text(ancestor)
+        if (
+            "table" in ancestor_text.lower()
+            and _source_names_containing_target_for_table_cell(ancestor_text, target)
+        ):
+            if table_witness is None:
+                table_witness = (ancestor, ancestor_text)
+            if ancestor.get("id") or ancestor.get("eId"):
+                table_witness_with_id = (ancestor, ancestor_text)
+                break
+    if table_witness_with_id is not None:
+        table_witness = table_witness_with_id
+    if table_witness is not None and not (
+        table_witness[0].get("id") or table_witness[0].get("eId")
+    ) and (source_root.get("id") or source_root.get("eId")):
+        source_root_text = _normalized_element_text(source_root)
+        if (
+            "table" in source_root_text.lower()
+            and _source_names_containing_target_for_table_cell(source_root_text, target)
+        ):
+            table_witness = (source_root, source_root_text)
+    if table_witness is None:
+        source_root_text = _normalized_element_text(source_root)
+        if (
+            "table" in source_root_text.lower()
+            and _source_names_containing_target_for_table_cell(source_root_text, target)
+        ):
+            table_witness = (source_root, source_root_text)
+    if table_witness is None or not (target_names_table or source_names_containing_target):
+        return None
+
+    for ancestor in ancestors:
+        parent_instruction = _source_local_instruction_text_for_carried_payload(ancestor)
+        parent_instruction = " ".join(str(parent_instruction or "").split()).strip()
+        if not parent_instruction:
+            continue
+        column_match = _UK_SOURCE_PARENT_TABLE_COLUMN_RE.search(parent_instruction)
+        if column_match is None:
+            continue
+        column_token = (
+            column_match.group("column_ordinal")
+            or column_match.group("column_number")
+        )
+        column_index = _uk_ordinal_to_int(column_token or "")
+        if column_index is None or column_index < 1:
+            continue
+        witness_ancestor, witness_text = table_witness
+        resolved_parent_id = str(
+            ancestor.get("id")
+            or ancestor.get("eId")
+            or source_parent_id
+        )
+        return {
+            "rule_id": UK_SOURCE_PARENT_TABLE_ENTRY_RELATING_SUBSTITUTION_TEXT_RULE_ID,
+            "selector_mode": "unique_relating_cell",
+            "column_index": column_index,
+            "relating_text": relating_text,
+            "source_relating_text": source_relating_text,
+            "match_text": UK_TABLE_CELL_WHOLE_TEXT_SENTINEL,
+            "match_scope": "full_cell",
+            "preimage_mode": "whole_cell_nonempty",
+            "replacement_text": replacement,
+            "table_label": "",
+            "original_target": str(target),
+            "target_ref": target_ref,
+            "source_names_containing_target": source_names_containing_target,
+            "source_parent_id": resolved_parent_id,
+            "source_parent_instruction": parent_instruction,
+            "source_parent_mode": "single_entry_relating_to",
+            "source_table_witness_id": str(
+                witness_ancestor.get("id") or witness_ancestor.get("eId") or ""
+            ),
+            "source_table_witness_text": witness_text[:500],
+            "table_column_entry_action": "replace_entry",
+            "text_patch_original": UK_TABLE_CELL_WHOLE_TEXT_SENTINEL,
+            "text_patch_replacement": replacement,
+            **(deictic_witness or {}),
+        }
+    return None
+
+
 def _uk_source_parent_table_column_entry_omission_text_patch_claim(
     *,
     target_ref: str,
@@ -1177,13 +2265,24 @@ def _uk_source_parent_table_column_entry_omission_text_patch_claim(
     source_parent_id: str,
 ) -> dict[str, Any] | None:
     """Extract one child row from a parent `omit the entries relating to-` group."""
-    if extracted_el is None or _UK_THAT_ACT_SCHEDULE_COLUMN_RE.search(extracted_text):
+    deictic_witness = _source_parent_deictic_table_witness(
+        extracted_text=extracted_text,
+        extracted_el=extracted_el,
+        source_root=source_root,
+    )
+    if extracted_el is None or (
+        _UK_THAT_ACT_SCHEDULE_COLUMN_RE.search(extracted_text)
+        and deictic_witness is None
+    ):
         return None
     entry_text = _strip_source_row_leading_label(extracted_text, extracted_el).strip(" ,;.")
     if (
         not entry_text
         or _UK_TABLE_TEXT_MUTATION_VERB_RE.search(entry_text)
-        or _UK_THAT_ACT_SCHEDULE_COLUMN_RE.search(entry_text)
+        or (
+            _UK_THAT_ACT_SCHEDULE_COLUMN_RE.search(entry_text)
+            and deictic_witness is None
+        )
     ):
         return None
     for ancestor in _source_ancestor_chain(source_root, extracted_el):
@@ -1243,6 +2342,7 @@ def _uk_source_parent_table_column_entry_omission_text_patch_claim(
             "table_column_entry_action": "delete_entry_text",
             "text_patch_original": entry_text,
             "text_patch_replacement": "",
+            **(deictic_witness or {}),
         }
     return None
 
@@ -1259,13 +2359,29 @@ def _uk_source_parent_table_column_entry_omitted_child_fragment_claim(
     source_parent_id: str,
 ) -> dict[str, Any] | None:
     """Extract child fragments governed by a parent `shall be omitted` sentence."""
-    if extracted_el is None or _UK_THAT_ACT_SCHEDULE_COLUMN_RE.search(extracted_text):
+    deictic_witness = _source_parent_deictic_table_witness(
+        extracted_text=extracted_text,
+        extracted_el=extracted_el,
+        source_root=source_root,
+    )
+    if deictic_witness is None:
+        deictic_witness = _source_parent_deictic_schedule_witness(
+            extracted_el=extracted_el,
+            source_root=source_root,
+        )
+    if extracted_el is None or (
+        _UK_THAT_ACT_SCHEDULE_COLUMN_RE.search(extracted_text)
+        and deictic_witness is None
+    ):
         return None
     child_text = _strip_source_row_leading_label(extracted_text, extracted_el).strip(" ,;.")
     if (
         not child_text
         or _UK_TABLE_TEXT_MUTATION_VERB_RE.search(child_text)
-        or _UK_THAT_ACT_SCHEDULE_COLUMN_RE.search(child_text)
+        or (
+            _UK_THAT_ACT_SCHEDULE_COLUMN_RE.search(child_text)
+            and deictic_witness is None
+        )
     ):
         return None
     column = (
@@ -1275,7 +2391,8 @@ def _uk_source_parent_table_column_entry_omitted_child_fragment_claim(
     match = re.search(
         r"\bin\s+(?:the\s+)?"
         + column
-        + r"\b,\s*(?:the\s+)?entry\s+(?:relating\s+to|for)\s+(?P<entry>.+)$",
+        + r"(?:\s+of\s+(?:the\s+)?table)?\b,\s*(?:the\s+)?entry\s+"
+        r"(?:relating\s+to|for)\s+(?P<entry>.+)$",
         child_text,
         flags=re.I,
     )
@@ -1293,10 +2410,50 @@ def _uk_source_parent_table_column_entry_omitted_child_fragment_claim(
         column_index is None
         or column_index < 1
         or not entry_text
-        or _UK_THAT_ACT_SCHEDULE_COLUMN_RE.search(entry_text)
+        or (
+            _UK_THAT_ACT_SCHEDULE_COLUMN_RE.search(entry_text)
+            and deictic_witness is None
+        )
     ):
         return None
-    for ancestor in _source_ancestor_chain(source_root, extracted_el):
+    if re.search(r"\bthat\s+Schedule\b", entry_text, flags=re.I):
+        # ``that Schedule`` is admitted only with a preceding, source-local
+        # Schedule witness.  Keep the original surface in the carried source
+        # text, but normalize the typed preimage to the witnessed reference so
+        # replay can resolve the exact historical cell without re-reading raw
+        # prose later in the pipeline.
+        if (
+            deictic_witness is None
+            or str(deictic_witness.get("source_deictic_antecedent_kind") or "")
+            != "schedule"
+        ):
+            return None
+        reference = str(
+            deictic_witness.get("source_deictic_reference") or ""
+        ).strip()
+        if not reference:
+            return None
+        entry_text = re.sub(
+            r"\bthat\s+Schedule\b",
+            reference,
+            entry_text,
+            flags=re.I,
+        )
+        entry_text = " ".join(entry_text.split()).strip(" ,;.")
+        if not entry_text or re.search(r"\bthat\s+Schedule\b", entry_text, flags=re.I):
+            return None
+    ancestors = _source_ancestor_chain(source_root, extracted_el)
+    omission_parent: tuple[ET._Element, str] | None = None
+    if target_names_table or source_names_containing_target:
+        for ancestor in ancestors:
+            instruction = _source_local_instruction_text_for_carried_payload(ancestor)
+            if not instruction:
+                instruction = _source_text_before_extracted_child(ancestor, extracted_el)
+            instruction = " ".join(str(instruction or "").split()).strip()
+            if _SOURCE_PARENT_OMIT_FOLLOWING_PROVISIONS_RE.search(instruction):
+                omission_parent = (ancestor, instruction)
+                break
+    for ancestor in ancestors:
         parent_text = _normalized_element_text(ancestor)
         parent_names_target = _source_names_containing_target_for_table_cell(parent_text, target)
         if not target_names_table and not parent_names_target:
@@ -1305,9 +2462,15 @@ def _uk_source_parent_table_column_entry_omitted_child_fragment_claim(
         if child_index < 0:
             continue
         suffix = parent_text[child_index : child_index + 1000]
-        if _UK_OMISSION_SUFFIX_RE.search(suffix) is None:
+        suffix_proves_omission = _UK_OMISSION_SUFFIX_RE.search(suffix) is not None
+        if not suffix_proves_omission and omission_parent is None:
             continue
-        resolved_parent_id = str(ancestor.get("id") or ancestor.get("eId") or source_parent_id)
+        claim_parent, claim_instruction = (
+            omission_parent if omission_parent is not None else (ancestor, parent_text[:500])
+        )
+        resolved_parent_id = str(
+            claim_parent.get("id") or claim_parent.get("eId") or source_parent_id
+        )
         return {
             "rule_id": UK_SOURCE_PARENT_TABLE_COLUMN_ENTRY_OMISSION_TEXT_RULE_ID,
             "selector_mode": "unique_column_text",
@@ -1319,12 +2482,17 @@ def _uk_source_parent_table_column_entry_omitted_child_fragment_claim(
             "target_ref": target_ref,
             "source_names_containing_target": source_names_containing_target or parent_names_target,
             "source_parent_id": resolved_parent_id,
-            "source_parent_instruction": parent_text[:500],
-            "source_parent_mode": "omitted_child_fragment",
+            "source_parent_instruction": claim_instruction[:500],
+            "source_parent_mode": (
+                "omitted_following_provisions"
+                if omission_parent is not None and not suffix_proves_omission
+                else "omitted_child_fragment"
+            ),
             "table_column_entry_action": "delete_entry_text",
-            "text_patch_original": entry_text,
-            "text_patch_replacement": "",
-        }
+                "text_patch_original": entry_text,
+                "text_patch_replacement": "",
+                **(deictic_witness or {}),
+            }
     return None
 
 
@@ -1495,6 +2663,42 @@ def _uk_table_target_column_text_patch_claim(
             table_column_text_action = "delete_text"
     if not original or (not replacement and table_column_text_action != "delete_text"):
         return None
+    reference_group = (
+        _parse_uk_table_reference_group(original)
+        if references_match is not None
+        else None
+    )
+    if reference_group is not None and replacement:
+        # The source parser has proved a shared-act reference list.  Preserve
+        # the original wording as evidence, but carry only the typed citation
+        # stems to replay: the enacted table commonly stores each reference in
+        # a separate cell without the Act tail.  Replay resolves every named
+        # row and performs an all-or-nothing whole-cell preimage check.
+        return {
+            "rule_id": UK_TABLE_REFERENCE_GROUP_CELLS_TEXT_RULE_ID,
+            "selector_mode": "unique_relating_cells",
+            "relating_texts": reference_group.anchors,
+            # ``references to`` names the cells in the stated column.  Search
+            # that exact physical column rather than letting a citation in a
+            # sibling consequence cell authorize the row.
+            "relation_scope": "column",
+            "relation_column_index": column_index,
+            "column_index": column_index,
+            "match_text": UK_TABLE_CELL_WHOLE_TEXT_SENTINEL,
+            "preimage_mode": "whole_cell_nonempty",
+            "replacement_text": replacement,
+            "source_reference_group": True,
+            "source_reference_group_text": reference_group.source_text,
+            "source_reference_group_act": reference_group.act,
+            "table_label": "",
+            "original_target": str(target),
+            "target_ref": target_ref,
+            "source_names_containing_target": source_names_containing_target,
+            "source_parent_id": source_parent_id,
+            "table_column_text_action": "replace_reference_group",
+            "text_patch_original": original,
+            "text_patch_replacement": replacement,
+        }
     return {
         "rule_id": UK_TABLE_COLUMN_TEXT_PATCH_RULE_ID,
         "selector_mode": "unique_column_text",
@@ -1519,6 +2723,578 @@ def _uk_table_target_column_text_patch_claim(
     }
 
 
+def _source_parent_table_end_insert_context(
+    *,
+    extracted_el: ET._Element,
+    source_root: ET._Element,
+    extracted_text: str,
+) -> tuple[str, str, str] | None:
+    """Recover a table-column end-insert instruction owning a payload list.
+
+    UK source XML commonly puts the operative sentence on a parent ``P1para``
+    and leaves a ``BlockAmendment`` with only the inserted ``P2para`` rows.
+    The ordinary payload-only path intentionally refuses to infer a table
+    placement from that fragment.  This helper admits only the narrow,
+    source-owned ``at the end of <column> of the table add/insert`` shape, so
+    the existing row-list selector can consume the parent instruction and
+    still validate the payload shape.
+    """
+    if not extracted_text or _tag(extracted_el) not in {"BlockAmendment", "InlineAmendment"}:
+        return None
+    ancestors = _source_ancestor_chain(source_root, extracted_el)
+    if not ancestors:
+        return None
+    for ancestor_index, ancestor in enumerate(ancestors):
+        instruction = _source_local_instruction_text_for_carried_payload(ancestor)
+        if not instruction:
+            instruction = _source_text_before_extracted_child(ancestor, extracted_el)
+        instruction = " ".join(str(instruction or "").split()).strip()
+        if not instruction:
+            continue
+        # The nearest non-empty source instruction owns the carried payload.
+        # Do not search a broad Part/Body ancestor after a nearer provision-level
+        # instruction failed the exact table-column shape: an enclosing Act can
+        # contain unrelated table amendments, and admitting one here would
+        # silently reroute a normal structural insert into the table lane.
+        if "table" not in instruction.lower():
+            return None
+        match = _SOURCE_PARENT_TABLE_COLUMN_END_INSERT_RE.search(instruction)
+        source_parent_mode = "table_column_end_insert"
+        if match is None:
+            match = _SOURCE_PARENT_TABLE_COLUMN_INSERT_AT_END_RE.search(instruction)
+        if match is None:
+            match = _SOURCE_PARENT_TABLE_LEADING_COLUMN_END_INSERT_RE.search(instruction)
+            source_parent_mode = "table_leading_column_end_insert"
+        if match is None:
+            match = _SOURCE_PARENT_TABLE_END_INSERT_RE.search(instruction)
+            source_parent_mode = "table_end_insert"
+        if match is None:
+            return None
+        # The parent helper may return the whole ``P1para`` text, including
+        # the payload children.  Keep only the operative lead before joining
+        # it to the extracted payload so the selector cannot duplicate rows.
+        instruction_surface = instruction
+        instruction = instruction_surface[: match.end()].strip()
+        trailing = (
+            instruction_surface[match.end() :].lstrip()
+            if match.end() < len(instruction_surface)
+            else ""
+        )
+        if trailing.startswith(("—", "–", "-")):
+            instruction = f"{instruction}{trailing[0]}"
+        parent_id = str(ancestor.get("id") or ancestor.get("eId") or "")
+        if not parent_id:
+            parent_id = next(
+                (
+                    str(candidate.get("id") or candidate.get("eId"))
+                    for candidate in ancestors[ancestor_index + 1 :]
+                    if candidate.get("id") or candidate.get("eId")
+                ),
+                "",
+            )
+        return instruction, parent_id, source_parent_mode
+    return None
+
+
+def _source_parent_deictic_act_witness(
+    *,
+    extracted_el: Optional[ET._Element],
+    source_root: Optional[ET._Element],
+) -> dict[str, str] | None:
+    """Return a direct preceding sibling that resolves ``that Act``.
+
+    A deictic table row is admissible only when the same source container has
+    already named the Act in an immediately preceding row.  This keeps the
+    recovery source-local: an unrelated outer paragraph or a bare synthetic
+    ``that Act`` fragment cannot authorize a cell mutation.
+    """
+    if extracted_el is None or source_root is None:
+        return None
+    for ancestor in _source_ancestor_chain(source_root, extracted_el):
+        children = list(ancestor)
+        if extracted_el not in children:
+            continue
+        # ``that Act`` is resolved against the nearest preceding named Act in
+        # the same source container.  Walking from the beginning lets an
+        # earlier carrier such as ``Taxes Management Act 1970`` hijack a later
+        # clause whose immediately preceding sibling names ``Taxes Act 1988``;
+        # that turns a valid deictic table entry into a false residual.
+        for sibling in reversed(children[: children.index(extracted_el)]):
+            if _tag(sibling) not in {"P1", "P2", "P3", "P4", "Para", "Item"}:
+                continue
+            sibling_text = _normalized_element_text(sibling)
+            match = _UK_EXPLICIT_NAMED_ACT_REFERENCE_RE.search(sibling_text)
+            if match is None:
+                continue
+            return {
+                "source_deictic_antecedent_id": str(
+                    sibling.get("id") or sibling.get("eId") or ""
+                ),
+                "source_deictic_antecedent_text": sibling_text[:400],
+                "source_deictic_antecedent_kind": "act",
+                "source_deictic_context": "preceding_source_sibling_named_act",
+                "source_deictic_reference": match.group(0),
+            }
+        # Do not use an outer ancestor's aggregate text as a witness when the
+        # extracted row is not its direct child.
+    return None
+
+
+def _source_parent_deictic_schedule_witness(
+    *,
+    extracted_el: Optional[ET._Element],
+    source_root: Optional[ET._Element],
+) -> dict[str, str] | None:
+    """Return a preceding sibling that resolves ``that Schedule``.
+
+    UK amendment XML frequently splits a table omission into sibling rows:
+    one row names ``Schedule N to ...`` and the next says ``that Schedule``.
+    The witness is deliberately source-local and nearest-first, mirroring the
+    Act resolver above.  It is evidence for normalization only; replay still
+    requires the normalized full-cell preimage to be present and unique.
+    """
+    if extracted_el is None or source_root is None:
+        return None
+    for ancestor in _source_ancestor_chain(source_root, extracted_el):
+        children = list(ancestor)
+        if extracted_el not in children:
+            continue
+        for sibling in reversed(children[: children.index(extracted_el)]):
+            if _tag(sibling) not in {"P1", "P2", "P3", "P4", "Para", "Item"}:
+                continue
+            sibling_text = _normalized_element_text(sibling)
+            match = _UK_EXPLICIT_NAMED_SCHEDULE_REFERENCE_RE.search(sibling_text)
+            if match is None:
+                continue
+            return {
+                "source_deictic_antecedent_id": str(
+                    sibling.get("id") or sibling.get("eId") or ""
+                ),
+                "source_deictic_antecedent_text": sibling_text[:400],
+                "source_deictic_antecedent_kind": "schedule",
+                "source_deictic_context": "preceding_source_sibling_named_schedule",
+                "source_deictic_reference": " ".join(match.group(0).split()).strip(" ,;."),
+            }
+        # Do not use an outer ancestor's aggregate text as a witness when the
+        # extracted row is not its direct child.
+    return None
+
+
+def bind_uk_table_row_selector_source_witness(
+    selector: dict[str, Any],
+    *,
+    effect_target_title: str = "",
+    extracted_el: Optional[ET._Element] = None,
+    source_root: Optional[ET._Element] = None,
+) -> dict[str, Any]:
+    """Bind source-local citation witnesses onto a typed row selector.
+
+    UK table amendments often split an executable anchor across two source
+    clauses: a preceding sibling names an Act/Schedule and the operative row
+    says ``that Act``/``that Schedule``; distributed list clauses may also leave
+    a syntactic trailing ``, and`` on the first row anchor.  The parser already
+    owns these witnesses.  This helper only carries a deterministic normalized
+    anchor forward; replay still requires one exact live row and records the
+    normalization as an observation.
+
+    ``principal Act`` is admitted only when the same source-parent instruction
+    explicitly names the affected statute title.  This prevents a generic
+    drafting phrase from being rebound to an unrelated act merely because a
+    target title is available in metadata.
+    """
+    if not selector:
+        return selector
+    bound = dict(selector)
+    relating = " ".join(str(selector.get("relating_text") or "").split()).strip()
+    if not relating:
+        return selector
+    original_relating = relating
+    alias_kinds: list[str] = []
+    source_parent_instruction = " ".join(
+        str(selector.get("source_parent_instruction") or "").split()
+    ).strip()
+
+    # The source-parent witness is already typed by extraction; carry the
+    # target title only when that exact title is present in the source formula.
+    target_title = " ".join(str(effect_target_title or "").split()).strip(" ,;.")
+    source_target_title_witness = ""
+    if target_title and source_parent_instruction:
+        parent_folded = source_parent_instruction.casefold()
+        title_folded = target_title.casefold()
+        if title_folded in parent_folded:
+            source_target_title_witness = "source_parent_instruction_explicit_target_title"
+            bound["source_target_title"] = target_title
+            bound["source_target_title_witness"] = source_target_title_witness
+
+    # A distributed paragraph may put the table carrier on an enclosing
+    # instruction (for example, ``In the Table in section 98 ...``) while the
+    # extracted child says only ``after the entry in the first column ...``.
+    # Carry that source-local context forward only when it names the same
+    # target section; this is evidence for choosing a unique descendant table,
+    # never a live-tree search fallback.
+    if (
+        not bool(bound.get("source_names_table"))
+        and extracted_el is not None
+        and source_root is not None
+    ):
+        source_table_context, source_table_context_parent_id = (
+            _source_parent_table_instruction_text(
+                extracted_el=extracted_el,
+                source_root=source_root,
+            )
+        )
+        # The row selector's target is carried as ``original_target``; the
+        # enclosing ``target`` is intentionally not serialized into the
+        # selector.  Recover only the section label explicitly present in the
+        # original typed target string (``section:98`` or ``s. 98 Table``).
+        original_target = " ".join(
+            str(bound.get("original_target") or bound.get("target_ref") or "").split()
+        )
+        target_section_match = re.search(
+            r"(?:section\s*[:.]?\s*|\bs\.\s*)(?P<section>[0-9]+[A-Za-z]*)\b",
+            original_target,
+            flags=re.I,
+        )
+        source_section_label = (
+            target_section_match.group("section")
+            if target_section_match is not None
+            else ""
+        )
+        if (
+            source_table_context
+            and source_section_label
+            and _source_text_names_section_label(
+                source_table_context,
+                source_section_label,
+            )
+        ):
+            bound.update(
+                {
+                    "source_names_table": True,
+                    "source_table_context_rule_id": UK_TABLE_SOURCE_PARENT_CONTEXT_RULE_ID,
+                    "source_table_context_instruction": source_table_context,
+                    "source_table_context_parent_id": source_table_context_parent_id,
+                    "source_table_context_section": source_section_label,
+                }
+            )
+
+    # A source-parent table witness can be attached after the child selector
+    # was recognized (for example ``Before the entry for ...`` nested under
+    # ``Amend the first column of the Table in section 98``).  The typed
+    # witness names the carrier but does not by itself pick among descendants:
+    # permit the unique-descendant-table seam and let replay reject zero or
+    # multiple carriers.
+    if (
+        bool(bound.get("source_names_table"))
+        and str(bound.get("source_table_context_rule_id") or "")
+        == UK_TABLE_SOURCE_PARENT_CONTEXT_RULE_ID
+        and str(bound.get("source_table_context_section") or "").strip()
+    ):
+        bound["allow_unique_descendant_table"] = True
+
+    # Some source forms are lowered initially as ``entry_group_heading``
+    # because the payload is a table-row sequence, even though the enclosing
+    # instruction explicitly says ``in the first/second column``.  That phrase
+    # is a typed source witness for a physical column anchor, not permission to
+    # scan all row cells.  Promote only this source-owned table-row lane to the
+    # ordinary column-entry geometry; retain the original mode and instruction
+    # so the conversion is visible and strict-mode-auditable.
+    source_column_instruction = " ".join(
+        part
+        for part in (
+            source_parent_instruction,
+            str(bound.get("source_table_context_instruction") or "").strip(),
+        )
+        if part
+    ).strip()
+    if (
+        str(bound.get("selector_mode") or "") == "entry_group_heading"
+        and str(bound.get("source_payload_mode") or "") == "table_rows"
+        and bool(bound.get("source_names_table"))
+        and source_column_instruction
+    ):
+        source_column_match = _UK_SOURCE_PARENT_TABLE_COLUMN_RE.search(
+            source_column_instruction
+        )
+        if source_column_match is not None:
+            source_column_token = (
+                source_column_match.group("column_ordinal")
+                or source_column_match.group("column_number")
+            )
+            source_column_index = _uk_ordinal_to_int(source_column_token or "")
+            if source_column_index is not None and source_column_index >= 1:
+                bound.update(
+                    {
+                        "source_selector_mode": "entry_group_heading",
+                        "selector_mode": "column_entry",
+                        "column_index": source_column_index,
+                        "source_table_entry_group_column_rule_id": (
+                            UK_TABLE_ENTRY_GROUP_SOURCE_COLUMN_RULE_ID
+                        ),
+                        "source_table_entry_group_column_index": source_column_index,
+                        "source_table_entry_group_column_instruction": (
+                            source_column_instruction
+                        ),
+                    }
+                )
+
+    # Resolve `that Act`/`that Schedule` only from the existing source-local
+    # sibling witness.  No live text or oracle projection participates here.
+    deictic_witness: dict[str, str] | None = None
+    if re.search(r"\bthat\s+Act\b", relating, flags=re.I):
+        deictic_witness = _source_parent_deictic_act_witness(
+            extracted_el=extracted_el,
+            source_root=source_root,
+        )
+    elif re.search(r"\bthat\s+Schedule\b", relating, flags=re.I):
+        deictic_witness = _source_parent_deictic_schedule_witness(
+            extracted_el=extracted_el,
+            source_root=source_root,
+        )
+    if deictic_witness is not None:
+        reference = " ".join(
+            str(deictic_witness.get("source_deictic_reference") or "").split()
+        ).strip(" ,;.")
+        if reference:
+            if re.search(r"\bthat\s+Act\b", relating, flags=re.I):
+                relating = re.sub(r"\bthat\s+Act\b", reference, relating, flags=re.I)
+                alias_kinds.append("source_deictic_act_reference")
+            elif re.search(r"\bthat\s+Schedule\b", relating, flags=re.I):
+                relating = re.sub(
+                    r"\bthat\s+Schedule\b", reference, relating, flags=re.I
+                )
+                alias_kinds.append("source_deictic_schedule_reference")
+            bound.update(deictic_witness)
+
+    # `principal Act` is source-owned only when the target statute title is
+    # explicitly named by the same parent instruction before the citation.
+    if re.search(r"\bprincipal\s+Act\b", relating, flags=re.I):
+        title = str(bound.get("source_target_title") or "").strip()
+        title_pos = source_parent_instruction.casefold().find(title.casefold()) if title else -1
+        principal_pos = source_parent_instruction.casefold().find("principal act")
+        if title and title_pos >= 0 and principal_pos > title_pos:
+            relating = re.sub(
+                r"\b(?:the\s+)?principal\s+Act\b",
+                f"the {title}",
+                relating,
+                flags=re.I,
+            )
+            alias_kinds.append("source_parent_principal_act_target_title")
+            bound["source_principal_act_witness"] = source_target_title_witness
+
+    # A compact amendment clause can carry a singular regulatory citation but
+    # no repeated Act title: ``after the entry relating to regulations under
+    # section 431E ... of the principal Act``.  The target feed's typed
+    # affected-title field is an exact identity witness for the named table
+    # host here; it is not a live-text or oracle fallback.  Keep this lane
+    # narrower than the general principal-Act rule so ordinary section
+    # references still require an explicit source-parent title.
+    if (
+        re.search(r"\bprincipal\s+Act\b", relating, flags=re.I)
+        and _uk_regulations_citation_stem(relating)
+        and str(bound.get("selector_mode") or "") == "column_entry"
+        and str(bound.get("source_payload_mode") or "") == "column_entry_text"
+        and bool(bound.get("source_names_table"))
+        and target_title
+        and re.search(r"\b(?:s\.|section\s*:)\s*[0-9]+[A-Za-z]*\b", str(bound.get("target_ref") or ""), re.I)
+    ):
+        relating = re.sub(
+            r"\b(?:the\s+)?principal\s+Act\b",
+            f"the {target_title}",
+            relating,
+            flags=re.I,
+        )
+        alias_kinds.append("source_effect_target_title_principal_act")
+        bound["source_target_title"] = target_title
+        bound["source_target_title_witness"] = (
+            "effect_target_title_exact_table_target"
+        )
+        bound["source_principal_act_rule_id"] = (
+            UK_TABLE_REGULATIONS_PRINCIPAL_ACT_TARGET_RULE_ID
+        )
+
+    # A distributed list's trailing conjunction belongs to the source grammar,
+    # not to the table cell text.  Admit this only with the explicit source
+    # parent and its coordinated following child (the `and b` shape).
+    has_coordinated_following_source_sibling = False
+    if extracted_el is not None and source_root is not None:
+        for ancestor in _source_ancestor_chain(source_root, extracted_el):
+            children = list(ancestor)
+            if extracted_el not in children:
+                continue
+            extracted_index = children.index(extracted_el)
+            has_coordinated_following_source_sibling = any(
+                _tag(sibling) in {"P1", "P2", "P3", "P4", "Para", "Item"}
+                and bool(_direct_structural_num(sibling))
+                for sibling in children[extracted_index + 1 :]
+            )
+            if has_coordinated_following_source_sibling:
+                break
+    if (
+        re.search(r",\s*and\s*$", relating, flags=re.I)
+        and str(selector.get("source_parent_id") or "").strip()
+        and (
+            re.search(r"\band\s+[a-z]\b", source_parent_instruction, flags=re.I)
+            or has_coordinated_following_source_sibling
+        )
+    ):
+        relating = re.sub(r",\s*and\s*$", "", relating, flags=re.I).strip()
+        alias_kinds.append("source_distributed_clause_conjunction")
+
+    relating = " ".join(relating.split()).strip(" ,;.")
+    source_alias_rule_id = UK_TABLE_ENTRY_ROW_SOURCE_ALIAS_RULE_ID
+    source_alias_match_mode = ""
+    source_alias_match_stem = ""
+    # Some UK tables carry a deictic row heading (``Part III of this Act``),
+    # while a later source instruction identifies the same heading by spelling
+    # out the affected Act.  Admit that correspondence only when the source
+    # phrase's title is an exact match for the typed affected-title witness.
+    # This keeps the conversion source-owned and prevents a bare ``Part III``
+    # surface predicate from authorizing a row mutation.
+    part_title_match = _UK_SOURCE_PART_TARGET_TITLE_RE.fullmatch(relating)
+    target_title_without_article = re.sub(
+        r"^the\s+", "", target_title, flags=re.I
+    ).strip()
+    if (
+        part_title_match is not None
+        and bool(bound.get("source_names_table"))
+        and target_title_without_article
+        and re.sub(
+            r"^the\s+", "", " ".join(
+                str(part_title_match.group("title") or "").split()
+            ).strip(" ,;."),
+            flags=re.I,
+        ).casefold()
+        == target_title_without_article.casefold()
+    ):
+        part_label = " ".join(
+            str(part_title_match.group("part") or "").split()
+        ).strip()
+        if part_label:
+            relating = f"{part_label} of this Act"
+            alias_kinds.append("source_target_title_to_this_act")
+            source_alias_rule_id = UK_TABLE_ENTRY_ROW_THIS_ACT_ALIAS_RULE_ID
+            source_alias_match_mode = "source_target_title_to_this_act"
+            source_alias_match_stem = relating
+    # A syntactically singular citation is not by itself a source witness when
+    # its referent is still deictic.  In particular, ``section 234 of the
+    # principal Act`` (without an explicit source-parent title) must not become
+    # a live-row prefix merely because the surface starts with ``section 234``.
+    # Valid principal/deictic references have already been rewritten above,
+    # so a surviving marker is an unresolved source residual.
+    unresolved_deictic_reference = bool(
+        re.search(r"\b(?:principal|that)\s+(?:Act|Schedule)\b", relating, flags=re.I)
+    )
+    citation_stem = (
+        ""
+        if unresolved_deictic_reference
+        else _uk_statutory_citation_stem(relating)
+        or _uk_regulations_citation_stem(relating)
+        or _uk_schedule_citation_stem(relating)
+    )
+    if relating == original_relating and not alias_kinds and not citation_stem:
+        return bound
+    bound["relating_text"] = relating
+    bound["source_relating_text"] = original_relating
+    bound["source_table_alias_rule_id"] = source_alias_rule_id
+    bound["source_table_alias_kinds"] = tuple(alias_kinds)
+    bound["source_table_alias_normalized_text"] = relating
+    if citation_stem:
+        bound["source_table_alias_match_mode"] = "statutory_citation_prefix"
+        bound["source_table_alias_match_stem"] = citation_stem
+        schedule_match = re.search(
+            r"\bSchedule\s+(?P<label>[0-9A-Za-z]+)\b",
+            relating,
+            flags=re.I,
+        )
+        if schedule_match is not None:
+            bound["source_table_alias_match_context"] = (
+                f"Schedule {schedule_match.group('label')}"
+            )
+    elif source_alias_match_mode:
+        bound["source_table_alias_match_mode"] = source_alias_match_mode
+        bound["source_table_alias_match_stem"] = source_alias_match_stem
+    return bound
+
+
+def bind_uk_table_cell_selector_source_witness(
+    selector: dict[str, Any],
+) -> dict[str, Any]:
+    """Carry a source-owned citation stem onto an inline cell selector.
+
+    Historical tables commonly retain a qualified descendant citation after a
+    later amendment.  A source instruction can therefore name the original
+    entry as ``section 234`` while the replay state contains
+    ``section 234(7)(b), (8) and (9);``.  This helper records only the typed
+    citation stem; replay must still prove a unique full-cell preimage and a
+    legal delimiter.  Plural/list citations are deliberately excluded because
+    their first label is not a sufficient identity for the whole cell.
+    """
+    if not selector:
+        return selector
+    if str(selector.get("selector_mode") or "") not in {
+        "unique_column_text",
+        "unique_table_text",
+    }:
+        return selector
+    if str(selector.get("match_scope") or "") != "full_cell":
+        return selector
+    if str(selector.get("table_column_entry_action") or "") not in {
+        "delete_entry_text",
+        "replace_entry",
+        "replace_entry_text",
+        "substitute_entry_text",
+    }:
+        return selector
+    if not (
+        bool(selector.get("source_names_containing_target"))
+        or str(selector.get("source_parent_id") or "").strip()
+        or str(selector.get("source_parent_mode") or "").strip()
+        or str(selector.get("source_table_witness_id") or "").strip()
+        or str(selector.get("source_table_mode") or "").strip()
+        or str(selector.get("source_entry_instruction_rule_id") or "").strip()
+    ):
+        return selector
+    source_text = " ".join(str(selector.get("match_text") or "").split()).strip()
+    if not source_text:
+        return selector
+    # Only singular citations are safe as a prefix identity.  In particular,
+    # ``sections 76ZE(5), 246H ...`` needs a list parser and must remain an
+    # exact/full-cell preimage until that parser exists.  The regulations form
+    # is equally bounded: it carries one singular section/paragraph citation,
+    # while the table may omit the qualifying Act title (``... ICTA``).
+    citation_stem = ""
+    if re.match(r"^(?:the\s+)?(?:section|paragraph)\b", source_text, re.I):
+        citation_stem = _uk_statutory_citation_stem(source_text)
+    elif re.match(
+        r"^(?:the\s+)?regulations\s+under\s+(?:section|paragraph)\b",
+        source_text,
+        re.I,
+    ):
+        citation_stem = _uk_regulations_citation_stem(source_text)
+    elif re.match(r"^(?:the\s+)?Schedule\b", source_text, re.I):
+        citation_stem = _uk_schedule_citation_stem(source_text)
+    if not citation_stem:
+        return selector
+    if not citation_stem:
+        return selector
+    bound = {
+        **selector,
+        "source_table_alias_rule_id": UK_TABLE_CELL_SOURCE_ALIAS_RULE_ID,
+        "source_table_alias_match_mode": "statutory_citation_prefix",
+        "source_table_alias_match_stem": citation_stem,
+        "source_table_alias_source_text": source_text,
+    }
+    schedule_match = re.search(
+        r"\bSchedule\s+(?P<label>[0-9A-Za-z]+)\b", source_text, flags=re.I
+    )
+    if schedule_match is not None:
+        bound["source_table_alias_match_context"] = (
+            f"Schedule {schedule_match.group('label')}"
+        )
+    return bound
+
+
 def _uk_table_entry_row_insert_selector(
     *,
     target_ref: str,
@@ -1526,14 +3302,42 @@ def _uk_table_entry_row_insert_selector(
     extracted_text: Optional[str],
     extracted_el: Optional[ET._Element] = None,
     source_root: Optional[ET._Element] = None,
+    source_reference: str = "",
+    source_title: str = "",
+    _allow_source_parent_table_context: bool = True,
 ) -> dict[str, Any] | None:
     """Extract an explicit table-row insertion selector from ordinal entry wording."""
     text = " ".join((extracted_text or "").split())
+    if _allow_source_parent_table_context and extracted_el is not None and source_root is not None:
+        source_parent_context = _source_parent_table_end_insert_context(
+            extracted_el=extracted_el,
+            source_root=source_root,
+            extracted_text=text,
+        )
+        if source_parent_context is not None:
+            parent_instruction, parent_id, source_parent_mode = source_parent_context
+            selector = _uk_table_entry_row_insert_selector(
+                target_ref=target_ref,
+                target=target,
+                extracted_text=f"{parent_instruction} {text}".strip(),
+                extracted_el=extracted_el,
+                source_root=source_root,
+                source_reference=source_reference,
+                source_title=source_title,
+                _allow_source_parent_table_context=False,
+            )
+            if selector is not None:
+                return {
+                    **selector,
+                    "source_parent_id": parent_id,
+                    "source_parent_instruction": parent_instruction,
+                    "source_parent_mode": source_parent_mode,
+                }
     source_names_table = "table" in text.lower()
     implicit_subsection_entry_group = re.search(
         r"\bafter\s+(?:the\s+)?entry\s+"
         r"(?:relating\s+to|for)\s+(?:the\s+)?(?P<relating>.+?)\s+"
-        r"insert(?:ed)?\s*[—–-]?\s*(?P<payload>.*)$",
+        r"(?:there\s+shall\s+be\s+)?insert(?:ed)?\s*[—–-]?\s*(?P<payload>.*)$",
         text,
         re.I,
     )
@@ -1543,6 +3347,109 @@ def _uk_table_entry_row_insert_selector(
     ):
         return None
     target_names_table = "table" in f"{target_ref} {target}".lower()
+    table_match = re.search(r"\btable\s+([0-9A-Za-z]+)\b", target_ref, re.I)
+    table_end_insert_match = re.search(
+        r"\bat\s+the\s+end\s+of\s+(?:the\s+)?table\b"
+        r".*?(?:add(?:ed)?|insert(?:ed)?)\s*[—–-]?\s*(?P<payload>.*)$",
+        text,
+        re.I,
+    )
+    if target_names_table and table_end_insert_match is not None:
+        # A whole-table end insertion is deterministic only when the source
+        # carries an owned table payload.  Do not turn a flat fragment into a
+        # guessed row; the existing source-pathology rejection remains the
+        # conservative outcome for that shape.
+        source_table_payload = _uk_schedule_list_entry_table_payload(extracted_el)
+        if source_table_payload is not None and source_table_payload.children:
+            return {
+                "rule_id": UK_TABLE_ENTRY_ROW_INSERT_RULE_ID,
+                "selector_mode": "table_final_entry",
+                "direction": "after",
+                "column_index": 1,
+                "entry_index": 1,
+                "relating_text": "final entry",
+                "source_payload_mode": "table_rows",
+                "source_payload_shape": "direct_table_end_row",
+                "table_label": table_match.group(1) if table_match is not None else "",
+                "source_names_table": source_names_table,
+                "original_target": str(target),
+                "target_ref": target_ref,
+            }
+    deictic_subsection_end_match = re.search(
+        r"\breference\s+to\s+this\s+subsection\s+inserted\s+at\s+the\s+end\s+"
+        r"of\s+(?:the\s+)?"
+        r"(?P<column_ordinal>first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+column"
+        r"(?:\s+of\s+(?:the\s+)?table)?\b",
+        text,
+        re.I,
+    )
+    if target_names_table and deictic_subsection_end_match is not None:
+        column_index = _uk_ordinal_to_int(
+            deictic_subsection_end_match.group("column_ordinal") or ""
+        )
+        source_ref = " ".join(str(source_reference or "").split()).strip(" ,;.")
+        source_act_title = " ".join(str(source_title or "").split()).strip(" ,;.")
+        source_ref_match = re.fullmatch(
+            r"(?:s(?:ection)?\.?\s*)?"
+            r"(?P<section>[0-9]+[A-Za-z]*)\s*\(\s*(?P<subsection>[0-9A-Za-z]+)\s*\)",
+            source_ref,
+            re.I,
+        )
+        source_id_matches = []
+        if extracted_el is not None:
+            source_id_matches = [
+                str(extracted_el.get(attr) or "")
+                for attr in ("id", "eId", "Id")
+                if str(extracted_el.get(attr) or "")
+            ]
+        expected_source_id = ""
+        if source_ref_match is not None:
+            expected_source_id = (
+                f"section-{source_ref_match.group('section')}-"
+                f"{source_ref_match.group('subsection')}"
+            )
+        source_id_matches_normalized = {
+            re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
+            for value in source_id_matches
+        }
+        source_id_witness_matches = bool(
+            expected_source_id
+            and source_id_matches_normalized
+            and re.sub(r"[^a-z0-9]+", "-", expected_source_id.lower()).strip("-")
+            in source_id_matches_normalized
+        )
+        if (
+            column_index is not None
+            and column_index >= 1
+            and source_ref_match is not None
+            and source_act_title
+            and source_id_witness_matches
+        ):
+            rendered_reference = (
+                f"section {source_ref_match.group('section')}"
+                f"({source_ref_match.group('subsection')}) of the {source_act_title}"
+            )
+            return {
+                "rule_id": UK_TABLE_DEICTIC_SUBSECTION_INSERT_RULE_ID,
+                "selector_mode": "column_final_entry",
+                "direction": "after",
+                "column_index": column_index,
+                "entry_index": 1,
+                "relating_text": "final entry",
+                "inserted_text": rendered_reference,
+                "source_payload_mode": "column_entry_text",
+                "source_payload_shape": "deictic_affecting_subsection_reference",
+                "source_deictic_reference": "this subsection",
+                "source_deictic_resolution": "affecting_subsection_reference",
+                "source_deictic_source_ref": source_ref,
+                "source_deictic_source_id": expected_source_id,
+                "source_deictic_source_title": source_act_title,
+                "source_deictic_source_id_witness": tuple(source_id_matches),
+                "table_label": table_match.group(1) if table_match is not None else "",
+                "source_names_table": source_names_table,
+                "original_target": str(target),
+                "target_ref": target_ref,
+            }
     deictic_previous_entry_insert = re.search(
         r"\bafter\s+that\s+entry\s+insert(?:ed)?\s*[—–-]?",
         text,
@@ -1583,7 +3490,6 @@ def _uk_table_entry_row_insert_selector(
         text,
         re.I,
     )
-    table_match = re.search(r"\btable\s+([0-9A-Za-z]+)\b", target_ref, re.I)
     if entry_label_match is not None:
         anchor_entry_label = _clean_num(entry_label_match.group("anchor"))
         if anchor_entry_label:
@@ -1626,6 +3532,63 @@ def _uk_table_entry_row_insert_selector(
         text,
         re.I,
     )
+    coordinated_direct_insert_match = (
+        _UK_TABLE_COORDINATED_FIRST_SECOND_COLUMNS_DIRECT_INSERT_RE.search(text)
+    )
+    if target_names_table and coordinated_direct_insert_match is not None:
+        first_anchor = " ".join(
+            coordinated_direct_insert_match.group("first_anchor").split()
+        ).strip(" ,;.“”\"'‘’")
+        second_anchor = " ".join(
+            coordinated_direct_insert_match.group("second_anchor").split()
+        ).strip(" ,;.“”\"'‘’")
+        inserted_text = " ".join(
+            coordinated_direct_insert_match.group("payload").split()
+        ).strip(" ,;.“”\"'‘’")
+        first_anchor_match = (
+            _uk_statutory_citation_stem(first_anchor)
+            or _uk_regulations_citation_stem(first_anchor)
+        )
+        second_anchor_match = (
+            _uk_statutory_citation_stem(second_anchor)
+            or _uk_regulations_citation_stem(second_anchor)
+        )
+        if (
+            first_anchor
+            and second_anchor
+            and first_anchor_match
+            and second_anchor_match
+            and inserted_text
+        ):
+            return {
+                "rule_id": UK_TABLE_ENTRY_ROW_INSERT_RULE_ID,
+                "selector_mode": "selected_columns_entry",
+                "direction": "after",
+                "column_index": 1,
+                "column_indices": (1, 2),
+                "entry_index": 1,
+                "relating_text": first_anchor,
+                "selected_column_anchor_texts": (
+                    (1, first_anchor),
+                    (2, second_anchor),
+                ),
+                "selected_column_anchor_match_texts": (
+                    (1, first_anchor_match),
+                    (2, second_anchor_match),
+                ),
+                "inserted_text": inserted_text,
+                "source_payload_mode": "selected_columns_entry_list_rows",
+                "source_payload_shape": (
+                    "coordinated_first_second_columns_direct_text"
+                ),
+                "source_construct_rule_id": (
+                    UK_TABLE_COORDINATED_FIRST_SECOND_COLUMNS_DIRECT_INSERT_RULE_ID
+                ),
+                "table_label": table_match.group(1) if table_match is not None else "",
+                "source_names_table": source_names_table,
+                "original_target": str(target),
+                "target_ref": target_ref,
+            }
     entry_for_source_names_column = re.search(
         r"\b(?:(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+column|column\s+\d+)\b",
         text,
@@ -1680,6 +3643,86 @@ def _uk_table_entry_row_insert_selector(
                 "entry_index": 1,
                 "relating_text": relating_text,
                 "inserted_text": inserted_text,
+                "table_label": table_match.group(1) if table_match is not None else "",
+                "source_names_table": source_names_table,
+                "original_target": str(target),
+                "target_ref": target_ref,
+            }
+    first_second_columns_insert_match = _UK_TABLE_FIRST_SECOND_COLUMNS_INSERT_RE.search(
+        text
+    )
+    if target_names_table and first_second_columns_insert_match is not None:
+        relating_text = " ".join(
+            first_second_columns_insert_match.group("anchor").split()
+        ).strip(" ,;.“”\"'‘’")
+        inserted_text = _strip_schedule_entry_payload(
+            first_second_columns_insert_match.group("payload")
+        )
+        if relating_text and inserted_text:
+            return {
+                "rule_id": UK_TABLE_ENTRY_ROW_INSERT_RULE_ID,
+                "selector_mode": "selected_columns_entry",
+                "direction": "after",
+                "column_index": 1,
+                "column_indices": (1, 2),
+                "entry_index": 1,
+                "relating_text": relating_text,
+                "inserted_text": inserted_text,
+                "source_payload_mode": "selected_columns_entry_list_rows",
+                "source_payload_shape": "first_second_columns_direct_list_entry",
+                "source_construct_rule_id": UK_TABLE_FIRST_SECOND_COLUMNS_INSERT_RULE_ID,
+                "table_label": table_match.group(1) if table_match is not None else "",
+                "source_names_table": source_names_table,
+                "original_target": str(target),
+                "target_ref": target_ref,
+            }
+    distinct_first_second_columns_insert_match = (
+        _UK_TABLE_DISTINCT_FIRST_SECOND_COLUMNS_INSERT_RE.search(text)
+    )
+    if target_names_table and distinct_first_second_columns_insert_match is not None:
+        first_anchor = " ".join(
+            distinct_first_second_columns_insert_match.group("first_anchor").split()
+        ).strip(" ,;.“”\"'‘’")
+        second_anchor = " ".join(
+            distinct_first_second_columns_insert_match.group("second_anchor").split()
+        ).strip(" ,;.“”\"'‘’")
+        inserted_text = _strip_schedule_entry_payload(
+            distinct_first_second_columns_insert_match.group("payload")
+        )
+        first_anchor_match = _uk_statutory_citation_stem(first_anchor)
+        second_anchor_match = _uk_statutory_citation_stem(second_anchor)
+        if (
+            first_anchor
+            and second_anchor
+            and first_anchor_match
+            and second_anchor_match
+            and inserted_text
+        ):
+            return {
+                "rule_id": UK_TABLE_ENTRY_ROW_INSERT_RULE_ID,
+                "selector_mode": "selected_columns_entry",
+                "direction": "after",
+                "column_index": 1,
+                "column_indices": (1, 2),
+                "entry_index": 1,
+                # Keep the first source anchor in the legacy field for
+                # projections that expect one relating_text; the explicit
+                # column→anchor carrier below owns both physical anchors.
+                "relating_text": first_anchor,
+                "selected_column_anchor_texts": (
+                    (1, first_anchor),
+                    (2, second_anchor),
+                ),
+                "selected_column_anchor_match_texts": (
+                    (1, first_anchor_match),
+                    (2, second_anchor_match),
+                ),
+                "inserted_text": inserted_text,
+                "source_payload_mode": "selected_columns_entry_list_rows",
+                "source_payload_shape": "distinct_first_second_columns_direct_list_entry",
+                "source_construct_rule_id": (
+                    UK_TABLE_DISTINCT_FIRST_SECOND_COLUMNS_INSERT_RULE_ID
+                ),
                 "table_label": table_match.group(1) if table_match is not None else "",
                 "source_names_table": source_names_table,
                 "original_target": str(target),
@@ -1755,6 +3798,39 @@ def _uk_table_entry_row_insert_selector(
                 "relating_text": relating_text,
                 "inserted_text": inserted_text,
                 "source_payload_mode": "each_column_entry_text",
+                "source_construct_rule_id": UK_TABLE_EACH_COLUMN_ENTRY_INDEPENDENT_ANCHOR_RULE_ID,
+                "table_label": table_match.group(1) if table_match is not None else "",
+                "source_names_table": source_names_table,
+                "original_target": str(target),
+                "target_ref": target_ref,
+            }
+    each_column_anchor_insert_match = re.search(
+        r"\bin\s+each\s+column\b.{0,320}?\b"
+        r"(?P<direction>before|after)\s+[“\"'‘](?P<anchor>[^”\"'’]{1,400})[”\"'’]"
+        r".{0,120}?\b(?:there\s+(?:is|are|shall\s+be)\s+)?insert(?:ed)?\b"
+        r"\s*[—–-]?\s*(?P<payload>.+)$",
+        text,
+        re.I,
+    )
+    if each_column_anchor_insert_match is not None:
+        relating_text = " ".join(
+            each_column_anchor_insert_match.group("anchor").split()
+        ).strip(" ,;.")
+        inserted_text = _strip_schedule_entry_payload(
+            each_column_anchor_insert_match.group("payload")
+        )
+        if relating_text and inserted_text:
+            return {
+                "rule_id": UK_TABLE_ENTRY_ROW_INSERT_RULE_ID,
+                "selector_mode": "each_column_entry",
+                "direction": each_column_anchor_insert_match.group("direction").lower(),
+                "column_index": 1,
+                "entry_index": 1,
+                "relating_text": relating_text,
+                "inserted_text": inserted_text,
+                "source_payload_mode": "each_column_entry_text",
+                "source_payload_shape": "each_column_quoted_anchor_direct_text",
+                "source_construct_rule_id": UK_TABLE_EACH_COLUMN_ENTRY_INDEPENDENT_ANCHOR_RULE_ID,
                 "table_label": table_match.group(1) if table_match is not None else "",
                 "source_names_table": source_names_table,
                 "original_target": str(target),
@@ -1796,6 +3872,18 @@ def _uk_table_entry_row_insert_selector(
                 "source_names_table": source_names_table,
                 "original_target": str(target),
                 "target_ref": target_ref,
+                **(
+                    {
+                        "source_payload_shape": "direct_text_following_entry"
+                    }
+                    if (
+                        "following entry" in text.lower()
+                        and extracted_el is not None
+                        and _tag(extracted_el) == "BlockAmendment"
+                        and {_tag(child) for child in list(extracted_el)} == {"Text"}
+                    )
+                    else {}
+                ),
             }
     numbered_target_table_match = re.search(
         r"\b(?P<direction>after|before)\s+entry\s+(?P<anchor>[0-9A-Z]+)\s+"
@@ -2006,24 +4094,57 @@ def _uk_table_entry_row_insert_selector(
                 "original_target": str(target),
                 "target_ref": target_ref,
             }
+    leading_column_end_entry_insert_match = re.search(
+        r"\bin\s+(?:the\s+)?"
+        r"(?:(?P<column_ordinal>first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+column|"
+        r"column\s+(?P<column_number>\d+))"
+        r"(?:\s+(?:in|of)\s+(?:(?:the|that)\s+)?table)?\b"
+        r".{0,320}?\b(?:add(?:ed)?|insert(?:ed)?)\s+at\s+the\s+end\b"
+        r"\s*[—–-]?\s*(?P<payload>.+)$",
+        text,
+        re.I,
+    )
+    if leading_column_end_entry_insert_match is not None:
+        column_token = (
+            leading_column_end_entry_insert_match.group("column_ordinal")
+            or leading_column_end_entry_insert_match.group("column_number")
+        )
+        column_index = _uk_ordinal_to_int(column_token or "")
+        inserted_text = _strip_schedule_entry_payload(
+            leading_column_end_entry_insert_match.group("payload")
+        )
+        if column_index is not None and column_index >= 1 and inserted_text:
+            return {
+                "rule_id": UK_TABLE_ENTRY_ROW_INSERT_RULE_ID,
+                "selector_mode": "column_final_entry",
+                "direction": "after",
+                "column_index": column_index,
+                "entry_index": 1,
+                "relating_text": "final entry",
+                "inserted_text": inserted_text,
+                "source_payload_mode": "column_entry_text",
+                "source_payload_shape": "leading_column_end_direct_text",
+                "table_label": table_match.group(1) if table_match is not None else "",
+                "source_names_table": source_names_table,
+                "original_target": str(target),
+                "target_ref": target_ref,
+            }
     column_end_entry_insert_match = re.search(
         r"\bat\s+the\s+end\s+of\s+(?:the\s+)?"
         r"(?:(?P<column_ordinal>first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+column|"
         r"column\s+(?P<column_number>\d+))"
         r"(?:\s+of\s+(?:(?:the|that)\s+)?table)?\b"
-        r".*?(?:insert(?:ed)?|there\s+(?:shall\s+be|is|are)\s+inserted)\s*[—–-]?\s*"
+        r".*?(?:insert(?:ed)?|add(?:ed)?|there\s+(?:shall\s+be|is|are)\s+inserted)\s*[—–-]?\s*"
         r"(?P<payload>.+)$",
         text,
         re.I,
     )
     if column_end_entry_insert_match is None:
         column_end_entry_insert_match = re.search(
-            r"\bin\s+(?:the\s+)?"
+            r"\bat\s+the\s+end\s+of\s+(?:the\s+)?(?:entries|entry)\s+in\s+(?:the\s+)?"
             r"(?:(?P<column_ordinal>first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+column|"
-            r"column\s+(?P<column_number>\d+))"
-            r"(?:\s+of\s+(?:(?:the|that)\s+)?table)?\b"
-            r".*?\bat\s+the\s+end\b"
-            r".*?(?:insert(?:ed)?|there\s+(?:shall\s+be|is|are)\s+inserted)\s*[—–-]?\s*"
+            r"column\s+(?P<column_number>\d+))\b"
+            r".*?(?:insert(?:ed)?|add(?:ed)?|there\s+(?:shall\s+be|is|are)\s+inserted)\s*[—–-]?\s*"
             r"(?P<payload>.+)$",
             text,
             re.I,
@@ -2031,10 +4152,24 @@ def _uk_table_entry_row_insert_selector(
     if column_end_entry_insert_match is None:
         column_end_entry_insert_match = re.search(
             r"\bin\s+(?:the\s+)?"
+            r"(?:(?:entries|entry)\s+in\s+(?:the\s+)?)?"
             r"(?:(?P<column_ordinal>first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+column|"
             r"column\s+(?P<column_number>\d+))"
             r"(?:\s+of\s+(?:(?:the|that)\s+)?table)?\b"
-            r".*?\binsert(?:ed)?\s+at\s+the\s+end\s*[—–-]?\s*"
+            r".*?\bat\s+the\s+end\b"
+            r".*?(?:insert(?:ed)?|add(?:ed)?|there\s+(?:shall\s+be|is|are)\s+inserted)\s*[—–-]?\s*"
+            r"(?P<payload>.+)$",
+            text,
+            re.I,
+        )
+    if column_end_entry_insert_match is None:
+        column_end_entry_insert_match = re.search(
+            r"\bin\s+(?:the\s+)?"
+            r"(?:(?:entries|entry)\s+in\s+(?:the\s+)?)?"
+            r"(?:(?P<column_ordinal>first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+column|"
+            r"column\s+(?P<column_number>\d+))"
+            r"(?:\s+of\s+(?:(?:the|that)\s+)?table)?\b"
+            r".*?\b(?:insert(?:ed)?|add(?:ed)?)\s+at\s+the\s+end\s*[—–-]?\s*"
             r"(?P<payload>.+)$",
             text,
             re.I,
@@ -2066,6 +4201,11 @@ def _uk_table_entry_row_insert_selector(
                 if source_list_payload is not None
                 else "column_entry_text"
             )
+            source_payload_shape = (
+                str(source_list_payload.attrs.get("source_payload_shape") or "")
+                if source_list_payload is not None
+                else ""
+            )
             return {
                 "rule_id": UK_TABLE_ENTRY_ROW_INSERT_RULE_ID,
                 "selector_mode": "column_final_entry",
@@ -2075,10 +4215,27 @@ def _uk_table_entry_row_insert_selector(
                 "relating_text": "final entry",
                 "inserted_text": inserted_text,
                 "source_payload_mode": source_payload_mode,
+                **(
+                    {"source_payload_shape": source_payload_shape}
+                    if source_payload_shape
+                    else {}
+                ),
                 "table_label": table_match.group(1) if table_match is not None else "",
                 "source_names_table": source_names_table,
                 "original_target": str(target),
                 "target_ref": target_ref,
+                **(
+                    {
+                        "source_payload_shape": "direct_text_following_entry"
+                    }
+                    if (
+                        "following entry" in text.lower()
+                        and extracted_el is not None
+                        and _tag(extracted_el) == "BlockAmendment"
+                        and {_tag(child) for child in list(extracted_el)} == {"Text"}
+                    )
+                    else {}
+                ),
             }
     column_final_entry_insert_match = re.search(
         r"\bin\s+(?:the\s+)?"
@@ -2137,6 +4294,30 @@ def _uk_table_entry_row_insert_selector(
                 "relating_text": "final entry",
                 "inserted_text": inserted_text,
                 "source_payload_mode": "each_column_entry_text",
+                "table_label": table_match.group(1) if table_match is not None else "",
+                "source_names_table": source_names_table,
+                "original_target": str(target),
+                "target_ref": target_ref,
+            }
+    each_column_final_words_insert_match = _UK_TABLE_EACH_COLUMN_FINAL_WORDS_INSERT_RE.search(
+        text
+    )
+    if target_names_table and each_column_final_words_insert_match is not None:
+        inserted_text = _strip_schedule_entry_payload(
+            each_column_final_words_insert_match.group("payload")
+        )
+        if inserted_text:
+            return {
+                "rule_id": UK_TABLE_ENTRY_ROW_INSERT_RULE_ID,
+                "selector_mode": "each_column_final_entry",
+                "direction": "after",
+                "column_index": 1,
+                "entry_index": 1,
+                "relating_text": "final entry",
+                "inserted_text": inserted_text,
+                "source_payload_mode": "each_column_entry_text",
+                "source_payload_shape": "each_column_final_words_direct_text",
+                "source_construct_rule_id": UK_TABLE_EACH_COLUMN_FINAL_WORDS_INSERT_RULE_ID,
                 "table_label": table_match.group(1) if table_match is not None else "",
                 "source_names_table": source_names_table,
                 "original_target": str(target),
@@ -2317,6 +4498,9 @@ def _uk_table_entry_row_replace_selector(
     target_ref: str,
     target: LegalAddress,
     extracted_text: Optional[str],
+    extracted_el: Optional[ET._Element] = None,
+    source_root: Optional[ET._Element] = None,
+    source_context: UKSourceTableEntryFollowingReplacementContext | None = None,
 ) -> dict[str, Any] | None:
     """Extract a source-owned table-entry replacement selector."""
     text = " ".join((extracted_text or "").split())
@@ -2325,6 +4509,55 @@ def _uk_table_entry_row_replace_selector(
     target_surface = f"{target_ref} {target}".lower()
     if "table" not in target_surface and "table" not in text.lower():
         return None
+    # A flattened ``in the Nth column ... for the entries relating to ...
+    # substitute \"X\"`` sentence is a typed multi-cell text patch.  Do not
+    # route it through the structural row-replace lane, which correctly
+    # requires a BlockAmendment row payload for genuine row replacement.
+    if _uk_table_entry_relating_cells_text_selector(
+        target_ref=target_ref,
+        target=target,
+        extracted_text=text,
+        source_names_containing_target=False,
+    ) is not None:
+        return None
+    source_context = source_context or (
+        _uk_source_parent_table_entry_following_replacement_context(
+            target_ref=target_ref,
+            extracted_el=extracted_el,
+            source_root=source_root,
+        )
+        if extracted_el is not None and source_root is not None
+        else None
+    )
+    if source_context is not None:
+        return {
+            "rule_id": UK_TABLE_ENTRY_ROW_REPLACE_RULE_ID,
+            "selector_mode": "relating_entry_column",
+            "relating_texts": (source_context.source_anchor_normalized_text,),
+            "source_payload_mode": "direct_text_following_entries",
+            "source_payload_shape": source_context.source_payload_shape,
+            "source_names_table": True,
+            "source_parent_rule_id": source_context.rule_id,
+            "source_anchor_rule_id": source_context.source_anchor_rule_id,
+            "source_anchor_text": source_context.source_anchor_text,
+            "source_anchor_normalized_text": source_context.source_anchor_normalized_text,
+            "source_parent_id": source_context.source_parent_id,
+            "source_parent_instruction": source_context.source_parent_instruction,
+            "source_parent_mode": source_context.source_parent_mode,
+            "source_table_section": source_context.source_table_section,
+            "column_index": source_context.column_index,
+            "source_column_only": True,
+            "source_payload_element_id": source_context.payload_element_id,
+            "source_payload_entries": source_context.payload_entries,
+            "allow_unique_descendant_table": True,
+            "table_carrier_source": "typed_effect_target",
+            "table_carrier_rule_id": UK_TABLE_TYPED_TARGET_TABLE_CARRIER_RULE_ID,
+            "source_column_preservation_rule_id": (
+                UK_TABLE_ENTRY_ROW_REPLACE_COLUMN_PRESERVATION_RULE_ID
+            ),
+            "original_target": str(target),
+            "target_ref": target_ref,
+        }
     match = re.search(
         r"\bfor\s+the\s+entries\s+relating\s+to\s+(?:the\s+)?(?P<anchors>.+?)\s+"
         r"substitut(?:e|ed)\s*[—–-]?",
@@ -2689,26 +4922,250 @@ def _source_root_element_by_id(
     return extracted_el
 
 
+def _uk_source_parent_table_entry_following_replacement_context(
+    *,
+    target_ref: str,
+    extracted_el: Optional[ET._Element],
+    source_root: Optional[ET._Element],
+) -> UKSourceTableEntryFollowingReplacementContext | None:
+    """Recognize a carried direct-text ``following entries`` substitution.
+
+    This is intentionally narrower than the ordinary row-replace parser.  It
+    requires all of the following source witnesses: an explicit table target,
+    a nearest source-local parent instruction naming that table and one
+    physical column, the singular ``entry relating to`` grammar, and one
+    ``BlockAmendment`` with exactly one direct ``Text`` child containing a
+    bounded semicolon-delimited citation list.  A broad ancestor or a mixed
+    payload shape is a residual, never a reason to widen this lane.
+    """
+    if extracted_el is None or source_root is None:
+        return None
+    target_surface = str(target_ref or "").lower()
+    if "table" not in target_surface:
+        return None
+    resolved_extracted = _source_root_element_by_id(source_root, extracted_el)
+    amendment = _first_amendment_container(resolved_extracted)
+    if amendment is None or _tag(amendment) != "BlockAmendment":
+        return None
+    direct_children = tuple(amendment)
+    if len(direct_children) != 1 or _tag(direct_children[0]) != "Text":
+        return None
+    payload_text = _normalized_element_text(direct_children[0])
+    if not payload_text or not payload_text.endswith(";"):
+        return None
+    payload_segments = [" ".join(part.split()).strip(" ,") for part in payload_text.split(";")]
+    if len(payload_segments) < 3 or payload_segments[-1] or len(payload_segments[:-1]) > 8:
+        return None
+    # The semicolon is part of each enacted table entry, not merely the
+    # separator between flattened source fragments.  Preserve it so later
+    # source-owned text patches (for example the 2001 replacement of the
+    # ``section 552(1) to (4);`` entry) see their exact preimage.
+    payload_entries = tuple(f"{entry};" for entry in payload_segments[:-1])
+    if len(payload_entries) < 2 or any(
+        _UK_TABLE_ENTRY_ROW_REPLACE_DIRECT_TEXT_ENTRY_RE.fullmatch(entry) is None
+        for entry in payload_entries
+    ):
+        return None
+
+    target_section_match = re.search(
+        r"\b(?:section|s)\s*[:.]?\s*(?P<section>[0-9]+[A-Za-z]*)\b",
+        target_ref,
+        re.I,
+    )
+    target_section = (
+        str(target_section_match.group("section") or "")
+        if target_section_match is not None
+        else ""
+    )
+    if not target_section:
+        return None
+
+    ancestors = _source_ancestor_chain(source_root, resolved_extracted)
+    if not ancestors:
+        return None
+    for ancestor_index, ancestor in enumerate(ancestors):
+        instruction = _source_local_instruction_text_for_carried_payload(ancestor)
+        instruction = " ".join(str(instruction or "").split()).strip()
+        if not instruction:
+            continue
+        # The nearest non-empty instruction owns the carried payload.  A
+        # non-table provision must terminate the search before a broad Part or
+        # Body can donate an unrelated table marker.
+        if "table" not in instruction.casefold():
+            return None
+        source_match = _UK_SOURCE_PARENT_TABLE_ENTRY_FOLLOWING_REPLACEMENT_RE.search(
+            instruction
+        )
+        if source_match is None:
+            return None
+        if not _source_text_names_section_label(instruction, target_section):
+            return None
+        column_match = _UK_SOURCE_PARENT_TABLE_COLUMN_RE.search(
+            instruction[: source_match.end()]
+        )
+        if column_match is None:
+            return None
+        column_token = (
+            column_match.group("column_ordinal")
+            or column_match.group("column_number")
+        )
+        column_index = _uk_ordinal_to_int(column_token or "")
+        if column_index is None or column_index < 1:
+            return None
+        source_anchor_text = " ".join(
+            str(source_match.group("relating") or "").split()
+        ).strip(" ,;.")
+        if not source_anchor_text:
+            return None
+        source_anchor_normalized = ""
+        for stem_builder in (
+            _uk_statutory_citation_stem,
+            _uk_regulations_citation_stem,
+            _uk_schedule_citation_stem,
+        ):
+            source_anchor_normalized = stem_builder(source_anchor_text)
+            if source_anchor_normalized:
+                break
+        if not source_anchor_normalized:
+            return None
+        instruction_lead = instruction[: source_match.end()].strip()
+        trailing = instruction[source_match.end() :].lstrip()
+        if trailing.startswith(("—", "–", "-")):
+            instruction_lead = f"{instruction_lead}{trailing[0]}"
+        source_parent_id = str(ancestor.get("id") or ancestor.get("eId") or "")
+        if not source_parent_id:
+            source_parent_id = next(
+                (
+                    str(candidate.get("id") or candidate.get("eId"))
+                    for candidate in ancestors[ancestor_index + 1 :]
+                    if candidate.get("id") or candidate.get("eId")
+                ),
+                "",
+            )
+        return UKSourceTableEntryFollowingReplacementContext(
+            source_parent_id=source_parent_id,
+            source_parent_instruction=instruction_lead,
+            source_parent_mode="single_entry_following_entries",
+            source_table_section=target_section,
+            source_anchor_text=source_anchor_text,
+            source_anchor_normalized_text=source_anchor_normalized,
+            column_index=column_index,
+            payload_entries=payload_entries,
+            payload_element_id=str(amendment.get("id") or amendment.get("eId") or ""),
+            source_payload_shape="direct_text_following_entries",
+        )
+    return None
+
+
+def _uk_source_parent_table_entry_following_replacement_payload(
+    context: UKSourceTableEntryFollowingReplacementContext,
+) -> IRNode:
+    """Build a column-only table payload from an admitted source context."""
+    max_column_index = context.column_index
+    rows = tuple(
+        IRNode(
+            kind=IRNodeKind.ROW,
+            label=None,
+            attrs={
+                "source_rule_id": UK_TABLE_ENTRY_ROW_REPLACE_DIRECT_TEXT_PAYLOAD_RULE_ID,
+                "source_payload_shape": context.source_payload_shape,
+                "source_column_only": "true",
+                "source_column_index": str(context.column_index),
+            },
+            children=tuple(
+                IRNode(
+                    kind=IRNodeKind.CELL,
+                    label=None,
+                    text=entry if column_index == context.column_index else "",
+                    attrs={
+                        "source_rule_id": UK_TABLE_ENTRY_ROW_REPLACE_DIRECT_TEXT_PAYLOAD_RULE_ID,
+                        "column_index": str(column_index),
+                        "source_column_only": "true",
+                    },
+                )
+                for column_index in range(1, max_column_index + 1)
+            ),
+        )
+        for entry in context.payload_entries
+    )
+    return IRNode(
+        kind=IRNodeKind.TABLE,
+        label=None,
+        attrs={
+            "source_rule_id": UK_TABLE_ENTRY_ROW_REPLACE_DIRECT_TEXT_PAYLOAD_RULE_ID,
+            "source_payload_shape": context.source_payload_shape,
+            "source_column_only": "true",
+            "source_column_index": str(context.column_index),
+            "source_payload_element_id": context.payload_element_id,
+        },
+        children=rows,
+    )
+
+
 def _uk_column_entry_list_row_payload(
     extracted_el: Optional[ET._Element],
     *,
     source_root: Optional[ET._Element] = None,
-    column_index: int,
+    column_index: int = 0,
+    column_indices: tuple[int, ...] = (),
+    allow_direct_text: bool = False,
 ) -> IRNode | None:
     extracted_el = _source_root_element_by_id(source_root, extracted_el)
     amendment = _first_amendment_container(extracted_el)
-    if amendment is None or _tag(amendment) != "BlockAmendment" or column_index < 1:
+    selected_columns = tuple(
+        sorted({int(index) for index in column_indices if int(index) >= 1})
+    )
+    if not selected_columns and column_index >= 1:
+        selected_columns = (column_index,)
+    if amendment is None or _tag(amendment) != "BlockAmendment" or not selected_columns:
         return None
     lists = [
         el
         for el in amendment.iter()
         if el is not amendment and _tag(el) == "UnorderedList"
     ]
+    payload_shape = "unordered_list"
+    direct_children: tuple[ET._Element, ...] = ()
     if len(lists) != 1:
-        return None
+        if allow_direct_text:
+            # A small historical UK source lane carries one row entry as a
+            # direct ``Text`` child of ``BlockAmendment`` rather than an
+            # ``UnorderedList``.  Admit only that exact one-child shape when
+            # the selector has already proved the distinct first/second-column
+            # parent construction.  Never flatten a multi-child or mixed
+            # BlockAmendment here.
+            direct_children = tuple(amendment)
+            if len(direct_children) != 1 or _tag(direct_children[0]) != "Text":
+                return None
+            if not _normalized_element_text(direct_children[0]):
+                return None
+            payload_shape = "direct_text"
+        else:
+            # Current UK XML sometimes preserves the same source list as direct
+            # P2para siblings instead of an UnorderedList (the enacted lane for
+            # ukpga/2005/5 uses the latter).  Admit only the exact typed sibling
+            # shape: one BlockAmendment whose direct children are all P2para
+            # elements, each carrying one non-empty Text payload.  Flat text,
+            # mixed structural children, and nested containers remain rejected.
+            direct_children = tuple(amendment)
+            if not direct_children or any(_tag(child) != "P2para" for child in direct_children):
+                return None
+            if any(
+                sum(1 for descendant in child.iter() if _tag(descendant) == "Text") != 1
+                or not _normalized_element_text(child)
+                for child in direct_children
+            ):
+                return None
+            payload_shape = "direct_p2para_list"
+    list_items = tuple(lists[0]) if lists else ()
     rows: list[IRNode] = []
-    for item in list(lists[0]):
-        if _tag(item) != "ListItem":
+    entries = list_items if list_items else direct_children
+    max_column_index = max(selected_columns)
+    column_scope = (
+        "selected_columns" if len(selected_columns) > 1 else "column"
+    )
+    for item in entries:
+        if list_items and _tag(item) != "ListItem":
             continue
         text = _strip_schedule_entry_payload(_normalized_element_text(item))
         if not text:
@@ -2717,18 +5174,22 @@ def _uk_column_entry_list_row_payload(
             IRNode(
                 kind=IRNodeKind.ROW,
                 label=None,
-                attrs={"source_rule_id": "uk_table_column_entry_list_row"},
+                attrs={
+                    "source_rule_id": "uk_table_column_entry_list_row",
+                    "source_payload_shape": payload_shape,
+                },
                 children=tuple(
                     IRNode(
                         kind=IRNodeKind.CELL,
                         label=None,
-                        text=text if cell_index == column_index else "",
+                        text=text if cell_index in selected_columns else "",
                         attrs={
                             "source_rule_id": "uk_table_column_entry_list_cell",
                             "column_index": str(cell_index),
+                            "column_scope": column_scope,
                         },
                     )
-                    for cell_index in range(1, column_index + 1)
+                    for cell_index in range(1, max_column_index + 1)
                 ),
             )
         )
@@ -2739,7 +5200,10 @@ def _uk_column_entry_list_row_payload(
         label=None,
         attrs={
             "source_rule_id": "uk_table_column_entry_list_rows_payload",
-            "target_column_index": str(column_index),
+            "source_payload_shape": payload_shape,
+            "target_column_index": str(column_index) if column_index >= 1 else "",
+            "target_column_scope": column_scope,
+            "target_column_indices": ",".join(str(index) for index in selected_columns),
         },
         children=tuple(rows),
     )

@@ -14,6 +14,7 @@ from lawvm.uk_legislation.addressing import _addr_container, _addr_leaf_kind
 from lawvm.uk_legislation.heading_facets import (
     _CROSSHEADING_BEFORE_ANCHOR_REPLACEMENT_RULE,
     _CROSSHEADING_BEFORE_ANCHOR_TEXT_PATCH_RULE,
+    UK_CROSSHEADING_INLINE_INSERT_TEXT_PATCH_RULE,
     _heading_facet_carrier_for_target,
 )
 from lawvm.uk_legislation.provenance_notes import (
@@ -28,6 +29,7 @@ from lawvm.uk_legislation.replay_records import (
 from lawvm.uk_legislation.replay_recovery_observations import uk_replay_recovery_observation
 from lawvm.uk_legislation.replay_table_geometry import (
     resolve_uk_table_entry_inline_cell,
+    resolve_unique_uk_table_relating_cells,
     resolve_unique_uk_table_entry_cells,
 )
 from lawvm.uk_legislation.replay_target_diagnostics import (
@@ -44,11 +46,13 @@ from lawvm.uk_legislation.replay_text_miss import classify_uk_replay_text_miss
 from lawvm.uk_legislation.source_table_entry_paragraph import (
     SOURCE_TABLE_CELL_PARAGRAPH_SENTINEL_RE as _TABLE_CELL_PARAGRAPH_SENTINEL_RE,
 )
+from lawvm.uk_legislation.table_selectors import UK_TABLE_CELL_WHOLE_TEXT_SENTINEL
 from lawvm.uk_legislation.text_matching import (
     _node_text_patch_preimage_present,
     _rotated_trailing_comma_omission_match,
     _text_patch_pattern,
     _text_match_has_word_punctuation_elision_candidate,
+    _unique_whitespace_elision_match,
 )
 from lawvm.uk_legislation.text_rewrite_fragments import (
     _fragment_substitution,
@@ -241,6 +245,13 @@ class UKReplayTextActionApplyMixin:
         # and warm-EID-index re-keying stays consistent for the whole-Act batch
         # path. Declare the Protocol stub here so ty can resolve the method.
         def _replace_node_in_statute(self, old_node: IRNode, new_node: IRNode) -> bool: ...
+
+        def _replace_descendant_at_path(
+            self,
+            root: IRNode,
+            path: tuple[int, ...],
+            new_node: IRNode,
+        ) -> IRNode: ...
 
     def _whole_act_text_patch_nodes(self) -> list[tuple[tuple[tuple[str, str], ...], IRNode]]:
         def _kind_label(node: IRNode) -> tuple[str, str]:
@@ -500,6 +511,7 @@ class UKReplayTextActionApplyMixin:
                 in {
                     f"{_NOTE_TEXT_REWRITE_RULE}{_CROSSHEADING_BEFORE_ANCHOR_REPLACEMENT_RULE}",
                     f"{_NOTE_TEXT_REWRITE_RULE}{_CROSSHEADING_BEFORE_ANCHOR_TEXT_PATCH_RULE}",
+                    f"{_NOTE_TEXT_REWRITE_RULE}{UK_CROSSHEADING_INLINE_INSERT_TEXT_PATCH_RULE}",
                 }
                 for note in (op.provenance_tags or ())
             )
@@ -544,10 +556,15 @@ class UKReplayTextActionApplyMixin:
                 return
             table_cell_selector = _table_cell_selector(op)
             if table_cell_selector is not None:
-                if str(table_cell_selector.get("selector_mode") or "") == "unique_entry_cells":
-                    table_cells_result = resolve_unique_uk_table_entry_cells(
-                        node,
-                        table_cell_selector,
+                if str(table_cell_selector.get("selector_mode") or "") in {
+                    "unique_entry_cells",
+                    "unique_relating_cells",
+                }:
+                    selector_mode = str(table_cell_selector.get("selector_mode") or "")
+                    table_cells_result = (
+                        resolve_unique_uk_table_relating_cells(node, table_cell_selector)
+                        if selector_mode == "unique_relating_cells"
+                        else resolve_unique_uk_table_entry_cells(node, table_cell_selector)
                     )
                     if not table_cells_result.cells:
                         _append_uk_replay_adjudication(
@@ -590,16 +607,29 @@ class UKReplayTextActionApplyMixin:
                             ),
                         )
                         return
-                    preimage_gaps = [
-                        str(cell.text or "")[:240]
-                        for cell in table_cells_result.cells
-                        if not _node_text_patch_preimage_present(
-                            cell,
-                            text_patch.selector.match_text,
-                            text_patch.selector.occurrence,
-                            text_patch.selector.end_occurrence,
-                        )
-                    ]
+                    if selector_mode == "unique_relating_cells":
+                        # The source names the relation rows and replacement
+                        # text, not the old cell wording.  Resolution has
+                        # nevertheless captured the live cell text as a
+                        # preimage witness; reject an empty cell before any
+                        # mutation instead of treating a missing preimage as
+                        # an implicit whole-cell default.
+                        preimage_gaps = [
+                            str(cell.text or "")[:240]
+                            for cell in table_cells_result.cells
+                            if not str(cell.text or "").strip()
+                        ]
+                    else:
+                        preimage_gaps = [
+                            str(cell.text or "")[:240]
+                            for cell in table_cells_result.cells
+                            if not _node_text_patch_preimage_present(
+                                cell,
+                                text_patch.selector.match_text,
+                                text_patch.selector.occurrence,
+                                text_patch.selector.end_occurrence,
+                            )
+                        ]
                     if preimage_gaps:
                         _append_uk_replay_adjudication(
                             self.adjudications_out,
@@ -624,13 +654,20 @@ class UKReplayTextActionApplyMixin:
                         )
                         return
                     for table_cell in table_cells_result.cells:
-                        _new_cell, applied = self._apply_text_replace_on_node_text_only(
-                            table_cell,
-                            text_patch.selector.match_text,
-                            replacement,
-                            text_patch.selector.occurrence,
-                            text_patch.selector.end_occurrence,
-                        )
+                        if selector_mode == "unique_relating_cells":
+                            # Whole-cell replacement is authorized only by the
+                            # typed relation selector.  The raw source phrase
+                            # is not re-scanned here (§1.12).
+                            _new_cell = dc_replace(table_cell, text=replacement)
+                            applied = self._replace_node_in_statute(table_cell, _new_cell)
+                        else:
+                            _new_cell, applied = self._apply_text_replace_on_node_text_only(
+                                table_cell,
+                                text_patch.selector.match_text,
+                                replacement,
+                                text_patch.selector.occurrence,
+                                text_patch.selector.end_occurrence,
+                            )
                         if not applied:
                             _append_uk_replay_adjudication(
                                 self.adjudications_out,
@@ -655,8 +692,16 @@ class UKReplayTextActionApplyMixin:
                             return
                     _append_uk_replay_adjudication(
                         self.adjudications_out,
-                        kind="uk_replay_table_entry_multi_cell_text_patch_resolved",
-                        message="UK replay applied a source-owned text patch to multiple table cells.",
+                        kind=(
+                            "uk_replay_table_entry_relating_cells_text_patch_resolved"
+                            if selector_mode == "unique_relating_cells"
+                            else "uk_replay_table_entry_multi_cell_text_patch_resolved"
+                        ),
+                        message=(
+                            "UK replay replaced the verified source-owned relation cells."
+                            if selector_mode == "unique_relating_cells"
+                            else "UK replay applied a source-owned text patch to multiple table cells."
+                        ),
                         op=op,
                         detail=_text_patch_detail(
                             op,
@@ -681,6 +726,93 @@ class UKReplayTextActionApplyMixin:
                     table_cell_selector,
                 )
                 if table_cell_result.cell is None:
+                    resolution_reason = table_cell_result.reason_code
+                    source_parent_preimage_detail: dict[str, Any] = {}
+                    # A source-parent relation selector is executable only when
+                    # the earlier table state contains the named row.  Do not
+                    # broaden the relation, manufacture a row, or fall back to
+                    # the official projection when it is absent: preserve the
+                    # gap as a typed replay residual and carry the source
+                    # witness that makes the missing historical state
+                    # diagnosable without re-running extraction (§1.12).
+                    if (
+                        str(table_cell_selector.get("source_parent_mode") or "")
+                        == "single_entry_relating_to"
+                        and str(table_cell_selector.get("selector_mode") or "")
+                        == "unique_relating_cell"
+                        and table_cell_result.reason_code == "relating_cell_not_found"
+                    ):
+                        resolution_reason = "source_parent_relating_cell_preimage_missing"
+                        source_parent_preimage_detail = {
+                            "source_parent_preimage_status": "absent_at_replay_state",
+                            "source_parent_preimage_gap_class": "historical_or_prior_effect_gap",
+                            "source_parent_mode": str(
+                                table_cell_selector.get("source_parent_mode") or ""
+                            ),
+                            "source_parent_id": str(
+                                table_cell_selector.get("source_parent_id") or ""
+                            ),
+                            "source_table_witness_id": str(
+                                table_cell_selector.get("source_table_witness_id") or ""
+                            ),
+                            "source_table_witness_text": str(
+                                table_cell_selector.get("source_table_witness_text") or ""
+                            )[:500],
+                            "relating_text": str(
+                                table_cell_selector.get("relating_text") or ""
+                            ),
+                        }
+                    elif (
+                        str(table_cell_selector.get("source_deictic_antecedent_id") or "")
+                        and str(table_cell_selector.get("selector_mode") or "")
+                        == "unique_column_text"
+                        and str(table_cell_selector.get("table_column_entry_action") or "")
+                        == "delete_entry_text"
+                        and table_cell_result.reason_code
+                        in {"cell_text_not_found", "relating_cell_not_found"}
+                    ):
+                        # A source-local ``that Act`` witness authorizes only
+                        # the normalized full-cell preimage it names.  If the
+                        # historical replay state has no such cell, preserve
+                        # the gap and the deictic witness rather than broadening
+                        # the search or deleting a nearby row.
+                        resolution_reason = "source_deictic_table_cell_preimage_missing"
+                        source_parent_preimage_detail = {
+                            "source_deictic_preimage_status": "absent_at_replay_state",
+                            "source_deictic_preimage_gap_class": (
+                                "historical_or_prior_effect_gap"
+                            ),
+                            "source_deictic_antecedent_id": str(
+                                table_cell_selector.get(
+                                    "source_deictic_antecedent_id"
+                                )
+                                or ""
+                            ),
+                            "source_deictic_antecedent_kind": str(
+                                table_cell_selector.get(
+                                    "source_deictic_antecedent_kind"
+                                )
+                                or ""
+                            ),
+                            "source_deictic_antecedent_text": str(
+                                table_cell_selector.get(
+                                    "source_deictic_antecedent_text"
+                                )
+                                or ""
+                            )[:400],
+                            "source_deictic_context": str(
+                                table_cell_selector.get("source_deictic_context")
+                                or ""
+                            ),
+                            "source_deictic_reference": str(
+                                table_cell_selector.get("source_deictic_reference")
+                                or ""
+                            )[:400],
+                            "column_index": table_cell_selector.get("column_index"),
+                            "match_text": str(
+                                table_cell_selector.get("match_text") or ""
+                            ),
+                        }
                     _append_uk_replay_adjudication(
                         self.adjudications_out,
                         kind=_UK_REPLAY_TABLE_ENTRY_INLINE_UNRESOLVED_RULE_ID,
@@ -696,16 +828,62 @@ class UKReplayTextActionApplyMixin:
                             replacement,
                             blocking=True,
                             selector=dict(table_cell_selector),
-                            reason_code=table_cell_result.reason_code,
+                            reason_code=resolution_reason,
                             **table_cell_result.detail,
+                            **source_parent_preimage_detail,
                             family="source_table_elaboration",
                         ),
                     )
                     return
                 table_cell = table_cell_result.cell
+                resolved_match_text = str(
+                    table_cell_result.detail.get("resolved_match_text")
+                    or text_patch.selector.match_text
+                )
+                preimage_alias_rule_id = str(
+                    table_cell_result.detail.get("preimage_alias_rule_id") or ""
+                )
+                if preimage_alias_rule_id:
+                    _append_uk_replay_adjudication(
+                        self.adjudications_out,
+                        kind=preimage_alias_rule_id,
+                        message=(
+                            "UK replay resolved a source-witnessed statutory table-cell "
+                            "preimage alias against one unique live full-cell citation."
+                        ),
+                        op=op,
+                        detail=_text_patch_detail(
+                            op,
+                            target,
+                            text_patch,
+                            replacement,
+                            blocking=False,
+                            strict_disposition="record",
+                            quirks_disposition=QuirksDisposition.APPLY,
+                            selector=dict(table_cell_selector),
+                            **table_cell_result.detail,
+                            family="source_table_elaboration",
+                        ),
+                    )
                 symbolic_detail: dict[str, Any] = {}
                 symbolic_reason = ""
-                if _TABLE_CELL_PARAGRAPH_SENTINEL_RE.match(text_patch.selector.match_text):
+                if text_patch.selector.match_text == UK_TABLE_CELL_WHOLE_TEXT_SENTINEL:
+                    if not str(table_cell.text or "").strip() or not replacement:
+                        applied = False
+                        symbolic_reason = "whole_cell_text_preimage_gap"
+                        symbolic_detail = {
+                            "preimage_mode": "whole_cell_nonempty",
+                            "preimage_text": str(table_cell.text or "")[:240],
+                        }
+                    else:
+                        rebuilt_table_cell = dc_replace(table_cell, text=replacement)
+                        applied = self._replace_node_in_statute(
+                            table_cell,
+                            rebuilt_table_cell,
+                        )
+                        table_cell = rebuilt_table_cell
+                        symbolic_reason = "whole_cell_text_replaced"
+                elif _TABLE_CELL_PARAGRAPH_SENTINEL_RE.match(text_patch.selector.match_text):
                     substitution_result = self._apply_source_carried_table_cell_paragraph_substitution(
                         table_cell,
                         text_patch.selector.match_text,
@@ -726,7 +904,7 @@ class UKReplayTextActionApplyMixin:
                 else:
                     table_cell, applied = self._apply_text_replace_on_node_text_only(
                         table_cell,
-                        text_patch.selector.match_text,
+                        resolved_match_text,
                         replacement,
                         text_patch.selector.occurrence,
                         text_patch.selector.end_occurrence,
@@ -929,6 +1107,67 @@ class UKReplayTextActionApplyMixin:
                             family="text_match_recovery",
                         ),
                     )
+            if (
+                not applied
+                and text_patch.kind in {TextPatchKindEnum.REPLACE, TextPatchKindEnum.DELETE}
+            ):
+                # XML text surfaces occasionally elide a source whitespace
+                # boundary (``section 94(6)above`` / ``yearof assessment``).
+                # Admit this only when a typed source selector has one unique
+                # target-local candidate whose non-whitespace characters are
+                # byte-for-byte identical; punctuation and ambiguous matches
+                # remain unresolved (§1.11/§1.12).
+                whitespace_root = heading_carrier if heading_carrier is not None else node
+                whitespace_candidate = _unique_whitespace_elision_match(
+                    whitespace_root,
+                    text_patch.selector.match_text,
+                    text_patch.selector.occurrence,
+                    text_patch.selector.end_occurrence,
+                )
+                if whitespace_candidate is not None:
+                    candidate_node = whitespace_candidate.node
+                    candidate_match = whitespace_candidate.match
+                    candidate_text = candidate_node.text or ""
+                    rebuilt_candidate = dc_replace(
+                        candidate_node,
+                        text=(
+                            f"{candidate_text[:candidate_match.start()]}"
+                            f"{replacement}"
+                            f"{candidate_text[candidate_match.end():]}"
+                        ),
+                    )
+                    rebuilt_root = self._replace_descendant_at_path(
+                        whitespace_root,
+                        whitespace_candidate.path,
+                        rebuilt_candidate,
+                    )
+                    if self._replace_node_in_statute(whitespace_root, rebuilt_root):
+                        if heading_carrier is not None:
+                            heading_carrier = rebuilt_root
+                        else:
+                            node = rebuilt_root
+                        applied = True
+                        applied_match = candidate_match.group(0)
+                        applied_rule_id = "uk_replay_text_match_whitespace_elision_normalized"
+                        _append_uk_replay_adjudication(
+                            self.adjudications_out,
+                            kind=applied_rule_id,
+                            message=(
+                                "UK replay applied a text patch after proving a unique "
+                                "source-whitespace elision in the target XML surface."
+                            ),
+                            op=op,
+                            detail=_text_patch_detail(
+                                op,
+                                target,
+                                text_patch,
+                                replacement,
+                                blocking=False,
+                                applied_match=applied_match,
+                                family="text_match_recovery",
+                                source_shape="whitespace_elision_preimage",
+                            ),
+                        )
             if (
                 not applied
                 and text_patch.kind is TextPatchKindEnum.REPLACE

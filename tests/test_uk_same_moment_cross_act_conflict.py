@@ -14,8 +14,16 @@ the order-based pick is uksi/2005/894 and was previously unrecorded.
 
 from __future__ import annotations
 
+from pathlib import Path
+
+import pytest
+
 from lawvm.uk_legislation.effects import UKEffectRecord
-from lawvm.uk_legislation.ordering import _order_uk_effects_for_replay
+from lawvm.uk_legislation.ordering import (
+    UKSameMomentConflictMode,
+    _order_uk_effects_for_replay,
+    filter_uk_effects_for_same_moment_conflicts,
+)
 
 _CONFLICT_RULE_ID = "uk_same_moment_cross_act_incompatible_payload_ambiguous"
 
@@ -240,6 +248,114 @@ def test_word_level_changes_do_not_conflict() -> None:
     assert _conflict_findings(diagnostics) == []
 
 
+def test_table_entry_level_changes_coexist_with_other_table_fragments() -> None:
+    """An entry omission is a row fragment, not a whole-table deletion."""
+    diagnostics: list[dict] = []
+    _order_uk_effects_for_replay(
+        [
+            _effect(
+                effect_id="eEntry",
+                affecting_number="5",
+                effect_type="entry omitted",
+                effective_date="2021-06-01",
+                affected_provisions="s. 98 Table",
+            ),
+            _effect(
+                effect_id="eWords",
+                affecting_number="9",
+                effect_type="words inserted",
+                effective_date="2021-06-01",
+                affected_provisions="s. 98 Table",
+            ),
+        ],
+        diagnostics_out=diagnostics,
+        lowering_observations_out=[],
+    )
+    assert _conflict_findings(diagnostics) == []
+
+
+def test_table_entry_substitution_is_also_a_fragment() -> None:
+    diagnostics: list[dict] = []
+    _order_uk_effects_for_replay(
+        [
+            _effect(
+                effect_id="eEntryOmit",
+                affecting_number="5",
+                effect_type="entry omitted",
+                effective_date="2021-06-01",
+                affected_provisions="s. 98 Table",
+            ),
+            _effect(
+                effect_id="eEntrySub",
+                affecting_number="9",
+                effect_type="entry substituted",
+                effective_date="2021-06-01",
+                affected_provisions="s. 98 Table",
+            ),
+        ],
+        diagnostics_out=diagnostics,
+        lowering_observations_out=[],
+    )
+    assert _conflict_findings(diagnostics) == []
+
+
+def test_table_entry_fragment_still_conflicts_with_whole_target_replacement() -> None:
+    diagnostics: list[dict] = []
+    _order_uk_effects_for_replay(
+        [
+            _effect(
+                effect_id="eEntry",
+                affecting_number="5",
+                effect_type="entry repealed",
+                effective_date="2021-06-01",
+                affected_provisions="s. 98 Table",
+            ),
+            _effect(
+                effect_id="eReplace",
+                affecting_number="9",
+                effect_type="substituted",
+                effective_date="2021-06-01",
+                affected_provisions="s. 98 Table",
+            ),
+        ],
+        diagnostics_out=diagnostics,
+        lowering_observations_out=[],
+    )
+    assert len(_conflict_findings(diagnostics)) == 1
+
+
+@pytest.mark.skipif(
+    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    reason="UK farchive is not available",
+)
+def test_real_table_entry_and_word_fragments_do_not_create_whole_target_conflict() -> None:
+    """1970/9 has two same-date source rows that both edit table fragments."""
+    from farchive import Farchive
+    from lawvm.uk_legislation.effects import load_effects_for_statute_from_archive
+
+    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    effect_ids = {
+        "key-66f37bfd5c6c6ad579fb13b9a91f2587",  # 2008/9 entry omitted
+        "key-370caa85d2b9624c93084fda103b1011",  # 2010/8 words inserted
+    }
+    with Farchive(db_path, readonly=True) as archive:
+        effects = load_effects_for_statute_from_archive("ukpga/1970/9", archive)
+    selected = [effect for effect in effects if effect.effect_id in effect_ids]
+    assert {effect.effect_id for effect in selected} == effect_ids
+    assert {effect.affected_provisions for effect in selected} == {"s. 98 Table"}
+    assert {effect.effective_date for effect in selected} == {"2010-04-01"}
+
+    diagnostics: list[dict] = []
+    result = filter_uk_effects_for_same_moment_conflicts(
+        selected,
+        mode=UKSameMomentConflictMode.WITHHOLD_UNRESOLVED,
+        diagnostics_out=diagnostics,
+        lowering_observations_out=[],
+    )
+    assert result.rejected_items == ()
+    assert _conflict_findings(diagnostics) == []
+
+
 def test_commencement_entry_against_substitution_does_not_conflict() -> None:
     # A non-structural "coming into force" entry on the same target changes no
     # text, so it does not compete with a substitution.
@@ -311,3 +427,126 @@ def test_no_diagnostics_sink_means_no_finding_overhead() -> None:
         ],
     )
     assert [e.effect_id for e in ordered] == ["eA", "eB"]
+
+
+def test_production_admission_withholds_unresolved_effects_losslessly() -> None:
+    """The production gate must not let lexical act IDs authorize a collision."""
+    left = _effect(
+        effect_id="eA",
+        affecting_number="5",
+        effect_type="substituted",
+        effective_date="2021-06-01",
+    )
+    right = _effect(
+        effect_id="eB",
+        affecting_number="9",
+        effect_type="substituted",
+        effective_date="2021-06-01",
+    )
+    diagnostics: list[dict] = []
+    observations: list[dict] = []
+    result = filter_uk_effects_for_same_moment_conflicts(
+        [left, right],
+        mode=UKSameMomentConflictMode.WITHHOLD_UNRESOLVED,
+        diagnostics_out=diagnostics,
+        lowering_observations_out=observations,
+    )
+
+    assert result.accepted_items == ()
+    assert {item.item.effect_id for item in result.rejected_items} == {"eA", "eB"}
+    assert all(item.blocking for item in result.rejected_items)
+    assert all(
+        item.reason_code == "uk_effect_same_moment_cross_act_precedence_required"
+        for item in result.rejected_items
+    )
+    # The aggregate sensor and one source-effect owner per rejected row are both
+    # present; neither lane relies on an implicit list-order winner.
+    assert any(
+        row.get("rule_id") == "uk_same_moment_cross_act_incompatible_payload_withheld"
+        and row.get("resolution") == "withheld_pending_precedence_claim"
+        and row.get("order_based_winner_affecting_act_id", "") == ""
+        for row in diagnostics
+    )
+    effect_rows = [
+        row
+        for row in diagnostics
+        if row.get("rule_id")
+        == "uk_effect_same_moment_cross_act_precedence_required"
+    ]
+    assert {row.get("effect_id") for row in effect_rows} == {"eA", "eB"}
+    assert len(observations) == len(diagnostics)
+
+
+def test_observe_lexical_mode_is_explicitly_non_authoritative() -> None:
+    left = _effect(
+        effect_id="eA",
+        affecting_number="5",
+        effect_type="substituted",
+        effective_date="2021-06-01",
+    )
+    right = _effect(
+        effect_id="eB",
+        affecting_number="9",
+        effect_type="substituted",
+        effective_date="2021-06-01",
+    )
+    result = filter_uk_effects_for_same_moment_conflicts(
+        [left, right], mode=UKSameMomentConflictMode.OBSERVE_LEXICAL
+    )
+    assert [effect.effect_id for effect in result.accepted_items] == ["eA", "eB"]
+    assert result.rejected_items == ()
+
+
+def test_compile_pipeline_withholds_before_source_lowering(monkeypatch) -> None:
+    """Guard liveness: the real compile path must admit no conflicting effect."""
+    import lawvm.uk_legislation.uk_amendment_replay as replay_module
+
+    left = _effect(
+        effect_id="eA",
+        affecting_number="5",
+        effect_type="substituted",
+        effective_date="2021-06-01",
+    )
+    right = _effect(
+        effect_id="eB",
+        affecting_number="9",
+        effect_type="substituted",
+        effective_date="2021-06-01",
+    )
+    # Keep this production-path test source-independent: the admission gate
+    # must fire before any affecting XML is selected or lowered.
+    monkeypatch.setattr(
+        replay_module,
+        "resolve_uk_effective_date_overrides_for_replay",
+        lambda *args, **kwargs: {},
+    )
+    monkeypatch.setattr(
+        replay_module,
+        "resolve_uk_prospective_affecting_provision_dates",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        replay_module,
+        "resolve_uk_affecting_source_extent_witnesses",
+        lambda *args, **kwargs: None,
+    )
+    diagnostics: list[dict] = []
+    lowering: list[dict] = []
+    ops = replay_module.UKReplayPipeline(Path(".")).compile_ops_for_statute(
+        "ukpga/2000/1",
+        archive=object(),
+        preloaded_effects=[left, right],
+        effect_diagnostics_out=diagnostics,
+        lowering_rejections_out=lowering,
+    )
+    assert ops == []
+    assert {
+        row.get("effect_id")
+        for row in diagnostics
+        if row.get("rule_id")
+        == "uk_effect_same_moment_cross_act_precedence_required"
+    } == {"eA", "eB"}
+    assert any(
+        row.get("rule_id") == "uk_same_moment_cross_act_incompatible_payload_withheld"
+        for row in diagnostics
+    )

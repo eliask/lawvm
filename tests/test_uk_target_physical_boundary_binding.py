@@ -1,0 +1,252 @@
+"""Production-path tests for UK physical target-boundary accounting."""
+
+from __future__ import annotations
+
+import json
+
+from lawvm.core.ir import (
+    IRNode,
+    IRStatute,
+    LegalAddress,
+    LegalOperation,
+    OperationSource,
+    TextPatchSpec,
+    TextSelector,
+)
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
+from lawvm.uk_legislation.uk_amendment_replay import replay_uk_ops
+from lawvm.uk_legislation.provenance_notes import NOTE_TABLE_CELL_SELECTOR
+
+
+_BOUNDARY_KIND = "uk_replay_mutation_boundary_per_op_violation_observed"
+_BINDING_KIND = "uk_replay_target_physical_path_bound"
+
+
+def _replace_op() -> LegalOperation:
+    return LegalOperation(
+        op_id="uk-target-physical-boundary",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new wording"),
+        source=OperationSource(statute_id="ukpga/2026/1", title="Amending Act"),
+    )
+
+
+def _insert_op() -> LegalOperation:
+    return LegalOperation(
+        op_id="uk-target-physical-insert-parent",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "2"),)),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="2", text="inserted wording"),
+        source=OperationSource(statute_id="ukpga/2026/2", title="Amending Act"),
+    )
+
+
+def _table_alias_op() -> LegalOperation:
+    selector = {
+        "rule_id": "uk_effect_source_parent_table_column_entry_omission_text_patch",
+        "selector_mode": "unique_column_text",
+        "column_index": 1,
+        "match_text": "section 234 of the Taxes Management Act 1970",
+        "match_scope": "full_cell",
+        "original_target": "section:98/subsection:table",
+        "target_ref": "s. 98 Table",
+        "source_names_containing_target": True,
+        "source_parent_mode": "grouped_entries_relating_to",
+        "table_column_entry_action": "delete_entry_text",
+        "allow_unique_descendant_table": True,
+        "source_table_alias_rule_id": "uk_replay_table_cell_statutory_alias_preimage_resolved",
+        "source_table_alias_match_mode": "statutory_citation_prefix",
+        "source_table_alias_match_stem": "section 234",
+    }
+    return LegalOperation(
+        op_id="uk-target-physical-table-cell",
+        sequence=0,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("section", "98"),)),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.DELETE,
+            selector=TextSelector(
+                match_text="section 234 of the Taxes Management Act 1970",
+            ),
+        ),
+        provenance_tags=(NOTE_TABLE_CELL_SELECTOR + json.dumps(selector),),
+        witness_rule_id="uk_effect_source_parent_table_column_entry_omission_text_patch",
+    )
+
+
+def _part_wrapped_table_statute(*, stable_ids: bool) -> IRStatute:
+    def section(label: str, cell_text: str) -> IRNode:
+        table = IRNode(
+            kind=IRNodeKind.TABLE,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.ROW,
+                    children=(
+                        IRNode(kind=IRNodeKind.CELL, text=cell_text),
+                        IRNode(kind=IRNodeKind.CELL, text="keep"),
+                    ),
+                ),
+            ),
+        )
+        subsection = IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label="table",
+            children=(table,),
+        )
+        attrs = {"id": f"section-{label}"} if stable_ids else {}
+        return IRNode(
+            kind=IRNodeKind.SECTION,
+            label=label,
+            attrs=attrs,
+            children=(subsection,),
+        )
+
+    part = IRNode(
+        kind=IRNodeKind.PART,
+        label="PART X",
+        children=(
+            IRNode(
+                kind=IRNodeKind.P1GROUP,
+                children=(section("97", "same"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.P1GROUP,
+                children=(
+                    section("98", "section 234(7)(b), (8) and (9);"),
+                ),
+            ),
+        ),
+    )
+    return IRStatute(
+        statute_id="ukpga/1970/9",
+        title="Test Act",
+        body=IRNode(kind=IRNodeKind.BODY, children=(part,)),
+    )
+
+
+def test_explicit_target_under_part_binds_physical_path_before_boundary_audit(
+    monkeypatch,
+) -> None:
+    """The real UK replay fold accounts for a transparent Part wrapper exactly."""
+    monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
+    statute = IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="PART I",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+                ),
+            ),
+        ),
+    )
+    adjudications = []
+
+    result = replay_uk_ops(statute, [_replace_op()], adjudications_out=adjudications)
+
+    assert result.body.children[0].children[0].text == "new wording"
+    binding = [row for row in adjudications if row.kind == _BINDING_KIND]
+    assert len(binding) == 1
+    assert binding[0].detail["physical_target_path"] == "part:PART I/section:1"
+    assert binding[0].detail["declared_boundary_path"] == "part:PART I/section:1"
+    assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+
+
+def test_direct_body_target_does_not_emit_physical_binding(monkeypatch) -> None:
+    """A clean direct target remains on the ordinary boundary path."""
+    monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
+    statute = IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    adjudications = []
+
+    result = replay_uk_ops(statute, [_replace_op()], adjudications_out=adjudications)
+
+    assert result.body.children[0].text == "new wording"
+    assert not [row for row in adjudications if row.kind == _BINDING_KIND]
+    assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+
+
+def test_insert_under_part_binds_the_resolved_physical_parent(monkeypatch) -> None:
+    monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
+    statute = IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="PART I",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+                ),
+            ),
+        ),
+    )
+    adjudications = []
+
+    result = replay_uk_ops(statute, [_insert_op()], adjudications_out=adjudications)
+
+    assert [child.label for child in result.body.children[0].children] == ["1", "2"]
+    binding = [row for row in adjudications if row.kind == _BINDING_KIND]
+    assert len(binding) == 1
+    assert binding[0].detail["physical_target_path"] == "part:PART I"
+    assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+
+
+def test_table_cell_mutation_descends_through_id_bound_anonymous_part_wrappers(
+    monkeypatch,
+) -> None:
+    """A real table-cell replay stays inside the bound section, not its Part.
+
+    The source selector owns the exact cell; ``id`` on each enacted section is
+    only pairing evidence for the core changed-path accounting walk.
+    """
+    monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
+    adjudications = []
+
+    result = replay_uk_ops(
+        _part_wrapped_table_statute(stable_ids=True),
+        [_table_alias_op()],
+        adjudications_out=adjudications,
+    )
+
+    part = result.body.children[0]
+    wrapped_section = part.children[1].children[0]
+    cell = wrapped_section.children[0].children[0].children[0].children[0]
+    assert cell.text == ""
+    binding = [row for row in adjudications if row.kind == _BINDING_KIND]
+    assert len(binding) == 1
+    assert binding[0].detail["physical_target_path"] == (
+        "part:PART X/p1group:/section:98"
+    )
+    assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+
+
+def test_table_cell_mutation_without_wrapper_ids_keeps_conservative_boundary_finding(
+    monkeypatch,
+) -> None:
+    """Missing identity evidence must not silently narrow an ambiguous path."""
+    monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
+    adjudications = []
+
+    replay_uk_ops(
+        _part_wrapped_table_statute(stable_ids=False),
+        [_table_alias_op()],
+        adjudications_out=adjudications,
+    )
+
+    findings = [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+    assert len(findings) == 1
+    assert "part:PART X" in findings[0].detail["out_of_boundary_paths"]

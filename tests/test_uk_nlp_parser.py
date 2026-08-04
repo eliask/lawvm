@@ -420,6 +420,34 @@ def test_parse_fragment_substitution_handles_bare_word_quoted_anchor_insert() ->
     ]
 
 
+def test_parse_fragment_substitution_handles_apostrophe_inside_quoted_anchor_insert() -> None:
+    subs = parse_fragment_substitution('before “person\'s” insert “ relevant ”')
+
+    assert subs == [
+        {
+            "original": "person's",
+            "replacement": " relevant person's",
+            "rule_id": "uk_effect_before_quoted_anchor_insert_text_patch",
+        }
+    ]
+
+
+def test_parse_fragment_substitution_handles_apostrophe_inside_double_quoted_anchor() -> None:
+    subs = parse_fragment_substitution('before "person\'s" insert " relevant "')
+
+    assert subs == [
+        {
+            "original": "person's",
+            "replacement": " relevant person's",
+            "rule_id": "uk_effect_before_quoted_anchor_insert_text_patch",
+        }
+    ]
+
+
+def test_parse_fragment_substitution_rejects_unclosed_apostrophe_anchor() -> None:
+    assert parse_fragment_substitution('before “person\'s insert “ relevant ”') == []
+
+
 def test_parse_fragment_substitution_handles_bare_anchor_insert_with_trailing_comma() -> None:
     subs = parse_fragment_substitution(
         "iv \u201cAct\u201d there shall be inserted \u201c and to sections 52 to 56 \u201d,"

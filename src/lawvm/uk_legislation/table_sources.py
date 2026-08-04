@@ -11,6 +11,7 @@ from lawvm.core.ir import LegalAddress
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.uk_legislation.canonicalize import UK_SUPPLEMENTS_ROOT
+from lawvm.uk_legislation.affecting_act_commencement import _normalize_schedule_part_label
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.lowering_records import (
     _append_uk_effect_lowering_observation,
@@ -38,6 +39,18 @@ _UK_REPEAL_TABLE_DEFINITION_ENTRY_TEXT_REPEAL_RULE_ID = (
 )
 _UK_REPEAL_TABLE_DEFINITION_CHILD_TEXT_REPEAL_RULE_ID = (
     "uk_effect_repeal_table_definition_child_text_repeal"
+)
+_UK_REPEAL_TABLE_SOURCE_GROUP_SCOPED_RULE_ID = (
+    "uk_effect_repeal_table_source_group_scoped"
+)
+_UK_REPEAL_TABLE_COMMENT_ROW_DISAMBIGUATED_RULE_ID = (
+    "uk_effect_repeal_table_comment_row_disambiguated"
+)
+_UK_REPEAL_TABLE_SOURCE_ANCESTOR_TARGET_RULE_ID = (
+    "uk_effect_repeal_table_source_ancestor_target_recovered"
+)
+_UK_REPEAL_TABLE_MULTI_QUOTED_WORDS_RULE_ID = (
+    "uk_effect_repeal_table_multiple_quoted_words_selector"
 )
 _UK_QUOTED_TEXT_RE = re.compile(r"[“\"'‘].*?[”\"'’]")
 _UK_SHORT_TITLE_YEAR_RE = re.compile(r"\b(?:1[6-9]|20)\d{2}\b")
@@ -81,6 +94,39 @@ _UK_THAT_ACT_SCHEDULE_COLUMN_RE = re.compile(
 _UK_ENTRIES_RE = re.compile(r"\bentries\b", re.I)
 _UK_ENTRY_FOR_OR_RELATING_TO_RE = re.compile(
     r"\bentry\s+(?:for|relating\s+to)\b",
+    re.I,
+)
+_UK_SOURCE_ENTRY_PROVISION_REF_RE = re.compile(
+    r"\bSch(?:edule)?\.?\s*(?P<schedule>[0-9A-Za-z]+)\s+"
+    r"(?:para(?:graph)?\.?)\s*(?P<paragraph>[0-9A-Za-z]+)"
+    r"(?P<labels>(?:\s*\(\s*[0-9A-Za-z]+\s*\)){1,3})",
+    re.I,
+)
+_UK_SOURCE_COLUMN_PROVISION_REF_RE = re.compile(
+    r"\bSch(?:edule)?\.?\s*(?P<schedule>[0-9A-Za-z]+)\s+"
+    r"(?:para(?:graph)?\.?)\s*(?P<paragraph>[0-9A-Za-z]+)"
+    r"(?P<labels>(?:\s*\(\s*[0-9A-Za-z]+\s*\)){0,3})",
+    re.I,
+)
+_UK_SOURCE_ENTRY_COLUMN_RE = re.compile(
+    r"\b(?:the\s+)?(?P<ordinal>first|second|third|fourth|fifth|sixth|"
+    r"seventh|eighth|ninth|tenth)\s+column\b",
+    re.I,
+)
+_UK_SOURCE_ENTRY_ACTION_RE = re.compile(
+    r"\b(?:omit|omits|omitted|repeal|repeals|repealed|delete|deletes|"
+    r"deleted|remove|removes|removed)\b",
+    re.I,
+)
+_UK_REPEAL_TABLE_SOURCE_GROUP_REF_RE = compile_classifier_regex(
+    r"\bSch(?:edule)?s?\.?\s*(?P<schedule>\d+[A-Za-z]*)\s+"
+    r"(?:Pt|Part)\.?\s*(?P<part>[IVXLCDM]+|\d+[A-Za-z]*)\s*"
+    r"\(\s*(?P<group>\d+[A-Za-z]*)\s*\)",
+    flags=re.I,
+    classifier_id="uk_repeal_table_source_group_reference",
+)
+_UK_REPEAL_TABLE_GROUP_LABEL_RE = re.compile(
+    r"^\s*\(\s*(?P<label>\d+[A-Za-z]*)\s*\)",
     re.I,
 )
 _UK_PARAGRAPH_SCOPE_RE = re.compile(
@@ -131,6 +177,15 @@ _UK_SECTIONS_WORD_RE = re.compile(r"\bsections\b")
 _UK_REPEAL_TABLE_COLUMN_ENTRY_TEXT_REPEAL_RULE_ID = (
     "uk_effect_repeal_table_column_entry_text_repeal"
 )
+_UK_REPEAL_TABLE_GROUPED_COLUMN_ENTRY_TEXT_REPEAL_RULE_ID = (
+    "uk_effect_repeal_table_grouped_column_entry_text_repeal"
+)
+_UK_REPEAL_TABLE_SOURCE_ENTRY_TEXT_REPEAL_RULE_ID = (
+    "uk_effect_repeal_table_source_entry_text_repeal"
+)
+_UK_REPEAL_TABLE_SOURCE_ENTRY_INSTRUCTION_RULE_ID = (
+    "uk_effect_repeal_table_source_entry_instruction"
+)
 _UK_REPEAL_TABLE_REFERENCE_TEXT_REPEAL_RULE_ID = (
     "uk_effect_repeal_table_reference_text_repeal"
 )
@@ -147,6 +202,42 @@ _UK_REPEAL_TABLE_DEFINITION_OR_ENTRY_CLAUSE_RE = compile_classifier_regex(
     r"\b(?:definition\s+of|definitions\s+of|entry\s+for|entries\s+for)\b",
     flags=re.I,
     classifier_id="uk_repeal_table_definition_or_entry_clause",
+)
+
+# One source-language recognizer for the family of repeal-table column-entry
+# enumerations.  The same scanner handles both ``entries relating to — A, B``
+# and repeated ``the entry relating to A, the entry relating to B`` forms;
+# callers decide whether the source owns the whole list or one addressed item.
+_UK_TABLE_COLUMN_PHRASE_RE = compile_classifier_regex(
+    r"\b(?P<column>first|second|third|fourth|fifth|sixth|seventh|eighth|"
+    r"ninth|tenth|\d+(?:st|nd|rd|th)?)\s+column\b",
+    flags=re.I,
+    classifier_id="uk_repeal_table_column_entry_group",
+)
+_UK_TABLE_ENTRY_ANCHOR_RE = compile_classifier_regex(
+    r"\b(?P<plural>entries|entry)\s+(?:for|relating\s+to)\b",
+    flags=re.I,
+    classifier_id="uk_repeal_table_entry_anchor",
+)
+_UK_TABLE_ENTRY_BODY_START_RE = compile_classifier_regex(
+    r"\b(?:section|sections|s|paragraph|paragraphs|para|paras|"
+    r"regulations?|regulation|schedule|schedules|part|parts|chapter|chapters)\b",
+    flags=re.I,
+    classifier_id="uk_repeal_table_entry_body_start",
+)
+_UK_TABLE_ENTRY_BODY_BOUNDARY_RE = re.compile(
+    r"(?:[,;]\s*(?:and\s+)?|\band\s+)"
+    r"(?=(?:section|sections|paragraph|paragraphs|para|paras|"
+    r"regulations?|schedule|schedules|part|parts|chapter|chapters)\b)",
+    flags=re.I,
+)
+_UK_TABLE_ENTRY_TRAILING_CONNECTOR_RE = re.compile(
+    r"\s*,?\s*(?:and|or)\s*$",
+    flags=re.I,
+)
+_UK_TABLE_ENTRY_REPEATED_ANCHOR_TAIL_RE = re.compile(
+    r"\s*,?\s*(?:(?:and|or)\s+the|and|or|the)\s*$",
+    flags=re.I,
 )
 
 
@@ -268,6 +359,10 @@ class _UKRepealTableQuotedWordsTextRepeal:
     occurrence: int = 0
     end_occurrence: int = 0
     table_cell_selector: Optional[dict[str, Any]] = None
+    source_group_scope: Optional["_UKRepealTableSourceGroupScope"] = None
+    source_comment_witness: Optional["_UKRepealTableCommentRowDisambiguation"] = None
+    source_target_recovery: Optional["_UKRepealTableSourceTargetRecovery"] = None
+    replay_target: Optional[LegalAddress] = None
 
 
 @dataclass(frozen=True)
@@ -283,6 +378,138 @@ class _UKRepealTableQuotedWordsMatch:
     extent_cell: str
     enactment_match_basis: str
     table_cell_selector: Optional[dict[str, Any]] = None
+    source_group_scope: Optional["_UKRepealTableSourceGroupScope"] = None
+    source_comment_witness: Optional["_UKRepealTableCommentRowDisambiguation"] = None
+    source_target_recovery: Optional["_UKRepealTableSourceTargetRecovery"] = None
+    replay_target: Optional[LegalAddress] = None
+
+
+@dataclass(frozen=True, slots=True)
+class _UKRepealTableSourceEntryInstruction:
+    """One exact source instruction that owns a table-entry omission.
+
+    The repeal-table row is only a corroborating preimage surface.  The
+    affecting Act's addressed source node owns the action, entry text, and
+    column; a broad schedule note or a row that merely happens to mention a
+    table cannot enter this carrier.
+    """
+
+    rule_id: str
+    source_element_id: str
+    source_instruction_text: str
+    source_parent_text: str
+    source_ancestor_text: str
+    column_index: int
+    column_ordinal: str
+    entry_text: str
+
+    def as_detail(self) -> dict[str, Any]:
+        return {
+            "source_entry_instruction_rule_id": self.rule_id,
+            "source_entry_instruction_element_id": self.source_element_id,
+            "source_entry_instruction_text": self.source_instruction_text,
+            "source_entry_instruction_parent_text": self.source_parent_text,
+            "source_entry_instruction_ancestor_text": self.source_ancestor_text,
+            "source_entry_instruction_column_index": self.column_index,
+            "source_entry_instruction_column_ordinal": self.column_ordinal,
+            "source_entry_instruction_entry_text": self.entry_text,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class _UKRepealTableSourceListEntryInstruction:
+    """One addressed child of a source-owned ``omit the entries ...`` list.
+
+    Unlike a repeal-schedule row, this construction names the target table and
+    the entry relation in the affecting Act itself.  The child text owns the
+    exact entry preimage; replay must still prove one live table cell before
+    deleting it.
+    """
+
+    rule_id: str
+    source_element_id: str
+    source_instruction_text: str
+    source_parent_text: str
+    source_ancestor_text: str
+    entry_text: str
+    target_section: str
+
+    def as_detail(self) -> dict[str, Any]:
+        return {
+            "source_entry_instruction_rule_id": self.rule_id,
+            "source_entry_instruction_element_id": self.source_element_id,
+            "source_entry_instruction_text": self.source_instruction_text,
+            "source_entry_instruction_parent_text": self.source_parent_text,
+            "source_entry_instruction_ancestor_text": self.source_ancestor_text,
+            "source_entry_instruction_entry_text": self.entry_text,
+            "source_entry_instruction_target_section": self.target_section,
+            "source_entry_instruction_mode": "parent_omit_entries_relating_to",
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class _UKRepealTableSourceGroupScope:
+    """Source-owned scope used to disambiguate repeated repeal-table rows.
+
+    The effect feed's affecting-provision reference identifies the schedule,
+    part, and numbered table group.  This carrier records that exact source
+    boundary; it is admitted only when it selects one XML table.  It never
+    infers a table from live text or from the order of sibling tables.
+    """
+
+    rule_id: str
+    schedule_ref: str
+    part_ref: str
+    group_ref: str
+    source_schedule_id: str
+    source_part_id: str
+    scoped_table_count: int
+
+    def as_detail(self) -> dict[str, Any]:
+        """Return a JSON/projection detail without leaking XML objects."""
+        return {
+            "source_group_scope_rule_id": self.rule_id,
+            "source_group_schedule_ref": self.schedule_ref,
+            "source_group_part_ref": self.part_ref,
+            "source_group_ref": self.group_ref,
+            "source_group_schedule_id": self.source_schedule_id,
+            "source_group_part_id": self.source_part_id,
+            "source_group_scoped_table_count": self.scoped_table_count,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class _UKRepealTableCommentRowDisambiguation:
+    """Exact feed-comment witness used to choose one repeated source row."""
+
+    rule_id: str
+    quoted_text: str
+    source_comment: str
+    candidate_count: int
+
+    def as_detail(self) -> dict[str, Any]:
+        return {
+            "source_comment_row_rule_id": self.rule_id,
+            "source_comment_quoted_text": self.quoted_text,
+            "source_comment_witness": self.source_comment,
+            "source_comment_candidate_count": self.candidate_count,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class _UKRepealTableSourceTargetRecovery:
+    """Exact source-clause proof for lowering a feed descendant to its parent."""
+
+    rule_id: str
+    original_target: LegalAddress
+    replay_target: LegalAddress
+
+    def as_detail(self) -> dict[str, Any]:
+        return {
+            "source_target_recovery_rule_id": self.rule_id,
+            "source_target_recovery_original": str(self.original_target),
+            "source_target_recovery_replay": str(self.replay_target),
+        }
 
 
 @dataclass(frozen=True)
@@ -639,6 +866,47 @@ def _uk_repeal_table_quoted_words_selector(extent_cell: str) -> _UKRepealTableQu
     )
 
 
+def _uk_repeal_table_multiple_quoted_words_selectors(
+    extent_cell: str,
+) -> tuple[str, ...]:
+    """Extract two independently quoted word sets from one source clause.
+
+    A clause such as ``the words “A;” and “B;”`` is not a range.  The older
+    single-quote selector admitted only ``A`` and therefore silently under-
+    replayed the source.  Keep this recognizer deliberately narrow: only two
+    quoted segments joined by ``and`` (or a comma) at the end of a plural
+    ``the words`` clause are admitted.  Ranges, definitions/entries, and
+    trailing occurrence qualifiers remain owned by their existing selectors.
+    """
+    text = " ".join((extent_cell or "").split()).strip()
+    if not text or re.search(r"\bthe\s+words?\b", text, flags=re.I) is None:
+        return ()
+    if re.search(r"\bthe\s+words?\s+from\b", text, flags=re.I) is not None:
+        return ()
+    if re.search(
+        r"\b(?:definitions?|entries?)\b|\bthe\s+reference\s+to\b",
+        text,
+        flags=re.I,
+    ):
+        return ()
+    match = re.search(
+        r"\bthe\s+words?\s+"
+        + _uk_quoted_capture("first")
+        + r"\s*(?:,?\s+and\s+|,\s*)"
+        + _uk_quoted_capture("second")
+        + r"\s*\.?$",
+        text,
+        flags=re.I,
+    )
+    if match is None:
+        return ()
+    first = _uk_first_quote_group(match, "first_double", "first_single")
+    second = _uk_first_quote_group(match, "second_double", "second_single")
+    if not first or not second or first == second:
+        return ()
+    return (first, second)
+
+
 def _uk_flat_repeal_schedule_quoted_words_text_repeal(
     *,
     effect: UKEffectRecord,
@@ -832,6 +1100,74 @@ def _uk_repeal_table_column_entry_text_selector(extent_cell: str) -> Optional[di
         return None
     if len(_UK_ENTRY_FOR_OR_RELATING_TO_RE.findall(text)) != 1:
         return None
+    # A common older drafting form names the containing table first and then
+    # gives the column directly (``in the Table in section 98, in the second
+    # column the entry relating to ...``).  Keep this branch closed over the
+    # named section/table so it cannot authorize an arbitrary column-cell
+    # deletion.
+    named_table_match = re.search(
+        r"\bin\s+the\s+table\s+in\s+section\s+[0-9A-Za-z]+\s*,\s*"
+        r"in\s+(?:the\s+)?(?P<column_ordinal>first|second|third|fourth|fifth|sixth|seventh|"
+        r"eighth|ninth|tenth)\s+column\s+"
+        r"(?:the\s+)?entry\s+(?:for|relating\s+to)\s+(?P<entry>.+?)\s*\.?$",
+        text,
+        flags=re.I,
+    )
+    if named_table_match is not None:
+        column_index = _uk_ordinal_to_int(named_table_match.group("column_ordinal"))
+        entry_text = " ".join(named_table_match.group("entry").split()).strip(" ,;.")
+        if (
+            column_index is None
+            or column_index < 1
+            or not entry_text
+            or _UK_THAT_ACT_SCHEDULE_COLUMN_RE.search(entry_text)
+        ):
+            return None
+        return {
+            "rule_id": _UK_REPEAL_TABLE_COLUMN_ENTRY_TEXT_REPEAL_RULE_ID,
+            "selector_mode": "unique_column_text",
+            "column_index": column_index,
+            "match_text": entry_text,
+            "match_scope": "full_cell",
+            "source_table_mode": "repeal_table_extent_row",
+            "table_column_entry_action": "delete_entry_text",
+            "text_patch_original": entry_text,
+            "text_patch_replacement": "",
+        }
+    column_in_named_table_match = re.search(
+        r"\bin\s*(?:the\s+)?"
+        r"(?P<column_ordinal>first|second|third|fourth|fifth|sixth|seventh|"
+        r"eighth|ninth|tenth)\s+column\s+of\s+(?:the\s+)?table\s+"
+        r"in\s+section\s+[0-9A-Za-z]+\s*,?\s*"
+        r"(?:the\s+)?entry\s+(?:for|relating\s+to)\s+(?P<entry>.+?)\s*\.?$",
+        text,
+        flags=re.I,
+    )
+    if column_in_named_table_match is not None:
+        column_index = _uk_ordinal_to_int(
+            column_in_named_table_match.group("column_ordinal")
+        )
+        entry_text = " ".join(column_in_named_table_match.group("entry").split()).strip(
+            " ,;."
+        )
+        if (
+            column_index is None
+            or column_index < 1
+            or not entry_text
+            or _UK_THAT_ACT_SCHEDULE_COLUMN_RE.search(entry_text)
+        ):
+            return None
+        return {
+            "rule_id": _UK_REPEAL_TABLE_COLUMN_ENTRY_TEXT_REPEAL_RULE_ID,
+            "selector_mode": "unique_column_text",
+            "column_index": column_index,
+            "match_text": entry_text,
+            "match_scope": "full_cell",
+            "source_table_mode": "repeal_table_extent_row",
+            "table_column_entry_action": "delete_entry_text",
+            "text_patch_original": entry_text,
+            "text_patch_replacement": "",
+        }
     match = re.search(
         r"\bin\s+(?:the\s+)?"
         r"(?:(?P<column_ordinal>first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)"
@@ -864,6 +1200,176 @@ def _uk_repeal_table_column_entry_text_selector(extent_cell: str) -> Optional[di
         "text_patch_original": entry_text,
         "text_patch_replacement": "",
     }
+
+
+@dataclass(frozen=True, slots=True)
+class _UKRepealTableColumnEntryGroup:
+    """One source-proved column and its enumerated entry texts."""
+
+    column_index: int
+    entries: tuple[str, ...]
+    grammar: str
+
+
+def _uk_repeal_table_entry_body_parts(body: str) -> tuple[str, ...]:
+    """Split one entries-relating-to body at legal-reference boundaries.
+
+    This is deliberately not a comma splitter. A reference such as
+    section 234(7)(b), (8) and (9) remains one entry because the comma is
+    followed by a parenthesis, while ..., section 250(6) starts a new
+    entry at the next typed reference keyword. The result is source text,
+    not replay authority; the caller still proves the affected table and
+    column before emitting a patch.
+    """
+    normalized = " ".join(str(body or "").split()).strip(" .;,")
+    if not normalized:
+        return ()
+    parts = _UK_TABLE_ENTRY_BODY_BOUNDARY_RE.split(normalized)
+    cleaned: list[str] = []
+    for part in parts:
+        candidate = " ".join(part.split()).strip(" .;,")
+        candidate = _UK_TABLE_ENTRY_TRAILING_CONNECTOR_RE.sub("", candidate)
+        candidate = candidate.strip(" .;,")
+        if not candidate or _UK_TABLE_ENTRY_BODY_START_RE.search(candidate) is None:
+            continue
+        cleaned.append(candidate)
+    return tuple(cleaned)
+
+
+def _uk_repeal_table_column_entry_groups(
+    extent_cell: str,
+) -> tuple[_UKRepealTableColumnEntryGroup, ...]:
+    """Parse the canonical repeal-table column-entry enumeration family.
+
+    Accepted source productions are intentionally small:
+
+    * ... the entries relating to— A, B, and C;
+    * ... the entry relating to A, the entry relating to B.
+
+    A column phrase is the boundary between productions, so a row containing
+    both first- and second-column instructions produces two typed groups. No
+    group is emitted when the source is deictic (that column/that Act), when
+    an entry body contains another entry anchor, or when a body cannot be
+    partitioned into explicit legal-reference starts.
+    """
+    text = " ".join((extent_cell or "").split()).strip()
+    if not text or _UK_THAT_ACT_SCHEDULE_COLUMN_RE.search(text):
+        return ()
+    column_matches = tuple(_UK_TABLE_COLUMN_PHRASE_RE.finditer(text))
+    if not column_matches:
+        return ()
+    groups: list[_UKRepealTableColumnEntryGroup] = []
+    for index, column_match in enumerate(column_matches):
+        segment_end = (
+            column_matches[index + 1].start()
+            if index + 1 < len(column_matches)
+            else len(text)
+        )
+        segment = text[column_match.start() : segment_end].strip(" ;,")
+        column_token = str(column_match.group("column") or "")
+        column_index = _uk_ordinal_to_int(column_token)
+        if column_index is None or column_index < 1:
+            continue
+        anchor_matches = tuple(_UK_TABLE_ENTRY_ANCHOR_RE.finditer(segment))
+        if not anchor_matches:
+            continue
+        first_anchor = anchor_matches[0]
+        is_plural = str(first_anchor.group("plural") or "").lower() == "entries"
+        entries: list[str] = []
+        grammar = ""
+        if is_plural:
+            body = segment[first_anchor.end() :]
+            if body.startswith(("—", "–", "-")):
+                body = body[1:]
+            if _UK_TABLE_ENTRY_ANCHOR_RE.search(body) is not None:
+                continue
+            entries.extend(_uk_repeal_table_entry_body_parts(body))
+            grammar = "entries_relating_to"
+        else:
+            grammar = "repeated_entry_relating_to"
+            for anchor_index, anchor in enumerate(anchor_matches):
+                body_end = (
+                    anchor_matches[anchor_index + 1].start()
+                    if anchor_index + 1 < len(anchor_matches)
+                    else len(segment)
+                )
+                body = segment[anchor.end() : body_end]
+                # In `the entry relating to A, the entry relating to B`,
+                # the next anchor's leading `the` belongs to that anchor,
+                # not to A.  Strip it only in this repeated-anchor grammar.
+                body = _UK_TABLE_ENTRY_REPEATED_ANCHOR_TAIL_RE.sub("", body)
+                candidate = " ".join(body.split()).strip(" .;,")
+                if not candidate or _UK_TABLE_ENTRY_BODY_START_RE.search(candidate) is None:
+                    continue
+                entries.append(candidate)
+        if len(entries) < 2 or len(set(entries)) != len(entries):
+            continue
+        groups.append(
+            _UKRepealTableColumnEntryGroup(
+                column_index=column_index,
+                entries=tuple(entries),
+                grammar=grammar,
+            )
+        )
+    return tuple(groups)
+
+
+def _uk_repeal_table_source_column_hint(
+    *,
+    effect: UKEffectRecord,
+    source_root: Optional[ET._Element],
+) -> Optional[int]:
+    """Read one explicit source-column witness from the addressed amendment.
+
+    The repeal-table row may enumerate both columns, while a feed effect
+    points at one parent amendment (for example 157(2)(a)). Resolve the
+    exact source paragraph id and inspect only that node's nearest structural
+    context. A non-unique or absent column remains unresolved; no column is
+    inferred from table order or from the feed's child label alone.
+    """
+    if source_root is None:
+        return None
+    provision_text = " ".join(str(effect.affecting_provisions or "").split())
+    ref_matches = tuple(_UK_SOURCE_COLUMN_PROVISION_REF_RE.finditer(provision_text))
+    if len(ref_matches) != 1:
+        return None
+    ref_match = ref_matches[0]
+    labels = tuple(
+        str(label).strip().lower()
+        for label in re.findall(r"\(\s*([0-9A-Za-z]+)\s*\)", ref_match.group("labels"))
+    )
+    source_stem = "schedule-{}-paragraph-{}".format(
+        _clean_num(ref_match.group("schedule")),
+        _clean_num(ref_match.group("paragraph")),
+    )
+    source_id = source_stem + ("-" + "-".join(labels) if labels else "")
+    source_elements = tuple(
+        element
+        for element in source_root.iter()
+        if str(element.get("id") or element.get("eId") or "") == source_id
+    )
+    if len(source_elements) != 1:
+        return None
+    source_element = source_elements[0]
+    contexts: list[str] = []
+    current: Optional[ET._Element] = source_element
+    for _ in range(3):
+        if current is None:
+            break
+        contexts.append(" ".join(_text_content(current).split()))
+        current = current.getparent()
+    for context in contexts:
+        matches = tuple(_UK_SOURCE_ENTRY_COLUMN_RE.finditer(context))
+        values = tuple(
+            value
+            for value in (_uk_ordinal_to_int(match.group("ordinal")) for match in matches)
+            if value is not None and value >= 1
+        )
+        if values and len(set(values)) == 1:
+            return values[0]
+        if values:
+            return None
+    return None
 
 
 def _uk_effect_source_child_label(effect: UKEffectRecord) -> str:
@@ -956,6 +1462,434 @@ def _uk_repeal_table_grouped_column_entry_clause_matches_label(
     ]
     entries = [entry for entry in entries if entry]
     return source_index < len(entries)
+
+
+def _uk_source_entry_instruction(
+    *,
+    effect: UKEffectRecord,
+    source_root: Optional[ET._Element],
+    target: LegalAddress,
+) -> Optional[_UKRepealTableSourceEntryInstruction]:
+    """Read one exact addressed ``omit the entry relating to ...`` source node.
+
+    Effect extraction can deliberately select a broad repeal schedule when a
+    compound source reference also names that schedule.  This helper therefore
+    resolves the *first* schedule/paragraph component by its stable XML id and
+    uses the addressed child as the authority for the entry text and column.
+    A savings note (which has no paragraph-child entry instruction) produces no
+    claim and remains on the conservative repeal-table path.
+    """
+    if source_root is None:
+        return None
+    target_section = next(
+        (label for kind, label in target.path if kind.lower() == "section"),
+        "",
+    )
+    target_section = _clean_num(target_section)
+    if not target_section:
+        return None
+    provision_text = " ".join(str(effect.affecting_provisions or "").split())
+    ref_matches = tuple(_UK_SOURCE_ENTRY_PROVISION_REF_RE.finditer(provision_text))
+    if len(ref_matches) != 1:
+        return None
+    ref_match = ref_matches[0]
+    # XML ``id`` components preserve roman/alphabetic child labels (``i`` is
+    # not the number ``1`` here).  Numeric container labels may still be
+    # normalized by the source-id stem, but a child label must remain its
+    # lexical discriminator so ``(i)`` resolves ``...-i`` rather than
+    # silently hijacking ``...-1``.
+    labels = tuple(
+        str(label).strip().lower()
+        for label in re.findall(r"\(\s*([0-9A-Za-z]+)\s*\)", ref_match.group("labels"))
+    )
+    if not labels:
+        return None
+    source_id = "schedule-{}-paragraph-{}-{}".format(
+        _clean_num(ref_match.group("schedule")),
+        _clean_num(ref_match.group("paragraph")),
+        "-".join(labels),
+    )
+    source_elements = tuple(
+        element
+        for element in source_root.iter()
+        if str(element.get("id") or element.get("eId") or "") == source_id
+    )
+    if len(source_elements) != 1:
+        return None
+    source_element = source_elements[0]
+    source_text = " ".join(_text_content(source_element).split())
+    entry_matches = tuple(_UK_ENTRY_FOR_OR_RELATING_TO_RE.finditer(source_text))
+    if len(entry_matches) != 1:
+        return None
+    entry_match = entry_matches[0]
+    if _UK_SOURCE_ENTRY_ACTION_RE.search(source_text[: entry_match.start()]) is None:
+        return None
+    entry_text = " ".join(source_text[entry_match.end() :].split()).strip(" ,;.")
+    entry_text = re.sub(r"\s*,?\s*(?:and|or)\s*$", "", entry_text, flags=re.I)
+    entry_text = entry_text.strip(" ,;.")
+    if not entry_text or _UK_ENTRY_FOR_OR_RELATING_TO_RE.search(entry_text):
+        return None
+
+    parent = source_element.getparent()
+    parent_text = " ".join(_text_content(parent).split()) if parent is not None else ""
+    column_match = _UK_SOURCE_ENTRY_COLUMN_RE.search(parent_text)
+    if column_match is None:
+        column_match = _UK_SOURCE_ENTRY_COLUMN_RE.search(source_text)
+    if column_match is None:
+        return None
+    column_ordinal = str(column_match.group("ordinal") or "").lower()
+    column_index = _uk_ordinal_to_int(column_ordinal)
+    if column_index is None or column_index < 1:
+        return None
+    if "table" not in parent_text.lower() and "table" not in source_text.lower():
+        return None
+
+    ancestor = source_element
+    ancestor_parts: list[str] = []
+    while ancestor is not None:
+        if _tag(ancestor) in {"P1", "P2", "P3", "P4", "P5"}:
+            ancestor_parts.append(" ".join(_text_content(ancestor).split()))
+        ancestor = ancestor.getparent()
+    ancestor_text_full = " ".join(ancestor_parts)
+    if not re.search(
+        rf"\bsection\s+{re.escape(target_section)}\b",
+        ancestor_text_full,
+        flags=re.I,
+    ):
+        # Some Income Tax Act schedules state only ``the Table`` in the
+        # addressed P2/P3 instruction; the section number is carried by the
+        # typed effect target and is independently corroborated by the repeal
+        # table cell below.  Admit that shape only when the effect target is
+        # itself an explicit section/Table reference.  A bare or non-table
+        # target must remain on the conservative unresolved path.
+        affected_text = " ".join(str(effect.affected_provisions or "").split())
+        if (
+            re.search(
+                rf"\b(?:section|s)\.?\s*{re.escape(target_section)}\b",
+                affected_text,
+                flags=re.I,
+            )
+            is None
+            or re.search(r"\btable\b", affected_text, flags=re.I) is None
+        ):
+            return None
+    source_element_id = str(source_element.get("id") or source_element.get("eId") or "")
+    return _UKRepealTableSourceEntryInstruction(
+        rule_id=_UK_REPEAL_TABLE_SOURCE_ENTRY_INSTRUCTION_RULE_ID,
+        source_element_id=source_element_id,
+        source_instruction_text=source_text,
+        source_parent_text=parent_text,
+        source_ancestor_text=ancestor_text_full[:400],
+        column_index=column_index,
+        column_ordinal=column_ordinal,
+        entry_text=entry_text,
+    )
+
+
+def _uk_repeal_table_extent_column_index(extent_clause: str) -> Optional[int]:
+    """Return an explicitly named repeal-table column, if the row has one."""
+    match = _UK_SOURCE_ENTRY_COLUMN_RE.search(" ".join((extent_clause or "").split()))
+    if match is None:
+        return None
+    ordinal = str(match.group("ordinal") or "")
+    value = _uk_ordinal_to_int(ordinal)
+    return value if value is not None and value >= 1 else None
+
+
+def _uk_source_list_entry_instruction(
+    *,
+    effect: UKEffectRecord,
+    source_root: Optional[ET._Element],
+    target: LegalAddress,
+) -> Optional[_UKRepealTableSourceListEntryInstruction]:
+    """Read one child of ``omit the entries ... relating to``.
+
+    Finance Act schedules often put the action and table/section context on a
+    P2 parent, then expose each affected entry as a bare P3 child (for example
+    ``a section 77I of TMA 1970``).  The feed flattens that child to an
+    ``entry omitted`` row, which otherwise loses the cell boundary and falls
+    through to a host-table structural repeal.  This recognizer admits only an
+    exact addressed child, an exact parent action/table target, and the explicit
+    section/Table effect target; it does not infer a column or a neighbouring
+    row.
+    """
+    if source_root is None:
+        return None
+    labels_by_kind = {kind.lower(): label for kind, label in target.path}
+    target_section = _clean_num(labels_by_kind.get("section", ""))
+    if not target_section or labels_by_kind.get("subsection", "").casefold() != "table":
+        return None
+    affected_text = " ".join(str(effect.affected_provisions or "").split())
+    if (
+        re.search(
+            rf"\b(?:section|s)\.?\s*{re.escape(target_section)}\b",
+            affected_text,
+            flags=re.I,
+        )
+        is None
+        or re.search(r"\btable\b", affected_text, flags=re.I) is None
+    ):
+        return None
+    provision_text = " ".join(str(effect.affecting_provisions or "").split())
+    ref_matches = tuple(_UK_SOURCE_ENTRY_PROVISION_REF_RE.finditer(provision_text))
+    if len(ref_matches) != 1:
+        return None
+    ref_match = ref_matches[0]
+    labels = tuple(
+        str(label).strip().lower()
+        for label in re.findall(
+            r"\(\s*([0-9A-Za-z]+)\s*\)", ref_match.group("labels")
+        )
+    )
+    if not labels:
+        return None
+    source_id = "schedule-{}-paragraph-{}-{}".format(
+        _clean_num(ref_match.group("schedule")),
+        _clean_num(ref_match.group("paragraph")),
+        "-".join(labels),
+    )
+    source_elements = tuple(
+        element
+        for element in source_root.iter()
+        if str(element.get("id") or element.get("eId") or "") == source_id
+    )
+    if len(source_elements) != 1:
+        return None
+    source_element = source_elements[0]
+    source_text = " ".join(_text_content(source_element).split())
+    label_prefix = re.match(
+        rf"^\s*{re.escape(labels[-1])}\s+",
+        source_text,
+        flags=re.I,
+    )
+    if label_prefix is None:
+        return None
+    entry_text = " ".join(source_text[label_prefix.end() :].split()).strip(" ,;.")
+    entry_text = re.sub(r"\s*,?\s*(?:and|or)\s*$", "", entry_text, flags=re.I)
+    entry_text = entry_text.strip(" ,;.")
+    if not entry_text:
+        return None
+    parent = source_element.getparent()
+    parent_text = " ".join(_text_content(parent).split()) if parent is not None else ""
+    parent_entry_pos = re.search(r"\bentries?\b", parent_text, flags=re.I)
+    if parent_entry_pos is None:
+        return None
+    parent_before_entries = parent_text[: parent_entry_pos.start()]
+    if _UK_SOURCE_ENTRY_ACTION_RE.search(parent_before_entries) is None:
+        return None
+    if re.search(r"\brelating\s+to\b", parent_text[parent_entry_pos.start() :], flags=re.I) is None:
+        return None
+    if "table" not in parent_text.lower():
+        return None
+    if re.search(
+        rf"\bsection\s+{re.escape(target_section)}\b",
+        parent_text,
+        flags=re.I,
+    ) is None:
+        return None
+    ancestor = source_element
+    ancestor_parts: list[str] = []
+    while ancestor is not None:
+        if _tag(ancestor) in {"P1", "P2", "P3", "P4", "P5"}:
+            ancestor_parts.append(" ".join(_text_content(ancestor).split()))
+        ancestor = ancestor.getparent()
+    return _UKRepealTableSourceListEntryInstruction(
+        rule_id=_UK_REPEAL_TABLE_SOURCE_ENTRY_TEXT_REPEAL_RULE_ID,
+        source_element_id=str(source_element.get("id") or source_element.get("eId") or ""),
+        source_instruction_text=source_text,
+        source_parent_text=parent_text,
+        source_ancestor_text=" ".join(ancestor_parts)[:400],
+        entry_text=entry_text,
+        target_section=target_section,
+    )
+
+
+def _uk_source_owned_table_entry_repeal(
+    *,
+    effect: UKEffectRecord,
+    source_root: Optional[ET._Element],
+    target: LegalAddress,
+    tables: Sequence[_UKRepealExtentSourceTable],
+    source_group_scope: Optional[_UKRepealTableSourceGroupScope],
+) -> Optional[_UKRepealTableQuotedWordsTextRepeal]:
+    """Corroborate one source-owned entry instruction with one table cell row."""
+    instruction = _uk_source_entry_instruction(
+        effect=effect,
+        source_root=source_root,
+        target=target,
+    )
+    # The direct single-entry construction needs an affecting repeal-table row
+    # as its second source witness; the pre-table probe below is reserved for
+    # parent-owned list children, which resolve against the live target table.
+    if instruction is not None and not tables:
+        instruction = None
+    if instruction is None:
+        list_instruction = _uk_source_list_entry_instruction(
+            effect=effect,
+            source_root=source_root,
+            target=target,
+        )
+        if list_instruction is None:
+            return None
+        selector = {
+            "rule_id": list_instruction.rule_id,
+            "selector_mode": "unique_relating_text",
+            "relating_text": list_instruction.entry_text,
+            "match_text": list_instruction.entry_text,
+            "match_scope": "contains",
+            "source_table_mode": "source_owned_list_entry_instruction",
+            "table_column_entry_action": "delete_entry_text",
+            "allow_unique_descendant_table": True,
+            "original_target": str(target),
+            "target_ref": str(effect.affected_provisions or ""),
+            **list_instruction.as_detail(),
+        }
+        return _UKRepealTableQuotedWordsTextRepeal(
+            recognized=True,
+            original=list_instruction.entry_text,
+            rule_id=list_instruction.rule_id,
+            reason_code="source_list_entry_instruction_text_patch",
+            match_count=1,
+            table_cell_selector=selector,
+            replay_target=target,
+        )
+    matches: list[_UKRepealTableQuotedWordsMatch] = []
+    entry_norm = " ".join(instruction.entry_text.split()).casefold()
+    for table_index, (table, (enactment_idx, extent_idx)) in enumerate(tables):
+        rows = _uk_table_rows_with_rowspans(table)
+        last_enactment_cell = ""
+        last_identity_cells: tuple[str, ...] = ()
+        for row in rows[1:]:
+            if len(row) >= max(enactment_idx, extent_idx) + 1:
+                enactment_cell = row[enactment_idx]
+                extent_cell = row[extent_idx]
+                if enactment_cell:
+                    last_enactment_cell = enactment_cell
+                elif last_enactment_cell:
+                    enactment_cell = last_enactment_cell
+                identity_cells = tuple(
+                    cell
+                    for idx, cell in enumerate(row)
+                    if idx != extent_idx and cell.strip()
+                )
+                if identity_cells:
+                    last_identity_cells = identity_cells
+                elif last_identity_cells:
+                    identity_cells = last_identity_cells
+            elif len(row) == 1 and last_enactment_cell:
+                enactment_cell = last_enactment_cell
+                extent_cell = row[0]
+                identity_cells = last_identity_cells or (last_enactment_cell,)
+            else:
+                continue
+            enactment_cell, enactment_match_basis = _uk_repeal_table_enactment_match_cell(
+                row,
+                enactment_idx=enactment_idx,
+                extent_idx=extent_idx,
+                effect=effect,
+                identity_cells=identity_cells,
+            )
+            if not enactment_match_basis:
+                continue
+            for extent_clause in _uk_repeal_table_extent_clauses(extent_cell):
+                if not _uk_repeal_table_column_entry_clause_mentions_target(
+                    extent_clause,
+                    target=target,
+                ):
+                    continue
+                extent_column = _uk_repeal_table_extent_column_index(extent_clause)
+                extent_norm = " ".join(extent_clause.split()).casefold()
+                if extent_norm.count(entry_norm) != 1:
+                    continue
+                if _UK_ENTRY_FOR_OR_RELATING_TO_RE.search(extent_clause) is None:
+                    continue
+                if extent_column is not None and extent_column != instruction.column_index:
+                    # A single flattened clause can contain both column
+                    # instructions (the first column followed by the second
+                    # without a sentence boundary). The old first-column
+                    # probe was too coarse for this shape. Re-run the
+                    # canonical grouped recognizer and admit the row only
+                    # when the addressed source entry occurs in the exact
+                    # source-named column.
+                    grouped = _uk_repeal_table_column_entry_groups(extent_clause)
+                    if not any(
+                        group.column_index == instruction.column_index
+                        and instruction.entry_text in group.entries
+                        for group in grouped
+                    ):
+                        continue
+                selector = {
+                    "rule_id": _UK_REPEAL_TABLE_COLUMN_ENTRY_TEXT_REPEAL_RULE_ID,
+                    "selector_mode": "unique_column_text",
+                    "column_index": instruction.column_index,
+                    "match_text": instruction.entry_text,
+                    "match_scope": "full_cell",
+                    "source_table_mode": "source_owned_entry_instruction",
+                    "table_column_entry_action": "delete_entry_text",
+                    "text_patch_original": instruction.entry_text,
+                    "text_patch_replacement": "",
+                    **instruction.as_detail(),
+                }
+                # A source-owned instruction may be addressed by the feed as
+                # ``s. 98 Table`` even though the enacted IR carries the table
+                # below a real subsection/container.  Preserve the explicit
+                # table marker as a typed carrier recovery: replay may inspect
+                # only the named parent and must still prove one unique
+                # descendant table/cell before mutating it.  This is the same
+                # source-owned boundary used by the ordinary table-column
+                # lowering lane; omitting the flag here left this one family
+                # as an unowned ``table_shape_gap``.
+                if target.path and str(target.path[-1][1] or "").casefold() == "table":
+                    parent_target = target.parent()
+                    if parent_target is not None:
+                        selector = {
+                            **selector,
+                            "allow_unique_descendant_table": True,
+                            "table_marker_parent_target": str(parent_target),
+                            "table_carrier_recovery_rule": (
+                                "uk_replay_table_carrier_anchor_filtered_descendant_table"
+                            ),
+                        }
+                matches.append(
+                    _UKRepealTableQuotedWordsMatch(
+                        table_index=table_index,
+                        original=instruction.entry_text,
+                        additional_originals=(),
+                        occurrence=0,
+                        end_occurrence=0,
+                        rule_id=_UK_REPEAL_TABLE_COLUMN_ENTRY_TEXT_REPEAL_RULE_ID,
+                        row_text=" | ".join((enactment_cell, extent_clause)),
+                        enactment_cell=enactment_cell,
+                        extent_cell=extent_clause,
+                        enactment_match_basis=enactment_match_basis,
+                        table_cell_selector=selector,
+                        source_group_scope=source_group_scope,
+                        replay_target=target,
+                    )
+                )
+    if len(matches) != 1:
+        return _UKRepealTableQuotedWordsTextRepeal(
+            recognized=True,
+            reason_code="source_entry_instruction_no_unique_repeal_table_row",
+            match_count=len(matches),
+            source_group_scope=source_group_scope,
+        )
+    match = matches[0]
+    return _UKRepealTableQuotedWordsTextRepeal(
+        recognized=True,
+        original=match.original,
+        rule_id=match.rule_id,
+        reason_code="source_entry_instruction_unique_repeal_table_row",
+        match_count=1,
+        table_index=match.table_index,
+        row_text=match.row_text,
+        enactment_cell=match.enactment_cell,
+        extent_cell=match.extent_cell,
+        enactment_match_basis=match.enactment_match_basis,
+        table_cell_selector=match.table_cell_selector,
+        source_group_scope=match.source_group_scope,
+        replay_target=match.replay_target,
+    )
 
 
 def _uk_repeal_table_column_entry_clause_mentions_target(
@@ -1271,6 +2205,275 @@ def _uk_repeal_extent_source_tables_for_roots(
     return tuple(tables)
 
 
+def _uk_repeal_table_source_group_ref(
+    effect: UKEffectRecord,
+) -> Optional[tuple[str, str, str]]:
+    """Read one exact ``Sch. N Pt. M(K)`` source-group reference.
+
+    Effects that cite several schedule provisions are deliberately left
+    unscoped here.  Choosing one of several source references would be a
+    semantic guess; the existing unique-row resolver remains the conservative
+    fallback in that case.
+    """
+    matches = tuple(
+        _UK_REPEAL_TABLE_SOURCE_GROUP_REF_RE.finditer(
+            " ".join(str(effect.affecting_provisions or "").split())
+        )
+    )
+    if len(matches) != 1:
+        return None
+    match = matches[0]
+    return (
+        _clean_num(match.group("schedule")),
+        _normalize_schedule_part_label(match.group("part")),
+        _clean_num(match.group("group")),
+    )
+
+
+def _uk_repeal_table_source_container_key(
+    table: ET._Element,
+) -> tuple[str, str, str, str]:
+    """Return ``(schedule, part, schedule_id, part_id)`` for one table."""
+    schedule_id = ""
+    part_id = ""
+    schedule_label = ""
+    part_label = ""
+    current: Optional[ET._Element] = table
+    while current is not None:
+        tag = _tag(current).lower()
+        element_id = str(current.get("id") or "")
+        if tag == "part" and not part_id:
+            part_id = element_id
+            part_match = re.search(
+                r"^schedule-(?P<schedule>[0-9A-Za-z]+)-part-(?P<part>.+)$",
+                element_id,
+                flags=re.I,
+            )
+            if part_match is not None:
+                schedule_label = _clean_num(part_match.group("schedule"))
+                part_label = _normalize_schedule_part_label(part_match.group("part"))
+        elif tag == "schedule" and not schedule_id:
+            schedule_id = element_id
+            schedule_match = re.search(
+                r"^schedule-(?P<schedule>[0-9A-Za-z]+)$",
+                element_id,
+                flags=re.I,
+            )
+            if schedule_match is not None and not schedule_label:
+                schedule_label = _clean_num(schedule_match.group("schedule"))
+        current = current.getparent()
+    return schedule_label, part_label, schedule_id, part_id
+
+
+def _uk_repeal_table_group_label(table: ET._Element) -> str:
+    """Return a source-numbered repeal-table group label when one is explicit."""
+
+    def leading_group_label(text: str) -> str:
+        match = _UK_REPEAL_TABLE_GROUP_LABEL_RE.match(" ".join(text.split()))
+        return _clean_num(match.group("label")) if match is not None else ""
+
+    rows = _uk_table_rows_with_rowspans(table)
+    if rows:
+        # Numbered table groups commonly carry a one-cell heading row before
+        # the legal column header.  Inspect only that first row; later rows are
+        # legal payload and must not become scope authority.
+        for cell in rows[0]:
+            label = leading_group_label(cell)
+            if label:
+                return label
+
+    # In some XML generations the heading is a sibling ``TableText`` node
+    # immediately before the XHTML table rather than a table row.
+    parent = table.getparent()
+    if parent is not None:
+        children = list(parent)
+        try:
+            table_index = children.index(table)
+        except ValueError:
+            table_index = len(children)
+        for sibling in reversed(children[:table_index]):
+            label = leading_group_label(_text_content(sibling))
+            if label:
+                return label
+
+    # Current legislation.gov.uk XML sometimes makes the first row the legal
+    # header (``Chapter | Short title``) and puts ``(K) ...`` on the nearest
+    # paragraph wrapper.  Use only a nearest concrete paragraph, never a Part
+    # aggregate whose text can contain several neighbouring groups.
+    current = table.getparent()
+    while current is not None:
+        if _tag(current) in {"Chapter", "P", "P2", "P3", "P4", "P5"}:
+            label = leading_group_label(_text_content(current))
+            if label:
+                return label
+        current = current.getparent()
+    return ""
+
+
+def _uk_repeal_extent_source_tables_scoped_to_source_group(
+    tables: tuple[_UKRepealExtentSourceTable, ...],
+    *,
+    effect: UKEffectRecord,
+) -> tuple[tuple[_UKRepealExtentSourceTable, ...], Optional[_UKRepealTableSourceGroupScope]]:
+    """Scope repeal-table lookup to one source-named schedule table group.
+
+    A source group is admitted only when the effect has exactly one
+    ``Sch. N Pt. M(K)`` reference and exactly one discovered XML table has the
+    same schedule, part, and numbered group.  Any other shape returns the
+    original table set unchanged, preserving the existing unresolved/unique
+    matching behavior rather than widening or inventing a target.
+    """
+    source_ref = _uk_repeal_table_source_group_ref(effect)
+    if source_ref is None:
+        return tables, None
+    schedule_ref, part_ref, group_ref = source_ref
+    scoped: list[_UKRepealExtentSourceTable] = []
+    source_schedule_id = ""
+    source_part_id = ""
+    for source_table in tables:
+        table_schedule, table_part, schedule_id, part_id = (
+            _uk_repeal_table_source_container_key(source_table.table)
+        )
+        if (
+            table_schedule != schedule_ref
+            or table_part != part_ref
+            or _uk_repeal_table_group_label(source_table.table) != group_ref
+        ):
+            continue
+        scoped.append(source_table)
+        source_schedule_id = schedule_id
+        source_part_id = part_id
+    if len(scoped) != 1:
+        return tables, None
+    return tuple(scoped), _UKRepealTableSourceGroupScope(
+        rule_id=_UK_REPEAL_TABLE_SOURCE_GROUP_SCOPED_RULE_ID,
+        schedule_ref=schedule_ref,
+        part_ref=part_ref,
+        group_ref=group_ref,
+        source_schedule_id=source_schedule_id,
+        source_part_id=source_part_id,
+        scoped_table_count=1,
+    )
+
+
+def _uk_repeal_table_comment_row_disambiguation(
+    *,
+    effect: UKEffectRecord,
+    matches: Sequence[_UKRepealTableQuotedWordsMatch],
+) -> Optional[tuple[_UKRepealTableQuotedWordsMatch, _UKRepealTableCommentRowDisambiguation]]:
+    """Use one exact quoted feed-comment witness to choose a repeated row."""
+    if len(matches) <= 1:
+        return None
+    comment = " ".join(str(effect.comments or "").split()).strip()
+    quoted_segments = _UK_QUOTED_TEXT_RE.findall(comment)
+    if len(quoted_segments) != 1:
+        return None
+    quoted_text = _strip_outer_uk_quotes(quoted_segments[0])
+    if not quoted_text:
+        return None
+    candidates = tuple(
+        match
+        for match in matches
+        if quoted_text.casefold() in match.extent_cell.casefold()
+    )
+    if len(candidates) != 1:
+        return None
+    return candidates[0], _UKRepealTableCommentRowDisambiguation(
+        rule_id=_UK_REPEAL_TABLE_COMMENT_ROW_DISAMBIGUATED_RULE_ID,
+        quoted_text=quoted_text,
+        source_comment=comment,
+        candidate_count=len(candidates),
+    )
+
+
+def _uk_repeal_table_source_target_recovery(
+    *,
+    extent_clause: str,
+    target: LegalAddress,
+    affected_year: str,
+    allow_foreign_year_table_reference: bool = False,
+) -> Optional[_UKRepealTableSourceTargetRecovery]:
+    """Recover a parent table/provision only when the source names that parent.
+
+    Feed extraction can expose a synthetic child (for example ``s. 98
+    Table(c)``) even though the repeal-table source explicitly names only the
+    containing table.  The source clause must match one immediate ancestor and
+    must not narrow that ancestor to descendants; otherwise the original
+    target remains unresolved.
+    """
+    if not target.path or target.path[-1][0] not in {"paragraph", "subparagraph"}:
+        return None
+    for cut in range(len(target.path) - 1, 0, -1):
+        candidate = LegalAddress(
+            path=target.path[:cut],
+            special=target.special,
+            ordinals=tuple((index, ordinal) for index, ordinal in target.ordinals if index < cut),
+            root=target.root,
+        )
+        # This recovery is only for the source's containing provision/table.
+        # A schedule descendant (or a section itself) must retain its feed
+        # target: selectors such as paragraph definitions, sentence ordinals,
+        # and occurrence-qualified words are expressly child-scoped.  The
+        # source-group and comment witnesses above do not authorize widening
+        # that selector to an ancestor.
+        if candidate.path[-1][0] != "subsection":
+            continue
+        if any(kind == "schedule" for kind, _ in candidate.path):
+            continue
+        visible_clause = _UK_QUOTED_TEXT_STRIP_RE.sub(
+            "",
+            " ".join((extent_clause or "").split()).lower(),
+        )
+        if re.search(
+            r"\b(?:paragraph|sub-?paragraph|sentence|definition|entry|"
+            r"immediately|preceding|following|at\s+the\s+end|"
+            r"first|second|third|fourth|fifth)\b",
+            visible_clause,
+            flags=re.I,
+        ):
+            continue
+        candidate_section = dict(candidate.path).get("section", "")
+        candidate_subsection = dict(candidate.path).get("subsection", "")
+        if not candidate_section or not candidate_subsection:
+            continue
+        if candidate_subsection.casefold() == "table":
+            # Table clauses have a dedicated source shape.  Requiring the
+            # table word and the named section keeps this branch from treating
+            # an arbitrary section mention as a table-cell target.
+            if re.search(r"\btable\b", visible_clause, flags=re.I) is None:
+                continue
+            if re.search(
+                rf"\bsection\s+{re.escape(candidate_section.lower())}\b",
+                visible_clause,
+                flags=re.I,
+            ) is None:
+                continue
+        elif not _uk_cell_has_section_descendant_scope(
+            visible_clause,
+            section=candidate_section,
+            descendant_labels=(candidate_subsection,),
+        ):
+            continue
+        if not _uk_table_cell_mentions_target(
+            extent_clause,
+            target=candidate,
+            affected_year=affected_year,
+            allow_foreign_year_table_reference=allow_foreign_year_table_reference,
+        ):
+            continue
+        if _uk_table_cell_extent_restricts_container_descendants(
+            extent_clause,
+            container=candidate,
+        ):
+            continue
+        return _UKRepealTableSourceTargetRecovery(
+            rule_id=_UK_REPEAL_TABLE_SOURCE_ANCESTOR_TARGET_RULE_ID,
+            original_target=target,
+            replay_target=candidate,
+        )
+    return None
+
+
 def _uk_table_driven_repeal_table_quoted_words_text_repeal(
     *,
     effect: UKEffectRecord,
@@ -1307,6 +2510,19 @@ def _uk_table_driven_repeal_table_quoted_words_text_repeal(
         extracted_text=extracted_text,
         source_root=source_root,
     )
+    # An affecting Act can carry the complete ``omit the entries ...`` table
+    # instruction without a repeal-extent schedule of its own.  Admit that
+    # source-owned list child before requiring an extent-table search root;
+    # the replay selector will still prove the unique live table-cell preimage.
+    source_owned_list_entry = _uk_source_owned_table_entry_repeal(
+        effect=effect,
+        source_root=source_root,
+        target=target,
+        tables=(),
+        source_group_scope=None,
+    )
+    if source_owned_list_entry is not None:
+        return source_owned_list_entry
     if not search_roots:
         return _uk_flat_repeal_schedule_quoted_words_text_repeal(
             effect=effect,
@@ -1322,6 +2538,19 @@ def _uk_table_driven_repeal_table_quoted_words_text_repeal(
             extracted_text=extracted_text,
             target=target,
         )
+    tables, source_group_scope = _uk_repeal_extent_source_tables_scoped_to_source_group(
+        tables,
+        effect=effect,
+    )
+    source_owned_entry_repeal = _uk_source_owned_table_entry_repeal(
+        effect=effect,
+        source_root=source_root,
+        target=target,
+        tables=tables,
+        source_group_scope=source_group_scope,
+    )
+    if source_owned_entry_repeal is not None:
+        return source_owned_entry_repeal
     grouped_column_entry_clause_count = 0
     if table_entry_repeal_effect:
         for table, (_, extent_idx) in tables:
@@ -1373,10 +2602,22 @@ def _uk_table_driven_repeal_table_quoted_words_text_repeal(
             if not enactment_match_basis:
                 continue
             for extent_clause in _uk_repeal_table_extent_clauses(extent_cell):
-                mentions_target = _uk_table_cell_mentions_target(
-                    extent_clause,
+                source_target_recovery = _uk_repeal_table_source_target_recovery(
+                    extent_clause=extent_clause,
                     target=target,
                     affected_year=str(effect.affected_year or ""),
+                    allow_foreign_year_table_reference=bool(enactment_match_basis),
+                )
+                source_match_target = (
+                    source_target_recovery.replay_target
+                    if source_target_recovery is not None
+                    else target
+                )
+                mentions_target = _uk_table_cell_mentions_target(
+                    extent_clause,
+                    target=source_match_target,
+                    affected_year=str(effect.affected_year or ""),
+                    allow_foreign_year_table_reference=bool(enactment_match_basis),
                 )
                 table_cell_selector = _uk_repeal_table_column_entry_text_selector(extent_clause)
                 if (
@@ -1388,25 +2629,80 @@ def _uk_table_driven_repeal_table_quoted_words_text_repeal(
                         extent_clause,
                         effect=effect,
                     )
+                grouped_word_entry_selector: Optional[dict[str, Any]] = None
+                grouped_word_entry_originals: tuple[str, ...] = ()
+                if table_cell_selector is None and word_effect:
+                    grouped = _uk_repeal_table_column_entry_groups(extent_clause)
+                    source_column_hint = (
+                        _uk_repeal_table_source_column_hint(
+                            effect=effect,
+                            source_root=source_root,
+                        )
+                        if grouped
+                        else None
+                    )
+                    if source_column_hint is not None:
+                        grouped = tuple(
+                            group
+                            for group in grouped
+                            if group.column_index == source_column_hint
+                        )
+                    else:
+                        # A grouped word-list has no replay authority without
+                        # an exact source-column witness from the addressed
+                        # amendment node.  Even a single visible group is not
+                        # enough: the feed may have selected a broad or
+                        # editorially flattened source fragment.  Preserve it
+                        # as a residual rather than deleting table text by
+                        # inference.
+                        grouped = ()
+                    if len(grouped) == 1:
+                        group = grouped[0]
+                        grouped_word_entry_selector = {
+                            "rule_id": _UK_REPEAL_TABLE_GROUPED_COLUMN_ENTRY_TEXT_REPEAL_RULE_ID,
+                            "selector_mode": "unique_column_text",
+                            "column_index": group.column_index,
+                            "match_text": group.entries[0],
+                            "match_scope": "full_cell",
+                            "source_table_mode": "grouped_column_entries",
+                            "source_group_grammar": group.grammar,
+                            "source_group_entry_texts": group.entries,
+                            "table_column_entry_action": "delete_entry_text",
+                            "text_patch_original": group.entries[0],
+                            "text_patch_replacement": "",
+                        }
+                        grouped_word_entry_originals = group.entries[1:]
+                        table_cell_selector = grouped_word_entry_selector
                 column_entry_mentions_target = (
                     table_cell_selector is not None
                     and _uk_repeal_table_column_entry_clause_mentions_target(
                         extent_clause,
-                        target=target,
+                        target=source_match_target,
                     )
                 )
                 if not mentions_target and not column_entry_mentions_target:
                     continue
                 additional_originals: tuple[str, ...] = ()
                 rule_id = _UK_REPEAL_TABLE_QUOTED_WORDS_TEXT_REPEAL_RULE_ID
+                if grouped_word_entry_selector is not None:
+                    rule_id = _UK_REPEAL_TABLE_GROUPED_COLUMN_ENTRY_TEXT_REPEAL_RULE_ID
+                    additional_originals = grouped_word_entry_originals
                 original = ""
                 occurrence = 0
                 end_occurrence = 0
                 if not structural_definition_entry_effect and not table_entry_repeal_effect:
                     original = _uk_repeal_table_mixed_clause_word_selector(
                         extent_clause,
-                        target=target,
+                        target=source_match_target,
                     )
+                    if not original:
+                        multiple_originals = _uk_repeal_table_multiple_quoted_words_selectors(
+                            extent_clause
+                        )
+                        if multiple_originals:
+                            original = multiple_originals[0]
+                            additional_originals = multiple_originals[1:]
+                            rule_id = _UK_REPEAL_TABLE_MULTI_QUOTED_WORDS_RULE_ID
                     if not original:
                         (
                             original,
@@ -1426,7 +2722,11 @@ def _uk_table_driven_repeal_table_quoted_words_text_repeal(
                 ):
                     if table_cell_selector:
                         original = str(table_cell_selector["match_text"])
-                        rule_id = _UK_REPEAL_TABLE_COLUMN_ENTRY_TEXT_REPEAL_RULE_ID
+                        rule_id = (
+                            _UK_REPEAL_TABLE_GROUPED_COLUMN_ENTRY_TEXT_REPEAL_RULE_ID
+                            if grouped_word_entry_selector is not None
+                            else _UK_REPEAL_TABLE_COLUMN_ENTRY_TEXT_REPEAL_RULE_ID
+                        )
                 if (
                     not original
                     and not structural_definition_entry_effect
@@ -1468,6 +2768,7 @@ def _uk_table_driven_repeal_table_quoted_words_text_repeal(
                             enactment_cell=enactment_cell,
                             extent_cell=extent_clause,
                             enactment_match_basis=enactment_match_basis,
+                            source_group_scope=source_group_scope,
                         )
                     continue
                 matches.append(
@@ -1483,9 +2784,21 @@ def _uk_table_driven_repeal_table_quoted_words_text_repeal(
                         extent_cell=extent_clause,
                         enactment_match_basis=enactment_match_basis,
                         table_cell_selector=table_cell_selector,
+                        source_group_scope=source_group_scope,
+                        source_target_recovery=source_target_recovery,
+                        replay_target=source_match_target,
                     )
                 )
 
+    source_comment_witness: Optional[_UKRepealTableCommentRowDisambiguation] = None
+    if len(matches) != 1:
+        comment_disambiguation = _uk_repeal_table_comment_row_disambiguation(
+            effect=effect,
+            matches=matches,
+        )
+        if comment_disambiguation is not None:
+            selected_match, source_comment_witness = comment_disambiguation
+            matches = [selected_match]
     if len(matches) != 1:
         if unsupported_sentence_repeal is not None and not matches:
             return unsupported_sentence_repeal
@@ -1501,6 +2814,7 @@ def _uk_table_driven_repeal_table_quoted_words_text_repeal(
             recognized=True,
             reason_code="no_unique_matching_repeal_table_row",
             match_count=len(matches),
+            source_group_scope=source_group_scope,
         )
 
     match = matches[0]
@@ -1519,6 +2833,10 @@ def _uk_table_driven_repeal_table_quoted_words_text_repeal(
         occurrence=match.occurrence,
         end_occurrence=match.end_occurrence,
         table_cell_selector=match.table_cell_selector,
+        source_group_scope=match.source_group_scope,
+        source_comment_witness=source_comment_witness or match.source_comment_witness,
+        source_target_recovery=match.source_target_recovery,
+        replay_target=match.replay_target,
     )
 
 
@@ -2765,12 +4083,14 @@ def _uk_table_cell_mentions_target(
     *,
     target: LegalAddress,
     affected_year: str,
+    allow_foreign_year_table_reference: bool = False,
 ) -> bool:
     """Conservatively match an effect target against a source-table provision cell."""
     return _uk_table_cell_mentions_target_cached(
         cell_text,
         tuple(target.path),
         affected_year,
+        allow_foreign_year_table_reference,
     )
 
 
@@ -2779,6 +4099,7 @@ def _uk_table_cell_mentions_target_cached(
     cell_text: str,
     target_path: tuple[tuple[str, str], ...],
     affected_year: str,
+    allow_foreign_year_table_reference: bool = False,
 ) -> bool:
     text = " ".join(cell_text.split()).lower()
     if not text:
@@ -2794,7 +4115,28 @@ def _uk_table_cell_mentions_target_cached(
     part = labels.get("part", "")
     chapter = labels.get("chapter", "")
     years = set(_UK_SHORT_TITLE_YEAR_RE.findall(scope_text))
-    if years and affected_year and affected_year not in years:
+    explicit_table_reference = (
+        subsection.lower() == "table"
+        and re.search(
+            rf"\btable\s+in\s+section\s+{re.escape(section.lower())}\b",
+            scope_text,
+        )
+        is not None
+    )
+    if (
+        years
+        and affected_year
+        and affected_year not in years
+        and not (
+            explicit_table_reference
+            and allow_foreign_year_table_reference
+        )
+    ):
+        # A repeal-table extent such as ``the Table in section 98 ... Taxes
+        # Act 1988`` may mention the year of the enactment whose entry is being
+        # edited.  That exception is admitted only by the caller after the
+        # same row's enactment cell has supplied an affecting-act witness;
+        # direct callers retain the conservative foreign-year rejection.
         return False
 
     if part:
@@ -2823,11 +4165,20 @@ def _uk_table_cell_mentions_target_cached(
             _UK_SECTIONS_WORD_RE.search(scope_text) is not None
             and re.search(rf"\b{section_pat}\s*\(", scope_text) is not None
         )
+        table_in_section_match = (
+            subsection.lower() == "table"
+            and re.search(
+                rf"\btable\s+in\s+section\s+{section_pat}\b",
+                scope_text,
+            )
+            is not None
+        )
         if (
             not direct_section_match
             and not section_range_match
             and not section_list_match
             and not listed_section_match
+            and not table_in_section_match
         ):
             return False
         if subsection and subsection.lower() == "table" and "table" not in text:

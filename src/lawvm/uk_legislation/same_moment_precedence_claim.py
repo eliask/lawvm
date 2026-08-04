@@ -3,11 +3,12 @@
 When two (or more) effects from DIFFERENT affecting acts share the same
 ``(effective_date, affected target)`` with incompatible whole-target payloads —
 e.g. two distinct substitutions of the whole provision, or a repeal against an
-amendment — only one can materialize, and the materialized winner is currently
-chosen by ``affecting_act_id`` lexical order in
-``ordering._order_uk_effects_for_replay``'s sort key. That silent pick is "legal
-conflict resolved by Python accident" (AGENTS.md §1.7): an ambiguity until a
-precedence rule proves which act prevails.
+amendment — only one can materialize.  The production compile path now withholds
+the conflicting effects at the effect-admission boundary until a precedence
+claim proves which act prevails; the legacy lexical ordering remains available
+only as an explicitly non-authoritative sensor mode.  Letting
+``affecting_act_id`` order decide legal state without that gate is "legal
+conflict resolved by Python accident" (AGENTS.md §1.7).
 
 ``ordering._emit_uk_same_moment_cross_act_conflict_findings`` is the *sensor*: it
 emits ``uk_same_moment_cross_act_incompatible_payload_ambiguous`` and records the
@@ -30,8 +31,10 @@ Contract (mirrors ``contingent_commencement_claim`` / the M1 pattern):
   conflict by the claimed winner instead of ``affecting_act_id`` lexical order;
   the finding then records ``resolved_by_claim`` instead of
   ``affecting_act_id_lexical_order_unproven``.
-- With NO claim authored, ordering is byte-unchanged: the string-order default
-  and the unproven finding stand exactly as today.
+- With NO claim authored, production admission withholds the conflicting effects
+  and emits a per-effect conservation witness.  The explicit
+  ``OBSERVE_LEXICAL`` compatibility mode retains the historical string-order
+  sensor, but it is not replay authority.
 
 Witness (verified against the farchive baseline): SI ``2000/1043`` reg. 11(3) is
 substituted at ``2005-07-16`` by BOTH ``uksi/2005/894`` and ``wsi/2005/1806``

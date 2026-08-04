@@ -58,6 +58,14 @@ UK_REPLAY_SCHEDULE_PARTITION_TRANSPARENT_PARAGRAPH_RESOLVED_RULE_ID = (
 UK_REPLAY_TARGET_RESOLVED_BY_RECURSIVE_DESCENT_RULE_ID = (
     "uk_replay_target_resolved_by_recursive_descent"
 )
+# A source-named body target is often represented below a jurisdiction-local
+# ``part``/``crossheading``/``p1group`` wrapper in the enacted IR.  The target
+# resolver owns the exact node binding; replay uses this rule to carry the
+# physical path into the per-op boundary audit without treating the wrapper as
+# an unowned sibling mutation.
+UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID = (
+    "uk_replay_target_physical_path_bound"
+)
 UK_REPLAY_TARGET_AMBIGUOUS_RECURSIVE_DESCENT_RULE_ID = (
     "uk_replay_target_ambiguous_recursive_descent"
 )

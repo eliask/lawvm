@@ -16,6 +16,7 @@ and report whether they are in force as of a point in time. The resolver
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any, Optional
 
@@ -47,6 +48,48 @@ _TOP_LEVEL_AFTER_SCHEDULE_RE = re.compile(
     r"\b(?:s{1,2}|art(?:icle)?s?|reg(?:ulation)?s?)\.?\s*\d",
     re.I,
 )
+
+# A consolidated UK XML document often carries the version start on the
+# transparent wrapper around a provision rather than on the cited leaf itself
+# (notably ``P1group`` around an unmodified section).  These are the only
+# source-language containers whose RestrictStartDate is allowed to witness a
+# descendant.  The deliberately closed set excludes the document root and
+# metadata shells, whose dates describe publication/consolidation rather than
+# the cited provision's version.
+_INHERITABLE_START_DATE_TAGS = frozenset(
+    {
+        "Body",
+        "Part",
+        "Pblock",
+        "P1group",
+        "P2group",
+        "P3group",
+        "P4group",
+        "P5group",
+        "Schedule",
+        "ScheduleBody",
+    }
+)
+
+START_DATE_PROVENANCE_EXACT = "exact_restrict_start_date"
+START_DATE_PROVENANCE_INHERITED = "inherited_container_restrict_start_date"
+
+
+@dataclass(frozen=True, slots=True)
+class AffectingProvisionStartDateWitness:
+    """One source-owned start date and how the XML exposed it.
+
+    ``provenance`` is intentionally part of the typed carrier.  A date on the
+    cited provision and a date inherited from its versioned wrapper are both
+    useful evidence, but they are not interchangeable authorities; callers can
+    keep the latter observation-only without re-parsing raw XML later.
+    """
+
+    kind: str
+    label: str
+    date: str
+    provenance: str
+    source_tag: str
 
 
 def _normalize_schedule_part_label(label: str) -> str:
@@ -134,31 +177,98 @@ def _provision_kind_for_id(id_uri: str) -> Optional[tuple[str, str]]:
 
 
 @lru_cache(maxsize=64)
-def _start_date_index(xml_bytes: bytes) -> dict[tuple[str, str], str]:
-    """Index ``(kind, label) -> earliest RestrictStartDate`` for the affecting act.
+def _start_date_witness_index(
+    xml_bytes: bytes,
+) -> dict[tuple[str, str], AffectingProvisionStartDateWitness]:
+    """Index cited provisions to the safest date witness in an affecting XML.
 
-    Cached on the raw bytes so repeated lookups against one affecting act in a
-    compile run parse the document once.
+    Exact dates on a cited provision win.  When the leaf has no date, a nearest
+    dated versioned container (usually ``P1group``) is admitted as a distinct
+    inherited witness.  The distinction is preserved in the carrier so the
+    temporal frontend can report it without granting a guessed replay date.
     """
-    index: dict[tuple[str, str], str] = {}
+    candidates: dict[
+        tuple[str, str], list[AffectingProvisionStartDateWitness]
+    ] = {}
     try:
         root = parse_corpus_xml(xml_bytes)
     except ET.XMLSyntaxError:
-        return index
+        return {}
+
     for el in root.iter():
-        start_date = el.get("RestrictStartDate")
-        if not start_date:
-            continue
         id_uri = el.get("IdURI") or el.get("DocumentURI") or ""
         kind_label = _provision_kind_for_id(id_uri)
         if kind_label is None:
             continue
-        existing = index.get(kind_label)
-        # keep the earliest start date seen for a provision root (version with the
-        # oldest in-force date — the point from which the provision first operated)
-        if existing is None or start_date < existing:
-            index[kind_label] = start_date
+        kind, label = kind_label
+        direct_date = " ".join(str(el.get("RestrictStartDate") or "").split())
+        if direct_date:
+            candidates.setdefault(kind_label, []).append(
+                AffectingProvisionStartDateWitness(
+                    kind=kind,
+                    label=label,
+                    date=direct_date,
+                    provenance=START_DATE_PROVENANCE_EXACT,
+                    source_tag=_local_tag(el),
+                )
+            )
+            continue
+
+        parent = el.getparent()
+        while parent is not None:
+            parent_tag = _local_tag(parent)
+            parent_date = " ".join(
+                str(parent.get("RestrictStartDate") or "").split()
+            )
+            if parent_date and parent_tag in _INHERITABLE_START_DATE_TAGS:
+                candidates.setdefault(kind_label, []).append(
+                    AffectingProvisionStartDateWitness(
+                        kind=kind,
+                        label=label,
+                        date=parent_date,
+                        provenance=START_DATE_PROVENANCE_INHERITED,
+                        source_tag=parent_tag,
+                    )
+                )
+                break
+            parent = parent.getparent()
+
+    index: dict[tuple[str, str], AffectingProvisionStartDateWitness] = {}
+    for kind_label, witnesses in candidates.items():
+        # Preserve the old "earliest date" behavior, while preferring an exact
+        # source witness when two representations expose the same date.
+        index[kind_label] = min(
+            witnesses,
+            key=lambda item: (
+                item.date,
+                0 if item.provenance == START_DATE_PROVENANCE_EXACT else 1,
+                item.source_tag,
+            ),
+        )
     return index
+
+
+def _local_tag(element: ET._Element) -> str:
+    tag = str(element.tag)
+    return tag.rsplit("}", 1)[-1]
+
+
+def affecting_provision_start_date_witnesses(
+    affecting_provisions: str,
+    affecting_act_xml: Optional[bytes],
+) -> tuple[AffectingProvisionStartDateWitness, ...]:
+    """Return typed exact/inherited start-date witnesses for cited provisions."""
+    if not affecting_act_xml:
+        return ()
+    refs = parse_affecting_provision_refs(affecting_provisions)
+    index = _start_date_witness_index(affecting_act_xml)
+    witnesses: list[AffectingProvisionStartDateWitness] = []
+    for kind, labels in refs.items():
+        for label in sorted(labels):
+            witness = index.get((kind, label))
+            if witness is not None:
+                witnesses.append(witness)
+    return tuple(witnesses)
 
 
 def affecting_provision_start_dates(
@@ -166,17 +276,12 @@ def affecting_provision_start_dates(
     affecting_act_xml: Optional[bytes],
 ) -> list[str]:
     """Return the resolved ``RestrictStartDate`` values for the cited provisions."""
-    if not affecting_act_xml:
-        return []
-    refs = parse_affecting_provision_refs(affecting_provisions)
-    index = _start_date_index(affecting_act_xml)
-    dates: list[str] = []
-    for kind, labels in refs.items():
-        for label in sorted(labels):
-            date = index.get((kind, label))
-            if date:
-                dates.append(date)
-    return dates
+    return [
+        witness.date
+        for witness in affecting_provision_start_date_witnesses(
+            affecting_provisions, affecting_act_xml
+        )
+    ]
 
 
 def affecting_provision_in_force(

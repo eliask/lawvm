@@ -119,6 +119,39 @@ def test_probe_emits_nothing_on_commenced_op() -> None:
         assert row.detail["probe_mode"] == "observation_only"
 
 
+def test_probe_checks_timeline_against_materialized_ir(monkeypatch) -> None:
+    """The production wire must validate against replay output, not base IR.
+
+    Keep the timeline compiler stubbed: this test isolates the phase seam and
+    proves the exact IR object handed to the core invariant checker.
+    """
+    import lawvm.uk_legislation.timeline_invariants_probe as probe_module
+
+    base = _base_statute("timeline/base/1")
+    replayed = _base_statute("timeline/replayed/1")
+    captured: list[IRStatute] = []
+
+    monkeypatch.setattr(probe_module, "compile_timelines", lambda *args, **kwargs: {})
+
+    def _capture(ir_node, timelines, pit_date, families):
+        captured.append(ir_node)
+        return []
+
+    monkeypatch.setattr(
+        probe_module,
+        "check_all_timeline_invariants_typed",
+        _capture,
+    )
+    probe_module.probe_uk_timeline_invariants(
+        base,
+        (_op(op_id="op-materialized", group_id="g-materialized"),),
+        materialized_ir=replayed,
+        pit_date="2020-01-01",
+        source_statute="timeline/base/1",
+    )
+    assert captured == [replayed]
+
+
 def test_probe_disabled_by_default(monkeypatch) -> None:
     """Default-off: with no env flag the probe MUST not run — production UK
     bench output stays byte-stable until a deliberate ramp."""

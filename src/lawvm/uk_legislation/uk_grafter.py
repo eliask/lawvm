@@ -114,6 +114,9 @@ _SEMANTIC_HASH_NOISE_RE = re.compile(
 _EDITORIAL_TAGS: frozenset[str] = frozenset({"Commentary", "Citation", "CitationSubRef", "Footnote", "Term"})
 _VISIBLE_INLINE_TEXT_TAGS: frozenset[str] = frozenset({"Citation", "CitationSubRef", "Term"})
 _NON_LEGAL_UNIT_EID_TAGS: frozenset[str] = frozenset({"Text"})
+_UK_SOURCE_DEFINITION_LIST_MARKER_RULE_ID = (
+    "uk_definition_unordered_list_source_marker"
+)
 _EID_TRANSPARENT_TAGS: frozenset[str] = frozenset(
     {
         "p1para",
@@ -554,6 +557,31 @@ def _collect_source_attrs(el: ET._Element) -> dict[str, str]:
         if val:
             out[attr] = val
     return out
+
+
+def _has_local_definition_unordered_list(el: ET._Element) -> bool:
+    """Return whether ``el`` directly owns a Definition unordered-list surface.
+
+    A descendant provision may contain its own list; crossing one of the
+    structural provision tags therefore terminates the search.  The resulting
+    marker is source evidence only.  Replay still validates the list grammar and
+    ordering before admitting an appropriate-place insertion.
+    """
+    for candidate in el.iter():
+        if candidate is el or _tag(candidate).lower() != "unorderedlist":
+            continue
+        if str(candidate.get("Class") or "").lower() != "definition":
+            continue
+        ancestor = candidate.getparent()
+        local = True
+        while ancestor is not None and ancestor is not el:
+            if _tag(ancestor).lower() in _ZOMBIE_LOCAL_TEXT_STRUCTURAL_TAGS:
+                local = False
+                break
+            ancestor = ancestor.getparent()
+        if local and ancestor is el:
+            return True
+    return False
 
 
 def _roman_to_int(s: str) -> str:
@@ -1936,6 +1964,9 @@ def _build_provisioned_node(
     ``uk_ir_node_kind``), so no in-place mutation occurs during parsing.
     """
     attrs = _collect_source_attrs(el)
+    if _has_local_definition_unordered_list(el):
+        attrs["source_definition_list_class"] = "Definition"
+        attrs["source_definition_list_rule_id"] = _UK_SOURCE_DEFINITION_LIST_MARKER_RULE_ID
     children = _parse_children(el, context, force_active, pit_date, is_eur)
     if not children:
         text = _leaf_provision_text(el)

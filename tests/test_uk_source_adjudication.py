@@ -101,6 +101,7 @@ def test_uk_replay_recovery_observations_are_explicitly_owned() -> None:
         assert observation.family in {
             "definition_entry_predicate_recovery",
             "definition_entry_separator_recovery",
+            "definition_list_placement_recovery",
             "target_resolution_recovery",
             "source_shape_recovery",
             "text_match_recovery",
@@ -180,6 +181,8 @@ def test_uk_replay_text_surface_residual_table_is_owned() -> None:
 def test_classify_uk_replay_adjudication_bucket() -> None:
     cases = {
         "uk_replay_target_not_found": "replay_bug",
+        "uk_replay_timeline_invariants_observed": "replay_bug",
+        "uk_replay_mutation_boundary_per_op_violation_observed": "replay_bug",
         "uk_replay_text_patch_missing_structured_payload": "replay_bug",
         "uk_replay_definition_child_shape_gap": "source_shape",
         "uk_replay_definition_anchor_lexical_variant_recovered": "source_shape",
@@ -201,6 +204,8 @@ def test_classify_uk_replay_adjudication_bucket() -> None:
         "uk_replay_table_entry_inline_text_insertion_unresolved": "source_shape",
         "uk_replay_table_entry_inline_text_preimage_gap": "source_shape",
         "uk_replay_definition_anchor_conjoined_term_normalized": "nonblocking_observation",
+        "uk_replay_commencement_effect_totality_observed": "nonblocking_observation",
+        "flattened_sublist_family_warning": "nonblocking_observation",
         "uk_replay_definition_anchor_parenthetical_translation_normalized": "nonblocking_observation",
         "uk_replay_definition_anchor_qualifier_phrase_normalized": "nonblocking_observation",
         "uk_replay_definition_entry_orphan_separator_normalized": "nonblocking_observation",
@@ -229,6 +234,7 @@ def test_classify_uk_replay_adjudication_bucket() -> None:
         "uk_replay_body_root_fallback_insert_resolved": "nonblocking_observation",
         "uk_effect_table_entry_row_insert": "nonblocking_observation",
         "uk_replay_table_entry_multi_cell_text_patch_resolved": "nonblocking_observation",
+        "uk_replay_table_source_live_column_recovery": "nonblocking_observation",
         "uk_replay_source_label_changing_substitution_resolved": "nonblocking_observation",
         "uk_replay_source_carried_labeled_child_text_substitution_recovered": "nonblocking_observation",
         "uk_replay_source_carried_structured_tail_substitution_recovered": "nonblocking_observation",
@@ -3715,6 +3721,63 @@ def test_classify_uk_manual_compile_frontier_promotes_definition_list_end_insert
     assert result["rule_id"] == "uk_manual_frontier_definition_list_end_insert_candidate"
 
 
+@pytest.mark.parametrize(
+    "lowering_rule_id",
+    [
+        "uk_effect_source_range_definition_entry_list_end_schedule_entry_insert",
+        "uk_effect_direct_definition_entry_list_end_schedule_entry_insert",
+    ],
+)
+def test_classify_uk_manual_compile_frontier_accepts_typed_definition_list_end_lowering(
+    lowering_rule_id: str,
+) -> None:
+    result = classify_uk_manual_compile_frontier(
+        effect_type="words inserted",
+        source_pathology="",
+        extracted_tag="SourceRange",
+        extracted_text=(
+            "at the end there is inserted— “new definition” means the source-backed meaning."
+        ),
+        lowering_rejections=(
+            {
+                "rule_id": lowering_rule_id,
+                "strict_disposition": "record",
+                "blocking": False,
+            },
+        ),
+        compiled_op_count=1,
+        replay_applicable=True,
+        structural_for_replay=True,
+    )
+
+    assert result["manual_frontier_status"] == "deterministic_frontend_supported"
+    assert result["rule_id"] == "uk_manual_frontier_deterministic_supported"
+
+
+def test_classify_uk_manual_compile_frontier_keeps_definition_list_end_without_typed_lowering_as_candidate() -> None:
+    result = classify_uk_manual_compile_frontier(
+        effect_type="words inserted",
+        source_pathology="",
+        extracted_tag="SourceRange",
+        extracted_text=(
+            "at the end there is inserted— “new definition” means the source-backed meaning."
+        ),
+        lowering_rejections=(
+            {
+                "rule_id": "uk_effect_overlap_substitution_unlowered",
+                "strict_disposition": "block",
+                "blocking": True,
+            },
+        ),
+        compiled_op_count=0,
+        replay_applicable=True,
+        structural_for_replay=True,
+    )
+
+    assert result["manual_frontier_status"] == "manual_compile_candidate"
+    assert result["rule_id"] == "uk_manual_frontier_parser_or_extraction_candidate"
+
+
 def test_classify_uk_manual_compile_frontier_marks_definition_list_end_insert_before_generic_parser() -> None:
     result = classify_uk_manual_compile_frontier(
         effect_type="words inserted",
@@ -5659,6 +5722,60 @@ def test_classify_uk_manual_frontier_deictic_table_row_insert_payload_gap() -> N
 
     assert result["manual_frontier_status"] == "manual_compile_candidate"
     assert result["rule_id"] == "uk_manual_frontier_table_entry_deictic_candidate"
+
+
+@pytest.mark.parametrize(
+    "lowering_rule_id",
+    [
+        "uk_effect_table_entry_row_insert",
+        "uk_effect_table_entry_text_patch",
+        "uk_effect_schedule_table_end_rows_lowered",
+    ],
+)
+def test_classify_uk_manual_frontier_promotes_successful_typed_table_lowering(
+    lowering_rule_id: str,
+) -> None:
+    result = classify_uk_manual_compile_frontier(
+        effect_type="words inserted",
+        source_pathology="table_entry_target_unsupported",
+        extracted_tag="P3",
+        extracted_text="after the named table entry insert— source-owned row text.",
+        lowering_rejections=(
+            {
+                "rule_id": lowering_rule_id,
+                "strict_disposition": "record",
+                "blocking": False,
+            },
+        ),
+        compiled_op_count=1,
+        replay_applicable=True,
+        structural_for_replay=True,
+    )
+
+    assert result["manual_frontier_status"] == "deterministic_frontend_supported"
+    assert result["rule_id"] == "uk_manual_frontier_deterministic_supported"
+
+
+def test_classify_uk_manual_frontier_does_not_promote_blocked_typed_table_lowering() -> None:
+    result = classify_uk_manual_compile_frontier(
+        effect_type="words inserted",
+        source_pathology="table_entry_target_unsupported",
+        extracted_tag="P3",
+        extracted_text="after that entry insert— flat text without a row payload.",
+        lowering_rejections=(
+            {
+                "rule_id": "uk_effect_table_entry_row_insert",
+                "strict_disposition": "block",
+                "blocking": True,
+            },
+        ),
+        compiled_op_count=0,
+        replay_applicable=True,
+        structural_for_replay=True,
+    )
+
+    assert result["manual_frontier_status"] == "manual_compile_candidate"
+    assert result["rule_id"] == "uk_manual_frontier_table_entry_candidate"
 
 
 def test_classify_uk_manual_frontier_table_column_insert_candidate() -> None:

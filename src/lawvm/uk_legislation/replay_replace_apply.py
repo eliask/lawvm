@@ -6,11 +6,13 @@ from dataclasses import replace as dc_replace
 from typing import Any, Protocol
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.addressing import _addr_leaf_kind, _addr_leaf_label
 from lawvm.uk_legislation.canonicalize import uk_kind_matches
 from lawvm.uk_legislation.apply_rebuild import uk_with_attr_set
 from lawvm.uk_legislation.provenance_notes import (
+    _historical_table_replace_selector,
     _schedule_list_entry_replace_selector,
     _table_row_replace_selector,
 )
@@ -39,6 +41,12 @@ _UK_REPLAY_SOURCE_LABEL_CHANGING_SUBSTITUTION_RESOLVED_RULE_ID = (
 )
 _UK_REPLAY_REPLACE_MATERIALIZED_AS_INSERT_FOR_MISSING_LEAF_RULE_ID = (
     "uk_replay_replace_materialized_as_insert_for_missing_leaf"
+)
+_UK_REPLAY_HISTORICAL_TABLE_REPLACE_APPLIED_RULE_ID = (
+    "uk_replay_historical_table_chain_substitution_applied"
+)
+_UK_REPLAY_HISTORICAL_TABLE_REPLACE_UNRESOLVED_RULE_ID = (
+    "uk_replay_historical_table_chain_substitution_unresolved"
 )
 
 
@@ -78,6 +86,14 @@ class _ReplaceReplaySelf(Protocol):
         selector: dict[str, Any],
     ) -> bool: ...
 
+    def _replace_historical_table_chain_substitution(
+        self,
+        target: LegalAddress,
+        new_node: IRNode,
+        op: LegalOperation,
+        selector: dict[str, Any],
+    ) -> bool: ...
+
     def _record_invariant_violations(self, op: LegalOperation) -> None: ...
 
     def _emit_top_section_snapshot(self, op: LegalOperation) -> None: ...
@@ -101,6 +117,13 @@ class _ReplaceReplaySelf(Protocol):
     def _missing_sectionlike_gap(self, target: LegalAddress) -> bool: ...
 
     def _recover_source_carried_structured_tail_substitution(
+        self,
+        op: LegalOperation,
+        target: LegalAddress,
+        new_node: IRNode,
+    ) -> bool: ...
+
+    def _recover_source_parent_flattened_child_range_replace(
         self,
         op: LegalOperation,
         target: LegalAddress,
@@ -149,6 +172,190 @@ def _source_label_changing_substitution_detail(
 
 
 class UKReplayReplaceApplyMixin:
+    def _replace_historical_table_chain_substitution(
+        self: _ReplaceReplaySelf,
+        target: LegalAddress,
+        new_node: IRNode,
+        op: LegalOperation,
+        selector: dict[str, Any],
+    ) -> bool:
+        """Replace one uniquely-owned physical descendant table in place.
+
+        ``s. N Table`` is a logical UK source target, not permission to insert a
+        sibling subsection.  The source-pinned lowering selector proves the
+        logical section and complete table payload; this method resolves only
+        the unique descendant ``IRNodeKind.TABLE`` under that section and
+        replaces that node, preserving every enclosing subsection/paragraph.
+        """
+        target_section = str(selector.get("section_label") or "").strip()
+        expected_claim_id = str(selector.get("claim_id") or "").strip()
+        if (
+            not target_section
+            or not expected_claim_id
+            or len(target.path) != 2
+            or target.path[-1] != ("subsection", "table")
+            or str(target.path[0][0]).casefold() != "section"
+            or str(target.path[0][1]).strip().casefold() != target_section.casefold()
+            or new_node.kind is not IRNodeKind.TABLE
+        ):
+            _append_uk_replay_adjudication(
+                self.adjudications_out,
+                kind=_UK_REPLAY_HISTORICAL_TABLE_REPLACE_UNRESOLVED_RULE_ID,
+                message=(
+                    "UK replay withheld historical table substitution: the typed "
+                    "selector, logical target, or TABLE payload did not match."
+                ),
+                op=op,
+                detail=uk_replay_blocking_action_target_detail(
+                    op,
+                    target,
+                    selector=dict(selector),
+                    reason_code="selector_or_payload_mismatch",
+                    family="historical_table_chain_substitution",
+                    strict_disposition="block",
+                ),
+            )
+            return False
+
+        parent_target = LegalAddress(
+            path=target.path[:-1],
+            special=None,
+            root=target.root,
+        )
+        parent_node, _, _ = self._find_node_by_target(
+            parent_target,
+            allow_recursive_match=True,
+            target_resolution_op=op,
+        )
+        if parent_node is None:
+            _append_uk_replay_adjudication(
+                self.adjudications_out,
+                kind=_UK_REPLAY_HISTORICAL_TABLE_REPLACE_UNRESOLVED_RULE_ID,
+                message=(
+                    "UK replay withheld historical table substitution: its named "
+                    "section was absent from the enacted IR."
+                ),
+                op=op,
+                detail=uk_replay_blocking_action_target_detail(
+                    op,
+                    target,
+                    selector=dict(selector),
+                    reason_code="logical_section_absent",
+                    family="historical_table_chain_substitution",
+                    strict_disposition="block",
+                ),
+            )
+            return False
+
+        matches: list[tuple[IRNode, IRNode, int]] = []
+
+        def _walk(container: IRNode) -> None:
+            for child_index, child in enumerate(container.children):
+                if child.kind is IRNodeKind.TABLE:
+                    matches.append((child, container, child_index))
+                    continue
+                _walk(child)
+
+        _walk(parent_node)
+        expected_count = selector.get("expected_table_count")
+        if expected_count not in (None, 1, "1") or len(matches) != 1:
+            _append_uk_replay_adjudication(
+                self.adjudications_out,
+                kind=_UK_REPLAY_HISTORICAL_TABLE_REPLACE_UNRESOLVED_RULE_ID,
+                message=(
+                    "UK replay withheld historical table substitution: the named "
+                    "section did not contain exactly one physical descendant table."
+                ),
+                op=op,
+                detail=uk_replay_blocking_action_target_detail(
+                    op,
+                    target,
+                    selector=dict(selector),
+                    reason_code="physical_table_not_unique",
+                    family="historical_table_chain_substitution",
+                    match_count=len(matches),
+                    strict_disposition="block",
+                ),
+            )
+            return False
+
+        existing_table, _physical_parent, _physical_index = matches[0]
+        physical_table_path = self._cached_node_tree_path(existing_table)
+        if physical_table_path is None:
+            _append_uk_replay_adjudication(
+                self.adjudications_out,
+                kind=_UK_REPLAY_HISTORICAL_TABLE_REPLACE_UNRESOLVED_RULE_ID,
+                message=(
+                    "UK replay withheld historical table substitution: its unique "
+                    "physical table had no indexed tree path."
+                ),
+                op=op,
+                detail=uk_replay_blocking_action_target_detail(
+                    op,
+                    target,
+                    selector=dict(selector),
+                    reason_code="physical_table_path_absent",
+                    family="historical_table_chain_substitution",
+                    strict_disposition="block",
+                ),
+            )
+            return False
+        existing_eid = str(existing_table.attrs.get("eId") or existing_table.attrs.get("id") or "")
+        if existing_eid:
+            new_node = uk_with_attr_set(new_node, "eId", existing_eid)
+        if not self._replace_node_in_statute(existing_table, new_node):
+            _append_uk_replay_adjudication(
+                self.adjudications_out,
+                kind=_UK_REPLAY_HISTORICAL_TABLE_REPLACE_UNRESOLVED_RULE_ID,
+                message=(
+                    "UK replay withheld historical table substitution: the exact "
+                    "physical table replacement did not land."
+                ),
+                op=op,
+                detail=uk_replay_blocking_action_target_detail(
+                    op,
+                    target,
+                    selector=dict(selector),
+                    reason_code="physical_replace_failed",
+                    family="historical_table_chain_substitution",
+                    strict_disposition="block",
+                ),
+            )
+            return False
+        if physical_table_path not in self._uk_declared_recovery_paths:
+            self._uk_declared_recovery_paths.append(physical_table_path)
+        physical_parent_path = physical_table_path[:-1]
+        if physical_parent_path and physical_parent_path not in self._uk_declared_recovery_paths:
+            self._uk_declared_recovery_paths.append(physical_parent_path)
+        _append_uk_replay_adjudication(
+            self.adjudications_out,
+            kind=_UK_REPLAY_HISTORICAL_TABLE_REPLACE_APPLIED_RULE_ID,
+            message=(
+                "UK replay replaced the unique physical descendant table named by "
+                "a source-pinned logical table substitution; no pseudo-subsection "
+                "was inserted."
+            ),
+            op=op,
+            detail=uk_replay_recovery_action_target_detail(
+                op,
+                target,
+                family="historical_table_chain_substitution",
+                recovery_target="/".join(
+                    f"{kind}:{label}" for kind, label in physical_table_path
+                ),
+                physical_table_path="/".join(
+                    f"{kind}:{label}" for kind, label in physical_table_path
+                ),
+                physical_parent_path="/".join(
+                    f"{kind}:{label}" for kind, label in physical_parent_path
+                ),
+                claim_id=expected_claim_id,
+                table_row_count=len(new_node.children),
+                strict_disposition="proceed",
+            ),
+        )
+        return True
+
     def _replace_definition_child_structural_substitution(
         self: _ReplaceReplaySelf,
         target: LegalAddress,
@@ -266,6 +473,36 @@ class UKReplayReplaceApplyMixin:
         idx: int | None,
         target_found: bool,
     ) -> None:
+        historical_table_selector = _historical_table_replace_selector(op)
+        if historical_table_selector is not None:
+            if op.payload is None:
+                _append_uk_replay_adjudication(
+                    self.adjudications_out,
+                    kind=_UK_REPLAY_HISTORICAL_TABLE_REPLACE_UNRESOLVED_RULE_ID,
+                    message=(
+                        "UK replay withheld historical table substitution: its "
+                        "source-pinned replacement payload was missing."
+                    ),
+                    op=op,
+                    detail=uk_replay_blocking_action_target_detail(
+                        op,
+                        target,
+                        selector=dict(historical_table_selector),
+                        reason_code="payload_missing",
+                        family="historical_table_chain_substitution",
+                        strict_disposition="block",
+                    ),
+                )
+                return
+            if self._replace_historical_table_chain_substitution(
+                target,
+                op.payload,
+                op,
+                historical_table_selector,
+            ):
+                self._record_invariant_violations(op)
+                self._emit_top_section_snapshot(op)
+            return
         schedule_list_entry_replace_selector = _schedule_list_entry_replace_selector(op)
         if schedule_list_entry_replace_selector is not None:
             if op.payload is None:
@@ -374,6 +611,20 @@ class UKReplayReplaceApplyMixin:
             # to keep repeated ops from sharing state; ``op.payload`` itself
             # is safe to thread into the live tree directly.
             new_node = op.payload
+            # A source-owned recovery must get first refusal when the lowered
+            # target carries its exact witness.  Generic recursive descent is
+            # deliberately a later fallback: allowing it to bind a missing
+            # child to an unrelated host section would make the typed
+            # parent-range recovery unreachable and could authorize the wrong
+            # mutation boundary.
+            if self._recover_source_parent_flattened_child_range_replace(
+                op,
+                target,
+                new_node,
+            ):
+                self._record_invariant_violations(op)
+                self._emit_top_section_snapshot(op)
+                return
             if self._replace_definition_child_structural_substitution(target, new_node, op):
                 self._record_invariant_violations(op)
                 self._emit_top_section_snapshot(op)

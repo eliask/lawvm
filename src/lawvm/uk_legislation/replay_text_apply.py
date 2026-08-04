@@ -27,6 +27,9 @@ from lawvm.uk_legislation.text_selectors import (
     RangeToEndSelector,
     selector_from_legacy_original,
 )
+from lawvm.uk_legislation.source_definition_fragments import (
+    UK_DEFINITION_LIST_ALPHABETICAL_ORDER_RULE_ID,
+)
 from lawvm.uk_legislation.uk_grafter import _clean_num
 
 
@@ -304,6 +307,91 @@ _UK_NEXT_DEFINITION_PATTERN_WITHOUT_SHALL = re.compile(
     """,
     flags=re.I | re.S | re.X,
 )
+
+_UK_DEFINITION_LIST_ENTRY_START_RE = re.compile(
+    rf"(?P<prefix>^|[;.,—]\s*)"
+    r"(?P<entry>[“\"'‘])"
+    r"(?P<term>[^”\"'’;\n]{1,160})"
+    r"[”\"'’]"
+    r"(?:\s*\([^;]*?\))*"
+    r"(?:\s+(?:and|or)\s+[“\"'‘][^”\"'’;\n]{1,160}[”\"'’])*"
+    rf"\s+(?:{_UK_DEFINITION_PREDICATE_PATTERN})\b",
+    flags=re.I | re.S | re.X,
+)
+
+
+def _uk_definition_list_sort_key(term: str) -> str:
+    normalized = " ".join(str(term or "").split()).strip().casefold()
+    return re.sub(r"^(?:the|a|an)\s+", "", normalized)
+
+
+def _insert_uk_appropriate_place_definition_entry_text(
+    text: str,
+    *,
+    term: str,
+    replacement: str,
+) -> tuple[str, dict[str, Any]] | None:
+    """Insert one typed definition entry after proving the live list order."""
+    if not text or not term or not replacement:
+        return None
+    matches = list(_UK_DEFINITION_LIST_ENTRY_START_RE.finditer(text))
+    if len(matches) < 2:
+        return None
+    entries = [" ".join(match.group("term").split()).strip() for match in matches]
+    if any(not entry for entry in entries):
+        return None
+    keys = [_uk_definition_list_sort_key(entry) for entry in entries]
+    normalized_term = " ".join(term.split()).strip()
+    new_key = _uk_definition_list_sort_key(normalized_term)
+    if not new_key or normalized_term.casefold() in {entry.casefold() for entry in entries}:
+        return None
+
+    # Existing UK definition lists are often no longer globally sorted after
+    # earlier, source-authorized amendments (the source says "at the
+    # appropriate place" but the earlier act may have inserted an entry after
+    # its explicit anchor).  Requiring global sortedness would therefore make
+    # a later deterministic insertion depend on an unrelated historical
+    # amendment.  Instead, prove one unique *local* alphabetical boundary in
+    # the live list.  If the live order yields zero or multiple boundaries, the
+    # source does not determine a safe placement and the operation remains a
+    # typed replay residual.
+    boundary_candidates: list[int] = []
+    if new_key < min(keys):
+        boundary_candidates.append(0)
+    for index, (left, right) in enumerate(zip(keys, keys[1:], strict=False), start=1):
+        if left < new_key < right:
+            boundary_candidates.append(index)
+    if max(keys) < new_key:
+        boundary_candidates.append(len(matches))
+    if len(boundary_candidates) != 1:
+        return None
+    insertion_index = boundary_candidates[0]
+    entry_text = " ".join(replacement.split()).strip()
+    if not entry_text:
+        return None
+    if insertion_index < len(matches):
+        insert_at = matches[insertion_index].start("entry")
+        rewritten = f"{text[:insert_at]}{entry_text}, {text[insert_at:]}"
+        before_term = entries[insertion_index - 1] if insertion_index else ""
+        after_term = entries[insertion_index]
+    else:
+        terminal = re.search(r"(?P<punct>[.;])\s*$", text)
+        if terminal is None:
+            return None
+        insert_at = terminal.start("punct")
+        rewritten = f"{text[:insert_at].rstrip()}, {entry_text}{text[insert_at:]}"
+        before_term = entries[-1]
+        after_term = ""
+    if rewritten == text:
+        return None
+    return rewritten, {
+        "definition_term": normalized_term,
+        "definition_entry_count": len(entries),
+        "before_term": before_term,
+        "after_term": after_term,
+        "ordering_rule_id": UK_DEFINITION_LIST_ALPHABETICAL_ORDER_RULE_ID,
+        "preimage_terms": tuple(entries),
+    }
 
 _UK_FEE_SUM_PATTERN = re.compile(
     r"£\d+(?:,\d{3})*(?:[\.·]\d{2})?\b"
@@ -1916,6 +2004,16 @@ class UKReplayTextApplyMixin:
 
         if match == "TEXT_ALL":
             rebuilt = dc_replace(node, text=replacement)
+            self._replace_node_in_statute(node, rebuilt)
+            return rebuilt, True
+        if match == "TEXT_BEGINNING":
+            # ``TEXT_BEGINNING`` is a typed insertion selector emitted by the
+            # source parser.  Heading-facet carriers are single nodes, so this
+            # branch must live in the node-only lane as well as the subtree
+            # lane; otherwise a proven beginning insertion is misclassified as
+            # a missing preimage and silently left unapplied.
+            joiner = "" if replacement.endswith((" ", "(", "/", "-")) else " "
+            rebuilt = dc_replace(node, text=f"{replacement}{joiner}{text}")
             self._replace_node_in_statute(node, rebuilt)
             return rebuilt, True
         if match == "TEXT_IN_BRACKETS":
@@ -3986,6 +4084,28 @@ class UKReplayTextApplyMixin:
             if recovery_rule_ids_out is not None:
                 recovery_rule_ids_out.append(
                     "uk_replay_in_definition_child_flat_ordinal_text_rewrite_applied"
+                )
+            return rebuilt, True
+
+        if match.startswith("TEXT_APPROPRIATE_DEFINITION_ENTRY_"):
+            if str(node.attrs.get("source_definition_list_class") or "").lower() != "definition":
+                return node, False
+            term = match[len("TEXT_APPROPRIATE_DEFINITION_ENTRY_") :].strip()
+            if not term:
+                return node, False
+            insertion = _insert_uk_appropriate_place_definition_entry_text(
+                node.text or "",
+                term=term,
+                replacement=replacement,
+            )
+            if insertion is None:
+                return node, False
+            new_text, _detail = insertion
+            rebuilt = dc_replace(node, text=new_text)
+            self._replace_node_in_statute(node, rebuilt)
+            if recovery_rule_ids_out is not None:
+                recovery_rule_ids_out.append(
+                    "uk_replay_appropriate_place_definition_entry_insert_resolved"
                 )
             return rebuilt, True
 

@@ -1,0 +1,234 @@
+from __future__ import annotations
+
+from typing import Any, cast
+
+from lawvm.uk_legislation.effects import UKEffectRecord, parse_effects_from_bytes
+from lawvm.uk_legislation.temporal_extent_totality_probe import (
+    derive_uk_temporal_extent_dispositions,
+    probe_uk_temporal_extent_totality,
+)
+from lawvm.uk_legislation.effect_temporal import (
+    UK_AFFECTING_SOURCE_EXTENT_WITNESS_RULE_ID,
+    UK_PROSPECTIVE_AFFECTING_PROVISION_START_DATE_MISSING_RULE_ID,
+    UK_PROSPECTIVE_NEVER_IN_FORCE_SOURCE_NOTE_RULE_ID,
+)
+from lawvm.core.ir import IRNode, IRStatute
+from lawvm.core.semantic_types import IRNodeKind
+from lawvm.uk_legislation.replay_executor import replay_uk_ops
+
+
+def _effect(effect_id: str = "key-test", **kwargs: object) -> UKEffectRecord:
+    values: dict[str, object] = {
+        "effect_id": effect_id,
+        "effect_type": "words inserted",
+        "applied": True,
+        "requires_applied": True,
+        "modified": "2025-01-01",
+        "affected_uri": "/id/ukpga/1970/9",
+        "affected_class": "UnitedKingdomPublicGeneralAct",
+        "affected_year": "1970",
+        "affected_number": "9",
+        "affected_provisions": "s. 1",
+        "affecting_uri": "/id/ukpga/2020/1",
+        "affecting_class": "UnitedKingdomPublicGeneralAct",
+        "affecting_year": "2020",
+        "affecting_number": "1",
+        "affecting_provisions": "s. 2",
+        "affecting_title": "",
+        "in_force_dates": [{"date": "2020-01-01", "prospective": "false"}],
+        "affecting_effects_extent": "E+W+S+N.I.",
+    }
+    values.update(kwargs)
+    return UKEffectRecord(**cast(Any, values))
+
+
+def test_parser_carries_effect_extent_witnesses() -> None:
+    raw = b"""
+    <feed xmlns="http://www.w3.org/2005/Atom"
+          xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata">
+      <entry><ukm:Effect EffectId="key-1" Type="inserted"
+          Applied="true" AffectedURI="/id/ukpga/1970/9"
+          AffectedClass="UnitedKingdomPublicGeneralAct" AffectedYear="1970"
+          AffectedNumber="9" AffectedProvisions="s. 1"
+          AffectingURI="/id/ukpga/2020/1"
+          AffectingClass="UnitedKingdomPublicGeneralAct" AffectingYear="2020"
+          AffectingNumber="1" AffectingProvisions="s. 2"
+          AffectedExtent="E+W+S+N.I."
+          AffectingEffectsExtent="E+W"
+          AffectingTerritorialApplication="E">
+        <ukm:InForceDates><ukm:InForce Date="2020-01-01"
+          Prospective="false"/></ukm:InForceDates>
+      </ukm:Effect></entry>
+    </feed>
+    """
+    effects = parse_effects_from_bytes([raw])
+    assert len(effects) == 1
+    effect = effects[0]
+    assert effect.affected_extent == "E+W+S+N.I."
+    assert effect.affecting_effects_extent == "E+W"
+    assert effect.affecting_territorial_application == "E"
+    assert effect.has_extent_witness
+
+
+def test_disposition_is_date_and_effect_extent_owned() -> None:
+    row = derive_uk_temporal_extent_dispositions([_effect()])[0]
+    assert row.temporal_status == "effective_date_owned"
+    assert row.extent_status == "effect_extent_owned"
+    assert row.requires_manual_resolution is False
+
+
+def test_prospective_without_date_remains_typed_residual() -> None:
+    row = derive_uk_temporal_extent_dispositions(
+        [
+            _effect(
+                in_force_dates=[
+                    {"date": "", "prospective": "true"},
+                ]
+            )
+        ]
+    )[0]
+    assert row.temporal_status == "prospective_without_date"
+    assert row.requires_manual_resolution
+
+
+def test_source_chain_miss_is_distinct_from_unsearched_prospective_row() -> None:
+    row = derive_uk_temporal_extent_dispositions(
+        [
+            _effect(
+                effect_id="key-source-miss",
+                in_force_dates=[{"date": "", "prospective": "true"}],
+            )
+        ],
+        [
+            {
+                "effect_id": "key-source-miss",
+                "rule_id": UK_PROSPECTIVE_AFFECTING_PROVISION_START_DATE_MISSING_RULE_ID,
+                "source_date_status": "no_exact_restrict_start_date",
+                "source_locator": "https://example.test/act/data.xml",
+            }
+        ],
+    )[0]
+    assert row.temporal_status == "source_date_missing"
+    assert row.source_date_status == "no_exact_restrict_start_date"
+    assert row.source_date_locator == "https://example.test/act/data.xml"
+    assert row.requires_manual_resolution
+
+
+def test_never_in_force_source_note_closes_temporal_axis_without_replay_authority() -> None:
+    row = derive_uk_temporal_extent_dispositions(
+        [
+            _effect(
+                effect_id="key-never",
+                in_force_dates=[{"date": "", "prospective": "true"}],
+            )
+        ],
+        [
+            {
+                "effect_id": "key-never",
+                "rule_id": UK_PROSPECTIVE_NEVER_IN_FORCE_SOURCE_NOTE_RULE_ID,
+            }
+        ],
+    )[0]
+    assert row.temporal_status == "never_in_force_source_witness"
+    assert row.requires_manual_resolution is False
+
+
+def test_instrument_extent_witness_does_not_fill_effect_extent() -> None:
+    row = derive_uk_temporal_extent_dispositions(
+        [_effect(effect_id="key-extent", affecting_effects_extent="")],
+        [
+            {
+                "effect_id": "key-extent",
+                "rule_id": UK_AFFECTING_SOURCE_EXTENT_WITNESS_RULE_ID,
+                "source_extent_witness": "E+W+S+N.I.",
+                "source_locator": "https://example.test/act/data.xml",
+            }
+        ],
+    )[0]
+    assert row.extent_status == "extent_witness_missing"
+    assert row.source_extent_witness == "E+W+S+N.I."
+    assert row.source_extent_locator == "https://example.test/act/data.xml"
+
+
+def test_extent_manual_frontier_is_bound_to_exact_effect_id() -> None:
+    row = derive_uk_temporal_extent_dispositions(
+        [_effect(effect_id="key-a")],
+        [
+            {
+                "effect_id": "key-a",
+                "rule_id": "uk_effect_territorial_extent_with_modifications_rejected",
+            }
+        ],
+    )[0]
+    assert row.extent_status == "extent_variant_manual_frontier"
+    assert row.refinement_rule_id == (
+        "uk_effect_territorial_extent_with_modifications_rejected"
+    )
+
+
+def test_devolved_scoped_section_is_not_whole_act_extent_guard() -> None:
+    effect = _effect(
+        effect_id="key-devolved-section",
+        affecting_uri="/id/nisr/2022/169",
+        affecting_class="NorthernIrelandStatutoryRule",
+        affecting_year="2022",
+        affecting_number="169",
+        affected_provisions="s. 12",
+    )
+    row = derive_uk_temporal_extent_dispositions([effect])[0]
+    assert row.extent_status == "effect_extent_owned"
+
+
+def test_probe_is_default_off_and_observation_only(monkeypatch) -> None:
+    effect = _effect(effect_id="key-probe")
+    adjudications = []
+    assert probe_uk_temporal_extent_totality(
+        [effect],
+        adjudications_out=adjudications,
+        source_statute="ukpga/1970/9",
+    ) == ()
+    assert adjudications == []
+
+    monkeypatch.setenv("LAWVM_UK_TEMPORAL_EXTENT_TOTALITY_PROBE", "1")
+    adjudications = []
+    dispositions = probe_uk_temporal_extent_totality(
+        [
+            _effect(
+                effect_id="key-probe-residual",
+                in_force_dates=[{"date": "", "prospective": "true"}],
+            )
+        ],
+        adjudications_out=adjudications,
+        source_statute="ukpga/1970/9",
+    )
+    assert len(dispositions) == 1
+    assert len(adjudications) == 2
+    assert all(row.blocking is False for row in adjudications)
+    assert adjudications[0].detail["effect_count"] == 1
+    assert adjudications[1].detail["temporal_status"] == "prospective_without_date"
+
+
+def test_probe_is_reachable_from_production_replay_fold(monkeypatch) -> None:
+    monkeypatch.setenv("LAWVM_UK_GUARD_LIVENESS", "1")
+    monkeypatch.setenv("LAWVM_UK_TEMPORAL_EXTENT_TOTALITY_PROBE", "1")
+    base = IRStatute(
+        statute_id="uk_probe/1",
+        title="",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", children=()),),
+        ),
+        supplements=(),
+    )
+    adjudications = []
+    replay_uk_ops(
+        base,
+        [],
+        allow_oracle_alignment=False,
+        adjudications_out=adjudications,
+        effect_records=[_effect()],
+    )
+    assert any(
+        row.kind == "uk_replay_temporal_extent_totality_observed"
+        for row in adjudications
+    )

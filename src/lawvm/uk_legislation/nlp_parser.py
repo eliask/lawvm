@@ -4182,7 +4182,11 @@ def _parse_trailing_inserts(text: str, subs: list[FragmentSubstitutionDict]) -> 
     subs.extend(_before_quoted_anchor_nested_payload_insert_fragments(text))
 
     matches_before_insert = re.finditer(
-        rf"before\s+[“\"'‘](?P<original>{_NON_QUOTE}{{1,500}})[”\"'’]"
+        rf"before\s+(?:"
+        rf"[“\"'‘](?P<original>{_NON_QUOTE}{{1,500}})[”\"'’]|"
+        rf"[“](?P<original_curly>[^”]{{1,500}})[”]|"
+        rf"\"(?P<original_double>[^\"]{{1,500}})\""
+        rf")"
         rf"(?:(?P<ordinal_scope>,\s+in\s+the\s+(?P<ordinal>{_ORDINAL_OCCURRENCE_WORDS})"
         r"\s+place\s+it\s+(?:occurs|appears))|"
         r"(?P<all_occurrences>,?\s+(?:\(\s*)?in\s+(?:each|both)\s+places?"
@@ -4190,7 +4194,11 @@ def _parse_trailing_inserts(text: str, subs: list[FragmentSubstitutionDict]) -> 
         r"(?:(?:it|they)\s+|(?:those|these)\s+words?\s+)?"
         r"(?:occurs?|occurring|appears?|appear)(?:\s+in\s+[^,;()]+)?)?(?:\s*\))?))?"
         r",?\s+(?:there is inserted|there are inserted|there shall be inserted|insert)"
-        rf"(?:\s+(?:the\s+)?words?)?\s+[“\"'‘](?P<inserted>{_NON_QUOTE}{{1,500}})[”\"'’]",
+        rf"(?:\s+(?:the\s+)?words?)?\s+(?:"
+        rf"[“\"'‘](?P<inserted>{_NON_QUOTE}{{1,500}})[”\"'’]|"
+        rf"[“](?P<inserted_curly>[^”]{{1,500}})[”]|"
+        rf"\"(?P<inserted_double>[^\"]{{1,500}})\""
+        rf")",
         text,
         re.I,
     )
@@ -4203,8 +4211,30 @@ def _parse_trailing_inserts(text: str, subs: list[FragmentSubstitutionDict]) -> 
             re.I | re.S,
         ):
             continue
-        original = m.group("original")
-        inserted = m.group("inserted")
+        original = _first_named_group(
+            m,
+            ("original_curly", "original_double", "original"),
+        )
+        inserted = _first_named_group(
+            m,
+            ("inserted_curly", "inserted_double", "inserted"),
+        )
+        safe_quote_fallback = any(
+            m.group(name) is not None
+            for name in (
+                "original_curly",
+                "original_double",
+                "inserted_curly",
+                "inserted_double",
+            )
+        )
+        if safe_quote_fallback and not any(
+            char in f"{original}{inserted}" for char in ("'", "’")
+        ):
+            # The broad curly/double fallback exists solely for an apostrophe
+            # inside the quoted term.  Without this guard it would also accept
+            # malformed nested-quote shapes owned by the dedicated recognizers.
+            continue
         joiner = _before_anchor_insert_joiner(inserted, original)
         patch = {
             "original": original,

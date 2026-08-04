@@ -45,6 +45,12 @@ UK_DEFINITION_CHILD_RANGE_SUBSTITUTION_RULE_ID = (
 UK_SOURCE_CARRIED_DEICTIC_DEFINITION_ENTRY_INSERT_RULE_ID = (
     "uk_effect_source_carried_deictic_definition_entry_insert_text_patch"
 )
+UK_APPROPRIATE_PLACE_DEFINITION_ENTRY_INSERT_RULE_ID = (
+    "uk_effect_appropriate_place_definition_entry_insert_text_patch"
+)
+UK_DEFINITION_LIST_ALPHABETICAL_ORDER_RULE_ID = (
+    "uk_definition_list_alphabetical_order_verified"
+)
 _UK_DEFINITION_CHILD_RANGE_SUBSTITUTION_RE = re.compile(
     r"^\s*(?:(?:[0-9A-Za-z]+|[ivxlcdm]+)\s+){0,2}"
     r"In\s+section\s+(?P<section>[0-9A-Za-z]+)\s*"
@@ -1153,6 +1159,68 @@ def _strip_appropriate_place_definition_entry_instruction(text: str) -> Optional
         if body:
             return body
     return None
+
+
+_UK_APPROPRIATE_PLACE_DEFINITION_FORMULA_RE = re.compile(
+    r"\b(?:at|in)\s+(?:an?\s+)?the\s+appropriate\s+place\s+"
+    r"insert(?:ed|ion)?\s*[—–-]\s*",
+    flags=re.I,
+)
+
+
+def parse_uk_appropriate_place_definition_entry(
+    text: str,
+) -> Optional[dict[str, str]]:
+    """Parse one complete UK appropriate-place definition insertion.
+
+    The source formula supplies the definition payload but deliberately omits
+    its ordinal anchor.  This parser owns only the source-language fact: the
+    quoted term and its definition body.  Replay still requires a source-marked
+    definition-list carrier and verifies the live alphabetical preimage before
+    it chooses an insertion boundary.
+    """
+    normalized = " ".join((text or "").split()).strip()
+    if not normalized:
+        return None
+    formula = _UK_APPROPRIATE_PLACE_DEFINITION_FORMULA_RE.search(normalized)
+    if formula is None:
+        return None
+    payload = normalized[formula.end() :].strip()
+    if not payload:
+        return None
+    open_quote_index = next(
+        (index for index, char in enumerate(payload) if char in _SOURCE_DEFINITION_QUOTE_CLOSE),
+        -1,
+    )
+    if open_quote_index < 0:
+        return None
+    open_quote = payload[open_quote_index]
+    close_quote = _SOURCE_DEFINITION_QUOTE_CLOSE.get(open_quote)
+    if close_quote is None:
+        return None
+    close_index = payload.find(close_quote, open_quote_index + 1)
+    if close_index <= open_quote_index + 1 or close_index - open_quote_index > 240:
+        return None
+    term = " ".join(payload[open_quote_index + 1 : close_index].split()).strip()
+    body = payload[close_index + 1 :].strip()
+    # Feed extraction often leaves a comma followed by a full stop outside the
+    # definition.  It is punctuation around the payload, not legal body text.
+    body = re.sub(r"\s*[,;]?\s*\.\s*$", "", body).strip(" ,;")
+    if not term or not body:
+        return None
+    entry_text = f"{open_quote} {term} {close_quote} {body}"
+    if not _looks_like_definition_entry_payload(entry_text):
+        return None
+    if len(re.findall(r"[“\"'‘]", entry_text)) != 1:
+        return None
+    return {
+        "original": f"TEXT_APPROPRIATE_DEFINITION_ENTRY_{term}",
+        "replacement": entry_text,
+        "definition_term": term,
+        "definition_entry_text": entry_text,
+        "ordering_rule_id": UK_DEFINITION_LIST_ALPHABETICAL_ORDER_RULE_ID,
+        "rule_id": UK_APPROPRIATE_PLACE_DEFINITION_ENTRY_INSERT_RULE_ID,
+    }
 
 
 def _looks_like_definition_entry_payload(text: str, *, include_includes: bool = False) -> bool:

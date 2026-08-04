@@ -46,10 +46,36 @@ from lawvm.uk_legislation.source_definition_structural_insert import (
     UK_DEFINITION_CHILD_STRUCTURAL_INSERT_BEFORE_TAIL_CONNECTOR_RULE_ID,
     UK_DEFINITION_CHILD_STRUCTURAL_SIBLING_INSERT_RULE_ID,
 )
+from lawvm.uk_legislation.heading_facets import (
+    UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID,
+)
 from lawvm.uk_legislation.uk_grafter import _clean_num
 
 _TOP_SCOPED_EID_PREFIXES = frozenset(
     {"annex", "article", "chapter", "division", "part", "schedule", "section"}
+)
+
+# A structural cross-heading is a sibling of the section-bearing wrapper, not
+# a child of the transparent ``p1group``/``crossheading`` chain that often
+# carries the named section in the live UK IR.  The recovery is deliberately
+# narrow: only this source-owned cross-heading lane may climb that chain, and
+# only to the nearest ancestor whose children admit a cross-heading.
+UK_CROSSHEADING_STRUCTURAL_WRAPPER_PARENT_RECOVERY_RULE_ID = (
+    "uk_replay_crossheading_structural_wrapper_parent_recovered"
+)
+_UK_CROSSHEADING_PARENT_KINDS = frozenset(
+    {
+        "body",
+        "part",
+        "chapter",
+        "division",
+        "subdivision",
+        "section",
+        "subsection",
+        "schedule",
+        "appendix",
+        "pblock",
+    }
 )
 
 
@@ -120,6 +146,20 @@ class _InsertReplaySelf(Protocol):
         selector: dict[str, Any],
     ) -> bool: ...
 
+    def _insert_table_note_after_final_paragraph(
+        self,
+        target: LegalAddress,
+        new_node: IRNode,
+        op: LegalOperation,
+    ) -> bool: ...
+
+    def _insert_crossheading_before_named_target(
+        self,
+        target: LegalAddress,
+        new_node: IRNode,
+        op: LegalOperation,
+    ) -> bool: ...
+
     def _find_node_by_target(
         self,
         target: LegalAddress,
@@ -128,6 +168,13 @@ class _InsertReplaySelf(Protocol):
         allow_recursive_match: bool = True,
         target_resolution_op: LegalOperation | None = None,
     ) -> NodeLookupResult: ...
+
+    def _declare_uk_insert_parent_boundary(
+        self,
+        op: LegalOperation,
+        target: LegalAddress,
+        parent: IRNode | None,
+    ) -> None: ...
 
     def _find_node_and_parent_statute(
         self,
@@ -198,6 +245,29 @@ def _definition_child_identity(node: IRNode) -> tuple[str, str]:
         _normalized_definition_text(node.attrs.get("definition_term")),
         _clean_num(str(node.attrs.get("definition_child_label") or "")),
     )
+
+
+def _find_parent_by_identity(
+    root: IRNode,
+    target: IRNode,
+) -> tuple[IRNode | None, int | None]:
+    """Find the direct parent/index of *target* without label re-resolution.
+
+    Cross-heading placement recovery runs after a target may have been found by
+    recursive descent.  Labels are therefore not a safe way to recover the
+    wrapper chain: duplicate/empty UK wrapper labels are common and a second
+    label lookup would violate the target-binding proof.  The replay IR is
+    immutable, so identity is stable for this one fold and is the exact node
+    returned by the typed resolver.
+    """
+    for index, child in enumerate(root.children):
+        if child is target:
+            return root, index
+        if child.children:
+            parent, child_index = _find_parent_by_identity(child, target)
+            if parent is not None:
+                return parent, child_index
+    return None, None
 
 
 class UKReplayInsertApplyMixin:
@@ -480,6 +550,499 @@ class UKReplayInsertApplyMixin:
                 detail=uk_replay_blocking_action_target_detail(op, target),
             )
 
+    def _insert_table_note_after_final_paragraph(
+        self,
+        target: LegalAddress,
+        new_node: IRNode,
+        op: LegalOperation,
+    ) -> bool:
+        """Insert a source-owned prose note after one final descendant table.
+
+        The lowering rule is deliberately narrow: replay must find exactly one
+        table below the affected provision, that table must be the final child
+        of its actual parent, and the next sibling must not already contain a
+        conflicting note.  Failure is handled here as a typed adjudication so
+        the generic structural inserter cannot append the note to the section
+        or silently choose a different table.
+        """
+        replay = _insert_replay_self(self)
+        parent_node, _, _ = replay._find_node_by_target(target)
+        if parent_node is None:
+            _append_uk_replay_adjudication(
+                replay.adjudications_out,
+                kind="uk_replay_table_note_parent_gap",
+                message=(
+                    "UK replay skipped table note insertion: affected provision "
+                    "was absent."
+                ),
+                op=op,
+                detail=uk_replay_blocking_action_target_detail(
+                    op,
+                    target,
+                    rule_id="uk_replay_table_note_parent_gap",
+                    family="source_table_elaboration",
+                    reason="affected_provision_absent",
+                    payload_text=(new_node.text or "")[:400],
+                ),
+            )
+            return True
+
+        table_matches: list[tuple[IRNode, IRNode, int]] = []
+
+        def _walk(node: IRNode) -> None:
+            for index, child in enumerate(node.children):
+                child_kind = getattr(child.kind, "value", child.kind)
+                if str(child_kind).lower() == "table":
+                    table_matches.append((child, node, index))
+                _walk(child)
+
+        _walk(parent_node)
+        if len(table_matches) != 1:
+            _append_uk_replay_adjudication(
+                replay.adjudications_out,
+                kind="uk_replay_table_note_table_not_unique",
+                message=(
+                    "UK replay skipped table note insertion: source-owned note "
+                    "requires exactly one descendant table."
+                ),
+                op=op,
+                detail=uk_replay_blocking_action_target_detail(
+                    op,
+                    target,
+                    rule_id="uk_replay_table_note_table_not_unique",
+                    family="source_table_elaboration",
+                    reason="table_descendant_count_not_one",
+                    descendant_table_count=len(table_matches),
+                    payload_text=(new_node.text or "")[:400],
+                ),
+            )
+            return True
+
+        table_node, table_parent, table_index = table_matches[0]
+        if table_index != len(table_parent.children) - 1:
+            _append_uk_replay_adjudication(
+                replay.adjudications_out,
+                kind="uk_replay_table_note_table_not_final",
+                message=(
+                    "UK replay skipped table note insertion: the unique table "
+                    "was not the final child of its actual parent."
+                ),
+                op=op,
+                detail=uk_replay_blocking_action_target_detail(
+                    op,
+                    target,
+                    rule_id="uk_replay_table_note_table_not_final",
+                    family="source_table_elaboration",
+                    reason="table_not_final_child",
+                    table_parent_kind=str(
+                        getattr(table_parent.kind, "value", table_parent.kind)
+                    ),
+                    table_parent_label=str(table_parent.label or ""),
+                    table_index=table_index,
+                    table_parent_child_count=len(table_parent.children),
+                    payload_text=(new_node.text or "")[:400],
+                ),
+            )
+            return True
+
+        if table_node is None:  # defensive; the uniqueness check above owns this
+            return True
+        if table_parent.children and len(table_parent.children) > table_index + 1:
+            following = table_parent.children[table_index + 1]
+            if " ".join(str(following.text or "").split()) == " ".join(
+                str(new_node.text or "").split()
+            ):
+                _append_uk_replay_adjudication(
+                    replay.adjudications_out,
+                    kind="uk_replay_table_note_already_materialized",
+                    message=(
+                        "UK replay skipped table note insertion: matching note "
+                        "already follows the unique final table."
+                    ),
+                    op=op,
+                    detail=uk_replay_action_target_detail(
+                        op,
+                        target,
+                        blocking=False,
+                        rule_id="uk_replay_table_note_already_materialized",
+                        family="source_table_elaboration",
+                        reason="matching_note_already_follows_table",
+                        table_parent_kind=str(
+                            getattr(table_parent.kind, "value", table_parent.kind)
+                        ),
+                        table_parent_label=str(table_parent.label or ""),
+                        payload_text=(new_node.text or "")[:400],
+                    ),
+                )
+                return True
+
+        inserted = replay._cow_insert_child_at_index_and_record(
+            table_parent,
+            table_index + 1,
+            new_node,
+        )
+        if not inserted:
+            _append_uk_replay_adjudication(
+                replay.adjudications_out,
+                kind="uk_replay_table_note_insert_failed",
+                message=(
+                    "UK replay could not rebuild the unique table parent for a "
+                    "source-owned note insertion."
+                ),
+                op=op,
+                detail=uk_replay_blocking_action_target_detail(
+                    op,
+                    target,
+                    rule_id="uk_replay_table_note_insert_failed",
+                    family="source_table_elaboration",
+                    reason="copy_on_write_parent_rebuild_failed",
+                    table_parent_kind=str(
+                        getattr(table_parent.kind, "value", table_parent.kind)
+                    ),
+                    table_parent_label=str(table_parent.label or ""),
+                    payload_text=(new_node.text or "")[:400],
+                ),
+            )
+            return True
+        _append_uk_replay_adjudication(
+            replay.adjudications_out,
+            kind="uk_replay_table_note_after_final_paragraph_insert_resolved",
+            message=(
+                "UK replay inserted a source-owned prose note immediately after "
+                "the unique final table in its actual parent."
+            ),
+            op=op,
+            detail=uk_replay_action_target_detail(
+                op,
+                target,
+                blocking=False,
+                rule_id="uk_replay_table_note_after_final_paragraph_insert_resolved",
+                family="source_table_elaboration",
+                reason="unique_final_table_parent_sibling_insert",
+                table_parent_kind=str(
+                    getattr(table_parent.kind, "value", table_parent.kind)
+                ),
+                table_parent_label=str(table_parent.label or ""),
+                table_index=table_index,
+                payload_text=(new_node.text or "")[:400],
+            ),
+        )
+        return True
+
+    def _insert_crossheading_before_named_target(
+        self,
+        target: LegalAddress,
+        new_node: IRNode,
+        op: LegalOperation,
+    ) -> bool:
+        """Insert one source-owned cross-heading immediately before its target.
+
+        The operation targets the existing provision rather than a synthetic
+        empty ``crossheading`` address.  That makes the source's placement
+        anchor explicit and lets replay resolve the actual parent/slot without
+        re-deriving semantics from rendered text.  The existing target node is
+        never reparented or rekeyed: the wrapper is a new sibling, and the
+        adjudication records that identity crosswalk and the resulting
+        no-migration proof.
+        """
+        replay = _insert_replay_self(self)
+        attrs = dict(new_node.attrs)
+        if str(attrs.get("source_rule_id") or "") != UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID:
+            return False
+        target_kind = _addr_leaf_kind(target) or ""
+        target_label = _clean_num(_addr_leaf_label(target) or "")
+        if target_kind not in {"section", "article"} or not target_label:
+            _append_uk_replay_adjudication(
+                replay.adjudications_out,
+                kind="uk_replay_crossheading_structural_target_shape_gap",
+                message=(
+                    "UK replay refused a structural cross-heading insert whose "
+                    "typed target is not a labelled section/article."
+                ),
+                op=op,
+                detail=uk_replay_blocking_action_target_detail(
+                    op,
+                    target,
+                    payload_kind=str(new_node.kind),
+                    payload_text=(new_node.text or "")[:240],
+                    source_rule_id=UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID,
+                    target_kind=target_kind,
+                    target_label=target_label,
+                ),
+            )
+            return True
+        fragment_target_kind = str(attrs.get("target_kind") or "").casefold()
+        fragment_target_label = _clean_num(str(attrs.get("target_label") or ""))
+        if fragment_target_kind != target_kind or fragment_target_label != target_label:
+            _append_uk_replay_adjudication(
+                replay.adjudications_out,
+                kind="uk_replay_crossheading_structural_source_target_mismatch",
+                message=(
+                    "UK replay refused a structural cross-heading insert because "
+                    "the source fragment target and operation target differ."
+                ),
+                op=op,
+                detail=uk_replay_blocking_action_target_detail(
+                    op,
+                    target,
+                    payload_kind=str(new_node.kind),
+                    payload_text=(new_node.text or "")[:240],
+                    source_rule_id=UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID,
+                    fragment_target_kind=fragment_target_kind,
+                    fragment_target_label=fragment_target_label,
+                    target_kind=target_kind,
+                    target_label=target_label,
+                ),
+            )
+            return True
+
+        target_node, parent, target_index = replay._find_node_by_target(
+            target,
+            allow_recursive_match=True,
+            target_resolution_op=op,
+        )
+        if target_node is None or parent is None or target_index is None:
+            _append_uk_replay_adjudication(
+                replay.adjudications_out,
+                kind="uk_replay_crossheading_structural_anchor_unresolved",
+                message=(
+                    "UK replay could not resolve the unique named provision "
+                    "before which the cross-heading must be inserted."
+                ),
+                op=op,
+                detail=uk_replay_blocking_action_target_detail(
+                    op,
+                    target,
+                    payload_kind=str(new_node.kind),
+                    payload_text=(new_node.text or "")[:240],
+                    source_rule_id=UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID,
+                    target_resolution="missing_or_ambiguous_named_target",
+                ),
+            )
+            return True
+        actual_target_kind = str(target_node.kind.value).casefold()
+        actual_target_label = _clean_num(str(target_node.label or ""))
+        if actual_target_kind != target_kind or actual_target_label != target_label:
+            _append_uk_replay_adjudication(
+                replay.adjudications_out,
+                kind="uk_replay_crossheading_structural_anchor_mismatch",
+                message=(
+                    "UK replay resolved a node at the named path, but its kind "
+                    "or label does not match the source-owned anchor."
+                ),
+                op=op,
+                detail=uk_replay_blocking_action_target_detail(
+                    op,
+                    target,
+                    payload_kind=str(new_node.kind),
+                    payload_text=(new_node.text or "")[:240],
+                    source_rule_id=UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID,
+                    resolved_kind=actual_target_kind,
+                    resolved_label=actual_target_label,
+                    target_kind=target_kind,
+                    target_label=target_label,
+                ),
+            )
+            return True
+
+        # ``_find_node_by_target`` returns the physical parent of the named
+        # section.  UK CLML commonly puts that section below a transparent
+        # ``p1group`` and, for amendment payloads, below an additional empty
+        # ``crossheading`` wrapper.  A crossheading cannot legally be inserted
+        # below either wrapper (the shared nesting invariant rejects it), so
+        # recover the nearest legal ancestor and insert before the wrapper that
+        # actually contains the named section.  This is a placement recovery,
+        # not a second target search: the target object and its identity stay
+        # exactly those proved above.
+        placement_parent = parent
+        placement_index = target_index
+        placement_recovery: dict[str, str] | None = None
+        if str(parent.kind.value).casefold() == "p1group":
+            wrapper = parent
+            wrapper_parent, wrapper_index = _find_parent_by_identity(
+                replay.statute.body,
+                wrapper,
+            )
+            if wrapper_parent is None:
+                for supplement in replay.statute.supplements:
+                    wrapper_parent, wrapper_index = _find_parent_by_identity(
+                        supplement,
+                        wrapper,
+                    )
+                    if wrapper_parent is not None:
+                        break
+            while (
+                wrapper_parent is not None
+                and wrapper_index is not None
+                and str(wrapper_parent.kind.value).casefold()
+                not in _UK_CROSSHEADING_PARENT_KINDS
+            ):
+                wrapper = wrapper_parent
+                wrapper_parent, wrapper_index = _find_parent_by_identity(
+                    replay.statute.body,
+                    wrapper,
+                )
+                if wrapper_parent is None:
+                    for supplement in replay.statute.supplements:
+                        wrapper_parent, wrapper_index = _find_parent_by_identity(
+                            supplement,
+                            wrapper,
+                        )
+                        if wrapper_parent is not None:
+                            break
+            if wrapper_parent is not None and wrapper_index is not None:
+                placement_parent = wrapper_parent
+                placement_index = wrapper_index
+                placement_recovery = {
+                    "rule_id": UK_CROSSHEADING_STRUCTURAL_WRAPPER_PARENT_RECOVERY_RULE_ID,
+                    "source_parent_kind": str(parent.kind.value),
+                    "source_parent_label": str(parent.label or ""),
+                    "wrapper_kind": str(wrapper.kind.value),
+                    "wrapper_label": str(wrapper.label or ""),
+                    "placement_parent_kind": str(wrapper_parent.kind.value),
+                    "placement_parent_label": str(wrapper_parent.label or ""),
+                }
+
+        existing = (
+            placement_parent.children[placement_index - 1]
+            if placement_index > 0
+            else None
+        )
+        if existing is not None and str(existing.kind.value).casefold() == "crossheading":
+            existing_text = " ".join((existing.text or "").split()).strip().casefold()
+            payload_text = " ".join((new_node.text or "").split()).strip().casefold()
+            if existing_text == payload_text:
+                _append_uk_replay_adjudication(
+                    replay.adjudications_out,
+                    kind="uk_replay_crossheading_structural_insert_already_materialized",
+                    message=(
+                        "UK replay found the exact source-owned cross-heading already "
+                        "immediately before the named target."
+                    ),
+                    op=op,
+                    detail=uk_replay_action_target_detail(
+                        op,
+                        target,
+                        blocking=False,
+                        source_rule_id=UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID,
+                        identity_key=str(attrs.get("identity_key") or ""),
+                        target_resolution="direct_preceding_crossheading_exact_text",
+                        migration_status="no_migration_required_target_identity_preserved",
+                    ),
+                )
+                return True
+            # In the wrapper-parent recovery lane ``existing`` is the sibling
+            # immediately before the *wrapper*, not a node occupying the
+            # before-target slot.  A different heading there is lawful (for
+            # example the preceding ``Chargeable gains`` cross-heading); only
+            # an exact-text match is an idempotence witness.  The direct-parent
+            # lane retains its original conflict guard.
+            if placement_recovery is None:
+                _append_uk_replay_adjudication(
+                    replay.adjudications_out,
+                    kind="uk_replay_crossheading_structural_insert_conflict",
+                    message=(
+                        "UK replay refused to overwrite a different cross-heading "
+                        "already occupying the exact before-target slot."
+                    ),
+                    op=op,
+                    detail=uk_replay_blocking_action_target_detail(
+                        op,
+                        target,
+                        payload_kind=str(new_node.kind),
+                        payload_text=(new_node.text or "")[:240],
+                        source_rule_id=UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID,
+                        existing_text=(existing.text or "")[:240],
+                        identity_key=str(attrs.get("identity_key") or ""),
+                    ),
+                )
+                return True
+
+        identity_key = str(attrs.get("identity_key") or "").strip()
+        if not identity_key:
+            _append_uk_replay_adjudication(
+                replay.adjudications_out,
+                kind="uk_replay_crossheading_structural_identity_gap",
+                message=(
+                    "UK replay refused a structural cross-heading insert without "
+                    "the source-owned stable identity crosswalk."
+                ),
+                op=op,
+                detail=uk_replay_blocking_action_target_detail(
+                    op,
+                    target,
+                    payload_kind=str(new_node.kind),
+                    payload_text=(new_node.text or "")[:240],
+                    source_rule_id=UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID,
+                ),
+            )
+            return True
+        inserted = replay._cow_insert_child_at_index_and_record(
+            placement_parent,
+            placement_index,
+            new_node,
+        )
+        if not inserted:
+            _append_uk_replay_adjudication(
+                replay.adjudications_out,
+                kind="uk_replay_crossheading_structural_insert_failed",
+                message=(
+                    "UK replay could not commit the copy-on-write sibling insert "
+                    "for the source-owned cross-heading."
+                ),
+                op=op,
+                detail=uk_replay_blocking_action_target_detail(
+                    op,
+                    target,
+                    payload_kind=str(new_node.kind),
+                    payload_text=(new_node.text or "")[:240],
+                source_rule_id=UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID,
+                identity_key=identity_key,
+                placement_recovery=placement_recovery,
+            ),
+        )
+            return True
+        _append_uk_replay_adjudication(
+            replay.adjudications_out,
+            kind="uk_replay_crossheading_structural_insert_resolved",
+            message=(
+                "UK replay inserted the source-owned cross-heading immediately "
+                "before the unique named target without changing the target's "
+                "identity or reparenting its body."
+            ),
+            op=op,
+            detail=uk_replay_action_target_detail(
+                op,
+                target,
+                blocking=False,
+                source_rule_id=UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID,
+                identity_key=identity_key,
+                target_parent_kind=str(placement_parent.kind.value),
+                target_parent_label=str(placement_parent.label or ""),
+                target_index=placement_index,
+                source_target_parent_kind=str(parent.kind.value),
+                source_target_parent_label=str(parent.label or ""),
+                placement_recovery=placement_recovery,
+                target_eid=str(
+                    target_node.attrs.get("eId") or target_node.attrs.get("id") or ""
+                ),
+                inserted_crossheading_identity=identity_key,
+                identity_crosswalk={
+                    "source_target_ref": str(attrs.get("target_ref") or ""),
+                    "target_address": str(target),
+                    "target_eid": str(
+                        target_node.attrs.get("eId") or target_node.attrs.get("id") or ""
+                    ),
+                    "crossheading_identity": identity_key,
+                },
+                migration_evidence={
+                    "status": "no_migration_required_target_identity_preserved",
+                    "reason_code": "new_sibling_does_not_reparent_or_rekey_target",
+                },
+            ),
+        )
+        return True
+
     def _insert_node_v2(
         self,
         target: LegalAddress,
@@ -522,6 +1085,14 @@ class UKReplayInsertApplyMixin:
         table_row_insert_selector = _table_row_insert_selector(op)
         if table_row_insert_selector is not None:
             return replay._insert_table_entry_row(target, new_node, op, table_row_insert_selector)
+        if str(new_node.attrs.get("source_rule_id") or "") == (
+            "uk_effect_table_note_after_final_paragraph_insert"
+        ):
+            return replay._insert_table_note_after_final_paragraph(target, new_node, op)
+        if str(new_node.attrs.get("source_rule_id") or "") == (
+            UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID
+        ):
+            return replay._insert_crossheading_before_named_target(target, new_node, op)
         if self._insert_definition_child_structural_sibling(target, new_node, op):
             return True
 
@@ -538,6 +1109,7 @@ class UKReplayInsertApplyMixin:
             find_node_and_parent_statute=self._find_node_and_parent_statute,
             label_sort_key=uk_label_sort_key,
         )
+        replay._declare_uk_insert_parent_boundary(op, target, parent_node)
         target_eid = self._derive_target_eid(target)
         if target_eid and "eId" not in new_node.attrs and "id" not in new_node.attrs:
             new_node = uk_with_attr_set(new_node, "eId", target_eid)

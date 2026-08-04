@@ -9,6 +9,7 @@ from lawvm.core.ir import IRNode, IRNodeKind, LegalAddress, LegalOperation
 from lawvm.core.ir_helpers import _kind_str
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.tree_ops import _NESTING_ORDER
+from lawvm.core.text_split import apply_text_split
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.addressing import _addr_leaf_kind, _addr_leaf_label
 from lawvm.uk_legislation.canonicalize import canonicalize_uk_address
@@ -19,6 +20,7 @@ from lawvm.uk_legislation.metadata_rewrites import (
 from lawvm.uk_legislation.apply_rebuild import uk_insert_node_sorted_cow, uk_ir_node_kind
 from lawvm.uk_legislation.replay_records import (
     _append_uk_replay_adjudication,
+    uk_replay_action_target_detail,
     uk_replay_blocking_action_target_detail,
 )
 from lawvm.uk_legislation.replay_state import NodeLookupResult
@@ -104,6 +106,9 @@ class UKReplayRenumberApplyMixin:
 
     def _apply_renumber_op(self, op: LegalOperation, target: LegalAddress) -> None:
         replay = _renumber_replay_self(self)
+        if op.text_split is not None:
+            self._apply_nested_text_split_renumber(op)
+            return
         if self._apply_same_provision_descendant_renumber(op):
             replay._record_invariant_violations(op)
             replay._emit_top_section_snapshot(op)
@@ -163,6 +168,189 @@ class UKReplayRenumberApplyMixin:
                 destination=str(op.destination) if op.destination is not None else "",
             ),
         )
+
+    def _apply_nested_text_split_renumber(self, op: LegalOperation) -> bool:
+        """Apply one source-proven wrapper + child text split atomically."""
+
+        replay = _renumber_replay_self(self)
+        destination = (
+            canonicalize_uk_address(op.destination)
+            if op.destination is not None
+            else None
+        )
+        if destination is None or op.text_split is None:
+            return False
+        source_target = canonicalize_uk_address(op.target)
+        if (
+            len(destination.path) != len(source_target.path) + 1
+            or destination.path[:-1] != source_target.path
+        ):
+            _append_uk_replay_adjudication(
+                replay.adjudications_out,
+                kind="uk_replay_nested_renumber_split_shape_gap",
+                message=(
+                    "UK replay skipped a nested renumber split whose destination "
+                    "is not an immediate child of the named source."
+                ),
+                op=op,
+                detail=uk_replay_blocking_action_target_detail(
+                    op,
+                    source_target,
+                    destination=str(destination),
+                    family="source_shape_gap",
+                    reason_code="nested_renumber_destination_not_immediate_child",
+                ),
+            )
+            return False
+        source_node, _source_parent, _source_idx = replay._find_node_by_target(
+            source_target
+        )
+        if source_node is None:
+            _append_uk_replay_adjudication(
+                replay.adjudications_out,
+                kind="uk_replay_missing_source_target_gap",
+                message="UK replay skipped nested renumber split: source target is absent.",
+                op=op,
+                detail=uk_replay_blocking_action_target_detail(
+                    op,
+                    source_target,
+                    destination=str(destination),
+                    family="source_shape_gap",
+                    reason_code="nested_renumber_source_target_absent",
+                ),
+            )
+            return False
+        destination_kind = _addr_leaf_kind(destination)
+        destination_label = _addr_leaf_label(destination)
+        if not destination_kind or not destination_label:
+            _append_uk_replay_adjudication(
+                replay.adjudications_out,
+                kind="uk_replay_nested_renumber_split_shape_gap",
+                message="UK replay skipped nested renumber split: destination is unlabeled.",
+                op=op,
+                detail=uk_replay_blocking_action_target_detail(
+                    op,
+                    source_target,
+                    destination=str(destination),
+                    family="source_shape_gap",
+                    reason_code="nested_renumber_destination_unlabeled",
+                ),
+            )
+            return False
+        destination_kind_enum = uk_ir_node_kind(destination_kind)
+        if any(
+            _kind_str(child.kind) == destination_kind
+            and _clean_num(child.label or "") == _clean_num(destination_label)
+            for child in source_node.children
+        ):
+            _append_uk_replay_adjudication(
+                replay.adjudications_out,
+                kind="uk_replay_existing_target_conflict_gap",
+                message="UK replay skipped nested renumber split: destination already exists.",
+                op=op,
+                detail=uk_replay_blocking_action_target_detail(
+                    op,
+                    source_target,
+                    destination=str(destination),
+                    family="source_shape_gap",
+                    reason_code="nested_renumber_destination_present",
+                ),
+            )
+            return False
+
+        split_result = apply_text_split(
+            source_node,
+            op.text_split,
+            destination_kind=destination_kind_enum,
+            destination_label=destination_label,
+            destination_attrs={
+                "eId": replay._derive_target_eid(destination),
+            },
+        )
+        if not split_result.applied or split_result.node is None:
+            _append_uk_replay_adjudication(
+                replay.adjudications_out,
+                kind="uk_replay_nested_renumber_split_preimage_gap",
+                message=(
+                    "UK replay skipped nested renumber split: the typed source "
+                    "anchors did not resolve against the active source text."
+                ),
+                op=op,
+                detail=uk_replay_blocking_action_target_detail(
+                    op,
+                    source_target,
+                    destination=str(destination),
+                    family="source_shape_gap",
+                    reason_code=split_result.reason_code,
+                    split_detail=split_result.detail,
+                ),
+            )
+            return False
+
+        replacement = split_result.node
+        destination_node = next(
+            child
+            for child in replacement.children
+            if child.kind is destination_kind_enum
+            and child.label == destination_label
+        )
+        stamped_children = tuple(
+            dc_replace(
+                child,
+                attrs={
+                    **dict(child.attrs),
+                    "eId": replay._derive_target_eid(
+                        LegalAddress(
+                            path=destination.path
+                            + ((_kind_str(child.kind), child.label or ""),),
+                            root=destination.root,
+                        )
+                    ),
+                },
+            )
+            for child in destination_node.children
+        )
+        stamped_destination = dc_replace(destination_node, children=stamped_children)
+        replacement = dc_replace(
+            replacement,
+            children=tuple(
+                stamped_destination if child is destination_node else child
+                for child in replacement.children
+            ),
+        )
+        old_path = replay._tree_path_for_mutable_node(source_node)
+        replaced = replay._replace_node_in_statute(source_node, replacement)
+        if not replaced:
+            return False
+        if old_path is not None:
+            replay._record_descendant_renumber_mutation_event(
+                old_path=old_path,
+                new_child_path=old_path
+                + ((_kind_str(destination_node.kind), destination_node.label or ""),),
+                helper="_apply_nested_text_split_renumber",
+            )
+        _append_uk_replay_adjudication(
+            replay.adjudications_out,
+            kind="uk_replay_nested_renumber_split_applied",
+            message=(
+                "UK replay applied the source-proven subsection wrapper and "
+                "lettered paragraph split."
+            ),
+            op=op,
+            detail=uk_replay_action_target_detail(
+                op,
+                source_target,
+                blocking=False,
+                rule_id=op.text_split.source_rule_id,
+                family="lineage_normalization",
+                reason_code="nested_renumber_split_applied",
+                destination=str(destination),
+                child_labels=tuple(child.label for child in stamped_children),
+            ),
+        )
+        replay._record_invariant_violations(op)
+        replay._emit_top_section_snapshot(op)
+        return True
 
     def _renumber_shape_supported(
         self,

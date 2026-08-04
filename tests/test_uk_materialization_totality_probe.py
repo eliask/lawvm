@@ -21,6 +21,7 @@ from __future__ import annotations
 import pytest
 
 from lawvm.core.ir import IRNode, IRStatute
+from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.materialization_totality_probe import (
@@ -151,6 +152,42 @@ def test_probe_clean_universe_emits_nothing() -> None:
     )
     assert emitted == []
     assert all(a.kind != _FINDING_KIND for a in adjudications)
+
+
+def test_probe_owns_landed_section_removal_as_typed_absence() -> None:
+    """A successful replay removal is evidence of absence, not a silent drop.
+
+    The event is the typed witness that distinguishes a real repeal from a
+    missing/failed apply.  Without it, the same vanished section remains the
+    negative silent-drop witness above.
+    """
+    base = _statute(
+        _body(_chapter(_section("1"), _section("2"))),
+        statute_id="totality/repeal/1",
+    )
+    replayed = _statute(
+        _body(_chapter(_section("1"))),
+        statute_id="totality/repeal/1",
+    )
+    events = [
+        MutationEvent(
+            op_id="op-repeal-2",
+            source_statute="ukpga/test/repeal",
+            action="repeal",
+            helper="_remove_node",
+            outcome="removed_node",
+            removed_paths=((('section', '2'),),),
+        )
+    ]
+    adjudications: list[CompileAdjudication] = []
+    probe_uk_materialization_totality(
+        base=base,
+        replayed=replayed,
+        mutation_events=events,
+        adjudications_out=adjudications,
+        source_statute="totality/repeal/1",
+    )
+    assert [a for a in adjudications if a.kind == _FINDING_KIND] == []
 
 
 def test_probe_skips_when_base_is_none() -> None:

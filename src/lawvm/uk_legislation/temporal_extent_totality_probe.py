@@ -1,0 +1,468 @@
+"""UK source-effect temporal/extent totality accounting (observation-only).
+
+The effects feed is a typed source waist, but it historically exposed only the
+effect verb and in-force rows.  That made two important questions invisible:
+whether a date was actually usable for a timeline, and whether the effect's
+territorial scope was carried from the source at all.  This module projects the
+feed's own typed fields into one disposition per effect.  It never chooses a
+date, slices a territory, or authorizes replay.
+
+The probe is deliberately conservative.  An explicit feed extent is accepted
+only as a source witness (recognized tokens or the typed "same as affected"
+marker); malformed or absent values remain residuals.  Existing lowering
+findings are matched by exact effect_id and can refine the disposition when the
+lowering owner already proved a manual extent frontier.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass
+from datetime import date
+from typing import Any, Literal, Mapping, Optional, Sequence
+
+from lawvm.replay_adjudication import CompileAdjudication
+from lawvm.uk_legislation.effects import UKEffectRecord
+from lawvm.uk_legislation.effect_temporal import (
+    UK_AFFECTING_SOURCE_EXTENT_WITNESS_RULE_ID,
+    UK_PROSPECTIVE_AFFECTING_PROVISION_START_DATE_RULE_ID,
+    UK_PROSPECTIVE_AFFECTING_PROVISION_START_DATE_MISSING_RULE_ID,
+    UK_PROSPECTIVE_AFFECTING_PROVISION_SOURCE_UNAVAILABLE_RULE_ID,
+    UK_PROSPECTIVE_NEVER_IN_FORCE_SOURCE_NOTE_RULE_ID,
+)
+from lawvm.uk_legislation.lowering_actions import (
+    is_uk_territorial_extent_with_modifications_effect_type,
+)
+from lawvm.uk_legislation.probe_base import (
+    ProbeSpec,
+    make_probe_observed_adjudication,
+    probe_env_enabled,
+)
+
+
+UK_TEMPORAL_EXTENT_TOTALITY_KIND = (
+    "uk_replay_temporal_extent_totality_observed"
+)
+
+TemporalStatus = Literal[
+    "effective_date_owned",
+    "prospective_date_owned",
+    "prospective_without_date",
+    "never_in_force_source_witness",
+    "source_date_missing",
+    "source_date_unparseable",
+]
+ExtentStatus = Literal[
+    "effect_extent_owned",
+    "extent_witness_same_as_affected",
+    "territorial_application_owned",
+    "extent_variant_manual_frontier",
+    "devolved_whole_act_extent_limited",
+    "extent_witness_only_on_affected_act",
+    "extent_witness_unparsed",
+    "extent_witness_missing",
+]
+
+_PROBE_SPEC = ProbeSpec(
+    env_flag="LAWVM_UK_TEMPORAL_EXTENT_TOTALITY_PROBE",
+    kind=UK_TEMPORAL_EXTENT_TOTALITY_KIND,
+    skipped_kind="uk_replay_temporal_extent_totality_probe_skipped",
+    family="temporal_extent_totality",
+    audit_module_path=(
+        "lawvm.uk_legislation.temporal_extent_totality_probe."
+        "derive_uk_temporal_extent_dispositions"
+    ),
+    witness_prior_art="uk_effect_feed_in_force_and_effects_extent_fields",
+    core_registry_finding_kind="",
+)
+
+_EXTENT_TOKENS = frozenset(
+    {
+        "E",
+        "W",
+        "S",
+        "N.I.",
+        "N.I",
+        "GB",
+        "UK",
+        "C.I.",
+        "I.O.M.",
+    }
+)
+_EXTENT_FRONTIER_RULES = frozenset(
+    {
+        "uk_effect_territorial_extent_with_modifications_rejected",
+        "uk_manual_frontier_territorial_extent_with_modifications_out_of_scope",
+    }
+)
+_DEVOLVED_EXTENT_RULES = frozenset(
+    {
+        "uk_effect_devolved_whole_act_repeal_extent_limited_rejected",
+        "uk_manual_frontier_devolved_extent_limited_repeal_out_of_scope",
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class UKTemporalExtentDisposition:
+    """One totality disposition for one source effect row."""
+
+    effect_id: str
+    temporal_status: TemporalStatus
+    extent_status: ExtentStatus
+    effective_date: str
+    date_witness_count: int
+    effect_type: str
+    affected_provisions: str
+    affected_extent: str
+    affecting_effects_extent: str
+    affecting_territorial_application: str
+    source_witness: str
+    refinement_rule_id: str = ""
+    source_date_status: str = ""
+    source_date_witnesses: tuple[str, ...] = ()
+    source_date_locator: str = ""
+    source_extent_witness: str = ""
+    source_extent_locator: str = ""
+
+    @property
+    def requires_manual_resolution(self) -> bool:
+        return self.temporal_status in {
+            "prospective_without_date",
+            "source_date_missing",
+            "source_date_unparseable",
+        } or self.extent_status in {
+            "extent_variant_manual_frontier",
+            "devolved_whole_act_extent_limited",
+            "extent_witness_only_on_affected_act",
+            "extent_witness_unparsed",
+            "extent_witness_missing",
+        }
+
+
+def _source_date_witness(
+    effect: UKEffectRecord,
+    diagnostics: Sequence[Mapping[str, Any]],
+) -> tuple[tuple[str, ...], str]:
+    """Return an exact source-chain date witness already owned by lowering."""
+
+    for row in diagnostics:
+        if str(row.get("effect_id") or "") != str(effect.effect_id or ""):
+            continue
+        if str(row.get("rule_id") or "") != (
+            UK_PROSPECTIVE_AFFECTING_PROVISION_START_DATE_RULE_ID
+        ):
+            continue
+        value = str(row.get("effective_date") or "").strip()
+        if not value:
+            continue
+        return (value,), str(row.get("source_locator") or "")
+    return (), ""
+
+
+def _source_date_missing_witness(
+    effect: UKEffectRecord,
+    diagnostics: Sequence[Mapping[str, Any]],
+) -> tuple[str, str]:
+    """Return a typed source-chain miss (without inventing a date)."""
+    for row in diagnostics:
+        if str(row.get("effect_id") or "") != str(effect.effect_id or ""):
+            continue
+        rule_id = str(row.get("rule_id") or "")
+        if rule_id not in {
+            UK_PROSPECTIVE_AFFECTING_PROVISION_START_DATE_MISSING_RULE_ID,
+            UK_PROSPECTIVE_AFFECTING_PROVISION_SOURCE_UNAVAILABLE_RULE_ID,
+        }:
+            continue
+        status = str(row.get("source_date_status") or "").strip()
+        if status:
+            return status, str(row.get("source_locator") or "")
+    return "", ""
+
+
+def _never_in_force_witness(
+    effect: UKEffectRecord,
+    diagnostics: Sequence[Mapping[str, Any]],
+) -> bool:
+    return any(
+        str(row.get("effect_id") or "") == str(effect.effect_id or "")
+        and str(row.get("rule_id") or "")
+        == UK_PROSPECTIVE_NEVER_IN_FORCE_SOURCE_NOTE_RULE_ID
+        for row in diagnostics
+    )
+
+
+def _source_extent_witness(
+    effect: UKEffectRecord,
+    diagnostics: Sequence[Mapping[str, Any]],
+) -> tuple[str, str]:
+    for row in diagnostics:
+        if str(row.get("effect_id") or "") != str(effect.effect_id or ""):
+            continue
+        if str(row.get("rule_id") or "") != UK_AFFECTING_SOURCE_EXTENT_WITNESS_RULE_ID:
+            continue
+        extent = " ".join(str(row.get("source_extent_witness") or "").split()).strip()
+        if extent:
+            return extent, str(row.get("source_locator") or "")
+    return "", ""
+
+
+def _date_status(
+    effect: UKEffectRecord,
+    diagnostics: Sequence[Mapping[str, Any]] = (),
+) -> tuple[TemporalStatus, str, int, str, tuple[str, ...], str]:
+    rows = tuple(effect.in_force_dates or ())
+    values = tuple(str(row.get("date") or "").strip() for row in rows)
+    non_empty = tuple(value for value in values if value)
+    parseable: list[str] = []
+    for value in non_empty:
+        try:
+            parseable.append(date.fromisoformat(value).isoformat())
+        except ValueError:
+            continue
+    prospective = tuple(
+        str(row.get("prospective") or "").strip().lower() == "true"
+        for row in rows
+    )
+    real_date_present = any(
+        value and not prospective[index]
+        for index, value in enumerate(values)
+    )
+    if real_date_present and parseable:
+        return "effective_date_owned", parseable[0], len(non_empty), "", (), ""
+    if parseable and any(prospective):
+        return "prospective_date_owned", parseable[0], len(non_empty), "", (), ""
+    if _never_in_force_witness(effect, diagnostics):
+        return (
+            "never_in_force_source_witness",
+            "",
+            0,
+            "source_note_never_in_force",
+            (),
+            "",
+        )
+    source_dates, source_locator = _source_date_witness(effect, diagnostics)
+    if len(source_dates) == 1:
+        return (
+            "prospective_date_owned",
+            source_dates[0],
+            1,
+            "exact_affecting_provision_start_date",
+            source_dates,
+            source_locator,
+        )
+    source_date_status, source_date_miss_locator = _source_date_missing_witness(
+        effect, diagnostics
+    )
+    if source_date_status:
+        return (
+            "source_date_missing",
+            "",
+            len(non_empty),
+            source_date_status,
+            (),
+            source_date_miss_locator,
+        )
+    if any(prospective) and non_empty and not parseable:
+        return "source_date_unparseable", "", len(non_empty), "", (), ""
+    if any(prospective):
+        return (
+            "prospective_without_date",
+            "",
+            len(non_empty),
+            "",
+            source_dates,
+            source_locator,
+        )
+    if non_empty:
+        return "source_date_unparseable", "", len(non_empty), "", (), ""
+    return "source_date_missing", "", 0, "", (), ""
+
+
+def _extent_value_status(effect: UKEffectRecord) -> ExtentStatus:
+    value = " ".join(str(effect.affecting_effects_extent or "").split()).strip()
+    if value:
+        normalized = value.upper()
+        compact = normalized.replace("+", "").replace(" ", "")
+        if compact == "SAMEASAFFECTED":
+            return "extent_witness_same_as_affected"
+        tokens = tuple(
+            token.strip() for token in normalized.split("+") if token.strip()
+        )
+        if tokens and all(token in _EXTENT_TOKENS for token in tokens):
+            return "effect_extent_owned"
+        return "extent_witness_unparsed"
+    if str(effect.affecting_territorial_application or "").strip():
+        return "territorial_application_owned"
+    if str(effect.affected_extent or "").strip():
+        return "extent_witness_only_on_affected_act"
+    return "extent_witness_missing"
+
+
+def _extent_status(
+    effect: UKEffectRecord,
+    diagnostics: Sequence[Mapping[str, Any]],
+) -> tuple[ExtentStatus, str]:
+    rules = {
+        str(row.get("rule_id") or "")
+        for row in diagnostics
+        if str(row.get("effect_id") or "") == str(effect.effect_id or "")
+    }
+    frontier_rule = next(
+        (rule for rule in sorted(rules) if rule in _EXTENT_FRONTIER_RULES),
+        "",
+    )
+    if frontier_rule or is_uk_territorial_extent_with_modifications_effect_type(
+        effect.effect_type
+    ):
+        return "extent_variant_manual_frontier", frontier_rule or (
+            "uk_effect_territorial_extent_with_modifications_rejected"
+        )
+    devolved_rule = next(
+        (rule for rule in sorted(rules) if rule in _DEVOLVED_EXTENT_RULES),
+        "",
+    )
+    if devolved_rule:
+        return "devolved_whole_act_extent_limited", devolved_rule
+    return _extent_value_status(effect), ""
+
+
+def _source_witness(effect: UKEffectRecord) -> str:
+    comment = " ".join(str(effect.comments or "").split())[:240]
+    parts = [
+        f"effect_type={str(effect.effect_type or '')[:160]}",
+        f"affected_provisions={str(effect.affected_provisions or '')[:160]}",
+    ]
+    if comment:
+        parts.append(f"comments={comment}")
+    return "; ".join(parts)
+
+
+def derive_uk_temporal_extent_dispositions(
+    effects: Sequence[UKEffectRecord],
+    diagnostics: Sequence[Mapping[str, Any]] = (),
+) -> tuple[UKTemporalExtentDisposition, ...]:
+    """Return exactly one typed temporal/extent disposition per effect row."""
+
+    dispositions: list[UKTemporalExtentDisposition] = []
+    for effect in effects:
+        (
+            temporal_status,
+            effective_date,
+            date_witness_count,
+            source_date_status,
+            source_date_witnesses,
+            source_date_locator,
+        ) = _date_status(effect, diagnostics)
+        source_extent_witness, source_extent_locator = _source_extent_witness(
+            effect, diagnostics
+        )
+        extent_status, refinement_rule_id = _extent_status(effect, diagnostics)
+        dispositions.append(
+            UKTemporalExtentDisposition(
+                effect_id=str(effect.effect_id or ""),
+                temporal_status=temporal_status,
+                extent_status=extent_status,
+                effective_date=effective_date,
+                date_witness_count=date_witness_count,
+                effect_type=str(effect.effect_type or ""),
+                affected_provisions=str(effect.affected_provisions or ""),
+                affected_extent=str(effect.affected_extent or ""),
+                affecting_effects_extent=str(effect.affecting_effects_extent or ""),
+                affecting_territorial_application=str(
+                    effect.affecting_territorial_application or ""
+                ),
+                source_witness=_source_witness(effect),
+                refinement_rule_id=refinement_rule_id,
+                source_date_status=source_date_status,
+                source_date_witnesses=source_date_witnesses,
+                source_date_locator=source_date_locator,
+                source_extent_witness=source_extent_witness,
+                source_extent_locator=source_extent_locator,
+            )
+        )
+    return tuple(dispositions)
+
+
+def probe_uk_temporal_extent_totality(
+    effects: Optional[Sequence[UKEffectRecord]],
+    diagnostics: Sequence[Mapping[str, Any]] = (),
+    *,
+    adjudications_out: Optional[list[CompileAdjudication]] = None,
+    source_statute: str = "",
+) -> tuple[UKTemporalExtentDisposition, ...]:
+    """Project source-effect temporal/extent residuals without replay authority."""
+
+    if not probe_env_enabled(_PROBE_SPEC.env_flag) or effects is None:
+        return ()
+    dispositions = derive_uk_temporal_extent_dispositions(effects, diagnostics)
+    residuals = tuple(item for item in dispositions if item.requires_manual_resolution)
+    if adjudications_out is None:
+        return dispositions
+    counts = Counter(
+        f"{item.temporal_status}:{item.extent_status}" for item in dispositions
+    )
+    adjudications_out.append(
+        make_probe_observed_adjudication(
+            _PROBE_SPEC,
+            statute_id=str(source_statute or ""),
+            message=(
+                "UK source-effect temporal/extent accounting ran over every "
+                "effect row. The disposition ledger is evidence only: it does "
+                "not choose a date, slice an extent, or authorize replay."
+            ),
+            extra_detail={
+                "reason_code": "temporal_extent_effect_accounting",
+                "accounting_scope": "source_effect_rows",
+                "effect_count": len(dispositions),
+                "residual_count": len(residuals),
+                "clean_count": len(dispositions) - len(residuals),
+                "status_counts": dict(counts),
+                "authority": "observation_only",
+            },
+        )
+    )
+    for item in residuals:
+        adjudications_out.append(
+            make_probe_observed_adjudication(
+                _PROBE_SPEC,
+                statute_id=str(source_statute or ""),
+                op_id=item.effect_id,
+                message=(
+                    "UK source-effect row retains a typed temporal or extent "
+                    "residual; no fallback date or territorial scope was "
+                    "invented."
+                ),
+                extra_detail={
+                    "reason_code": "temporal_extent_residual",
+                    "temporal_status": item.temporal_status,
+                    "extent_status": item.extent_status,
+                    "effective_date": item.effective_date,
+                    "date_witness_count": item.date_witness_count,
+                    "source_date_status": item.source_date_status,
+                    "source_date_witnesses": item.source_date_witnesses,
+                    "source_date_locator": item.source_date_locator,
+                    "source_extent_witness": item.source_extent_witness,
+                    "source_extent_locator": item.source_extent_locator,
+                    "effect_type": item.effect_type,
+                    "affected_provisions": item.affected_provisions,
+                    "affected_extent": item.affected_extent,
+                    "affecting_effects_extent": item.affecting_effects_extent,
+                    "affecting_territorial_application": item.affecting_territorial_application,
+                    "refinement_rule_id": item.refinement_rule_id,
+                    "source_witness": item.source_witness,
+                    "authority": "observation_only",
+                },
+            )
+        )
+    return dispositions
+
+
+__all__ = [
+    "ExtentStatus",
+    "TemporalStatus",
+    "UKTemporalExtentDisposition",
+    "UK_TEMPORAL_EXTENT_TOTALITY_KIND",
+    "derive_uk_temporal_extent_dispositions",
+    "probe_uk_temporal_extent_totality",
+]

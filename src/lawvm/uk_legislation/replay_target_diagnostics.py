@@ -34,6 +34,9 @@ from lawvm.uk_legislation.replay_text import _node_text_contains_text, _subtree_
 from lawvm.uk_legislation.source_labeled_child_parts import (
     _source_carried_labeled_child_replacement_shape,
 )
+from lawvm.uk_legislation.source_fragment_context import (
+    UK_SOURCE_PARENT_FLATTENED_CHILD_RANGE_REPLACEMENT_RULE_ID,
+)
 from lawvm.uk_legislation.source_text_reclassifications import source_structured_tail_substitution_trim_selector
 from lawvm.uk_legislation.text_matching import _text_match_has_word_punctuation_elision_candidate, _text_patch_pattern
 from lawvm.uk_legislation.text_rewrite_fragments import _text_rewrite_rule_ids_for_op
@@ -299,6 +302,8 @@ class UKReplayTargetDiagnosticsMixin:
 
     if TYPE_CHECKING:
 
+        _uk_declared_recovery_paths: list[tuple[tuple[str, str], ...]]
+
         def _find_node_by_target(
             self,
             target: LegalAddress,
@@ -337,6 +342,10 @@ class UKReplayTargetDiagnosticsMixin:
         def _replace_node_in_statute(self, old_node: IRNode, new_node: IRNode) -> bool: ...
 
         def _derive_target_eid(self, addr: LegalAddress) -> str: ...
+
+        def _cached_node_tree_path(
+            self, node: IRNode
+        ) -> tuple[tuple[str, str], ...] | None: ...
 
         def _record_child_inserted(self, parent: IRNode, node: IRNode) -> None: ...
 
@@ -1199,6 +1208,163 @@ class UKReplayTargetDiagnosticsMixin:
             for child in getattr(parent_node, "children", []) or []
         }
         return bool(child_kinds and "paragraph" not in child_kinds)
+
+    def _recover_source_parent_flattened_child_range_replace(
+        self,
+        op: LegalOperation,
+        target: LegalAddress,
+        new_node: IRNode,
+    ) -> bool:
+        """Materialize one explicitly sourced child under a flattened section.
+
+        This is the replay half of
+        ``uk_effect_source_parent_flattened_child_range_replacement``.  It is
+        intentionally a single shape: a source-named ``section/subsection``
+        parent is absent, that section itself is present as flat text, the
+        section has no competing structural descendants, and the source
+        quotes one unique range start through the end of the host text.  The
+        first child operation moves only that proved preimage into the new
+        subsection carrier; subsequent sibling operations resolve normally.
+        Any ambiguity leaves the original REPLACE operation blocked.
+        """
+        attrs = dict(getattr(new_node, "attrs", {}) or {})
+        if str(attrs.get("source_recovery_rule_id") or "") != (
+            UK_SOURCE_PARENT_FLATTENED_CHILD_RANGE_REPLACEMENT_RULE_ID
+        ):
+            return False
+        path = tuple(getattr(target, "path", ()) or ())
+        if target.special is not None or len(path) != 3:
+            return False
+        section_kind, section_label = path[0]
+        parent_kind, parent_label = path[1]
+        leaf_kind, leaf_label = path[2]
+        if str(section_kind or "").lower() != "section":
+            return False
+        if str(parent_kind or "").lower() != "subsection":
+            return False
+        if str(attrs.get("source_parent_section_label") or "") != _clean_num(
+            str(section_label or "")
+        ):
+            return False
+        if str(attrs.get("source_parent_subsection_label") or "") != _clean_num(
+            str(parent_label or "")
+        ):
+            return False
+        if str(leaf_kind or "").lower() not in {
+            "paragraph",
+            "subparagraph",
+            "item",
+            "point",
+        }:
+            return False
+        if _uk_kind_value(getattr(new_node, "kind", "")).lower() != str(
+            leaf_kind or ""
+        ).lower():
+            return False
+        if _clean_num(str(getattr(new_node, "label", "") or "")) != _clean_num(
+            str(leaf_label or "")
+        ):
+            return False
+
+        parent_target = LegalAddress(path=path[:2], special=None, root=target.root)
+        parent_node, _, _ = self._find_node_by_target(
+            parent_target,
+            # This recovery proves that the named subsection is absent.  A
+            # recursive descendant match would turn a missing parent into an
+            # apparent hit and steal the operation before the source preimage
+            # can be checked.
+            allow_recursive_match=False,
+            target_resolution_op=op,
+        )
+        if parent_node is not None:
+            return False
+        host_target = LegalAddress(path=path[:1], special=None, root=target.root)
+        host_node, _, _ = self._find_node_by_target(
+            host_target,
+            allow_recursive_match=False,
+            target_resolution_op=op,
+        )
+        if host_node is None or _uk_kind_value(getattr(host_node, "kind", "")).lower() != "section":
+            return False
+        host_text = str(getattr(host_node, "text", "") or "")
+        source_start = str(attrs.get("source_parent_range_start") or "").strip()
+        if not host_text or not source_start:
+            return False
+        if host_text.count(source_start) != 1:
+            return False
+        # Do not absorb a sibling/child simply because the section happens to
+        # contain a matching string.  Only a heading-like carrier may coexist
+        # with this source-proven flattened text.
+        structural_children = [
+            child
+            for child in getattr(host_node, "children", ()) or ()
+            if _uk_kind_value(getattr(child, "kind", "")).lower()
+            not in {"heading", "crossheading"}
+        ]
+        if structural_children:
+            return False
+        prefix = host_text[: host_text.index(source_start)].rstrip()
+        wrapper_attrs = {
+            "source_rule_id": UK_SOURCE_PARENT_FLATTENED_CHILD_RANGE_REPLACEMENT_RULE_ID,
+            "source_parent_id": str(attrs.get("source_parent_id") or ""),
+            "source_parent_range_start": source_start,
+            "source_parent_range_end": "END",
+        }
+        wrapper_target = LegalAddress(path=path[:2], special=None, root=target.root)
+        wrapper_eid = self._derive_target_eid(wrapper_target)
+        if wrapper_eid:
+            wrapper_attrs["eId"] = wrapper_eid
+        wrapper = IRNode(
+            kind=uk_ir_node_kind("subsection"),
+            label=str(parent_label or ""),
+            text=prefix,
+            attrs=wrapper_attrs,
+            children=(new_node,),
+        )
+        host_path = self._cached_node_tree_path(host_node)
+        rebuilt_host = dc_replace(
+            host_node,
+            text="",
+            children=(*tuple(getattr(host_node, "children", ()) or ()), wrapper),
+        )
+        if not self._replace_node_in_statute(host_node, rebuilt_host):
+            return False
+        if host_path is not None and host_path not in self._uk_declared_recovery_paths:
+            self._uk_declared_recovery_paths.append(host_path)
+        wrapper_path = (
+            (*host_path, ("subsection", str(parent_label or "")))
+            if host_path is not None
+            else ()
+        )
+        if wrapper_path and wrapper_path not in self._uk_declared_recovery_paths:
+            self._uk_declared_recovery_paths.append(wrapper_path)
+        _append_uk_replay_adjudication(
+            self.adjudications_out,
+            kind="uk_replay_source_parent_flattened_child_range_recovered",
+            message=(
+                "UK replay materialized the explicitly source-named subsection "
+                "carrier and its first labelled child from a flat section text "
+                "preimage; later sibling children remain ordinary target-scoped "
+                "REPLACE operations."
+            ),
+            op=op,
+            detail=uk_replay_recovery_action_target_detail(
+                op,
+                target,
+                family="target_resolution_recovery",
+                recovery_target=str(wrapper_target),
+                source_parent_id=str(attrs.get("source_parent_id") or ""),
+                source_parent_instruction=str(
+                    attrs.get("source_parent_instruction") or ""
+                ),
+                source_range_start=source_start,
+                source_range_end="END",
+                host_section_path=str(host_target),
+                source_shape="flat_section_text_with_explicit_subsection_child_range",
+                strict_disposition="proceed",
+            ),
+        )
+        return True
 
     def _recover_text_patch_on_direct_section_paragraph_child_text(
         self,

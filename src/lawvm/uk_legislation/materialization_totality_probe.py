@@ -9,14 +9,17 @@ without a defined core-registered finding code. The ProbeSpec
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Optional, Sequence
 
 from lawvm.core.ir import IRStatute
+from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.materialization_universe import (
     DEFAULT_UNIT_KIND,
     MaterializationTotalityResult,
     MaterializationTotalityVerdict,
+    TypedAbsenceReason,
     check_materialization_totality,
+    unit_address_key,
     universe_from_tree,
 )
 from lawvm.replay_adjudication import CompileAdjudication
@@ -32,6 +35,48 @@ UK_MATERIALIZE_TOTALITY_SILENT_DROP_KIND = (
 )
 
 _UK_UNIVERSE_DOMAIN = "uk.materialization_universe.section.v0"
+
+
+def _typed_absences_from_landed_events(
+    mutation_events: Sequence[MutationEvent],
+) -> tuple[TypedAbsenceReason, ...]:
+    """Own section units removed by a landed replay mutation.
+
+    The materialization universe is seeded from the enacted tree.  A successful
+    structural repeal (or a source-owned relabel/replace) legitimately removes
+    that seed unit from the materialized tree, but UK replay does not always
+    retain a tombstone node.  The mutation-event ledger is the typed proof that
+    the absence was produced by a landed operation; a raw missing label is not
+    enough.  Failed/no-write operations emit no removal event and therefore
+    remain silent-drop violations.
+    """
+    reasons: list[TypedAbsenceReason] = []
+    seen: set[str] = set()
+    for event in mutation_events:
+        paths = (*event.removed_paths, *(old for old, _new in event.renumbered_paths))
+        for path in paths:
+            if not path:
+                continue
+            kind, label = path[-1]
+            if str(kind).lower() != DEFAULT_UNIT_KIND or not str(label).strip():
+                continue
+            address_key = unit_address_key(str(label))
+            if address_key in seen:
+                continue
+            seen.add(address_key)
+            action = str(event.action or "replay").strip() or "replay"
+            outcome = str(event.outcome or "landed_mutation").strip() or "landed_mutation"
+            reasons.append(
+                TypedAbsenceReason(
+                    address_key=address_key,
+                    kind="landed_replay_removal",
+                    detail=(
+                        f"{action} {outcome} from {event.source_statute or '<unknown source>'}; "
+                        f"removed_path={'/'.join(f'{k}:{v}' for k, v in path)}"
+                    ),
+                )
+            )
+    return tuple(reasons)
 
 _PROBE_SPEC = ProbeSpec(
     env_flag="LAWVM_UK_MATERIALIZE_TOTALITY_PROBE",
@@ -52,6 +97,7 @@ def probe_uk_materialization_totality(
     *,
     adjudications_out: Optional[list[CompileAdjudication]] = None,
     source_statute: str = "",
+    mutation_events: Sequence[MutationEvent] = (),
 ) -> list[CompileAdjudication]:
     """Run the per-unit materialization-totality probe, appending each
     SILENTLY_DROPPED short fall as a non-blocking ``CompileAdjudication``.
@@ -75,7 +121,9 @@ def probe_uk_materialization_totality(
             domain=_UK_UNIVERSE_DOMAIN,
         )
         result: MaterializationTotalityResult = check_materialization_totality(
-            universe, replayed.body
+            universe,
+            replayed.body,
+            typed_absences=_typed_absences_from_landed_events(mutation_events),
         )
     except Exception as exc:  # noqa: BLE001 — fail-loud-as-no-op, never strict
         if adjudications_out is not None:

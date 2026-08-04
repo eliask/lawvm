@@ -224,6 +224,16 @@ _SOURCE_PARENT_WORD_RANGE_SUBSTITUTION_RULE_ID = (
 _SOURCE_PARENT_AFTER_ANCHOR_TO_END_SUBSTITUTION_RULE_ID = (
     "uk_effect_source_parent_after_anchor_to_end_substitution_text_patch"
 )
+# A small, source-owned carrier for the common historical shape in which an
+# amendment says ``in subsection (N) of section S, for the words from X to the
+# end ... substituted the words—`` while the enacted XML flattens subsection
+# (N) into section text.  This is deliberately narrower than the generic
+# parent-context helpers below: the target must name an exact section and
+# subsection, and the payload must be a flat labelled child list.  Replay uses
+# the result only as an evidence marker; it never re-parses the prose there.
+UK_SOURCE_PARENT_FLATTENED_CHILD_RANGE_REPLACEMENT_RULE_ID = (
+    "uk_effect_source_parent_flattened_child_range_replacement"
+)
 # (|the ) avoids nested (?:the\s+)?; BRANCH for optional
 # “there ... be”; bounded start/end anchors.
 _SOURCE_PARENT_WORD_RANGE_SUBSTITUTION_RE = re.compile(
@@ -238,6 +248,18 @@ _SOURCE_PARENT_AFTER_ANCHOR_TO_END_SUBSTITUTION_RE = re.compile(
     r"[“\"'‘](?P<anchor>[^“”\"'‘’]{0,300})[”\"'’] "
     r"(?:there (?:is|are|shall be) substituted|substitute(?:d)?)"
     r"(| (?:the )?words?) ?[—–-]? ?$",
+    flags=re.I,
+)
+# Bounded grammar for the exact ``from quoted anchor to the end`` parent
+# instruction.  The end marker is intentionally constrained to the source
+# form that carries a labelled payload (the trailing em dash/hyphen); this
+# avoids turning an arbitrary whole-node replacement into a host rewrite.
+_SOURCE_PARENT_FROM_QUOTED_TO_END_STRUCTURAL_RE = re.compile(
+    r"\bIn\s+subsection\s+\((?P<subsection>[0-9A-Za-z]+)\)\s+of\s+section\s+"
+    r"(?P<section>[0-9A-Za-z]+)\b.{0,500}?\bfor\s+(?:the\s+)?words?\s+from\s+"
+    r"[“\"'‘](?P<start>[^”\"'’]{1,300})[”\"'’]\s+to\s+the\s+end\s+"
+    r"(?:there\s+shall\s+be|there\s+is|there\s+are|shall\s+be|is|are)\s+"
+    r"substitut(?:ed|e)\s+(?:the\s+)?words?\s*[—–-]?\s*$",
     flags=re.I,
 )
 # lxml _Element objects do not support weak references; use _RootScopedCache
@@ -1468,6 +1490,83 @@ def _fragment_substitution_source_parent_word_range_substitution(
             "source_parent_instruction": instruction_text,
             "payload_shape": payload_shape,
             "rule_id": _SOURCE_PARENT_WORD_RANGE_SUBSTITUTION_RULE_ID,
+        }
+    return None
+
+
+def source_parent_flattened_child_range_replacement(
+    *,
+    extracted_el: Optional[ET._Element],
+    source_root: Optional[ET._Element],
+    extracted_text: Optional[str],
+    target: LegalAddress,
+) -> Optional[dict[str, str]]:
+    """Return a typed marker for a flattened subsection child-range replace.
+
+    The affecting source is authoritative for this shape: it names the exact
+    ``section``/``subsection`` carrier, quotes the old range start, and carries
+    a labelled child payload.  The helper does *not* choose a live node or
+    mutate text.  Its result is attached to the lowered payload so replay can
+    admit the one narrowly-defined recovery only when the corresponding host
+    section is present and still has the quoted preimage.
+    """
+    if extracted_el is None or _tag(extracted_el) not in {
+        "BlockAmendment",
+        "InlineAmendment",
+    }:
+        return None
+    if not _source_parent_word_range_payload_shape(extracted_el):
+        return None
+    path = tuple(getattr(target, "path", ()) or ())
+    if len(path) < 3:
+        return None
+    ancestors = _source_ancestor_chain(source_root, extracted_el)
+    if not ancestors:
+        ancestors = _unique_source_ancestor_chain_by_tag_text(source_root, extracted_el)
+    for ancestor_index, ancestor in enumerate(ancestors):
+        instruction_text = _instruction_text_before_amendment_container(ancestor)
+        if not instruction_text:
+            instruction_text = _source_local_instruction_text_for_carried_payload(ancestor)
+        instruction_text = " ".join(instruction_text.split()).strip()
+        match = _SOURCE_PARENT_FROM_QUOTED_TO_END_STRUCTURAL_RE.search(instruction_text)
+        if match is None:
+            continue
+        section_label = _clean_num(match.group("section"))
+        subsection_label = _clean_num(match.group("subsection"))
+        if not section_label or not subsection_label:
+            continue
+        target_prefix = tuple(
+            (str(kind or "").lower(), _clean_num(str(label or "")))
+            for kind, label in path[:2]
+        )
+        if target_prefix != (
+            ("section", section_label),
+            ("subsection", subsection_label),
+        ):
+            continue
+        start = " ".join(match.group("start").split()).strip()
+        if not start:
+            continue
+        source_parent_id = str(
+            ancestor.get("id")
+            or next(
+                (
+                    candidate.get("id")
+                    for candidate in ancestors[ancestor_index + 1 :]
+                    if candidate.get("id")
+                ),
+                "",
+            )
+        )
+        return {
+            "rule_id": UK_SOURCE_PARENT_FLATTENED_CHILD_RANGE_REPLACEMENT_RULE_ID,
+            "source_parent_id": source_parent_id,
+            "source_parent_instruction": instruction_text,
+            "source_parent_section_label": section_label,
+            "source_parent_subsection_label": subsection_label,
+            "source_parent_range_start": start,
+            "source_parent_range_end": "END",
+            "payload_shape": _source_parent_word_range_payload_shape(extracted_el),
         }
     return None
 

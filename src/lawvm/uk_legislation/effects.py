@@ -102,6 +102,32 @@ _UK_WIDE_AFFECTED_CLASSES = frozenset(
 )
 
 
+@dataclass(frozen=True, slots=True)
+class UKSourceTableColumnRecovery:
+    """One source-column to live-column preimage correspondence.
+
+    This is an evidence carrier, not a free-form replay permission.  A
+    source-pinned claim owns the correspondence; table replay still requires
+    one unique anchor in the named live column and applies the payload only to
+    the source-named destination column.
+    """
+
+    source_column: int
+    live_column: int
+
+    def __post_init__(self) -> None:
+        if isinstance(self.source_column, bool) or self.source_column < 1:
+            raise ValueError("source_column must be a positive integer")
+        if isinstance(self.live_column, bool) or self.live_column < 1:
+            raise ValueError("live_column must be a positive integer")
+
+    def to_dict(self) -> dict[str, int]:
+        return {
+            "source_column": self.source_column,
+            "live_column": self.live_column,
+        }
+
+
 def _uk_effect_feed_diagnostic(
     *,
     rule_id: str,
@@ -270,10 +296,38 @@ class UKEffectRecord:
     # not treat it as an unconditional structural deletion without resolving the
     # savings scope.
     savings_references: list[dict[str, str]] = field(default_factory=list)
+    # The feed carries two different, source-owned extent witnesses.  Keep them
+    # distinct: ``AffectedExtent`` describes the affected enactment's declared
+    # extent, while ``AffectingEffectsExtent`` describes the extent on which the
+    # affecting instrument's effect operates.  ``AffectingTerritorialApplication``
+    # is a narrower application qualifier (for example ``E``) and must not be
+    # collapsed into either extent.  Older callers may omit these fields; an
+    # empty value is then an explicit source residual, never a guessed UK-wide
+    # default.
+    affected_extent: str = ""
+    affecting_effects_extent: str = ""
+    affecting_territorial_application: str = ""
+    # A source-pinned historical claim may prove its instruction in one
+    # provision and its complete structural payload in a cited Schedule.  The
+    # normal source selector uses this explicit payload reference for lowering;
+    # the original affecting_provisions citation remains the provenance
+    # witness and is never silently replaced.
+    source_payload_provision: str = ""
+    # A source-pinned historical table claim may prove that a named source
+    # column's unique anchor is physically carried by another live column.
+    # The correspondence remains typed evidence; replay uses it only to find
+    # the anchor row and preserves the source column as the mutation target.
+    source_table_column_recovery_rule_id: str = ""
+    source_table_column_recovery: tuple[UKSourceTableColumnRecovery, ...] = ()
 
     @property
     def has_savings_references(self) -> bool:
         return bool(self.savings_references)
+
+    @property
+    def has_extent_witness(self) -> bool:
+        """Whether the effect feed carried an explicit effects-extent value."""
+        return bool(str(self.affecting_effects_extent or "").strip())
 
     @property
     def affecting_act_id(self) -> str:
@@ -437,6 +491,16 @@ class UKEffectRecord:
             "modified": self.modified,
             "in_force_date": self.effective_date,
             "in_force_dates": self.in_force_dates,
+            "affected_extent": self.affected_extent,
+            "affecting_effects_extent": self.affecting_effects_extent,
+            "affecting_territorial_application": self.affecting_territorial_application,
+            "source_payload_provision": self.source_payload_provision,
+            "source_table_column_recovery_rule_id": (
+                self.source_table_column_recovery_rule_id
+            ),
+            "source_table_column_recovery": [
+                item.to_dict() for item in self.source_table_column_recovery
+            ],
         }
 
 
@@ -598,6 +662,11 @@ def parse_effects_from_bytes(
                     affected_title=effect.findtext("ukm:AffectedTitle", default="", namespaces=ns),
                     savings_references=savings_references,
                     comments=comments,
+                    affected_extent=effect.get("AffectedExtent", ""),
+                    affecting_effects_extent=effect.get("AffectingEffectsExtent", ""),
+                    affecting_territorial_application=effect.get(
+                        "AffectingTerritorialApplication", ""
+                    ),
                 )
             )
     return records
@@ -740,6 +809,11 @@ def parse_effects_from_metadata(
                 metadata_only=True,
                 comments=effect.get("Comments", ""),
                 affected_title=effect.findtext("{*}AffectedTitle") or "",
+                affected_extent=effect.get("AffectedExtent", ""),
+                affecting_effects_extent=effect.get("AffectingEffectsExtent", ""),
+                affecting_territorial_application=effect.get(
+                    "AffectingTerritorialApplication", ""
+                ),
             )
         )
     return records

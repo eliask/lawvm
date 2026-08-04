@@ -411,6 +411,7 @@ def _parse_effect_entries(path: Path, diagnostics_out: list[dict[str, Any]] | No
                     "number": effect.get("AffectedNumber", ""),
                     "uri": effect.get("AffectedURI", ""),
                     "provisions_text": effect.get("AffectedProvisions", ""),
+                    "extent": effect.get("AffectedExtent", ""),
                 },
                 "affecting": {
                     "title": effect.findtext("ukm:AffectingTitle", default="", namespaces=ns),

@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 from lawvm.uk_legislation.affecting_act_commencement import (
+    START_DATE_PROVENANCE_EXACT,
+    START_DATE_PROVENANCE_INHERITED,
     affecting_provision_in_force,
+    affecting_provision_start_date_witnesses,
     affecting_provision_start_dates,
     parse_affecting_provision_refs,
 )
@@ -79,6 +82,49 @@ class TestStartDates:
         # section 16 has no RestrictStartDate, section 99 does not exist
         assert affecting_provision_start_dates("s. 16", _AFFECTING_XML) == []
         assert affecting_provision_start_dates("s. 99", _AFFECTING_XML) == []
+
+    def test_inherits_date_from_versioned_p1group_when_leaf_has_no_date(self) -> None:
+        xml = f"""
+        <Legislation xmlns="{_NS}">
+          <Body>
+            <P1group RestrictStartDate="2024-06-01">
+              <P1 IdURI="http://www.legislation.gov.uk/id/ukpga/2024/1/section/2"/>
+            </P1group>
+          </Body>
+        </Legislation>
+        """.encode()
+        witnesses = affecting_provision_start_date_witnesses("s. 2", xml)
+        assert len(witnesses) == 1
+        assert witnesses[0].date == "2024-06-01"
+        assert witnesses[0].provenance == START_DATE_PROVENANCE_INHERITED
+        assert witnesses[0].source_tag == "P1group"
+        assert affecting_provision_start_dates("s. 2", xml) == ["2024-06-01"]
+
+    def test_exact_leaf_date_wins_over_inherited_wrapper_date(self) -> None:
+        xml = f"""
+        <Legislation xmlns="{_NS}">
+          <Body>
+            <P1group RestrictStartDate="2024-06-01">
+              <P1 IdURI="http://www.legislation.gov.uk/id/ukpga/2024/1/section/2"
+                  RestrictStartDate="2025-01-01"/>
+            </P1group>
+          </Body>
+        </Legislation>
+        """.encode()
+        witnesses = affecting_provision_start_date_witnesses("s. 2", xml)
+        assert len(witnesses) == 1
+        assert witnesses[0].date == "2025-01-01"
+        assert witnesses[0].provenance == START_DATE_PROVENANCE_EXACT
+
+    def test_dated_document_shell_is_not_inherited(self) -> None:
+        xml = f"""
+        <Legislation xmlns="{_NS}" RestrictStartDate="2024-06-01">
+          <Body>
+            <P1 IdURI="http://www.legislation.gov.uk/id/ukpga/2024/1/section/2"/>
+          </Body>
+        </Legislation>
+        """.encode()
+        assert affecting_provision_start_date_witnesses("s. 2", xml) == ()
 
     def test_no_xml_yields_nothing(self) -> None:
         assert affecting_provision_start_dates("s. 17", None) == []

@@ -19,9 +19,11 @@ family of manual-compilation frontier rows (savings/exceptions, contingent
 commencement, point-in-time selection, cross-act placement, span-vs-enumeration
 ambiguity) where the source does not deterministically specify the result — replay
 declines the op rather than guessing the boundary. UK's dormant-checker-probe wires
-(materialization-totality, per-op mutation-boundary) emit observation-only
-``uk_replay_*_observed`` adjudications because there is no ``strict_profile`` in
-UK to flip them to blocking (see ``notes_internal/uk_d1_d7_childtail_findings.md``).
+(materialization-totality, per-op mutation-boundary, identity, lineage, temporal,
+overlay, and citation checks) emit observation-only ``uk_replay_*_observed``
+adjudications.  A typed UK strict-profile carrier and recovery-branch gates now
+exist, but the fold-exit probes are deliberately not yet blocking (see
+).
 
 These data-ceiling facts sit underneath every UK replay-vs-oracle agreement claim
 the status docs carry as prose; this register makes each a checkable root-committed
@@ -33,7 +35,7 @@ suite's ``xfail`` markers. ``expires_when`` is human-readable, not machine-evalu
 The root is not yet wired into the pack manifest / compile dossier, and the UK
 ``notes/UK_*.md`` specs are not in
 :data:`~lawvm.core.must_trace.MUST_TRACE_IN_SCOPE_FILES` (UK specs use lowercase
-``must`` only — per ``notes_internal/uk_totality_must_trace_verification.md`` —
+``must`` only — —
 so adding them yields zero matches; deliberate deferral).
 
 The six entries below encode the six load-bearing UK non-guarantees:
@@ -51,7 +53,9 @@ The six entries below encode the six load-bearing UK non-guarantees:
    so a UK-wide whole-Act repeal would silently delete the surviving England-and-
    Wales text; the guard blocks lowering and classifies the row as
    ``non_textual_or_out_of_scope`` — permanent frontier until a territorial-extent
-   replay model exists.
+   replay model exists. The effects-feed extent witnesses are now preserved and
+   audited by temporal_extent_totality_probe.py; that accounting does not
+   create the missing per-territory legal-state slices.
 
 3. **AGENTS.md § 0 manual-compilation frontier rows are doctrine-unresolved.**
    Savings/exceptions, contingent commencement, point-in-time selection, cross-
@@ -60,13 +64,18 @@ The six entries below encode the six load-bearing UK non-guarantees:
    validated claim owns the boundary. The generic catch-all family
    ``uk_manual_frontier_unclassified`` is the witness.
 
-4. **No ``strict_profile`` in UK; dormant-checker probes are observation-only.**
-   The materialization-totality, per-op mutation-boundary, and the other wires
-   (``mutation_boundary_per_op_probe.py``,
-   ``materialization_totality_probe.py``) emit non-blocking
-   ``uk_replay_*_observed`` adjudications. A future strict-profile lane could
-   flip them to blocking; v0 is discipline-disclosing-first-step posture, not
-   enforcement.
+4. **UK strict-profile is partial; fold-exit probes remain observation-only.**
+   ``UkStrictProfile`` and ``UK_INGESTION_V1`` exist, and named gates are
+   consumed by the UK's pre-apply recovery branches (crossheading, schedule
+   note, heading facet, definition targets, savings-qualified repeal, devolved
+   extent, whole-Act, and definition-child insertion).  The independent
+   fold-exit probes (``mutation_boundary_per_op_probe.py``,
+   ``materialization_totality_probe.py``, identity, lineage, temporal,
+   overlay, citation, and attestation probes) still emit non-blocking
+   ``uk_replay_*_observed`` adjudications.  The remaining gap is an explicit
+   post-fold strict gate that can reject a dossier without turning an already-
+   landed mutation into authority; v0 therefore remains
+   discipline-disclosing-first-step posture for those probes.
 
 5. **No fixed-term-expiry temporal model.** A statute subject to a sunset /
    fixed-term-expiry clause has a temporal validity bound that expires the
@@ -75,23 +84,27 @@ The six entries below encode the six load-bearing UK non-guarantees:
    ``TEMPORAL.EXPIRY_CANDIDATE_SUPPRESSED_NON_COMMENCEMENT_CONTEXT`` finding at
    ``core/observation_registry.py:959``); UK has no analogue — a UK sunset-
    clause instrument has no compile-time-recognised expiry bound, so replay
-   will materialise it as perpetually in force past its expiry date.
+   will materialise it as perpetually in force past its expiry date. The
+   effects-feed date/extent ledger now records missing and prospective source
+   dates explicitly, but it is not a fixed-term validity-bound model.
 
-6. **No lineage-migration emission for repeal/reinsert cycles.** AGENTS.md §2.8
-   requires frontends to emit ``MigrationEvent`` records for moves, renumbers,
-   same-label rebirths, native-vs-migrated collisions, and repeal/reinsert
-   cycles so core can carry provision identity through PIT windows. UK records
-   ``MutationEvent`` (a richer-but-different structural-mutation ledger at
-   ``lawvm.core.mutation_events``) populated per-apply from
-   ``replay_state.py:_record_*_mutation_event``, but emits ZERO
-   :class:`lawvm.core.provenance.MigrationEvent` objects. The
+6. **Lineage migration is only partially emitted for repeal/reinsert cycles.**
+   AGENTS.md §2.8 requires frontends to emit ``MigrationEvent`` records for
+   moves, renumbers, same-label rebirths, native-vs-migrated collisions, and
+   repeal/reinsert cycles so core can carry provision identity through PIT
+   windows. UK records ``MutationEvent`` (a richer-but-different structural-
+   mutation ledger at ``lawvm.core.mutation_events``) populated per-apply from
+   ``replay_state.py:_record_*_mutation_event``. The normal replay fold now
+   projects renumbered paths and path-changing replacements through
+   ``uk_migration_events.derive_uk_migration_events`` and passes that typed
+   projection to core timeline/lineage consumers. The projection is still
+   emit-only: it does not yet pair same-label repeal/reinsert births, carry
+   effective dates, persist a lineage ledger into PIT materialization, or make
+   identity findings strict. The
    ``uk_effect_repeal_no_double_entry_duplicate_rejected`` witness guards a
    second repeal of the same eid (the no-double-entry half), but the no-revive
    half — the inference that a successor repeal of repealing-Act Y does not
-   revive repealed-Act X — is not modelled. ``core/timeline_lineage.py`` has
-   ``check_lineage_acyclic`` / ``assert_acyclic`` (LS-11) but it consumes
-   ``MigrationEvent`` tuples; UK has no producer, so the cycle check is dead
-   code against UK replay.
+   revive repealed-Act X — is not modelled.
 """
 
 from __future__ import annotations
@@ -163,7 +176,10 @@ def build_uk_assumption_register() -> tuple[AssumptionRegister, ...]:
                 "as `non_textual_or_out_of_scope`. UK does NOT materialise "
                 "territorial-extent slices; a UK-wide whole-Act repeal would "
                 "silently delete the surviving England-and-Wales text (the §0 "
-                "forbidden over-repeal direction)."
+                "forbidden over-repeal direction). The source-effect ledger "
+                "preserves AffectingEffectsExtent, AffectedExtent, and "
+                "AffectingTerritorialApplication as evidence, but does not "
+                "promote them to territorial legal-state slices."
             ),
             effect="outside_claim",
             expires_when=(
@@ -186,6 +202,8 @@ def build_uk_assumption_register() -> tuple[AssumptionRegister, ...]:
                 "test_devolved_whole_act_repeal_frontier_status_is_out_of_scope",
                 "tests/test_uk_devolved_whole_act_repeal_extent.py::"
                 "test_uk_wide_si_whole_act_repeal_is_not_devolved_frontier",
+                "src/lawvm/uk_legislation/temporal_extent_totality_probe.py::"
+                "derive_uk_temporal_extent_dispositions",
                 "notes/UK_HARD_CANARY_FRONTIER.md",
             ),
         ),
@@ -225,19 +243,17 @@ def build_uk_assumption_register() -> tuple[AssumptionRegister, ...]:
             finding_refs=(
                 "AGENTS.md::§0 Prime Directive",
                 "notes/MANUAL_COMPILATION_CLAIMS.md",
-                "notes_internal/uk_triage/frontier_families_temporal_savings.md::§6",
+                '::§6',
             ),
         ),
         AssumptionRegister(
             kind="parser_incomplete",
             scope=(
-                "UK `strict_profile` absence: UK has no strict_profile lane "
-                "(unlike Finland's hardened strict profile — the FI StrictProfile "
-                "is a per-recovery-pattern typed carrier at "
-                "`core/compile_result.StrictProfile` with `allows_X` bool "
-                "fields consumed inside apply sites' recovery branches, NOT a "
-                "bool that promotes probe emissions from non-blocking to "
-                "blocking — verified against the codebase 2026-06-28). The 8 "
+                "UK has a partial strict_profile lane: `UkStrictProfile` "
+                "composes the core `StrictProfile` with UK-local "
+                "per-recovery-pattern `allows_uk_X` gates consumed inside the "
+                "pre-apply branches.  It is NOT a bool that promotes fold-exit "
+                "probe emissions from non-blocking to blocking.  The 12 "
                 "dormant-checker probes wired at the UK `apply_ops` fold-exit "
                 "(`mutation_boundary_per_op_probe` at per-apply, "
                 "`materialization_totality_probe`, `identity_intrinsic_probe` "
@@ -251,33 +267,32 @@ def build_uk_assumption_register() -> tuple[AssumptionRegister, ...]:
                 "default, not strict failures. A violation that the probe "
                 "could block in FI stays as a recorded observation in UK: the "
                 "discipline is disclosing-first (the diagnostic fires, the "
-                "ledger records it), but the enforcement gate is not yet built."
+                "ledger records it), while the post-fold dossier enforcement "
+                "gate remains to be built."
             ),
             effect="qualifies",
             expires_when=(
-                "a UK strict-profile lane is added that inventories UK's "
-                "apply-path recovery branches, builds an `UK_INGESTION_V1` "
-                "preset mirroring FI's `default_finland_strict_profile()` "
-                "shape with bespoke `allows_X` fields per UK recovery pattern, "
-                "and wires user-facing CLI to inject. (Per session-3 reality "
-                "check: this is multi-session design-heavy — NOT the single-"
-                "session probe-flip the prior framing expected. The 8 env-"
-                "gated probes are ready to be UPGRADED when a strict_profile "
-                "lands but the upgrade requires the per-recovery-pattern "
-                "carrier + the recovery-branch consume sites, not a bool flip.)"
+                "the UK strict-profile lane is completed with a user-facing "
+                "CLI/session injection contract and an explicit post-fold "
+                "dossier gate.  That gate must inventory which probe findings "
+                "are rejectable before publication, preserve the full finding "
+                "ledger, and reject the dossier rather than silently undoing or "
+                "authorizing an already-landed mutation.  The existing recovery "
+                "carrier and consume sites are necessary but not sufficient."
             ),
             public_message=(
-                "LawVM does NOT guarantee that UK enforces the 9 D-item "
-                "invariants to block. The 8 env-gated probes are wired "
+                "LawVM does NOT guarantee that UK enforces the fold-exit "
+                "invariants to block. The UK strict profile governs named "
+                "recovery branches, while the 12 env-gated fold probes remain "
                 "observation-only (`uk_replay_*_observed`); v0 is discipline-"
-                "disclosing-first-step posture, not strict-mode enforcement. "
+                "disclosing-first-step posture, not full dossier strict-mode enforcement. "
                 "A materialization-totality silent-drop, per-op mutation-"
                 "boundary escape, identity-intrinsic leak, lineage cycle, "
                 "commencement-effect totality shortfall, overlay-authorization "
                 "breach, observation-promoted-to-authority breach, or unknown-"
                 "attestation-policy cite is RECORDED as an audit event, not a "
-                "hard compile failure — UK would benefit from a strict-profile "
-                "lane before this assumption expires."
+                "hard compile failure — UK still needs the explicit post-fold "
+                "dossier gate before this assumption expires."
             ),
             witness_rule_id="uk_replay_materialization_totality_silent_drop_observed",
             finding_refs=(
@@ -297,7 +312,6 @@ def build_uk_assumption_register() -> tuple[AssumptionRegister, ...]:
                 "tests/test_uk_overlay_authorization_probe.py::test_probe_disabled_by_default",
                 "tests/test_uk_observation_promoted_to_authority_probe.py::test_probe_disabled_by_default",
                 "tests/test_uk_unknown_attestation_policy_probe.py::test_probe_disabled_by_default",
-                "notes_internal/uk_dormant_probe_playbook_2026_06_28.md",
             ),
         ),
         AssumptionRegister(
@@ -314,7 +328,9 @@ def build_uk_assumption_register() -> tuple[AssumptionRegister, ...]:
                 "instrument subject to a sunset clause expires silently past its "
                 "expiry date because the temporally-aware expiry filter has no "
                 "input row to act on — replay materialises it in force at "
-                "post-expiry PIT dates."
+                "post-expiry PIT dates. The source-effect temporal ledger is "
+                "date/commencement accounting only; it does not infer a "
+                "whole-statute expiry bound."
             ),
             effect="qualifies",
             expires_when=(
@@ -338,50 +354,61 @@ def build_uk_assumption_register() -> tuple[AssumptionRegister, ...]:
             finding_refs=(
                 "src/lawvm/core/observation_registry.py:959",
                 "src/lawvm/finland/fixed_term_expiry.py:65",
+                "src/lawvm/uk_legislation/temporal_extent_totality_probe.py::"
+                "derive_uk_temporal_extent_dispositions",
                 "AGENTS.md::§2.7 Timeline, lineage, identity",
             ),
         ),
         AssumptionRegister(
             kind="doctrine_unresolved",
             scope=(
-                "UK repeal/reinsert cycle lineage-migration emission is absent. "
+                "UK repeal/reinsert cycle lineage is only partially emitted. "
                 "AGENTS.md §2.8 requires frontends to emit MigrationEvent records "
                 "for moves, renumbers, same-label rebirths, native-vs-migrated "
-                "collisions, and repeal/reinsert cycles. UK records ONLY "
+                "collisions, and repeal/reinsert cycles. UK records "
                 "MutationEvent (a richer-but-different structural-mutation "
                 "ledger at lawvm.core.mutation_events) populated per-apply from "
                 "replay_state.py `_record_*_mutation_event` (replace_node / "
                 "remove_node / insert_node / renumber_node / children_splice / "
-                "descendant_renumber). It emits ZERO of "
-                "`lawvm.core.provenance.MigrationEvent` (the timeline_lineage "
-                "input type that carries `event_id` + `kind renumber|move|split|"
-                "merge` + `from_address`/`to_address` as LegalAddress). The "
+                "descendant_renumber). The normal replay fold captures the "
+                "MutationEvent suffix when migration evidence is requested, "
+                "projects renumbered_paths and path-changing replacements through "
+                "`uk_migration_events.derive_uk_migration_events` into "
+                "`lawvm.core.provenance.MigrationEvent`, and passes the typed "
+                "projection to `core/timeline.compile_timelines` and "
+                "`core/timeline_lineage.check_lineage_acyclic` (LS-11). The "
+                "projection remains emit-only and currently lacks effective dates, "
+                "same-label rebirth pairing, persisted PIT lineage consumption, "
+                "and strict enforcement. The "
                 "`uk_effect_repeal_no_double_entry_duplicate_rejected` guard at "
                 "repeal_no_double_entry.py:164 covers the no-double-entry half "
                 "(a second repeal of the same eid is blocked); the no-revive "
                 "half — that a successor repeal of repealing-Act Y does NOT "
                 "revive the prior-repealed Act X — is not modelled as a typed "
-                "migration event. `core/timeline_lineage.py:check_lineage_"
-                "acyclic` (LS-11) consumes MigrationEvent; UK has no producer, "
-                "so the cycle check is dead code against UK replay."
+                "migration event."
             ),
             effect="qualifies",
             expires_when=(
-                "a UK frontend-level MigrationEvent emitter is built that maps "
-                "each per-op MutationEvent (with its renumbered_paths / removed_"
-                "paths / created_paths / replaced_paths / descendant_renumber "
-                "TreePath pairs) to a typed MigrationEvent (with kind and "
-                "from_address/to_address as LegalAddress), so core "
-                "timeline_lineage.consume / check_lineage_acyclic / "
-                "current_address_from_migration_events operate over UK replay."
+                "the UK MigrationEvent projection is completed into a dated, "
+                "persisted lineage ledger: same-label repeal/reinsert pairs and "
+                "native-vs-migrated "
+                "collisions are source-witnessed, effective dates are carried, "
+                "PIT materialization consumes the lineage events, and a UK "
+                "strict-profile lane turns cycles/identity conflicts into "
+                "blocking findings. The existing "
+                "`uk_migration_events.derive_uk_migration_events` projection and "
+                "`timeline_lineage.check_lineage_acyclic` observation path are "
+                "necessary but not sufficient."
             ),
             public_message=(
                 "LawVM does NOT guarantee identity preservation across UK "
                 "repeal/reinsert cycles. The UK replay fold records structural "
-                "MutationEvents but emits NO MigrationEvents (the AGENTS.md §2.8 "
-                "lineage carrier), so a repealed-then-reinserted provision is "
-                "tracked only at the structural-mutation accounting plane — not "
-                "at the migration/lineage plane. The no-double-entry guard at "
+                "MutationEvents and can project renumber/path-change events into "
+                "MigrationEvents for core timeline/lineage checks, but that "
+                "projection is not yet a "
+                "dated, persisted PIT lineage ledger: same-label rebirth, native-"
+                "vs-migrated collisions, no-revive semantics, and strict cycle/"
+                "identity enforcement remain open. The no-double-entry guard at "
                 "repeal_no_double_entry.py:164 is structural; the no-revive "
                 "inference (repeal of repealing-Act does not revive prior-repealed "
                 "Act) is not modelled."
@@ -392,6 +419,8 @@ def build_uk_assumption_register() -> tuple[AssumptionRegister, ...]:
                 "src/lawvm/uk_legislation/repeal_no_double_entry.py:164",
                 "src/lawvm/uk_legislation/replay_state.py::_record_"
                 "*_mutation_event",
+                "src/lawvm/uk_legislation/uk_migration_events.py::"
+                "derive_uk_migration_events",
                 "src/lawvm/core/mutation_events.py:32 MutationEvent",
                 "src/lawvm/core/timeline_lineage.py:228 check_lineage_acyclic",
                 "src/lawvm/core/provenance.py:166 MigrationEvent",

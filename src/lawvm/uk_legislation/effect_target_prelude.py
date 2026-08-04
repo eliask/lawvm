@@ -26,6 +26,7 @@ from lawvm.uk_legislation.canonicalize import canonicalize_uk_address
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.heading_facets import (
     _expand_heading_facet_section_range_ref,
+    _crossheading_inline_insert_fragment,
     _is_crossheading_only_ref,
     _is_heading_facet_word_patch_supported,
     _is_heading_only_ref,
@@ -52,6 +53,7 @@ from lawvm.uk_legislation.source_text_reclassifications import (
 from lawvm.uk_legislation.source_payload_elaboration import _expand_sibling_targets_from_extracted
 from lawvm.uk_legislation.substitution_metadata import (
     UKSourceLabelChangingSubstitution,
+    _expand_child_at_end_insert_targets_from_text,
     _expand_child_beginning_insert_targets_from_text,
     _expand_sibling_targets_from_text,
     _source_text_schedule_paragraph_target_override,
@@ -79,6 +81,9 @@ _UK_SOURCE_TEXT_SCHEDULE_PARAGRAPH_TARGET_OVERRIDE_RULE_ID = (
 )
 _UK_NUMBERED_SCHEDULE_ENTRY_REPEAL_TARGET_REFINED_RULE_ID = (
     "uk_effect_numbered_schedule_entry_repeal_target_refined"
+)
+_UK_EFFECT_SOURCE_CHILD_AT_END_INSERT_TARGET_RULE_ID = (
+    "uk_effect_source_child_at_end_insert_target_expanded"
 )
 
 
@@ -201,11 +206,15 @@ def expand_single_target_prelude(
         if amendment_container is not None:
             expansion_source_el = amendment_container
 
+    child_end_insert_targets = _expand_child_at_end_insert_targets_from_text(
+        expansion_ref,
+        extracted_text,
+    )
     child_beginning_insert_targets = _expand_child_beginning_insert_targets_from_text(
         expansion_ref,
         extracted_text,
     )
-    expanded_targets = child_beginning_insert_targets
+    expanded_targets = child_end_insert_targets or child_beginning_insert_targets
     if not expanded_targets:
         expanded_targets = _expand_sibling_targets_from_extracted(expansion_ref, expansion_source_el)
     if not expanded_targets:
@@ -216,6 +225,27 @@ def expand_single_target_prelude(
             mixed_heading_source_ref_by_target = {
                 target_ref: original_targets_str[0] for target_ref in expanded_targets
             }
+        elif child_end_insert_targets:
+            _append_uk_effect_lowering_observation(
+                lowering_rejections_out,
+                rule_id=_UK_EFFECT_SOURCE_CHILD_AT_END_INSERT_TARGET_RULE_ID,
+                family="target_shape_normalization",
+                reason_code="source_child_at_end_insert_target_expanded",
+                reason=(
+                    "UK effect metadata names the containing provision while "
+                    "the source text explicitly inserts words at the end of "
+                    "one named child provision; lowering expands the target "
+                    "to that source-owned child instead of appending to the "
+                    "parent text."
+                ),
+                effect=effect,
+                extracted_el=extracted_el,
+                extracted_text=extracted_text,
+                detail={
+                    "original_target_ref": original_targets_str[0],
+                    "expanded_targets": list(expanded_targets),
+                },
+            )
         elif child_beginning_insert_targets:
             _append_uk_effect_lowering_observation(
                 lowering_rejections_out,
@@ -329,6 +359,12 @@ def reject_unsupported_target_facet(
         # at a mis-resolved body location, which corrupts the tree.
         if structured_crossheading_op_built:
             return True
+        if _crossheading_inline_insert_fragment(extracted_text) is not None:
+            # The source explicitly names an existing heading and supplies a
+            # bounded beginning/end text selector.  It is a typed heading-facet
+            # patch, not a structural cross-heading wrapper insert; the later
+            # crossheading context/refinement owns the target facet.
+            return False
         if (
             _uk_strict_profile is not None
             and _uk_strict_profile.allows_uk_crossheading_insert

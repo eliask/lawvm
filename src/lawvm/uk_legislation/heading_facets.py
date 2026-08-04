@@ -71,6 +71,27 @@ _DIRECT_SECTION_PARAGRAPH_REF_RE = re.compile(
 _SCHEDULE_PART_ABBREVIATION_REF_RE = re.compile(
     r"\bsch(?:edule)?\.?\s+[0-9a-z]+\s+pt\s+[0-9ivxlcdm]+[a-z]?\b"
 )
+_CROSSHEADING_INLINE_INSERT_CONTEXT_RE = re.compile(
+    r"\b(?:in\s+(?:the\s+)?(?:italic\s+)?cross[-\s]?heading|in\s+the\s+heading)\b",
+    flags=re.I,
+)
+UK_CROSSHEADING_INLINE_INSERT_TEXT_PATCH_RULE = (
+    "uk_effect_crossheading_inline_insert_text_patch"
+)
+_CROSSHEADING_STRUCTURAL_INSERT_RE = re.compile(
+    # A source extraction may carry both the amendment paragraph number and a
+    # repeated number in the operative Text node (``2 3 Immediately ...``).
+    # Accept at most two bounded structural prefixes; anything beyond that is
+    # a different source shape and remains residual.
+    r"^\s*(?:\d+[A-Za-z]?[.)]?\s+){0,2}"
+    r"immediately\s+before\s+(?P<target_kind>section|article)\s+"
+    r"(?P<target_label>[0-9A-Za-z]+)\s+insert\s*"
+    r"[—–-]\s*[“\"'‘](?P<title>[^”\"'’]{1,400})[”\"'’]\s*\.?\s*$",
+    flags=re.I,
+)
+UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID = (
+    "uk_effect_crossheading_structural_insert_before_target"
+)
 
 
 def _is_heading_only_ref(ref: str) -> bool:
@@ -259,6 +280,68 @@ def _heading_facet_insert_fragment(extracted_text: Optional[str]) -> Optional[di
             if original and replacement:
                 return fragment
     return None
+
+
+def _crossheading_inline_insert_fragment(
+    extracted_text: Optional[str],
+) -> Optional[dict[str, str]]:
+    """Recognize an existing cross-heading text insertion.
+
+    A cross-heading-only effect is otherwise a structural-wrapper operation and
+    must remain rejected unless it carries a real Pblock payload.  The two
+    source forms handled here explicitly name the *existing heading* and say
+    ``at the beginning``/``at the end``; the shared heading fragment parser
+    owns the actual text selector and quoted payload.  This helper is only a
+    typed source prefilter and does not resolve a target or authorize replay.
+    """
+    normalized = " ".join((extracted_text or "").split()).strip()
+    if not normalized or _CROSSHEADING_INLINE_INSERT_CONTEXT_RE.search(normalized) is None:
+        return None
+    fragment = _heading_facet_insert_fragment(normalized)
+    if fragment is None:
+        return None
+    original = str(fragment.get("original") or "")
+    replacement = str(fragment.get("replacement") or "")
+    source_rule_id = str(fragment.get("rule_id") or "")
+    if not original or not replacement or not source_rule_id:
+        return None
+    return {
+        "original": original,
+        "replacement": replacement,
+        "rule_id": UK_CROSSHEADING_INLINE_INSERT_TEXT_PATCH_RULE,
+        "source_rule_id": source_rule_id,
+    }
+
+
+def _crossheading_structural_insert_fragment(
+    extracted_text: Optional[str],
+) -> Optional[dict[str, str]]:
+    """Recognize a new cross-heading inserted before an existing provision.
+
+    This is deliberately narrower than the existing-heading text-facet parser:
+    the source must name the exact structural anchor (``immediately before
+    section X``) and carry one quoted heading payload.  The result is a typed
+    source fragment only; target resolution and replay authorization remain in
+    the lowering/replay seams.
+    """
+    normalized = " ".join((extracted_text or "").split()).strip()
+    if not normalized:
+        return None
+    match = _CROSSHEADING_STRUCTURAL_INSERT_RE.fullmatch(normalized)
+    if match is None:
+        return None
+    target_kind = str(match.group("target_kind") or "").casefold()
+    target_label = str(match.group("target_label") or "").strip()
+    title = " ".join(str(match.group("title") or "").split()).strip()
+    if target_kind not in {"section", "article"} or not target_label or not title:
+        return None
+    return {
+        "target_kind": target_kind,
+        "target_label": target_label,
+        "title": title,
+        "rule_id": UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID,
+        "placement": "before_named_target",
+    }
 
 
 def _source_explicit_heading_facet_word_patch_supported(

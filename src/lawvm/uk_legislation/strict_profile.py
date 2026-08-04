@@ -94,8 +94,10 @@ def default_uk_strict_profile() -> StrictProfile:
     The shape mirrors :func:`lawvm.finland.strict_profile.
     default_finland_strict_profile` so the same consume-site idiom
     (``if strict_profile is not None and not allows_X: fail the recovery``
-    per ``apply_subsection_ops.py`` in FI) can be reproduced when the
-    UK apply-path consumes this preset in a future wire.
+    per ``apply_subsection_ops.py`` in FI) is reproduced by the UK
+    apply-path consume sites.  The core fields are deliberately kept
+    separate from UK-local recovery gates so the profile remains a typed
+    policy carrier rather than a replay permission.
 
     Values match FI where there's no reason to differ; strict-default
     otherwise. See the module docstring "V0 SCOPE — TWO LAYERS" for the
@@ -121,9 +123,9 @@ def default_uk_strict_profile() -> StrictProfile:
 
 # Named constant for the default UK strict profile (core StrictProfile
 # only — without the UK-specific recovery-pattern gates).
-# Status: stable named preset for future UK strict evaluation — INVALIDATED
-# by no production consume site today per the §2.9 GUARD-LIVENESS note in
-# the module docstring.
+# Status: stable named preset consumed by the UK recovery branches.  Fold-end
+# invariant probes remain observation-only; this preset governs only the
+# explicitly named pre-apply recovery gates below.
 UK_INGESTION_V1: StrictProfile = StrictProfile(
     name="uk_ingestion_v1",
     requires_explicit_effective_date=False,
@@ -225,8 +227,9 @@ def default_uk_strict_profile_with_uk_gates() -> UkStrictProfile:
 
     This is the v0 default UK strict profile: the core preset values match
     ``UK_INGESTION_V1`` (FI's ``FINLAND_INGESTION_V1`` mirror) PLUS the
-    UK-specific gates default to False — explicit ``True`` values must be
-    set by a future wire to allow any UK-local recovery pattern.
+    UK-specific gates default to False.  A caller must explicitly construct
+    a profile with a named gate set to ``True`` to authorize that one recovery
+    branch; no gate grants generic replay authority.
     """
     return UkStrictProfile(
         core_profile=UK_INGESTION_V1,
@@ -234,9 +237,9 @@ def default_uk_strict_profile_with_uk_gates() -> UkStrictProfile:
     )
 
 
-# Env-flag name indicating strict-profile should be loaded at session
-# startup. Currently the only recognized value is ``uk_ingestion_v1``;
-# future wires may add additional named presets.
+# Env-flag name indicating the UK recovery profile should be loaded at session
+# startup. Currently the only recognized value is ``uk_ingestion_v1``; future
+# named presets must add an explicit carrier and guard-liveness tests.
 _STRICT_PROFILE_ENV_FLAG = "LAWVM_UK_STRICT_PROFILE"
 
 
@@ -246,8 +249,8 @@ def active_uk_strict_profile() -> UkStrictProfile | None:
 
     The CLI / caller sets ``LAWVM_UK_STRICT_PROFILE=uk_ingestion_v1`` to
     opt-in. v0 fetches the default ``default_uk_strict_profile_with_
-    uk_gates()`` preset when the env var is set; future wires may parse
-    multiple named values.
+    uk_gates()`` preset when the env var is set.  Unknown names fail loudly;
+    adding another preset requires its own typed gates and tests.
     """
     flag_value = os.environ.get(_STRICT_PROFILE_ENV_FLAG, "").strip()
     if not flag_value:

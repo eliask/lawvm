@@ -38,6 +38,7 @@ from lawvm.uk_legislation.effect_special_lowering import (
     lower_uk_definition_child_structural_substitution,
     lower_uk_definition_child_range_substitution,
     lower_uk_metadata_renumber_effect,
+    lower_uk_nested_renumber_split_effect,
     lower_uk_source_carried_inserted_subsection_child_range_substitution,
     lower_uk_source_carried_parent_quoted_child_substitution,
     lower_uk_source_carried_structured_tail_substitution,
@@ -78,6 +79,9 @@ from lawvm.uk_legislation.source_parent_payloads import (
 from lawvm.uk_legislation.source_definition_fragments import (
     source_definition_child_range_substitution,
 )
+from lawvm.uk_legislation.source_nested_renumber import (
+    parse_uk_nested_renumber_split,
+)
 from lawvm.uk_legislation.source_definition_structural_insert import (
     source_definition_child_structural_substitution,
     source_definition_child_structural_sibling_insert,
@@ -99,6 +103,11 @@ from lawvm.uk_legislation.table_sources import (
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.uk_legislation.strict_profile import active_uk_strict_profile
+from lawvm.uk_legislation.savings_repeal_lowering import (
+    UK_SAVINGS_REPEAL_ADMITTED_RULE_ID,
+    is_source_owned_savings_repeal_candidate,
+    validate_source_owned_savings_repeal,
+)
 
 
 _UK_EFFECT_FEE_TARGET_REFINEMENT_FAILED_RULE_ID = "uk_effect_fee_target_refinement_failed"
@@ -273,6 +282,43 @@ def _savings_qualified_structural_mutation_blocks_lowering(
         },
     )
     return True
+
+
+def _append_savings_qualified_repeal_block(
+    *,
+    effect: UKEffectRecord,
+    extracted_el: Optional[ET._Element],
+    extracted_text: Optional[str],
+    lowering_rejections_out: Optional[list[dict[str, Any]]],
+) -> None:
+    """Emit the conservative savings-qualified repeal receipt.
+
+    The legacy guard owns this receipt for source-less rows.  The typed
+    source-owned admission lane also calls it when a dry-run produced no safe
+    bounded repeal operation.  Keeping one emitter preserves the exact
+    blocking disposition and the carried savings evidence across both lanes.
+    """
+
+    _append_uk_effect_lowering_rejection(
+        lowering_rejections_out,
+        rule_id=UK_EFFECT_SAVINGS_REFERENCES_QUALIFIED_REPEAL_BLOCKED_RULE_ID,
+        family="savings_qualification",
+        reason_code="savings_references_qualify_structural_mutation",
+        reason=(
+            "UK effect carries a savings reference to an explicit schedule of the "
+            "affecting instrument; the whole-target repeal is legally qualified and "
+            "is blocked from replay until a bounded text mutation is proved."
+        ),
+        effect=effect,
+        extracted_el=extracted_el,
+        extracted_text=extracted_text,
+        detail={
+            "savings_references": effect.savings_references,
+            "lowering_action": "repeal",
+            "strict_disposition": "block",
+            "quirks_disposition": QuirksDisposition.SKIP,
+        },
+    )
 
 
 def _prepare_effect_target_prelude(
@@ -498,6 +544,7 @@ def compile_effect_to_ir_ops(
     source_authority_layer: str = "",
     source_metadata_only: bool = False,
     lower_phase_timings_out: Optional[dict[str, float]] = None,
+    payload_extracted_el: Optional[ET._Element] = None,
 ) -> list[LegalOperation]:
     """Compile a UKEffectRecord + XML element into LawVM LegalOperations.
 
@@ -510,9 +557,20 @@ def compile_effect_to_ir_ops(
     resulting zero-op structural effect as a PDF-only affecting-source gap rather
     than a generic target-geometry miss.
     """
+    # Savings-qualified whole-target rows get a bounded dry-run lane when the
+    # affecting source is present.  The ordinary guard remains the source-less
+    # fallback (and therefore retains its strict-profile compatibility), while
+    # this lane promotes only typed REPEAL/text-delete operations with complete
+    # source witnesses.  It is intentionally decided *after* canonical
+    # lowering, never from a raw prose predicate.
+    savings_source_candidate = is_source_owned_savings_repeal_candidate(
+        effect, extracted_el
+    )
+    lowering_start = len(lowering_rejections_out) if lowering_rejections_out is not None else 0
     ops = _compile_effect_to_ir_ops_impl(
         effect,
         extracted_el,
+        payload_extracted_el=payload_extracted_el,
         sequence=sequence,
         fallback_for_missing_extracted_source=fallback_for_missing_extracted_source,
         lowering_rejections_out=lowering_rejections_out,
@@ -521,6 +579,7 @@ def compile_effect_to_ir_ops(
         source_authority_layer=source_authority_layer,
         source_metadata_only=source_metadata_only,
         lower_phase_timings_out=lower_phase_timings_out,
+        bypass_savings_guard=savings_source_candidate,
     )
     ops = _withhold_repeal_table_replacement_ops(
         ops,
@@ -530,6 +589,60 @@ def compile_effect_to_ir_ops(
         extracted_text=_text_content(extracted_el) if extracted_el is not None else None,
         lowering_rejections_out=lowering_rejections_out,
     )
+    if savings_source_candidate:
+        new_diagnostics = tuple(
+            lowering_rejections_out[lowering_start:]
+            if lowering_rejections_out is not None
+            else ()
+        )
+        admission = validate_source_owned_savings_repeal(
+            effect,
+            ops,
+            extracted_el=extracted_el,
+            extracted_text=_text_content(extracted_el) if extracted_el is not None else None,
+            diagnostics=new_diagnostics,
+        )
+        if not admission.admitted:
+            # A canonical blocking diagnostic (for example an unresolved table
+            # row or an action-family firewall) already owns the residual.  Do
+            # not add a misleading savings receipt in that case.  Otherwise the
+            # savings family itself owns the zero/unsafe operation lane.
+            if not any(
+                bool(record.get("blocking"))
+                for record in new_diagnostics
+                if isinstance(record, dict)
+            ):
+                _append_savings_qualified_repeal_block(
+                    effect=effect,
+                    extracted_el=extracted_el,
+                    extracted_text=(
+                        _text_content(extracted_el)
+                        if extracted_el is not None
+                        else None
+                    ),
+                    lowering_rejections_out=lowering_rejections_out,
+                )
+            return []
+        _append_uk_effect_lowering_observation(
+            lowering_rejections_out,
+            rule_id=UK_SAVINGS_REPEAL_ADMITTED_RULE_ID,
+            family="savings_qualification",
+            reason_code=admission.reason_code,
+            reason=admission.reason,
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=(
+                _text_content(extracted_el) if extracted_el is not None else None
+            ),
+            detail={
+                "savings_references": effect.savings_references,
+                "operation_count": admission.operation_count,
+                "operation_kinds": admission.operation_kinds,
+                "source_bound": admission.source_bound,
+                "strict_disposition": "proceed",
+                "quirks_disposition": QuirksDisposition.APPLY,
+            },
+        )
     return _canonicalize_payload_eid_letter_case(ops)
 
 
@@ -544,6 +657,8 @@ def _compile_effect_to_ir_ops_impl(
     source_authority_layer: str = "",
     source_metadata_only: bool = False,
     lower_phase_timings_out: Optional[dict[str, float]] = None,
+    payload_extracted_el: Optional[ET._Element] = None,
+    bypass_savings_guard: bool = False,
 ) -> list[LegalOperation]:
     phase_t0 = time.perf_counter()
 
@@ -558,6 +673,7 @@ def _compile_effect_to_ir_ops_impl(
 
     effect_type = (effect.effect_type or "").strip().lower()
     extracted_text = _text_content(extracted_el) if extracted_el is not None else None
+    nested_renumber_program = parse_uk_nested_renumber_split(effect, extracted_text)
     metadata_renumber_targets = _uk_metadata_renumber_targets(effect)
     if metadata_renumber_targets is None:
         metadata_renumber_targets = _uk_affected_target_corrected_renumber_targets(
@@ -616,9 +732,13 @@ def _compile_effect_to_ir_ops_impl(
         return []
 
     is_word_level = _is_uk_word_level_effect_type(effect_type)
-    action = _uk_effect_type_action(
-        effect_type,
-        has_metadata_renumber_targets=metadata_renumber_targets is not None,
+    action = (
+        "renumber"
+        if nested_renumber_program is not None
+        else _uk_effect_type_action(
+            effect_type,
+            has_metadata_renumber_targets=metadata_renumber_targets is not None,
+        )
     )
     metadata_renumber_targets = _uk_source_text_corrected_renumber_targets(
         metadata_renumber_targets,
@@ -627,23 +747,24 @@ def _compile_effect_to_ir_ops_impl(
     source_parent_substitution_range_payload: Optional[dict[str, Any]] = None
     source_parent_at_end_added_payload: Optional[dict[str, Any]] = None
 
-    action_inference = infer_uk_effect_action_from_source(
-        effect=effect,
-        effect_type=effect_type,
-        initial_action=action,
-        extracted_el=extracted_el,
-        extracted_text=extracted_text,
-        source_root=source_root,
-        lowering_rejections_out=lowering_rejections_out,
-    )
-    if action_inference.blocked:
-        _mark_lower_phase("compile_lower_prepare")
-        return []
-    action = action_inference.action
-    source_parent_substitution_range_payload = (
-        action_inference.source_parent_substitution_range_payload
-    )
-    source_parent_at_end_added_payload = action_inference.source_parent_at_end_added_payload
+    if nested_renumber_program is None:
+        action_inference = infer_uk_effect_action_from_source(
+            effect=effect,
+            effect_type=effect_type,
+            initial_action=action,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            source_root=source_root,
+            lowering_rejections_out=lowering_rejections_out,
+        )
+        if action_inference.blocked:
+            _mark_lower_phase("compile_lower_prepare")
+            return []
+        action = action_inference.action
+        source_parent_substitution_range_payload = (
+            action_inference.source_parent_substitution_range_payload
+        )
+        source_parent_at_end_added_payload = action_inference.source_parent_at_end_added_payload
 
     if not action:
         append_no_supported_action_rejection(
@@ -656,12 +777,15 @@ def _compile_effect_to_ir_ops_impl(
         _mark_lower_phase("compile_lower_prepare")
         return []
 
-    if _savings_qualified_structural_mutation_blocks_lowering(
-        effect,
-        action,
-        extracted_el=extracted_el,
-        extracted_text=extracted_text,
-        lowering_rejections_out=lowering_rejections_out,
+    if (
+        not bypass_savings_guard
+        and _savings_qualified_structural_mutation_blocks_lowering(
+            effect,
+            action,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            lowering_rejections_out=lowering_rejections_out,
+        )
     ):
         _mark_lower_phase("compile_lower_savings_guard")
         return []
@@ -685,13 +809,31 @@ def _compile_effect_to_ir_ops_impl(
     )
     _mark_lower_phase("compile_lower_prepare")
 
-    if action == "renumber" and metadata_renumber_targets is not None:
+    if (
+        nested_renumber_program is None
+        and action == "renumber"
+        and metadata_renumber_targets is not None
+    ):
         ops = lower_uk_metadata_renumber_effect(
             effect=effect,
             extracted_el=extracted_el,
             extracted_text=extracted_text,
             sequence=sequence,
             metadata_renumber_targets=metadata_renumber_targets,
+            effect_witness=effect_witness,
+            extraction_witness=extraction_witness,
+            lowering_rejections_out=lowering_rejections_out,
+        )
+        _mark_lower_phase("compile_lower_special")
+        return ops
+
+    if nested_renumber_program is not None:
+        ops = lower_uk_nested_renumber_split_effect(
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            sequence=sequence,
+            program=nested_renumber_program,
             effect_witness=effect_witness,
             extraction_witness=extraction_witness,
             lowering_rejections_out=lowering_rejections_out,
@@ -1066,11 +1208,18 @@ def _compile_effect_to_ir_ops_impl(
     # safely reconstruct a complete instruction, augment extracted_text before
     # shape classification and fragment parsing so the operation is not gated
     # purely because the verb lives in the ancestor.
-    if action in {"replace", "text_replace"}:
+    omission_or_repeal_effect = any(
+        marker in effect_type
+        for marker in ("omit", "repeal", "repealed", "revoke", "delete")
+    )
+    if action == "insert" or (
+        action in {"replace", "text_replace"} and not omission_or_repeal_effect
+    ):
         augmented_extracted_text = augment_extracted_text_with_instruction_context(
             extracted_text=extracted_text,
             extracted_el=extracted_el,
             source_root=source_root,
+            target_ref=(original_targets_str[0] if len(original_targets_str) == 1 else None),
         )
         lowering_extracted_text = augmented_extracted_text or extracted_text
     else:
@@ -1108,9 +1257,12 @@ def _compile_effect_to_ir_ops_impl(
         crossheading_insert_ops = build_crossheading_insert_ops(
             effect=effect,
             extracted_el=extracted_el,
+            extracted_text=lowering_extracted_text,
+            target_refs=targets_str,
             sequence=sequence,
             effect_witness=effect_witness,
             extraction_witness=extraction_witness,
+            lowering_rejections_out=lowering_rejections_out,
         )
         structured_crossheading_op_built = bool(crossheading_insert_ops)
         ops.extend(crossheading_insert_ops)
@@ -1147,6 +1299,7 @@ def _compile_effect_to_ir_ops_impl(
                 effect_witness=effect_witness,
                 extraction_witness=extraction_witness,
                 extracted_el=extracted_el,
+                payload_extracted_el=payload_extracted_el,
                 extracted_text=extracted_text,
                 lowering_extracted_text=lowering_extracted_text,
                 source_root=source_root,

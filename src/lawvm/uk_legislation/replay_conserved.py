@@ -41,11 +41,12 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-from typing import Any, List, Optional
+from typing import Any, List, Mapping, Optional, Sequence
 
 from lawvm.core.filter_result import FilterResult, RejectedItem
 from lawvm.core.ir import IRStatute, LegalOperation
 from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.provenance import MigrationEvent
 from lawvm.core.totalization import Reject
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.replay_adjudication import CompileAdjudication
@@ -55,6 +56,7 @@ from lawvm.uk_legislation.replay_executor import (
 )
 from lawvm.uk_legislation.totalization_table import UK_TOTALIZATION_TABLE
 from lawvm.uk_legislation.uk_write_receipts import emit_uk_op_receipt
+from lawvm.uk_legislation.effects import UKEffectRecord
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,12 +79,15 @@ class UKApplyResult:
     The optional ``write_receipts`` field carries per-op landed-write receipts
     (AGENTS.md §2.3) when the conserved wrapper is invoked with
     ``emit_receipts=True``. Default ``()`` so receipt-free callers pay no per-op
-    snapshot overhead. Mirrors the EU/SE/NO precedents.
+    snapshot overhead. ``migration_events`` carries the newly projected UK
+    renumber/move evidence from this fold; it is additive evidence and never
+    authorizes or changes a replay write. Mirrors the EU/SE/NO precedents.
     """
 
     statute: IRStatute
     filter_result: "FilterResult[LegalOperation]"
     write_receipts: tuple["WriteReceipt", ...] = ()
+    migration_events: tuple[MigrationEvent, ...] = ()
 
     @property
     def applied_ops(self) -> tuple["LegalOperation", ...]:
@@ -104,15 +109,18 @@ def replay_uk_ops_conserved(
     lo_ops_out: Optional[List[LegalOperation]] = None,
     adjudications_out: Optional[List[CompileAdjudication]] = None,
     mutation_events_out: Optional[list[MutationEvent]] = None,
+    migration_events_out: Optional[list[MigrationEvent]] = None,
     replay_phase_timings_out: Optional[dict[str, float]] = None,
     emit_receipts: bool = False,
+    effect_records: Optional[Sequence[UKEffectRecord]] = None,
+    effect_diagnostics: Optional[Sequence[Mapping[str, Any]]] = None,
 ) -> UKApplyResult:
     """Apply a UK op set with a typed conservation receipt (§1.8).
 
     Mirrors :func:`replay_uk_ops` exactly (same replay semantics, same
-    ``lo_ops_out`` / ``adjudications_out`` / ``mutation_events_out`` side
-    channels — when the caller passes them, both the conserved typed result AND
-    the existing descriptive streams are populated). Returns a
+        ``lo_ops_out`` / ``adjudications_out`` / ``mutation_events_out`` side
+        channels — when the caller passes them, both the conserved typed result AND
+        the existing descriptive streams are populated). Returns a
     :class:`UKApplyResult` whose ``filter_result`` partitions every input op into
     accepted (its replay applied) or rejected (its replay was prepare-filtered or
     apply-skipped, with a witness carrying the reason). The contract is monotone:
@@ -185,6 +193,13 @@ def replay_uk_ops_conserved(
             rejected_item
         )
 
+    # The conserved result owns a migration projection as part of its evidence
+    # account.  Capture it by default; callers may additionally receive the same
+    # newly-emitted events through ``migration_events_out``.  The sink remains
+    # additive: it never changes which legal operation lands.
+    migration_sink = migration_events_out if migration_events_out is not None else []
+    migration_sink_start = len(migration_sink)
+
     # Drive the bare apply fold, recording — per op_id — HOW MANY prepared ops
     # landed a write (a multiset, so duplicate op_ids keep their multiplicity).
     # ``adjudications_out`` (when the caller passed one) is routed directly so the
@@ -201,8 +216,11 @@ def replay_uk_ops_conserved(
         lo_ops_out=lo_ops_out,
         adjudications_out=adjudications_out,
         mutation_events_out=mutation_events_out,
+        migration_events_out=migration_sink,
         replay_phase_timings_out=replay_phase_timings_out,
         applied_op_id_counts_out=applied_op_id_counts,
+        effect_records=effect_records,
+        effect_diagnostics=effect_diagnostics,
     )
 
     accepted: list[LegalOperation] = []
@@ -272,6 +290,7 @@ def replay_uk_ops_conserved(
             rejected_items=tuple(rejected),
         ),
         write_receipts=write_receipts,
+        migration_events=tuple(migration_sink[migration_sink_start:]),
     )
 
 
