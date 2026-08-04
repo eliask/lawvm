@@ -2554,6 +2554,39 @@ def _try_cross_verb_anaphoric_insert(
     if verb != SourceVerb.LISATA or not ctx.last_section:
         return None
     saved = scan.pos
+
+    # A cross-verb ``pykälään uusi <sub>`` / ``momenttiin uusi <sub>`` arm
+    # retains the structural noun instead of the determiner span that the
+    # incumbent cross-verb recognizer normally sees.  Reuse the same typed
+    # anaphoric-sub-target recognizer as the intra-group lane, then resolve its
+    # placeholder section against the prior verb group's discourse context.
+    # This is intentionally limited to sub-target inserts; whole-section and
+    # whole-chapter ``uusi`` arms remain on their existing fail-closed path.
+    while (token := scan.peek()) is not None and token.cat == "WORD":
+        scan.advance()
+    anaphoric_start = scan.pos
+    parsed_sub = recognize_bare_anaphoric_sub_target(scan)
+    if parsed_sub is not None:
+        if parsed_sub.momentti_from_context and not ctx.last_momentti:
+            scan.goto(saved)
+            return None
+        resolved = _resolve_anaphoric_sub_nodes(
+            parsed_sub,
+            ctx.last_section,
+            ctx.last_section_chapter,
+            ctx.last_momentti,
+        )
+        start_token = scan.cur.tokens[anaphoric_start]
+        rule_id = (
+            "fi.anaphoric_pykala_ill"
+            if start_token.cat == "PYKALA"
+            else "fi.anaphoric_momentti_ill"
+        )
+        return _stamp_anaphoric_insertion_witness(
+            resolved, rule_id, saved, scan.pos
+        )
+    scan.goto(saved)
+
     parsed = recognize_cross_verb_anaphoric_insert(scan, ctx.last_momentti)
     if parsed is None:
         scan.goto(saved)

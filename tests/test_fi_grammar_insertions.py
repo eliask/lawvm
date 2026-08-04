@@ -1506,6 +1506,29 @@ def test_cross_verb_anaphoric_insert_resolves_prior_section() -> None:
     assert node.witness.rule_id == "fi.cross_verb_bare_uusi"
 
 
+def test_cross_verb_explicit_pykala_ill_insert_resolves_prior_section() -> None:
+    """The retained ``§:ILL`` arm is a typed cross-verb sub-target insert."""
+    text = (
+        "muutetaan lain 5 §:n 3 momentti sekä lisätään pykälään uusi 4 momentti "
+        "seuraavasti:"
+    )
+    model = parse_text_with(text, new_parser.parse)
+    assert [group.verb for group in model.verb_groups] == [
+        VerbKind.MUUTTAA,
+        VerbKind.LISATA,
+    ]
+    node = _as_insertion(model.verb_groups[1].nodes[0])
+    assert (node.label, node.sub_target and node.sub_target.momentti) == ("5", 4)
+    assert node.witness is not None
+    assert node.witness.rule_id == "fi.anaphoric_pykala_ill"
+
+    # The incumbent surface parser drops this second verb group; keeping that
+    # witness here makes the motivating parser-gap boundary explicit rather than
+    # allowing a future parity assertion to hide the source-faithful improvement.
+    incumbent = surface_parse.parse(_tokenize(text)[0])
+    assert len(incumbent.verb_groups) == 1
+
+
 def test_cross_verb_whole_section_insert_is_not_claimed_as_anaphora() -> None:
     # ``… sekä lisätään … uusi 50 a § ja sen edelle uusi väliotsikko`` is a
     # WHOLE-section insert whose trailing anaphoric heading the old parser DROPS.

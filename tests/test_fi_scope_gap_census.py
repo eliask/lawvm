@@ -900,6 +900,48 @@ def test_real_mixed_chapter_insert_continuation_is_owned_by_chapter_payload() ->
     assert owned_findings[0].detail["target_chapter"] == "2a"
 
 
+def test_real_cross_verb_pykala_insert_lands_the_declared_new_subsection() -> None:
+    """1988/1272 must preserve both the replacement and the new subsection."""
+    from lawvm.finland._compile import compile_fi_facade
+
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        facade = compile_fi_facade("1984/866", replay_mode="legal_pit")
+
+    ops = [
+        op
+        for op in facade.bundle.structural_ops
+        if op.source.statute_id == "1988/1272"
+    ]
+    assert [(op.action, op.target.path) for op in ops] == [
+        (StructuralAction.REPLACE, (("section", "5"), ("subsection", "3"))),
+        (StructuralAction.INSERT, (("section", "5"), ("subsection", "4"))),
+    ]
+    assert ops[0].payload is not None
+    assert ops[0].payload.children[0].text.startswith(
+        "Valtion viranomaiset ovat vapaat maksujen suorittamisesta."
+    )
+    assert ops[1].payload is not None
+    assert ops[1].payload.children[0].text.startswith(
+        "Sakko ja uhkasakko peritään maksuitta."
+    )
+    assert ops[1].witness_rule_id == "fi.anaphoric_pykala_ill"
+
+    assert not any(
+        finding.source_statute == "1988/1272"
+        and finding.kind == "PARSE.FRONTEND_DIAGNOSTIC"
+        for finding in facade.finding_ledger
+    )
+    applied = [
+        finding
+        for finding in facade.finding_ledger
+        if finding.source_statute == "1988/1272"
+        and finding.kind == "APPLY.RESOLVED_OP_AUDIT"
+        and finding.detail.get("detail", finding.detail).get("op_id") == "op_1"
+    ]
+    assert len(applied) == 1
+    assert applied[0].detail.get("detail", applied[0].detail)["action_type"] == "INSERT"
+
+
 def test_real_section_heading_host_normalization_is_evidence_only() -> None:
     """The four current heading-host rows are projection evidence, not scope guesses."""
     from lawvm.finland._compile import compile_fi_facade

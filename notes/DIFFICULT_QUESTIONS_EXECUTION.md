@@ -448,6 +448,18 @@ duplicate payload state and violate ownership. This witness is pinned by
 `test_real_mixed_chapter_insert_continuation_is_owned_by_chapter_payload`; it is not
 a parser-family promotion target.
 
+### Cross-verb subsection insertion promotion (1988/1272)
+
+The next ranked `out-of-scope insertion shape (uusi anchor present)` witness was a real
+parser gap, not an ownership residual: `1988/1272` replaces section 5 subsection 3 and
+then adds a new subsection 4 with `pykälään uusi 4 momentti`. The canonical grammar now
+reuses the typed anaphoric-sub-target recognizer for that cross-verb `§:ILL` arm, yielding
+the declared `REPLACE` + `INSERT` pair with witness `fi.anaphoric_pykala_ill`; no raw-text
+fallback is promoted. Synthetic and real-corpus regressions pass, and the bounded full
+run at this change has the same semantic score, crash (`1998/238`), and exclusion
+(`2017/368`) as the prior head; log SHA-256 is
+`dd57d56e22ad69ad193b81e8622b4bde8eb5e0c21f5539393516760a0ba4b551`.
+
 ## Ranked work, with decisions
 
 | Rank | Difficult question | Decision / current state | Closure evidence |
