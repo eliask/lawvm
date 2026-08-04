@@ -237,6 +237,20 @@ bound to `6fd330fbe`. The source manifest is unchanged:
   rows carry the bounded `grammar_decline_evidence` source witness (maximum 400 characters; 299
   are explicitly truncated). The JSON artifact is intentionally kept outside the repository;
   its SHA-256 is `d29f11a677505f7927e8dc2cc73abbf5977c8ad36ecaebd2c9956f92d07db9b0`.
+* **Parser census refresh (2026-08-04; `52f9cb298`):** 48,022 scanned, 32,358 amendment
+  clauses, 31,035 clean, 1,323 dropped, and 95.911% grammar coverage; JSON SHA-256
+  `bbf4cf5f986d1b3ac60b1d6288caaa1a5b00fccabba4c2f95873d3b3b078c500`.
+* **Scope/CTSF refresh (2026-08-04; `52f9cb298`):** the full scope map reproduced 32,099
+  pre-fix rows, 29,131 evidenced, and 2,968 residuals over 3,545/3,546 succeeded statutes; the
+  one `1998/238` cross-act refusal remains typed and blocking. Scope JSON SHA-256 is
+  `c71e47293f0a3dc6db2bbc73db07fcbf9707056356eac3763ba543ceb6fde490`. The frozen all-frontend
+  CTSF gate passed 142 tests (log SHA-256 `11181bfd07c2a610b4cf2850c6b1685ab01113616351de7388ed5f25f089e91`).
+* **Full FI benchmark refresh (2026-08-04; `52f9cb298`):** the real 3,546-document
+  `legal_pit` run scored 3,544, crashed one typed statute (`1998/238`), and excluded one
+  `NO_TRUTH` statute (`2017/368`). Mean structural error is 2.71%; structural accuracy
+  97.29%; Levenshtein 99.38%; 2,455 rows are perfect, 2,481 are at least 99%, 2,892 at least
+  95%, and 332 below 90%. The unsaved run log SHA-256 is
+  `feebf26d0b2e07fedc0b94fbe69f4bb5242333b18c469db9775912b77d481aa6`.
 
 The structural decision remains family-first: only the exact single-section bridge was promoted;
 the high-impact insertion and cross-verb ranges/lists remain heterogeneous source-language
