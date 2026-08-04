@@ -696,6 +696,22 @@ def parse_effects_from_bytes(
                     rejection["feed_locator"] = feed_locators[feed_index]
                 parse_rejections_out.append(rejection)
             continue
+        root_name = str(root.tag).rsplit("}", 1)[-1].casefold()
+        if root_name != "feed":
+            if parse_rejections_out is not None:
+                rejection = _uk_effect_feed_diagnostic(
+                    rule_id="uk_effect_feed_unexpected_root_rejected",
+                    phase="parse",
+                    reason="UK effect feed payload was well-formed XML but its root was not Atom feed.",
+                    blocking=True,
+                    feed_index=feed_index,
+                    root_name=root_name,
+                    source_preview=_effects_feed_source_preview(raw),
+                )
+                if feed_locators is not None and feed_index < len(feed_locators):
+                    rejection["feed_locator"] = feed_locators[feed_index]
+                parse_rejections_out.append(rejection)
+            continue
         entries = root.findall("atom:entry", ns)
         if not entries and parse_rejections_out is not None:
             observation = _uk_effect_feed_diagnostic(

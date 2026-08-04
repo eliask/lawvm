@@ -1604,3 +1604,13 @@ applied after the page-specific HTTP/parse checks and before ``_store_if_new``;
 the already validated predecessor remains visible while the invalid page is
 absent. A production-path regression covers a 200 wrong-root later page and
 asserts the exact failure carrier and cache boundary.
+
+### v115 effect-feed parser root rejection (2026-08-05)
+
+``parse_effects_from_bytes`` now rejects well-formed XML whose root is not an
+Atom ``feed`` instead of treating it as an empty feed. This closes the reader
+side of the acquisition gate for older archive/local artifacts admitted before
+the native pager checked page roots: HTML/XHTML or other XML wrappers produce a
+blocking ``uk_effect_feed_unexpected_root_rejected`` receipt with the root name,
+locator, and bounded source preview. The parser therefore cannot silently erase
+an effect stream merely because a cached error page happens to be XML-shaped.

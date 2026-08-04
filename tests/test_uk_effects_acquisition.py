@@ -13,6 +13,7 @@ from lawvm.uk_legislation.effects import (
     fetch_effects_for_statute,
     fetch_metadata_for_statute,
     load_effects_for_statute,
+    parse_effects_from_bytes,
 )
 
 
@@ -155,6 +156,35 @@ def test_load_effects_for_statute_orders_numbered_pages_numerically(
         "page-1",
         "page-2",
         "page-10",
+    ]
+
+
+def test_parse_effects_from_bytes_rejects_well_formed_non_feed_root() -> None:
+    parse_rejections: list[dict[str, object]] = []
+
+    records = parse_effects_from_bytes(
+        [b"<html><body>temporary error</body></html>"],
+        parse_rejections_out=parse_rejections,
+        feed_locators=["https://example.test/effects/data.feed"],
+    )
+
+    assert records == []
+    assert parse_rejections == [
+        {
+            "rule_id": "uk_effect_feed_unexpected_root_rejected",
+            "family": "source_pathology",
+            "phase": "parse",
+            "feed_index": 0,
+            "root_name": "html",
+            "source_preview": "<html><body>temporary error</body></html>",
+            "feed_locator": "https://example.test/effects/data.feed",
+            "reason": (
+                "UK effect feed payload was well-formed XML but its root was not Atom feed."
+            ),
+            "blocking": True,
+            "strict_disposition": "block",
+            "quirks_disposition": "record",
+        }
     ]
 
 
