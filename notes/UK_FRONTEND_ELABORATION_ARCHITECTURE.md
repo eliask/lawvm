@@ -1312,3 +1312,13 @@ fail-closed fallback failure. The live endpoint probe confirmed that smaller
 EUR pages are served with HTTP 200 while the original page returns HTTP 500;
 full archive acquisition remains resumable and can use the same witness in its
 enumeration log.
+
+### v94 exhausted HTTP status retention (2026-08-04)
+
+The CSV HTTP client now retains the last retryable status when all bounded
+retries are exhausted. A server-side 500 therefore remains a typed
+``http_status=500`` acquisition failure (or the input to the smaller-page
+recovery) instead of degrading to ``http_status=unknown``. Network failures
+without an HTTP response remain explicitly statusless. The client-level
+regression drives three retry attempts through the production
+``get_with_status`` seam and asserts the preserved status.

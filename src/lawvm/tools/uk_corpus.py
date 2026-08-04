@@ -243,6 +243,7 @@ class _HTTP:
     def get_with_status(self, url: str) -> tuple[Optional[bytes], Optional[int]]:
         self._throttle()
         attempt = 0
+        last_retryable_status: int | None = None
         while attempt <= _MAX_RETRIES:
             attempt += 1
             self._last = time.monotonic()
@@ -267,6 +268,7 @@ class _HTTP:
                 if e.code in (404, 410):
                     return None, e.code
                 if e.code in _RETRYABLE_STATUS:
+                    last_retryable_status = e.code
                     backoff = min(2**attempt * 0.5, 30)
                     ra = e.headers.get("Retry-After")
                     if ra:
@@ -287,7 +289,7 @@ class _HTTP:
                     time.sleep(min(2**attempt * 0.5, 15))
                     continue
                 return None, None
-        return None, None
+        return None, last_retryable_status
 
     def get(self, url: str) -> Optional[bytes]:
         data, _ = self.get_with_status(url)

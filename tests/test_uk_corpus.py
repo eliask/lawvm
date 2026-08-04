@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import io
 import json
+from email.message import Message
 from types import SimpleNamespace
 from typing import Any, cast
+from urllib.error import HTTPError
 
 import pytest
 
@@ -177,6 +180,34 @@ def test_enumerate_type_does_not_hide_failed_smaller_fallback_page(monkeypatch) 
         http_status=503,
         partial_count=6,
     )
+
+
+def test_http_preserves_retryable_status_after_exhaustion(monkeypatch) -> None:
+    attempts = 0
+
+    def fail_with_server_error(_request: object, *, timeout: float) -> object:
+        del timeout
+        nonlocal attempts
+        attempts += 1
+        raise HTTPError(
+            "https://example.invalid/eur/data.csv",
+            500,
+            "server error",
+            Message(),
+            io.BytesIO(b"<html>error</html>"),
+        )
+
+    monkeypatch.setattr(acquire_uk_corpus, "urlopen", fail_with_server_error)
+    monkeypatch.setattr(acquire_uk_corpus, "_MAX_RETRIES", 2)
+    monkeypatch.setattr(acquire_uk_corpus.time, "sleep", lambda _seconds: None)
+
+    data, status = acquire_uk_corpus._HTTP(delay=0).get_with_status(
+        "https://example.invalid/eur/data.csv"
+    )
+
+    assert data is None
+    assert status == 500
+    assert attempts == 3
 
 
 def test_enumerate_type_rejects_an_unavailable_page_instead_of_truncating(
