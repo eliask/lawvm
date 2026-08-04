@@ -202,7 +202,9 @@ def test_real_historical_section69_at_end_source_does_not_mine_sibling_instructi
         assert len(ops) == 1
         assert ops[0].text_patch is not None
         assert ops[0].text_patch.selector.match_text == "TEXT_END"
-        assert ops[0].text_patch.replacement.startswith(
+        replacement = ops[0].text_patch.replacement
+        assert replacement is not None
+        assert replacement.startswith(
             "or, if it is interest on tax which is not in fact assessed"
         )
         assert not any(

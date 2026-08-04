@@ -252,7 +252,7 @@ def test_source_citation_prefix_alias_resolves_one_qualified_live_cell() -> None
 
 
 def test_source_citation_prefix_binding_requires_a_typed_source_witness() -> None:
-    selector = {
+    selector: dict[str, object] = {
         "selector_mode": "unique_column_text",
         "match_scope": "full_cell",
         "table_column_entry_action": "delete_entry_text",
@@ -301,7 +301,7 @@ def test_source_citation_prefix_binding_requires_a_typed_source_witness() -> Non
 
 
 def test_relating_anchor_exact_patch_preimage_recovers_abbreviated_live_row() -> None:
-    selector = {
+    selector: dict[str, object] = {
         "rule_id": "uk_effect_table_entry_relating_column_text_patch",
         "selector_mode": "unique_relating_cell",
         "relating_text": "Schedule 9 to the Taxes Act 1988",
@@ -347,7 +347,7 @@ def test_relating_anchor_exact_patch_preimage_recovers_abbreviated_live_row() ->
 
 
 def test_relating_anchor_exact_patch_preimage_rejects_duplicate_patch_cells() -> None:
-    selector = {
+    selector: dict[str, object] = {
         "rule_id": "uk_effect_table_entry_relating_column_text_patch",
         "selector_mode": "unique_relating_cell",
         "relating_text": "Schedule 9 to the Taxes Act 1988",
