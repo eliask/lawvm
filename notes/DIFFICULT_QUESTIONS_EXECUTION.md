@@ -334,6 +334,28 @@ This is a denominator/identity-boundary change, not an oracle-driven rollback. T
 real-corpus witness is `2002/1290`: its `2026/49` unscoped repeal now emits a qualified
 `part:3/chapter:7` timeline operation and no longer leaves chapter 7 materialized.
 
+The complete frozen run was repeated once more at LawVM commit `3aa1b7c95`, after the
+source-complete chapter-base merge projection was added for the same `2002/1290` history. The
+bounded 8-worker run again covered 3,544 scored statutes, one `NO_TRUTH` exclusion (`2017/368`),
+and the same typed crash (`1998/238` → `2000/588:fi_cross_act_commencement_target_unqualified`).
+Mean structural error remains 2.67%, structural accuracy 97.33%, with 2,459 perfect rows,
+2,485 at least 99%, 2,901 at least 95%, and 328 below 90%; Levenshtein is 99.44%. The run
+artifacts are bound by SHA-256: CSV
+`3e123b280b23b5d54ed4d2a4aaf8b44069b4174df2ecbf01b775dc2c484c14de`, evidence
+`811261cb99eda98fad551e048ff4e8450a29ae18e860baadd09643e7d073f5d7`, and diagnostics
+`e5bfb24d13de15ad6241eea16d5ab0ec6b459619d5df7a8fb6f84c64fa18e8b6` (run label
+`current-head-20260804-3aa1b7c95-legal-pit`). Only `2002/1290` changed against the immediately
+preceding `b72fa4bd4` run: structural similarity improved from `0.612245` to `0.623288` and
+Levenshtein from `0.906964` to `0.924683`; all other scored rows, the exclusion, and the crash
+boundary are byte-identical. The direct witness is the complete chapter-9 insert from
+`2022/669`, now projected as an owned qualified base merge so stale descendant timelines no
+longer overwrite its source-complete payload.
+
+The updated `bench-triage` sample (top 20) found no class-A parser-gap sections: `B=101`,
+`C=177`, `N=11`, and `needs_human=35` across the divergent sample. This is a triage result, not
+a claim that the remaining worst rows are resolved; the next semantic repair still requires an
+exact source operation and mutation-boundary witness.
+
 ## Current-head performance seam (2026-08-04; pre-commit `aa6d29ad8`)
 
 The bounded single-statute profile for `2002/1290` showed a real replay hot path rather than a
