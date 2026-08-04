@@ -436,6 +436,18 @@ process, 3.17 GiB peak RSS) under an 8 GiB/400% cgroup; the exact-head cProfile 
 cross-statute benchmark already completed safely with eight bounded workers, so no
 cross-amendment parallelism or speculative optimization is authorized by this evidence.
 
+### Dominant fallback witness: chapter-payload ownership (2025/303)
+
+The highest-impact `undecodable insertion continuation` family is not uniformly a
+missing operation. In `2025/303` against parent `2017/320`, the source body places
+section `262` beneath the newly inserted chapter `2a`; LawVM therefore emits one
+typed chapter insertion whose payload owns `262`, while uncovered-body recovery emits
+`chapter_payload_owned` observations for the nested section. The legacy-parser
+diagnostic remains a bounded typed residual, but a second section operation would
+duplicate payload state and violate ownership. This witness is pinned by
+`test_real_mixed_chapter_insert_continuation_is_owned_by_chapter_payload`; it is not
+a parser-family promotion target.
+
 ## Ranked work, with decisions
 
 | Rank | Difficult question | Decision / current state | Closure evidence |

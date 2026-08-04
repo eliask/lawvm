@@ -165,6 +165,7 @@ _FI_RULE_ROLES: Dict[str, RuleRole] = {
     "fi.timeline.exact_subparagraph_recovery_projection.v1": "P",
     "fi.timeline.item_johd_recovery_projection.v1": "P",
     "fi.timeline.source_complete_chapter_omission_repeal.v1": "P",
+    "fi.timeline.source_complete_chapter_replace_omission_repeal.v1": "P",
     "fi.insertion_malformed_section_luku_chapter": "S",
     # --- supplement: flat-body / letter-suffix scope inference (compiler-survival) ---
     "fi_flat_body_replace_scope_from_bracketing_live_siblings": "P",
@@ -307,6 +308,7 @@ _FI_RULE_FALSIFIERS: Dict[str, str] = {
     "fi.timeline.exact_subparagraph_recovery_projection.v1": "An oracle triple where a recovered subparagraph timeline row has an unproved target, payload, or parent write delta.",
     "fi.timeline.item_johd_recovery_projection.v1": "An oracle triple where item johdanto recovery projects a parent or sibling payload instead of the exact source-owned item.",
     "fi.timeline.source_complete_chapter_omission_repeal.v1": "An oracle triple where a source-complete chapter omission repeal removes a child not covered by the proved chapter account, or leaves a proved child live.",
+    "fi.timeline.source_complete_chapter_replace_omission_repeal.v1": "An oracle triple where a source-complete chapter replacement emits an omission repeal for a child still present in the replacement payload, or fails to retire a live child omitted by that payload.",
     "fi.insertion_malformed_section_luku_chapter": "An oracle triple where the adjacent malformed '§ luku' form is not a chapter insertion, or where its chapter lands at the wrong address.",
     "fi_flat_body_replace_scope_from_bracketing_live_siblings": "An oracle triple where the chapter inferred from bracketing siblings differs from the consolidated placement of the replaced section.",
     "fi_letter_suffix_insert_scope_from_stem_host": "An oracle triple where the stem-host chapter inherited by the letter-suffix insert differs from the consolidated placement.",

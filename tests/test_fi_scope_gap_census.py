@@ -829,6 +829,77 @@ def test_real_roman_part_scope_normalization_is_evidence_only() -> None:
     )
 
 
+def test_real_mixed_chapter_insert_continuation_is_owned_by_chapter_payload() -> None:
+    """A nested continuation must not become a duplicate sibling operation.
+
+    ``2025/303`` has a mixed lead clause (new chapter ``2a`` plus a reference
+    to section ``262``).  The source body places that section under the new
+    chapter, so the chapter insertion owns it.  The grammar decline remains a
+    typed residual; promoting it to a second item operation would violate
+    payload ownership and mutation-boundary accounting.
+    """
+    from lawvm.finland._compile import compile_fi_facade
+
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        facade = compile_fi_facade("2017/320", replay_mode="legal_pit")
+
+    chapter_ops = [
+        op
+        for op in facade.bundle.structural_ops
+        if op.source.statute_id == "2025/303"
+    ]
+    assert len(chapter_ops) == 1
+    chapter_op = chapter_ops[0]
+    assert chapter_op.action == StructuralAction.INSERT
+    assert chapter_op.target.path[-1] == ("chapter", "2a")
+    assert not any(
+        path == (("chapter", "2a"), ("section", "262"))
+        for path in (op.target.path for op in chapter_ops)
+    )
+
+    grammar_declines = [
+        finding
+        for finding in facade.finding_ledger
+        if finding.source_statute == "2025/303"
+        and finding.kind == "PARSE.FRONTEND_DIAGNOSTIC"
+        and finding.detail.get("detail", finding.detail).get("diagnostic_id")
+        == "fi-johtolause-legacy-reference-fallback-used"
+    ]
+    assert len(grammar_declines) == 1
+    assert (
+        grammar_declines[0].detail.get("detail", grammar_declines[0].detail)[
+            "diagnostic_detail"
+        ]["grammar_decline_reason"]
+        == "undecodable insertion continuation"
+    )
+
+    owned_candidates = [
+        finding
+        for finding in facade.finding_ledger
+        if finding.source_statute == "2025/303"
+        and finding.kind == "APPLY.UNCOVERED_BODY_CANDIDATE_AUDIT"
+        and finding.detail.get("detail", finding.detail).get("target_section")
+        == "262"
+    ]
+    assert len(owned_candidates) == 1
+    candidate_detail = owned_candidates[0].detail.get(
+        "detail", owned_candidates[0].detail
+    )
+    assert candidate_detail["target_chapter"] == "2a"
+    assert candidate_detail["disposition"] == "SKIP"
+    assert candidate_detail["reason"] == "chapter_payload_owned"
+
+    owned_findings = [
+        finding
+        for finding in facade.finding_ledger
+        if finding.source_statute == "2025/303"
+        and finding.kind == "APPLY.UNCOVERED_BODY_CHAPTER_PAYLOAD_OWNED"
+        and finding.detail.get("target_section") == "262"
+    ]
+    assert len(owned_findings) == 1
+    assert owned_findings[0].detail["target_chapter"] == "2a"
+
+
 def test_real_section_heading_host_normalization_is_evidence_only() -> None:
     """The four current heading-host rows are projection evidence, not scope guesses."""
     from lawvm.finland._compile import compile_fi_facade
