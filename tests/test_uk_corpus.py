@@ -92,6 +92,93 @@ def test_enumerate_type_accepts_a_complete_short_csv_page() -> None:
     ]
 
 
+def test_enumerate_type_recovers_one_failed_window_with_smaller_pages(monkeypatch) -> None:
+    monkeypatch.setattr(acquire_uk_corpus, "_CSV_PAGE_SIZE", 4)
+    monkeypatch.setattr(acquire_uk_corpus, "_CSV_FALLBACK_PAGE_SIZE", 2)
+    page_one = acquire_uk_corpus._csv_page_url("ukpga", page_size=4, page=1)
+    primary_page_two = acquire_uk_corpus._csv_page_url("ukpga", page_size=4, page=2)
+    fallback_page_three = acquire_uk_corpus._csv_page_url("ukpga", page_size=2, page=3)
+    fallback_page_four = acquire_uk_corpus._csv_page_url("ukpga", page_size=2, page=4)
+    page_three = acquire_uk_corpus._csv_page_url("ukpga", page_size=4, page=3)
+    http = _FakeHTTP(
+        {
+            page_one: 200,
+            primary_page_two: 500,
+            fallback_page_three: 200,
+            fallback_page_four: 200,
+            page_three: 200,
+        },
+        data_by_url={
+            page_one: _csv_page(
+                ("2020", "1", "One"),
+                ("2020", "2", "Two"),
+                ("2020", "3", "Three"),
+                ("2020", "4", "Four"),
+            ),
+            fallback_page_three: _csv_page(("2020", "5", "Five"), ("2020", "6", "Six")),
+            fallback_page_four: _csv_page(("2020", "7", "Seven"), ("2020", "8", "Eight")),
+            page_three: _csv_page(("2020", "9", "Nine")),
+        },
+    )
+    fallbacks: list[acquire_uk_corpus.UKCorpusEnumerationFallback] = []
+
+    acts = acquire_uk_corpus._enumerate_type(
+        "ukpga",
+        cast(Any, http),
+        fallbacks_out=fallbacks,
+    )
+
+    assert [row["num"] for row in acts] == [str(number) for number in range(1, 10)]
+    assert fallbacks == [
+        acquire_uk_corpus.UKCorpusEnumerationFallback(
+            act_type="ukpga",
+            failed_page=2,
+            primary_page_size=4,
+            fallback_page_size=2,
+            fallback_pages=(3, 4),
+            partial_count=4,
+        )
+    ]
+
+
+def test_enumerate_type_does_not_hide_failed_smaller_fallback_page(monkeypatch) -> None:
+    monkeypatch.setattr(acquire_uk_corpus, "_CSV_PAGE_SIZE", 4)
+    monkeypatch.setattr(acquire_uk_corpus, "_CSV_FALLBACK_PAGE_SIZE", 2)
+    page_one = acquire_uk_corpus._csv_page_url("ukpga", page_size=4, page=1)
+    primary_page_two = acquire_uk_corpus._csv_page_url("ukpga", page_size=4, page=2)
+    fallback_page_three = acquire_uk_corpus._csv_page_url("ukpga", page_size=2, page=3)
+    fallback_page_four = acquire_uk_corpus._csv_page_url("ukpga", page_size=2, page=4)
+    http = _FakeHTTP(
+        {
+            page_one: 200,
+            primary_page_two: 500,
+            fallback_page_three: 200,
+            fallback_page_four: 503,
+        },
+        data_by_url={
+            page_one: _csv_page(
+                ("2020", "1", "One"),
+                ("2020", "2", "Two"),
+                ("2020", "3", "Three"),
+                ("2020", "4", "Four"),
+            ),
+            fallback_page_three: _csv_page(("2020", "5", "Five"), ("2020", "6", "Six")),
+        },
+    )
+
+    with pytest.raises(acquire_uk_corpus.UKCorpusEnumerationError) as caught:
+        acquire_uk_corpus._enumerate_type("ukpga", cast(Any, http))
+
+    assert caught.value.failure == acquire_uk_corpus.UKCorpusEnumerationFailure(
+        act_type="ukpga",
+        page=4,
+        url=fallback_page_four,
+        reason="fallback_page_payload_unavailable",
+        http_status=503,
+        partial_count=6,
+    )
+
+
 def test_enumerate_type_rejects_an_unavailable_page_instead_of_truncating(
     monkeypatch,
 ) -> None:

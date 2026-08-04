@@ -70,6 +70,7 @@ SECONDARY_TYPES = frozenset(
 
 _DEFAULT_DELAY = 0.3  # seconds between requests
 _CSV_PAGE_SIZE = 500
+_CSV_FALLBACK_PAGE_SIZE = 100
 _MAX_RETRIES = 3
 _RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 
@@ -96,6 +97,25 @@ class UKCorpusEnumerationFailure:
     url: str
     reason: str
     http_status: int | None
+    partial_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class UKCorpusEnumerationFallback:
+    """Witness for a bounded smaller-page recovery during CSV enumeration.
+
+    The legislation.gov.uk CSV endpoint has returned transient/internal errors
+    for a particular 500-row window while serving the same rows through
+    smaller page sizes. Keep that transport recovery explicit: it is a source
+    acquisition observation, not permission to treat a partial manifest as
+    complete.
+    """
+
+    act_type: str
+    failed_page: int
+    primary_page_size: int
+    fallback_page_size: int
+    fallback_pages: tuple[int, ...]
     partial_count: int
 
 
@@ -307,13 +327,177 @@ def _parse_csv_acts(
     return acts
 
 
-def _enumerate_type(act_type: str, http: _HTTP) -> list[UKActRow]:
+def _csv_page_url(act_type: str, *, page_size: int, page: int) -> str:
+    return f"{_LEG_BASE}/{act_type}/data.csv?results-count={page_size}&page={page}"
+
+
+def _parse_csv_page(
+    act_type: str,
+    data: bytes,
+    *,
+    page: int,
+    url: str,
+    status: int | None,
+    partial_count: int,
+) -> list[UKActRow]:
+    """Parse and validate one enumeration page with its source locator."""
+
+    try:
+        header = next(
+            csv.reader(io.StringIO(data.decode("utf-8-sig", errors="replace"))),
+            [],
+        )
+    except csv.Error as exc:
+        raise UKCorpusEnumerationError(
+            UKCorpusEnumerationFailure(
+                act_type=act_type,
+                page=page,
+                url=url,
+                reason=f"csv_header_parse_failed:{exc}",
+                http_status=status,
+                partial_count=partial_count,
+            )
+        ) from exc
+    normalized_header = {str(field).strip().upper() for field in header}
+    if not {"YEAR", "NUMBER"}.issubset(normalized_header):
+        raise UKCorpusEnumerationError(
+            UKCorpusEnumerationFailure(
+                act_type=act_type,
+                page=page,
+                url=url,
+                reason="csv_header_missing_year_or_number",
+                http_status=status,
+                partial_count=partial_count,
+            )
+        )
+    try:
+        return _parse_csv_acts(act_type, data, strict=True)
+    except ValueError as exc:
+        raise UKCorpusEnumerationError(
+            UKCorpusEnumerationFailure(
+                act_type=act_type,
+                page=page,
+                url=url,
+                reason=f"csv_row_invalid:{exc}",
+                http_status=status,
+                partial_count=partial_count,
+            )
+        ) from exc
+
+
+def _enumerate_type_smaller_pages(
+    act_type: str,
+    http: _HTTP,
+    *,
+    failed_page: int,
+    partial_count: int,
+    primary_status: int | None,
+) -> tuple[list[UKActRow], tuple[int, ...], bool] | None:
+    """Recover one failed primary window through smaller complete pages.
+
+    This is deliberately bounded to exactly one primary page window. It does
+    not skip the failed rows or reinterpret a short page: a short fallback
+    page proves that the source ended, while a full set reconstructs the
+    primary window and returns control to the normal pagination loop.
+    """
+
+    primary_page_size = _CSV_PAGE_SIZE
+    fallback_page_size = _CSV_FALLBACK_PAGE_SIZE
+    if (
+        primary_page_size <= fallback_page_size
+        or primary_page_size % fallback_page_size != 0
+    ):
+        return None
+
+    first_fallback_page = (
+        (failed_page - 1) * primary_page_size // fallback_page_size
+    ) + 1
+    fallback_page_count = primary_page_size // fallback_page_size
+    recovered: list[UKActRow] = []
+    pages: list[int] = []
+    for offset in range(fallback_page_count):
+        fallback_page = first_fallback_page + offset
+        url = _csv_page_url(
+            act_type,
+            page_size=fallback_page_size,
+            page=fallback_page,
+        )
+        data, status = http.get_with_status(url)
+        if data is None:
+            raise UKCorpusEnumerationError(
+                UKCorpusEnumerationFailure(
+                    act_type=act_type,
+                    page=fallback_page,
+                    url=url,
+                    reason="fallback_page_payload_unavailable",
+                    http_status=status if status is not None else primary_status,
+                    partial_count=partial_count + len(recovered),
+                )
+            )
+        if status is not None and status != 200:
+            raise UKCorpusEnumerationError(
+                UKCorpusEnumerationFailure(
+                    act_type=act_type,
+                    page=fallback_page,
+                    url=url,
+                    reason="fallback_unexpected_http_status",
+                    http_status=status,
+                    partial_count=partial_count + len(recovered),
+                )
+            )
+        acts = _parse_csv_page(
+            act_type,
+            data,
+            page=fallback_page,
+            url=url,
+            status=status,
+            partial_count=partial_count + len(recovered),
+        )
+        recovered.extend(acts)
+        pages.append(fallback_page)
+        if len(acts) < fallback_page_size:
+            return recovered, tuple(pages), True
+    return recovered, tuple(pages), False
+
+
+def _enumerate_type(
+    act_type: str,
+    http: _HTTP,
+    *,
+    fallbacks_out: list[UKCorpusEnumerationFallback] | None = None,
+) -> list[UKActRow]:
     all_acts: list[UKActRow] = []
     page = 1
     while True:
-        url = f"{_LEG_BASE}/{act_type}/data.csv?results-count={_CSV_PAGE_SIZE}&page={page}"
+        url = _csv_page_url(act_type, page_size=_CSV_PAGE_SIZE, page=page)
         data, status = http.get_with_status(url)
         if data is None:
+            smaller_pages = _enumerate_type_smaller_pages(
+                act_type,
+                http,
+                failed_page=page,
+                partial_count=len(all_acts),
+                primary_status=status,
+            )
+            if smaller_pages is not None:
+                recovered, fallback_pages, source_ended = smaller_pages
+                prior_count = len(all_acts)
+                all_acts.extend(recovered)
+                if fallbacks_out is not None:
+                    fallbacks_out.append(
+                        UKCorpusEnumerationFallback(
+                            act_type=act_type,
+                            failed_page=page,
+                            primary_page_size=_CSV_PAGE_SIZE,
+                            fallback_page_size=_CSV_FALLBACK_PAGE_SIZE,
+                            fallback_pages=fallback_pages,
+                            partial_count=prior_count,
+                        )
+                    )
+                if source_ended:
+                    return all_acts
+                page += 1
+                continue
             raise UKCorpusEnumerationError(
                 UKCorpusEnumerationFailure(
                     act_type=act_type,
@@ -335,49 +519,18 @@ def _enumerate_type(act_type: str, http: _HTTP) -> list[UKActRow]:
                     partial_count=len(all_acts),
                 )
             )
-        try:
-            header = next(csv.reader(io.StringIO(data.decode("utf-8-sig", errors="replace"))), [])
-        except csv.Error as exc:
-            raise UKCorpusEnumerationError(
-                UKCorpusEnumerationFailure(
-                    act_type=act_type,
-                    page=page,
-                    url=url,
-                    reason=f"csv_header_parse_failed:{exc}",
-                    http_status=status,
-                    partial_count=len(all_acts),
-                )
-            ) from exc
-        normalized_header = {str(field).strip().upper() for field in header}
-        if not {"YEAR", "NUMBER"}.issubset(normalized_header):
-            raise UKCorpusEnumerationError(
-                UKCorpusEnumerationFailure(
-                    act_type=act_type,
-                    page=page,
-                    url=url,
-                    reason="csv_header_missing_year_or_number",
-                    http_status=status,
-                    partial_count=len(all_acts),
-                )
-            )
-        try:
-            acts = _parse_csv_acts(act_type, data, strict=True)
-        except ValueError as exc:
-            raise UKCorpusEnumerationError(
-                UKCorpusEnumerationFailure(
-                    act_type=act_type,
-                    page=page,
-                    url=url,
-                    reason=f"csv_row_invalid:{exc}",
-                    http_status=status,
-                    partial_count=len(all_acts),
-                )
-            ) from exc
+        acts = _parse_csv_page(
+            act_type,
+            data,
+            page=page,
+            url=url,
+            status=status,
+            partial_count=len(all_acts),
+        )
         all_acts.extend(acts)
         if len(acts) < _CSV_PAGE_SIZE:
             return all_acts
         page += 1
-    return all_acts
 
 
 def _store_if_new(archive: Farchive, url: str, data: bytes, sc: str = "xml") -> bool:
@@ -646,11 +799,16 @@ def _split_statute_id(statute_id: str) -> tuple[str, str, str]:
 # ── Phases ──────────────────────────────────────────────────────────────────
 
 
-def do_enumerate(types: list[str], http: _HTTP) -> dict[str, list[UKActRow]]:
+def do_enumerate(
+    types: list[str],
+    http: _HTTP,
+    *,
+    fallbacks_out: list[UKCorpusEnumerationFallback] | None = None,
+) -> dict[str, list[UKActRow]]:
     manifest: dict[str, list[UKActRow]] = {}
     total = 0
     for t in types:
-        acts = _enumerate_type(t, http)
+        acts = _enumerate_type(t, http, fallbacks_out=fallbacks_out)
         manifest[t] = acts
         total += len(acts)
         print(f"  {t}: {len(acts):,} acts")
@@ -1179,13 +1337,29 @@ def _open_archive(db_path: Path, *, readonly: bool = False) -> Farchive:
     )
 
 
-def _manifest(types: list[str], http: _HTTP) -> dict[str, list[UKActRow]]:
+def _manifest(
+    types: list[str],
+    http: _HTTP,
+    *,
+    fallbacks_out: list[UKCorpusEnumerationFallback] | None = None,
+) -> dict[str, list[UKActRow]]:
     print("\n[enumerate] CSV feeds (not stored)")
-    return do_enumerate(types, http)
+    return do_enumerate(types, http, fallbacks_out=fallbacks_out)
 
 
 def run_acquire(archive: Farchive, http: _HTTP, *, types: list[str], enacted_only: bool) -> None:
-    manifest = _manifest(types, http)
+    enumeration_fallbacks: list[UKCorpusEnumerationFallback] = []
+    manifest = _manifest(types, http, fallbacks_out=enumeration_fallbacks)
+    if enumeration_fallbacks:
+        for fallback in enumeration_fallbacks:
+            pages = ",".join(str(page) for page in fallback.fallback_pages)
+            print(
+                "  [enumeration-recovery] "
+                f"{fallback.act_type} primary_page={fallback.failed_page} "
+                f"results-count={fallback.primary_page_size} recovered via "
+                f"results-count={fallback.fallback_page_size} pages={pages} "
+                f"partial_count={fallback.partial_count}"
+            )
     print(f"\n[download] enacted={'only' if enacted_only else '+current+effects'}")
     r = do_download(manifest, archive, http, enacted_only=enacted_only)
     print(
@@ -1361,6 +1535,9 @@ def main(args: Any) -> None:
 __all__ = [
     "PRIMARY_TYPES",
     "SECONDARY_TYPES",
+    "UKCorpusEnumerationFailure",
+    "UKCorpusEnumerationFallback",
+    "UKCorpusEnumerationError",
     "do_affecting",
     "do_download",
     "do_enumerate",

@@ -1293,3 +1293,22 @@ The existing observation ``uk_oracle_all_structural_descendants_zombie_elided``
 remains projection-only and grants no replay authority. Positive and negative
 synthetic witnesses plus the production ``extract_eid_map_bytes`` seam pin the
 guard and its no-elision edge.
+
+### v93 bounded CSV enumeration recovery (2026-08-04)
+
+The legislation.gov.uk CSV endpoint can return an HTML 500 for one 500-row
+window while serving the same source rows through 100-row pages (the live EUR
+feed currently fails at ``results-count=500&page=5``). Enumeration now retries
+only that failed primary window through the exact bounded smaller-page interval
+and then resumes ordinary pagination. A typed
+``UKCorpusEnumerationFallback`` witness records the act type, failed page,
+page-size change, fallback pages, and pre-recovery count; a missing or malformed
+fallback page remains a blocking ``UKCorpusEnumerationError``. The manifest is
+therefore still source-complete or rejected — the recovery never treats a
+partial CSV walk as an implicit end of corpus.
+
+Synthetic positive and negative tests cover interval reconstruction and
+fail-closed fallback failure. The live endpoint probe confirmed that smaller
+EUR pages are served with HTTP 200 while the original page returns HTTP 500;
+full archive acquisition remains resumable and can use the same witness in its
+enumeration log.
