@@ -10,8 +10,6 @@ from lawvm.core.canonical_intent import (
     NodeTarget,
     OccupancyPolicy,
     Replace,
-)
-from lawvm.core.canonical_intent_projection import (
     validate_exact_node_replace_projection,
 )
 from lawvm.core.ir import (
