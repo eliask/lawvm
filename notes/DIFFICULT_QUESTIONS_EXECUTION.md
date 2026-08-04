@@ -460,6 +460,23 @@ run at this change has the same semantic score, crash (`1998/238`), and exclusio
 (`2017/368`) as the prior head; log SHA-256 is
 `dd57d56e22ad69ad193b81e8622b4bde8eb5e0c21f5539393516760a0ba4b551`.
 
+The follow-up accounting repair is `57a95353d`: totality now accepts only the emitted
+anaphoric operation's exact descendant coordinate, rule id, and projected witness tokens
+when the raw phrase has no explicit host. The three real rows (`1986/824`, `1988/1272`,
+`1992/324`) therefore have no residual, while an unowned sibling remains flagged. The
+current-head evidence bundle is bound by these unsaved-artifact digests: benchmark
+`dd57d56e22ad69ad193b81e8622b4bde8eb5e0c21f5539393516760a0ba4b551` (3,544 scored,
+97.33% structural accuracy, 99.44% Levenshtein, one typed crash `1998/238`, one
+`NO_TRUTH` exclusion `2017/368`), parser census
+`db133d60574740066c74002729d550059b21f5539b2c540f076cab5b2a4bf589` (48,022 scanned,
+32,358 amendments, 31,035 clean, 1,323 declines, 95.911% grammar coverage), scope
+census `f60bcc2151f10653798823b18b3b8d8fe361ca5f7cd9aa78f2820621e11d2b1e` (32,074
+before-fix rows, 29,120 evidenced, 2,954 residuals over 3,545/3,546 compiled statutes,
+one typed blocking compile failure), and CTSF `846b9da61925315d527a05b49be58f7be5f1c8781a0142731d66bd16c7d4ce6a`
+(PASS; frozen nine-row, 100-residual baseline unchanged). The affected LawVM gate and
+release hygiene are green; the Ruff 0.16 effective rule set remains explicitly pinned and
+unchanged.
+
 ## Ranked work, with decisions
 
 | Rank | Difficult question | Decision / current state | Closure evidence |
