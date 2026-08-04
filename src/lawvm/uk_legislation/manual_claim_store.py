@@ -55,7 +55,7 @@ import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, Sequence, cast
 
 from lawvm.uk_legislation.appropriate_place_claim import (
     AppropriatePlaceInsertClaim,
@@ -127,6 +127,17 @@ from lawvm.uk_legislation.historical_text_effect_claim import (
 # ── Feature flag ─────────────────────────────────────────────────────────────
 _ENABLE_ENV_VAR = "LAWVM_UK_MANUAL_CLAIMS"
 _TRUTHY = frozenset({"1", "true", "yes", "on"})
+
+# Store-shape residuals are evidence-plane records. They never authorize an
+# opt-in claim, but make malformed authored input visible instead of silently
+# turning it into an empty store.
+MANUAL_CLAIM_STORE_RESIDUAL_RULE_ID = "uk_manual_claim_store_residual"
+MANUAL_CLAIM_STORE_JSON_DECODE = "uk_manual_claim_store_json_decode"
+MANUAL_CLAIM_STORE_ROOT_NOT_OBJECT = "uk_manual_claim_store_root_not_object"
+MANUAL_CLAIM_STORE_CLAIMS_FIELD_MISSING = "uk_manual_claim_store_claims_field_missing"
+MANUAL_CLAIM_STORE_CLAIMS_FIELD_NOT_LIST = "uk_manual_claim_store_claims_field_not_list"
+MANUAL_CLAIM_STORE_ROW_NOT_OBJECT = "uk_manual_claim_store_row_not_object"
+MANUAL_CLAIM_STORE_UNKNOWN_CLAIM_KIND = "uk_manual_claim_store_unknown_claim_kind"
 
 
 def uk_manual_claims_enabled() -> bool:
@@ -234,15 +245,49 @@ _BUCKET_DESERIALIZER = {
 }
 
 
+@dataclass(frozen=True, slots=True)
+class ManualClaimStoreResidual:
+    """Typed evidence for a malformed or unroutable store unit.
+
+    A residual is deliberately outside every compile bucket. The authored
+    store is an overlay/evidence lane, so malformed content must remain
+    inspectable without acquiring replay authority or making the deterministic
+    path fail open.
+    """
+
+    statute_id: str
+    source_path: str
+    reason_code: str
+    raw_preview: str
+    row_index: Optional[int] = None
+    detail: str = ""
+
+    def to_diagnostic(self) -> dict[str, object]:
+        """Return the projection used by CLI/reporting callers."""
+        row: dict[str, object] = {
+            "rule_id": MANUAL_CLAIM_STORE_RESIDUAL_RULE_ID,
+            "statute_id": self.statute_id,
+            "source_path": self.source_path,
+            "reason_code": self.reason_code,
+            "raw_preview": self.raw_preview,
+        }
+        if self.row_index is not None:
+            row["row_index"] = self.row_index
+        if self.detail:
+            row["detail"] = self.detail
+        return row
+
+
 @dataclass(frozen=True)
 class LoadedManualClaims:
     """Authored claims for one statute, bucketed by ``compile_ops`` opt-in param.
 
     Each attribute is the list to pass to the matching opt-in parameter of
-    ``compile_ops_for_statute``. ``unknown_kind_rows`` records entries whose
-    ``claim_kind`` did not route to any bucket (kept so a loader caller can
-    surface a diagnostic rather than silently dropping authored data); these are
-    NEVER passed through to the pipeline.
+    ``compile_ops_for_statute``. ``unknown_kind_rows`` records object entries
+    whose ``claim_kind`` did not route to any bucket (kept for compatibility
+    with existing report callers). ``store_residuals`` is the typed accounting
+    lane for malformed roots, malformed rows, unknown kinds, and JSON decode
+    failures. Neither lane is ever passed through to the pipeline.
     """
 
     statute_id: str
@@ -284,6 +329,7 @@ class LoadedManualClaims:
         default_factory=list
     )
     unknown_kind_rows: list[dict[str, Any]] = field(default_factory=list)
+    store_residuals: list[ManualClaimStoreResidual] = field(default_factory=list)
 
     def is_empty(self) -> bool:
         return not any(
@@ -304,25 +350,56 @@ class LoadedManualClaims:
         }
 
 
-def buckets_from_rows(statute_id: str, rows: list[dict[str, Any]]) -> LoadedManualClaims:
+def buckets_from_rows(
+    statute_id: str,
+    rows: Sequence[object],
+    *,
+    source_path: Optional[Path] = None,
+) -> LoadedManualClaims:
     """Route raw claim rows into typed buckets by ``claim_kind``.
 
     Pure / side-effect-free: a row with an unrecognized ``claim_kind`` is parked
-    in ``unknown_kind_rows`` and never passed downstream. Deserialization does NOT
-    validate — the pipeline ``validate_*`` gate is the sole authority.
+    in ``unknown_kind_rows`` and never passed downstream. Non-object rows are
+    accounted for in ``store_residuals`` instead of being filtered before this
+    seam. Deserialization does NOT validate — the pipeline ``validate_*`` gate
+    is the sole authority.
     """
     loaded = LoadedManualClaims(statute_id=statute_id)
-    for row in rows:
+    source_label = str(source_path) if source_path is not None else "<memory>"
+    for row_index, row in enumerate(rows):
         if not isinstance(row, dict):
-            loaded.unknown_kind_rows.append({"_invalid_row": repr(row)[:200]})
+            loaded.store_residuals.append(
+                ManualClaimStoreResidual(
+                    statute_id=statute_id,
+                    source_path=source_label,
+                    reason_code=MANUAL_CLAIM_STORE_ROW_NOT_OBJECT,
+                    raw_preview=repr(row)[:400],
+                    row_index=row_index,
+                )
+            )
             continue
-        kind = str(row.get("claim_kind") or "")
+        row_mapping = cast(dict[str, object], row)
+        raw_kind = row_mapping.get("claim_kind")
+        kind = raw_kind.strip() if isinstance(raw_kind, str) else ""
         bucket = _KIND_TO_BUCKET.get(kind)
         if bucket is None:
-            loaded.unknown_kind_rows.append(dict(row))
+            loaded.unknown_kind_rows.append(dict(row_mapping))
+            loaded.store_residuals.append(
+                ManualClaimStoreResidual(
+                    statute_id=statute_id,
+                    source_path=source_label,
+                    reason_code=MANUAL_CLAIM_STORE_UNKNOWN_CLAIM_KIND,
+                    raw_preview=repr(row_mapping)[:400],
+                    row_index=row_index,
+                    detail=(
+                        "claim_kind is missing or not a recognized manual-claim "
+                        f"kind: {kind or '<missing>'}"
+                    ),
+                )
+            )
             continue
         deserialize = _BUCKET_DESERIALIZER[bucket]
-        getattr(loaded, bucket).append(deserialize(row))
+        getattr(loaded, bucket).append(deserialize(row_mapping))
     return loaded
 
 
@@ -346,12 +423,62 @@ def load_manual_claims_for_statute(
     path = statute_claim_path(statute_id, store_dir=store_dir)
     if not path.exists():
         return LoadedManualClaims(statute_id=statute_id)
-    with path.open("r", encoding="utf-8") as handle:
-        payload = json.load(handle)
-    rows = payload.get("claims") if isinstance(payload, dict) else None
+    raw_text = path.read_text(encoding="utf-8")
+    try:
+        payload = json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        return LoadedManualClaims(
+            statute_id=statute_id,
+            store_residuals=[
+                ManualClaimStoreResidual(
+                    statute_id=statute_id,
+                    source_path=str(path),
+                    reason_code=MANUAL_CLAIM_STORE_JSON_DECODE,
+                    raw_preview=raw_text[:400],
+                    detail=(
+                        f"{exc.msg} at line {exc.lineno}, column {exc.colno}"
+                    ),
+                )
+            ],
+        )
+    if not isinstance(payload, dict):
+        return LoadedManualClaims(
+            statute_id=statute_id,
+            store_residuals=[
+                ManualClaimStoreResidual(
+                    statute_id=statute_id,
+                    source_path=str(path),
+                    reason_code=MANUAL_CLAIM_STORE_ROOT_NOT_OBJECT,
+                    raw_preview=repr(payload)[:400],
+                )
+            ],
+        )
+    if "claims" not in payload:
+        return LoadedManualClaims(
+            statute_id=statute_id,
+            store_residuals=[
+                ManualClaimStoreResidual(
+                    statute_id=statute_id,
+                    source_path=str(path),
+                    reason_code=MANUAL_CLAIM_STORE_CLAIMS_FIELD_MISSING,
+                    raw_preview=repr(payload)[:400],
+                )
+            ],
+        )
+    rows = payload["claims"]
     if not isinstance(rows, list):
-        rows = []
-    return buckets_from_rows(statute_id, [r for r in rows if isinstance(r, dict)])
+        return LoadedManualClaims(
+            statute_id=statute_id,
+            store_residuals=[
+                ManualClaimStoreResidual(
+                    statute_id=statute_id,
+                    source_path=str(path),
+                    reason_code=MANUAL_CLAIM_STORE_CLAIMS_FIELD_NOT_LIST,
+                    raw_preview=repr(rows)[:400],
+                )
+            ],
+        )
+    return buckets_from_rows(statute_id, rows, source_path=path)
 
 
 def write_manual_claims_for_statute(

@@ -16,6 +16,7 @@ deterministic and corpus-independent, mirroring
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -32,6 +33,12 @@ from lawvm.uk_legislation.manual_claim_store import (
     ALL_BUCKETS,
     BUCKET_APPROPRIATE_PLACE,
     BUCKET_SAME_MOMENT,
+    MANUAL_CLAIM_STORE_CLAIMS_FIELD_MISSING,
+    MANUAL_CLAIM_STORE_CLAIMS_FIELD_NOT_LIST,
+    MANUAL_CLAIM_STORE_JSON_DECODE,
+    MANUAL_CLAIM_STORE_ROOT_NOT_OBJECT,
+    MANUAL_CLAIM_STORE_ROW_NOT_OBJECT,
+    MANUAL_CLAIM_STORE_UNKNOWN_CLAIM_KIND,
     buckets_from_rows,
     load_manual_claims_for_statute,
     statute_claim_path,
@@ -130,6 +137,92 @@ def test_unknown_kind_is_parked_not_dropped() -> None:
     )
     assert loaded.total_claims() == 0
     assert len(loaded.unknown_kind_rows) == 1
+    assert len(loaded.store_residuals) == 1
+    assert loaded.store_residuals[0].reason_code == MANUAL_CLAIM_STORE_UNKNOWN_CLAIM_KIND
+    assert loaded.store_residuals[0].row_index == 0
+
+
+def test_loader_accounts_malformed_rows_without_filtering_valid_claims(
+    tmp_path: Path,
+) -> None:
+    path = statute_claim_path("ukpga/1988/1", store_dir=tmp_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "statute_id": "ukpga/1988/1",
+                "claims": [
+                    _same_moment_dict(),
+                    ["not", "an", "object"],
+                    None,
+                    {"claim_kind": "not_a_real_kind", "claim_id": "x"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    loaded = load_manual_claims_for_statute(
+        "ukpga/1988/1", store_dir=tmp_path, enabled=True
+    )
+
+    assert loaded.total_claims() == 1
+    assert len(loaded.unknown_kind_rows) == 1
+    assert [residual.reason_code for residual in loaded.store_residuals] == [
+        MANUAL_CLAIM_STORE_ROW_NOT_OBJECT,
+        MANUAL_CLAIM_STORE_ROW_NOT_OBJECT,
+        MANUAL_CLAIM_STORE_UNKNOWN_CLAIM_KIND,
+    ]
+    assert [residual.row_index for residual in loaded.store_residuals] == [1, 2, 3]
+    diagnostic = loaded.store_residuals[0].to_diagnostic()
+    assert diagnostic["rule_id"] == "uk_manual_claim_store_residual"
+    assert diagnostic["source_path"] == str(path)
+    assert diagnostic["raw_preview"] == "['not', 'an', 'object']"
+
+
+@pytest.mark.parametrize(
+    ("raw_text", "reason_code"),
+    [
+        ("[1, 2, 3]", MANUAL_CLAIM_STORE_ROOT_NOT_OBJECT),
+        ('{"statute_id": "ukpga/1988/1"}', MANUAL_CLAIM_STORE_CLAIMS_FIELD_MISSING),
+        (
+            '{"statute_id": "ukpga/1988/1", "claims": "not a list"}',
+            MANUAL_CLAIM_STORE_CLAIMS_FIELD_NOT_LIST,
+        ),
+        ("{not-json", MANUAL_CLAIM_STORE_JSON_DECODE),
+    ],
+)
+def test_loader_accounts_malformed_store_shapes(
+    tmp_path: Path, raw_text: str, reason_code: str
+) -> None:
+    path = statute_claim_path("ukpga/1988/1", store_dir=tmp_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(raw_text, encoding="utf-8")
+
+    loaded = load_manual_claims_for_statute(
+        "ukpga/1988/1", store_dir=tmp_path, enabled=True
+    )
+
+    assert loaded.total_claims() == 0
+    assert loaded.is_empty()
+    assert len(loaded.store_residuals) == 1
+    residual = loaded.store_residuals[0]
+    assert residual.reason_code == reason_code
+    assert residual.source_path == str(path)
+    assert residual.raw_preview
+
+
+def test_disabled_loader_does_not_parse_malformed_store(tmp_path: Path) -> None:
+    path = statute_claim_path("ukpga/1988/1", store_dir=tmp_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{not-json", encoding="utf-8")
+
+    loaded = load_manual_claims_for_statute(
+        "ukpga/1988/1", store_dir=tmp_path, enabled=False
+    )
+
+    assert loaded.is_empty()
+    assert loaded.store_residuals == []
 
 
 def test_empty_store_yields_all_none_kwargs(tmp_path: Path) -> None:

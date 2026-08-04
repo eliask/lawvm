@@ -1800,3 +1800,15 @@ Malformed indices emit the existing blocking
 the item index, rather than reaching a later ``int(...)`` conversion and
 raising or silently losing the recovery lane. Valid numeric indices retain the
 existing fallback behavior.
+
+### v132 manual-claim store shapes retain residuals (2026-08-05)
+
+The opt-in manual-claim loader now accounts for every persisted store unit.
+Malformed JSON, a non-object root, a missing/non-list ``claims`` field, and
+non-object rows remain typed ``ManualClaimStoreResidual`` records with a
+bounded raw preview and source path; unknown claim kinds retain their existing
+compatibility bucket and also receive a typed residual. The loader no longer
+turns malformed content into an empty claim set or filters rows before the
+accounting seam. Residuals are projected into replay/bench diagnostics, while
+only deserialized claims can reach the per-kind validator gates, so a malformed
+optional overlay cannot acquire replay authority or change the no-claim path.

@@ -2453,6 +2453,10 @@ def _score_statute(
                 pipeline = UKReplayPipeline(repo_root)
                 compile_phase_timings: dict[str, float] = {}
                 manual_claims = load_manual_claims_for_statute(sid)
+                effect_diagnostics.extend(
+                    residual.to_diagnostic()
+                    for residual in manual_claims.store_residuals
+                )
                 manual_claim_kwargs = (
                     {}
                     if manual_claims.is_empty()

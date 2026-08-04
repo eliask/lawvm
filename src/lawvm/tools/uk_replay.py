@@ -1057,6 +1057,10 @@ def main(args: "argparse.Namespace") -> None:
             )
 
             _manual_claims = load_manual_claims_for_statute(statute_id)
+            effect_diagnostics.extend(
+                residual.to_diagnostic()
+                for residual in _manual_claims.store_residuals
+            )
             # Empty-by-default: only spread the opt-in claim kwargs when an
             # authored claim actually loaded. With the flag off / no authored file
             # the bucket-set is empty and NO extra kwargs are passed, so this call
