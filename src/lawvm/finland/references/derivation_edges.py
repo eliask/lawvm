@@ -261,6 +261,15 @@ def _text_hash(text: str) -> str:
     return leaf_hash(_DOMAIN_TEXT, {"text": text})
 
 
+def _edit_script_body(script: EditScript) -> dict[str, JsonValue]:
+    """Return the canonical, content-addressed body of an edit script."""
+    return {
+        "ops": [op.to_json() for op in script.ops],
+        "source_text_hash": script.source_text_hash,
+        "target_text_hash": script.target_text_hash,
+    }
+
+
 @dataclass(frozen=True, slots=True)
 class EditOp:
     """One edit-script operation. ``copy`` carries ``[start, end)`` source indices;
@@ -306,11 +315,15 @@ def compute_edit_script(source_text: str, target_text: str) -> EditScript:
             ops.append(EditOp(op=_OP_INSERT, text=target_text[j1:j2]))
         # ``delete`` contributes nothing to the output (source-only span).
     coverage = (copied / len(target_text)) if target_text else 1.0
-    body: dict[str, JsonValue] = {
-        "ops": [op.to_json() for op in ops],
-        "source_text_hash": _text_hash(source_text),
-        "target_text_hash": _text_hash(target_text),
-    }
+    body = _edit_script_body(
+        EditScript(
+            ops=tuple(ops),
+            source_text_hash=_text_hash(source_text),
+            target_text_hash=_text_hash(target_text),
+            copy_coverage=coverage,
+            edit_script_id="",
+        )
+    )
     return EditScript(
         ops=tuple(ops),
         source_text_hash=_text_hash(source_text),
@@ -318,6 +331,79 @@ def compute_edit_script(source_text: str, target_text: str) -> EditScript:
         copy_coverage=coverage,
         edit_script_id=leaf_hash(_DOMAIN_EDIT_SCRIPT, body),
     )
+
+
+def _require_verified_edit_script(
+    source_text: str,
+    target_text: str,
+    script: EditScript,
+) -> None:
+    """Validate the witness required before emitting a legal-state edge.
+
+    A caller-provided ``EditScript`` is only a candidate until its source and
+    target hashes, canonical id, replay output, and copy-coverage accounting all
+    agree with the concrete text bytes at this seam.  The public edge builder
+    calls this guard so it cannot mint authority from an unverified caller claim.
+    """
+
+    source_hash = _text_hash(source_text)
+    if script.source_text_hash != source_hash:
+        raise ValueError(
+            "DERIVATION_SOURCE_HASH_MISMATCH: edit script does not bind the "
+            "provided source text"
+        )
+    target_hash = _text_hash(target_text)
+    if script.target_text_hash != target_hash:
+        raise ValueError(
+            "DERIVATION_TARGET_HASH_MISMATCH: edit script does not bind the "
+            "provided target text"
+        )
+    expected_id = leaf_hash(_DOMAIN_EDIT_SCRIPT, _edit_script_body(script))
+    if script.edit_script_id != expected_id:
+        raise ValueError(
+            "DERIVATION_SCRIPT_ID_MISMATCH: edit script content hash is not "
+            "consistent with its operations and text hashes"
+        )
+    copied = 0
+    for op in script.ops:
+        if op.op == _OP_COPY:
+            if not (
+                isinstance(op.start, int)
+                and isinstance(op.end, int)
+                and 0 <= op.start <= op.end <= len(source_text)
+            ):
+                raise ValueError(
+                    "DERIVATION_COPY_RANGE_INVALID: copy operation is outside "
+                    "the bound source span"
+                )
+            copied += op.end - op.start
+        elif op.op == _OP_INSERT:
+            if not isinstance(op.text, str):
+                raise ValueError(
+                    "DERIVATION_INSERT_TEXT_INVALID: insert operation text is "
+                    "not a string"
+                )
+        else:
+            raise ValueError(
+                f"DERIVATION_EDIT_OP_UNKNOWN: unsupported edit operation {op.op!r}"
+            )
+    replayed = apply_edit_script(source_text, script)
+    if replayed != target_text:
+        raise ValueError(
+            "DERIVATION_REPLAY_MISMATCH: edit script does not reproduce the "
+            "provided target text byte-for-byte"
+        )
+    coverage = copied / len(target_text) if target_text else 1.0
+    if script.copy_coverage != coverage:
+        raise ValueError(
+            "DERIVATION_COVERAGE_ACCOUNTING_MISMATCH: edit script coverage does "
+            "not equal the copied target-byte count"
+        )
+    if coverage < TEXTUAL_COPY_COVERAGE_MIN:
+        raise ValueError(
+            "DERIVATION_COPY_COVERAGE_BELOW_MINIMUM: target text is not a "
+            "sufficiently bounded derivation of the source"
+        )
 
 
 def apply_edit_script(source_text: str, script: EditScript) -> str:
@@ -357,16 +443,20 @@ def build_textual_edge(
     *,
     source: FiProvision,
     target: FiProvision,
+    source_text: str,
+    target_text: str,
     script: EditScript,
     corpus_version: str,
 ) -> dict[str, JsonValue]:
     """A byte-reproducible TEXTUAL derivation: ``verified_textual_derivation``.
 
     The STRONG side of the §25.3 matrix — ``legal_state`` / ``delta_verified`` /
-    ``effect_execution_authorization=true``. The caller MUST have already replayed ``script``
-    over ``source.normalized_text`` and confirmed it reproduces
-    ``target.normalized_text`` byte-for-byte. The edge body CARRIES the
-    ``edit_script_id`` + both text hashes so the claim is checkable, not asserted.
+    ``effect_execution_authorization=true``. The concrete source and target
+    bytes are required so this authority boundary can independently validate
+    the script's hashes, content id, replay output, and coverage. A caller's
+    prior replay claim is evidence only; it is not trusted as authority. The edge
+    body CARRIES the ``edit_script_id`` + both text hashes so the claim is
+    checkable, not asserted.
 
     CRITICAL non-conflation: ``effective_scope`` explicitly records what this
     edge does and does NOT mean — shared bytes, NOT lineage / conformance /
@@ -377,6 +467,7 @@ def build_textual_edge(
     a projection row may never hard-code replay authority; only a grant carrier
     may). The forbidden shortcuts name the exact crossings this builder must never
     take — the byte match is the ONLY authority, never a resemblance or a cite."""
+    _require_verified_edit_script(source_text, target_text, script)
     authorization = ExecutionAuthorization(
         executable=True,
         effect_execution_authorization=True,
@@ -631,7 +722,12 @@ def classify_textual(
     if replay_ok and verbatim_enough:
         result.textual.append(
             build_textual_edge(
-                source=source, target=target, script=script, corpus_version=corpus_version
+                source=source,
+                target=target,
+                source_text=src_text,
+                target_text=tgt_text,
+                script=script,
+                corpus_version=corpus_version,
             )
         )
         return result

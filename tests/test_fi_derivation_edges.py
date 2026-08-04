@@ -30,11 +30,17 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import cast
 
+import pytest
+
 from lawvm.finland.references.derivation_edges import (
     DerivationKind,
+    EditOp,
+    EditScript,
     FiProvision,
+    build_textual_edge,
     classify_relationships,
     classify_textual,
+    compute_edit_script,
 )
 from lawvm.finland.references.eu_transposition import (
     TranspositionStatus,
@@ -180,6 +186,39 @@ def test_textual_is_legal_state_and_byte_reproducible() -> None:
         "eu_conformance",
         "citation",
     ]
+
+
+def test_direct_textual_edge_builder_rejects_unverified_script() -> None:
+    """The legal-state builder must verify a caller-supplied script itself."""
+    source = _act_a_voimaantulo()
+    target = _act_b_voimaantulo()
+    source_text = source.normalized_text
+    target_text = target.normalized_text
+    script = compute_edit_script(source_text, target_text)
+    corrupted_ops = list(script.ops)
+    for index, op in enumerate(corrupted_ops):
+        if op.op == "copy" and op.end - op.start > 1:
+            corrupted_ops[index] = EditOp(
+                op="copy", start=op.start, end=op.end - 1
+            )
+            break
+    corrupted = EditScript(
+        ops=tuple(corrupted_ops),
+        source_text_hash=script.source_text_hash,
+        target_text_hash=script.target_text_hash,
+        copy_coverage=script.copy_coverage,
+        edit_script_id=script.edit_script_id,
+    )
+
+    with pytest.raises(ValueError, match="DERIVATION_SCRIPT_ID_MISMATCH"):
+        build_textual_edge(
+            source=source,
+            target=target,
+            source_text=source_text,
+            target_text=target_text,
+            script=corrupted,
+            corpus_version=CV,
+        )
 
 
 def test_citation_is_surface_plane_never_legal_state() -> None:
