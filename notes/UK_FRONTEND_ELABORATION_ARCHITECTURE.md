@@ -1759,3 +1759,12 @@ rejects the operation under its normal ``uk_apply_no_write`` receipt while the
 specific decode residual remains available for diagnosis. Production-path
 regressions cover invalid JSON and a JSON array, and retain the existing valid
 table-row selector as the negative control.
+
+### v128 table-row replacement validates numeric selector fields (2026-08-05)
+
+The source-owned table-row replacement resolver now treats a non-numeric
+``column_index`` as an ``invalid_selector`` residual instead of raising during
+geometry resolution. Replay emits the existing blocking row-replacement
+adjudication with the bounded raw field witness and leaves the table unchanged.
+A full replay regression covers the JSON-valid malformed carrier, while the
+existing two-row replacement remains the valid control.

@@ -1607,7 +1607,16 @@ def resolve_uk_table_entry_row_replace_span(
     table = tables[0]
     expanded_rows = expanded_uk_table_rows_with_physical_index(table)
     matches_by_anchor: list[_UKTableRelatingAnchorMatches] = []
-    source_column_index = int(selector.get("column_index") or 0)
+    try:
+        source_column_index = int(selector.get("column_index") or 0)
+    except (TypeError, ValueError):
+        return result(
+            None,
+            None,
+            None,
+            "invalid_selector",
+            {"column_index_raw": str(selector.get("column_index") or "")[:120]},
+        )
     if selector_mode == "relating_entry_column" and source_column_index < 1:
         return result(None, None, None, "invalid_selector", {"column_index": source_column_index})
     for relating_norm, relating_variants in relating_anchor_variants:

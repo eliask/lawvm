@@ -860,6 +860,79 @@ def test_replay_uk_ops_emit_mutation_event_for_table_row_replace() -> None:
     assert event.reason_code == "source_owned_table_entry_selector"
 
 
+def test_replay_accounts_malformed_table_row_replace_column_index() -> None:
+    """A JSON-valid but non-numeric column field remains a typed residual."""
+
+    statute = IRStatute(
+        statute_id="asc/2021/1",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="159",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="5",
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.TABLE,
+                                    children=(
+                                        IRNode(
+                                            kind=IRNodeKind.ROW,
+                                            children=(
+                                                IRNode(kind=IRNodeKind.CELL, text="Alpha entry"),
+                                                IRNode(kind=IRNodeKind.CELL, text="Alpha detail"),
+                                            ),
+                                        ),
+                                        IRNode(
+                                            kind=IRNodeKind.ROW,
+                                            children=(
+                                                IRNode(kind=IRNodeKind.CELL, text="Beta entry"),
+                                                IRNode(kind=IRNodeKind.CELL, text="Beta detail"),
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+    selector = {
+        "selector_mode": "relating_entry_column",
+        "relating_texts": ("Alpha entry", "Beta entry"),
+        "column_index": "not-an-integer",
+    }
+    op = LegalOperation(
+        op_id="uk-test-malformed-table-row-replace-column",
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "159"), ("subsection", "5"))),
+        payload=IRNode(
+            kind=IRNodeKind.ROW,
+            children=(IRNode(kind=IRNodeKind.CELL, text="Replacement"),),
+        ),
+        source=_source(),
+        sequence=1,
+        provenance_tags=(f"table_row_replace_selector:{json.dumps(selector)}",),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(statute, [op], adjudications_out=adjudications)
+
+    assert replayed == statute
+    assert len(adjudications) == 1
+    assert adjudications[0].kind == "uk_replay_table_entry_row_replace_unresolved"
+    assert adjudications[0].detail["reason_code"] == "invalid_selector"
+    assert adjudications[0].detail["column_index_raw"] == "not-an-integer"
+    assert adjudications[0].detail["strict_disposition"] == "block"
+
+
 def _table_child_list_statute(metadata: str | None) -> IRStatute:
     cell_attrs = (
         {"source_ordered_list_units_json": metadata}
