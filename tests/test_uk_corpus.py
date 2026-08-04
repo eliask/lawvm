@@ -213,6 +213,19 @@ def test_http_preserves_retryable_status_after_exhaustion(monkeypatch) -> None:
     assert attempts == 3
 
 
+def test_http_does_not_hide_unexpected_fetch_failures(monkeypatch) -> None:
+    def fail_with_programming_error(_request: object, *, timeout: float) -> object:
+        del timeout
+        raise RuntimeError("simulated urlopen programming failure")
+
+    monkeypatch.setattr(acquire_uk_corpus, "urlopen", fail_with_programming_error)
+
+    with pytest.raises(RuntimeError, match="simulated urlopen programming failure"):
+        acquire_uk_corpus._HTTP(delay=0).get_with_status(
+            "https://example.invalid/eur/data.csv"
+        )
+
+
 def test_enumerate_type_rejects_an_unavailable_page_instead_of_truncating(
     monkeypatch,
 ) -> None:

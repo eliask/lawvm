@@ -1428,3 +1428,13 @@ Synthetic production-path tests cover the accepted empty feed and the
 zero-page-with-entry rejection. The live feed probe is the real-corpus
 witness; the next end-to-end run will qualify its occurrence count across all
 primary types.
+
+### v101 fail-loud HTTP exception boundary (2026-08-05)
+
+The corpus HTTP seam now catches only the named ``HTTPError`` and ``URLError``
+transport paths it owns. An unexpected exception from ``urlopen`` is no longer
+converted into an indistinguishable statusless missing page; it propagates to
+the caller so a programming or integration failure cannot narrow the source
+manifest silently. The existing retry/status behavior for HTTP and URL errors
+is unchanged. A production-path regression drives an unexpected ``RuntimeError``
+through ``_HTTP.get_with_status`` and asserts that it remains visible.

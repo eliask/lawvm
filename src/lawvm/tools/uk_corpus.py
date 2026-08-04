@@ -332,11 +332,6 @@ class _HTTP:
                     time.sleep(min(2**attempt * 0.5, 15))
                     continue
                 return None, None
-            except Exception:
-                if attempt <= _MAX_RETRIES:
-                    time.sleep(min(2**attempt * 0.5, 15))
-                    continue
-                return None, None
         return None, last_retryable_status
 
     def get(self, url: str) -> Optional[bytes]:
