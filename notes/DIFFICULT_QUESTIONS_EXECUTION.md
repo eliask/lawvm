@@ -575,6 +575,40 @@ Cross-jurisdiction sequencing is tracked by typed boundary rather than a jurisdi
 [FRONTEND_MATURITY_BY_WAIST.md](FRONTEND_MATURITY_BY_WAIST.md). Its classifications are
 conservative implementation accounts, never replay authority.
 
+## Current-head evidence and finite-selection disposition (2026-08-04)
+
+The current-head Finland run is bound to LawVM `688f9f064689a73bffb1a4984c2f4eac87659dda`,
+corpus manifest `data/finland/bench_corpus.csv` (`sha256:1e42b9c1b2c30c7abe1af2cdb29c695fb5bfb2b450f0831bd85941e1563ca8c8`), and log
+`/tmp/lawvm_bench_current_HEAD_688f9f064.log` (`sha256:57a4476950e5a462c096a74c2185f70fabadab5f7ce1aec35f3543aba8410968`). It scored 3,544 statutes (structural 97.33%, Levenshtein 99.44%), with one `NO_TRUTH` exclusion (`2017/368`) and one crash (`1998/238`, `fi_cross_act_commencement_target_unqualified`). The run is evidence only; the crash remains an investigation item.
+
+The crash is source-frontier evidence, not a replay repair candidate: `2000/588` names annex 3 §1 of
+`1998/238` (with `1999/1195` as the intervening amendment), while those source XML documents expose
+only attachment links to PDFs and no addressable annex tree. Until an authoritative attachment lane
+supplies the target and replacement, the blocking residual is the source-faithful result.
+
+The exact-head read-only census refresh is bound by artifact digests: parser
+`db133d60574740066c74002729d550059b21f5539b2c540f076cab5b2a4bf589` (48,022 scanned, 32,358
+amendments, 31,035 clean, 1,323 dropped); scope
+`4a18bf2a7c9b6711a5275eeaef9a11173fc12faabebe9b77255b7a6c4e51445c` (31,557 pre-fix rows,
+31,425 evidence, 132 residual over 3,545 succeeded statutes); fallback no-replay
+`67a2cce8190378d01c64248027acbd43d5d52d50c57ca28db2e2374978958c9f`; and fallback replay/PIT
+`46531ce55e413401610f6df7c2c8d43a413a43c7bec840b6a24f3dffbb47401c` (495 load-bearing rows,
+388 PIT versions, 59 source-unavailable, 31 no canonical operation, 12 landed-without-PIT,
+1 operation failure, 4 not indexed, zero replay failures). The top impact families are undecodable
+insertion continuation/tail and out-of-scope insertion/target-position shapes; they remain typed
+residual work, not authority candidates. The FI CTSF gate is `PASS` with no billable or typed moves
+(`846b9da61925315d527a05b49be58f7be5f1c8781a0142731d66bd16c7d4ce6a`).
+
+The `.tmp/finite_selection_algebra/` bundle remains a non-normative discovery artifact. An adversarial
+review rejected normative or production landing: unresolved event references can appear resolved;
+the trust anchor omits policy/override roots; FI’s last-day temporary/background handoff and detached
+expiry horizons are not represented; tombstone/placeholder projection and branch choice are unproved;
+root domains need a semantic crosswalk; and per-address cells do not prove migration or tree-boundary
+coherence. Bank only a test-only RC0-cell crosswalk (fact population/status/selected node, never root
+byte equality), with one synthetic and one real fixed-date singleton plus expected-unsupported witnesses
+for those cases. Stop if it needs raw text, oracle policy, branch/migration synthesis, a public schema,
+or heterogeneous populations.
+
 ## Saved evaluation artifacts
 
 - Run CSV: `data/bench_runs/20260715T1602_integrated-20260715.csv`
