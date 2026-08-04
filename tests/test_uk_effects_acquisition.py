@@ -8,8 +8,10 @@ import pytest
 
 from lawvm.uk_legislation import effects
 from lawvm.uk_legislation.effects import (
+    UKXmlAcquisitionError,
     UKEffectsFeedAcquisitionError,
     fetch_effects_for_statute,
+    fetch_metadata_for_statute,
 )
 
 
@@ -21,6 +23,57 @@ def _feed(*, total_pages: str, body: str = "") -> bytes:
         f'<feed xmlns:leg="{_LEG_NS}">'
         f"<leg:totalPages>{total_pages}</leg:totalPages>{body}</feed>"
     ).encode()
+
+
+def _metadata_xml(*, number_of_provisions: str = "0") -> bytes:
+    return (
+        "<Legislation NumberOfProvisions=\""
+        + number_of_provisions
+        + "\"><MetaData><Title>"
+        + ("A sufficiently long metadata title for the XML acquisition gate." * 2)
+        + "</Title></MetaData></Legislation>"
+    ).encode()
+
+
+def test_fetch_metadata_for_statute_writes_only_gate_admitted_xml(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    payload = _metadata_xml()
+    monkeypatch.setattr(effects, "_download_bytes", lambda _url: payload)
+    dest = tmp_path / "nested" / "metadata.xml"
+
+    fetch_metadata_for_statute("ukpga/2020/17", dest)
+
+    assert dest.read_bytes() == payload
+
+
+@pytest.mark.parametrize(
+    ("payload", "status"),
+    [
+        (b"<html><body>" + (b"temporary error " * 12) + b"</body></html>", "non_xml"),
+        (b"<Legislation>" + (b"truncated " * 20), "xml_parse_error"),
+        (b"<Legislation/>", "too_small"),
+    ],
+)
+def test_fetch_metadata_for_statute_rejects_unadmitted_xml_without_overwriting(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    payload: bytes,
+    status: str,
+) -> None:
+    dest = tmp_path / "metadata.xml"
+    prior = _metadata_xml(number_of_provisions="4")
+    dest.write_bytes(prior)
+    monkeypatch.setattr(effects, "_download_bytes", lambda _url: payload)
+
+    with pytest.raises(UKXmlAcquisitionError) as caught:
+        fetch_metadata_for_statute("ukpga/2020/17", dest)
+
+    error = caught.value
+    assert error.state.error_code == status
+    assert error.url.endswith("/ukpga/2020/17/data.xml")
+    assert dest.read_bytes() == prior
 
 
 def test_fetch_effects_for_statute_validates_each_page_before_writing(

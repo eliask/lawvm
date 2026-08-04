@@ -18,6 +18,10 @@ from lawvm.uk_legislation.affecting_class import (
     affecting_class_slug,
     is_affecting_class_recognized,
 )
+from lawvm.uk_legislation.source_state import (
+    UKStatuteXmlAcquisitionState,
+    classify_uk_statute_xml_acquisition,
+)
 
 _LEG_BASE = "https://www.legislation.gov.uk"
 _USER_AGENT = LAWVM_USER_AGENT
@@ -100,6 +104,25 @@ _UK_WIDE_AFFECTED_CLASSES = frozenset(
         "EnglandAndWalesAct",
     }
 )
+
+
+class UKXmlAcquisitionError(ValueError):
+    """A downloaded UK XML response failed the cache-admission gate.
+
+    The legacy metadata writer used to persist every transport-successful body,
+    including HTML error pages and truncated XML.  Carry the typed acquisition
+    state and URL on the exception so callers can distinguish source pathology
+    from transport failure without re-fetching the response.
+    """
+
+    def __init__(self, *, url: str, state: UKStatuteXmlAcquisitionState) -> None:
+        self.url = url
+        self.state = state
+        status = state.error_code or state.acquisition_status.value
+        detail = f"UK XML acquisition rejected ({status}) for {url}"
+        if state.parse_error:
+            detail = f"{detail}: {state.parse_error}"
+        super().__init__(detail)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1045,8 +1068,17 @@ def _download_bytes(url: str) -> bytes:
 
 
 def _download_file(url: str, dest: Path) -> None:
-    """Download a file with User-Agent header."""
-    dest.write_bytes(_download_bytes(url))
+    """Download an XML file only after it passes the shared source gate.
+
+    This private seam is used by the legacy metadata fetcher and by the
+    standalone replay utility.  Validate before touching ``dest`` so a 200
+    HTML error page or truncated response cannot become persisted source state.
+    """
+    data = _download_bytes(url)
+    state = classify_uk_statute_xml_acquisition(data)
+    if not state.available:
+        raise UKXmlAcquisitionError(url=url, state=state)
+    dest.write_bytes(data)
 
 
 def load_effects_for_statute_from_raw(raw_dir: Path) -> list[UKEffectRecord]:

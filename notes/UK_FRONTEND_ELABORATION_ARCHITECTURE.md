@@ -1546,3 +1546,19 @@ Synthetic production-path tests cover legacy-file rejection, archive fetch
 rejection, cache replacement, the exact size boundary with valid XML, and
 metadata-only acceptance. Existing threshold and source-witness contracts are
 preserved; only the unproved body admission was tightened.
+
+### v111 legacy metadata XML writer gate (2026-08-05)
+
+The legacy ``fetch_metadata_for_statute`` writer and the standalone replay
+utility now share the same ``UKStatuteXmlAcquisitionState`` admission boundary
+as corpus, single-statute, and affecting-act prefetch. ``_download_file``
+validates the response before touching its destination, and raises the typed
+``UKXmlAcquisitionError`` with the URL and source-status carrier when a 200
+response is HTML, too small, a multiple-choice page, or malformed XML. A
+rejected response therefore cannot overwrite a previously valid metadata file
+or enter a replay utility's cache. Metadata-only envelopes remain admitted
+source evidence, preserving the distinction between acquisition validity and
+replay-base usability.
+
+Production-path tests cover a valid metadata write and malformed, non-XML, and
+too-small responses that preserve the prior file byte-for-byte.
