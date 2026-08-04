@@ -11989,7 +11989,8 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         description=(
             "Fetch a statute's enacting clause (johtolause) from the corpus and "
             "dump everything needed to diagnose how that ONE clause parses: the "
-            "normalized text, the parser_lane + grammar_decline_reason, the "
+            "normalized text, the parser_lane + grammar_decline_reason and "
+            "bounded decline source witness, the "
             "OLD-vs-NEW surface-model comparison, and the no-silent-drop totality "
             "predicate (n_ops + flagged drops). Read-only, deterministic; composes "
             "the existing parser APIs (no re-implementation)."

@@ -397,7 +397,7 @@ def test_census_json_is_deterministic_and_complete(_census) -> None:
     j1 = result_to_json(_census)
     j2 = result_to_json(_census)
     assert j1 == j2
-    assert j1["schema"] == "fi_fallback_coverage_census.v2"
+    assert j1["schema"] == "fi_fallback_coverage_census.v3"
     assert j1["partition_ok"] is True
     assert set(j1["buckets"]) == set(FALLBACK_COVERAGE_BUCKETS)
     assert sum(j1["buckets"].values()) == j1["total_fallback_firings"]
@@ -410,6 +410,10 @@ def test_census_json_is_deterministic_and_complete(_census) -> None:
         == j1["load_bearing_candidate_op_count"]
     )
     assert len(j1["load_bearing_rows"]) == j1["buckets"]["LOAD_BEARING"]
+    assert all(
+        "grammar_decline_evidence" in row
+        for row in j1["load_bearing_rows"]
+    )
     assert sum(
         row["candidate_op_count"] for row in j1["load_bearing_rows"]
     ) == j1["load_bearing_candidate_op_count"]

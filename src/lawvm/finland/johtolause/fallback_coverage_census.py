@@ -25,7 +25,8 @@ lane is ``legacy_reference_fallback`` into exactly one of three coverage buckets
     ``MIGRATABLE`` TODO set. The fallback is genuinely doing operative work the
     deterministic grammar cannot reproduce, so it is legitimately RETAINED. This
     is the deletion-blocking residue the goal names — and now each firing carries
-    a per-statute witness (its op count + generalized decline reason).
+    a per-statute witness (its op count, generalized decline reason, and bounded
+    normalized-source snippet).
   * ``MIGRATABLE`` — a firing the grammar COULD own byte-identically /
     oracle-correctly but does not yet (a real TODO, NOT yet retained-with-
     evidence). Because the grammar declined, "could own" cannot be soundly
@@ -40,7 +41,8 @@ The witness method is production-faithful: it runs the real production entrypoin
 ``parse_clause`` (not a helper) over every statute, reads ``parser_lane`` and
 ``parsed_ops`` off the returned :class:`~...api.ClauseParseResult`, and partitions
 on those two observable production outputs. The op count is the load-bearing
-witness; the generalized decline reason is the per-firing provenance label.
+witness; the generalized decline reason and bounded source snippet are per-firing
+provenance evidence.
 
 The optional ``include_replay_impact`` pass then reverses the existing amendment
 index, replays each distinct affected parent once through the production Finland
@@ -61,6 +63,7 @@ from itertools import islice
 from typing import Callable, Iterable, Iterator, Mapping, Sequence, TypeVar
 
 from lawvm.finland.johtolause.fallback_residue import generalize_decline_reason
+from lawvm.finland.parser_facade import GrammarDeclineEvidence
 
 _PoolInput = TypeVar("_PoolInput")
 _PoolOutput = TypeVar("_PoolOutput")
@@ -293,6 +296,7 @@ class FallbackCoverageScanRow:
     candidate_op_count: int
     generalized_reason: str
     candidate_op_kind_counts: tuple[tuple[str, int], ...]
+    grammar_decline_evidence: GrammarDeclineEvidence | None = None
 
 
 def _scan_one(sid: str) -> FallbackCoverageScanRow | None:
@@ -332,6 +336,7 @@ def _scan_one(sid: str) -> FallbackCoverageScanRow | None:
         candidate_op_count=n_ops,
         generalized_reason=reason,
         candidate_op_kind_counts=tuple(sorted(op_kinds.items())),
+        grammar_decline_evidence=result.grammar_decline_evidence,
     )
 
 
@@ -758,7 +763,7 @@ def result_to_json(result: FallbackCoverageResult) -> dict:
     """Render the census result as a deterministic, machine-readable dict."""
     replay_impact_rows = result.load_bearing_replay_impact_rows
     return {
-        "schema": "fi_fallback_coverage_census.v2",
+        "schema": "fi_fallback_coverage_census.v3",
         "total_with_johtolause": result.total_with_johtolause,
         "total_fallback_firings": result.total_fallback_firings,
         "buckets": {b: result.buckets[b] for b in FALLBACK_COVERAGE_BUCKETS},
@@ -789,6 +794,11 @@ def result_to_json(result: FallbackCoverageResult) -> dict:
                 "candidate_op_kind_counts": [
                     [kind, count] for kind, count in row.candidate_op_kind_counts
                 ],
+                "grammar_decline_evidence": (
+                    row.grammar_decline_evidence.to_detail()
+                    if row.grammar_decline_evidence is not None
+                    else None
+                ),
             }
             for row in result.load_bearing_rows
         ],

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from lawvm.finland.parser_facade import (
+    GrammarDeclineEvidence,
     ParserFacade,
     ParserLane,
     grammar_primary_enabled,
@@ -44,3 +45,44 @@ def test_parse_tokens_production_grammar_owned_by_default() -> None:
     result = parse_tokens_production(tokens, jolloin_renumber_pairs=jolloin or None)
     assert result.parser_lane == "grammar_owned"
     assert result.clause.consumed_count > 0
+
+
+def test_parse_tokens_production_decline_carries_source_witness() -> None:
+    text = "lisätään sanottuun pykälään uusi 3 momentti seuraavasti:"
+    raw = tokenize(text)
+    tokens, jolloin = apply_annotations_with_jolloin_pairs(raw)
+
+    result = parse_tokens_production(
+        tokens,
+        jolloin_renumber_pairs=jolloin or None,
+        source_text=text,
+    )
+
+    assert result.parser_lane == "legacy_reference_fallback"
+    assert result.grammar_decline_reason
+    evidence = result.grammar_decline_evidence
+    assert isinstance(evidence, GrammarDeclineEvidence)
+    assert evidence.reason == result.grammar_decline_reason
+    assert evidence.source_snippet == text
+    assert evidence.source_snippet_truncated is False
+    assert evidence.to_detail()["source_snippet"] == text
+
+
+def test_decline_source_witness_is_bounded() -> None:
+    text = (
+        "lisätään sanottuun pykälään uusi 3 momentti seuraavasti: "
+        + ("pitkä lähdejatke " * 80)
+    )
+    raw = tokenize(text)
+    tokens, jolloin = apply_annotations_with_jolloin_pairs(raw)
+
+    result = parse_tokens_production(
+        tokens,
+        jolloin_renumber_pairs=jolloin or None,
+        source_text=text,
+    )
+
+    evidence = result.grammar_decline_evidence
+    assert evidence is not None
+    assert len(evidence.source_snippet) == 400
+    assert evidence.source_snippet_truncated is True
