@@ -7,7 +7,13 @@ from typing import Any, cast
 
 import pytest
 
-from lawvm.core.ir import LegalAddress, LegalOperation, ProvisionVersion, ScopePredicate
+from lawvm.core.ir import (
+    LegalAddress,
+    LegalOperation,
+    ProvisionVersion,
+    ScopePredicate,
+    TextSelector,
+)
 from lawvm.core.provenance import compute_source_anchor
 from lawvm.core.semantic_types import FacetKind, StructuralAction
 from lawvm.core.canonical_intent import FacetTarget, NodeTarget
@@ -71,6 +77,12 @@ class TestLegalOperationTypedAction:
         op = _make_op(StructuralAction.REPLACE)
         with pytest.raises((FrozenInstanceError, TypeError)):
             cast(Any, op).notes = ["mutated"]
+
+
+class TestTextSelectorOccurrenceMode:
+    def test_first_is_a_typed_occurrence_mode(self) -> None:
+        selector = TextSelector(match_text="anchor", occurrence_mode="First")
+        assert selector.occurrence_mode == "First"
 
 
 class TestCanonicalIntentEnumNormalization:
