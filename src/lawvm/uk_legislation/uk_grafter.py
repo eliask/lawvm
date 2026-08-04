@@ -1545,11 +1545,37 @@ def _is_zombie(el: ET._Element, force_active: bool = False, pit_date: Optional[s
         for child in el
         if _tag(child).lower() in _ZOMBIE_LOCAL_TEXT_STRUCTURAL_TAGS
     )
-    if structural_children and all(
-        _is_zombie(child, False, pit_date) for child in structural_children
+    if (
+        structural_children
+        and _local_nonstructural_content_is_label_only(el)
+        and all(
+            _is_zombie(child, False, pit_date) for child in structural_children
+        )
     ):
         return True
     return False
+
+
+def _local_nonstructural_content_is_label_only(el: ET._Element) -> bool:
+    """Return whether a wrapper has only heading/number metadata outside legal children.
+
+    The all-descendants recovery below is intentionally narrow: a ``Part`` or
+    ``Pblock`` may be empty apart from ``Number``/``Title`` labels while all of
+    its legal structural children are repealed shells.  A direct ``Text`` (or
+    another non-label element), however, is substantive local law and must
+    keep the wrapper visible even when its structural children are zombies.
+    """
+
+    if (el.text or "").strip():
+        return False
+    for child in el:
+        child_tag = _tag(child).lower()
+        if child_tag not in _ZOMBIE_LOCAL_TEXT_STRUCTURAL_TAGS:
+            if child_tag not in _ZOMBIE_LOCAL_TEXT_SKIP_TAGS:
+                return False
+        if child.tail and child.tail.strip():
+            return False
+    return True
 
 
 def _all_structural_descendants_zombie(

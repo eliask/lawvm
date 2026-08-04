@@ -67,6 +67,29 @@ def test_is_zombie_classifies_container_with_only_repealed_wrapped_children() ->
     assert _is_zombie(el)
 
 
+def test_is_zombie_keeps_substantive_wrapper_text_with_repealed_children() -> None:
+    """A direct legal text child prevents structural-wrapper elision."""
+
+    el = _xml_elem(
+        """\
+<Part xmlns="http://www.legislation.gov.uk/namespaces/legislation">
+  <Number>Part II</Number>
+  <Title>Registered offices</Title>
+  <Text>Substantive text retained by the source.</Text>
+  <Pblock>
+    <Title>Situation of registered office</Title>
+    <P1 Status="Repealed">
+      <Pnumber>9</Pnumber>
+      <P1para><Text>. . .</Text></P1para>
+    </P1>
+  </Pblock>
+</Part>
+"""
+    )
+
+    assert not _is_zombie(el)
+
+
 def test_extract_eid_map_elides_container_with_only_repealed_wrapped_children() -> None:
     xml = b"""\
 <Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation">
@@ -97,6 +120,43 @@ def test_extract_eid_map_elides_container_with_only_repealed_wrapped_children() 
     assert any(
         observation["rule_id"]
         == "uk_oracle_all_structural_descendants_zombie_elided"
+        for observation in data["oracle_identity_observations"]
+    )
+
+
+def test_extract_eid_map_keeps_substantive_wrapper_text_with_repealed_children() -> None:
+    xml = b"""\
+<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation">
+  <Schedules>
+    <Schedule id="schedule-1">
+      <Number>Schedule 1</Number>
+      <ScheduleBody>
+        <Part id="schedule-part-II">
+          <Number>Part II</Number>
+          <Title>Registered offices</Title>
+          <Text>Substantive text retained by the source.</Text>
+          <Pblock>
+            <Title>Situation of registered office</Title>
+            <P1 id="schedule-paragraph-9" Status="Repealed">
+              <Pnumber>9</Pnumber>
+              <P1para><Text>. . .</Text></P1para>
+            </P1>
+          </Pblock>
+        </Part>
+      </ScheduleBody>
+    </Schedule>
+  </Schedules>
+</Legislation>
+"""
+
+    data = extract_eid_map_bytes(xml)
+
+    assert "schedule-part-II" in set(data["eid_map"].values())
+    assert not any(
+        observation["rule_id"]
+        == "uk_oracle_all_structural_descendants_zombie_elided"
+        and observation["xml_tag"].lower() == "part"
+        and "schedule-part-II" in observation["physical_path_key"]
         for observation in data["oracle_identity_observations"]
     )
 

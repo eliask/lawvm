@@ -1280,3 +1280,16 @@ hash/provision witness are green. This closes one deterministic historical gap;
 it does not promote the entire manual-claim store or imply that remaining
 source-feed omissions are safe to infer. Residual work remains typed in the
 manual-frontier ledger and must be promoted claim-by-claim.
+
+### v92 structural-wrapper zombie guard (2026-08-04)
+
+The oracle identity projection now elides a structural wrapper whose legal
+children are all repealed/expired shells only when the wrapper's own
+non-structural content is label metadata (``Number``, ``Title``,
+``Pnumber``, or ``CommentaryRef``) and whitespace. A direct substantive
+``Text`` child is retained, even if every nested structural child is a zombie;
+this keeps source text from disappearing through a presentation cleanup.
+The existing observation ``uk_oracle_all_structural_descendants_zombie_elided``
+remains projection-only and grants no replay authority. Positive and negative
+synthetic witnesses plus the production ``extract_eid_map_bytes`` seam pin the
+guard and its no-elision edge.
