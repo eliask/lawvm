@@ -1516,3 +1516,17 @@ The production download regression seeds a fresh malformed current locator and
 proves that the native path fetches and replaces it; the direct gate witness
 proves the malformed response is rejected and never admitted as XML source
 state. No replay semantics or source-unproven recovery is introduced.
+
+### v109 single-statute XML cache parity (2026-08-05)
+
+The interactive ``uk-acquire`` surface now uses the same source boundary as
+``uk-corpus``. A fetched act body must pass the XML-content parse gate before
+it is stored, and an HTML or malformed cached locator is no longer treated as
+an available enacted/current source. The stable ``xml_parse_error`` result is
+returned to the typed acquisition report, while metadata-only XML remains
+cacheable source evidence.
+
+Production regressions cover both a 200/truncated response that is rejected
+without persistence and a fresh malformed enacted cache entry that is
+re-fetched and replaced. This keeps the two acquisition surfaces aligned
+without granting either one replay authority from cache presence alone.

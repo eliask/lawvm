@@ -31,7 +31,9 @@ from typing import Any
 from lawvm.core.http_identity import LAWVM_USER_AGENT
 from lawvm.uk_legislation.source_state import (
     UKSourceStatus,
+    UKStatuteXmlContentStatus,
     classify_uk_source_blob,
+    classify_uk_statute_xml_content,
     fetch_uk_multiple_choice_candidate_sources,
 )
 
@@ -226,14 +228,23 @@ def _source_fetch_error(data: bytes | None, http_status: int | None) -> str | No
         return source_state.source_state_status.value
     if not _is_storable_xml_source_blob(data):
         return "non_xml"
+    content_state = classify_uk_statute_xml_content(data)
+    if content_state.xml_content_status is UKStatuteXmlContentStatus.PARSE_ERROR:
+        return "xml_parse_error"
     return None
 
 
 def _source_cached_available(archive: Any, url: str) -> bool:
     if not archive.has(url):
         return False
-    source_state = classify_uk_source_blob(archive.get(url))
-    return source_state.source_state_status is UKSourceStatus.AVAILABLE
+    data = archive.get(url)
+    if data is None or not _is_storable_xml_source_blob(data):
+        return False
+    source_state = classify_uk_source_blob(data)
+    if source_state.source_state_status is not UKSourceStatus.AVAILABLE:
+        return False
+    content_state = classify_uk_statute_xml_content(data)
+    return content_state.xml_content_status is not UKStatuteXmlContentStatus.PARSE_ERROR
 
 
 def _fetch_multiple_choice_candidate_sources(

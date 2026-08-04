@@ -450,6 +450,55 @@ def test_acquire_statute_rejects_html_as_non_xml_source(monkeypatch) -> None:
     assert archive.store_calls == []
 
 
+def test_acquire_statute_rejects_malformed_xml_source(monkeypatch) -> None:
+    archive = _FakeArchive()
+    malformed = b"<Legislation>" + (b"truncated" * 20)
+
+    def fake_get(
+        url: str,
+        delay: float = 0.5,
+        last_time: list[float] | None = None,
+    ) -> tuple[bytes, int]:
+        del url, delay, last_time
+        return malformed, 200
+
+    monkeypatch.setattr("lawvm.uk_legislation.uk_acquire._http_get", fake_get)
+
+    report = acquire_statute("ukpga/1955/18", archive, enacted_only=True)
+
+    assert report.enacted_fetched is False
+    assert report.enacted_error == "xml_parse_error"
+    assert archive.store_calls == []
+
+
+def test_acquire_statute_reacquires_malformed_cached_enacted_xml(monkeypatch) -> None:
+    statute_id = "ukpga/2020/17"
+    enacted_url = f"https://www.legislation.gov.uk/{statute_id}/enacted/data.xml"
+    malformed = b"<Legislation>" + (b"truncated" * 20)
+    valid = b"<Legislation>" + (b"recovered" * 20) + b"</Legislation>"
+    archive = _FakeArchive(existing={enacted_url})
+    archive._data[enacted_url] = malformed
+    calls: list[str] = []
+
+    def fake_get(
+        url: str,
+        delay: float = 0.5,
+        last_time: list[float] | None = None,
+    ) -> tuple[bytes, int]:
+        del delay, last_time
+        calls.append(url)
+        return valid, 200
+
+    monkeypatch.setattr("lawvm.uk_legislation.uk_acquire._http_get", fake_get)
+
+    report = acquire_statute(statute_id, archive, enacted_only=True)
+
+    assert report.enacted_fetched is True
+    assert report.enacted_already_cached is False
+    assert calls == [enacted_url]
+    assert archive._data[enacted_url] == valid
+
+
 def test_acquire_statute_fetches_multiple_choices_leaf_candidates(monkeypatch) -> None:
     archive = _FakeArchive()
     ambiguity_blob = b"""<div id="content">
