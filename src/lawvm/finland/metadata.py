@@ -8,13 +8,15 @@ from __future__ import annotations
 
 import calendar
 import copy
+import contextvars
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
 import datetime as dt
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
-from functools import lru_cache
-from typing import Iterator, List, Literal, Optional, Protocol, Set, Tuple, cast, runtime_checkable
+from functools import lru_cache, wraps
+from typing import Callable, Iterator, Iterable, List, Literal, Optional, ParamSpec, Protocol, Set, Tuple, TypeVar, cast, runtime_checkable
 
 import lxml.etree as etree
 
@@ -91,6 +93,9 @@ _TYPO_TRANSLATION_TABLE: dict[int, str] = {
 }
 _NORMALIZE_FI_PARSE_TEXT_CACHE_MAX_CHARS = 4096
 _normalized_tree_text_cache: dict[tuple[int, int], str] = {}
+
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,6 +187,15 @@ _SEPARATE_COMMENCEMENT_INLINE_LIST_RE = re.compile(
     flags=re.IGNORECASE,
 )
 _PAREN_STATUTE_ID_RE = re.compile(r'\((?P<sid>\d{1,4}/\d{4})\)')
+# One owner for the separate-commencement clause family.  Selection uses this
+# classifier to batch the later-instrument witness lookup; effective-date
+# resolution uses the same compiled recognizer, so the two lanes cannot drift.
+_SEPARATE_COMMENCEMENT_CLAUSE_RE = compile_classifier_regex(
+    r'(?:Tämän|Taman|Lain|Asetuksen|Päätöksen)\s+voimaantulosta\s+säädetään\s+'
+    r'(?:valtioneuvoston\s+asetuksella|asetuksella|erikseen\s+lailla)',
+    flags=re.IGNORECASE,
+    classifier_id="fi.metadata.separate_commencement_clause",
+)
 # Parse-avoidance prefilter for the corpus-wide separate-commencement witness
 # scan. The typed extractor below can only emit witnesses from parenthesized
 # statute IDs, so sources without this byte shape cannot contribute rows.
@@ -1207,6 +1221,25 @@ def _statute_id_from_doc_number(tree: "etree._Element") -> str | None:
     )
 
 
+def _separate_commencement_target_statute_id(
+    tree: "etree._Element",
+    *,
+    entry_text: str | None = None,
+) -> str | None:
+    """Return the exact target id named by a deferred cross-source clause.
+
+    This is only a clause-family classifier plus the owning document identity;
+    it does not grant a date or replay authority.  The later typed witness
+    admission remains the sole owner of cross-source commencement.
+    """
+
+    if entry_text is None:
+        entry_text = _normalized_entry_into_force_text(tree)
+    if _SEPARATE_COMMENCEMENT_CLAUSE_RE.search(entry_text) is None:
+        return None
+    return _statute_id_from_doc_number(tree)
+
+
 def _date_from_fi_day_month_year_match(match: re.Match[str]) -> dt.date | None:
     return parse_fi_day_month_year(
         match.group("day"),
@@ -1401,13 +1434,56 @@ def _source_id_is_at_or_after_separate_commencement_target_year(
     return source_year is not None and source_year >= min_source_year
 
 
+_SEPARATE_COMMENCEMENT_BATCH: contextvars.ContextVar[
+    dict[str, tuple[SeparateCommencementLawWitness, ...]] | None
+] = contextvars.ContextVar(
+    "lawvm_separate_commencement_batch",
+    default=None,
+)
+
+
+@contextmanager
+def separate_commencement_witness_batch_scope() -> Iterator[None]:
+    """Enable a bounded replay-local cache for batched commencement witnesses."""
+
+    existing = _SEPARATE_COMMENCEMENT_BATCH.get()
+    if existing is not None:
+        yield
+        return
+    token = _SEPARATE_COMMENCEMENT_BATCH.set({})
+    try:
+        yield
+    finally:
+        _SEPARATE_COMMENCEMENT_BATCH.reset(token)
+
+
+def with_separate_commencement_witness_batch_scope(
+    function: Callable[_P, _R],
+) -> Callable[_P, _R]:
+    """Decorate a replay boundary with the bounded witness batch cache."""
+
+    @wraps(function)
+    def wrapped(*args: _P.args, **kwargs: _P.kwargs) -> _R:
+        with separate_commencement_witness_batch_scope():
+            return function(*args, **kwargs)
+
+    return wrapped
+
+
 @lru_cache(maxsize=256)
 def _separate_commencement_witnesses_for_target(
     target_statute_id: str,
 ) -> tuple[SeparateCommencementLawWitness, ...]:
+    normalized_target = _normalize_statute_id_for_separate_commencement_target(
+        target_statute_id
+    )
+    batch = _SEPARATE_COMMENCEMENT_BATCH.get()
+    if batch is not None and normalized_target is not None:
+        cached = batch.get(normalized_target)
+        if cached is not None:
+            return cached
     from lawvm.finland.corpus import get_corpus
 
-    normalized_target = _normalize_statute_id_for_separate_commencement_target(target_statute_id)
     target_citation = _target_statute_id_citation_bytes(target_statute_id)
     min_source_year = _statute_id_year_for_separate_commencement_scan(target_statute_id)
     if normalized_target is None or target_citation is None:
@@ -1497,10 +1573,131 @@ def separate_commencement_law_witness(
     those amendment acts under a shared fixed date. This helper resolves only
     that explicit list shape; absent or ambiguous witnesses stay unresolved.
     """
-    rows = _separate_commencement_witnesses_for_target(target_statute_id)
+    normalized_target = _normalize_statute_id_for_separate_commencement_target(
+        target_statute_id
+    )
+    batch = _SEPARATE_COMMENCEMENT_BATCH.get()
+    if batch is not None and normalized_target is not None:
+        rows = batch.get(normalized_target, ())
+    else:
+        rows = _separate_commencement_witnesses_for_target(target_statute_id)
     if len(rows) != 1:
         return None
     return rows[0]
+
+
+def separate_commencement_law_witnesses_for_targets(
+    target_statute_ids: Iterable[str],
+) -> dict[str, tuple[SeparateCommencementLawWitness, ...]]:
+    """Resolve several deferred-commencement targets in one source scan.
+
+    The single-target resolver remains the public compatibility surface for
+    callers that need one witness.  Replay selection already has a bounded set
+    of candidate acts, however; scanning the archive once for that set avoids
+    repeating the same read-only corpus walk for every pending act.  The
+    returned rows use the exact same typed extractor and ordering as the
+    single-target path, and are empty for missing/ambiguous targets rather than
+    granting any new authority.
+    """
+
+    normalized_targets = tuple(
+        dict.fromkeys(
+            normalized
+            for raw in target_statute_ids
+            if (normalized := _normalize_statute_id_for_separate_commencement_target(raw))
+        )
+    )
+    if not normalized_targets:
+        return {}
+    target_citations = {
+        target: _target_statute_id_citation_bytes(target)
+        for target in normalized_targets
+    }
+    target_years = {
+        target: _statute_id_year_for_separate_commencement_scan(target)
+        for target in normalized_targets
+    }
+    valid_targets = tuple(
+        target
+        for target in normalized_targets
+        if target_citations[target] is not None and target_years[target] is not None
+    )
+    if not valid_targets:
+        return {target: () for target in normalized_targets}
+
+    from lawvm.finland.corpus import get_corpus
+
+    corpus = get_corpus()
+    min_source_year = min(
+        target_years[target]
+        for target in valid_targets
+        if target_years[target] is not None
+    )
+    if isinstance(corpus, _BulkInternalScanSourceReader):
+        source_rows = corpus.iter_source_bytes_for_internal_scan(
+            min_year=min_source_year
+        )
+    else:
+        source_rows = (
+            (source_id, _read_source_for_separate_commencement_scan(corpus, source_id))
+            for source_id in tuple(sorted(corpus.list_statute_ids()))
+            if _source_id_is_at_or_after_separate_commencement_target_year(
+                source_id,
+                min_source_year,
+            )
+        )
+
+    witnesses_by_target: dict[str, list[SeparateCommencementLawWitness]] = {
+        target: [] for target in normalized_targets
+    }
+    for source_id, xml_bytes in source_rows:
+        if (
+            xml_bytes is None
+            or (
+                b"tulevat voimaan" not in xml_bytes
+                and b"tulee voimaan" not in xml_bytes
+            )
+        ):
+            continue
+        matching_targets_list: list[str] = []
+        for target in valid_targets:
+            citation = target_citations[target]
+            if citation is None:
+                continue
+            if citation not in xml_bytes:
+                continue
+            if not _source_id_is_at_or_after_separate_commencement_target_year(
+                source_id,
+                target_years[target],
+            ):
+                continue
+            matching_targets_list.append(target)
+        matching_targets = tuple(matching_targets_list)
+        if not matching_targets:
+            continue
+        tree = parse_corpus_xml(xml_bytes)
+        matching_set = frozenset(matching_targets)
+        for witness in _separate_commencement_witnesses_from_tree(
+            commencement_statute_id=source_id,
+            tree=tree,
+            source_bytes=xml_bytes,
+        ):
+            if witness.target_statute_id in matching_set:
+                witnesses_by_target[witness.target_statute_id].append(witness)
+
+    resolved = {
+        target: tuple(
+            sorted(
+                rows,
+                key=lambda row: (row.effective_date, row.commencement_statute_id),
+            )
+        )
+        for target, rows in witnesses_by_target.items()
+    }
+    batch = _SEPARATE_COMMENCEMENT_BATCH.get()
+    if batch is not None:
+        batch.update(resolved)
+    return resolved
 
 
 def _expand_section_range(start: str, end: str) -> Set[str]:
@@ -2984,14 +3181,12 @@ def _amendment_effective_date_with_step(
     ):
         return None, 'contingent_text'
     # lawvm-regex: owning_parser E-effective separate-commencement contingent discriminator (no date present)
-    if re.search(
-        r'(?:Tämän|Taman|Lain|Asetuksen|Päätöksen)\s+voimaantulosta\s+säädetään\s+'
-        r'(?:(?:valtioneuvoston\s+)?asetuksella|erikseen\s+lailla)',
-        full_text,
-        flags=re.IGNORECASE,
-    ):
+    if _SEPARATE_COMMENCEMENT_CLAUSE_RE.search(full_text) is not None:
+        target_id = _separate_commencement_target_statute_id(
+            tree,
+            entry_text=full_text,
+        )
         if resolve_separate_commencement:
-            target_id = _statute_id_from_doc_number(tree)
             if target_id is not None:
                 witness = separate_commencement_law_witness(target_id)
                 if witness is not None:

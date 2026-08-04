@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import functools
 import hashlib
+from collections import OrderedDict
+from contextlib import contextmanager
+import contextvars
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Optional
+from functools import wraps
+from typing import TYPE_CHECKING, Any, Callable, Iterator, Optional, ParamSpec, TypeVar
 
 import icontract
 
@@ -13,6 +17,137 @@ from lawvm.core.semantic_types import IRNodeKind
 
 if TYPE_CHECKING:
     from lawvm.core.ir import IRNode, IRStatute
+
+
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
+
+
+@dataclass(slots=True)
+class _StructuralHashScope:
+    """Replay-local cache for repeated hashes of immutable IRNode objects.
+
+    The cache stores the node alongside its digest so an ``id`` reuse can
+    never return a stale value.  It is intentionally bounded and is installed
+    only around one replay; no source root or prior replay tree survives the
+    boundary.  The cache is for repeated *top-level* hash requests.  The
+    canonical byte recipe remains unchanged, so cached values are byte-for-
+    byte identical to the uncached implementation.
+    """
+
+    max_entries: int
+    entries: OrderedDict[int, tuple["IRNode", str]]
+    max_fragment_bytes: int
+    fragments: OrderedDict[int, tuple["IRNode", bytes]]
+    fragment_bytes: int
+
+    @classmethod
+    def create(
+        cls,
+        max_entries: int,
+        max_fragment_bytes: int,
+    ) -> "_StructuralHashScope":
+        if max_entries <= 0:
+            raise ValueError("structural hash cache max_entries must be positive")
+        if max_fragment_bytes <= 0:
+            raise ValueError(
+                "structural hash fragment cache max_fragment_bytes must be positive"
+            )
+        return cls(
+            max_entries=max_entries,
+            entries=OrderedDict(),
+            max_fragment_bytes=max_fragment_bytes,
+            fragments=OrderedDict(),
+            fragment_bytes=0,
+        )
+
+    def get(self, node: "IRNode") -> str | None:
+        entry = self.entries.get(id(node))
+        if entry is None:
+            return None
+        if entry[0] is not node:
+            # A stale integer identity can only appear after eviction and
+            # object destruction; fail closed rather than trusting it.
+            del self.entries[id(node)]
+            return None
+        self.entries.move_to_end(id(node))
+        return entry[1]
+
+    def put(self, node: "IRNode", digest: str) -> None:
+        key = id(node)
+        self.entries[key] = (node, digest)
+        self.entries.move_to_end(key)
+        while len(self.entries) > self.max_entries:
+            self.entries.popitem(last=False)
+
+    def get_fragment(self, node: "IRNode") -> bytes | None:
+        entry = self.fragments.get(id(node))
+        if entry is None:
+            return None
+        if entry[0] is not node:
+            del self.fragments[id(node)]
+            return None
+        self.fragments.move_to_end(id(node))
+        return entry[1]
+
+    def put_fragment(self, node: "IRNode", fragment: bytes) -> None:
+        if len(fragment) > self.max_fragment_bytes:
+            return
+        key = id(node)
+        prior = self.fragments.pop(key, None)
+        if prior is not None:
+            self.fragment_bytes -= len(prior[1])
+        self.fragments[key] = (node, fragment)
+        self.fragment_bytes += len(fragment)
+        while self.fragment_bytes > self.max_fragment_bytes and self.fragments:
+            _old_key, old = self.fragments.popitem(last=False)
+            self.fragment_bytes -= len(old[1])
+
+
+_STRUCTURAL_HASH_SCOPE: contextvars.ContextVar[_StructuralHashScope | None] = (
+    contextvars.ContextVar("lawvm_structural_hash_scope", default=None)
+)
+
+
+@contextmanager
+def structural_subtree_hash_cache_scope(
+    *, max_entries: int = 8192
+) -> Iterator[None]:
+    """Enable a bounded, replay-local structural-hash cache.
+
+    IRNode is immutable, so an identity hit is exact.  The context is
+    deliberately explicit: callers that own a replay boundary can opt in,
+    and the reset in ``finally`` prevents long-running corpus runs from
+    retaining prior source trees.
+    """
+
+    existing = _STRUCTURAL_HASH_SCOPE.get()
+    if existing is not None:
+        yield
+        return
+    token = _STRUCTURAL_HASH_SCOPE.set(
+        _StructuralHashScope.create(
+            max_entries=max_entries,
+            max_fragment_bytes=4 * 1024 * 1024,
+        )
+    )
+    try:
+        yield
+    finally:
+        _STRUCTURAL_HASH_SCOPE.reset(token)
+
+
+def with_structural_subtree_hash_cache(
+    function: Callable[_P, _R],
+) -> Callable[_P, _R]:
+    """Decorate a replay boundary with the bounded structural-hash cache."""
+
+    @wraps(function)
+    def wrapped(*args: _P.args, **kwargs: _P.kwargs) -> _R:
+        with structural_subtree_hash_cache_scope():
+            return function(*args, **kwargs)
+
+    return wrapped
 
 
 def kind_for_tag(tag: str) -> IRNodeKind | None:
@@ -129,21 +264,61 @@ def structural_subtree_hash(node: Optional["IRNode"]) -> str:
     """
     if node is None:
         return ""
+    scope = _STRUCTURAL_HASH_SCOPE.get()
+    if scope is not None:
+        cached = scope.get(node)
+        if cached is not None:
+            return cached
+        cached_fragment = scope.get_fragment(node)
+        if cached_fragment is not None:
+            digest = hashlib.sha256(cached_fragment).hexdigest()
+            scope.put(node, digest)
+            return digest
     h = hashlib.sha256()
 
-    def _rec(n: "IRNode") -> None:
-        h.update(str(n.kind).encode("utf-8"))
-        h.update(b"\x00")
-        h.update((n.label or "").encode("utf-8"))
-        h.update(b"\x00")
-        h.update((n.text or "").encode("utf-8"))
-        h.update(b"\x01")
+    def _rec(n: "IRNode") -> bytes | None:
+        if scope is not None:
+            cached_fragment = scope.get_fragment(n)
+            if cached_fragment is not None:
+                h.update(cached_fragment)
+                return cached_fragment
+        header = (
+            str(n.kind).encode("utf-8")
+            + b"\x00"
+            + (n.label or "").encode("utf-8")
+            + b"\x00"
+            + (n.text or "").encode("utf-8")
+            + b"\x01"
+        )
+        h.update(header)
+        fragment_parts: list[bytes] | None = [header] if scope is not None else None
+        fragment_size = len(header)
         for child in n.children:
-            _rec(child)
+            child_fragment = _rec(child)
+            if fragment_parts is not None:
+                assert scope is not None
+                if child_fragment is None:
+                    fragment_parts = None
+                else:
+                    fragment_size += len(child_fragment)
+                    if fragment_size > scope.max_fragment_bytes:
+                        fragment_parts = None
+                    else:
+                        fragment_parts.append(child_fragment)
         h.update(b"\x02")
+        if fragment_parts is None:
+            return None
+        assert scope is not None
+        fragment_parts.append(b"\x02")
+        fragment = b"".join(fragment_parts)
+        scope.put_fragment(n, fragment)
+        return fragment
 
     _rec(node)
-    return h.hexdigest()
+    digest = h.hexdigest()
+    if scope is not None:
+        scope.put(node, digest)
+    return digest
 
 
 def irnode_from_dict(data: dict[str, Any]) -> "IRNode":

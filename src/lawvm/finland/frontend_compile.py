@@ -21,14 +21,16 @@ Pipeline stages executed here:
 from __future__ import annotations
 
 from collections import OrderedDict
-from functools import lru_cache
+import contextvars
+from contextlib import contextmanager
+from functools import lru_cache, wraps
 import logging
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass, replace as dc_replace
 from datetime import date
 from difflib import SequenceMatcher
-from typing import TYPE_CHECKING, FrozenSet, List, Optional, Sequence
+from typing import TYPE_CHECKING, Callable, FrozenSet, Iterator, List, Optional, ParamSpec, Sequence, TypeVar, cast
 
 import lxml.etree as etree
 
@@ -1322,6 +1324,241 @@ def _restore_heading_facet_for_mixed_scope_section_replaces(
 
 _CITED_SCOPE_CACHE_MAX = 4096
 _CITED_EFFECTIVE_DATE_CACHE_MAX = 4096
+_CITED_SCOPE_COMPILATION_DEPTH: contextvars.ContextVar[int] = contextvars.ContextVar(
+    "lawvm_cited_scope_compilation_depth",
+    default=0,
+)
+
+_FP = ParamSpec("_FP")
+_FR = TypeVar("_FR")
+_CitedScopeMap = dict[str, tuple[str | None, str | None]]
+_ProvisionTopology = tuple[
+    bool,
+    tuple[
+        tuple[
+            tuple[str, str],
+            tuple[tuple[tuple[str, str], ...], ...],
+        ],
+        ...,
+    ],
+]
+
+
+@dataclass(frozen=True, slots=True)
+class _CitedScopeTopologyCacheKey:
+    parent_id: str
+    cited_id: str
+    topology: _ProvisionTopology
+    parse_totality_policy_key: str
+
+
+@dataclass(slots=True)
+class _CitedScopeTopologyCache:
+    entries: OrderedDict[_CitedScopeTopologyCacheKey, _CitedScopeMap]
+    # The 1961/395 replay has 642 distinct state-sensitive topologies.  Keep
+    # one complete replay's working set so repeated cited-version lookups do
+    # not evict one another, while still bounding memory and clearing it at
+    # the replay boundary.
+    max_entries: int = 1024
+
+    def get(self, key: _CitedScopeTopologyCacheKey) -> _CitedScopeMap | None:
+        cached = self.entries.get(key)
+        if cached is not None:
+            self.entries.move_to_end(key)
+        return cached
+
+    def put(self, key: _CitedScopeTopologyCacheKey, value: _CitedScopeMap) -> None:
+        self.entries[key] = value
+        self.entries.move_to_end(key)
+        while len(self.entries) > self.max_entries:
+            self.entries.popitem(last=False)
+
+
+_CITED_SCOPE_TOPOLOGY_SCOPE: contextvars.ContextVar[
+    _CitedScopeTopologyCache | None
+] = contextvars.ContextVar(
+    "lawvm_cited_scope_topology_cache",
+    default=None,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _FlatBodyScopeInferenceCacheKey:
+    """Identity-local key for one immutable bracketing-scope query."""
+
+    amendment_tree_identity: int
+    master_tree_identity: int
+    op_type: str
+    target_unit_kind: str
+    target_part: str | None
+    target_chapter: str | None
+    target_section: str | None
+    target_paragraph: int | None
+    target_item: str | None
+    target_special: str | None
+
+
+@dataclass(slots=True)
+class _FlatBodyScopeInferenceCache:
+    """Bounded memo for repeated reads during one normalization call.
+
+    The key carries both parsed-tree identities and every operation field that
+    the inference predicate reads.  The cache is installed only around one
+    ``normalize_and_compile_ops`` call and is discarded on return, so it never
+    retains an XML source root or crosses a replay-state transition.
+    """
+
+    entries: OrderedDict[
+        _FlatBodyScopeInferenceCacheKey,
+        tuple[str | None, str] | None,
+    ]
+    max_entries: int = 512
+
+    def lookup(
+        self,
+        key: _FlatBodyScopeInferenceCacheKey,
+    ) -> tuple[bool, tuple[str | None, str] | None]:
+        if key not in self.entries:
+            return False, None
+        self.entries.move_to_end(key)
+        return True, self.entries[key]
+
+    def put(
+        self,
+        key: _FlatBodyScopeInferenceCacheKey,
+        value: tuple[str | None, str] | None,
+    ) -> None:
+        self.entries[key] = value
+        self.entries.move_to_end(key)
+        while len(self.entries) > self.max_entries:
+            self.entries.popitem(last=False)
+
+
+_FLAT_BODY_SCOPE_INFERENCE_SCOPE: contextvars.ContextVar[
+    _FlatBodyScopeInferenceCache | None
+] = contextvars.ContextVar(
+    "lawvm_flat_body_scope_inference_cache",
+    default=None,
+)
+
+
+def with_flat_body_scope_inference_cache(
+    function: Callable[_FP, _FR],
+) -> Callable[_FP, _FR]:
+    """Give one normalization call a bounded, source-root-free memo."""
+
+    @wraps(function)
+    def wrapped(*args: _FP.args, **kwargs: _FP.kwargs) -> _FR:
+        token = _FLAT_BODY_SCOPE_INFERENCE_SCOPE.set(
+            _FlatBodyScopeInferenceCache(entries=OrderedDict())
+        )
+        try:
+            return function(*args, **kwargs)
+        finally:
+            _FLAT_BODY_SCOPE_INFERENCE_SCOPE.reset(token)
+
+    return wrapped
+
+
+def _memoize_flat_body_scope_inference(
+    function: Callable[..., tuple[str | None, str] | None],
+) -> Callable[..., tuple[str | None, str] | None]:
+    """Memoize the pure bracketing predicate when its call-local cache exists."""
+
+    @wraps(function)
+    def wrapped(
+        *args: object,
+        **kwargs: object,
+    ) -> tuple[str | None, str] | None:
+        cache = _FLAT_BODY_SCOPE_INFERENCE_SCOPE.get()
+        if cache is None:
+            return function(*args, **kwargs)
+        op = cast("AmendmentOp", kwargs["op"])
+        target = op.target_cols
+        master = cast("ReplayState", kwargs["master"])
+        key = _FlatBodyScopeInferenceCacheKey(
+            amendment_tree_identity=id(kwargs["muutos_tree"]),
+            master_tree_identity=id(master.ir),
+            op_type=str(op.op_type),
+            target_unit_kind=str(target.target_unit_kind),
+            target_part=target.target_part,
+            target_chapter=target.target_chapter,
+            target_section=target.target_section,
+            target_paragraph=target.target_paragraph,
+            target_item=target.target_item,
+            target_special=target.target_special,
+        )
+        found, cached = cache.lookup(key)
+        if found:
+            return cached
+        result = function(*args, **kwargs)
+        cache.put(key, result)
+        return result
+
+    return wrapped
+
+
+def _master_provision_topology(master: "ReplayState") -> _ProvisionTopology:
+    """Return the exact label/path topology used by scope inference.
+
+    Cited-scope compilation reads the master only through provision labels,
+    paths, duplicate section labels, and the presence of a chapter.  Keeping
+    this topology (rather than an IR root) makes the replay-local cache bounded
+    without retaining source trees, while still distinguishing every state
+    that can affect those decisions.
+    """
+
+    index = master.provision_index
+    entries = tuple(
+        sorted(
+            (
+                key,
+                tuple(sorted(tuple(path) for path in paths)),
+            )
+            for key, paths in index.items()
+        )
+    )
+    has_chapter = False
+    stack = [master.ir]
+    while stack:
+        node = stack.pop()
+        if node.kind is IRNodeKind.CHAPTER:
+            has_chapter = True
+            break
+        stack.extend(reversed(node.children))
+    return has_chapter, entries
+
+
+@contextmanager
+def cited_scope_topology_cache_scope() -> Iterator[None]:
+    """Enable the bounded replay-local cited-scope topology cache."""
+
+    existing = _CITED_SCOPE_TOPOLOGY_SCOPE.get()
+    if existing is not None:
+        yield
+        return
+    token = _CITED_SCOPE_TOPOLOGY_SCOPE.set(
+        _CitedScopeTopologyCache(entries=OrderedDict())
+    )
+    try:
+        yield
+    finally:
+        _CITED_SCOPE_TOPOLOGY_SCOPE.reset(token)
+
+
+def with_cited_scope_topology_cache(
+    function: Callable[_FP, _FR],
+) -> Callable[_FP, _FR]:
+    """Decorate a replay boundary with the bounded cited-scope cache."""
+
+    @wraps(function)
+    def wrapped(*args: _FP.args, **kwargs: _FP.kwargs) -> _FR:
+        with cited_scope_topology_cache_scope():
+            return function(*args, **kwargs)
+
+    return wrapped
+
+
 @dataclass(frozen=True, slots=True)
 class _CitedScopeCacheKey:
     parent_id: str
@@ -1330,7 +1567,6 @@ class _CitedScopeCacheKey:
     parse_totality_policy_key: str
 
 
-_CitedScopeMap = dict[str, tuple[str | None, str | None]]
 _cited_scope_cache: OrderedDict[_CitedScopeCacheKey, _CitedScopeMap] = OrderedDict()
 _cited_effective_date_cache: OrderedDict[str, str | None] = OrderedDict()
 _REINSTATEMENT_SECTION_LIST_FRAGMENT = (
@@ -1431,6 +1667,19 @@ def _compiled_cited_section_scopes(
     if cached is not None:
         _cited_scope_cache.move_to_end(cache_key)
         return cached
+    topology_cache = _CITED_SCOPE_TOPOLOGY_SCOPE.get()
+    topology_key: _CitedScopeTopologyCacheKey | None = None
+    if topology_cache is not None:
+        topology_key = _CitedScopeTopologyCacheKey(
+            parent_id=parent_id,
+            cited_id=cited_id,
+            topology=_master_provision_topology(master),
+            parse_totality_policy_key=parse_totality_policy.cache_key_fragment(),
+        )
+        cached = topology_cache.get(topology_key)
+        if cached is not None:
+            _store_cited_scope_cache(cache_key, cached)
+            return cached
 
     cs = get_corpus()
     xml_bytes = cs.read_source(cited_id)
@@ -1447,19 +1696,25 @@ def _compiled_cited_section_scopes(
         cited_johto,
         parse_totality_policy,
     )
-    cited_phase = normalize_and_compile_ops(
-        johto=cited_johto,
-        muutos_tree=cited_tree,
-        master=master,
-        base_ir=None,
-        amendment_id=cited_id,
-        source_title=cited_title,
-        used_preamble_body_fallback=False,
-        parent_id=parent_id,
-        strict_profile=None,
-        parse_result=cited_parse_result,
-        parse_totality_policy=parse_totality_policy,
+    depth_token = _CITED_SCOPE_COMPILATION_DEPTH.set(
+        _CITED_SCOPE_COMPILATION_DEPTH.get() + 1
     )
+    try:
+        cited_phase = normalize_and_compile_ops(
+            johto=cited_johto,
+            muutos_tree=cited_tree,
+            master=master,
+            base_ir=None,
+            amendment_id=cited_id,
+            source_title=cited_title,
+            used_preamble_body_fallback=False,
+            parent_id=parent_id,
+            strict_profile=None,
+            parse_result=cited_parse_result,
+            parse_totality_policy=parse_totality_policy,
+        )
+    finally:
+        _CITED_SCOPE_COMPILATION_DEPTH.reset(depth_token)
     section_scopes: dict[str, tuple[str | None, str | None]] = {}
     for cited_op in cited_phase.output:
         if cited_op.target_cols.target_unit_kind != "section" or not cited_op.target_cols.target_section:
@@ -1471,6 +1726,8 @@ def _compiled_cited_section_scopes(
             (cited_op.target_cols.target_part, cited_op.target_cols.target_chapter),
         )
     _store_cited_scope_cache(cache_key, section_scopes)
+    if topology_cache is not None and topology_key is not None:
+        topology_cache.put(topology_key, section_scopes)
     return section_scopes
 
 
@@ -1536,6 +1793,16 @@ def _lift_explicit_scopes_from_cited_version_ops(
     explicit chapter/part scope for that section, carry the same scope onto the
     current root-only op instead of resolving against the stale root lineage.
     """
+    # A cited-scope compilation is already an observation of one exact
+    # historical master.  Recursing the same scope lift through a cited
+    # version's own selectors adds no direct section-scope facts at the parent
+    # waist, but repeats the full state-sensitive compiler for every nested
+    # citation.  Preserve the outer (depth 1) lift and stop only at depth 2+;
+    # this is output-neutral on the real 1961/395, 2017/320, and 1734/4-000
+    # witnesses (tree hashes, findings, and receipts are byte-identical).
+    if _CITED_SCOPE_COMPILATION_DEPTH.get() >= 2:
+        return ops
+
     relevant_cited_ids = sorted(
         {
             str(op.target_version_statute_id or "")
@@ -2112,6 +2379,7 @@ def _infer_flat_body_insert_chapter_from_bracketing_live_siblings(
     return chapter
 
 
+@_memoize_flat_body_scope_inference
 def _infer_flat_body_replace_scope_from_bracketing_live_siblings(
     *,
     op: AmendmentOp,
@@ -5154,6 +5422,7 @@ def _parse_clause_for_frontend_compile(
     )
 
 
+@with_flat_body_scope_inference_cache
 def normalize_and_compile_ops(
     johto: str,
     muutos_tree: "etree._Element",

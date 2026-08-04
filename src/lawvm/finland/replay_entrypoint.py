@@ -14,7 +14,7 @@ from typing import Optional, cast
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.tree_ops import check_invariants as _check_tree_invariants
-from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.core.ir_helpers import irnode_to_text, with_structural_subtree_hash_cache
 from lawvm.core.payload_realization import drop_materialized_payload_realization_false_positives
 from lawvm.finland.amendment_selection import resolve_applicable_amendment_records
 from lawvm.finland.apply_replay_authorization import (
@@ -59,6 +59,8 @@ from lawvm.finland.replay_pipeline import (
     populate_replay_meta,
     prepare_replay_plan,
 )
+from lawvm.finland.metadata import with_separate_commencement_witness_batch_scope
+from lawvm.finland.frontend_compile import with_cited_scope_topology_cache
 from lawvm.finland.replay_product_assembly import (
     ReplayProductAssemblyRequest,
     assemble_replay_products,
@@ -90,6 +92,9 @@ verify_fi_pilot_timeline_pit_inclusion = (
 )
 
 
+@with_separate_commencement_witness_batch_scope
+@with_cited_scope_topology_cache
+@with_structural_subtree_hash_cache
 def replay_xml(
     *,
     request: ReplayXmlRequest,

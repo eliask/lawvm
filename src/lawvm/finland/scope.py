@@ -276,8 +276,20 @@ def duplicate_section_labels_across_chapters(master_ir: IRNode) -> Set[str]:
     return {label for label, chapters in counts.items() if len(chapters) > 1}
 
 
-def _same_label_move_sections_for_chapter(johto: str, chapter: str) -> Set[str]:
-    # johto is already Zs-normalized by _normalize_fi_parse_text upstream.
+@lru_cache(maxsize=512)
+def _same_label_move_sections_for_chapter_cached(
+    johto: str,
+    chapter: str,
+) -> tuple[str, ...]:
+    """Cache the pure same-label move extraction by its textual inputs.
+
+    This helper is consulted once per affected operation during scope repair.
+    It only returns labels derived from the owned typed chapter-scope mentions
+    and the bounded singular clause recognizer; it does not retain an XML tree
+    or grant replay authority.  A tuple keeps the cached value immutable.
+    """
+    # ``johto`` is already Zs-normalized by ``_normalize_fi_parse_text``
+    # upstream, but retain the incumbent normalization for direct callers.
     cleaned = re.sub(r"\s+", " ", johto or "").lower()
     wanted_chapter = _norm_num_token(str(chapter)).removesuffix("luku")
     matches: Set[str] = set()
@@ -289,7 +301,13 @@ def _same_label_move_sections_for_chapter(johto: str, chapter: str) -> Set[str]:
         if _norm_num_token(dest_chapter).removesuffix("luku") != wanted_chapter:
             continue
         matches.add(_norm_num_token(section_label))
-    return matches
+    return tuple(sorted(matches))
+
+
+def _same_label_move_sections_for_chapter(johto: str, chapter: str) -> Set[str]:
+    """Return same-label move sections without exposing mutable cache state."""
+
+    return set(_same_label_move_sections_for_chapter_cached(johto, chapter))
 
 
 def _duplicate_section_labels(master: "ReplayState") -> Set[str]:

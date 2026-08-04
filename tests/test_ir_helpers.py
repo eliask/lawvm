@@ -4,7 +4,14 @@ import pytest
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import kind_for_tag, is_zombie, kind_str
-from lawvm.core.ir_helpers import ir_statute_from_dict, irnode_content_hash, irnode_from_dict, irnode_to_text
+from lawvm.core.ir_helpers import (
+    ir_statute_from_dict,
+    irnode_content_hash,
+    irnode_from_dict,
+    irnode_to_text,
+    structural_subtree_hash,
+    structural_subtree_hash_cache_scope,
+)
 from lawvm.core.semantic_types import IRNodeKind
 
 
@@ -37,6 +44,20 @@ def test_irnode_content_hash_matches_text_and_is_tombstone_safe() -> None:
     assert irnode_content_hash(node) == irnode_content_hash(node)
     assert len(irnode_content_hash(node)) == 64
     assert irnode_content_hash(None) == ""
+
+
+def test_structural_hash_cache_scope_preserves_canonical_digest() -> None:
+    node = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="4",
+        children=(IRNode(kind=IRNodeKind.CONTENT, text="body"),),
+    )
+    uncached = structural_subtree_hash(node)
+    with structural_subtree_hash_cache_scope(max_entries=2):
+        assert structural_subtree_hash(node) == uncached
+        assert structural_subtree_hash(node) == uncached
+    # The scope is replay-local; leaving it must not alter the canonical value.
+    assert structural_subtree_hash(node) == uncached
 
 
 def test_irnode_from_dict_rejects_unknown_kind_strings() -> None:

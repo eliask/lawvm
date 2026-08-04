@@ -29,18 +29,22 @@ from lawvm.finland.corpus import (
     get_consolidated_oracle_reflected_source_vts_children,
 )
 from lawvm.finland.metadata import (
+    SeparateCommencementLawWitness,
     _amendment_effective_date_with_step,
+    _separate_commencement_target_statute_id,
     _statute_id_sort_key,
     _statute_issue_date,
+    separate_commencement_law_witnesses_for_targets,
 )
 from lawvm.finland.effective_date_authority import (
     FI_TYPED_CROSS_SOURCE_COMMENCEMENT_STEP,
     FI_TYPED_ENTRY_INTO_FORCE_STEP,
     FI_TYPED_ENTRY_INTO_FORCE_UNRESOLVED_STEP,
+    admit_cross_source_commencement_trigger,
     FixedEntryIntoForceQualification,
     FixedEntryIntoForceQualificationStatus,
+    qualify_fixed_entry_into_force_authority,
     project_fixed_entry_into_force_qualification,
-    qualify_entry_into_force_authority_with_cross_source_trigger,
     validate_legacy_compatibility_temporal_result,
 )
 
@@ -156,6 +160,21 @@ class AmendmentSelectionCandidate:
                 "unresolved entry-into-force qualification has no ordering authority"
             )
         return amendment_ordering_date(self.effective_date, self.issue_date)
+
+
+@dataclass(frozen=True, slots=True)
+class _PendingSeparateCommencementCandidate:
+    """One candidate awaiting a batched later-instrument witness lookup."""
+
+    amendment_id: str
+    amendment_tree: etree._Element
+    title: str
+    issue_date: dt.date | None
+    qualification: FixedEntryIntoForceQualification
+    source_correction_evidence: AmendmentSourceCorrectionEvidence | None
+    rejected_source_correction_evidence: AmendmentSourceCorrectionEvidence | None
+    edge_kind: str
+    separate_target_statute_id: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -369,12 +388,111 @@ def _read_amendment_candidates(
 ) -> tuple[tuple[AmendmentSelectionCandidate, ...], tuple[AmendmentSourcePathology, ...]]:
     from lawvm.finland.frontend_compile import _tree_title
 
-    candidates: list[AmendmentSelectionCandidate] = []
+    candidates: list[AmendmentSelectionCandidate | _PendingSeparateCommencementCandidate] = []
     residuals: list[AmendmentSourcePathology] = []
     edge_kind_by_amendment = {
         amendment_id: edge_kind
         for amendment_id, edge_kind in amendment_child_edges_by_parent().get(parent_id, ())
     }
+
+    def _candidate_from_qualification(
+        row: _PendingSeparateCommencementCandidate,
+        *,
+        separate_witness: SeparateCommencementLawWitness | None = None,
+    ) -> AmendmentSelectionCandidate | None:
+        effective_date_qualification = row.qualification
+        if (
+            effective_date_qualification.qualification_status
+            is FixedEntryIntoForceQualificationStatus.UNRESOLVED
+        ):
+            residuals.append(
+                AmendmentSourcePathology(
+                    rule_id=effective_date_qualification.reason_code,
+                    family="temporal_recovery",
+                    phase="acquisition",
+                    reason=(
+                        "Typed entry-into-force qualification rejected the amendment "
+                        "before replay ordering."
+                    ),
+                    amendment_id=row.amendment_id,
+                    blocking=True,
+                    strict_disposition="block",
+                    source_snippet=effective_date_qualification.clause_snippet,
+                    source_correction_evidence=row.source_correction_evidence,
+                    rejected_source_correction_evidence=(
+                        row.rejected_source_correction_evidence
+                    ),
+                )
+            )
+            return None
+        if (
+            effective_date_qualification.qualification_status
+            is FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+        ):
+            residuals.append(
+                AmendmentSourcePathology(
+                    rule_id=effective_date_qualification.reason_code,
+                    family="temporal_recovery",
+                    phase="acquisition",
+                    reason=(
+                        "Entry-into-force source is outside the qualified fixed-date "
+                        "family and remains on the declared legacy compatibility owner."
+                    ),
+                    amendment_id=row.amendment_id,
+                    blocking=False,
+                    strict_disposition="block",
+                    source_snippet=effective_date_qualification.clause_snippet,
+                    source_correction_evidence=row.source_correction_evidence,
+                    rejected_source_correction_evidence=(
+                        row.rejected_source_correction_evidence
+                    ),
+                )
+            )
+        if (
+            effective_date_qualification.qualification_status
+            is FixedEntryIntoForceQualificationStatus.QUALIFIED
+        ):
+            effective_date_authority = effective_date_qualification.authority
+            cross_source_trigger = (
+                effective_date_qualification.cross_source_commencement_trigger
+            )
+            if effective_date_authority is not None:
+                effective_date = effective_date_authority.effective_date
+                effective_date_step = FI_TYPED_ENTRY_INTO_FORCE_STEP
+            elif cross_source_trigger is not None:
+                effective_date = cross_source_trigger.effective_date
+                effective_date_step = FI_TYPED_CROSS_SOURCE_COMMENCEMENT_STEP
+            else:
+                raise ValueError("qualified selection lost effective-date authority")
+        else:
+            if separate_witness is not None:
+                effective_date = separate_witness.effective_date
+                effective_date_step = "separate_commencement_law"
+            else:
+                effective_date, effective_date_step = _amendment_effective_date_with_step(
+                    row.amendment_tree,
+                    precomputed_issue_date=row.issue_date,
+                    # A separate-commencement target has already been covered
+                    # by the batch scan.  An absent/ambiguous witness remains
+                    # contingent; it must not reopen the per-target scan.
+                    resolve_separate_commencement=(
+                        row.separate_target_statute_id is None
+                    ),
+                )
+        return AmendmentSelectionCandidate(
+            amendment_id=row.amendment_id,
+            effective_date=effective_date,
+            effective_date_step=effective_date_step,
+            issue_date=row.issue_date,
+            title=row.title,
+            edge_kind=row.edge_kind,
+            effective_date_qualification=effective_date_qualification,
+            source_correction_evidence=row.source_correction_evidence,
+            rejected_source_correction_evidence=(
+                row.rejected_source_correction_evidence
+            ),
+        )
+
     for amendment_id in amendment_children_by_parent().get(parent_id, ()):
         xml_bytes = corpus.read_source(amendment_id)
         if xml_bytes is None:
@@ -409,96 +527,97 @@ def _read_amendment_candidates(
         title = _tree_title(amendment_tree)
         issue_date = _statute_issue_date(amendment_tree)
         effective_date_qualification = (
-            qualify_entry_into_force_authority_with_cross_source_trigger(
+            qualify_fixed_entry_into_force_authority(
                 amendment_tree,
                 source_ref=amendment_id,
                 source_bytes=xml_bytes,
             )
         )
-        if (
-            effective_date_qualification.qualification_status
-            is FixedEntryIntoForceQualificationStatus.UNRESOLVED
-        ):
-            residuals.append(
-                AmendmentSourcePathology(
-                    rule_id=effective_date_qualification.reason_code,
-                    family="temporal_recovery",
-                    phase="acquisition",
-                    reason=(
-                        "Typed entry-into-force qualification rejected the amendment "
-                        "before replay ordering."
-                    ),
-                    amendment_id=amendment_id,
-                    blocking=True,
-                    strict_disposition="block",
-                    source_snippet=effective_date_qualification.clause_snippet,
-                    source_correction_evidence=source_correction_evidence,
-                    rejected_source_correction_evidence=(
-                        rejected_source_correction_evidence
-                    ),
-                )
-            )
-            continue
-        if (
-            effective_date_qualification.qualification_status
-            is FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
-        ):
-            residuals.append(
-                AmendmentSourcePathology(
-                    rule_id=effective_date_qualification.reason_code,
-                    family="temporal_recovery",
-                    phase="acquisition",
-                    reason=(
-                        "Entry-into-force source is outside the qualified fixed-date "
-                        "family and remains on the declared legacy compatibility owner."
-                    ),
-                    amendment_id=amendment_id,
-                    blocking=False,
-                    strict_disposition="block",
-                    source_snippet=effective_date_qualification.clause_snippet,
-                    source_correction_evidence=source_correction_evidence,
-                    rejected_source_correction_evidence=(
-                        rejected_source_correction_evidence
-                    ),
-                )
-            )
-        if (
-            effective_date_qualification.qualification_status
-            is FixedEntryIntoForceQualificationStatus.QUALIFIED
-        ):
-            effective_date_authority = effective_date_qualification.authority
-            cross_source_trigger = (
-                effective_date_qualification.cross_source_commencement_trigger
-            )
-            if effective_date_authority is not None:
-                effective_date = effective_date_authority.effective_date
-                effective_date_step = FI_TYPED_ENTRY_INTO_FORCE_STEP
-            elif cross_source_trigger is not None:
-                effective_date = cross_source_trigger.effective_date
-                effective_date_step = FI_TYPED_CROSS_SOURCE_COMMENCEMENT_STEP
-            else:
-                raise ValueError("qualified selection lost effective-date authority")
-        else:
-            effective_date, effective_date_step = _amendment_effective_date_with_step(
-                amendment_tree,
-                precomputed_issue_date=issue_date,
-            )
-        candidates.append(
-            AmendmentSelectionCandidate(
-                amendment_id=amendment_id,
-                effective_date=effective_date,
-                effective_date_step=effective_date_step,
-                issue_date=issue_date,
-                title=title,
-                edge_kind=edge_kind_by_amendment.get(amendment_id, "oracle_amendedBy"),
-                effective_date_qualification=effective_date_qualification,
-                source_correction_evidence=source_correction_evidence,
-                rejected_source_correction_evidence=(
-                    rejected_source_correction_evidence
-                ),
-            )
+        separate_target_statute_id = _separate_commencement_target_statute_id(
+            amendment_tree
         )
-    return tuple(candidates), tuple(residuals)
+        if (
+            separate_target_statute_id is None
+            and effective_date_qualification.reason_code
+            == "fi_cross_act_commencement_pending_decree_unresolved"
+        ):
+            # The qualified pending-decree carrier already owns the exact
+            # amendment identity; preserve its historical cross-source lookup
+            # without widening legacy/deferred clauses into a new witness lane.
+            separate_target_statute_id = amendment_id
+        row = _PendingSeparateCommencementCandidate(
+            amendment_id=amendment_id,
+            amendment_tree=amendment_tree,
+            title=title,
+            issue_date=issue_date,
+            qualification=effective_date_qualification,
+            source_correction_evidence=source_correction_evidence,
+            rejected_source_correction_evidence=(
+                rejected_source_correction_evidence
+            ),
+            edge_kind=edge_kind_by_amendment.get(amendment_id, "oracle_amendedBy"),
+            separate_target_statute_id=separate_target_statute_id,
+        )
+        candidates.append(row)
+
+    pending_rows = tuple(
+        row
+        for row in candidates
+        if isinstance(row, _PendingSeparateCommencementCandidate)
+    )
+    if pending_rows:
+        witnesses_by_target = separate_commencement_law_witnesses_for_targets(
+            row.separate_target_statute_id
+            for row in pending_rows
+            if row.separate_target_statute_id is not None
+        )
+        resolved_candidates: list[
+            AmendmentSelectionCandidate | _PendingSeparateCommencementCandidate
+        ] = []
+        for pending in pending_rows:
+            rows = (
+                witnesses_by_target.get(pending.separate_target_statute_id, ())
+                if pending.separate_target_statute_id is not None
+                else ()
+            )
+            witness = rows[0] if len(rows) == 1 else None
+            admitted = pending.qualification
+            if (
+                pending.qualification.reason_code
+                == "fi_cross_act_commencement_pending_decree_unresolved"
+                and witness is not None
+                and witness.target_statute_id == pending.amendment_id
+            ):
+                admitted = admit_cross_source_commencement_trigger(
+                    pending.qualification,
+                    target_statute_id=pending.amendment_id,
+                    witness=witness,
+                )
+            candidate = _candidate_from_qualification(
+                _PendingSeparateCommencementCandidate(
+                    amendment_id=pending.amendment_id,
+                    amendment_tree=pending.amendment_tree,
+                    title=pending.title,
+                    issue_date=pending.issue_date,
+                    qualification=admitted,
+                    source_correction_evidence=pending.source_correction_evidence,
+                    rejected_source_correction_evidence=(
+                        pending.rejected_source_correction_evidence
+                    ),
+                    edge_kind=pending.edge_kind,
+                    separate_target_statute_id=pending.separate_target_statute_id,
+                ),
+                separate_witness=witness,
+            )
+            if candidate is not None:
+                resolved_candidates.append(candidate)
+        candidates = resolved_candidates
+
+    return tuple(
+        candidate
+        for candidate in candidates
+        if isinstance(candidate, AmendmentSelectionCandidate)
+    ), tuple(residuals)
 
 
 def _filter_candidates(
