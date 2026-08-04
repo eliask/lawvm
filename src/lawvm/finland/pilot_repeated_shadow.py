@@ -113,6 +113,8 @@ from lawvm.finland.pilot_authorization_assessment import (
     validate_fi_pilot_authorization_assessment,
 )
 from lawvm.finland.execution_subject_adapter import (
+    FI_EXECUTION_SUBJECT_ADAPTER_VERSION,
+    FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID,
     FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
 )
 from lawvm.finland.promotion_shadow_batch import (
@@ -2005,8 +2007,8 @@ def _derive_closed_projection_denotation_from_projection(
     )
     if operation["projection_schema"] != {
         "adapter_id": "fi.execution_subject_adapter",
-        "adapter_version": "v6",
-        "read_set_manifest_id": "fi.execution_subject_read_set.v5",
+        "adapter_version": FI_EXECUTION_SUBJECT_ADAPTER_VERSION,
+        "read_set_manifest_id": FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID,
     }:
         raise ValueError("closed projection uses an unsupported adapter/read-set profile")
     boundary_binding = _exact_mapping(

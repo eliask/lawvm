@@ -24,6 +24,9 @@ from lawvm.core.ir import (
     LegalAddress,
     LegalOperation,
     ScopePredicate,
+    TextSelector,
+    TextSplitChildSpec,
+    TextSplitSpec,
     TargetVersionDependency,
 )
 from lawvm.core.provenance import OperationSource
@@ -312,6 +315,29 @@ def test_closed_legal_operation_projection_binds_every_core_owned_lane():
         ),
     )
     assert closed_legal_operation_projection(changed_dependency) != projection
+
+
+def test_closed_legal_operation_projection_binds_populated_renumber_text_split():
+    split = TextSplitSpec(
+        prefix_selector=TextSelector("intro"),
+        children=(TextSplitChildSpec(IRNodeKind.SUBSECTION, "1"),),
+        source_rule_id="fi.test.renumber_split",
+    )
+    operation = LegalOperation(
+        op_id="op:split",
+        sequence=0,
+        action=StructuralAction.RENUMBER,
+        target=LegalAddress(path=(("section", "1"),)),
+        text_split=split,
+    )
+    without_split = dc.replace(operation, text_split=None)
+
+    with_split = closed_legal_operation_projection(operation)
+    without = closed_legal_operation_projection(without_split)
+
+    assert with_split["text_split"] is not None
+    assert without["text_split"] is None
+    assert canonical_json_hash(with_split) != canonical_json_hash(without)
 
 
 def test_closed_legal_operation_projection_rejects_frontend_private_scope():

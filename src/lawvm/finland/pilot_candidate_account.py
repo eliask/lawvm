@@ -102,7 +102,7 @@ FI_PILOT_V3_CANDIDATE_ID = (
     "sha256:ce7ba7cb70e51876ec0e7b6c31d32efa1b3469d11f5c86ac0a79c9da87864508"
 )
 FI_PILOT_V4_CANDIDATE_ID = (
-    "sha256:6b78f3fcc14b0d7afa415af4322242ad2afc43d8e1c574e6461d027adfb80e1e"
+    "sha256:734fcaaae057073ebce5b5ec0c04aedbdde453abd987cb6d5e347ae27e8193f5"
 )
 
 _ACCOUNT_DOMAIN = "lawvm.fi.pilot_candidate_account.v5"
@@ -133,11 +133,11 @@ FI_PILOT_CANDIDATE_V3_IDENTITY_MIGRATION_POLICY = (
     "no_known_persisted_v2_artifact_population_exists_to_crosswalk"
 )
 FI_PILOT_CANDIDATE_V4_IDENTITY_MIGRATION_RULE_ID = (
-    "fi.pilot.candidate_identity.v3_to_v4.null_target_version_dependency.v1"
+    "fi.pilot.candidate_identity.v3_to_v4.null_optional_operation_fields.v1"
 )
 FI_PILOT_ACCOUNT_V5_IDENTITY_MIGRATION_POLICY = (
     "v4_account_candidate_set_and_claim_were_process_local_observation_only;"
-    "v5_embeds_the_explicit_candidate_v3_to_v4_absent_to_null_crosswalk;"
+    "v5_embeds_the_explicit_candidate_v3_to_v4_two_field_absent_to_null_crosswalk;"
     "no_known_persisted_v4_account_or_derived_carrier_population_exists_to_crosswalk"
 )
 _FI_PILOT_RESIDUAL_OWNERSHIP_IDENTITY_POLICY = (
@@ -180,7 +180,7 @@ class FiPilotTemporalAuthorityIncomplete(FiPilotCandidateAccountError):
 
 @dataclass(frozen=True, slots=True)
 class FiPilotCandidateIdentityV3ToV4Crosswalk:
-    """Exact semantic-equivalence row for the closed-op absent→null schema delta."""
+    """Exact semantic-equivalence row for the closed-op null-field schema delta."""
 
     candidate_id_before: str
     candidate_id_after: str
@@ -188,9 +188,9 @@ class FiPilotCandidateIdentityV3ToV4Crosswalk:
     current_domain: str = _CANDIDATE_ID_DOMAIN
     prior_schema: str = "v3"
     current_schema: str = "v4"
-    changed_path: tuple[str, ...] = (
-        "legal_operation",
-        "target_version_dependency",
+    changed_paths: tuple[tuple[str, ...], ...] = (
+        ("legal_operation", "target_version_dependency"),
+        ("legal_operation", "text_split"),
     )
     rule_id: str = FI_PILOT_CANDIDATE_V4_IDENTITY_MIGRATION_RULE_ID
     crosswalk_root: str = field(init=False)
@@ -207,8 +207,11 @@ class FiPilotCandidateIdentityV3ToV4Crosswalk:
             or self.current_domain != _CANDIDATE_ID_DOMAIN
             or self.prior_schema != "v3"
             or self.current_schema != "v4"
-            or self.changed_path
-            != ("legal_operation", "target_version_dependency")
+            or self.changed_paths
+            != (
+                ("legal_operation", "target_version_dependency"),
+                ("legal_operation", "text_split"),
+            )
             or self.rule_id
             != FI_PILOT_CANDIDATE_V4_IDENTITY_MIGRATION_RULE_ID
         ):
@@ -225,8 +228,11 @@ class FiPilotCandidateIdentityV3ToV4Crosswalk:
             or self.current_domain != _CANDIDATE_ID_DOMAIN
             or self.prior_schema != "v3"
             or self.current_schema != "v4"
-            or self.changed_path
-            != ("legal_operation", "target_version_dependency")
+            or self.changed_paths
+            != (
+                ("legal_operation", "target_version_dependency"),
+                ("legal_operation", "text_split"),
+            )
             or self.rule_id
             != FI_PILOT_CANDIDATE_V4_IDENTITY_MIGRATION_RULE_ID
         ):
@@ -242,12 +248,12 @@ class FiPilotCandidateIdentityV3ToV4Crosswalk:
                 "current_schema": self.current_schema,
                 "candidate_id_before": self.candidate_id_before,
                 "candidate_id_after": self.candidate_id_after,
-                "changed_path": list(self.changed_path),
+                "changed_paths": [list(path) for path in self.changed_paths],
                 "rule_id": self.rule_id,
                 "semantic_equivalence": (
                     "the current closed LegalOperation projection equals the "
-                    "legacy projection after restoring exactly one absent key "
-                    "as target_version_dependency=null"
+                    "legacy projection after restoring exactly two absent keys "
+                    "as target_version_dependency=null and text_split=null"
                 ),
                 "authorizes_mutation": False,
             },
@@ -1841,7 +1847,7 @@ def _derive_candidate_record(
 def _candidate_identity_v3_to_v4(
     current_body: dict[str, JsonValue],
 ) -> tuple[str, FiPilotCandidateIdentityV3ToV4Crosswalk]:
-    """Prove and bind the sole v3→v4 projection delta from one live preimage."""
+    """Prove and bind the two-field v3→v4 projection delta from one live preimage."""
 
     legal_operation = current_body.get("legal_operation")
     if type(legal_operation) is not dict:
@@ -1849,28 +1855,33 @@ def _candidate_identity_v3_to_v4(
             "candidate identity requires an exact closed LegalOperation projection"
         )
     legal_operation_dict = cast(dict[str, JsonValue], legal_operation)
-    if (
-        "target_version_dependency" not in legal_operation_dict
-        or legal_operation_dict["target_version_dependency"] is not None
+    required_null_fields = ("target_version_dependency", "text_split")
+    if any(
+        field_name not in legal_operation_dict
+        or legal_operation_dict[field_name] is not None
+        for field_name in required_null_fields
     ):
         raise FiPilotCandidateAccountError(
             "v3→v4 identity migration applies only to an exact null "
-            "target_version_dependency"
+            "target_version_dependency and text_split"
         )
     legacy_operation = dict(legal_operation_dict)
-    removed = legacy_operation.pop("target_version_dependency")
+    removed = tuple(
+        legacy_operation.pop(field_name) for field_name in required_null_fields
+    )
     if (
-        removed is not None
-        or len(legal_operation_dict) != len(legacy_operation) + 1
+        any(item is not None for item in removed)
+        or len(legal_operation_dict) != len(legacy_operation) + len(required_null_fields)
     ):
         raise FiPilotCandidateAccountError(
-            "candidate identity migration must remove exactly one null field"
+            "candidate identity migration must remove exactly two null fields"
         )
     legacy_body = dict(current_body)
     legacy_body["legal_operation"] = legacy_operation
     reconstructed_body = dict(legacy_body)
     reconstructed_operation = dict(legacy_operation)
-    reconstructed_operation["target_version_dependency"] = None
+    for field_name in required_null_fields:
+        reconstructed_operation[field_name] = None
     reconstructed_body["legal_operation"] = reconstructed_operation
     if canonical_json_bytes(reconstructed_body) != canonical_json_bytes(current_body):
         raise FiPilotCandidateAccountError(
