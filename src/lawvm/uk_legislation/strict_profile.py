@@ -62,8 +62,9 @@ Per the §2.10 over-retention-safe direction, UK's default behavior with
 NO strict-profile loaded preserves the current behavior at the consume
 sites — recoveries that block stay blocking; recoveries that proceed stay
 proceeding. ``UkStrictProfile`` is INJECTED by a session-level config (e.g.
-via ``LAWVM_UK_STRICT_PROFILE=uk_ingestion_v1`` env var + a construction
-shim at the fold-exit) — not baked-in per-statute or per-op.
+via ``LAWVM_UK_STRICT_PROFILE=uk_ingestion_v1`` or the opt-in
+``uk_ingestion_v1_dossier`` env value + a construction shim at the
+fold-exit) — not baked-in per-statute or per-op.
 
 §2.9 GUARD-LIVENESS — V0 DRAFTING DISCIPLINE
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -123,9 +124,9 @@ def default_uk_strict_profile() -> StrictProfile:
 
 # Named constant for the default UK strict profile (core StrictProfile
 # only — without the UK-specific recovery-pattern gates).
-# Status: stable named preset consumed by the UK recovery branches.  Fold-end
-# invariant probes remain observation-only; this preset governs only the
-# explicitly named pre-apply recovery gates below.
+# Status: stable named preset consumed by the UK recovery branches.  The
+# ordinary preset leaves fold-end invariant probes observation-only; the
+# separate dossier preset adds an explicit post-fold admission gate.
 UK_INGESTION_V1: StrictProfile = StrictProfile(
     name="uk_ingestion_v1",
     requires_explicit_effective_date=False,
@@ -171,6 +172,10 @@ class UkStrictProfile:
     allows_uk_partial_whole_act_repeal: bool = False
     allows_uk_empty_effect_type_whole_act: bool = False
     allows_uk_definition_child_structural_insert: bool = False
+    # The fold-exit gate is opt-in separately from the recovery gates. A
+    # profile that enables it rejects the dossier after preserving every
+    # observation; it never grants replay authority or rolls back a write.
+    enforces_uk_fold_exit_dossier: bool = False
 
     def __post_init__(self) -> None:
         if self.core_profile is None:
@@ -195,6 +200,7 @@ class UkStrictProfile:
             "allows_uk_partial_whole_act_repeal",
             "allows_uk_empty_effect_type_whole_act",
             "allows_uk_definition_child_structural_insert",
+            "enforces_uk_fold_exit_dossier",
         ]:
             v = getattr(self, fname)
             if not isinstance(v, bool):
@@ -202,6 +208,14 @@ class UkStrictProfile:
                     f"UkStrictProfile.{fname} must be bool "
                     f"(got {type(v).__name__})"
                 )
+
+    @property
+    def profile_name(self) -> str:
+        """Stable name for the composed UK policy carrier."""
+
+        if self.enforces_uk_fold_exit_dossier:
+            return "uk_ingestion_v1_dossier"
+        return self.core_profile.name
 
     def __getattr__(self, name: str) -> Any:
         """Delegate unknown attribute lookups to the wrapped core profile.
@@ -237,9 +251,25 @@ def default_uk_strict_profile_with_uk_gates() -> UkStrictProfile:
     )
 
 
+def default_uk_dossier_strict_profile() -> UkStrictProfile:
+    """Named opt-in profile that enforces the post-fold dossier gate.
+
+    Recovery-pattern gates remain deny-by-default. The separate profile name
+    makes the publication boundary explicit: loading uk_ingestion_v1 keeps
+    the historical observation-only posture, while
+    uk_ingestion_v1_dossier runs all strict-owned probes and rejects a dossier
+    with a hard probe trigger.
+    """
+
+    return UkStrictProfile(
+        core_profile=UK_INGESTION_V1,
+        enforces_uk_fold_exit_dossier=True,
+    )
+
+
 # Env-flag name indicating the UK recovery profile should be loaded at session
-# startup. Currently the only recognized value is ``uk_ingestion_v1``; future
-# named presets must add an explicit carrier and guard-liveness tests.
+# startup. Each recognized value maps to an explicit typed carrier and
+# guard-liveness tests; future named presets must follow the same rule.
 _STRICT_PROFILE_ENV_FLAG = "LAWVM_UK_STRICT_PROFILE"
 
 
@@ -247,21 +277,25 @@ def active_uk_strict_profile() -> UkStrictProfile | None:
     """Return the active UK strict-profile (composed carrier) or None when
     no strict-profile is loaded.
 
-    The CLI / caller sets ``LAWVM_UK_STRICT_PROFILE=uk_ingestion_v1`` to
-    opt-in. v0 fetches the default ``default_uk_strict_profile_with_
-    uk_gates()`` preset when the env var is set.  Unknown names fail loudly;
-    adding another preset requires its own typed gates and tests.
+    The CLI / caller sets ``LAWVM_UK_STRICT_PROFILE`` to
+    ``uk_ingestion_v1`` for the ordinary recovery profile or
+    ``uk_ingestion_v1_dossier`` for the opt-in post-fold dossier gate.
+    Unknown names fail loudly; adding another preset requires its own typed
+    carrier and tests.
     """
     flag_value = os.environ.get(_STRICT_PROFILE_ENV_FLAG, "").strip()
     if not flag_value:
         return None
     if flag_value == "uk_ingestion_v1":
         return default_uk_strict_profile_with_uk_gates()
+    if flag_value == "uk_ingestion_v1_dossier":
+        return default_uk_dossier_strict_profile()
     # Future: other named values would construct different UkStrictProfile
-    # shapes. Today, only uk_ingestion_v1 is recognized.
+    # shapes. Each value must add an explicit carrier and liveness tests.
     raise ValueError(
         f"Unknown {_STRICT_PROFILE_ENV_FLAG}={flag_value!r}; the only "
-        "recognized value today is 'uk_ingestion_v1'."
+        "recognized values today are 'uk_ingestion_v1' and "
+        "'uk_ingestion_v1_dossier'."
     )
 
 
@@ -269,6 +303,7 @@ __all__ = [
     "UkStrictProfile",
     "default_uk_strict_profile",
     "default_uk_strict_profile_with_uk_gates",
+    "default_uk_dossier_strict_profile",
     "active_uk_strict_profile",
     "UK_INGESTION_V1",
 ]

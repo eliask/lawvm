@@ -833,12 +833,18 @@ def replay_uk_ops(
     if verbose:
         print(f"  replay_uk_ops: applying {len(ops)} ops to {base.statute_id}")
     replay_phase_t0 = time.perf_counter()
+    from lawvm.uk_legislation.strict_profile import active_uk_strict_profile
+
+    strict_profile = active_uk_strict_profile()
+    strict_dossier_enabled = bool(
+        strict_profile is not None and strict_profile.enforces_uk_fold_exit_dossier
+    )
     guard_liveness_enabled = os.environ.get("LAWVM_UK_GUARD_LIVENESS", "").strip().lower() in {
         "1",
         "true",
         "yes",
         "on",
-    }
+    } or strict_dossier_enabled
     # The fold-exit totality probes need the typed mutation-event ledger to
     # distinguish a landed structural removal from a silent disappearance.  A
     # caller may already request that ledger; otherwise collect a private,
@@ -1020,12 +1026,22 @@ def _run_uk_fold_exit_guard_liveness(
     probe findings.
     """
 
-    if os.environ.get("LAWVM_UK_GUARD_LIVENESS", "").strip().lower() not in {
-        "1",
-        "true",
-        "yes",
-        "on",
-    }:
+    from lawvm.uk_legislation.strict_profile import active_uk_strict_profile
+
+    strict_profile = active_uk_strict_profile()
+    strict_dossier_enabled = bool(
+        strict_profile is not None and strict_profile.enforces_uk_fold_exit_dossier
+    )
+    if (
+        os.environ.get("LAWVM_UK_GUARD_LIVENESS", "").strip().lower()
+        not in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }
+        and not strict_dossier_enabled
+    ):
         return
     from lawvm.uk_legislation.materialization_totality_probe import (
         probe_uk_materialization_totality,
@@ -1059,6 +1075,14 @@ def _run_uk_fold_exit_guard_liveness(
     from lawvm.uk_legislation.uk_migration_events import derive_uk_migration_events
 
     source_statute = str(base.statute_id or "")
+    if strict_dossier_enabled and adjudications_out is None:
+        # Strict admission needs to preserve the complete probe ledger even
+        # when the caller did not request the public observation sink. The
+        # typed rejection below carries that preserved ledger.
+        adjudications_out = []
+    fold_exit_adjudication_start = (
+        len(adjudications_out) if adjudications_out is not None else 0
+    )
     migration_events = derive_uk_migration_events(mutation_events or ())
     if adjudications_out is not None:
         adjudications_out.append(
@@ -1144,6 +1168,16 @@ def _run_uk_fold_exit_guard_liveness(
             effect_diagnostics,
             adjudications_out=adjudications_out,
             source_statute=source_statute,
+        )
+    if strict_dossier_enabled:
+        from lawvm.uk_legislation.strict_fold_exit_gate import enforce_uk_strict_dossier
+
+        assert adjudications_out is not None
+        enforce_uk_strict_dossier(
+            adjudications_out,
+            start_index=fold_exit_adjudication_start,
+            source_statute=source_statute,
+            profile_name=str(strict_profile.profile_name),
         )
 
 

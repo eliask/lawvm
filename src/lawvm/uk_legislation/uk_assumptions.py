@@ -64,7 +64,8 @@ The six entries below encode the six load-bearing UK non-guarantees:
    validated claim owns the boundary. The generic catch-all family
    ``uk_manual_frontier_unclassified`` is the witness.
 
-4. **UK strict-profile is partial; fold-exit probes remain observation-only.**
+4. **UK strict-profile has an opt-in post-fold dossier gate, but is not the
+   default.**
    ``UkStrictProfile`` and ``UK_INGESTION_V1`` exist, and named gates are
    consumed by the UK's pre-apply recovery branches (crossheading, schedule
    note, heading facet, definition targets, savings-qualified repeal, devolved
@@ -73,9 +74,13 @@ The six entries below encode the six load-bearing UK non-guarantees:
    ``materialization_totality_probe.py``, identity, lineage, temporal,
    overlay, citation, and attestation probes) still emit non-blocking
    ``uk_replay_*_observed`` adjudications.  The remaining gap is an explicit
-   post-fold strict gate that can reject a dossier without turning an already-
-   landed mutation into authority; v0 therefore remains
-   discipline-disclosing-first-step posture for those probes.
+   `LAWVM_UK_STRICT_PROFILE=uk_ingestion_v1_dossier` now runs the selected
+   hard-invariant probes and emits a blocking
+   `uk_replay_strict_dossier_rejected` record (and raises a typed rejection)
+   without undoing or authorizing a landed mutation. The ordinary
+   `uk_ingestion_v1` profile and the default lane remain observation-only;
+   wrapper-placement and source temporal/extent residuals are deliberately not
+   in the strict allowlist yet.
 
 5. **No fixed-term-expiry temporal model.** A statute subject to a sunset /
    fixed-term-expiry clause has a temporal validity bound that expires the
@@ -252,8 +257,9 @@ def build_uk_assumption_register() -> tuple[AssumptionRegister, ...]:
                 "UK has a partial strict_profile lane: `UkStrictProfile` "
                 "composes the core `StrictProfile` with UK-local "
                 "per-recovery-pattern `allows_uk_X` gates consumed inside the "
-                "pre-apply branches.  It is NOT a bool that promotes fold-exit "
-                "probe emissions from non-blocking to blocking.  The 12 "
+                "pre-apply branches.  The ordinary profile does not promote "
+                "fold-exit probe emissions; the named dossier profile adds a "
+                "post-fold admission gate.  The 12 "
                 "dormant-checker probes wired at the UK `apply_ops` fold-exit "
                 "(`mutation_boundary_per_op_probe` at per-apply, "
                 "`materialization_totality_probe`, `identity_intrinsic_probe` "
@@ -264,25 +270,27 @@ def build_uk_assumption_register() -> tuple[AssumptionRegister, ...]:
                 "forward-compat no-op), `unknown_attestation_policy_probe` "
                 "(D12, forward-compat no-op)) emit NON-BLOCKING "
                 "`uk_replay_*_observed` adjudications — observation-only by "
-                "default, not strict failures. A violation that the probe "
+                "default, not strict failures. The dossier profile promotes "
+                "only its exact hard-invariant allowlist; a violation that "
+                "the probe "
                 "could block in FI stays as a recorded observation in UK: the "
                 "discipline is disclosing-first (the diagnostic fires, the "
-                "ledger records it), while the post-fold dossier enforcement "
-                "gate remains to be built."
+                "ledger records it), while the post-fold dossier gate preserves "
+                "the observation and rejects the dossier without changing replay."
             ),
             effect="qualifies",
             expires_when=(
-                "the UK strict-profile lane is completed with a user-facing "
-                "CLI/session injection contract and an explicit post-fold "
-                "dossier gate.  That gate must inventory which probe findings "
-                "are rejectable before publication, preserve the full finding "
-                "ledger, and reject the dossier rather than silently undoing or "
-                "authorizing an already-landed mutation.  The existing recovery "
-                "carrier and consume sites are necessary but not sufficient."
+                "the post-fold strict allowlist is expanded to the remaining qualified "
+                "probe families and the CLI/session contract makes dossier "
+                "profile selection publication-visible. The current gate "
+                "already preserves the full finding ledger and rejects the "
+                "dossier rather than silently undoing or authorizing an "
+                "already-landed mutation."
             ),
             public_message=(
-                "LawVM does NOT guarantee that UK enforces the fold-exit "
-                "invariants to block. The UK strict profile governs named "
+                "LawVM does NOT guarantee that the default UK lane enforces "
+                "fold-exit invariants to block. The ordinary UK strict profile "
+                "governs named "
                 "recovery branches, while the 12 env-gated fold probes remain "
                 "observation-only (`uk_replay_*_observed`); v0 is discipline-"
                 "disclosing-first-step posture, not full dossier strict-mode enforcement. "
@@ -292,7 +300,9 @@ def build_uk_assumption_register() -> tuple[AssumptionRegister, ...]:
                 "breach, observation-promoted-to-authority breach, or unknown-"
                 "attestation-policy cite is RECORDED as an audit event, not a "
                 "hard compile failure — UK still needs the explicit post-fold "
-                "dossier gate before this assumption expires."
+                "dossier profile now rejects those listed hard-invariant triggers; "
+                "wrapper-placement and source temporal/extent residuals remain "
+                "outside the strict allowlist."
             ),
             witness_rule_id="uk_replay_materialization_totality_silent_drop_observed",
             finding_refs=(
@@ -304,6 +314,8 @@ def build_uk_assumption_register() -> tuple[AssumptionRegister, ...]:
                 "src/lawvm/uk_legislation/overlay_authorization_probe.py::module docstring",
                 "src/lawvm/uk_legislation/observation_promoted_to_authority_probe.py::module docstring",
                 "src/lawvm/uk_legislation/unknown_attestation_policy_probe.py::module docstring",
+                "src/lawvm/uk_legislation/strict_fold_exit_gate.py::enforce_uk_strict_dossier",
+                "tests/test_uk_strict_fold_exit_gate.py::test_strict_profile_rejects_known_probe_trigger_on_production_fold",
                 "tests/test_uk_mutation_boundary_per_op_probe.py::test_probe_disabled_by_default",
                 "tests/test_uk_materialization_totality_probe.py::test_probe_disabled_by_default",
                 "tests/test_uk_identity_intrinsic_probe.py::test_probe_disabled_by_default",
