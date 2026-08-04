@@ -1574,6 +1574,34 @@ def test_load_effects_from_archive_ignores_pages_past_current_total_pages() -> N
     ]
 
 
+def test_load_effects_from_archive_keeps_zero_page_empty_feed_witness() -> None:
+    page_one_locator = (
+        "https://www.legislation.gov.uk/changes/affected/ukpga/2000/11/"
+        "data.feed?results-count=50&sort=modified"
+    )
+    empty_page_one = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom" '
+        b'xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation" '
+        b'xmlns:openSearch="http://a9.com/-/spec/opensearch/1.1/">'
+        b"<leg:totalPages>0</leg:totalPages>"
+        b"<openSearch:totalResults>0</openSearch:totalResults></feed>"
+    )
+    archive = _FakeUKArchive({page_one_locator: empty_page_one})
+    parse_rejections: list[dict[str, Any]] = []
+
+    records = load_effects_for_statute_from_archive(
+        "ukpga/2000/11",
+        archive,
+        parse_rejections_out=parse_rejections,
+    )
+
+    assert records == []
+    assert [row["rule_id"] for row in parse_rejections] == [
+        "uk_effect_feed_empty_recorded"
+    ]
+    assert parse_rejections[0]["feed_locator"] == page_one_locator
+
+
 def test_load_effects_from_archive_records_absent_feed_pages() -> None:
     archive = _FakeUKArchive({}, locators=[])
     parse_rejections: list[dict[str, Any]] = []

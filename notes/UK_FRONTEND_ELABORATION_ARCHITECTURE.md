@@ -1624,5 +1624,7 @@ parsing with a nonblocking ``uk_effect_feed_stale_page_ignored_recorded``
 receipt. The filter is conservative: it activates only for one unambiguous,
 well-formed page-one declaration and leaves ambiguous or malformed rows on the
 existing parser path, so no effect is silently discarded without an owned
-receipt. This prevents a refresh that shrinks the feed from replaying obsolete
-historical pages.
+receipt. The page-one witness is retained even for the source-proved
+``totalPages=0`` empty-feed shape. This prevents a refresh that shrinks the
+feed from replaying obsolete historical pages without erasing the explicit
+empty-feed observation.

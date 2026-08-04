@@ -701,7 +701,13 @@ def _filter_stale_effect_feed_rows(
     selected: list[tuple[str, bytes | None]] = []
     for locator, data in rows:
         page_number = _effect_feed_page_number(locator)
-        if page_number is None or page_number <= declared_page_count:
+        # ``totalPages=0`` is the source-proved empty-feed shape; retain the
+        # page-one witness so the parser can emit its empty-feed observation.
+        if (
+            page_number is None
+            or page_number == 1
+            or page_number <= declared_page_count
+        ):
             selected.append((locator, data))
             continue
         if parse_rejections_out is not None:
