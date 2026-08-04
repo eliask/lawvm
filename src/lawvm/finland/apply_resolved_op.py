@@ -101,6 +101,7 @@ from lawvm.finland.apply_policy import (
     evaluate_fi_occupancy_policy,
 )
 from lawvm.finland.migration_ledger import MigrationLedger
+from lawvm.finland.replay_capture import ReplayLegalOperationCaptureList
 from lawvm.finland.relabel_identity import (
     FI_ATOMIC_SUBSECTION_RELABEL_WAVE_RULE_ID,
     AtomicSubsectionRelabelAuthorization,
@@ -325,7 +326,12 @@ class ApplyResolvedOpRequest:
         AtomicSubsectionRelabelAuthorization | None
     ) = None
     atomic_subsection_wave_block: AtomicSubsectionWaveBlock | None = None
-    replay_history_ops: tuple[LegalOperation, ...] | None = None
+    # The production replay fold supplies its LawVM-owned capture list as a
+    # read-only history view for this op.  Direct callers may continue to pass
+    # the immutable tuple form.  The apply seam never mutates either carrier.
+    replay_history_ops: (
+        tuple[LegalOperation, ...] | ReplayLegalOperationCaptureList | None
+    ) = None
     temporal_events: tuple[TemporalEvent, ...] = ()
     temporal_target_statute: str = ""
 
@@ -1196,6 +1202,11 @@ def _apply_required_resolved_op(
             else None
         )
     )
+    replay_history_for_audit = (
+        tuple(replay_history_before)
+        if replay_history_before is not None
+        else None
+    )
     intent = rop.intent
     if (
         rop.is_renumber_action
@@ -1268,9 +1279,16 @@ def _apply_required_resolved_op(
                 path_hint=request.path_hint,
                 rop=rop,
                 replay_history_ops=(
-                    list(replay_history_before)
-                    if replay_history_before is not None
-                    else None
+                    replay_history_before
+                    if isinstance(
+                        replay_history_before,
+                        ReplayLegalOperationCaptureList,
+                    )
+                    else (
+                        list(replay_history_before)
+                        if replay_history_before is not None
+                        else None
+                    )
                 ),
                 standalone_section_targets=request.standalone_section_targets,
                 migration_ledger=request.migration_ledger,
@@ -1414,7 +1432,7 @@ def _apply_required_resolved_op(
                 )
             ),
             mutation_events=tuple(mutation_events[event_cursor:]),
-            replay_history_ops=request.replay_history_ops,
+            replay_history_ops=replay_history_for_audit,
             base_ir=request.ctx.base_ir,
             migration_history_events=(
                 tuple(request.migration_ledger.events)
@@ -1437,7 +1455,7 @@ def _apply_required_resolved_op(
             findings_out=sinks.findings_out,
             migration_ledger=request.migration_ledger,
             observed_paths=observed_paths,
-            replay_history_ops=replay_history_before,
+            replay_history_ops=replay_history_for_audit,
             current_apply_findings=(
                 tuple(sinks.findings_out[finding_cursor:])
                 if sinks.findings_out is not None

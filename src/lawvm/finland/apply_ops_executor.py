@@ -65,6 +65,7 @@ from lawvm.finland.restructure_plan_replay import (
     execute_restructure_plan_with_evidence as _execute_restructure_plan_with_evidence,
     source_destination_relabel_snapshot_payload as _source_destination_relabel_snapshot_payload,
 )
+from lawvm.finland.replay_capture import ReplayLegalOperationCaptureList
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.standalone_targets import (
     build_standalone_section_targets as _build_standalone_section_targets,
@@ -1013,9 +1014,16 @@ def _apply_ops_to_tree_typed(
                         _atomic_subsection_wave_plan.block_for(rop.op_id or "")
                     ),
                     replay_history_ops=(
-                        tuple(replay_history_ops)
-                        if replay_history_ops is not None
-                        else None
+                        replay_history_ops
+                        if isinstance(
+                            replay_history_ops,
+                            ReplayLegalOperationCaptureList,
+                        )
+                        else (
+                            tuple(replay_history_ops)
+                            if replay_history_ops is not None
+                            else None
+                        )
                     ),
                     temporal_events=tuple(request.temporal_events),
                     temporal_target_statute=request.temporal_target_statute,

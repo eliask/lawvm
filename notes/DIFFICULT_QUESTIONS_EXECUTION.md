@@ -270,6 +270,26 @@ adding those would be a new group compiler, not a harmless promotion of the evid
   remains blocking until a typed annex source is admitted; resolving it from the attachment or
   a guessed section path would be an unauthorized XML fallback.
 
+## Current-head performance seam (2026-08-04; pre-commit `aa6d29ad8`)
+
+The bounded single-statute profile for `2002/1290` showed a real replay hot path rather than a
+safe opportunity to parallelize one amendment chain: `execute_replay_plan` is state-dependent,
+while the benchmark's cross-statute workers are already explicit and bounded. Per-op apply was
+copying the LawVM-owned replay-history capture into a fresh plain list, forcing 1,948 repeated
+section-snapshot scans (673,951 history rows examined). The seam now preserves that capture as a
+read-only typed history view; tuple/plain callers retain the prior snapshot-copy behavior.
+
+The target run used a bounded 8 GiB/400% cgroup. Profiled wall/cumulative time fell from about
+13.9s to 12.0s and function calls from 45.2M to 38.5M. Of 1,948 snapshot lookups, 1,927 now use
+the incremental capture index; 21 remain intentionally plain compatibility paths. The old and
+new paths are byte-identical for findings (`10648`, SHA-256
+`45781460f47412a3d2bd602df98ea214e21b0f6f2a8338339f71e1f3d74b2297`), fold IR
+(`32bd5a7e1001b1e19c40eed154253273a842c1ca378e745942634cf3cd46353c`), PIT IR
+(`e1de558b16eb0f0f15ec7a7f9e4a4d1c37e2921ea5fb20758ec1675595b076c5`), timelines
+(`192df0b2a96e652a1153386188efe5b2a2f6b733238aab86a26e1d08d7103196`), and event counts
+(`173` temporal / `19` migration). This is a performance-only repair; no cross-amendment
+parallelism is authorized by the evidence.
+
 ## Ranked work, with decisions
 
 | Rank | Difficult question | Decision / current state | Closure evidence |
