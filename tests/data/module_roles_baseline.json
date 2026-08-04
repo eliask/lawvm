@@ -1,8 +1,8 @@
 {
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
-    "dead": 86,
-    "live": 1291,
+    "dead": 85,
+    "live": 1305,
     "test_only_live": 29
   },
   "replay_counts": {
@@ -21,7 +21,6 @@
     "lawvm.core.promotion_chain",
     "lawvm.core.proof_surface_graph",
     "lawvm.core.provenance_graph_facade",
-    "lawvm.core.replay_conservation",
     "lawvm.estonia.ee_authority_grounding",
     "lawvm.estonia.guard_liveness",
     "lawvm.estonia.replayability_frontier",
