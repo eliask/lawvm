@@ -1723,3 +1723,15 @@ rejected with a typed ``uk_legacy_effects_feed_page_count_rejected`` failure and
 the prior local generation remains untouched. Production-path tests cover the
 valid empty publication, contradictory source shapes, and bounded stale-page
 cleanup.
+
+### v125 cached Multiple Choices manifests retain residuals (2026-08-05)
+
+The Multiple Choices candidate summary no longer treats a missing, corrupt, or
+wrongly shaped cached manifest as an unremarkable absence of candidate URLs.
+Manifest JSON decoding, root/field shape, and individual candidate URL failures
+now emit nonblocking acquisition receipts with bounded source evidence while
+valid candidate strings remain usable only as leaf-source witnesses. Stats
+reports the residual count, and no manifest condition can select replay truth.
+Production-path tests cover invalid JSON plus a mixed valid/invalid candidate
+list and assert that the valid witness survives without hiding the rejected
+entries.

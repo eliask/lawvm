@@ -89,6 +89,7 @@ _UK_CSV_UNESCAPED_TITLE_QUOTE_REPAIR_RULE_ID = (
     "uk_corpus_csv_unescaped_title_quote_repair"
 )
 _UK_EFFECTS_EMPTY_FEED_RULE_ID = "uk_effects_feed_explicit_empty"
+_UK_MULTIPLE_CHOICE_MANIFEST_FAMILY = "source_pathology"
 
 
 @dataclass(frozen=True, slots=True)
@@ -1534,6 +1535,49 @@ def _multiple_choice_manifest_locator(base_locator: str) -> str:
     return f"leg://source-frontier/uk/multiple-choices/{digest}.json"
 
 
+def _multiple_choice_manifest_event(
+    *,
+    locator: str,
+    base_locator: str,
+    rule_id: str,
+    reason: str,
+    **detail: object,
+) -> dict[str, object]:
+    """Build an auditable residual for a cached candidate manifest.
+
+    Candidate manifests are acquisition evidence only; a malformed manifest
+    must never select a replay source.  Keeping the residual at this seam also
+    prevents a corrupt evidence blob from silently turning into a clean
+    ``groups_without_candidate_urls`` statistic.
+    """
+    return {
+        "rule_id": rule_id,
+        "phase": "acquisition",
+        "family": _UK_MULTIPLE_CHOICE_MANIFEST_FAMILY,
+        "locator": locator,
+        "base_locator": base_locator,
+        "reason": reason,
+        "blocking": False,
+        "strict_disposition": "record",
+        "quirks_disposition": QuirksDisposition.RECORD,
+        **detail,
+    }
+
+
+def _record_multiple_choice_manifest_event(
+    diagnostics_out: list[dict[str, object]] | None,
+    event: dict[str, object],
+) -> None:
+    if diagnostics_out is not None:
+        diagnostics_out.append(event)
+        return
+    print(
+        "  [source-frontier] multiple-choice manifest residual: "
+        f"rule={event.get('rule_id', '')} locator={event.get('locator', '')}",
+        file=sys.stderr,
+    )
+
+
 def _store_multiple_choice_manifest(
     archive: Farchive,
     *,
@@ -1572,21 +1616,86 @@ def _store_multiple_choice_manifest(
 def _load_multiple_choice_manifest_candidate_urls(
     archive: Farchive,
     base_locator: str,
+    *,
+    diagnostics_out: list[dict[str, object]] | None = None,
 ) -> tuple[str, ...]:
     locator = _multiple_choice_manifest_locator(base_locator)
     if not archive.has(locator):
         return ()
+    raw = archive.get(locator)
+    if raw is None:
+        _record_multiple_choice_manifest_event(
+            diagnostics_out,
+            _multiple_choice_manifest_event(
+                locator=locator,
+                base_locator=base_locator,
+                rule_id="uk_multiple_choice_manifest_payload_missing_recorded",
+                reason="Cached Multiple Choices manifest locator had no payload bytes.",
+            ),
+        )
+        return ()
     try:
-        raw = archive.get(locator)
-        if raw is None:
-            return ()
         payload = json.loads(raw.decode("utf-8"))
-    except (AttributeError, json.JSONDecodeError):
+    except (AttributeError, UnicodeDecodeError, json.JSONDecodeError, TypeError) as exc:
+        source_preview = (
+            raw[:400].decode("utf-8", errors="replace")
+            if isinstance(raw, bytes)
+            else str(raw)[:400]
+        )
+        _record_multiple_choice_manifest_event(
+            diagnostics_out,
+            _multiple_choice_manifest_event(
+                locator=locator,
+                base_locator=base_locator,
+                rule_id="uk_multiple_choice_manifest_json_rejected",
+                reason="Cached Multiple Choices manifest was not valid UTF-8 JSON.",
+                exception_type=type(exc).__name__,
+                source_preview=source_preview,
+            ),
+        )
         return ()
-    values = payload.get("candidate_urls") if isinstance(payload, dict) else None
+    if not isinstance(payload, dict):
+        _record_multiple_choice_manifest_event(
+            diagnostics_out,
+            _multiple_choice_manifest_event(
+                locator=locator,
+                base_locator=base_locator,
+                rule_id="uk_multiple_choice_manifest_shape_rejected",
+                reason="Cached Multiple Choices manifest root was not an object.",
+                payload_type=type(payload).__name__,
+            ),
+        )
+        return ()
+    values = payload.get("candidate_urls")
     if not isinstance(values, list):
+        _record_multiple_choice_manifest_event(
+            diagnostics_out,
+            _multiple_choice_manifest_event(
+                locator=locator,
+                base_locator=base_locator,
+                rule_id="uk_multiple_choice_manifest_candidates_rejected",
+                reason="Cached Multiple Choices manifest candidate_urls was not a list.",
+                value_type=type(values).__name__,
+            ),
+        )
         return ()
-    return tuple(str(value) for value in values if str(value))
+    candidate_urls: list[str] = []
+    for index, value in enumerate(values):
+        if not isinstance(value, str) or not value.strip():
+            _record_multiple_choice_manifest_event(
+                diagnostics_out,
+                _multiple_choice_manifest_event(
+                    locator=locator,
+                    base_locator=base_locator,
+                    rule_id="uk_multiple_choice_manifest_candidate_url_rejected",
+                    reason="Cached Multiple Choices manifest contained a non-string or empty candidate URL.",
+                    candidate_index=index,
+                    value_type=type(value).__name__,
+                ),
+            )
+            continue
+        candidate_urls.append(value)
+    return tuple(candidate_urls)
 
 
 def do_repair_multiple_choices(
@@ -1697,7 +1806,11 @@ def do_repair_multiple_choices(
     }
 
 
-def _multiple_choice_candidate_source_summary(archive: Farchive) -> dict[str, int]:
+def _multiple_choice_candidate_source_summary(
+    archive: Farchive,
+    *,
+    diagnostics_out: list[dict[str, object]] | None = None,
+) -> dict[str, int]:
     """Summarize whether cached ambiguity markers have fetched leaf witnesses.
 
     Multiple Choices locators remain non-authoritative even when every leaf is
@@ -1722,7 +1835,11 @@ def _multiple_choice_candidate_source_summary(archive: Farchive) -> dict[str, in
         )
         if not candidate_urls:
             candidate_urls.update(
-                _load_multiple_choice_manifest_candidate_urls(archive, base)
+                _load_multiple_choice_manifest_candidate_urls(
+                    archive,
+                    base,
+                    diagnostics_out=diagnostics_out,
+                )
             )
         if not candidate_urls:
             no_candidate_groups.add(base)
@@ -1793,7 +1910,11 @@ def do_stats(archive: Farchive) -> None:
             "  Source states: "
             + ", ".join(f"{k}={v:,}" for k, v in sorted(source_states.items()))
         )
-    multiple_choice_summary = _multiple_choice_candidate_source_summary(archive)
+    multiple_choice_manifest_diagnostics: list[dict[str, object]] = []
+    multiple_choice_summary = _multiple_choice_candidate_source_summary(
+        archive,
+        diagnostics_out=multiple_choice_manifest_diagnostics,
+    )
     if multiple_choice_summary["ambiguous_locators"]:
         print(
             "  Multiple Choices leaves: "
@@ -1810,6 +1931,11 @@ def do_stats(archive: Farchive) -> None:
             f"{multiple_choice_summary['groups_without_available_candidates']:,}, "
             f"groups_without_candidate_urls="
             f"{multiple_choice_summary['groups_without_candidate_urls']:,}"
+        )
+    if multiple_choice_manifest_diagnostics:
+        print(
+            "  Multiple Choices manifest residuals: "
+            f"{len(multiple_choice_manifest_diagnostics):,}"
         )
     affecting = _scan_affecting_acts(archive)
     missing = sum(

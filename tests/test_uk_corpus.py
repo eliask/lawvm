@@ -962,6 +962,64 @@ def test_multiple_choice_candidate_source_summary_uses_manifest_for_short_marker
     assert summary["groups_without_candidate_urls"] == 0
 
 
+def test_multiple_choice_candidate_source_summary_records_corrupt_manifest() -> None:
+    statute_id = "ukpga/1955/19"
+    current_url = f"{acquire_uk_corpus._LEG_BASE}/{statute_id}/data.xml"
+    base_locator = current_url.removesuffix("/data.xml")
+    archive = _FakeArchive()
+    archive.store(current_url, b"HTTP 300 Multiple Choices")
+    archive.store(
+        acquire_uk_corpus._multiple_choice_manifest_locator(base_locator),
+        b"{not valid json",
+        storage_class="json",
+    )
+    diagnostics: list[dict[str, object]] = []
+
+    summary = acquire_uk_corpus._multiple_choice_candidate_source_summary(
+        cast(Any, archive),
+        diagnostics_out=diagnostics,
+    )
+
+    assert summary["ambiguous_groups"] == 1
+    assert summary["groups_without_candidate_urls"] == 1
+    assert len(diagnostics) == 1
+    assert diagnostics[0]["rule_id"] == "uk_multiple_choice_manifest_json_rejected"
+    assert diagnostics[0]["blocking"] is False
+    assert diagnostics[0]["source_preview"] == "{not valid json"
+
+
+def test_multiple_choice_candidate_source_summary_keeps_valid_manifest_urls_and_records_bad_entries() -> None:
+    statute_id = "ukpga/1955/20"
+    current_url = f"{acquire_uk_corpus._LEG_BASE}/{statute_id}/data.xml"
+    base_locator = current_url.removesuffix("/data.xml")
+    candidate_url = (
+        "https://www.legislation.gov.uk/ukpga/Eliz2/3-4/20/enacted/data.xml"
+    )
+    archive = _FakeArchive()
+    archive.store(current_url, b"HTTP 300 Multiple Choices")
+    archive.store(candidate_url, b"<Legislation>" + (b"leaf" * 40) + b"</Legislation>")
+    archive.store(
+        acquire_uk_corpus._multiple_choice_manifest_locator(base_locator),
+        json.dumps({"candidate_urls": [candidate_url, 17, ""]}).encode(),
+        storage_class="json",
+    )
+    diagnostics: list[dict[str, object]] = []
+
+    summary = acquire_uk_corpus._multiple_choice_candidate_source_summary(
+        cast(Any, archive),
+        diagnostics_out=diagnostics,
+    )
+
+    assert summary["candidate_source_urls"] == 1
+    assert summary["candidate_sources_available"] == 1
+    assert summary["groups_fully_available"] == 1
+    assert [row["candidate_index"] for row in diagnostics] == [1, 2]
+    assert all(
+        row["rule_id"] == "uk_multiple_choice_manifest_candidate_url_rejected"
+        for row in diagnostics
+    )
+
+
 def test_do_repair_multiple_choices_reports_no_candidate_pages() -> None:
     url = f"{acquire_uk_corpus._LEG_BASE}/ukpga/1955/18/data.xml"
     ambiguity_blob = b"""<div id="content">
