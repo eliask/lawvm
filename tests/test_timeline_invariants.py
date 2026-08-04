@@ -25,6 +25,7 @@ from lawvm.core.ir import (
 from lawvm.core.statute_facets import statute_title_address
 from lawvm.core.provenance import ExpiryOverride
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.timeline import materialize_pit_ex
 from lawvm.core.timeline_invariants import (
     TimelineInvariantViolation,
     check_all_timeline_invariants,
@@ -750,6 +751,211 @@ def test_replay_timeline_consistency_flags_active_descendant_negative_space() ->
     assert violation.detail["ancestor_address"] == "section:10"
     assert violation.detail["timeline_preview"] == "missing item text"
     assert violation.detail["ancestor_materialized_preview"] == "section intro"
+
+
+def test_complete_parent_snapshot_owns_absent_older_descendant() -> None:
+    """A typed complete parent replacement may intentionally remove old child state."""
+    parent_addr = _addr(("section", "10"))
+    child_addr = _addr(("section", "10"), ("subsection", "1"))
+    parent_source = OperationSource(statute_id="2022/1", effective="2022-01-01")
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(IRNode(kind=IRNodeKind.SECTION, label="10", text="new parent"),),
+    )
+    parent = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="10",
+        text="new parent",
+        attrs={
+            "lawvm_tail_policy": "replace_if_target_scope_requires",
+            "lawvm_payload_completeness_kind": "complete",
+        },
+    )
+    timelines = {
+        parent_addr: _tl(
+            parent_addr,
+            [_pv("2022-01-01", content=parent, source=parent_source)],
+        ),
+        child_addr: _tl(
+            child_addr,
+            [
+                _pv(
+                    "2021-01-01",
+                    content=IRNode(
+                        kind=IRNodeKind.SUBSECTION,
+                        label="1",
+                        text="superseded child",
+                    ),
+                    source=parent_source,
+                )
+            ],
+        ),
+    }
+
+    violations = check_replay_timeline_consistency(body, timelines, "2023-01-01")
+    typed = check_all_timeline_invariants_typed(body, timelines, "2023-01-01")
+
+    assert not any("ACTIVE_DESCENDANT_NOT_MATERIALIZED" in v for v in violations)
+    assert not any("TIMELINE_WITHOUT_IR" in v for v in violations)
+    assert not any(v.kind == "active_descendant_not_materialized" for v in typed)
+    assert not any(v.kind == "timeline_without_ir" for v in typed)
+    assert not any(v.kind == "same_source_descendant_shadow" for v in typed)
+
+
+def test_complete_parent_snapshot_does_not_mask_newer_descendant() -> None:
+    """A child amendment after a complete parent snapshot remains actionable."""
+    parent_addr = _addr(("section", "10"))
+    child_addr = _addr(("section", "10"), ("subsection", "1"))
+    parent = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="10",
+        text="new parent",
+        attrs={
+            "lawvm_tail_policy": "replace_if_target_scope_requires",
+            "lawvm_payload_completeness_kind": "complete",
+        },
+    )
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(IRNode(kind=IRNodeKind.SECTION, label="10", text="new parent"),),
+    )
+    timelines = {
+        parent_addr: _tl(parent_addr, [_pv("2022-01-01", content=parent)]),
+        child_addr: _tl(
+            child_addr,
+            [
+                _pv(
+                    "2023-01-01",
+                    content=IRNode(
+                        kind=IRNodeKind.SUBSECTION,
+                        label="1",
+                        text="newer child",
+                    ),
+                )
+            ],
+        ),
+    }
+
+    typed = check_all_timeline_invariants_typed(body, timelines, "2024-01-01")
+
+    assert any(v.kind == "active_descendant_not_materialized" for v in typed)
+
+
+def test_complete_parent_snapshot_does_not_mask_equal_date_other_source_child() -> None:
+    """An equal-date cross-source child remains an unresolved precedence lane."""
+    parent_addr = _addr(("section", "10"))
+    child_addr = _addr(("section", "10"), ("subsection", "1"))
+    parent = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="10",
+        text="new parent",
+        attrs={
+            "lawvm_tail_policy": "replace_if_target_scope_requires",
+            "lawvm_payload_completeness_kind": "complete",
+        },
+    )
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(IRNode(kind=IRNodeKind.SECTION, label="10", text="new parent"),),
+    )
+    timelines = {
+        parent_addr: _tl(
+            parent_addr,
+            [
+                _pv(
+                    "2022-01-01",
+                    content=parent,
+                    source=OperationSource(statute_id="2022/parent"),
+                    operation_sequence=2,
+                )
+            ],
+        ),
+        child_addr: _tl(
+            child_addr,
+            [
+                _pv(
+                    "2022-01-01",
+                    content=IRNode(
+                        kind=IRNodeKind.SUBSECTION,
+                        label="1",
+                        text="other-source child",
+                    ),
+                    source=OperationSource(statute_id="2022/child"),
+                    operation_sequence=1,
+                )
+            ],
+        ),
+    }
+
+    typed = check_all_timeline_invariants_typed(body, timelines, "2023-01-01")
+
+    assert any(v.kind == "active_descendant_not_materialized" for v in typed)
+
+
+def test_complete_parent_snapshot_checker_matches_materialized_projection() -> None:
+    """The invariant exemption follows the real PIT materializer's masking."""
+    parent_addr = _addr(("section", "10"))
+    child_addr = _addr(("section", "10"), ("subsection", "1"))
+    parent_source = OperationSource(statute_id="2022/parent", effective="2022-01-01")
+    base = IRStatute(
+        statute_id="test/complete-parent-invariant-projection",
+        title="Complete parent invariant projection",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="10",
+                    children=(
+                        IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="old base child"),
+                        IRNode(kind=IRNodeKind.SUBSECTION, label="2", text="old base sibling"),
+                    ),
+                ),
+            ),
+        ),
+    )
+    parent = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="10",
+        attrs={
+            "lawvm_tail_policy": "replace_if_target_scope_requires",
+            "lawvm_payload_completeness_kind": "complete",
+        },
+        children=(IRNode(kind=IRNodeKind.SUBSECTION, label="2", text="replacement sibling"),),
+    )
+    timelines = {
+        parent_addr: _tl(
+            parent_addr,
+            [_pv("2022-01-01", content=parent, source=parent_source)],
+        ),
+        child_addr: _tl(
+            child_addr,
+            [
+                _pv(
+                    "2021-01-01",
+                    content=IRNode(
+                        kind=IRNodeKind.SUBSECTION,
+                        label="1",
+                        text="old child timeline",
+                    ),
+                    source=OperationSource(statute_id="2021/child", effective="2021-01-01"),
+                )
+            ],
+        ),
+    }
+
+    materialized = materialize_pit_ex(timelines, "2023-01-01", base=base).statute
+    section = materialized.body.children[0]
+    assert [child.label for child in section.children if child.kind == IRNodeKind.SUBSECTION] == ["2"]
+
+    typed = check_all_timeline_invariants_typed(materialized, timelines, "2023-01-01")
+
+    assert not any(
+        violation.address_path == "section:10/subsection:1"
+        and violation.kind
+        in {"timeline_without_ir", "active_descendant_not_materialized", "same_source_descendant_shadow"}
+        for violation in typed
+    )
 
 
 def test_replay_timeline_consistency_accepts_composed_active_descendant_text() -> None:

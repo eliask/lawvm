@@ -639,6 +639,12 @@ def check_replay_timeline_consistency(
             continue
         if _address_present_in_materialized_tree(ir_node, address, ir_nodes):
             continue
+        if _complete_parent_snapshot_masks_descendant(
+            address=address,
+            descendant_version=version,
+            active_versions=active_versions,
+        ):
+            continue
         if len(address.path) <= 2:
             violations.append(
                 f"TIMELINE_WITHOUT_IR: {address} has active timeline version at {pit_date} but is missing from IR"
@@ -936,6 +942,12 @@ def _same_source_descendant_shadow_violations(
             continue
         if version.content is None:
             continue
+        if _complete_parent_snapshot_masks_descendant(
+            address=address,
+            descendant_version=version,
+            active_versions=active_versions,
+        ):
+            continue
         ancestor_pair = _nearest_same_source_ancestor_version(address, version, active_versions)
         if ancestor_pair is None:
             continue
@@ -999,6 +1011,96 @@ def _normalized_ir_text(node: IRNode) -> str:
     return " ".join(irnode_to_text(node).split())
 
 
+def _node_has_relative_address(
+    node: IRNode,
+    relative_path: tuple[tuple[str, str], ...],
+) -> bool:
+    """Return whether a complete parent payload carries one child path.
+
+    The materializer treats unlabeled structural carriers as transparent when
+    resolving a descendant address.  The invariant checker must use the same
+    proof rather than a flat child lookup; otherwise a complete parent snapshot
+    can be mistaken for missing state merely because the source inserted a
+    crossheading/p1group wrapper around the child.
+    """
+    if not relative_path:
+        return True
+    kind, label = relative_path[0]
+    for child in node.children:
+        if child.label is None:
+            if _kind_str(child.kind) == kind and not label:
+                if _node_has_relative_address(child, relative_path[1:]):
+                    return True
+                continue
+            if _node_has_relative_address(child, relative_path):
+                return True
+            continue
+        if _kind_str(child.kind) != kind or child.label != label:
+            continue
+        if _node_has_relative_address(child, relative_path[1:]):
+            return True
+    return False
+
+
+def _complete_parent_snapshot_masks_descendant(
+    *,
+    address: LegalAddress,
+    descendant_version: ProvisionVersion,
+    active_versions: Mapping[LegalAddress, ProvisionVersion],
+) -> bool:
+    """Prove that a missing active child is owned by a newer parent snapshot.
+
+    ``materialize_pit_ex`` removes an older descendant when a typed complete
+    parent snapshot (``lawvm_tail_policy=replace_if_target_scope_requires`` +
+    ``lawvm_payload_completeness_kind=complete``) supersedes that child.  The
+    timeline invariant pass receives the pre-materialization active-version
+    map, so it must apply the same narrow ownership rule before calling the
+    child's absence a replay defect.  Absence from a complete payload is
+    intentional negative space; a child that is carried by the payload, or a
+    child newer than the parent, remains fully checkable.
+    """
+    if len(address.path) <= 1:
+        return False
+    for depth in range(len(address.path) - 1, 0, -1):
+        parent_address = legal_address_prefix(address, depth)
+        parent_version = active_versions.get(parent_address)
+        if parent_version is None or parent_version.content is None:
+            continue
+        if parent_address.leaf_kind() not in {"part", "chapter", "section"}:
+            continue
+        content = parent_version.content
+        if (
+            content.attrs.get("lawvm_tail_policy")
+            != "replace_if_target_scope_requires"
+            or content.attrs.get("lawvm_payload_completeness_kind") != "complete"
+        ):
+            continue
+        parent_date_rank = (parent_version.effective, parent_version.enacted)
+        descendant_date_rank = (descendant_version.effective, descendant_version.enacted)
+        if parent_date_rank < descendant_date_rank:
+            continue
+        if parent_date_rank == descendant_date_rank:
+            # Equal-date precedence is source-scoped. A parser sequence from a
+            # different source is not authority for hiding a child; the
+            # materializer only admits this tie-break for a same-source section
+            # snapshot with a proved structural payload.
+            if parent_address.leaf_kind() != "section":
+                continue
+            if _source_statute_id(parent_version) != _source_statute_id(descendant_version):
+                continue
+            if parent_version.operation_sequence < descendant_version.operation_sequence:
+                continue
+            if not any(
+                _kind_str(child.kind) in {"subsection", "item"} and child.label
+                for child in content.children
+            ):
+                continue
+        if _node_has_relative_address(content, address.path[depth:]):
+            continue
+        return True
+    return False
+
+
 def _active_descendant_materialization_violations(
     *,
     ir_node: IRNode | IRStatute,
@@ -1010,6 +1112,12 @@ def _active_descendant_materialization_violations(
         if not _is_section_descendant_address(address):
             continue
         if version.content is None:
+            continue
+        if _complete_parent_snapshot_masks_descendant(
+            address=address,
+            descendant_version=version,
+            active_versions=active_versions,
+        ):
             continue
         if address in ir_nodes or _resolve_nodes_at_path(ir_node, address.path):
             continue
@@ -1287,6 +1395,12 @@ def check_all_timeline_invariants_typed(
                 continue
             materialized_node = _materialized_node_for_address(ir_node, address, ir_nodes)
             if materialized_node is None:
+                if _complete_parent_snapshot_masks_descendant(
+                    address=address,
+                    descendant_version=version,
+                    active_versions=active_versions,
+                ):
+                    continue
                 if len(address.path) <= 2:
                     typed_violations.append(
                         _typed_violation_from_address(
