@@ -1411,3 +1411,20 @@ probes on EUR pages 1--10 confirm the 100-row shape returns complete CSV
 payloads where several 500-row windows stall. The acquisition receipt remains
 the terminal evidence: no archive download begins until all page windows have
 been accounted for.
+
+### v100 explicit empty effects feeds (2026-08-04)
+
+An effects feed can be a complete source result with ``totalPages=0`` and
+``totalResults=0`` (the live ``ukpga/2026/27`` feed is a witness). The effects
+pager now stores that validated XML and returns zero pages, while emitting a
+typed ``uk_effects_feed_explicit_empty`` receipt carrying the statute, locator,
+status, page/result counts, and Atom entry count. A zero-page feed containing
+entries or nonzero results remains blocking; missing, malformed, negative, or
+otherwise inconsistent pagination is not downgraded. This keeps the empty
+result source-owned and auditable while allowing the complete corpus walk to
+continue.
+
+Synthetic production-path tests cover the accepted empty feed and the
+zero-page-with-entry rejection. The live feed probe is the real-corpus
+witness; the next end-to-end run will qualify its occurrence count across all
+primary types.

@@ -87,6 +87,7 @@ UKActRow = dict[str, str]
 _UK_CSV_UNESCAPED_TITLE_QUOTE_REPAIR_RULE_ID = (
     "uk_corpus_csv_unescaped_title_quote_repair"
 )
+_UK_EFFECTS_EMPTY_FEED_RULE_ID = "uk_effects_feed_explicit_empty"
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,6 +176,25 @@ class UKEffectsPaginationFailure:
     reason: str
     http_status: int | None
     fetched_pages: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class UKEffectsEmptyFeed:
+    """Witness for an effects feed whose source explicitly has no pages.
+
+    legislation.gov.uk uses ``totalPages=0`` for a valid feed with no affected
+    provisions.  That is a complete source result, not a missing page.  Keep
+    the source locator and the parsed empty-result shape so accepting it never
+    becomes a silent pagination shortcut.
+    """
+
+    statute_id: str
+    url: str
+    http_status: int | None
+    total_pages: int
+    total_results: int | None
+    entry_count: int
+    rule_id: str = _UK_EFFECTS_EMPTY_FEED_RULE_ID
 
 
 class UKEffectsPaginationError(RuntimeError):
@@ -812,7 +832,14 @@ def _available_candidate_source_count(
 
 
 def _fetch_effects_pages(
-    act_type: str, year: str, number: str, archive: Farchive, http: _HTTP, *, force: bool = False
+    act_type: str,
+    year: str,
+    number: str,
+    archive: Farchive,
+    http: _HTTP,
+    *,
+    force: bool = False,
+    empty_feeds_out: list[UKEffectsEmptyFeed] | None = None,
 ) -> int:
     statute_id = f"{act_type}/{year}/{number}"
     base = f"{_LEG_BASE}/changes/affected/{act_type}/{year}/{number}/data.feed"
@@ -896,7 +923,53 @@ def _fetch_effects_pages(
             http_status=http_status,
             fetched_pages=(),
         )
-    if total_pages < 1:
+    if total_pages == 0:
+        atom_entry_ns = "{http://www.w3.org/2005/Atom}entry"
+        entry_count = len(root.findall(f".//{atom_entry_ns}"))
+        if entry_count:
+            fail(
+                page=1,
+                url=p1_url,
+                reason="page_total_pages_zero_with_entries",
+                http_status=http_status,
+                fetched_pages=(),
+            )
+        total_results: int | None = None
+        total_results_ns = "{http://a9.com/-/spec/opensearch/1.1/}totalResults"
+        total_results_el = root.find(f".//{total_results_ns}")
+        if total_results_el is not None and total_results_el.text:
+            try:
+                total_results = int(total_results_el.text)
+            except ValueError as exc:
+                fail(
+                    page=1,
+                    url=p1_url,
+                    reason=f"page_total_results_invalid:{exc}",
+                    http_status=http_status,
+                    fetched_pages=(),
+                )
+            if total_results != 0:
+                fail(
+                    page=1,
+                    url=p1_url,
+                    reason="page_total_pages_zero_with_results",
+                    http_status=http_status,
+                    fetched_pages=(),
+                )
+        _store_if_new(archive, p1_url, data, "xml")
+        if empty_feeds_out is not None:
+            empty_feeds_out.append(
+                UKEffectsEmptyFeed(
+                    statute_id=statute_id,
+                    url=p1_url,
+                    http_status=http_status,
+                    total_pages=total_pages,
+                    total_results=total_results,
+                    entry_count=entry_count,
+                )
+            )
+        return 0
+    if total_pages < 0:
         fail(
             page=1,
             url=p1_url,
@@ -1004,7 +1077,12 @@ def do_enumerate(
 
 
 def do_download(
-    manifest: dict[str, list[UKActRow]], archive: Farchive, http: _HTTP, *, enacted_only: bool = False
+    manifest: dict[str, list[UKActRow]],
+    archive: Farchive,
+    http: _HTTP,
+    *,
+    enacted_only: bool = False,
+    empty_effects_out: list[UKEffectsEmptyFeed] | None = None,
 ) -> dict[str, int]:
     all_acts = [(t, a) for t, acts in manifest.items() for a in acts]
     total = len(all_acts)
@@ -1058,7 +1136,14 @@ def do_download(
                     data,
                 ):
                     n_current += 1
-            if _fetch_effects_pages(t, y, n, archive, http) > 0:
+            if _fetch_effects_pages(
+                t,
+                y,
+                n,
+                archive,
+                http,
+                empty_feeds_out=empty_effects_out,
+            ) > 0:
                 n_effects += 1
         if i % 500 == 0 or i == total:
             st = archive.stats()
@@ -1139,7 +1224,12 @@ def do_affecting(
 
 
 def do_refresh(
-    archive: Farchive, http: _HTTP, *, statute_ids: Optional[set[str]] = None, force: bool = False
+    archive: Farchive,
+    http: _HTTP,
+    *,
+    statute_ids: Optional[set[str]] = None,
+    force: bool = False,
+    empty_effects_out: list[UKEffectsEmptyFeed] | None = None,
 ) -> dict[str, int]:
     n_current = n_effects = 0
     if statute_ids:
@@ -1169,7 +1259,15 @@ def do_refresh(
                     data,
                 ):
                     n_current += 1
-            if _fetch_effects_pages(act_type, year, number, archive, http, force=force) > 0:
+            if _fetch_effects_pages(
+                act_type,
+                year,
+                number,
+                archive,
+                http,
+                force=force,
+                empty_feeds_out=empty_effects_out,
+            ) > 0:
                 n_effects += 1
         return {"current": n_current, "effects": n_effects}
     for loc in archive.locators("%/data.xml"):
@@ -1568,12 +1666,24 @@ def run_acquire(archive: Farchive, http: _HTTP, *, types: list[str], enacted_onl
             f"title_fragments={repair.title_fragment_count}"
         )
     print(f"\n[download] enacted={'only' if enacted_only else '+current+effects'}")
-    r = do_download(manifest, archive, http, enacted_only=enacted_only)
+    empty_effects: list[UKEffectsEmptyFeed] = []
+    r = do_download(
+        manifest,
+        archive,
+        http,
+        enacted_only=enacted_only,
+        empty_effects_out=empty_effects,
+    )
     print(
         f"  enacted+{r['enacted']:,}  current+{r['current']:,}  "
         f"effects+{r['effects']:,}  multiple_choices={r['multiple_choices']:,}  "
         f"candidate_sources+{r['candidate_sources']:,}"
     )
+    if empty_effects:
+        print(
+            "  [effects-empty] "
+            f"rule={_UK_EFFECTS_EMPTY_FEED_RULE_ID} feeds={len(empty_effects):,}"
+        )
 
 
 def run_affecting(
@@ -1601,8 +1711,20 @@ def run_refresh(
     archive: Farchive, http: _HTTP, *, statutes: list[str], force: bool
 ) -> None:
     print("\n[refresh] mutable resources")
-    r = do_refresh(archive, http, statute_ids=set(statutes) if statutes else None, force=force)
+    empty_effects: list[UKEffectsEmptyFeed] = []
+    r = do_refresh(
+        archive,
+        http,
+        statute_ids=set(statutes) if statutes else None,
+        force=force,
+        empty_effects_out=empty_effects,
+    )
     print(f"  current+{r['current']:,}  effects+{r['effects']:,}")
+    if empty_effects:
+        print(
+            "  [effects-empty] "
+            f"rule={_UK_EFFECTS_EMPTY_FEED_RULE_ID} feeds={len(empty_effects):,}"
+        )
 
 
 def run_repair_multiple_choices(
@@ -1746,6 +1868,7 @@ __all__ = [
     "UKCorpusEnumerationFallback",
     "UKCorpusEnumerationRepair",
     "UKCorpusEnumerationError",
+    "UKEffectsEmptyFeed",
     "do_affecting",
     "do_download",
     "do_enumerate",

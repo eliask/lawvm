@@ -1111,6 +1111,78 @@ def test_fetch_effects_pages_rejects_missing_page_instead_of_returning_partial_s
     assert not archive.has(page_two_url)
 
 
+def test_fetch_effects_pages_accepts_source_proved_empty_feed() -> None:
+    act_type, year, number = "ukpga", "2026", "27"
+    feed_url = (
+        f"{acquire_uk_corpus._LEG_BASE}/changes/affected/{act_type}/{year}/{number}/"
+        "data.feed?results-count=50&sort=modified"
+    )
+    feed = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom" '
+        b'xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation" '
+        b'xmlns:openSearch="http://a9.com/-/spec/opensearch/1.1/">'
+        b"<leg:totalPages>0</leg:totalPages>"
+        b"<openSearch:totalResults>0</openSearch:totalResults>"
+        b"</feed>"
+    )
+    archive = _FakeArchive()
+    http = _FakeHTTP({feed_url: 200}, data_by_url={feed_url: feed})
+    empty_feeds: list[acquire_uk_corpus.UKEffectsEmptyFeed] = []
+
+    assert (
+        acquire_uk_corpus._fetch_effects_pages(
+            act_type,
+            year,
+            number,
+            cast(Any, archive),
+            cast(Any, http),
+            force=True,
+            empty_feeds_out=empty_feeds,
+        )
+        == 0
+    )
+    assert http.calls == [feed_url]
+    assert archive.has(feed_url)
+    assert empty_feeds == [
+        acquire_uk_corpus.UKEffectsEmptyFeed(
+            statute_id="ukpga/2026/27",
+            url=feed_url,
+            http_status=200,
+            total_pages=0,
+            total_results=0,
+            entry_count=0,
+        )
+    ]
+
+
+def test_fetch_effects_pages_rejects_zero_page_feed_with_entries() -> None:
+    act_type, year, number = "ukpga", "2026", "28"
+    feed_url = (
+        f"{acquire_uk_corpus._LEG_BASE}/changes/affected/{act_type}/{year}/{number}/"
+        "data.feed?results-count=50&sort=modified"
+    )
+    feed = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom" '
+        b'xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation">'
+        b"<leg:totalPages>0</leg:totalPages><entry/></feed>"
+    )
+    archive = _FakeArchive()
+    http = _FakeHTTP({feed_url: 200}, data_by_url={feed_url: feed})
+
+    with pytest.raises(acquire_uk_corpus.UKEffectsPaginationError) as caught:
+        acquire_uk_corpus._fetch_effects_pages(
+            act_type,
+            year,
+            number,
+            cast(Any, archive),
+            cast(Any, http),
+            force=True,
+        )
+
+    assert caught.value.failure.reason == "page_total_pages_zero_with_entries"
+    assert not archive.has(feed_url)
+
+
 def test_fetch_effects_pages_rejects_malformed_first_page_without_caching_it() -> None:
     act_type, year, number = "ukpga", "2020", "18"
     feed_url = (
@@ -1156,9 +1228,11 @@ def test_main_targeted_refresh_skips_corpus_enumeration(monkeypatch, tmp_path, c
         *,
         statute_ids: set[str] | None,
         force: bool,
+        empty_effects_out: list[object] | None,
     ) -> dict[str, int]:
         calls["statute_ids"] = statute_ids
         calls["force"] = force
+        assert empty_effects_out == []
         return {"current": 1, "effects": 1}
 
     def fail_enumerate(*_args: object, **_kwargs: object) -> list[dict[str, str]]:
