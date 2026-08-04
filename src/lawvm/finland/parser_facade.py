@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import re
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Sequence
@@ -16,11 +15,13 @@ from lawvm.finland.johtolause.grammar.diff import (
 )
 from lawvm.finland.johtolause.surface_model import SurfaceClause
 from lawvm.finland.johtolause.lexicon import Token
+from lawvm.core.regex_safety import compile_classifier_regex
 
 ParserLaneId = str  # grammar_owned | legacy_reference_fallback | old_parser_forced
 
-_UNCONSUMED_TAIL_RE = re.compile(
-    r"^unconsumed tail at token (?P<index>[0-9]+) \((?P<category>[^)]{1,80})\)$"
+_UNCONSUMED_TAIL_RE = compile_classifier_regex(
+    r"^unconsumed tail at token (?P<index>[0-9]+) \((?P<category>[^)]{1,80})\)$",
+    classifier_id="fi.parser_facade.unconsumed_tail",
 )
 _MAX_DECLINE_SNIPPET_CHARS = 400
 

@@ -23,7 +23,6 @@ from collections import Counter
 from dataclasses import dataclass, field
 from enum import StrEnum
 import hashlib
-import re
 from typing import ClassVar
 
 from lawvm.core.ir import LegalAddress
@@ -31,7 +30,6 @@ from lawvm.core.provenance import MigrationEvent
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes, nfc
 
 
-_CONTENT_HASH_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _MAX_TOKEN_LENGTH = 400
 _IDENTITY_SCHEMA = "lawvm.provision_identity.observation.v1"
 _CROSSWALK_SCHEMA = "lawvm.identity_crosswalk.observation.v1"
@@ -72,7 +70,12 @@ def _token(value: str, field_name: str, *, allow_empty: bool = False) -> str:
 
 def _content_hash(value: str, field_name: str) -> str:
     value = _token(value, field_name)
-    if _CONTENT_HASH_RE.fullmatch(value) is None:
+    digest = value.removeprefix("sha256:")
+    if (
+        not value.startswith("sha256:")
+        or len(digest) != 64
+        or any(character not in "0123456789abcdef" for character in digest)
+    ):
         raise ValueError(f"{field_name} must be a canonical sha256 content hash")
     return value
 
