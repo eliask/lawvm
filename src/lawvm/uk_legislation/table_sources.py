@@ -177,6 +177,9 @@ _UK_SECTIONS_WORD_RE = re.compile(r"\bsections\b")
 _UK_REPEAL_TABLE_COLUMN_ENTRY_TEXT_REPEAL_RULE_ID = (
     "uk_effect_repeal_table_column_entry_text_repeal"
 )
+_UK_REPEAL_TABLE_COLUMN_WORDS_TEXT_REPEAL_RULE_ID = (
+    "uk_effect_repeal_table_column_words_text_repeal"
+)
 _UK_REPEAL_TABLE_GROUPED_COLUMN_ENTRY_TEXT_REPEAL_RULE_ID = (
     "uk_effect_repeal_table_grouped_column_entry_text_repeal"
 )
@@ -1198,6 +1201,54 @@ def _uk_repeal_table_column_entry_text_selector(extent_cell: str) -> Optional[di
         "source_table_mode": "repeal_table_extent_row",
         "table_column_entry_action": "delete_entry_text",
         "text_patch_original": entry_text,
+        "text_patch_replacement": "",
+    }
+
+
+def _uk_repeal_table_column_words_text_selector(
+    extent_cell: str,
+    *,
+    original: str,
+) -> Optional[dict[str, Any]]:
+    """Select one explicitly column-scoped quoted word deletion.
+
+    Repeal-table rows sometimes say ``the words “X”`` rather than ``the
+    entry relating to X``.  The quoted-word parser owns the text, while this
+    helper adds the independently stated physical column.  It is deliberately
+    closed over one table phrase, one column phrase, and one source spelling;
+    a row with multiple columns or a range remains on the ordinary text lane
+    instead of receiving an inferred cell boundary.
+    """
+    text = " ".join((extent_cell or "").split()).strip()
+    match_text = " ".join((original or "").split()).strip()
+    if (
+        not text
+        or not match_text
+        or match_text.startswith("TEXT_")
+        or "table" not in text.casefold()
+        or re.search(r"\bthe\s+words?\b", text, flags=re.I) is None
+    ):
+        return None
+    column_matches = tuple(_UK_SOURCE_ENTRY_COLUMN_RE.finditer(text))
+    if len(column_matches) != 1:
+        return None
+    column_index = _uk_ordinal_to_int(column_matches[0].group("ordinal"))
+    if column_index is None or column_index < 1:
+        return None
+    # The quoted-word parser is the authority for the spelling.  Require one
+    # occurrence in this same source clause so a repeated phrase cannot select
+    # an arbitrary cell or silently broaden the patch.
+    if text.casefold().count(match_text.casefold()) != 1:
+        return None
+    return {
+        "rule_id": _UK_REPEAL_TABLE_COLUMN_WORDS_TEXT_REPEAL_RULE_ID,
+        "selector_mode": "unique_column_text",
+        "column_index": column_index,
+        "match_text": match_text,
+        "match_scope": "contains",
+        "source_table_mode": "repeal_table_extent_row_quoted_words_column",
+        "table_column_entry_action": "delete_entry_text",
+        "text_patch_original": match_text,
         "text_patch_replacement": "",
     }
 
@@ -2754,6 +2805,19 @@ def _uk_table_driven_repeal_table_quoted_words_text_repeal(
                         original = definition_child_originals[0]
                         additional_originals = definition_child_originals[1:]
                         rule_id = _UK_REPEAL_TABLE_DEFINITION_CHILD_TEXT_REPEAL_RULE_ID
+                if (
+                    table_cell_selector is None
+                    and original
+                    and rule_id
+                    in {
+                        _UK_REPEAL_TABLE_QUOTED_WORDS_TEXT_REPEAL_RULE_ID,
+                        _UK_REPEAL_TABLE_MULTI_QUOTED_WORDS_RULE_ID,
+                    }
+                ):
+                    table_cell_selector = _uk_repeal_table_column_words_text_selector(
+                        extent_clause,
+                        original=original,
+                    )
                 if not original:
                     if (
                         unsupported_sentence_repeal is None

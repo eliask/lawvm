@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import csv
 import hashlib
 import io
 import json
@@ -260,6 +261,110 @@ def test_enumerate_type_rejects_rows_missing_identity_columns() -> None:
 
     with pytest.raises(acquire_uk_corpus.UKCorpusEnumerationError) as caught:
         acquire_uk_corpus._enumerate_type("ukpga", cast(Any, http))
+
+    assert caught.value.failure.reason.startswith("csv_row_invalid:row 2")
+
+
+def test_csv_page_repairs_unescaped_title_quotes_with_receipt() -> None:
+    fieldnames = [
+        "ID",
+        "TITLE",
+        "LINK (SELF)",
+        "LINK",
+        "LINK (XML)",
+        "LINK (RDF/XML)",
+        "LINK (AKN)",
+        "LINK (HTML snippet)",
+        "LINK (Website (XHTML) Default View)",
+        "LINK (PDF)",
+        "LINK (Table of Contents)",
+        "AUTHOR",
+        "UPDATED",
+        "PUBLISHED",
+        "DocumentMainType",
+        "YEAR",
+        "NUMBER",
+        "CreationDate",
+        "SUMMARY",
+        "",
+    ]
+    source_id = "http://www.legislation.gov.uk/id/eur/2002/1325"
+    row = [
+        source_id,
+        'Commission Regulation with a "new exporter", review',
+        source_id,
+        "http://www.legislation.gov.uk/eur/2002/1325",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "2025-10-05T10:15:01+01:00",
+        "2018-11-10T12:48:14+01:00",
+        "EuropeanUnionRegulation",
+        "2002",
+        "1325",
+        "",
+        "",
+        "",
+    ]
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(fieldnames)
+    writer.writerow(row)
+    malformed = buffer.getvalue().replace('""new exporter""', '"new exporter"').encode()
+    repairs: list[acquire_uk_corpus.UKCorpusEnumerationRepair] = []
+
+    acts = acquire_uk_corpus._parse_csv_page(
+        "eur",
+        malformed,
+        page=55,
+        url="https://example.test/eur/data.csv?page=55",
+        status=200,
+        partial_count=27000,
+        repairs_out=repairs,
+    )
+
+    assert acts == [
+        {
+            "type": "eur",
+            "year": "2002",
+            "num": "1325",
+            "title": 'Commission Regulation with a "new exporter", review',
+        }
+    ]
+    assert repairs == [
+        acquire_uk_corpus.UKCorpusEnumerationRepair(
+            act_type="eur",
+            page=55,
+            row_index=2,
+            url="https://example.test/eur/data.csv?page=55",
+            rule_id="uk_corpus_csv_unescaped_title_quote_repair",
+            source_id=source_id,
+            extra_field_count=1,
+            title_fragment_count=2,
+        )
+    ]
+
+
+def test_csv_title_quote_repair_rejects_wrong_shifted_identity() -> None:
+    data = (
+        b'ID,TITLE,"LINK (SELF)",YEAR,NUMBER\n'
+        b'"http://www.legislation.gov.uk/id/eur/2002/1","A "quoted", review",'
+        b'"http://www.legislation.gov.uk/id/eur/2002/2",,1\n'
+    )
+    with pytest.raises(acquire_uk_corpus.UKCorpusEnumerationError) as caught:
+        acquire_uk_corpus._parse_csv_page(
+            "eur",
+            data,
+            page=1,
+            url="https://example.test/eur/data.csv?page=1",
+            status=200,
+            partial_count=0,
+        )
 
     assert caught.value.failure.reason.startswith("csv_row_invalid:row 2")
 

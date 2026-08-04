@@ -146,6 +146,57 @@ def test_real_ukpga_2004_12_deictic_table_omission_lowers_with_nearest_act_witne
     )
 
 
+def test_real_explicit_column_quoted_repeals_carry_nested_table_selectors() -> None:
+    expected = {
+        "key-c0563080eeb432ca247bed66f1c39343": (
+            1,
+            ("Section 51 of this Act",),
+        ),
+        "key-65d67b23d61f512d06e0da7cb6d3c606": (
+            2,
+            ("Schedule 13;", "Schedule 13A, paragraphs 11, 12 and 13;"),
+        ),
+    }
+    with Farchive(_DB_PATH, readonly=True) as archive:
+        effects = load_effects_for_statute_from_archive("ukpga/1970/9", archive)
+        by_id = {effect.effect_id: effect for effect in effects}
+        assert expected.keys() <= by_id.keys()
+        for effect_id, (column_index, match_texts) in expected.items():
+            effect = by_id[effect_id]
+            selection = select_source_for_effect(
+                effect=effect,
+                archive=archive,
+                applicability_mode="effective_date_plus_feed_applied",
+                extraction_cache={},
+                enacted_extraction_cache={},
+                effect_diagnostics_out=[],
+            )
+            try:
+                ops = compile_effect_to_ir_ops(
+                    effect,
+                    selection.extracted_el,
+                    source_root=selection.source_context.root,
+                    lowering_rejections_out=[],
+                )
+            finally:
+                evict_source_root_caches(selection.source_context.root)
+            assert len(ops) == len(match_texts), effect_id
+            selectors = []
+            for op in ops:
+                selector_tags = [
+                    tag
+                    for tag in op.provenance_tags
+                    if tag.startswith("table_cell_selector:")
+                ]
+                assert len(selector_tags) == 1, effect_id
+                selector = json.loads(
+                    selector_tags[0].removeprefix("table_cell_selector:")
+                )
+                selectors.append(selector)
+            assert [selector["match_text"] for selector in selectors] == list(match_texts)
+            assert all(selector["column_index"] == column_index for selector in selectors)
+            assert all(selector["match_scope"] == "contains" for selector in selectors)
+            assert all(selector["allow_unique_descendant_table"] is True for selector in selectors)
 def test_real_ukpga_2012_14_deictic_table_omission_lowers_with_nearest_schedule_witness() -> None:
     effect_id = "key-121a2fcced31ede1232eda5e9e865eb9"
     expected_match = "paragraph 7 of Schedule 35 to FA 2002"
