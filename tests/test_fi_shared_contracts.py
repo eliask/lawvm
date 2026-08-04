@@ -178,7 +178,7 @@ def test_phase_local_replay_gate_rejects_noncanonical_detail_values() -> None:
             authorization_rule_id="fi_sparse_slot_phase_gate_v1",
             required_proofs=("mutation_boundary_proof",),
             satisfied_proofs=("mutation_boundary_proof",),
-            detail={"unserializable": object()},  # type: ignore[dict-item]
+            detail={"unserializable": object()},  # ty: ignore[invalid-argument-type]
         )
 
 
@@ -194,7 +194,7 @@ def test_phase_local_replay_gate_rejects_nonstring_detail_keys() -> None:
             authorization_rule_id="fi_sparse_slot_phase_gate_v1",
             required_proofs=("mutation_boundary_proof",),
             satisfied_proofs=("mutation_boundary_proof",),
-            detail={1: "not-a-string-key"},  # type: ignore[dict-item]
+            detail={1: "not-a-string-key"},  # ty: ignore[invalid-argument-type]
         )
 
 
