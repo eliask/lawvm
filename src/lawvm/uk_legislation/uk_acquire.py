@@ -313,16 +313,20 @@ def _fetch_effects_pages_for_statute(
     if not data:
         return 0, f"http_{status}" if status else "transport_error"
 
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError:
+        # Do not cache or count a malformed effects response as a successful
+        # one-page feed. Treating parse failure as ``total_pages=1`` silently
+        # narrows the source effects stream and makes a corrupt response look
+        # complete to the single-statute CLI.
+        return 0, "malformed_effects_feed"
+
     _store_if_new(archive, p1_url, data, "xml")
     pages_fetched = 1
 
-    total_pages = 1
-    try:
-        root = ET.fromstring(data)
-        el = root.find(".//{http://www.legislation.gov.uk/namespaces/legislation}totalPages")
-        total_pages = int(el.text) if el is not None and el.text else 1
-    except ET.ParseError:
-        pass
+    el = root.find(".//{http://www.legislation.gov.uk/namespaces/legislation}totalPages")
+    total_pages = int(el.text) if el is not None and el.text else 1
 
     for p in range(2, total_pages + 1):
         purl = f"{p1_url}&page={p}"

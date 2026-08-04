@@ -1438,3 +1438,13 @@ the caller so a programming or integration failure cannot narrow the source
 manifest silently. The existing retry/status behavior for HTTP and URL errors
 is unchanged. A production-path regression drives an unexpected ``RuntimeError``
 through ``_HTTP.get_with_status`` and asserts that it remains visible.
+
+### v102 single-statute effects parse failure (2026-08-05)
+
+The legacy ``lawvm uk-acquire`` single-statute path now parses its first effects
+feed page before storing or counting it. A malformed response is reported as a
+typed ``malformed_effects_feed`` error and is not cached; it no longer falls
+through to the default one-page interpretation. Valid feeds without a
+``totalPages`` element retain the existing one-page behavior. The production
+``acquire_statute`` regression proves the malformed response remains absent
+from the archive and visible in the report.

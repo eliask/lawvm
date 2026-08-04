@@ -556,6 +556,29 @@ def test_acquire_statute_full_fetches_all_three(monkeypatch) -> None:
     assert len(archive.store_calls) == 3
 
 
+def test_acquire_statute_rejects_malformed_effects_feed_without_caching(monkeypatch) -> None:
+    archive = _FakeArchive()
+
+    def fake_get(
+        url: str,
+        delay: float = 0.5,
+        last_time: list[float] | None = None,
+    ) -> tuple[bytes, int]:
+        del delay, last_time
+        if "data.feed" in url:
+            return b"<feed><entry>", 200
+        return b"<Legislation>" + (b"x" * 100) + b"</Legislation>", 200
+
+    monkeypatch.setattr("lawvm.uk_legislation.uk_acquire._http_get", fake_get)
+
+    report = acquire_statute("ukpga/2020/17", archive)
+
+    assert report.effects_pages_fetched == 0
+    assert report.effects_already_cached is False
+    assert report.effects_error == "malformed_effects_feed"
+    assert not any("data.feed" in locator for locator, _storage_class in archive.store_calls)
+
+
 def test_acquire_statute_no_errors_when_all_cached(monkeypatch) -> None:
     import datetime
 
