@@ -290,6 +290,30 @@ adding those would be a new group compiler, not a harmless promotion of the evid
   remains blocking until a typed annex source is admitted; resolving it from the attachment or
   a guessed section path would be an unauthorized XML fallback.
 
+## Current-head identity/timeline refresh (2026-08-04; `312c40d44`)
+
+The full frozen FI `legal_pit` benchmark was rerun at LawVM commit `312c40d44` against the
+same `data/finland/bench_corpus.csv` manifest (`1e42b9c1b2c30c7abe1af2cdb29c695fb5bfb2b450f0831bd85941e1563ca8c8`).
+The bounded 8-worker run completed with 3,544 scored statutes, one `NO_TRUTH` exclusion
+(`2017/368`), and the same one typed crash (`1998/238` →
+`2000/588:fi_cross_act_commencement_target_unqualified`). Mean structural error is 2.67%,
+structural accuracy 97.33%, Levenshtein 99.43%, with 2,459 perfect rows, 2,485 at least 99%,
+2,901 at least 95%, and 327 below 90%. The complete log SHA-256 is
+`23fa7f180927ed3d03c2408440df2e676b258a18b2963f81289ce07405d95514`.
+
+Saved artifacts (run label `current-head-20260804-312c40d44-legal-pit`) are bound by SHA-256:
+CSV `96d6b6fa8527b76f8323e7b00e50d956cb871697693b8ff6570bfebf0a994f13`, evidence
+`443925894345675ac1e9f1ed2ab2ef709936ab4307018948ac4b1ce541d98d34`, diagnostics
+`89a78e84963be8c99aeaa60da39fef9e3d758f00fc92e35afc5c8ce49bdafa52`.
+
+The saved-run audit found 55 changed rows versus the preceding exact-head run. The large
+changes are coverage/lineage improvements: 2016/673 rises from 95.21% to 97.70%; 2012/747,
+2005/767, 2002/1295, and 2005/768 also improve materially. The two apparent score regressions
+are not semantic rollbacks: current replay reduces missing/extra sections for 2017/320 from
+187/127 to 148/83 and for 1734/4-000 from 296/54 to 180/69, bringing previously suppressed
+identity paths into the compared population. The denominator shift is retained as evidence;
+no oracle-driven revert is authorized.
+
 ## Current-head performance seam (2026-08-04; pre-commit `aa6d29ad8`)
 
 The bounded single-statute profile for `2002/1290` showed a real replay hot path rather than a
