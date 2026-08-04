@@ -408,6 +408,34 @@ new paths are byte-identical for findings (`10648`, SHA-256
 (`173` temporal / `19` migration). This is a performance-only repair; no cross-amendment
 parallelism is authorized by the evidence.
 
+## Current-head benchmark binding (2026-08-04; `8ee8ebf7c`)
+
+The frozen FI `legal_pit` benchmark was rerun at the exact checkout head
+`8ee8ebf7c7eedefa1e1a6fd353d194d78a1a76af`, using the unchanged
+`data/finland/bench_corpus.csv` manifest (SHA-256
+`1e42b9c1b2c30c7abe1af2cdb29c695fb5bfb2b450f0831bd85941e1563ca8c8`), the
+`2026-08-04` selection horizon, and eight bounded workers under a 16 GiB/600% cgroup.
+The no-save run (`run_20260804T1222`) covered `3,544` scored statutes, one typed crash
+(`1998/238` → `2000/588:fi_cross_act_commencement_target_unqualified`), and one
+`NO_TRUTH` exclusion (`2017/368`). Mean structural error is `2.67%` (structural accuracy
+`97.33%`), Levenshtein is `99.44%`, with `2,459` perfect rows, `2,485` at least 99%,
+`2,901` at least 95%, and `328` below 90%. The complete log SHA-256 is
+`8872b9b2002ad132b024952c81a7e5e45e6ff0c4699bde849e6528bbd9e06750`.
+The result is semantically unchanged from the preceding exact-head measurement; the
+identity and test-only commits after `3aa1b7c95` did not widen replay authority or alter
+the exclusion/crash boundary. The real CTSF gate was also rerun at this head: the
+preregistered typed telemetry move for `1978/734` is now deliberately bound in the
+baseline as `temporal_mismatch=36` (total residuals `100`, baseline SHA-256
+`76274c3ed109e76e865ec856530df6055f79f94ba20f07ebf840dddad4e16f5b`), and all 35
+focused CTSF tests pass.
+
+The requested Finland performance check found no new production hot-path blocker. A
+single-statute `2002/1290` run completed replay in `7.3s` (25.10s end-to-end benchmark
+process, 3.17 GiB peak RSS) under an 8 GiB/400% cgroup; the exact-head cProfile is
+`15.415s` with the known state-dependent replay/elaboration/apply stack. The full
+cross-statute benchmark already completed safely with eight bounded workers, so no
+cross-amendment parallelism or speculative optimization is authorized by this evidence.
+
 ## Ranked work, with decisions
 
 | Rank | Difficult question | Decision / current state | Closure evidence |

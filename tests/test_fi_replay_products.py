@@ -3968,6 +3968,12 @@ def test_replay_xml_surfaces_migration_events_for_renumbered_statute() -> None:
     assert replay.migration_events
     assert any(event.kind == "renumber" for event in replay.migration_events)
     assert len(replay.identity_ledger) == len(replay.migration_events)
+    intrinsic_residuals = replay.identity_ledger.intrinsic_identity_residuals
+    assert len(intrinsic_residuals) == len(replay.migration_events)
+    assert all(
+        residual.reason_code == "identity.intrinsic_provision_id_unbound"
+        for residual in intrinsic_residuals
+    )
 
 
 def test_replay_xml_can_skip_full_products_for_fast_bench() -> None:
