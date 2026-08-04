@@ -168,7 +168,7 @@ def _decode_rewrite_witness_data(
 
     try:
         return _lowered_witness_from_payload_data(cast(dict[str, Any], data)), None
-    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError) as exc:
         return None, UKMalformedRewriteWitnessNote(
             carrier=carrier,
             reason=f"invalid_typed_shape:{type(exc).__name__}",
