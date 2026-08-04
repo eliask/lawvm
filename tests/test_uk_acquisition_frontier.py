@@ -49,6 +49,10 @@ _HTTP_404_FEED = b"HTTP 404 Not Found\n\nThe requested resource was not found."
 
 _UNPARSEABLE_FEED = b"<feed xmlns='http://www.w3.org/2005/Atom'><entry>"
 
+_WRAPPED_ATOM_ENTRY = b"""<html xmlns:atom="http://www.w3.org/2005/Atom">
+  <body><atom:entry><atom:id>effect-1</atom:id></atom:entry></body>
+</html>"""
+
 
 def test_blob_classifier_present_nonempty() -> None:
     page = classify_uk_effect_feed_blob(_NONEMPTY_FEED)
@@ -83,6 +87,12 @@ def test_blob_classifier_unparseable_records_parse_error() -> None:
     page = classify_uk_effect_feed_blob(_UNPARSEABLE_FEED)
     assert page.state is UKEffectFeedState.FEED_UNPARSEABLE
     assert page.parse_error
+
+
+def test_blob_classifier_rejects_non_feed_wrapper_with_atom_descendant() -> None:
+    page = classify_uk_effect_feed_blob(_WRAPPED_ATOM_ENTRY)
+    assert page.state is UKEffectFeedState.FEED_UNPARSEABLE
+    assert page.parse_error == "unexpected_effects_feed_root:html"
 
 
 def test_classifier_is_total_over_every_state() -> None:

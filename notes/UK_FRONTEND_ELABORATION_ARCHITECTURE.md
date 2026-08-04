@@ -1641,3 +1641,13 @@ The pagination failure retains the fetched-page receipt, while the archive
 remains at its prior complete generation (or has no new generation at all).
 Regression tests cover both a first-generation later-page failure and
 preservation of an existing prior generation.
+
+### v118 acquisition-frontier feed-root ownership (2026-08-05)
+
+The read-only acquisition-frontier classifier now applies the same Atom
+``feed`` root gate as live effects parsing. A well-formed XML/HTML wrapper that
+contains namespaced ``entry`` descendants is classified as
+``feed_unparseable`` with an ``unexpected_effects_feed_root:<name>`` witness;
+it cannot inflate the cached effect-feed coverage denominator. This keeps the
+frontier sensor from disagreeing with the parser merely because a non-feed
+projection happens to contain Atom-looking descendants.

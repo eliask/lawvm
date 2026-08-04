@@ -254,6 +254,17 @@ def classify_uk_effect_feed_blob(blob: bytes | None) -> UKEffectFeedPageState:
             size=size,
             parse_error=str(exc),
         )
+    root_name = ET.QName(root).localname.casefold()
+    if root_name != "feed":
+        # A well-formed HTML/XML wrapper may contain namespaced Atom-looking
+        # descendants.  It is still not an effects feed: the live parser's
+        # root gate owns this distinction, and the read-only frontier sensor
+        # must not promote wrapper content to feed coverage.
+        return UKEffectFeedPageState(
+            state=UKEffectFeedState.FEED_UNPARSEABLE,
+            size=size,
+            parse_error=f"unexpected_effects_feed_root:{root_name}",
+        )
     entry_count = sum(1 for el in root.iter(_ATOM_ENTRY_TAG))
     if entry_count == 0:
         return UKEffectFeedPageState(
