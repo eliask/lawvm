@@ -57,6 +57,7 @@ from lawvm.finland.group_ops import append_compiled_group_ops as _append_compile
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.ops import AmendmentOp, FailedOp
 from lawvm.finland.replay_notices import replay_print as _replay_print
+from lawvm.finland.replay_capture import ReplayLegalOperationCaptureList
 from lawvm.finland.restructure_plan import StructuralTransformPlan
 from lawvm.finland.restructure_plan_replay import (
     ChapterPartMoveTimelineRequest as _ChapterPartMoveTimelineRequest,
@@ -105,7 +106,9 @@ class ApplySupplementalRecoveryRequest:
     standalone_section_targets: frozenset[StandaloneSectionTarget]
     migration_ledger: Optional[MigrationLedger]
     primary_timeline_ownership: tuple[PrimaryTimelineOwnership, ...] = ()
-    replay_history_ops: tuple[LegalOperation, ...] | None = None
+    replay_history_ops: (
+        tuple[LegalOperation, ...] | ReplayLegalOperationCaptureList | None
+    ) = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -494,10 +497,21 @@ def run_apply_supplemental_recovery(
                         migration_ledger=request.migration_ledger,
                         standalone_section_targets=request.standalone_section_targets,
                         source_pathologies_out=sinks.source_pathologies_out,
+                        # Preserve the LawVM-owned capture list so the
+                        # snapshot index remains incremental.  This helper
+                        # only reads the history; copying it to a plain list
+                        # would force an O(N) rebuild for every recovered op.
                         replay_history_ops=(
-                            list(request.replay_history_ops)
-                            if request.replay_history_ops is not None
-                            else None
+                            request.replay_history_ops
+                            if isinstance(
+                                request.replay_history_ops,
+                                ReplayLegalOperationCaptureList,
+                            )
+                            else (
+                                list(request.replay_history_ops)
+                                if request.replay_history_ops is not None
+                                else None
+                            )
                         ),
                     )
             if rop.is_replace_action:

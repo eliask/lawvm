@@ -4,7 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, List, Optional, Set
+from typing import TYPE_CHECKING, List, Optional, Sequence, Set
 
 from lawvm.core import tree_ops as _tops
 from lawvm.core.compile_result import SourcePathology, StrictProfile
@@ -22,6 +22,7 @@ from lawvm.finland.kumotaan import (
     _extract_kumotaan_container_refs,
 )
 from lawvm.finland.ops import AmendmentOp, OpType
+from lawvm.finland.replay_capture import ReplayLegalOperationCaptureList
 from lawvm.finland.replay_notices import replay_print as _replay_print
 from lawvm.finland.scoped_section_resolver import section_paths_for_label
 from lawvm.finland.source_pathology import build_same_effective_container_repeal_shadowed_pathology
@@ -62,7 +63,9 @@ class KumotaanRecoveryRequest:
     op_source: Optional[OperationSource] = None
     primary_timeline_ownership: tuple["PrimaryTimelineOwnership", ...] = ()
     strict_profile: StrictProfile | None = None
-    replay_history_ops: tuple[_LegalOperation, ...] | None = None
+    replay_history_ops: (
+        tuple[_LegalOperation, ...] | ReplayLegalOperationCaptureList | None
+    ) = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,7 +129,7 @@ def _primary_ownership_blocks_section(
 
 def _prior_same_effective_container_replacement(
     *,
-    lo_ops_out: Optional[List[_LegalOperation]],
+    lo_ops_out: Optional[Sequence[_LegalOperation]],
     op_source: Optional[OperationSource],
     amendment_id: str,
     target_path: tuple[tuple[str, str], ...],
@@ -537,7 +540,7 @@ def _apply_uncovered_kumotaan_typed(
 
             tl_path = tuple((k, v) for k, v in existing_path if v)
             shadow = _prior_same_effective_container_replacement(
-                lo_ops_out=list(request.replay_history_ops or ()),
+                lo_ops_out=request.replay_history_ops,
                 op_source=op_source,
                 amendment_id=amendment_id,
                 target_path=tl_path,

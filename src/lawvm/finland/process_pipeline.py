@@ -28,7 +28,6 @@ if TYPE_CHECKING:
     from lawvm.finland.pilot_text_occurrence import FiPilotOccurrenceResult
 
 from lawvm.core.compile_result import StrictProfile
-from lawvm.core.ir import LegalOperation
 from lawvm.core.invariant_surface_matrix import (
     FI_REPLAY_FOLD_SURFACE,
     project_transition_detector_findings,
@@ -109,6 +108,7 @@ from lawvm.finland.process_temporal_authority import ProcessTemporalAuthorityCon
 from lawvm.finland.process_temporal_postprocessing import ProcessTemporalPostprocessContext
 from lawvm.finland.payload_realization_audit import payload_realization_findings
 from lawvm.finland.replay_notices import replay_print as _replay_print
+from lawvm.finland.replay_capture import ReplayLegalOperationCaptureList
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.source_group_binding import (
     FI_SOURCE_GROUP_BINDING_PILOT_AMENDMENT_ID,
@@ -1645,7 +1645,10 @@ def process_muutoslaki_resolved(
         amendment_op_id_accounts: list[
             AmendmentOpIdPopulationAccount
         ] = []
-        amendment_timeline_candidates: list[LegalOperation] = []
+        # Keep the per-amendment history on the LawVM-owned capture list so
+        # snapshot/timeline readers can extend their typed indexes instead of
+        # rebuilding a plain-list scan for every temporary-section lookup.
+        amendment_timeline_candidates = ReplayLegalOperationCaptureList()
         apply_write_audits = (
             write_audits_out if write_audits_out is not None else []
         )

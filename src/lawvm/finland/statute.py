@@ -353,8 +353,8 @@ def _replace_provision_index_subtree(
     updated_index = {key: paths for key, paths in next_index.items() if paths}
     if not _changed_provision_index_paths_resolve(
         new_tree,
-        updated_index,
-        changed_keys,
+        replacement_path=new_subtree_path,
+        replacement_entries=new_entries,
     ):
         return None
     return updated_index
@@ -362,18 +362,27 @@ def _replace_provision_index_subtree(
 
 def _changed_provision_index_paths_resolve(
     tree: IRNode,
-    provision_index: LabelIndex,
-    changed_keys: FrozenSet[tuple[str, str]],
+    *,
+    replacement_path: Path,
+    replacement_entries: LabelIndex,
 ) -> bool:
-    for key in changed_keys:
-        expected_kind, expected_norm_label = key
-        for path in provision_index.get(key, ()):
-            node = _tops.resolve(tree, path)
-            if node is None:
-                return False
-            if node.kind.value != expected_kind:
-                return False
-            if normalized_label_key(node.label) != expected_norm_label:
+    """Validate an index splice without re-resolving every unchanged path.
+
+    ``provision_index`` was valid for the old immutable tree, and the tree
+    operation replaces exactly one subtree at ``replacement_path``.  Therefore
+    every retained path outside that subtree remains valid by construction;
+    the newly collected paths are already proved by the source subtree walk.
+    One root lookup catches a failed/misaligned replacement, while the prefix
+    check prevents a malformed collected path from crossing the replacement
+    boundary.  This preserves the old fail-closed fallback without an O(N)
+    resolver pass over the entire index for every write.
+    """
+    if _tops.resolve(tree, replacement_path) is None:
+        return False
+    prefix_length = len(replacement_path)
+    for paths in replacement_entries.values():
+        for path in paths:
+            if path[:prefix_length] != replacement_path:
                 return False
     return True
 

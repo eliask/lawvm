@@ -1374,9 +1374,16 @@ def _apply_ops_to_tree_typed(
             migration_ledger=migration_ledger,
             primary_timeline_ownership=amendment_primary_ownership,
             replay_history_ops=(
-                tuple(replay_history_ops)
-                if replay_history_ops is not None
-                else None
+                replay_history_ops
+                if isinstance(
+                    replay_history_ops,
+                    ReplayLegalOperationCaptureList,
+                )
+                else (
+                    tuple(replay_history_ops)
+                    if replay_history_ops is not None
+                    else None
+                )
             ),
         ),
         ApplySupplementalRecoverySinks(
