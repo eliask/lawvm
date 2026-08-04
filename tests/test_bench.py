@@ -196,6 +196,7 @@ def test_score_one_defaults_to_fast_replay(monkeypatch) -> None:
     assert (sid, sim, status) == ("2000/1", 1.0, "OK")
     assert seen["quiet"] is True
     assert seen["build_full_products"] is True
+    assert seen["include_attachment_supplements"] is False
     assert seen["oracle_selector"] == bench._BENCH_CONSOLIDATED_SELECTOR
 
 
@@ -463,6 +464,143 @@ def test_run_benchmark_prints_warning_summary_per_row(monkeypatch, capsys) -> No
     assert "warnings: temporal: same_day_empty_interval×1 | audit: coverage_degraded×2" in out
 
 
+def test_benchmark_execution_order_uses_latest_runtime_history(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(bench, "_runs_dir", lambda: tmp_path)
+    run = tmp_path / "20260804_current-head-legal-pit.csv"
+    run.write_text(
+        "amendments,statute_id,similarity,status,elapsed_s\n"
+        "1,short,1.0,OK,2.0\n"
+        "1,long,1.0,OK,40.0\n",
+        encoding="utf-8",
+    )
+    run.with_suffix(".evidence.json").write_text(
+        '{"filters":{"mode":"legal_pit"},"detail":{"timestamp":"2026-08-04T10:00"}}\n',
+        encoding="utf-8",
+    )
+
+    ordered = bench._benchmark_execution_order(
+        [(100, "short"), (1, "long"), (80, "unseen")], mode="legal_pit"
+    )
+
+    assert [sid for _index, (_count, sid) in ordered] == [
+        "long",
+        "short",
+        "unseen",
+    ]
+    assert [index for index, _item in ordered] == [1, 0, 2]
+
+
+def test_benchmark_execution_order_ignores_malformed_runtime_rows(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(bench, "_runs_dir", lambda: tmp_path)
+    run = tmp_path / "20260804_current-head-legal-pit.csv"
+    run.write_text(
+        "amendments,statute_id,similarity,status,elapsed_s\n"
+        "1,broken,1.0,OK,not-a-number\n"
+        "1,valid,1.0,OK,12.5\n",
+        encoding="utf-8",
+    )
+    run.with_suffix(".evidence.json").write_text(
+        '{"filters":{"mode":"legal_pit"},"detail":{"timestamp":"2026-08-04T10:00"}}\n',
+        encoding="utf-8",
+    )
+
+    ordered = bench._benchmark_execution_order(
+        [(99, "broken"), (1, "valid")], mode="legal_pit"
+    )
+
+    assert [sid for _index, (_count, sid) in ordered] == ["valid", "broken"]
+
+
+def test_benchmark_execution_order_is_mode_local_and_prefers_replay_time(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setattr(bench, "_runs_dir", lambda: tmp_path)
+    legal = tmp_path / "20260804_legal.csv"
+    legal.write_text(
+        "amendments,statute_id,similarity,status,elapsed_s,replay_elapsed_s\n"
+        "1,short,1.0,OK,99.0,2.0\n"
+        "1,long,1.0,OK,1.0,40.0\n",
+        encoding="utf-8",
+    )
+    legal.with_suffix(".evidence.json").write_text(
+        '{"filters":{"mode":"legal_pit"},"detail":{"timestamp":"2026-08-04T10:00"}}\n',
+        encoding="utf-8",
+    )
+    official = tmp_path / "20260805_official.csv"
+    official.write_text(
+        "amendments,statute_id,similarity,status,elapsed_s,replay_elapsed_s\n"
+        "1,long,1.0,OK,1.0,1.0\n",
+        encoding="utf-8",
+    )
+    official.with_suffix(".evidence.json").write_text(
+        '{"filters":{"mode":"official_consolidation"},"detail":{"timestamp":"2026-08-05T10:00"}}\n',
+        encoding="utf-8",
+    )
+
+    ordered = bench._benchmark_execution_order(
+        [(1, "short"), (1, "long")], mode="legal_pit"
+    )
+
+    assert [sid for _index, (_count, sid) in ordered] == ["long", "short"]
+
+
+def test_sequential_scheduler_returns_original_result_order(monkeypatch) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(
+        bench,
+        "_load_runtime_estimates",
+        lambda mode: {"short": 1.0, "long": 40.0},
+    )
+
+    def fake_score(sid, **kwargs):
+        calls.append(sid)
+        elapsed_out = kwargs.get("replay_elapsed_out")
+        if elapsed_out is not None:
+            elapsed_out.append(0.1)
+        return sid, 1.0, "OK", 1.0, {}
+
+    monkeypatch.setattr(bench, "_score_one_with_warning_summary", fake_score)
+    timings: dict[str, float] = {}
+    results, _lev_sims = bench._run_benchmark(
+        [(1, "short"), (1, "long")],
+        verbose=False,
+        workers=1,
+        replay_elapsed_out=timings,
+    )
+
+    assert calls == ["long", "short"]
+    assert [sid for _count, sid, _sim, _status, _elapsed in results] == [
+        "short",
+        "long",
+    ]
+    assert timings == {"long": 0.1, "short": 0.1}
+
+
+def test_replay_runtime_budget_is_hard_by_default() -> None:
+    results = [
+        (1, "slow", 1.0, "OK", 999.0),
+        (1, "exact", 1.0, "OK", 999.0),
+        (1, "fast", 1.0, "OK", 999.0),
+        (1, "no-oracle", -1.0, "NO_TRUTH", 99.0),
+    ]
+
+    assert bench._replay_runtime_budget_violations(
+        results,
+        replay_elapsed={"slow": 10.01, "exact": 10.0, "fast": 9.99},
+    ) == [("slow", 10.01, 10.0)]
+
+
+def test_replay_runtime_budget_override_is_explicit_and_not_persisted(capsys) -> None:
+    results = [(1, "slow", 1.0, "OK", 999.0)]
+    bench._enforce_replay_runtime_budget(
+        results,
+        replay_elapsed={"slow": 10.01},
+        allow_slow_replay=True,
+        slow_replay_justification="profiled optional attachment path; fix queued",
+    )
+    assert "OVERRIDDEN" in capsys.readouterr().err
+
+
 def test_summarize_bench_replay_result_diagnostics_counts_findings() -> None:
     master = type(
         "ReplayResult",
@@ -727,11 +865,13 @@ def test_run_benchmark_can_skip_levenshtein_collection(monkeypatch, capsys) -> N
 def test_fi_bench_main_no_save_skips_persistence(tmp_path, monkeypatch, capsys) -> None:
     corpus = tmp_path / "corpus.csv"
     corpus.write_text("amendments,statute_id\n1,2000/1\n", encoding="utf-8")
-    monkeypatch.setattr(
-        bench,
-        "_run_benchmark",
-        lambda *args, **kwargs: ([(1, "2000/1", 0.9, "OK", 0.1)], None),
-    )
+    def fake_run(*args, **kwargs):
+        replay_elapsed = kwargs.get("replay_elapsed_out")
+        assert replay_elapsed is not None
+        replay_elapsed["2000/1"] = 0.1
+        return ([(1, "2000/1", 0.9, "OK", 0.1)], None)
+
+    monkeypatch.setattr(bench, "_run_benchmark", fake_run)
     monkeypatch.setattr(bench, "_show_summary", lambda *args, **kwargs: None)
     monkeypatch.setattr(bench, "_show_worst", lambda *args, **kwargs: None)
     monkeypatch.setattr(bench, "_show_errors", lambda *args, **kwargs: None)
@@ -987,11 +1127,13 @@ def test_fi_unit_results_fold_in_section_structural_axis() -> None:
 def _drive_fi_main(monkeypatch, tmp_path):
     corpus = tmp_path / "corpus.csv"
     corpus.write_text("amendments,statute_id\n1,2000/1\n", encoding="utf-8")
-    monkeypatch.setattr(
-        bench,
-        "_run_benchmark",
-        lambda *args, **kwargs: ([(1, "2000/1", 0.9, "OK", 0.1)], None),
-    )
+    def fake_run(*args, **kwargs):
+        replay_elapsed = kwargs.get("replay_elapsed_out")
+        assert replay_elapsed is not None
+        replay_elapsed["2000/1"] = 0.1
+        return ([(1, "2000/1", 0.9, "OK", 0.1)], None)
+
+    monkeypatch.setattr(bench, "_run_benchmark", fake_run)
     monkeypatch.setattr(bench, "_show_worst", lambda *args, **kwargs: None)
     monkeypatch.setattr(bench, "_show_errors", lambda *args, **kwargs: None)
     monkeypatch.setattr(bench, "_load_verified_statutes", lambda: {})

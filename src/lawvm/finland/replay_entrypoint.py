@@ -119,6 +119,7 @@ def replay_xml(
     corpus = replay_call.corpus or _get_corpus_store()
     quiet = replay_call.quiet
     build_full_products = replay_call.build_full_products
+    include_attachment_supplements = replay_call.include_attachment_supplements
     temporal_events_out = replay_call.temporal_events_out
     checkpoint_callback = replay_call.checkpoint_callback
     as_of = replay_call.as_of
@@ -169,6 +170,7 @@ def replay_xml(
                 )
             ),
             extract_inline_corrections=_extract_inline_corr,
+            include_attachment_supplements=include_attachment_supplements,
         )
         # ``prepare_replay_plan`` is the single FI work-id normalization
         # boundary. Every semantic/evidence consumer after that waist uses its

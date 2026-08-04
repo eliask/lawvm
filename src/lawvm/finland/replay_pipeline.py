@@ -443,6 +443,7 @@ def prepare_replay_plan(
     resolve_applicable_amendment_records: Callable[..., tuple[list[dict[str, Any]], Any, Any]],
     get_consolidated_oracle_suspect: Callable[..., Optional[str]],
     extract_inline_corrections: Callable[[bytes, str], tuple[list[Any], bytes]],
+    include_attachment_supplements: bool = True,
 ) -> ReplayPlan:
     """Build the typed replay plan and initial state for one statute.
 
@@ -524,22 +525,24 @@ def prepare_replay_plan(
     # traces through master.ctx as part of the standard replay plan —
     # existing tests that build StatuteContext indirectly continue to
     # receive an empty tuple.
-    from lawvm.finland.attachment_ir import (
-        build_attachment_ir_supplements,
-        extract_attachment_pdf_links,
-    )
-    att_links = extract_attachment_pdf_links(orig_bytes)
-    if att_links:
-        att_supplements = build_attachment_ir_supplements(
-            cs=corpus,
-            sid=parent_id,
-            links=att_links,
-            source_ref_prefix=f"finlex://sd-cons/{parent_id}/media",
+    if include_attachment_supplements:
+        from lawvm.finland.attachment_ir import (
+            build_attachment_ir_supplements,
+            extract_attachment_pdf_links,
         )
-        if att_supplements:
-            ctx = dataclasses_replace(
-                ctx, attachment_supplements=tuple(att_supplements)
+
+        att_links = extract_attachment_pdf_links(orig_bytes)
+        if att_links:
+            att_supplements = build_attachment_ir_supplements(
+                cs=corpus,
+                sid=parent_id,
+                links=att_links,
+                source_ref_prefix=f"finlex://sd-cons/{parent_id}/media",
             )
+            if att_supplements:
+                ctx = dataclasses_replace(
+                    ctx, attachment_supplements=tuple(att_supplements)
+                )
     initial_state = ReplayState(ir=ctx.base_ir)
     replay_profile = get_replay_profile(mode)
     amendment_selection_residuals: list[AmendmentSourcePathology] = []

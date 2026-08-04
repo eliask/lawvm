@@ -26,6 +26,7 @@ from datetime import date, datetime, timezone
 import csv
 import hashlib
 import io
+import math
 import json
 import os
 import re
@@ -33,7 +34,7 @@ import sys
 import time
 import warnings as py_warnings
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Tuple, cast
+from typing import TYPE_CHECKING, Any, Dict, List, Literal, Mapping, Optional, Tuple, cast
 
 if TYPE_CHECKING:
     from lawvm.core.bench_contract import BenchStatus, BenchUnitResult
@@ -190,7 +191,12 @@ def _run_replay_with_bench_warning_capture(
     diagnostic_replay: bool,
     replay_kwargs: Dict[str, Any],
 ) -> Tuple[Any, Counter[str]]:
-    unexpected_keys = set(replay_kwargs) - {"quiet", "build_full_products", "oracle_selector"}
+    unexpected_keys = set(replay_kwargs) - {
+        "quiet",
+        "build_full_products",
+        "include_attachment_supplements",
+        "oracle_selector",
+    }
     if unexpected_keys:
         raise TypeError(f"unexpected bench replay kwargs: {sorted(unexpected_keys)}")
     quiet = bool(replay_kwargs.get("quiet", False))
@@ -199,6 +205,9 @@ def _run_replay_with_bench_warning_capture(
         mode=mode,
         quiet=quiet,
         build_full_products=bool(replay_kwargs.get("build_full_products", True)),
+        include_attachment_supplements=bool(
+            replay_kwargs.get("include_attachment_supplements", True)
+        ),
         oracle_selector=replay_kwargs.get("oracle_selector"),
     )
     timeline_env = "LAWVM_FI_ENABLE_TIMELINE_INVARIANTS"
@@ -377,6 +386,168 @@ def _runs_dir() -> Path:
     d = _data_dir() / "bench_runs"
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+_RUNTIME_SECONDS_RE = re.compile(r"^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$")
+_DEFAULT_REPLAY_RUNTIME_LIMIT_SECONDS = 10.0
+
+
+def _load_runtime_estimates(
+    *, mode: Literal["official_consolidation", "legal_pit"]
+) -> Dict[str, float]:
+    """Load the newest compatible per-statute runtime projection.
+
+    This is scheduling evidence only: it never affects scoring, replay, or the
+    saved result order.  A prior benchmark CSV is the only accepted source;
+    malformed/non-benchmark rows are ignored, and callers fall back to the
+    amendment-count proxy when a statute has no history.
+    """
+
+    paths = sorted(
+        (
+            path
+            for path in _runs_dir().glob("*.csv")
+            if path.is_file()
+        ),
+        # mtime is only a deterministic tie-break.  A copied/touched old run
+        # must not become the scheduling authority; the evidence timestamp is
+        # the run's semantic order below.
+        key=lambda path: path.name,
+    )
+    candidates: List[Tuple[str, Path]] = []
+    for path in paths:
+        evidence_path = path.with_suffix(".evidence.json")
+        if not evidence_path.exists():
+            continue
+        try:
+            with evidence_path.open(encoding="utf-8") as handle:
+                evidence = json.load(handle)
+        except (OSError, json.JSONDecodeError):
+            continue
+        evidence_filters = evidence.get("filters") if isinstance(evidence, dict) else None
+        evidence_mode = evidence_filters.get("mode") if isinstance(evidence_filters, dict) else None
+        if evidence_mode == mode:
+            evidence_detail = evidence.get("detail") if isinstance(evidence, dict) else None
+            evidence_timestamp = (
+                evidence_detail.get("timestamp")
+                if isinstance(evidence_detail, dict)
+                else None
+            )
+            if not evidence_timestamp and isinstance(evidence, dict):
+                evidence_timestamp = evidence.get("timestamp")
+            if not isinstance(evidence_timestamp, str) or not evidence_timestamp.strip():
+                # Current run evidence always has a timestamp.  Unknown
+                # provenance is not safe scheduling evidence.
+                continue
+            candidates.append((evidence_timestamp, path))
+    candidates.sort(key=lambda item: (item[0], item[1].name), reverse=True)
+    estimates: Dict[str, float] = {}
+    for _timestamp, path in candidates:
+        try:
+            handle = path.open(newline="", encoding="utf-8")
+        except OSError:
+            continue
+        with handle:
+            reader = csv.DictReader(handle)
+            if not reader.fieldnames or not {
+                "statute_id",
+                "similarity",
+                "status",
+                "elapsed_s",
+            }.issubset(reader.fieldnames):
+                continue
+            timing_column = (
+                "replay_elapsed_s"
+                if "replay_elapsed_s" in reader.fieldnames
+                else "elapsed_s"
+            )
+            for row in reader:
+                sid = (row.get("statute_id") or "").strip()
+                status = (row.get("status") or "").strip()
+                raw_elapsed = (row.get(timing_column) or "").strip()
+                if status != "OK" or not sid or not _RUNTIME_SECONDS_RE.fullmatch(raw_elapsed):
+                    continue
+                parsed_elapsed = float(raw_elapsed)
+                if not math.isfinite(parsed_elapsed) or parsed_elapsed < 0:
+                    continue
+                if sid not in estimates:
+                    estimates[sid] = parsed_elapsed
+    return estimates
+
+
+def _benchmark_execution_order(
+    corpus: List[Tuple[int, str]],
+    *,
+    mode: Literal["official_consolidation", "legal_pit"],
+) -> List[Tuple[int, Tuple[int, str]]]:
+    """Order work longest-first while preserving the caller's result indices.
+
+    Historical elapsed time is the primary estimate.  Statutes absent from a
+    prior run use amendment count as the explicit conservative proxy, retaining
+    the old deterministic order for a cold corpus.  The original index is the
+    final tie-break, so scheduling cannot change result ordering or semantics.
+    """
+
+    estimates = _load_runtime_estimates(mode=mode)
+    return sorted(
+        enumerate(corpus),
+        key=lambda item: (
+            0 if item[1][1] in estimates else 1,
+            -(estimates.get(item[1][1], float(item[1][0]))),
+            item[0],
+        ),
+    )
+
+
+def _replay_runtime_budget_violations(
+    results: List[Tuple[int, str, float, str, float]],
+    *,
+    replay_elapsed: Mapping[str, float],
+) -> List[Tuple[str, float, float]]:
+    """Return rows over the hard runtime budget, including unapproved slow rows."""
+
+    violations: List[Tuple[str, float, float]] = []
+    for _count, sid, _similarity, status, _elapsed in results:
+        measured = replay_elapsed.get(sid)
+        if measured is None:
+            if status in _NONSCORED_STATUSES:
+                continue
+            violations.append((sid, float("inf"), _DEFAULT_REPLAY_RUNTIME_LIMIT_SECONDS))
+            continue
+        if not math.isfinite(measured) or measured < 0:
+            violations.append((sid, float("inf"), _DEFAULT_REPLAY_RUNTIME_LIMIT_SECONDS))
+            continue
+        if measured > _DEFAULT_REPLAY_RUNTIME_LIMIT_SECONDS:
+            violations.append((sid, measured, _DEFAULT_REPLAY_RUNTIME_LIMIT_SECONDS))
+    return sorted(violations, key=lambda row: (-row[1], row[0]))
+
+
+def _enforce_replay_runtime_budget(
+    results: List[Tuple[int, str, float, str, float]],
+    *,
+    replay_elapsed: Mapping[str, float],
+    allow_slow_replay: bool = False,
+    slow_replay_justification: str = "",
+) -> None:
+    violations = _replay_runtime_budget_violations(results, replay_elapsed=replay_elapsed)
+    if not violations:
+        return
+    if allow_slow_replay:
+        print(
+            "\nPERFORMANCE GATE OVERRIDDEN after explicit investigation: "
+            f"{slow_replay_justification}",
+            file=sys.stderr,
+        )
+        return
+    print(
+        "\nPERFORMANCE GATE FAILED: replay rows exceeded the default "
+        f"{_DEFAULT_REPLAY_RUNTIME_LIMIT_SECONDS:g}s budget. "
+        "Profile and fix each row before recording an exception.",
+        file=sys.stderr,
+    )
+    for sid, elapsed, limit in violations:
+        print(f"  {sid}: {elapsed:.2f}s > {limit:.2f}s", file=sys.stderr)
+    raise SystemExit(2)
 
 
 # ---------------------------------------------------------------------------
@@ -1067,6 +1238,7 @@ def _score_one(
             replay_kwargs={
                 "quiet": not diagnostic_replay,
                 "build_full_products": True,
+                "include_attachment_supplements": False,
                 "oracle_selector": _BENCH_CONSOLIDATED_SELECTOR,
             },
         )
@@ -1087,6 +1259,7 @@ def _score_one_with_warning_summary(
     diagnostic_replay: bool = False,
     fast: bool = False,
     text_scores: bool = True,
+    replay_elapsed_out: Optional[List[float]] = None,
 ) -> Tuple[str, float, str, float, Counter[str]]:
     """Return (sid, struct_sim, status, lev_sim, warning_counts).
 
@@ -1097,16 +1270,22 @@ def _score_one_with_warning_summary(
     if is_known_missing_source(sid):
         return sid, -1.0, "SOURCE_UNAVAILABLE", -1.0, Counter()
     try:
-        master, warning_counts = _run_replay_with_bench_warning_capture(
-            sid,
-            mode=mode,
-            diagnostic_replay=diagnostic_replay,
-            replay_kwargs={
-                "quiet": not diagnostic_replay,
-                "build_full_products": True,
-                "oracle_selector": _BENCH_CONSOLIDATED_SELECTOR,
-            },
-        )
+        replay_started = time.perf_counter()
+        try:
+            master, warning_counts = _run_replay_with_bench_warning_capture(
+                sid,
+                mode=mode,
+                diagnostic_replay=diagnostic_replay,
+                replay_kwargs={
+                    "quiet": not diagnostic_replay,
+                    "build_full_products": True,
+                    "include_attachment_supplements": False,
+                    "oracle_selector": _BENCH_CONSOLIDATED_SELECTOR,
+                },
+            )
+        finally:
+            if replay_elapsed_out is not None:
+                replay_elapsed_out.append(time.perf_counter() - replay_started)
         if fast:
             lev_sim = _lev_sim_fast(sid, master) if text_scores else -1.0
             # Use lev as primary metric too; skip structural diff
@@ -1220,6 +1399,7 @@ def fi_bench_unit_result(
             replay_kwargs={
                 "quiet": not diagnostic_replay,
                 "build_full_products": True,
+                "include_attachment_supplements": False,
                 "oracle_selector": _BENCH_CONSOLIDATED_SELECTOR,
             },
         )
@@ -1277,6 +1457,7 @@ def _section_score(
     sid: str,
     *,
     diagnostic_replay: bool = False,
+    mode: Literal["official_consolidation", "legal_pit"] = "official_consolidation",
 ) -> Tuple[str, float, float, str]:
     """Return (sid, text_sim, section_sim, status).
 
@@ -1298,11 +1479,12 @@ def _section_score(
 
         master, _warning_counts = _run_replay_with_bench_warning_capture(
             sid,
-            mode="official_consolidation",
+            mode=mode,
             diagnostic_replay=diagnostic_replay,
             replay_kwargs={
                 "quiet": not diagnostic_replay,
                 "build_full_products": True,
+                "include_attachment_supplements": False,
                 "oracle_selector": _BENCH_CONSOLIDATED_SELECTOR,
             },
         )
@@ -1366,6 +1548,8 @@ def _section_score_with_warning_summary(
     sid: str,
     *,
     diagnostic_replay: bool = False,
+    mode: Literal["official_consolidation", "legal_pit"] = "official_consolidation",
+    replay_elapsed_out: Optional[List[float]] = None,
 ) -> Tuple[str, float, float, str, Counter[str]]:
     if is_known_missing_source(sid):
         return sid, -1.0, -1.0, "SOURCE_UNAVAILABLE", Counter()
@@ -1376,16 +1560,22 @@ def _section_score_with_warning_summary(
             reconcile_unique_unscoped_aliases,
         )
 
-        master, warning_counts = _run_replay_with_bench_warning_capture(
-            sid,
-            mode="official_consolidation",
-            diagnostic_replay=diagnostic_replay,
-            replay_kwargs={
-                "quiet": not diagnostic_replay,
-                "build_full_products": True,
-                "oracle_selector": _BENCH_CONSOLIDATED_SELECTOR,
-            },
-        )
+        replay_started = time.perf_counter()
+        try:
+            master, warning_counts = _run_replay_with_bench_warning_capture(
+                sid,
+                mode=mode,
+                diagnostic_replay=diagnostic_replay,
+                replay_kwargs={
+                    "quiet": not diagnostic_replay,
+                    "build_full_products": True,
+                    "include_attachment_supplements": False,
+                    "oracle_selector": _BENCH_CONSOLIDATED_SELECTOR,
+                },
+            )
+        finally:
+            if replay_elapsed_out is not None:
+                replay_elapsed_out.append(time.perf_counter() - replay_started)
 
         c_res = _clean(_levenshtein_comparison_text(master))
         c_truth = _clean_pre_normalized_oracle(
@@ -1603,19 +1793,21 @@ def _oracle_stale_adjusted_stats(
 
 def _score_one_with_meta(
     args: Tuple[int, str, Any, Literal["official_consolidation", "legal_pit"], bool, bool],
-) -> Tuple[int, str, float, str, float, str, float, Dict[str, int]]:
+) -> Tuple[int, str, float, str, float, str, float, Dict[str, int], float]:
     """Wrapper for parallel execution — takes (count, sid, diagnostic_replay, mode, fast).
 
-    Returns (count, sid, struct_sim, status, elapsed, warning_summary, lev_sim, warning_counts).
+    Returns (count, sid, struct_sim, status, elapsed, warning_summary, lev_sim, warning_counts, replay_elapsed).
     """
     count, sid, diagnostic_replay, mode, fast, text_scores = args
     t0 = time.time()
+    replay_elapsed_out: List[float] = []
     sid, sim, status, lev_sim, warning_counts = _score_one_with_warning_summary(
         sid,
         mode=mode,
         diagnostic_replay=diagnostic_replay,
         fast=fast,
         text_scores=text_scores,
+        replay_elapsed_out=replay_elapsed_out,
     )
     elapsed = time.time() - t0
     return (
@@ -1627,22 +1819,26 @@ def _score_one_with_meta(
         _format_bench_warning_summary(warning_counts),
         lev_sim,
         dict(warning_counts),
+        replay_elapsed_out[0] if replay_elapsed_out else 0.0,
     )
 
 
 def _score_one_with_meta_section(
     args: Tuple[int, str, bool, Literal["official_consolidation", "legal_pit"]],
-) -> Tuple[int, str, float, float, str, float, str, Dict[str, int]]:
+) -> Tuple[int, str, float, float, str, float, str, Dict[str, int], float]:
     """Wrapper for parallel execution with --section-score.
 
     Takes (count, sid, diagnostic_replay, mode); returns
-    (count, sid, text_sim, section_sim, status, elapsed, warning_summary, warning_counts).
+    (count, sid, text_sim, section_sim, status, elapsed, warning_summary, warning_counts, replay_elapsed).
     """
-    count, sid, diagnostic_replay, _mode = args
+    count, sid, diagnostic_replay, mode = args
     t0 = time.time()
+    replay_elapsed_out: List[float] = []
     sid, text_sim, section_sim, status, warning_counts = _section_score_with_warning_summary(
         sid,
         diagnostic_replay=diagnostic_replay,
+        mode=mode,
+        replay_elapsed_out=replay_elapsed_out,
     )
     elapsed = time.time() - t0
     return (
@@ -1654,6 +1850,7 @@ def _score_one_with_meta_section(
         elapsed,
         _format_bench_warning_summary(warning_counts),
         dict(warning_counts),
+        replay_elapsed_out[0] if replay_elapsed_out else 0.0,
     )
 
 
@@ -1670,12 +1867,13 @@ def _run_benchmark_section(
     selection_as_of: Optional[date] = None,
     diagnostic_summaries_out: Optional[Dict[str, str]] = None,
     diagnostic_counts_out: Optional[Dict[str, Dict[str, int]]] = None,
+    replay_elapsed_out: Optional[Dict[str, float]] = None,
 ) -> List[Tuple[int, str, float, float, str, float]]:
     """Run benchmark with section-level scoring.
 
     Returns list of (count, sid, text_sim, section_sim, status, elapsed).
     """
-    corpus_indexed = sorted(enumerate(corpus), key=lambda x: -x[1][0])
+    corpus_indexed = _benchmark_execution_order(corpus, mode=mode)
     total = len(corpus)
 
     if workers > 1:
@@ -1698,13 +1896,15 @@ def _run_benchmark_section(
                 idx = future_to_idx[future]
                 result = future.result()
                 results[idx] = result[:6]
+                if replay_elapsed_out is not None:
+                    replay_elapsed_out[result[1]] = result[8]
                 done += 1
                 if diagnostic_summaries_out is not None:
                     diagnostic_summaries_out[result[1]] = result[6]
                 if diagnostic_counts_out is not None:
                     diagnostic_counts_out[result[1]] = result[7]
                 if verbose:
-                    count, sid, text_sim, section_sim, status, elapsed, warning_summary, _counts = result
+                    count, sid, text_sim, section_sim, status, elapsed, warning_summary, _counts, replay_elapsed = result
                     t_err = _format_error_for_display(text_sim, status)
                     s_err = f"{(1 - section_sim) * 100:.2f}%" if section_sim >= 0 else "---"
                     extra = "" if status == "OK" else f"  {status}"
@@ -1715,15 +1915,26 @@ def _run_benchmark_section(
                     )
         return results
 
-    results = []
-    for i, (count, sid) in enumerate((c for _, c in corpus_indexed), start=1):
+    results_by_index: List[Optional[Tuple[int, str, float, float, str, float]]] = [None] * total
+    for i, (orig_idx, (count, sid)) in enumerate(corpus_indexed, start=1):
         t0 = time.time()
+        replay_elapsed_out_row: List[float] = []
+        score_kwargs: Dict[str, Any] = {
+            "diagnostic_replay": diagnostic_replay,
+            "mode": mode,
+        }
+        # Direct callers (including small extension seams) may use the scorer
+        # without requesting timing evidence.  Production ``main`` supplies
+        # the map, so only that path needs the optional keyword.
+        if replay_elapsed_out is not None:
+            score_kwargs["replay_elapsed_out"] = replay_elapsed_out_row
         sid, text_sim, section_sim, status, warning_counts = _section_score_with_warning_summary(
-            sid,
-            diagnostic_replay=diagnostic_replay,
+            sid, **score_kwargs
         )
         elapsed = time.time() - t0
-        results.append((count, sid, text_sim, section_sim, status, elapsed))
+        results_by_index[orig_idx] = (count, sid, text_sim, section_sim, status, elapsed)
+        if replay_elapsed_out is not None:
+            replay_elapsed_out[sid] = replay_elapsed_out_row[0] if replay_elapsed_out_row else 0.0
         warning_summary = _format_bench_warning_summary(warning_counts)
         if diagnostic_summaries_out is not None:
             diagnostic_summaries_out[sid] = warning_summary
@@ -1737,7 +1948,9 @@ def _run_benchmark_section(
                 f"[{i}/{total}] {count:2d}amend {sid:12s} → txt {t_err:>7s}  sec {s_err:>7s}"
                 f" ({elapsed:.1f}s){extra}{warning_summary}"
             )
-    return results
+    if any(row is None for row in results_by_index):
+        raise RuntimeError("benchmark section execution lost a result row")
+    return [row for row in results_by_index if row is not None]
 
 
 def _run_benchmark(
@@ -1751,6 +1964,7 @@ def _run_benchmark(
     selection_as_of: Optional[date] = None,
     diagnostic_summaries_out: Optional[Dict[str, str]] = None,
     diagnostic_counts_out: Optional[Dict[str, Dict[str, int]]] = None,
+    replay_elapsed_out: Optional[Dict[str, float]] = None,
 ) -> Tuple[List[Tuple[int, str, float, str, float]], Optional[Dict[str, float]]]:
     """Run benchmark, optionally parallel with ProcessPoolExecutor.
 
@@ -1758,9 +1972,9 @@ def _run_benchmark(
     - results is a list of (count, sid, struct_sim, status, elapsed)
     - lev_sims is a dict of {sid: lev_sim} for secondary display
     """
-    # Sort by amendment count descending so longest chains start first,
-    # minimizing tail-straggler wait time with parallel workers.
-    corpus_indexed = sorted(enumerate(corpus), key=lambda x: -x[1][0])
+    # Schedule historically longest rows first so parallel workers spend their
+    # tail budget on known expensive replays before the short residue.
+    corpus_indexed = _benchmark_execution_order(corpus, mode=mode)
     total = len(corpus)
 
     collect_lev_sims = text_scores or fast
@@ -1802,8 +2016,10 @@ def _run_benchmark(
             for future in as_completed(future_to_idx):
                 idx = future_to_idx[future]
                 result = future.result()
-                count, sid, sim, status, elapsed, warning_summary, lev_sim, warning_counts = result
+                count, sid, sim, status, elapsed, warning_summary, lev_sim, warning_counts, replay_elapsed = result
                 results[idx] = (count, sid, sim, status, elapsed)
+                if replay_elapsed_out is not None:
+                    replay_elapsed_out[sid] = replay_elapsed
                 if lev_sims is not None:
                     lev_sims[sid] = lev_sim
                 if diagnostic_summaries_out is not None:
@@ -1819,18 +2035,25 @@ def _run_benchmark(
         return results, lev_sims
 
     # Sequential fallback
-    results = []
-    for i, (count, sid) in enumerate((c for _, c in corpus_indexed), start=1):
+    results_by_index: List[Optional[Tuple[int, str, float, str, float]]] = [None] * total
+    for i, (orig_idx, (count, sid)) in enumerate(corpus_indexed, start=1):
         t0 = time.time()
+        replay_elapsed_out_row: List[float] = []
+        score_kwargs: Dict[str, Any] = {
+            "mode": mode,
+            "diagnostic_replay": diagnostic_replay,
+            "fast": fast,
+            "text_scores": text_scores,
+        }
+        if replay_elapsed_out is not None:
+            score_kwargs["replay_elapsed_out"] = replay_elapsed_out_row
         sid, sim, status, lev_sim, warning_counts = _score_one_with_warning_summary(
-            sid,
-            mode=mode,
-            diagnostic_replay=diagnostic_replay,
-            fast=fast,
-            text_scores=text_scores,
+            sid, **score_kwargs
         )
         elapsed = time.time() - t0
-        results.append((count, sid, sim, status, elapsed))
+        results_by_index[orig_idx] = (count, sid, sim, status, elapsed)
+        if replay_elapsed_out is not None:
+            replay_elapsed_out[sid] = replay_elapsed_out_row[0] if replay_elapsed_out_row else 0.0
         if lev_sims is not None:
             lev_sims[sid] = lev_sim
         warning_summary = _format_bench_warning_summary(warning_counts)
@@ -1843,7 +2066,9 @@ def _run_benchmark(
             lev_str = f" lev {(1 - lev_sim) * 100:.2f}%" if lev_sim >= 0 else ""
             extra = "" if status == "OK" else f"  {status}"
             print(f"[{i}/{total}] {count:2d}amend {sid:12s} → err {err:>7s}{lev_str} ({elapsed:.1f}s){extra}{warning_summary}")
-    return results, lev_sims
+    if any(row is None for row in results_by_index):
+        raise RuntimeError("benchmark execution lost a result row")
+    return [row for row in results_by_index if row is not None], lev_sims
 
 
 def _bench_diagnostics_sidecar_path(run_path: Path) -> Path:
@@ -1893,6 +2118,7 @@ def _save_run(
     section_results: Optional[List[Tuple[int, str, float, float, str, float]]] = None,
     lev_sims: Optional[Dict[str, float]] = None,
     diagnostic_summaries: Optional[Dict[str, str]] = None,
+    replay_elapsed: Optional[Mapping[str, float]] = None,
 ) -> Path:
     """Save per-statute results to bench_runs/.
 
@@ -1914,6 +2140,7 @@ def _save_run(
 
     has_lev = lev_sims is not None
     has_diagnostics = diagnostic_summaries is not None
+    has_replay_elapsed = replay_elapsed is not None
     with open(path, "w", newline="") as f:
         w = csv.writer(f)
         header = ["amendments", "statute_id", "similarity"]
@@ -1924,6 +2151,8 @@ def _save_run(
         elif has_lev:
             header.append("lev_similarity")
         header += ["status", "elapsed_s"]
+        if has_replay_elapsed:
+            header.append("replay_elapsed_s")
         if has_diagnostics:
             header.append("diagnostics_summary")
         w.writerow(header)
@@ -1938,6 +2167,10 @@ def _save_run(
                 lsim = lev_sims.get(sid, -1.0)
                 row_vals.append(_format_similarity_for_csv(lsim, status))
             row_vals += [status, f"{elapsed:.1f}"]
+            if has_replay_elapsed:
+                assert replay_elapsed is not None
+                measured = replay_elapsed.get(sid)
+                row_vals.append("" if measured is None else f"{measured:.3f}")
             if has_diagnostics:
                 row_vals.append((diagnostic_summaries or {}).get(sid, ""))
             w.writerow(row_vals)
@@ -1965,6 +2198,10 @@ def _write_bench_evidence_surface(
     diagnostic_summaries: Dict[str, str],
     oracle_stale_adjusted: Optional[Dict[str, Any]],
     selection_as_of: Optional[str] = None,
+    replay_elapsed: Optional[Mapping[str, float]] = None,
+    performance_gate_status: str = "pass",
+    performance_violations: Optional[List[Tuple[str, float, float]]] = None,
+    performance_override_justification: str = "",
 ) -> Path:
     diagnostic_summary_counts: Counter[str] = Counter(
         summary for summary in diagnostic_summaries.values() if summary
@@ -1989,6 +2226,16 @@ def _write_bench_evidence_surface(
             "diagnostic_replay": diagnostic_replay,
             "oracle_stale_adjusted": oracle_stale_adjusted or {},
             "selection_as_of": selection_as_of or "",
+            "performance": {
+                "gate_status": performance_gate_status,
+                "default_replay_limit_seconds": _DEFAULT_REPLAY_RUNTIME_LIMIT_SECONDS,
+                "replay_elapsed_seconds": dict(sorted((replay_elapsed or {}).items())),
+                "violations": [
+                    {"statute_id": sid, "elapsed_seconds": elapsed, "limit_seconds": limit}
+                    for sid, elapsed, limit in (performance_violations or [])
+                ],
+                "override_justification": performance_override_justification,
+            },
         }
     )
     path = _bench_evidence_report_path(run_path)
@@ -3490,6 +3737,15 @@ def main(args) -> None:
     filter_decade = getattr(args, "filter_decade", None)
     diagnose = getattr(args, "diagnose", False)
     diagnostic_replay = getattr(args, "diagnostic_replay", False)
+    allow_slow_replay = bool(getattr(args, "allow_slow_replay", False))
+    slow_replay_justification = str(getattr(args, "slow_replay_justification", "") or "").strip()
+    if allow_slow_replay and not slow_replay_justification:
+        print(
+            "ERROR: --allow-slow-replay requires --slow-replay-justification "
+            "after a documented investigation",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
 
     # --show LABEL: show past run's worst without re-running
     if show_label:
@@ -3646,6 +3902,7 @@ def main(args) -> None:
     lev_sims: Optional[Dict[str, float]] = None
     diagnostic_summaries: Dict[str, str] = {}
     diagnostic_counts: Dict[str, Dict[str, int]] = {}
+    replay_elapsed: Dict[str, float] = {}
     if section_score_mode:
         section_results = _run_benchmark_section(
             corpus,
@@ -3656,6 +3913,7 @@ def main(args) -> None:
             selection_as_of=selection_as_of,
             diagnostic_summaries_out=diagnostic_summaries,
             diagnostic_counts_out=diagnostic_counts,
+            replay_elapsed_out=replay_elapsed,
         )
         # Extract standard (text) results from section_results for summary/history
         results = [
@@ -3674,7 +3932,13 @@ def main(args) -> None:
             selection_as_of=selection_as_of,
             diagnostic_summaries_out=diagnostic_summaries,
             diagnostic_counts_out=diagnostic_counts,
+            replay_elapsed_out=replay_elapsed,
         )
+
+    runtime_violations = _replay_runtime_budget_violations(results, replay_elapsed=replay_elapsed)
+    performance_gate_status = "pass" if not runtime_violations else (
+        "overridden" if allow_slow_replay else "failed"
+    )
 
     if diagnostic_counts:
         print_bench_diagnostic_tier_rollup(merge_diagnostic_counter_dicts(list(diagnostic_counts.values())))
@@ -3744,8 +4008,10 @@ def main(args) -> None:
             section_results=section_results,
             lev_sims=lev_sims,
             diagnostic_summaries=diagnostic_summaries,
+            replay_elapsed=replay_elapsed,
         )
-        _append_history(timestamp, label, stats)
+        if not runtime_violations or allow_slow_replay:
+            _append_history(timestamp, label, stats)
         evidence_report_path = _write_bench_evidence_surface(
             run_path=run_path,
             label=label,
@@ -3762,6 +4028,10 @@ def main(args) -> None:
             diagnostic_summaries=diagnostic_summaries,
             oracle_stale_adjusted=oracle_adjusted_summary,
             selection_as_of=selection_as_of.isoformat(),
+            replay_elapsed=replay_elapsed,
+            performance_gate_status=performance_gate_status,
+            performance_violations=runtime_violations,
+            performance_override_justification=slow_replay_justification,
         )
 
         diagnostics_sidecar_path = _save_bench_diagnostic_sidecar(
@@ -3779,6 +4049,16 @@ def main(args) -> None:
 
     # Show errors last — the most visible position for tail output
     _show_errors(results)
+
+    # A benchmark that silently tolerates a slow replay turns a performance
+    # regression into a scheduling problem.  Keep the default hard; only the
+    # explicitly evidenced exception ledger can widen one row's limit.
+    _enforce_replay_runtime_budget(
+        results,
+        replay_elapsed=replay_elapsed,
+        allow_slow_replay=allow_slow_replay,
+        slow_replay_justification=slow_replay_justification,
+    )
 
     # Optional HTML oracle freshness check
     if getattr(args, "html_summary", False):
@@ -4078,6 +4358,21 @@ def register_cli(sub: Any, _j_parent: Any) -> None:
         help="print a bench report without writing run CSV/history artifacts",
     )
     bench_p.add_argument(
+        "--allow-slow-replay",
+        action="store_true",
+        dest="allow_slow_replay",
+        help=(
+            "explicitly override the hard 10s replay-row gate after a serious "
+            "investigation; requires --slow-replay-justification and is not persisted"
+        ),
+    )
+    bench_p.add_argument(
+        "--slow-replay-justification",
+        default="",
+        metavar="TEXT",
+        help="reason recorded in the passive evidence report when overriding the 10s replay gate",
+    )
+    bench_p.add_argument(
         "--summary-only",
         action="store_true",
         dest="summary_only",
@@ -4177,7 +4472,7 @@ def register_cli(sub: Any, _j_parent: Any) -> None:
         metavar="N",
         help=(
             "[-j uk] recycle each parallel worker after N statutes to cap long-run "
-            "worker RSS growth; slower, but useful for WSL2/full-corpus replay sweeps"
+            "worker RSS growth; slower, but useful for full-corpus replay sweeps"
         ),
     )
     bench_p.add_argument(

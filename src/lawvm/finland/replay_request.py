@@ -69,6 +69,7 @@ class ReplayXmlRequest:
     corpus: Optional[CorpusStore] = None
     quiet: bool = False
     build_full_products: bool = True
+    include_attachment_supplements: bool = True
     checkpoint_callback: Optional[ReplayCheckpointCallback] = None
     as_of: str = ""
     strict_johto_temporal: bool = False
@@ -125,6 +126,7 @@ class ResolvedReplayXmlCall:
     corpus: Optional[CorpusStore]
     quiet: bool
     build_full_products: bool
+    include_attachment_supplements: bool
     checkpoint_callback: Optional[ReplayCheckpointCallback]
     as_of: str
     strict_johto_temporal: bool
@@ -230,6 +232,8 @@ def _call_replay_xml_unsuppressed(
         legacy_kwargs["corpus"] = request.corpus
     legacy_kwargs["quiet"] = request.quiet
     legacy_kwargs["build_full_products"] = request.build_full_products
+    if not request.include_attachment_supplements:
+        legacy_kwargs["include_attachment_supplements"] = False
     if request.checkpoint_callback is not None:
         legacy_kwargs["checkpoint_callback"] = request.checkpoint_callback
     if request.as_of:
@@ -287,6 +291,7 @@ def resolve_replay_xml_request(
         corpus=request.corpus,
         quiet=request.quiet,
         build_full_products=request.build_full_products,
+        include_attachment_supplements=request.include_attachment_supplements,
         checkpoint_callback=request.checkpoint_callback,
         as_of=request.as_of,
         strict_johto_temporal=request.strict_johto_temporal,
