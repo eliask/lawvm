@@ -237,6 +237,10 @@ def test_extract_voimaantulo_repeals_single_section() -> None:
     assert op.op_type == "REPEAL"
     assert op.target_kind == "P"
     assert op.voimaantulo_repeal is True
+    assert op.scope_confidence is not None
+    assert op.scope_confidence.tag == "target_scope_from_vts_citation"
+    assert op.scope_confidence.rung_id == "explicit_source"
+    assert op.scope_confidence.is_explicit is True
 
 
 def test_extract_voimaantulo_repeals_comma_list_of_sections() -> None:
@@ -319,6 +323,11 @@ def test_extract_voimaantulo_repeals_chapter_repeal() -> None:
     ops = extract_voimaantulo_repeals(xml, "1979/925")
     chapter_ops = [o for o in ops if o.target_kind == "L"]
     assert any(o.target_cols.target_section == "3" for o in chapter_ops)
+    assert chapter_ops[0].scope_confidence is not None
+    # A chapter target has no enclosing chapter segment; the explicit witness
+    # still records the parsed target without inventing a parent scope.
+    assert chapter_ops[0].scope_confidence.resolved_chapter is None
+    assert chapter_ops[0].scope_confidence.rung_id == "explicit_source"
 
 
 def test_extract_voimaantulo_repeals_returns_empty_when_no_match() -> None:
@@ -782,6 +791,11 @@ def test_extract_voimaantulo_repeals_keeps_chapter_scope_across_grouped_refs() -
     assert ("6", "4", 2) in got
     assert ("8", "4", 3) in got
     assert ("5", "5", None) in got
+    section_ops = [op for op in ops if op.target_kind == "P"]
+    assert section_ops
+    for op in section_ops:
+        assert op.scope_confidence is not None
+        assert op.scope_confidence.rung_id == "explicit_source"
 
 
 # ---------------------------------------------------------------------------

@@ -12,6 +12,7 @@ from lawvm.finland.scope import (
     strip_unjustified_chapter_scope_from_unique_sections,
 )
 from lawvm.finland.ops import (
+    AmendmentOp,
     ScopeConfidence,
     ScopeResolutionConfidence,
     ScopeResolutionSource,
@@ -935,6 +936,13 @@ def test_assign_scope_from_renumber_destinations_repairs_jolloin_companion_scope
         ("subsection", "1"),
     )
     assert "jolloin_renumber_scope_from_companion_target" in scoped[0].provenance_tags
+    witness = lo_scope_confidence(scoped[0])
+    assert witness is not None
+    assert witness.tag == "jolloin_renumber_scope_from_companion_target"
+    assert witness.rung_id == "explicit_source_with_context"
+    assert witness.resolved_chapter == "11"
+    (amendment_op,) = AmendmentOp.from_lo(scoped[0], 0)
+    assert amendment_op.scope_confidence == witness
     assert scoped[1].target.path == insert.target.path
 
 
@@ -1017,6 +1025,7 @@ def test_assign_scope_from_renumber_destinations_scans_past_unrelated_same_sourc
         ("subsection", "1"),
     )
     assert "jolloin_renumber_scope_from_companion_target" in scoped[0].provenance_tags
+    assert lo_scope_confidence(scoped[0]) is not None
 
 
 def test_assign_scope_from_renumber_destinations_does_not_use_non_insert_jolloin_witness() -> None:

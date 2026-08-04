@@ -477,6 +477,25 @@ one typed blocking compile failure), and CTSF `846b9da61925315d527a05b49be58f7be
 release hygiene are green; the Ruff 0.16 effective rule set remains explicitly pinned and
 unchanged.
 
+### Typed scope-carrier transport (VTS and jolloin; 2026-08-04)
+
+The next scope-confidence census was rerun after two evidence-only repairs. VTS repeal
+extraction now emits an `explicit_source` witness directly from its parsed chapter/section
+citation, and the `jolloin` renumber recovery emits an `explicit_source_with_context` witness
+from the exact companion target. `LegalOperation → AmendmentOp` transport and producer-tag
+augmentation now preserve an already-owned typed witness instead of silently reconstructing (or
+erasing) it from tags. Unsupported VTS facets remain residuals; no replay authority or legal text
+changed. The synthetic VTS/scope suite passed 152 tests.
+
+The bounded full map (8 workers, 16 GiB/600% cgroup) covered 3,545 of 3,546 statutes: 31,813
+candidate rows, 29,120 evidenced rows, and 2,693 remaining typed recovery gaps (`recovered:body`
+2,328, `recovered:scope` 296, `recovered:payload` 69). This closes the VTS producer lane and
+reduces the earlier scope residual from 2,954 to 2,693; the remaining `uncovered_body_recovery`
+and `jolloin` rows are heterogeneous, canonical-operation-missing residuals and are not safe for
+count-based promotion. JSON SHA-256:
+`91c80b5aba2c47ca1cae7a3ea314f9c3a98d1ad7c50ceb9627b0fdf222f15f8f`. The same typed
+cross-act commencement refusal (`1998/238` → `2000/588`) remains the sole compile frontier.
+
 ## Ranked work, with decisions
 
 | Rank | Difficult question | Decision / current state | Closure evidence |

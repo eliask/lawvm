@@ -680,12 +680,18 @@ def lo_with_added_scope_tag(lo: _LegalOperation, tag: str) -> _LegalOperation:
     """Append one scope evidence tag and refresh the stored Finland witness."""
     provenance_tags = tuple(dict.fromkeys((*tuple(lo.provenance_tags), tag)))
     lo_new = dc_replace(lo, provenance_tags=provenance_tags)
+    derived = scope_confidence_from_tags(
+        provenance_tags,
+        resolved_chapter=_lo_path_dict(lo_new).get("chapter"),
+    )
+    existing = cast(ScopeConfidence | None, lo.scope_confidence)
     return lo_with_scope_confidence(
         lo_new,
-        scope_confidence_from_tags(
-            provenance_tags,
-            resolved_chapter=_lo_path_dict(lo_new).get("chapter"),
-        ),
+        # Adding an audit tag must not erase an already-owned typed witness
+        # merely because the new tag is a producer-local label that has no
+        # tag-to-witness projection.  The carrier is authoritative; tags are
+        # compatibility evidence only.
+        derived if derived is not None else existing,
     )
 
 # ---------------------------------------------------------------------------
@@ -1607,6 +1613,11 @@ class AmendmentOp:
                         op_id=canonical_op_id,
                     ),
                     witness_rule_id=lo.witness_rule_id,
+                    # Preserve the typed scope witness across the neutral
+                    # LegalOperation → Finland AmendmentOp waist.  Re-deriving
+                    # this from provenance tags would erase explicit source
+                    # evidence (notably jolloin and VTS producers).
+                    scope_confidence=cast(ScopeConfidence | None, lo.scope_confidence),
                 )
             )
 

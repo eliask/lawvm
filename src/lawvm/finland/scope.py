@@ -2326,7 +2326,15 @@ def _assign_jolloin_renumber_scope_from_companion_targets(
         chapter, part = companion_scope
         scoped = _lo_with_path_update(lo, chapter=chapter, part=part)
         los[i] = lo_with_added_scope_tag(
-            scoped,
+            lo_with_scope_confidence(
+                scoped,
+                ScopeConfidence(
+                    tag="jolloin_renumber_scope_from_companion_target",
+                    source=ScopeResolutionSource.CARRY_FORWARD,
+                    confidence=ScopeResolutionConfidence.INFERRED,
+                    resolved_chapter=chapter,
+                ),
+            ),
             "jolloin_renumber_scope_from_companion_target",
         )
 

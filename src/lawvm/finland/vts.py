@@ -20,7 +20,13 @@ from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.stage_result import PartitionResult, Residual
 from lawvm.core.xml_parse import parse_corpus_xml
-from lawvm.finland.ops import AmendmentOp, OpType
+from lawvm.finland.ops import (
+    AmendmentOp,
+    OpType,
+    ScopeConfidence,
+    ScopeResolutionConfidence,
+    ScopeResolutionSource,
+)
 from lawvm.finland.address_parse import ParsedLegalAddress
 from lawvm.finland.target_selector_facades import (
     fi_chapter_target,
@@ -49,6 +55,8 @@ VtsSourceDiagnosticReason = Literal[
 VTS_SKIPPED_TARGET_RULE_ID = "FI.COMMENCEMENT_PROVISION_SKIPPED_TARGET_UNSUPPORTED"
 VTS_SOURCE_DIAGNOSTIC_RULE_ID = "FI.COMMENCEMENT_PROVISION_SOURCE_UNREADABLE_OR_EMPTY"
 VTS_PARAGRAPHIZED_FRAGMENT_UNPARSED_RULE_ID = "FI.COMMENCEMENT_PROVISION_PARAGRAPHIZED_REPEAL_FRAGMENT_UNPARSED"
+
+_VTS_SCOPE_WITNESS_TAG = "target_scope_from_vts_citation"
 
 # Parse-witness provenance (diagnostic only — zero replay semantics) carried by every
 # repeal op minted from a voimaantulosäännös fragment, so the spec-discovery ledger can
@@ -921,6 +929,12 @@ def extract_voimaantulo_repeals_partition(
                     op_id=f"vts_repeal_L_{norm}",
                     op_type=OpType.REPEAL,
                     **fi_chapter_target(norm),
+                    scope_confidence=ScopeConfidence(
+                        tag=_VTS_SCOPE_WITNESS_TAG,
+                        source=ScopeResolutionSource.EXPLICIT_CHUNK,
+                        confidence=ScopeResolutionConfidence.EXPLICIT,
+                        resolved_chapter=norm,
+                    ),
                     voimaantulo_repeal=True,
                     witness_rule_id=FI_VTS_VOIMAANTULO_REPEAL_RULE_ID,
                 )
@@ -1017,6 +1031,12 @@ def extract_voimaantulo_repeals_partition(
                             subsection=addr.subsection,
                             item=addr.item,
                         ),
+                        scope_confidence=ScopeConfidence(
+                            tag=_VTS_SCOPE_WITNESS_TAG,
+                            source=ScopeResolutionSource.EXPLICIT_CHUNK,
+                            confidence=ScopeResolutionConfidence.EXPLICIT,
+                            resolved_chapter=addr.chapter,
+                        ),
                         voimaantulo_repeal=True,
                         witness_rule_id=FI_VTS_VOIMAANTULO_REPEAL_RULE_ID,
                     )
@@ -1055,6 +1075,7 @@ def extract_voimaantulo_repeals_partition(
             parse_witness=ParseWitness(
                 rule_id=FI_VTS_VOIMAANTULO_REPEAL_RULE_ID,
             ),
+            scope_confidence=op.scope_confidence,
         )
 
     return _vts_partition(ops, skipped_targets, source_diagnostics)
