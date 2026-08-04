@@ -39,6 +39,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, NoReturn, Optional
+from urllib.parse import urlsplit
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -236,6 +237,74 @@ def _affecting_acquisition_event(
         "strict_disposition": "block" if blocking else "record",
         "quirks_disposition": QuirksDisposition.RECORD,
     }
+
+
+def _affecting_feed_scan_event(
+    *,
+    locator: str,
+    rule_id: str,
+    reason: str,
+    blocking: bool,
+    **detail: object,
+) -> dict[str, object]:
+    """Build one typed receipt for a cached effects-feed scan residual.
+
+    The affecting-act scanner is an acquisition coverage sensor, not a replay
+    parser. A feed row it cannot safely route must remain visible as a source
+    pathology instead of disappearing from the affecting-act worklist.
+    """
+    return {
+        "rule_id": rule_id,
+        "phase": "acquisition",
+        "family": "source_pathology",
+        "locator": locator,
+        "acquisition_status": "scan_rejected",
+        "reason": reason,
+        "blocking": blocking,
+        "strict_disposition": "block" if blocking else "record",
+        "quirks_disposition": QuirksDisposition.RECORD,
+        **detail,
+    }
+
+
+def _record_affecting_feed_scan_event(
+    diagnostics_out: list[dict[str, object]] | None,
+    event: dict[str, object],
+) -> None:
+    if diagnostics_out is not None:
+        diagnostics_out.append(event)
+        return
+    # ``do_stats`` has no JSONL sink. Keep scan failures audible there too;
+    # omitting the receipt must never make the coverage sensor look complete.
+    print(
+        "  [source-frontier] affecting-feed scan residual: "
+        f"rule={event.get('rule_id', '')} locator={event.get('locator', '')}",
+        file=sys.stderr,
+    )
+
+
+def _affecting_statute_id_from_uri(uri: str) -> str | None:
+    """Extract a validated calendar- or regnal-year statute id from a URI."""
+    path = "/" + urlsplit(str(uri or "")).path.lstrip("/")
+    calendar = re.search(
+        r"/(?P<act_type>[a-z]+)/(?P<year>\d{4})/(?P<number>\d+)(?:/|$)",
+        path,
+        flags=re.IGNORECASE,
+    )
+    if calendar is not None:
+        act_type = calendar.group("act_type").lower()
+        return f"{act_type}/{calendar.group('year')}/{calendar.group('number')}"
+    regnal = re.search(
+        r"/(?P<act_type>[a-z]+)/(?P<monarch>[A-Z][A-Za-z0-9]*)/"
+        r"(?P<regnal_years>\d+(?:-\d+)?)/(?P<number>\d+)(?:/|$)",
+        path,
+    )
+    if regnal is None:
+        return None
+    return (
+        f"{regnal.group('act_type').lower()}/{regnal.group('monarch')}/"
+        f"{regnal.group('regnal_years')}/{regnal.group('number')}"
+    )
 
 
 def _decode_content_encoding(data: bytes, content_encoding: Optional[str]) -> bytes:
@@ -1046,22 +1115,87 @@ def _fetch_effects_pages(
     return total_pages
 
 
-def _scan_affecting_acts(archive: Farchive) -> set[str]:
+def _scan_affecting_acts(
+    archive: Farchive,
+    *,
+    diagnostics_out: list[dict[str, object]] | None = None,
+) -> set[str]:
     ns = "http://www.legislation.gov.uk/namespaces/metadata"
     affecting: set[str] = set()
     for loc in archive.locators("%/data.feed%"):
         data = archive.get(loc)
         if not data:
+            _record_affecting_feed_scan_event(
+                diagnostics_out,
+                _affecting_feed_scan_event(
+                    locator=loc,
+                    rule_id="uk_acquire_affecting_feed_payload_missing",
+                    reason="cached effects-feed locator had no payload bytes",
+                    blocking=True,
+                ),
+            )
             continue
         try:
             root = ET.fromstring(data)
-        except ET.ParseError:
+        except ET.ParseError as exc:
+            _record_affecting_feed_scan_event(
+                diagnostics_out,
+                _affecting_feed_scan_event(
+                    locator=loc,
+                    rule_id="uk_acquire_affecting_feed_xml_parse_rejected",
+                    reason="cached effects-feed payload was not well-formed XML",
+                    blocking=True,
+                    parse_error=str(exc),
+                    source_preview=data[:400].decode("utf-8", errors="replace"),
+                ),
+            )
             continue
-        for eff in root.findall(f".//{{{ns}}}Effect"):
+        root_name = str(root.tag).rsplit("}", 1)[-1].casefold()
+        if root_name != "feed":
+            _record_affecting_feed_scan_event(
+                diagnostics_out,
+                _affecting_feed_scan_event(
+                    locator=loc,
+                    rule_id="uk_acquire_affecting_feed_root_rejected",
+                    reason="cached effects-feed payload was XML but its root was not Atom feed",
+                    blocking=True,
+                    root_name=root_name,
+                    source_preview=data[:400].decode("utf-8", errors="replace"),
+                ),
+            )
+            continue
+        for effect_index, eff in enumerate(root.findall(f".//{{{ns}}}Effect")):
             uri = eff.get("AffectingURI", "")
-            m = re.search(r"/([a-z]+)/(\d{4})/(\d+)", uri)
-            if m and m.group(1) in SECONDARY_TYPES:
-                affecting.add(f"{m.group(1)}/{m.group(2)}/{m.group(3)}")
+            statute_id = _affecting_statute_id_from_uri(uri)
+            if statute_id is None:
+                _record_affecting_feed_scan_event(
+                    diagnostics_out,
+                    _affecting_feed_scan_event(
+                        locator=loc,
+                        rule_id="uk_acquire_affecting_effect_uri_unresolved",
+                        reason="AffectingURI did not prove a calendar- or regnal-year statute id",
+                        blocking=True,
+                        effect_index=effect_index,
+                        affecting_uri=str(uri or "")[:400],
+                    ),
+                )
+                continue
+            act_type = statute_id.split("/", 1)[0]
+            if act_type in SECONDARY_TYPES:
+                affecting.add(statute_id)
+                continue
+            _record_affecting_feed_scan_event(
+                diagnostics_out,
+                _affecting_feed_scan_event(
+                    locator=loc,
+                    rule_id="uk_acquire_affecting_effect_type_unowned",
+                    reason="AffectingURI proved a statute type outside the configured secondary corpus",
+                    blocking=False,
+                    effect_index=effect_index,
+                    affecting_uri=str(uri or "")[:400],
+                    statute_id=statute_id,
+                ),
+            )
     return affecting
 
 
@@ -1229,7 +1363,7 @@ def do_affecting(
     archive: Farchive, http: _HTTP, *, types: Optional[set[str]] = None,
     diagnostics_out: Optional[list[dict[str, object]]] = None,
 ) -> dict[str, int]:
-    affecting = _scan_affecting_acts(archive)
+    affecting = _scan_affecting_acts(archive, diagnostics_out=diagnostics_out)
     if types:
         affecting = {a for a in affecting if a.split("/")[0] in types}
     to_fetch = [

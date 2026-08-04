@@ -1698,3 +1698,16 @@ preview and ``missing_effects_page_count`` reason. This matches the native
 pager's no-silent-narrowing rule and keeps a malformed first page from entering
 the local source lane. A production-path regression asserts the failure and
 the no-publication boundary.
+
+### v123 affecting-act scan is total and regnal-aware (2026-08-05)
+
+The affecting-act acquisition sensor now applies the effects-feed root gate
+before scanning cached pages and emits typed scan receipts for missing payloads,
+XML/root failures, unowned ``AffectingURI`` types, and unresolved effect rows;
+these rows are no longer silently absent from the acquisition account. URI
+extraction accepts both calendar-year and the already-supported regnal-year
+forms (for example ``ukpga/Vict/45-46/61``), so pre-1963 affecting acts can enter
+the enacted-source worklist. The normal ``affecting --events-jsonl`` lane carries
+the receipts; stats mode keeps them audible on stderr when no sink is present.
+Production-path coverage proves regnal extraction, root rejection, malformed
+XML rejection, and nonblocking unknown-type accounting together.

@@ -388,6 +388,61 @@ def test_csv_title_quote_repair_rejects_wrong_shifted_identity() -> None:
     assert caught.value.failure.reason.startswith("csv_row_invalid:row 2")
 
 
+def test_scan_affecting_acts_preserves_regnal_ids_and_scan_residuals() -> None:
+    feed_locator = "https://example.test/changes/affected/ukpga/2020/17/data.feed"
+    malformed_locator = "https://example.test/changes/affected/ukpga/2020/18/data.feed"
+    wrapped_locator = "https://example.test/changes/affected/ukpga/2020/19/data.feed"
+    feed = (
+        b'<feed xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata">'
+        b'<ukm:Effect AffectingURI="https://www.legislation.gov.uk/id/ukpga/'
+        b'Vict/45-46/61"/>'
+        b'<ukm:Effect AffectingURI="https://www.legislation.gov.uk/id/uksi/2020/3"/>'
+        b'<ukm:Effect AffectingURI="https://www.legislation.gov.uk/id/unknown/2020/4"/>'
+        b'<ukm:Effect/>'
+        b"</feed>"
+    )
+    archive = _FakeArchive()
+    archive.store(feed_locator, feed)
+    archive.store(malformed_locator, b"<feed>")
+    archive.store(
+        wrapped_locator,
+        b'<html xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata">'
+        b'<ukm:Effect AffectingURI="https://www.legislation.gov.uk/id/uksi/2020/9"/>'
+        b"</html>",
+    )
+    diagnostics: list[dict[str, object]] = []
+
+    affecting = acquire_uk_corpus._scan_affecting_acts(
+        cast(Any, archive), diagnostics_out=diagnostics
+    )
+
+    assert affecting == {"ukpga/Vict/45-46/61", "uksi/2020/3"}
+    assert {row["rule_id"] for row in diagnostics} == {
+        "uk_acquire_affecting_effect_type_unowned",
+        "uk_acquire_affecting_effect_uri_unresolved",
+        "uk_acquire_affecting_feed_root_rejected",
+        "uk_acquire_affecting_feed_xml_parse_rejected",
+    }
+    unknown = next(
+        row for row in diagnostics
+        if row["rule_id"] == "uk_acquire_affecting_effect_type_unowned"
+    )
+    assert unknown["statute_id"] == "unknown/2020/4"
+    assert unknown["blocking"] is False
+    unresolved = next(
+        row for row in diagnostics
+        if row["rule_id"] == "uk_acquire_affecting_effect_uri_unresolved"
+    )
+    assert unresolved["effect_index"] == 3
+    assert unresolved["blocking"] is True
+    root_rejection = next(
+        row for row in diagnostics
+        if row["rule_id"] == "uk_acquire_affecting_feed_root_rejected"
+    )
+    assert root_rejection["locator"] == wrapped_locator
+    assert root_rejection["root_name"] == "html"
+
+
 def test_do_affecting_marks_missing_laws_and_skips_retry(monkeypatch) -> None:
     aid = "ukpga/2010/1"
     archive = _FakeArchive()
@@ -399,7 +454,7 @@ def test_do_affecting_marks_missing_laws_and_skips_retry(monkeypatch) -> None:
     # `do_affecting` scans persisted effects in the archive; in this unit test
     # we force one known acting-on target.
     monkeypatch.setattr(
-        acquire_uk_corpus, "_scan_affecting_acts", lambda archive: {aid}
+        acquire_uk_corpus, "_scan_affecting_acts", lambda archive, **_: {aid}
     )
 
     # First run: hard-miss should be persisted as a permanent marker.
@@ -432,7 +487,7 @@ def test_do_affecting_records_permanent_missing_diagnostic(monkeypatch) -> None:
     )
     diagnostics: list[dict[str, object]] = []
     monkeypatch.setattr(
-        acquire_uk_corpus, "_scan_affecting_acts", lambda archive: {aid}
+        acquire_uk_corpus, "_scan_affecting_acts", lambda archive, **_: {aid}
     )
 
     result = acquire_uk_corpus.do_affecting(
@@ -469,7 +524,7 @@ def test_do_affecting_fetches_known_urls(monkeypatch) -> None:
         },
     )
     monkeypatch.setattr(
-        acquire_uk_corpus, "_scan_affecting_acts", lambda archive: {aid}
+        acquire_uk_corpus, "_scan_affecting_acts", lambda archive, **_: {aid}
     )
 
     result = acquire_uk_corpus.do_affecting(cast(Any, archive), cast(Any, http), types=None)
@@ -488,7 +543,7 @@ def test_do_affecting_marks_gone_on_410(monkeypatch) -> None:
         },
     )
     monkeypatch.setattr(
-        acquire_uk_corpus, "_scan_affecting_acts", lambda archive: {aid}
+        acquire_uk_corpus, "_scan_affecting_acts", lambda archive, **_: {aid}
     )
 
     result = acquire_uk_corpus.do_affecting(cast(Any, archive), cast(Any, http), types=None)
@@ -508,7 +563,7 @@ def test_do_affecting_records_fetch_failure_diagnostic(monkeypatch) -> None:
     )
     diagnostics: list[dict[str, object]] = []
     monkeypatch.setattr(
-        acquire_uk_corpus, "_scan_affecting_acts", lambda archive: {aid}
+        acquire_uk_corpus, "_scan_affecting_acts", lambda archive, **_: {aid}
     )
 
     result = acquire_uk_corpus.do_affecting(
