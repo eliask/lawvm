@@ -43,6 +43,7 @@ from lawvm.uk_legislation.replay_text_apply import (
 )
 from lawvm.uk_legislation.replay_state import NodeLookupResult
 from lawvm.uk_legislation.replay_target_gaps import uk_item_order_shape_gap
+from lawvm.uk_legislation.replay_conserved import replay_uk_ops_conserved
 from lawvm.uk_legislation.source_adjudication import classify_uk_replay_adjudication_bucket
 from lawvm.uk_legislation.uk_amendment_replay import (
     UKReplayExecutor,
@@ -695,6 +696,81 @@ def test_replay_uk_ops_emit_mutation_event_for_table_row_insert() -> None:
     assert event.parent_path == table_path
     assert event.replaced_paths == (table_path,)
     assert event.reason_code == "source_owned_table_entry_selector"
+
+
+def test_replay_blocks_malformed_selector_note_without_generic_fallback() -> None:
+    """A corrupt typed selector must not silently become an ordinary insert."""
+
+    statute = _table_cell_statute()
+    op = LegalOperation(
+        op_id="uk-test-malformed-table-row-selector",
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "159"), ("subsection", "5"))),
+        payload=IRNode(
+            kind=IRNodeKind.ROW,
+            children=(
+                IRNode(kind=IRNodeKind.CELL, text="Should not be inserted."),
+            ),
+        ),
+        source=_source(),
+        sequence=1,
+        provenance_tags=("table_row_insert_selector:{not-json",),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(statute, [op], adjudications_out=adjudications)
+
+    assert replayed == statute
+    assert [row.kind for row in replayed.body.children[0].children[0].children[0].children] == [
+        IRNodeKind.ROW,
+        IRNodeKind.ROW,
+    ]
+    assert [row.kind for row in adjudications] == [
+        "uk_replay_malformed_provenance_selector",
+    ]
+    detail = adjudications[0].detail
+    assert detail["selector_prefix"] == "table_row_insert_selector:"
+    assert detail["reason"] == "invalid_json"
+    assert detail["raw_note_preview"] == "table_row_insert_selector:{not-json"
+    assert detail["strict_disposition"] == "block"
+
+    conserved_adjudications: list[CompileAdjudication] = []
+    conserved = replay_uk_ops_conserved(
+        statute,
+        [op],
+        adjudications_out=conserved_adjudications,
+    )
+    assert conserved.statute == statute
+    assert conserved.filter_result.accepted_items == ()
+    assert len(conserved.filter_result.rejected_items) == 1
+    rejected = conserved.filter_result.rejected_items[0]
+    assert rejected.item.op_id == op.op_id
+    assert rejected.reason_code == "uk_apply_no_write"
+    assert rejected.blocking is False
+    assert conserved_adjudications[0].kind == "uk_replay_malformed_provenance_selector"
+    assert conserved_adjudications[0].detail["strict_disposition"] == "block"
+
+
+def test_replay_blocks_non_object_selector_note() -> None:
+    """A JSON scalar/list is not a selector carrier and cannot authorize replay."""
+
+    op = LegalOperation(
+        op_id="uk-test-non-object-table-row-selector",
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "159"), ("subsection", "5"))),
+        payload=IRNode(kind=IRNodeKind.ROW, text="Should not be inserted."),
+        source=_source(),
+        sequence=1,
+        provenance_tags=("table_row_insert_selector:[]",),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(_table_cell_statute(), [op], adjudications_out=adjudications)
+
+    assert replayed == _table_cell_statute()
+    assert len(adjudications) == 1
+    assert adjudications[0].kind == "uk_replay_malformed_provenance_selector"
+    assert adjudications[0].detail["reason"] == "non_object_payload"
 
 
 def test_replay_uk_ops_emit_mutation_event_for_table_row_replace() -> None:

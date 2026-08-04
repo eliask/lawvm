@@ -49,6 +49,7 @@ from lawvm.uk_legislation.replay_records import (
     uk_replay_recovery_action_target_detail,
 )
 from lawvm.uk_legislation.provenance_notes import (
+    _malformed_selector_note,
     _table_cell_selector,
     _table_row_insert_selector,
 )
@@ -68,6 +69,11 @@ from lawvm.uk_legislation.replay_text_action_apply import UKReplayTextActionAppl
 from lawvm.uk_legislation.replay_text_apply import UKReplayTextApplyMixin
 from lawvm.uk_legislation.totalization_table import UK_TOTALIZATION_TABLE
 from lawvm.uk_legislation.effects import UKEffectRecord
+
+
+_UK_REPLAY_MALFORMED_SELECTOR_NOTE_RULE_ID = (
+    "uk_replay_malformed_provenance_selector"
+)
 
 
 class UKReplayExecutor(
@@ -205,6 +211,29 @@ class UKReplayExecutor(
         receipts_on = self.write_receipts_out is not None
         before_snapshot = self.statute.body if receipts_on else None
         try:
+            malformed_selector = _malformed_selector_note(op)
+            if malformed_selector is not None:
+                _append_uk_replay_adjudication(
+                    self.adjudications_out,
+                    kind=_UK_REPLAY_MALFORMED_SELECTOR_NOTE_RULE_ID,
+                    message=(
+                        "UK replay blocked an operation whose recognized typed "
+                        "selector provenance note is malformed; the generic "
+                        "target path is not an authorized substitute."
+                    ),
+                    op=op,
+                    detail=uk_replay_blocking_action_target_detail(
+                        op,
+                        op.target,
+                        family="selector_provenance_decode",
+                        reason=malformed_selector.reason,
+                        selector_prefix=malformed_selector.prefix,
+                        raw_note_preview=malformed_selector.raw_preview,
+                        strict_disposition="block",
+                        quirks_disposition="record",
+                    ),
+                )
+                return
             self._apply_op_with_context(op)
         finally:
             self._current_mutation_op = previous_mutation_op

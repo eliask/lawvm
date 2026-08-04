@@ -1747,3 +1747,15 @@ the metadata status and bounded carrier preview, making the source residual
 actionable without re-running extraction. Full replay-path regressions cover
 all five malformed/absent shapes; existing valid table-child and schedule
 compile suites remain green.
+
+### v127 selector provenance decoding is fail-closed (2026-08-05)
+
+Replay now distinguishes an absent selector note from a recognized selector
+carrier whose JSON is malformed or is not an object. The latter is a blocking
+``uk_replay_malformed_provenance_selector`` adjudication with the selector
+prefix, reason, and bounded raw-note witness; the generic target path is not
+allowed to reinterpret the operation. The conserved replay wrapper therefore
+rejects the operation under its normal ``uk_apply_no_write`` receipt while the
+specific decode residual remains available for diagnosis. Production-path
+regressions cover invalid JSON and a JSON array, and retain the existing valid
+table-row selector as the negative control.

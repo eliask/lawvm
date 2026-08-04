@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from typing import Any
 
 from lawvm.core.ir import LegalOperation
@@ -30,6 +31,37 @@ NOTE_SCHEDULE_LIST_ENTRY_REPLACE_SELECTOR = "schedule_list_entry_replace_selecto
 NOTE_SOURCE_LABEL_CHANGE_SUBSTITUTION = "source_label_change_substitution:"
 
 
+@dataclass(frozen=True, slots=True)
+class UKMalformedSelectorNote:
+    """A recognized selector carrier that cannot be decoded as an object.
+
+    Selector notes are typed evidence for a narrow replay lane. Treating an
+    invalid note as ``None`` would make that lane disappear and let a generic
+    operation path reinterpret the same operation. The replay boundary carries
+    this bounded witness forward and blocks instead.
+    """
+
+    prefix: str
+    reason: str
+    raw_preview: str
+
+
+_SELECTOR_NOTE_PREFIXES: tuple[str, ...] = (
+    NOTE_CROSSHEADING_GROUP_REPEAL_SELECTOR,
+    NOTE_TABLE_CELL_SELECTOR,
+    NOTE_TABLE_ROW_INSERT_SELECTOR,
+    NOTE_TABLE_ROW_REPLACE_SELECTOR,
+    NOTE_HISTORICAL_TABLE_REPLACE_SELECTOR,
+    NOTE_TABLE_COLUMN_INSERT_SELECTOR,
+    NOTE_TABLE_CELL_CHILD_LIST_INSERT_SELECTOR,
+    NOTE_SCHEDULE_LIST_ENTRY_SELECTOR,
+    NOTE_SCHEDULE_LIST_ENTRY_TABLE_ROWS_SELECTOR,
+    NOTE_SCHEDULE_TABLE_END_ROWS_SELECTOR,
+    NOTE_SCHEDULE_LIST_ENTRY_REPEAL_SELECTOR,
+    NOTE_SCHEDULE_LIST_ENTRY_REPLACE_SELECTOR,
+)
+
+
 def _json_dict_note(op: LegalOperation, prefix: str) -> dict[str, Any] | None:
     for note in getattr(op, "provenance_tags", ()) or ():
         note_text = str(note)
@@ -41,6 +73,40 @@ def _json_dict_note(op: LegalOperation, prefix: str) -> dict[str, Any] | None:
             return None
         if isinstance(payload, dict):
             return payload
+    return None
+
+
+def _malformed_selector_note(op: LegalOperation) -> UKMalformedSelectorNote | None:
+    """Return the first malformed recognized selector note, if any.
+
+    This is deliberately separate from ``_json_dict_note``: the latter remains
+    a small selector projection helper, while replay needs to distinguish an
+    absent selector from a present-but-corrupt typed carrier. JSON objects are
+    the only admitted selector payload shape; arrays, scalars, ``null``, and
+    invalid JSON are all blocking evidence rather than a generic fallback.
+    """
+
+    for note in getattr(op, "provenance_tags", ()) or ():
+        note_text = str(note)
+        for prefix in _SELECTOR_NOTE_PREFIXES:
+            if not note_text.startswith(prefix):
+                continue
+            raw_payload = note_text[len(prefix) :]
+            try:
+                payload = json.loads(raw_payload)
+            except json.JSONDecodeError:
+                return UKMalformedSelectorNote(
+                    prefix=prefix,
+                    reason="invalid_json",
+                    raw_preview=note_text[:400],
+                )
+            if not isinstance(payload, dict):
+                return UKMalformedSelectorNote(
+                    prefix=prefix,
+                    reason="non_object_payload",
+                    raw_preview=note_text[:400],
+                )
+            break
     return None
 
 

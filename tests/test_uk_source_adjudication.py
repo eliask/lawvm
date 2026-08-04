@@ -203,6 +203,7 @@ def test_classify_uk_replay_adjudication_bucket() -> None:
         "uk_replay_table_entry_row_insert_unresolved": "source_shape",
         "uk_replay_table_entry_inline_text_insertion_unresolved": "source_shape",
         "uk_replay_table_entry_inline_text_preimage_gap": "source_shape",
+        "uk_replay_malformed_provenance_selector": "source_shape",
         "uk_replay_definition_anchor_conjoined_term_normalized": "nonblocking_observation",
         "uk_replay_commencement_effect_totality_observed": "nonblocking_observation",
         "flattened_sublist_family_warning": "nonblocking_observation",
