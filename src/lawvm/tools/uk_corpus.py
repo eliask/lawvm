@@ -48,7 +48,9 @@ from lawvm.corpus_store import validate_farchive_create_path
 from lawvm.core.http_identity import LAWVM_USER_AGENT
 from lawvm.uk_legislation.source_state import (
     UKSourceStatus,
+    UKStatuteXmlContentStatus,
     classify_uk_source_blob,
+    classify_uk_statute_xml_content,
     fetch_uk_multiple_choice_candidate_sources,
     uk_multiple_choice_candidate_data_urls,
 )
@@ -747,7 +749,22 @@ def _store_if_new(archive: Farchive, url: str, data: bytes, sc: str = "xml") -> 
 
 
 def _source_xml_status(data: bytes | None) -> UKSourceStatus:
-    return classify_uk_source_blob(data).source_state_status
+    source_status = classify_uk_source_blob(data).source_state_status
+    if source_status is not UKSourceStatus.AVAILABLE:
+        return source_status
+    if data is None:
+        return UKSourceStatus.ABSENT
+    # ``UKSourceStatus.AVAILABLE`` is a size/transport gate.  A cached body
+    # that starts with ``<`` can still be an HTML error page or truncated XML;
+    # treat that body as unavailable so a fresh acquisition is attempted
+    # instead of allowing malformed source to become a fresh, permanent cache
+    # hit.
+    if not _is_storable_xml(data):
+        return UKSourceStatus.ABSENT
+    content_status = classify_uk_statute_xml_content(data).xml_content_status
+    if content_status is UKStatuteXmlContentStatus.PARSE_ERROR:
+        return UKSourceStatus.ABSENT
+    return source_status
 
 
 def _cached_source_xml_status(archive: Farchive, url: str) -> UKSourceStatus:
@@ -759,11 +776,14 @@ def _cached_source_xml_status(archive: Farchive, url: str) -> UKSourceStatus:
 def _source_xml_fetch_error(data: bytes | None, http_status: int | None) -> str | None:
     if not data:
         return f"http_{http_status}" if http_status is not None else "transport_error"
-    source_status = _source_xml_status(data)
-    if source_status is not UKSourceStatus.AVAILABLE:
-        return source_status.value
+    raw_source_status = classify_uk_source_blob(data).source_state_status
+    if raw_source_status is not UKSourceStatus.AVAILABLE:
+        return raw_source_status.value
     if not _is_storable_xml(data):
         return "non_xml"
+    content_status = classify_uk_statute_xml_content(data).xml_content_status
+    if content_status is UKStatuteXmlContentStatus.PARSE_ERROR:
+        return "xml_parse_error"
     return None
 
 
@@ -1110,7 +1130,10 @@ def do_download(
             current_url = f"{base}/data.xml"
             current_cached_status = _cached_source_xml_status(archive, current_url)
             if (
-                current_cached_status is UKSourceStatus.MULTIPLE_CHOICES
+                current_cached_status in {
+                    UKSourceStatus.ABSENT,
+                    UKSourceStatus.MULTIPLE_CHOICES,
+                }
                 or _is_stale(archive, current_url, _TTL_CURRENT)
             ):
                 data, status = http.get_with_status(current_url)
@@ -1232,10 +1255,11 @@ def do_refresh(
             act_type, year, number = _split_statute_id(sid)
             current_url = f"{_LEG_BASE}/{act_type}/{year}/{number}/data.xml"
             cached_status = _cached_source_xml_status(archive, current_url)
-            if force or cached_status is UKSourceStatus.MULTIPLE_CHOICES or _is_stale(
-                archive,
-                current_url,
-                _TTL_CURRENT,
+            if (
+                force
+                or cached_status
+                in {UKSourceStatus.ABSENT, UKSourceStatus.MULTIPLE_CHOICES}
+                or _is_stale(archive, current_url, _TTL_CURRENT)
             ):
                 data, status = http.get_with_status(current_url)
                 source_error = _source_xml_fetch_error(data, status)
@@ -1269,7 +1293,11 @@ def do_refresh(
         if "/enacted/" in loc:
             continue
         cached_status = _cached_source_xml_status(archive, loc)
-        if cached_status is UKSourceStatus.MULTIPLE_CHOICES or _is_stale(archive, loc, _TTL_CURRENT):
+        if (
+            cached_status
+            in {UKSourceStatus.ABSENT, UKSourceStatus.MULTIPLE_CHOICES}
+            or _is_stale(archive, loc, _TTL_CURRENT)
+        ):
             data, status = http.get_with_status(loc)
             source_error = _source_xml_fetch_error(data, status)
             if data and source_error == UKSourceStatus.MULTIPLE_CHOICES.value:

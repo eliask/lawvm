@@ -1499,3 +1499,20 @@ that carrier as JSON rather than leaving an apparently usable partial file.
 The production-path tests cover valid multi-page acquisition, malformed and
 wrong-root first pages, invalid counts, and a wrong-root later page whose
 validated predecessor remains resumable while the rejected page is absent.
+
+### v108 act XML parse gate at the corpus cache boundary (2026-08-05)
+
+The native ``uk-corpus`` source gate previously treated any sufficiently large
+body beginning with ``<`` as an available act XML document. A truncated
+``<Legislation>`` response could therefore be stored, and a fresh timestamp on
+that malformed locator made later acquisition/refresh skip it indefinitely.
+The cache classifier now reuses the typed UK XML-content classifier: an HTML
+error body or parse error is non-available for cache decisions, while
+metadata-only envelopes remain valid source evidence. Fetches reject the same
+shapes before persistence, with ``xml_parse_error`` as the stable parse
+source-pathology code.
+
+The production download regression seeds a fresh malformed current locator and
+proves that the native path fetches and replaces it; the direct gate witness
+proves the malformed response is rejected and never admitted as XML source
+state. No replay semantics or source-unproven recovery is introduced.

@@ -1365,3 +1365,64 @@ def test_store_if_new_refuses_gzip_payload() -> None:
     # a valid XML payload is stored
     assert acquire_uk_corpus._store_if_new(ar, "u", b"<Legislation/>", "xml") is True
     assert len(ar.store_calls) == 1
+
+
+def test_source_xml_fetch_rejects_malformed_xml_and_invalidates_cached_copy() -> None:
+    malformed = b"<Legislation>" + (b"truncated" * 20)
+    assert acquire_uk_corpus._source_xml_fetch_error(malformed, 200) == "xml_parse_error"
+
+    archive = _FakeArchive()
+    url = f"{acquire_uk_corpus._LEG_BASE}/ukpga/2020/17/data.xml"
+    archive.store(url, malformed)
+    assert acquire_uk_corpus._cached_source_xml_status(archive, url) is acquire_uk_corpus.UKSourceStatus.ABSENT
+
+    html_url = f"{acquire_uk_corpus._LEG_BASE}/ukpga/2020/18/data.xml"
+    archive.store(html_url, b"<html><body>temporary error</body></html>" + (b"x" * 100))
+    assert acquire_uk_corpus._cached_source_xml_status(archive, html_url) is acquire_uk_corpus.UKSourceStatus.ABSENT
+
+
+def test_do_download_reacquires_malformed_fresh_current_source() -> None:
+    statute_id = "ukpga/2020/17"
+    base = f"{acquire_uk_corpus._LEG_BASE}/{statute_id}"
+    enacted_url = f"{base}/enacted/data.xml"
+    current_url = f"{base}/data.xml"
+    effects_url = (
+        f"{acquire_uk_corpus._LEG_BASE}/changes/affected/{statute_id}/"
+        "data.feed?results-count=50&sort=modified"
+    )
+    malformed = b"<Legislation>" + (b"truncated" * 20)
+    valid = b"<Legislation><Body>" + (b"x" * 128) + b"</Body></Legislation>"
+    empty_feed = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom" '
+        b'xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation" '
+        b'xmlns:openSearch="http://a9.com/-/spec/opensearch/1.1/">'
+        b"<leg:totalPages>0</leg:totalPages>"
+        b"<openSearch:totalResults>0</openSearch:totalResults></feed>"
+    )
+    archive = _FakeArchive()
+    archive.store(current_url, malformed)
+    archive.store_calls.clear()
+    http = _FakeHTTP(
+        {
+            enacted_url: 200,
+            current_url: 200,
+            effects_url: 200,
+        },
+        data_by_url={
+            enacted_url: valid,
+            current_url: valid,
+            effects_url: empty_feed,
+        },
+    )
+
+    result = acquire_uk_corpus.do_download(
+        {"ukpga": [{"type": "ukpga", "year": "2020", "num": "17"}]},
+        cast(Any, archive),
+        cast(Any, http),
+    )
+
+    assert result["enacted"] == 1
+    assert result["current"] == 1
+    assert result["effects"] == 0
+    assert http.calls == [enacted_url, current_url, effects_url]
+    assert archive.get(current_url) == valid
