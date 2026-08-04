@@ -436,6 +436,25 @@ def test_test_shard_timing_record_is_jsonable() -> None:
     json.dumps(record)
 
 
+def test_test_shard_uses_explicit_worker_budget_for_heavy_finland_source_shard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_test_shard_module()
+
+    monkeypatch.delenv("LAWVM_PYTEST_WORKERS", raising=False)
+    assert module._pytest_workers_for_shard("finland_sources") == "8"
+    assert module._pytest_workers_for_shard("finland_replay_rules") == "4"
+
+
+def test_test_shard_global_worker_override_wins_over_shard_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_test_shard_module()
+
+    monkeypatch.setenv("LAWVM_PYTEST_WORKERS", "0")
+    assert module._pytest_workers_for_shard("finland_sources") == "0"
+
+
 def test_test_shard_timing_record_can_include_run_id() -> None:
     module = _load_test_shard_module()
 

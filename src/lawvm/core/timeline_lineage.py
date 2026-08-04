@@ -13,6 +13,7 @@ from lawvm.core.semantic_types import FacetKind
 from lawvm.core.timeline_addresses import (
     STRUCTURAL_RENUMBER_SNAPSHOT_ATTR,
     _retarget_version_content,
+    legal_address_sort_key,
 )
 from lawvm.core.timeline_results import (
     MaterializationLineageDecision,
@@ -1002,6 +1003,51 @@ def current_address_with_prefix_migrations_from_event_signatures(
     normalize = normalize_address_fn or (lambda address: address)
     current = normalize(original_address)
     visited: set[LegalAddress] = {current}
+    address_chain: list[LegalAddress] = [current]
+
+    def _reject_prefix_branch(
+        candidates: tuple[tuple[_PrefixMigrationEvent, LegalAddress], ...],
+        frame: LegalAddress,
+    ) -> None:
+        """Reject one source prefix claiming incompatible successors.
+
+        The exact-address resolver already has this guard.  Prefix migration
+        must apply the same rule before its pre-act-frame ordering can make an
+        ambiguous source look deterministic: specificity/order is meaningful
+        for *different* source prefixes, never for two successors of one
+        identity.
+        """
+        successors_by_source: dict[LegalAddress, set[LegalAddress]] = {}
+        for event, normalized_event_from in candidates:
+            successor = normalize(
+                replace_address_prefix(
+                    frame,
+                    normalized_event_from,
+                    normalize(event.to_address),
+                )
+            )
+            successors_by_source.setdefault(normalized_event_from, set()).add(successor)
+        for source_prefix, successors in successors_by_source.items():
+            if len(successors) <= 1:
+                continue
+            rendered = ", ".join(sorted(str(address) for address in successors))
+            raise LineageBranchAmbiguityError(
+                f"{LineageBranchAmbiguityError.diagnostic_id}: migration source "
+                f"{source_prefix} has multiple successors for {frame}: {rendered}"
+            )
+
+    def _record_next_address(next_addr: LegalAddress) -> bool:
+        """Record one changed address, rejecting a reachable migration cycle."""
+        if next_addr == current:
+            return False
+        if next_addr in visited:
+            cycle_start = address_chain.index(next_addr)
+            cycle = tuple(address_chain[cycle_start:]) + (next_addr,)
+            raise LineageCycleError(cycle)
+        visited.add(next_addr)
+        address_chain.append(next_addr)
+        return True
+
     wave_plan = _prefix_migration_wave_plan_from_signature(
         migration_event_signatures,
         as_of_date=as_of_date,
@@ -1023,6 +1069,7 @@ def current_address_with_prefix_migrations_from_event_signatures(
             ):
                 continue
             applicable_wave_events.append((event, normalized_event_from))
+        _reject_prefix_branch(tuple(applicable_wave_events), wave_start)
         for event, normalized_event_from in applicable_wave_events:
             normalized_current = normalize(current)
             if not _address_identity_prefix_matches(
@@ -1037,9 +1084,8 @@ def current_address_with_prefix_migrations_from_event_signatures(
                     event.to_address,
                 )
             )
-            if next_addr in visited:
+            if not _record_next_address(next_addr):
                 continue
-            visited.add(next_addr)
             current = next_addr
             event_specificity = len(normalized_event_from.path)
             applied_specificity.append(event_specificity)
@@ -1056,6 +1102,7 @@ def current_address_with_prefix_migrations_from_event_signatures(
         if not applied_specificity:
             continue
         max_specificity = max(applied_specificity)
+        applicable_ancestor_events: list[tuple[_PrefixMigrationEvent, LegalAddress]] = []
         for event in wave.events_by_specificity:
             normalized_event_from = normalize(event.from_address)
             if len(normalized_event_from.path) >= max_specificity:
@@ -1068,6 +1115,9 @@ def current_address_with_prefix_migrations_from_event_signatures(
                 normalized_event_from,
             ):
                 continue
+            applicable_ancestor_events.append((event, normalized_event_from))
+        _reject_prefix_branch(tuple(applicable_ancestor_events), normalize(current))
+        for event, normalized_event_from in applicable_ancestor_events:
             next_addr = normalize(
                 replace_address_prefix(
                     current,
@@ -1075,9 +1125,8 @@ def current_address_with_prefix_migrations_from_event_signatures(
                     event.to_address,
                 )
             )
-            if next_addr in visited:
+            if not _record_next_address(next_addr):
                 continue
-            visited.add(next_addr)
             current = next_addr
     return current
 
@@ -1697,7 +1746,11 @@ def rekey_timelines_with_migration_events(
     rekeyed: dict[LegalAddress, ProvisionTimeline] = {}
     for entry in sorted(
         entries,
-        key=lambda item: (0 if not item.is_native_lineage else 1, str(item.migrated_address), str(item.source_address)),
+        key=lambda item: (
+            0 if not item.is_native_lineage else 1,
+            legal_address_sort_key(item.migrated_address),
+            legal_address_sort_key(item.source_address),
+        ),
     ):
         address = entry.source_address
         migrated_address = entry.migrated_address
@@ -2009,4 +2062,4 @@ def modified_by_act(
             if version.source and version.source.statute_id == source_statute_id:
                 result.append(address)
                 break
-    return sorted(result, key=lambda a: a.path)
+    return sorted(result, key=legal_address_sort_key)

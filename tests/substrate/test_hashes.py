@@ -13,6 +13,7 @@ import pytest
 
 from lawvm.substrate.canonical_json import semantic_hash
 from lawvm.substrate.hashes import (
+    is_sha256_identifier,
     raw_witness_hash,
     semantic_object_hash,
     storage_blob_hash,
@@ -22,6 +23,16 @@ from lawvm.substrate.hashes import (
 def test_raw_witness_hash_is_bare_byte_digest() -> None:
     data = "ä§".encode("utf-8")
     assert raw_witness_hash(data) == "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def test_sha256_identifier_accepts_bare_or_prefixed_lower_hex_only() -> None:
+    bare = "ab" * 32
+    assert is_sha256_identifier(bare)
+    assert is_sha256_identifier(f"sha256:{bare}")
+    assert not is_sha256_identifier("AB" * 32)
+    assert not is_sha256_identifier(f"sha256:{bare}0")
+    assert not is_sha256_identifier("sha256:" + bare[:-1])
+    assert not is_sha256_identifier(None)
 
 
 def test_raw_witness_no_normalization() -> None:

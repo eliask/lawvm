@@ -8,7 +8,10 @@ from typing import Callable, Optional
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.ir_helpers import irnode_content_hash
-from lawvm.core.timeline_addresses import _iter_statute_nodes_with_address
+from lawvm.core.timeline_addresses import (
+    _iter_statute_nodes_with_address,
+    legal_address_sort_key,
+)
 from lawvm.core.timeline_results import Timelines
 from lawvm.core.timeline_selection import select_active_version_ex
 
@@ -141,7 +144,7 @@ def verify_consistency(
     all_addresses = set(ops_timelines) | set(consolidated_timelines)
     divergences: list[ConsistencyDivergence] = []
 
-    for address in sorted(all_addresses, key=lambda a: a.path):
+    for address in sorted(all_addresses, key=legal_address_sort_key):
         ops_version: Optional[ProvisionVersion] = None
         if address in ops_timelines:
             ops_version = select_active_version_ex(ops_timelines[address], as_of).version

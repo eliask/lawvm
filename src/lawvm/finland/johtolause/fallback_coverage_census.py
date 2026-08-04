@@ -25,7 +25,8 @@ lane is ``legacy_reference_fallback`` into exactly one of three coverage buckets
     ``MIGRATABLE`` TODO set. The fallback is genuinely doing operative work the
     deterministic grammar cannot reproduce, so it is legitimately RETAINED. This
     is the deletion-blocking residue the goal names — and now each firing carries
-    a per-statute witness (its op count + generalized decline reason).
+    a per-statute witness (its op count, generalized decline reason, and bounded
+    normalized-source snippet).
   * ``MIGRATABLE`` — a firing the grammar COULD own byte-identically /
     oracle-correctly but does not yet (a real TODO, NOT yet retained-with-
     evidence). Because the grammar declined, "could own" cannot be soundly
@@ -40,7 +41,8 @@ The witness method is production-faithful: it runs the real production entrypoin
 ``parse_clause`` (not a helper) over every statute, reads ``parser_lane`` and
 ``parsed_ops`` off the returned :class:`~...api.ClauseParseResult`, and partitions
 on those two observable production outputs. The op count is the load-bearing
-witness; the generalized decline reason is the per-firing provenance label.
+witness; the generalized decline reason and bounded source snippet are per-firing
+provenance evidence.
 
 The optional ``include_replay_impact`` pass then reverses the existing amendment
 index, replays each distinct affected parent once through the production Finland
@@ -58,12 +60,39 @@ from collections import Counter
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from itertools import islice
-from typing import Callable, Iterable, Iterator, Mapping, Sequence, TypeVar
+from typing import TYPE_CHECKING, Callable, Iterable, Iterator, Mapping, Sequence, TypeVar
 
 from lawvm.finland.johtolause.fallback_residue import generalize_decline_reason
+from lawvm.finland.parser_facade import GrammarDeclineEvidence
+
+if TYPE_CHECKING:
+    from lawvm.finland.transparent_store import TransparentCorpusStore
 
 _PoolInput = TypeVar("_PoolInput")
 _PoolOutput = TypeVar("_PoolOutput")
+
+# One read-only archive handle per worker process. Opening the 5.6 GiB archive
+# for every statute eventually exposed transient schema-version reads and also
+# retained avoidable SQLite/Farchive state. The worker process is recycled by
+# ``_map_in_recycling_pool``; its handle therefore has the same bounded
+# lifetime as the source-read batch.
+_FALLBACK_SCAN_STORE: TransparentCorpusStore | None = None
+
+
+def _fallback_scan_store() -> TransparentCorpusStore:
+    """Return the process-local read-only corpus store used by scan workers."""
+
+    global _FALLBACK_SCAN_STORE
+    if _FALLBACK_SCAN_STORE is None:
+        from farchive import Farchive
+
+        from lawvm.finland.transparent_store import TransparentCorpusStore
+        from lawvm.tools.parse_bench import _archive_path
+
+        _FALLBACK_SCAN_STORE = TransparentCorpusStore(
+            Farchive(_archive_path(), readonly=True)
+        )
+    return _FALLBACK_SCAN_STORE
 
 
 def _map_in_recycling_pool(
@@ -132,6 +161,7 @@ class FallbackReplayImpactStatus(StrEnum):
     """
 
     NOT_INDEXED = "NOT_INDEXED"
+    PARENT_SOURCE_UNAVAILABLE = "PARENT_SOURCE_UNAVAILABLE"
     REPLAY_FAILED = "REPLAY_FAILED"
     PIT_PRODUCTS_UNAVAILABLE = "PIT_PRODUCTS_UNAVAILABLE"
     NO_CANONICAL_OPERATION = "NO_CANONICAL_OPERATION"
@@ -293,17 +323,14 @@ class FallbackCoverageScanRow:
     candidate_op_count: int
     generalized_reason: str
     candidate_op_kind_counts: tuple[tuple[str, int], ...]
+    grammar_decline_evidence: GrammarDeclineEvidence | None = None
 
 
 def _scan_one(sid: str) -> FallbackCoverageScanRow | None:
-    from farchive import Farchive
-
     from lawvm.finland.johtolause.api import parse_clause
     from lawvm.finland.metadata import get_johtolause
-    from lawvm.finland.transparent_store import TransparentCorpusStore
-    from lawvm.tools.parse_bench import _archive_path
 
-    store = TransparentCorpusStore(Farchive(_archive_path(), readonly=True))
+    store = _fallback_scan_store()
     xb = store.read_source(sid) or store.read_amendment(sid)
     if not xb:
         return None
@@ -332,6 +359,7 @@ def _scan_one(sid: str) -> FallbackCoverageScanRow | None:
         candidate_op_count=n_ops,
         generalized_reason=reason,
         candidate_op_kind_counts=tuple(sorted(op_kinds.items())),
+        grammar_decline_evidence=result.grammar_decline_evidence,
     )
 
 
@@ -400,16 +428,27 @@ def _replay_parent_impacts(
                 mutation_events_out=mutation_events,
             ),
         )
-    except Exception as exc:
+    except Exception as exc:  # lawvm-failloud: report boundary emits a typed failure partition for every affected amendment
         # Named report-boundary failure partition.  A replay/compiler exception
         # is an outcome to rank, never a reason to drop every affected decline.
         diagnostic = f"{type(exc).__name__}: {exc}"[:400]
+        source_unavailable = "FI_STATUTE_ID_UNRESOLVED:" in diagnostic
+        status = (
+            FallbackReplayImpactStatus.PARENT_SOURCE_UNAVAILABLE
+            if source_unavailable
+            else FallbackReplayImpactStatus.REPLAY_FAILED
+        )
+        diagnostic_code = (
+            "fi_fallback_impact_parent_source_unavailable"
+            if source_unavailable
+            else "fi_fallback_impact_replay_failed"
+        )
         return tuple(
             FallbackParentReplayImpact(
                 amendment_id=amendment_id,
                 parent_statute_id=parent_id,
-                status=FallbackReplayImpactStatus.REPLAY_FAILED,
-                diagnostic_code="fi_fallback_impact_replay_failed",
+                status=status,
+                diagnostic_code=diagnostic_code,
                 diagnostic=diagnostic,
             )
             for amendment_id in amendment_ids
@@ -502,13 +541,14 @@ def _replay_parent_impacts(
 
 _IMPACT_STATUS_PRIORITY: Mapping[FallbackReplayImpactStatus, int] = {
     FallbackReplayImpactStatus.NOT_INDEXED: 0,
-    FallbackReplayImpactStatus.REPLAY_FAILED: 1,
-    FallbackReplayImpactStatus.PIT_PRODUCTS_UNAVAILABLE: 2,
-    FallbackReplayImpactStatus.NO_CANONICAL_OPERATION: 3,
-    FallbackReplayImpactStatus.COMPILED_NOT_APPLIED: 4,
-    FallbackReplayImpactStatus.OPERATION_FAILED: 5,
-    FallbackReplayImpactStatus.LANDED_WRITE_NO_PIT_VERSION: 6,
-    FallbackReplayImpactStatus.PIT_VERSION_EMITTED: 7,
+    FallbackReplayImpactStatus.PARENT_SOURCE_UNAVAILABLE: 1,
+    FallbackReplayImpactStatus.REPLAY_FAILED: 2,
+    FallbackReplayImpactStatus.PIT_PRODUCTS_UNAVAILABLE: 3,
+    FallbackReplayImpactStatus.NO_CANONICAL_OPERATION: 4,
+    FallbackReplayImpactStatus.COMPILED_NOT_APPLIED: 5,
+    FallbackReplayImpactStatus.OPERATION_FAILED: 6,
+    FallbackReplayImpactStatus.LANDED_WRITE_NO_PIT_VERSION: 7,
+    FallbackReplayImpactStatus.PIT_VERSION_EMITTED: 8,
 }
 
 
@@ -661,8 +701,11 @@ def census_fallback_coverage(
     if migratable_todo is None:
         migratable_todo = FI_FALLBACK_MIGRATABLE_TODO_V0
 
-    store = TransparentCorpusStore(Farchive(_archive_path(), readonly=True))
-    ids = store.list_statute_ids()
+    archive = Farchive(_archive_path(), readonly=True)
+    try:
+        ids = TransparentCorpusStore(archive).list_statute_ids()
+    finally:
+        archive.close()
     if limit:
         ids = ids[:limit]
 
@@ -758,7 +801,7 @@ def result_to_json(result: FallbackCoverageResult) -> dict:
     """Render the census result as a deterministic, machine-readable dict."""
     replay_impact_rows = result.load_bearing_replay_impact_rows
     return {
-        "schema": "fi_fallback_coverage_census.v2",
+        "schema": "fi_fallback_coverage_census.v3",
         "total_with_johtolause": result.total_with_johtolause,
         "total_fallback_firings": result.total_fallback_firings,
         "buckets": {b: result.buckets[b] for b in FALLBACK_COVERAGE_BUCKETS},
@@ -789,6 +832,11 @@ def result_to_json(result: FallbackCoverageResult) -> dict:
                 "candidate_op_kind_counts": [
                     [kind, count] for kind, count in row.candidate_op_kind_counts
                 ],
+                "grammar_decline_evidence": (
+                    row.grammar_decline_evidence.to_detail()
+                    if row.grammar_decline_evidence is not None
+                    else None
+                ),
             }
             for row in result.load_bearing_rows
         ],

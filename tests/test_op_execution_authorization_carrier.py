@@ -148,6 +148,58 @@ def test_carrier_rejects_a_bare_non_authorization_value() -> None:
         _make_legal_operation(execution_authorization="effect_execution_authorization")
 
 
+def test_detail_rejects_non_canonical_python_objects() -> None:
+    """Witness-only detail cannot smuggle an arbitrary object across the waist."""
+    opaque_detail: Any = {"opaque": object()}
+    with pytest.raises(ValueError, match="canonical JSON evidence"):
+        ExecutionAuthorization(
+            executable=False,
+            effect_execution_authorization=False,
+            authorization_status="blocked",
+            authorization_rule_id="rule:blocked",
+            owner_phase="apply",
+            strict_disposition="block",
+            safe_default="retain_evidence_only",
+            required_proofs=("phase_local_gate",),
+            detail=opaque_detail,
+        )
+
+    non_string_key_detail: Any = {1: "non-string key"}
+    with pytest.raises(ValueError, match="canonical JSON evidence"):
+        ExecutionAuthorization(
+            executable=False,
+            effect_execution_authorization=False,
+            authorization_status="blocked",
+            authorization_rule_id="rule:blocked",
+            owner_phase="apply",
+            strict_disposition="block",
+            safe_default="retain_evidence_only",
+            required_proofs=("phase_local_gate",),
+            detail=non_string_key_detail,
+        )
+
+
+def test_detail_validator_reports_non_canonical_mapping_without_constructing_carrier() -> None:
+    """The mapping-facing validator preserves a typed diagnostic for hostile rows."""
+    row = {
+        "authorization_status": "blocked",
+        "authorization_rule_id": "rule:blocked",
+        "owner_phase": "apply",
+        "strict_disposition": "block",
+        "quirks_disposition": "record",
+        "executable": False,
+        "effect_execution_authorization": False,
+        "required_proofs": ["phase_local_gate"],
+        "forbidden_shortcuts": ["detail_as_authority"],
+        "safe_default": "retain_evidence_only",
+        "detail": {"opaque": object()},
+    }
+    from lawvm.core.execution_authorization import validate_execution_authorization
+
+    issues = validate_execution_authorization(row)
+    assert any("detail must be canonical JSON evidence" in issue for issue in issues)
+
+
 # ── The generic core resolver reads the carrier ───────────────────────────────
 
 

@@ -431,6 +431,12 @@ class ScopeConfidenceProducerRow:
     reason_code: str
     evidence_kind: str = ""
     rung_id: str = ""
+    # Evidence-only structural explanation for a residual whose controlling
+    # policy reason is producer-family selection.  This is intentionally kept
+    # separate from ``reason_code``: the latter is the admission policy owner,
+    # while this field records the next blocker a future promotion review would
+    # have to clear.  It never grants replay authority.
+    deferred_reason_code: str = ""
 
     @classmethod
     def from_finding(cls, finding: Finding) -> "ScopeConfidenceProducerRow":
@@ -461,6 +467,9 @@ class ScopeConfidenceProducerRow:
             reason_code=_detail_str(typed_nested, "reason_code"),
             evidence_kind=_detail_str(typed_nested, "evidence_kind"),
             rung_id=_detail_str(typed_nested, "rung_id"),
+            deferred_reason_code=_detail_str(
+                typed_nested, "deferred_reason_code"
+            ),
         )
 
     @property
@@ -592,6 +601,7 @@ class ScopeConfidenceProducerMap:
     by_frontend_path_before_fix: tuple[tuple[str, int], ...]
     by_residual_owner: tuple[tuple[str, int], ...]
     by_residual_reason: tuple[tuple[str, int], ...]
+    by_residual_deferred_reason: tuple[tuple[str, int], ...]
     by_evidence_reason: tuple[tuple[str, int], ...]
     top_recurrence_shapes_before_fix: tuple[tuple[RecurrenceShape, int], ...]
     family_deltas: tuple[ProducerFamilyDelta, ...]
@@ -647,6 +657,9 @@ class ScopeConfidenceProducerMap:
             "by_frontend_path_before_fix": [list(row) for row in self.by_frontend_path_before_fix],
             "by_residual_owner": [list(row) for row in self.by_residual_owner],
             "by_residual_reason": [list(row) for row in self.by_residual_reason],
+            "by_residual_deferred_reason": [
+                list(row) for row in self.by_residual_deferred_reason
+            ],
             "by_evidence_reason": [list(row) for row in self.by_evidence_reason],
             "top_recurrence_shapes_before_fix": [
                 {"shape": shape.as_jsonable(), "count": count}
@@ -683,6 +696,7 @@ def build_producer_map(
     frontend = Counter[str]()
     residual_owner = Counter[str]()
     residual_reason = Counter[str]()
+    residual_deferred_reason = Counter[str]()
     evidence_reason = Counter[str]()
     shapes = Counter[RecurrenceShape]()
     gap_rows: list[ScopeGapRow] = []
@@ -703,6 +717,7 @@ def build_producer_map(
             remaining_family[row.producer_family] += 1
             residual_owner[row.owner] += 1
             residual_reason[row.reason_code] += 1
+            residual_deferred_reason[row.deferred_reason_code] += 1
             gap_rows.append(row.as_gap_row())
 
     remaining = build_census(gap_rows, attempted=attempted, failed=failed)
@@ -739,6 +754,7 @@ def build_producer_map(
         by_frontend_path_before_fix=_ranked(frontend),
         by_residual_owner=_ranked(residual_owner),
         by_residual_reason=_ranked(residual_reason),
+        by_residual_deferred_reason=_ranked(residual_deferred_reason),
         by_evidence_reason=_ranked(evidence_reason),
         top_recurrence_shapes_before_fix=top_shapes,
         family_deltas=deltas,
@@ -777,6 +793,7 @@ def scope_confidence_producer_rows_from_findings(
                 reason_code=row.reason_code,
                 evidence_kind=row.evidence_kind,
                 rung_id=row.rung_id,
+                deferred_reason_code=row.deferred_reason_code,
             )
         rows.append(row)
     return tuple(rows)

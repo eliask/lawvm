@@ -10,11 +10,12 @@ that a legal-state mutation is safe to execute.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any, Mapping, cast
 
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.substrate.canonical_json import CanonicalJsonError, JsonValue, canonical_json_bytes
 
 
 _PHASE_REPLAY_GATE_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
@@ -63,7 +64,10 @@ class PhaseLocalReplayGate:
     validator_status: str = "phase_gate_validated"
     safe_default: str = "block_until_phase_local_replay_gate_is_satisfied"
     forbidden_shortcuts: tuple[str, ...] = _PHASE_REPLAY_GATE_FORBIDDEN_SHORTCUTS
-    detail: Mapping[str, Any] = field(default_factory=dict)
+    # Read-as-witness-only evidence.  Keep this boundary canonical so a
+    # phase-local gate cannot smuggle arbitrary Python objects into the
+    # authorization projection it is later embedded in.
+    detail: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "gate_id", _required_string("gate_id", self.gate_id))
@@ -109,6 +113,12 @@ class PhaseLocalReplayGate:
         )
         if not isinstance(self.detail, Mapping):
             raise ValueError("PhaseLocalReplayGate.detail must be a mapping")
+        try:
+            canonical_json_bytes(cast(JsonValue, self.detail))
+        except CanonicalJsonError as exc:
+            raise ValueError(
+                "PhaseLocalReplayGate.detail must be canonical JSON evidence"
+            ) from exc
         object.__setattr__(self, "detail", freeze_mapping(self.detail))
 
     @property

@@ -12,6 +12,8 @@ lives in the e2e harness, not here.
 
 from __future__ import annotations
 
+import pytest
+
 from lawvm.substrate.model_code_derivation import (
     RESIDUAL_REPLAY_MISMATCH,
     Provision,
@@ -234,6 +236,40 @@ def test_corrupted_delta_is_rejected_from_legal_state_via_replay_gate() -> None:
     assert res.n_verified_textual_derivation == 0
 
 
+def test_direct_verified_edge_builder_rejects_unverified_script() -> None:
+    """The legal-state builder must verify a caller-supplied script itself."""
+    from lawvm.substrate.model_code_derivation import EditOp, EditScript
+
+    baseline_text = _BASELINE_337_17.derivation_text
+    sibling_text = _SIBLING_337_17.derivation_text
+    script = compute_edit_script(baseline_text, sibling_text)
+    corrupted_ops = list(script.ops)
+    for index, op in enumerate(corrupted_ops):
+        if op.op == "copy" and op.end - op.start > 1:
+            corrupted_ops[index] = EditOp(
+                op="copy", start=op.start, end=op.end - 1
+            )
+            break
+    corrupted = EditScript(
+        ops=tuple(corrupted_ops),
+        baseline_text_hash=script.baseline_text_hash,
+        sibling_text_hash=script.sibling_text_hash,
+        copy_coverage=script.copy_coverage,
+        edit_script_id=script.edit_script_id,
+    )
+
+    with pytest.raises(ValueError, match="DERIVATION_SCRIPT_ID_MISMATCH"):
+        build_verified_derivation_edge(
+            baseline_work_id=BASELINE,
+            sibling_work_id=SIBLING,
+            address="337.17",
+            baseline_text=baseline_text,
+            sibling_text=sibling_text,
+            script=corrupted,
+            corpus_version=CV,
+        )
+
+
 def test_legal_state_edge_with_tampered_id_fails_recompute() -> None:
     # A verified-derivation edge whose body is mutated post-hoc no longer hashes
     # to its declared edge_id (the L0.8 identity check the checker enforces).
@@ -244,6 +280,8 @@ def test_legal_state_edge_with_tampered_id_fails_recompute() -> None:
         baseline_work_id=BASELINE,
         sibling_work_id=SIBLING,
         address="337.17",
+        baseline_text=_BASELINE_337_17.derivation_text,
+        sibling_text=_SIBLING_337_17.derivation_text,
         script=script,
         corpus_version=CV,
     )

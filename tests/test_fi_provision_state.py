@@ -774,6 +774,190 @@ def test_query_address_resolution_keeps_exact_when_suffix_live_candidate_is_ambi
     assert resolution.mode == "exact"
 
 
+def test_query_address_resolution_projects_unique_materialized_descendant() -> None:
+    section = IRNode(kind=IRNodeKind.SECTION, label="2", text="embedded duty")
+    chapter = IRNode(kind=IRNodeKind.CHAPTER, label="1", children=(section,))
+    base = IRStatute(
+        statute_id="2000/embedded",
+        title="Embedded fixture",
+        body=IRNode(kind=IRNodeKind.BODY, children=(chapter,)),
+    )
+    chapter_address = LegalAddress(path=(("chapter", "1"),))
+    chapter_version = ProvisionVersion(
+        effective="2020-01-01",
+        enacted="2020-01-01",
+        content=chapter,
+        source=OperationSource(
+            statute_id="2020/1",
+            effective="2020-01-01",
+            enacted="2020-01-01",
+            raw_text="lisätään uusi 1 luku seuraavasti:",
+        ),
+    )
+
+    resolution = resolve_address_for_query(
+        {chapter_address: ProvisionTimeline(address=chapter_address, versions=(chapter_version,))},
+        "section:2",
+        as_of="2021-01-01",
+        query_type="in_force",
+        territory=None,
+        base=base,
+    )
+
+    assert resolution.resolution_status == "resolved"
+    assert resolution.address == LegalAddress(path=(("chapter", "1"), ("section", "2")))
+    assert resolution.mode == "embedded_descendant_projection"
+    assert resolution.projection_origin_address == chapter_address
+    assert resolution.projection_metadata_address == chapter_address
+    assert resolution.timeline is not None
+    assert resolution.timeline.versions[0].content is not None
+    assert resolution.timeline.versions[0].content.text == "embedded duty"
+
+    payload = build_provision_state_response(
+        timelines={chapter_address: ProvisionTimeline(address=chapter_address, versions=(chapter_version,))},
+        base=base,
+        statute_id="2000/embedded",
+        jurisdiction="fi",
+        provision="section:2",
+        as_of="2021-01-01",
+        query_type="in_force",
+    )
+    assert payload["provision_status"] == "selected"
+    assert payload["address_match"]["mode"] == "embedded_descendant_projection"
+    assert payload["content_derivation"]["mode"] == "pit_materialized_embedded_descendant"
+    assert payload["content_derivation"]["hash_role"] == (
+        "included_in_content_hash_and_derived_state_hash"
+    )
+    assert payload["text"]["rendered"] == "embedded duty"
+
+
+def test_query_address_resolution_keeps_embedded_suffix_ambiguity_visible() -> None:
+    chapters = []
+    timelines: dict[LegalAddress, ProvisionTimeline] = {}
+    for label in ("1", "2"):
+        chapter = IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label=label,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="2", text=f"duty {label}"),),
+        )
+        chapters.append(chapter)
+        address = LegalAddress(path=(("chapter", label),))
+        timelines[address] = ProvisionTimeline(
+            address=address,
+            versions=(
+                ProvisionVersion(
+                    effective="2020-01-01",
+                    content=chapter,
+                    source=OperationSource(statute_id=f"2020/{label}"),
+                ),
+            ),
+        )
+    base = IRStatute(
+        statute_id="2000/embedded-ambiguous",
+        title="Embedded ambiguity fixture",
+        body=IRNode(kind=IRNodeKind.BODY, children=tuple(chapters)),
+    )
+
+    resolution = resolve_address_for_query(
+        timelines,
+        "section:2",
+        as_of="2021-01-01",
+        query_type="governing",
+        territory=None,
+        base=base,
+    )
+
+    assert resolution.resolution_status == "ambiguous_address"
+    assert tuple(str(candidate) for candidate in resolution.candidates) == (
+        "chapter:1/section:2",
+        "chapter:2/section:2",
+    )
+    assert resolution.timeline is None
+
+
+def test_materialized_descendant_overlay_updates_source_only_and_keeps_parent_time() -> None:
+    old_subsection = _subsection("1", "old duty")
+    new_subsection = _subsection("1", "new duty")
+    section = _numbered_section("2", (old_subsection,))
+    chapter = IRNode(kind=IRNodeKind.CHAPTER, label="1", children=(section,))
+    base = IRStatute(
+        statute_id="2000/source-overlay",
+        title="Source overlay fixture",
+        body=IRNode(kind=IRNodeKind.BODY, children=(chapter,)),
+    )
+    chapter_address = LegalAddress(path=(("chapter", "1"),))
+    section_address = LegalAddress(path=(("chapter", "1"), ("section", "2")))
+    subsection_address = LegalAddress(
+        path=(("chapter", "1"), ("section", "2"), ("subsection", "1"))
+    )
+    parent_source = OperationSource(
+        statute_id="2020/1",
+        effective="2020-01-01",
+        enacted="2020-01-01",
+        raw_text="lisätään 2 § seuraavasti:",
+    )
+    contributor_source = OperationSource(
+        statute_id="2021/2",
+        effective="2021-01-01",
+        enacted="2021-01-01",
+        raw_text="muutetaan 2 §:n 1 momentti seuraavasti:",
+    )
+    timelines = {
+        chapter_address: ProvisionTimeline(
+            address=chapter_address,
+            versions=(
+                ProvisionVersion(
+                    effective="2020-01-01",
+                    enacted="2020-01-01",
+                    content=chapter,
+                    source=parent_source,
+                ),
+            ),
+        ),
+        section_address: ProvisionTimeline(
+            address=section_address,
+            versions=(
+                ProvisionVersion(
+                    effective="2020-01-01",
+                    enacted="2020-01-01",
+                    content=section,
+                    source=parent_source,
+                ),
+            ),
+        ),
+        subsection_address: ProvisionTimeline(
+            address=subsection_address,
+            versions=(
+                ProvisionVersion(
+                    effective="2021-01-01",
+                    enacted="2021-01-01",
+                    content=new_subsection,
+                    source=contributor_source,
+                ),
+            ),
+        ),
+    }
+
+    payload = build_provision_state_response(
+        timelines=timelines,
+        base=base,
+        statute_id="2000/source-overlay",
+        jurisdiction="fi",
+        provision="chapter:1/section:2",
+        as_of="2021-06-01",
+        query_type="in_force",
+    )
+
+    assert payload["provision_status"] == "selected"
+    assert payload["version"]["effective"] == "2020-01-01"
+    assert payload["source"]["statute_id"] == "2021/2"
+    assert payload["text"]["rendered"] == "new duty"
+    assert payload["content_derivation"]["metadata_source_statute"] == "2021/2"
+    assert payload["content_derivation"]["metadata_source_address"]["text"] == (
+        "chapter:1/section:2/subsection:1"
+    )
+
+
 def test_provision_state_response_exposes_lineage_chain_from_migration_events() -> None:
     migration = MigrationEvent(
         event_id="renumber-1",
@@ -2032,6 +2216,39 @@ def test_specimen_2016_258_section_7_exposes_child_overlay_in_parent_text(
     assert "23 euroa levyltä" in rendered
     assert "0,60 euroa sivulta" not in rendered
     assert payload["content_derivation"]["mode"] == "pit_materialized_descendant_overlays"
+
+
+@pytest.mark.skipif(not _FINLEX_CORPUS_AVAILABLE, reason="Finland corpus not available")
+def test_specimen_2011_948_embedded_sections_keep_projection_footing(
+    live_provision_state_runtime_for_statute,
+) -> None:
+    """Sections owned by chapter 4a remain queryable with typed projection evidence."""
+    runtime = live_provision_state_runtime_for_statute("2011/948")
+
+    section_30a = runtime.resolve(
+        jurisdiction="fi",
+        provision="section:30a",
+        as_of="2026-06-10",
+        query_type="in_force",
+    )
+    section_30b = runtime.resolve(
+        jurisdiction="fi",
+        provision="section:30b",
+        as_of="2026-06-10",
+        query_type="in_force",
+    )
+
+    for payload in (section_30a, section_30b):
+        assert payload["provision_status"] == "selected"
+        assert payload["address_match"]["mode"] == "embedded_descendant_projection"
+        assert payload["content_derivation"]["mode"] == (
+            "pit_materialized_embedded_descendant"
+        )
+        assert payload["content_derivation"]["hash_role"] == (
+            "included_in_content_hash_and_derived_state_hash"
+        )
+        assert payload["content_derivation"]["origin_address"]["text"] == "chapter:4a"
+        assert payload["text"]["available"] is True
 
 
 @pytest.mark.skipif(not _FINLEX_CORPUS_AVAILABLE, reason="Finland corpus not available")

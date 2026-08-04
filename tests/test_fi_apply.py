@@ -3704,12 +3704,22 @@ def test_emit_section_snapshot_reuses_replay_owned_subsection_lineage_without_ba
     section_snapshot = next(
         op
         for op in lo_ops
-        if op.op_id == "snapshot_section_1" and op.source is not None and op.source.statute_id == "2021/1242"
+        if op.target.path == (("chapter", "12"), ("section", "1"))
+        and op.source is not None
+        and op.source.statute_id == "2021/1242"
     )
     assert section_snapshot.action is StructuralAction.REPLACE
     assert section_snapshot.target.path == (("chapter", "12"), ("section", "1"))
     assert section_snapshot.source is not None
     assert section_snapshot.source.statute_id == "2021/1242"
+    assert section_snapshot.op_id.startswith("snapshot_section_1")
+    assert section_snapshot.op_id != "snapshot_section_1"
+    assert any(
+        op.op_id == "snapshot_section_1"
+        and op.source is not None
+        and op.source.statute_id == "1999/416"
+        for op in lo_ops
+    )
     assert not any(
         op.op_id == "snapshot_subsection_1_from_section_1"
         and op.source is not None
@@ -3784,8 +3794,11 @@ def test_emit_section_snapshot_prefers_prior_scoped_timeline_path_over_global_ho
     snapshot = next(
         op
         for op in lo_ops
-        if op.source is not None and op.source.statute_id == "2013/922" and op.op_id == "snapshot_section_2"
+        if op.source is not None
+        and op.source.statute_id == "2013/922"
+        and op.target.path == (("part", "2"), ("chapter", "5"), ("section", "2"))
     )
+    assert snapshot.op_id.startswith("snapshot_section_2")
     assert snapshot.target.path == (("part", "2"), ("chapter", "5"), ("section", "2"))
     assert snapshot.payload is not None
     assert [irnode_to_text(child) for child in snapshot.payload.children] == ["new scoped subsection"]
@@ -4083,7 +4096,11 @@ def test_descendant_scope_live_fold_normalizes_roman_part_scope_before_rebase() 
     )
 
     snapshot = next(
-        op for op in reversed(lo_ops) if op.op_id == "snapshot_section_51"
+        op
+        for op in reversed(lo_ops)
+        if op.source is not None
+        and op.source.statute_id == "2020/2"
+        and op.target.path[-1] == ("section", "51")
     )
     assert snapshot.target.path == (
         ("part", "II"),
@@ -4607,9 +4624,9 @@ def test_emit_section_snapshot_does_not_prune_complete_child_from_prior_sparse_c
     complete_parent = [
         op
         for op in lo_ops
-        if op.op_id == "snapshot_section_1"
-        and op.source is not None
+        if op.source is not None
         and op.source.statute_id == "2023/1117"
+        and op.target.path == (("section", "1"),)
     ][-1]
     assert complete_parent.payload is not None
     complete_subsection = next(
@@ -4722,7 +4739,9 @@ def test_emit_section_snapshot_rebases_sparse_item_replace_and_repeal_group() ->
     )
 
     section_snapshot = [
-        op for op in lo_ops if op.op_id == "snapshot_section_1"
+        op
+        for op in lo_ops
+        if op.source is not None and op.source.statute_id == "2026/138"
     ][-1]
     assert section_snapshot.payload is not None
     subsection = next(
@@ -5554,8 +5573,11 @@ def test_emit_section_snapshot_uses_insert_for_scoped_commencement_on_replay_own
     section_snapshot = next(
         op
         for op in lo_ops
-        if op.op_id == "snapshot_section_1" and op.source is not None and op.source.statute_id == "2021/1242"
+        if op.source is not None
+        and op.source.statute_id == "2021/1242"
+        and op.target.path == (("chapter", "12"), ("section", "1"))
     )
+    assert section_snapshot.op_id.startswith("snapshot_section_1")
     assert section_snapshot.action is StructuralAction.INSERT
     assert not any(
         op.op_id == "snapshot_subsection_1_from_section_1"
@@ -9450,6 +9472,140 @@ def test_apply_op_insert_new_section_declares_part_qualified_event_path() -> Non
     assert cross is None, f"undeclared touch recorded: {cross}"
 
 
+def test_fi_boundary_cross_check_reconciles_item_alias_with_ir_paragraph() -> None:
+    """FI item addresses and paragraph IR paths share one boundary region."""
+    from lawvm.core.mutation_boundary import diff_ir_paths_identity_pruned
+    from lawvm.finland.apply_resolved_op import cross_check_observed_vs_declared
+
+    before_sub = _sub(
+        "1",
+        IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            label="4",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SUBPARAGRAPH,
+                    label="c",
+                    children=(_content("existing c"),),
+                ),
+            ),
+        ),
+        _para("5", "existing five"),
+    )
+    after_sub = _sub(
+        "1",
+        IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            label="4",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SUBPARAGRAPH,
+                    label="c",
+                    children=(_content("existing c"),),
+                ),
+                IRNode(
+                    kind=IRNodeKind.SUBPARAGRAPH,
+                    label="d",
+                    children=(_content("inserted d"),),
+                ),
+            ),
+        ),
+        _para("5", "existing five"),
+    )
+    before = _make_state(_body(_sec("6", before_sub)))
+    after = _make_state(_body(_sec("6", after_sub)))
+    target = (
+        ("section", "6"),
+        ("subsection", "1"),
+        ("item", "4"),
+        ("subitem", "d"),
+    )
+    event = ApplyMutationEvent(
+        op_id="fi-item-alias",
+        source_statute="2023/505",
+        action="insert",
+        helper="_apply_deterministic_subsection_op",
+        outcome="applied",
+        resolved_target_path=target,
+        parent_path=target[:-1],
+        created_paths=(target,),
+    )
+
+    observed = diff_ir_paths_identity_pruned(before.ir, after.ir)
+    observed_results: list[Any] = []
+    assert (
+        cross_check_observed_vs_declared(
+            before,
+            after,
+            event.op_id,
+            [event],
+            observed_results,
+            observed_paths=observed,
+        )
+        is None
+    )
+    assert observed_results == []
+
+    outside_after = _make_state(
+        _body(
+            _sec(
+                "6",
+                _sub(
+                    "1",
+                    before_sub.children[0],
+                    _para("5", "unrelated sibling changed"),
+                ),
+            )
+        )
+    )
+    outside_event_results: list[Any] = []
+    outside_observed = diff_ir_paths_identity_pruned(
+        before.ir,
+        outside_after.ir,
+    )
+    outside_cross = cross_check_observed_vs_declared(
+        before,
+        outside_after,
+        event.op_id,
+        [event],
+        outside_event_results,
+        observed_paths=outside_observed,
+    )
+    assert outside_cross is not None
+    assert outside_cross.out_of_scope_paths == (
+        (
+            ("section", "6"),
+            ("subsection", "1"),
+            ("paragraph", "5"),
+            ("content", ""),
+        ),
+    )
+
+
+def test_real_2023_505_item_subitem_inserts_have_no_alias_boundary_residual() -> None:
+    """The known FI item/subitem insertion witness stays boundary-clean."""
+    from tests.corpus_pin_helpers import replay_xml_for_test
+
+    replay_meta: dict[str, Any] = {}
+    result = replay_xml_for_test(
+        "2011/621",
+        mode="legal_pit",
+        quiet=True,
+        replay_meta_out=replay_meta,
+    )
+    assert not [
+        finding
+        for finding in result.findings
+        if finding.kind == "REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET"
+        and finding.source_statute == "2023/505"
+    ]
+    assert not [
+        report
+        for report in replay_meta.get("apply_mutation_boundary_violations", ())
+        if report.get("source_statute") == "2023/505"
+    ]
+
+
 def test_apply_op_section_repeal_removes_non_base_insert_even_in_finlex_oracle() -> None:
     state = _make_state(_body(_sec("2a", _sub("1", _content("inserted later")))))
     op = _op(op_type=OpType.REPEAL, target_section="2a")
@@ -12799,6 +12955,102 @@ def test_apply_op_sanitizes_shared_tail_from_sparse_item_replace_payload() -> No
     assert "uusi toinen kohta tai" in para2_text
     assert "yhteinen sanktiolause" not in para2_text
     assert "yhteinen sanktiolause" in para3_text
+
+
+def test_apply_op_preserves_owned_unlabelled_item_list_with_omissions() -> None:
+    """Omission markers do not by themselves prove that an item list is carried tail."""
+    state = _make_state(
+        _body(
+            _sec(
+                "3",
+                _sub(
+                    "1",
+                    _intro("Tässä asetuksessa tarkoitettuja korkeakouluja ovat:"),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="2",
+                        children=(
+                            IRNode(kind=IRNodeKind.NUM, text="2)"),
+                            _intro("ammattikorkeakoulut, joita ovat"),
+                            IRNode(
+                                kind=IRNodeKind.SUBPARAGRAPH,
+                                children=(_content("Vanha korkeakoulu"),),
+                            ),
+                        ),
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="3",
+                        children=(
+                            IRNode(kind=IRNodeKind.NUM, text="3)"),
+                            _content("Erillinen myöhempi kohta."),
+                        ),
+                    ),
+                ),
+            )
+        )
+    )
+    amend_sub = _sub(
+        "1",
+        _intro("Tässä asetuksessa tarkoitettuja korkeakouluja ovat:"),
+        IRNode(kind=IRNodeKind.OMISSION),
+        IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            label="2",
+            children=(
+                IRNode(kind=IRNodeKind.NUM, text="2)"),
+                _intro("ammattikorkeakoulut, joita ovat:"),
+                IRNode(
+                    kind=IRNodeKind.SUBPARAGRAPH,
+                    children=(_content("Ensimmäinen oma korkeakoulu"),),
+                ),
+                IRNode(
+                    kind=IRNodeKind.SUBPARAGRAPH,
+                    children=(_content("Toinen oma korkeakoulu"),),
+                ),
+            ),
+        ),
+        IRNode(kind=IRNodeKind.OMISSION),
+    )
+    op = AmendmentOp(
+        op_id="test_owned_unlabelled_item_list",
+        op_type=OpType.REPLACE,
+        target_section="3",
+        target_unit_kind="section",
+        target_paragraph=1,
+        target_item="2",
+        source_statute="2003/1132",
+        source_issue_date=_DATE,
+    )
+    pathologies: list[SourcePathology] = []
+
+    result = apply_op(
+        state,
+        None,
+        _ctx(),
+        None,
+        replay_mode="official_consolidation",
+        source_pathologies_out=pathologies,
+        rop=_typed_rop_for_op(
+            op,
+            muutos_ir=_sec("3", amend_sub),
+            amend_sub=amend_sub,
+        ),
+    )
+
+    result = _modified(state, result)
+    assert pathologies == []
+    new_sec = next(child for child in result.ir.children if child.kind is IRNodeKind.SECTION)
+    sub1 = next(child for child in new_sec.children if child.kind is IRNodeKind.SUBSECTION)
+    para2 = next(child for child in sub1.children if child.kind is IRNodeKind.PARAGRAPH and child.label == "2")
+    assert [child.kind for child in para2.children] == [
+        IRNodeKind.NUM,
+        IRNodeKind.INTRO,
+        IRNodeKind.SUBPARAGRAPH,
+        IRNodeKind.SUBPARAGRAPH,
+    ]
+    assert "Ensimmäinen oma korkeakoulu" in irnode_to_text(para2)
+    assert "Toinen oma korkeakoulu" in irnode_to_text(para2)
 
 
 def test_apply_op_strict_blocks_shared_tail_item_replace_sanitize() -> None:

@@ -4,6 +4,15 @@
 > This resolves the architecture questions in
 > `LAWVM_A_PRIORI_HARD_QUESTION_REGISTER.md` G-TIME-01..10 and D-CORE-04..06.
 
+**Implementation tranche (2026-08-04):** `lawvm.core.provision_identity` now
+owns observation-only intrinsic entity, incarnation, version, and
+address-assignment carriers, plus a total old→new identity-schema crosswalk
+validator. `IdentityLedger.intrinsic_identity_residuals` exposes the existing
+FI migration-event population that still lacks an explicit provision-identity
+binding. These records do not alter address-keyed replay or grant authority;
+the next gate is source-witnessed crosswalk evidence from multiple frontends
+before any timeline/projection key migration.
+
 ## 1. Design objective
 
 LawVM must distinguish four things that rendered legislation often collapses:

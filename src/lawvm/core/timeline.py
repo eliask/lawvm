@@ -53,6 +53,8 @@ from lawvm.core.timeline_addresses import (
     _iter_statute_nodes_with_address,
     _retarget_root_node,
     _sort_label_key,
+    legal_address_identity_token,
+    legal_address_sort_key,
 )
 from lawvm.core.timeline_consistency import (
     ConsistencyDivergence,
@@ -690,24 +692,25 @@ def compile_timelines(
                 node = matches[0]
             return node
 
-        for depth in range(len(target.path) - 1, 0, -1):
-            parent = LegalAddress(path=target.path[:depth])
+        parent = target.parent()
+        while parent is not None:
             parent_timeline = timelines.get(parent)
             if parent_timeline is None:
+                parent = parent.parent()
                 continue
             parent_active = _select_active_cached(parent_timeline, effective).version
-            if parent_active is None or parent_active.content is None:
-                continue
-            resolved = _resolve_relative_path(
-                parent_active.content,
-                target.path[depth:],
-            )
-            if resolved is not None:
-                return dc_replace(
-                    parent_active,
-                    content=resolved,
-                    content_hash=irnode_content_hash(resolved),
+            if parent_active is not None and parent_active.content is not None:
+                resolved = _resolve_relative_path(
+                    parent_active.content,
+                    target.path[len(parent.path) :],
                 )
+                if resolved is not None:
+                    return dc_replace(
+                        parent_active,
+                        content=resolved,
+                        content_hash=irnode_content_hash(resolved),
+                    )
+            parent = parent.parent()
         return None
 
     def _same_wave_migration_destination_event(
@@ -752,6 +755,61 @@ def compile_timelines(
             return None
         return candidates[0]
 
+    def _migration_history_source_snapshot(
+        target: LegalAddress,
+        effective: str,
+        source_statute: str,
+        wave_snapshots: Dict[LegalAddress, Optional[ProvisionVersion]],
+    ) -> tuple[Optional[ProvisionVersion], tuple[str, ...]]:
+        """Resolve an absent RENUMBER source through typed prior migrations.
+
+        A suffix insertion can introduce the next source slot and shift the
+        existing occupant in the same effective wave.  The lowered RENUMBER
+        therefore reaches timeline compilation before an exact address row
+        exists.  The migration ledger is the only authority allowed to bridge
+        that absence: walk a unique, acyclic predecessor chain and use the
+        wave's pre-apply snapshot for the first concrete source.  Same-date
+        predecessors are admitted only within the same source statute, which
+        preserves the explicit order of one atomic suffix wave while refusing
+        unrelated Python/list ordering as legal precedence.
+        """
+        cursor = _norm_addr(target)
+        visited_addresses: set[LegalAddress] = set()
+        witness_event_ids: list[str] = []
+        max_steps = len(migration_events) + 1
+        for _ in range(max_steps):
+            if cursor in visited_addresses:
+                return None, ()
+            visited_addresses.add(cursor)
+            snapshot = wave_snapshots.get(cursor)
+            if snapshot is not None and snapshot.content is not None:
+                return snapshot, tuple(witness_event_ids)
+            candidates = tuple(
+                event
+                for event in migration_events
+                if event.kind in {"renumber", "move"}
+                and _norm_addr(event.to_address) == cursor
+                and event.effective
+                and (
+                    event.effective < effective
+                    or (
+                        event.effective == effective
+                        and event.source_statute == source_statute
+                    )
+                )
+            )
+            if len(candidates) == 1:
+                predecessor = candidates[0]
+                witness_event_ids.append(predecessor.event_id)
+                cursor = _norm_addr(predecessor.from_address)
+                continue
+            # A snapshot that was present at the start of this wave is the
+            # only non-event fallback.  An address created mid-wave must be
+            # justified by its predecessor migration, never by the mutable
+            # timeline map after another op has landed.
+            return None, ()
+        return None, ()
+
     def _active_temporary_expiry_for_target_or_ancestor(
         target: LegalAddress,
         effective: str,
@@ -790,8 +848,8 @@ def compile_timelines(
                     return prev_active.expires
                 return ""
 
-        current = LegalAddress(path=target.path[:-1])
-        while current.path:
+        current = target.parent()
+        while current is not None:
             tl = timelines.get(current)
             if tl is not None:
                 prev_active = _select_active_cached(tl, effective).version
@@ -803,7 +861,7 @@ def compile_timelines(
                 # is regime-internal, not a superseding replace).
                 if prev_active is not None and prev_active.expires and prev_active.expires > effective:
                     return prev_active.expires
-            current = LegalAddress(path=current.path[:-1])
+            current = current.parent()
         return ""
 
     # Step 2: apply operations in explicit temporal-carrier order
@@ -1528,6 +1586,21 @@ def compile_timelines(
             continue
 
         source_id = op.source.statute_id if op.source is not None else ""
+        if target is None and op.action is StructuralAction.RENUMBER:
+            normalized_target = _norm_addr(op.target)
+            exact_migration_witness = any(
+                event.kind in {"renumber", "move"}
+                and _norm_addr(event.from_address) == normalized_target
+                and event.source_statute == source_id
+                and event.effective == effective
+                for event in migration_events
+            )
+            if exact_migration_witness:
+                # A typed migration event may prove an absent source slot.
+                # Keep the exact normalized address here; the source witness
+                # is checked in the RENUMBER branch below rather than
+                # broadening target resolution to a live unique label.
+                target = normalized_target
         dependency = op.target_version_dependency
         producer_commitment = (
             same_moment_producer_commitments
@@ -1691,6 +1764,42 @@ def compile_timelines(
                     for address, timeline in timelines.items()
                 }
             source_active = renumber_wave_source_snapshots[wave_key].get(target)
+            if source_active is None or source_active.content is None:
+                historical_source, witness_event_ids = (
+                    _migration_history_source_snapshot(
+                        target,
+                        effective,
+                        source_id,
+                        renumber_wave_source_snapshots[wave_key],
+                    )
+                )
+                if historical_source is not None:
+                    source_active = historical_source
+                    renumber_wave_source_snapshots[wave_key][target] = (
+                        historical_source
+                    )
+                    _record_timeline_issue(
+                        issue_sink,
+                        kind="renumber_source_bound_from_migration_history",
+                        message=(
+                            "compile_timelines: bound absent RENUMBER source "
+                            f"{target} through a unique typed migration-history "
+                            "predecessor chain"
+                        ),
+                        address=target,
+                        source_statute=source_id,
+                        witness_event_ids=witness_event_ids,
+                        witness_source_statutes=tuple(
+                            event.source_statute
+                            for event in migration_events
+                            if event.event_id in witness_event_ids
+                        ),
+                        witness_execution_dates=tuple(
+                            event.effective
+                            for event in migration_events
+                            if event.event_id in witness_event_ids
+                        ),
+                    )
             ancestor_active = _active_target_version_from_ancestor(
                 target,
                 effective,
@@ -1807,7 +1916,22 @@ def compile_timelines(
             if destination not in timelines:
                 timelines[destination] = ProvisionTimeline(address=destination)
             if target not in timelines:
-                timelines[target] = ProvisionTimeline(address=target)
+                if source_active is not None and source_active.content is not None:
+                    bound_content = _retarget_root_node(
+                        source_active.content,
+                        target,
+                    )
+                    bound_snapshot = dc_replace(
+                        source_active,
+                        content=bound_content,
+                        content_hash=irnode_content_hash(bound_content),
+                    )
+                    timelines[target] = ProvisionTimeline(
+                        address=target,
+                        versions=(bound_snapshot,),
+                    )
+                else:
+                    timelines[target] = ProvisionTimeline(address=target)
             migrated_expires = temporal_overrides.expires if temporal_overrides.matched else source_active.expires
             migrated_applicability = (
                 list(temporal_overrides.applicability)
@@ -2276,10 +2400,11 @@ def _collect_temporary_expiry_tombstones(
         candidate_addresses.add(address)
 
     def _has_tombstoned_ancestor(address: LegalAddress) -> bool:
-        for depth in range(1, len(address.path)):
-            ancestor = LegalAddress(path=address.path[:depth])
+        ancestor = address.parent()
+        while ancestor is not None:
             if ancestor in already_tombstoned or ancestor in candidate_addresses:
                 return True
+            ancestor = ancestor.parent()
         return False
 
     tombstones: list[TombstoneRecord] = []
@@ -2303,7 +2428,7 @@ def _collect_temporary_expiry_tombstones(
                 disposition="temporary_expiry",
             )
         )
-    return tuple(sorted(tombstones, key=lambda tomb: tomb.address.path))
+    return tuple(sorted(tombstones, key=lambda tomb: legal_address_sort_key(tomb.address)))
 
 
 def materialize_pit_ex(
@@ -2755,11 +2880,12 @@ def materialize_pit_ex(
         )
 
     for addr in list(active):
-        if len(addr.path) <= 1:
-            continue
-        for depth in range(1, len(addr.path)):
-            parent_path = addr.path[:depth]
-            parent_addr = LegalAddress(path=parent_path)
+        parent = addr.parent()
+        ancestors: list[LegalAddress] = []
+        while parent is not None:
+            ancestors.append(parent)
+            parent = parent.parent()
+        for parent_addr in ancestors:
             parent_v = active_versions.get(parent_addr)
             child_v = active_versions.get(addr)
             if active.get(addr) is None and child_v is None:
@@ -2932,7 +3058,14 @@ def materialize_pit_ex(
     for addr, content in active.items():
         if content is None:
             continue
-        if any(active.get(LegalAddress(path=addr.path[:depth])) is None for depth in range(1, len(addr.path))):
+        parent = addr.parent()
+        has_inactive_ancestor = False
+        while parent is not None:
+            if active.get(parent) is None:
+                has_inactive_ancestor = True
+                break
+            parent = parent.parent()
+        if has_inactive_ancestor:
             continue
         if len(addr.path) > 2 and addr.path[-1][0] == "section":
             deeper_section_labels.setdefault(addr.path[-1], []).append(addr)
@@ -2959,23 +3092,24 @@ def materialize_pit_ex(
     # permanent child state grafted into it. Later permanent child amendments
     # are foreground state transitions and must still overlay the active
     # temporary ancestor.
-    temp_ancestors: Set[Tuple[Tuple[str, str], ...]] = set()
+    temp_ancestors: Set[LegalAddress] = set()
     for addr, ver in active_versions.items():
         if ver.variant_kind == "temporary":
-            temp_ancestors.add(addr.path)
+            temp_ancestors.add(addr)
     if temp_ancestors:
         masked: Set[LegalAddress] = set()
         for addr, ver in active_versions.items():
             if ver.variant_kind != "permanent":
                 continue
             # Check if any prefix of this address is a temporary ancestor
-            for depth in range(1, len(addr.path)):
-                ancestor_path = addr.path[:depth]
-                if ancestor_path not in temp_ancestors:
+            ancestor_addr = addr.parent()
+            while ancestor_addr is not None:
+                if ancestor_addr not in temp_ancestors:
+                    ancestor_addr = ancestor_addr.parent()
                     continue
-                ancestor_addr = LegalAddress(path=ancestor_path)
                 ancestor_version = active_versions.get(ancestor_addr)
                 if ancestor_version is None:
+                    ancestor_addr = ancestor_addr.parent()
                     continue
                 if (ver.effective, ver.enacted) <= (
                     ancestor_version.effective,
@@ -2983,6 +3117,7 @@ def materialize_pit_ex(
                 ):
                     masked.add(addr)
                     break
+                ancestor_addr = ancestor_addr.parent()
         for addr in masked:
             del active[addr]
             del active_versions[addr]
@@ -3016,8 +3151,8 @@ def materialize_pit_ex(
         metadata["materialization_status"] = materialization_status
         metadata["required_scope_dimensions"] = list(sorted(degraded_dimensions))
         metadata["ambiguous_scope_addresses"] = [
-            "/".join(f"{kind}:{label}" for kind, label in address.path)
-            for address in sorted(ambiguous_addresses, key=lambda addr: addr.path)
+            legal_address_identity_token(address)
+            for address in sorted(ambiguous_addresses, key=legal_address_sort_key)
         ]
     elif any(issue.blocking for issue in issues):
         materialization_status = "degraded_timeline_issues"
@@ -3048,7 +3183,7 @@ def materialize_pit_ex(
         materialization_status=materialization_status,
         statute=statute,
         required_dimensions=tuple(sorted(degraded_dimensions)),
-        ambiguous_addresses=tuple(sorted(ambiguous_addresses, key=lambda addr: addr.path)),
+        ambiguous_addresses=tuple(sorted(ambiguous_addresses, key=legal_address_sort_key)),
         issues=tuple(issues),
         certificate=MaterializationCoverage(
             as_of=as_of,
@@ -3061,7 +3196,7 @@ def materialize_pit_ex(
         tombstones=tuple(
             sorted(
                 (*repeal_tombstones, *temporary_expiry_tombstones),
-                key=lambda tomb: tomb.address.path,
+                key=lambda tomb: legal_address_sort_key(tomb.address),
             )
         ),
     )

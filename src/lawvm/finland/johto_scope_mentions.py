@@ -242,6 +242,7 @@ def collect_johto_named_subprovision_section_targets(johto_text: str) -> frozens
     parsed = parse_tokens_production(
         tokens,
         jolloin_renumber_pairs=jolloin_pairs if jolloin_pairs else None,
+        source_text=johto_text,
     )
 
     labels: set[str] = set()

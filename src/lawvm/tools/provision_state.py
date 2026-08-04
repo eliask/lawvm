@@ -25,7 +25,8 @@ from lawvm.core.source_locator import SourceLocator
 from lawvm.core.source_witness import DigestWitness, SourceWitness
 from lawvm.core.statute_validity import StatuteValidityBound, is_expired_at
 from lawvm.core.temporal_scheduler import TemporalScheduleDelta
-from lawvm.core.timeline import materialize_pit
+from lawvm.core.timeline import materialize_pit, materialize_pit_ex
+from lawvm.core.timeline_addresses import _iter_statute_nodes_with_address
 from lawvm.core.timeline_lineage import lineage_address_chain
 from lawvm.core.timeline_selection import (
     VersionSelectionCoverage,
@@ -113,6 +114,8 @@ class AddressResolution:
     candidates: tuple[LegalAddress, ...] = ()
     suggestions: tuple[LegalAddress, ...] = ()
     mode: str = ""
+    projection_origin_address: LegalAddress | None = None
+    projection_metadata_address: LegalAddress | None = None
 
 
 def main(args: Any) -> None:
@@ -244,6 +247,7 @@ def build_provision_state_response(
         as_of=as_of,
         query_type=_query_type_literal(query_type),
         territory=territory,
+        base=base,
     )
     if not _timeline_integrity_enabled():
         timeline_breaks = ()
@@ -990,6 +994,7 @@ def resolve_address_for_query(
     as_of: str,
     query_type: Literal["governing", "in_force"],
     territory: Any,
+    base: IRStatute | None = None,
 ) -> AddressResolution:
     """Resolve a public provision query with PIT-aware exact/suffix evidence.
 
@@ -1000,6 +1005,17 @@ def resolve_address_for_query(
     """
 
     resolution = resolve_address(timelines, provision)
+    if resolution.resolution_status == "address_not_found" and base is not None:
+        projected = _resolve_materialized_descendant_for_query(
+            timelines,
+            provision,
+            as_of=as_of,
+            query_type=query_type,
+            territory=territory,
+            base=base,
+        )
+        if projected is not None:
+            return projected
     if resolution.resolution_status != "resolved" or resolution.address is None or resolution.timeline is None:
         return resolution
     target = _parse_addr(provision)
@@ -1035,6 +1051,192 @@ def resolve_address_for_query(
         timeline=timelines[address],
         mode="unique_live_suffix_over_exact_tombstone",
     )
+
+
+def _resolve_materialized_descendant_for_query(
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+    provision: str,
+    *,
+    as_of: str,
+    query_type: Literal["governing", "in_force"],
+    territory: Any,
+    base: IRStatute,
+) -> AddressResolution | None:
+    """Resolve a node owned by PIT materialization but absent as a root timeline.
+
+    Some source folds own a whole chapter and retain only descendant timelines
+    for later edits.  The public read seam must be able to address a section in
+    that materialized tree, but it may not invent a section timeline or select
+    a source by traversal order.  This helper therefore requires all of:
+
+    * a body, ordinary legal address (no facet/compartment projection);
+    * a fully materialized PIT result with no blocking degradation;
+    * exactly one materialized address matching the requested exact/suffix path;
+    * exactly one selected ancestor timeline whose content contains that node;
+    * a unique latest contributor metadata row (ties with incompatible source
+      metadata remain unresolved).
+
+    The returned timeline is an ephemeral read carrier.  It never enters replay
+    or the caller's timeline mapping; ``mode`` and the origin fields preserve
+    the projection footing in the response.
+    """
+
+    target = _parse_addr(provision)
+    if target is None or target.root is not None or target.special is not None:
+        return None
+    if not target.path or target.ordinals:
+        return None
+
+    materialized_result = materialize_pit_ex(
+        dict(timelines),
+        as_of=as_of,
+        base=base,
+        query_type=query_type,
+        territory=str(territory) if territory is not None else None,
+    )
+    if materialized_result.materialization_status != "materialized":
+        return None
+
+    target_len = len(target.path)
+    materialized_candidates = tuple(
+        (address, node)
+        for address, node in _iter_statute_nodes_with_address(materialized_result.statute)
+        if len(address.path) >= target_len
+        and address.path[-target_len:] == target.path
+        and address.root is None
+    )
+    if not materialized_candidates:
+        return None
+    if len(materialized_candidates) != 1:
+        return AddressResolution(
+            resolution_status="ambiguous_address",
+            requested=provision,
+            candidates=tuple(sorted((address for address, _node in materialized_candidates), key=str)),
+            mode="embedded_descendant_ambiguity",
+        )
+
+    materialized_address, materialized_node = materialized_candidates[0]
+    ancestor_candidates: list[tuple[LegalAddress, ProvisionVersion]] = []
+    for address, timeline in timelines.items():
+        if address.root is not None or not materialized_address.has_path_prefix(address):
+            continue
+        selected = select_active_version_ex(
+            timeline,
+            as_of=as_of,
+            query_type=query_type,
+            territory=str(territory) if territory is not None else None,
+        ).version
+        if selected is None or selected.content is None or content_is_repeal_placeholder(selected.content):
+            continue
+        relative_path = materialized_address.path[len(address.path):]
+        if resolve_tree(selected.content, relative_path) is not None:
+            ancestor_candidates.append((address, selected))
+    if not ancestor_candidates:
+        return None
+    deepest_depth = max(len(address.path) for address, _version in ancestor_candidates)
+    deepest = tuple(item for item in ancestor_candidates if len(item[0].path) == deepest_depth)
+    if len(deepest) != 1:
+        return None
+    origin_address, _origin_version = deepest[0]
+    contributor = _latest_materialized_contributor(
+        timelines,
+        address=materialized_address,
+        as_of=as_of,
+        query_type=query_type,
+        territory=territory,
+    )
+    origin_version = deepest[0][1]
+    if contributor is not None and _version_rank(contributor[1]) > _version_rank(origin_version):
+        metadata_address, metadata_version = contributor
+    else:
+        metadata_address, metadata_version = origin_address, origin_version
+    projected_version = replace(
+        metadata_version,
+        content=materialized_node,
+        content_hash=irnode_content_hash(materialized_node),
+    )
+    projected_timeline = ProvisionTimeline(
+        address=materialized_address,
+        versions=(projected_version,),
+    )
+    return AddressResolution(
+        resolution_status="resolved",
+        requested=provision,
+        address=materialized_address,
+        timeline=projected_timeline,
+        mode="embedded_descendant_projection",
+        projection_origin_address=origin_address,
+        projection_metadata_address=metadata_address,
+    )
+
+
+def _version_rank(version: ProvisionVersion) -> tuple[str, str, int]:
+    """Return the deterministic temporal/construction rank for one version."""
+
+    return (version.effective, version.enacted, version.operation_sequence)
+
+
+def _version_metadata_key(version: ProvisionVersion) -> tuple[Any, ...]:
+    """Return source/selection metadata used to reject incompatible ties."""
+
+    source = version.source
+    source_key = (
+        source.statute_id if source is not None else "",
+        source.title if source is not None else "",
+        source.enacted if source is not None else "",
+        source.effective if source is not None else "",
+        source.raw_text if source is not None else "",
+        source.branch_id if source is not None else "",
+        source.scenario_id if source is not None else "",
+    )
+    applicability = tuple(
+        (predicate.dimension, tuple(sorted(predicate.includes)))
+        for predicate in version.applicability
+    )
+    return (
+        version.effective,
+        version.enacted,
+        version.expires,
+        version.variant_kind,
+        source_key,
+        applicability,
+    )
+
+
+def _latest_materialized_contributor(
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+    *,
+    address: LegalAddress,
+    as_of: str,
+    query_type: Literal["governing", "in_force"],
+    territory: Any,
+) -> tuple[LegalAddress, ProvisionVersion] | None:
+    """Find the latest selected live descendant contributing to an address."""
+
+    candidates: list[tuple[LegalAddress, ProvisionVersion]] = []
+    for candidate_address, timeline in timelines.items():
+        if (
+            candidate_address.root is not None
+            or candidate_address == address
+            or not candidate_address.has_path_prefix(address)
+        ):
+            continue
+        selected = select_active_version_ex(
+            timeline,
+            as_of=as_of,
+            query_type=query_type,
+            territory=str(territory) if territory is not None else None,
+        ).version
+        if selected is None or selected.content is None or content_is_repeal_placeholder(selected.content):
+            continue
+        candidates.append((candidate_address, selected))
+    if not candidates:
+        return None
+    latest_rank = max(_version_rank(version) for _address, version in candidates)
+    latest = tuple(item for item in candidates if _version_rank(item[1]) == latest_rank)
+    if len({_version_metadata_key(version) for _address, version in latest}) != 1:
+        return None
+    return min(latest, key=lambda item: str(item[0]))
 
 
 def _selected_timeline_is_tombstone_or_absent(
@@ -1194,6 +1396,25 @@ def _selected_response(
     )
     if diagnostics:
         payload["diagnostics"] = diagnostics
+    if resolution.mode == "embedded_descendant_projection" and payload_version is not None:
+        assert resolution.projection_origin_address is not None
+        assert resolution.projection_metadata_address is not None
+        content_derivation = {
+            "mode": "pit_materialized_embedded_descendant",
+            "hash_role": "included_in_content_hash_and_derived_state_hash",
+            "address": _address_wire(address),
+            "origin_address": _address_wire(resolution.projection_origin_address),
+            "metadata_source_address": _address_wire(resolution.projection_metadata_address),
+            "metadata_source_statute": (
+                payload_version.source.statute_id
+                if payload_version.source is not None
+                else None
+            ),
+            "selection_basis": (
+                "unique_materialized_address_and_selected_ancestor; "
+                "latest compatible selected contributor metadata"
+            ),
+        }
     if content_derivation is not None:
         payload["content_derivation"] = content_derivation
     payload["source_locator_status"] = (
@@ -1246,12 +1467,29 @@ def _materialized_payload_version(
 
     selected_hash = _content_hash(version)
     materialized_hash = irnode_content_hash(materialized_content)
+    contributor = _latest_materialized_contributor(
+        timelines,
+        address=address,
+        as_of=as_of,
+        query_type=query_type,
+        territory=territory,
+    )
+    materialized_source = version.source
+    contributor_address: LegalAddress | None = None
+    if (
+        contributor is not None
+        and _version_rank(contributor[1]) > _version_rank(version)
+        and contributor[1].source is not None
+    ):
+        contributor_address, contributor_version = contributor
+        materialized_source = contributor_version.source
     materialized_version = replace(
         version,
         content=materialized_content,
         content_hash=materialized_hash,
+        source=materialized_source,
     )
-    return materialized_version, {
+    derivation: dict[str, Any] = {
         "mode": "pit_materialized_descendant_overlays",
         "hash_role": "included_in_content_hash_and_derived_state_hash",
         "selected_version_content_hash": selected_hash,
@@ -1260,6 +1498,14 @@ def _materialized_payload_version(
         "selected_version_enacted": version.enacted,
         "address": _address_wire(address),
     }
+    if contributor_address is not None:
+        derivation["metadata_source_address"] = _address_wire(contributor_address)
+        derivation["metadata_source_statute"] = materialized_source.statute_id if materialized_source else None
+        derivation["metadata_selection_basis"] = (
+            "latest compatible selected descendant contributor; "
+            "parent temporal identity retained"
+        )
+    return materialized_version, derivation
 
 
 _SELECTED_DIAGNOSTIC_CODES = frozenset(

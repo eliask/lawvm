@@ -27,6 +27,7 @@ import pytest
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core import tree_ops
+from lawvm.core.timeline_addresses import LegalAddressSortKey, legal_address_prefix, legal_address_sort_key
 
 
 def _resolve_text(
@@ -123,6 +124,64 @@ def test_parent_preserves_ancestor_ordinals_and_drops_leaf() -> None:
     plain_parent = plain.parent()
     assert plain_parent == LegalAddress(path=((_SECTION, "5"),))
     assert plain_parent is not None and plain_parent.ordinals == ()
+
+
+def test_address_prefix_respects_ordinal_and_root_identity() -> None:
+    first = LegalAddress(
+        path=((_SECTION, "5"), (_ITEM, "1")),
+        ordinals=((0, 1),),
+    )
+    second = LegalAddress(
+        path=((_SECTION, "5"), (_ITEM, "1")),
+        ordinals=((0, 2),),
+    )
+    first_prefix = LegalAddress(
+        path=((_SECTION, "5"),),
+        ordinals=((0, 1),),
+    )
+    supplement_prefix = LegalAddress(
+        path=((_SECTION, "5"),),
+        ordinals=((0, 1),),
+        root="supplements",
+    )
+
+    assert first.has_prefix(first_prefix)
+    assert not second.has_prefix(first_prefix)
+    assert first.has_path_prefix(first_prefix)
+    assert not first.has_prefix(supplement_prefix)
+
+
+def test_legal_address_prefix_preserves_ancestor_identity_axes() -> None:
+    address = LegalAddress(
+        path=((_SECTION, "5"), (_ITEM, "1")),
+        ordinals=((0, 2), (1, 3)),
+        root="supplements",
+    )
+
+    prefix = legal_address_prefix(address, 1)
+
+    assert prefix == LegalAddress(
+        path=((_SECTION, "5"),),
+        ordinals=((0, 2),),
+        root="supplements",
+    )
+    assert legal_address_prefix(address, 2) == address
+    with pytest.raises(ValueError, match="outside path depth"):
+        legal_address_prefix(address, 3)
+
+
+def test_legal_address_sort_key_is_named_and_order_compatible() -> None:
+    ordinary = LegalAddress(path=((_SECTION, "2"),))
+    ordinal = LegalAddress(path=((_SECTION, "2"),), ordinals=((0, 2),))
+
+    ordinary_key = legal_address_sort_key(ordinary)
+    ordinal_key = legal_address_sort_key(ordinal)
+
+    assert isinstance(ordinary_key, LegalAddressSortKey)
+    assert ordinary_key.path == ordinary.path
+    assert ordinary_key.ordinals == ()
+    assert ordinal_key.ordinals == ((0, 2),)
+    assert ordinary_key < ordinal_key
 
 
 # ---------------------------------------------------------------------------

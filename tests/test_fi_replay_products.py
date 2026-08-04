@@ -81,6 +81,8 @@ from lawvm.finland.replay_products import build_replay_products
 from lawvm.finland.replay_products import fi_product_tree_invariant_dicts
 from lawvm.finland.replay_products import project_materialized_provisions_wrapper
 from lawvm.finland.replay_products import validate_replay_products
+from lawvm.finland.replay_entrypoint import replay_xml
+from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
 from lawvm.finland.replay_fold_projection import ReplayFoldProjectionRequest, project_replay_fold
 from lawvm.finland.replay_history_emission import (
     FI_SOURCE_COMPLETE_CHAPTER_OMISSION_REPEAL_RULE_ID,
@@ -3966,6 +3968,12 @@ def test_replay_xml_surfaces_migration_events_for_renumbered_statute() -> None:
     assert replay.migration_events
     assert any(event.kind == "renumber" for event in replay.migration_events)
     assert len(replay.identity_ledger) == len(replay.migration_events)
+    intrinsic_residuals = replay.identity_ledger.intrinsic_identity_residuals
+    assert len(intrinsic_residuals) == len(replay.migration_events)
+    assert all(
+        residual.reason_code == "identity.intrinsic_provision_id_unbound"
+        for residual in intrinsic_residuals
+    )
 
 
 def test_replay_xml_can_skip_full_products_for_fast_bench() -> None:
@@ -3980,6 +3988,29 @@ def test_replay_xml_can_skip_full_products_for_fast_bench() -> None:
     assert replay.products.materialized_state == replay.replay_fold_state
     assert replay.products.timelines is None
     assert replay.materialization_spec is None
+
+
+def test_typed_replay_entrypoint_preserves_requested_mutation_evidence() -> None:
+    """Evidence sinks must survive the typed replay boundary into the fold."""
+    mutation_events: list[object] = []
+    write_audits: list[object] = []
+
+    replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="2009/953",
+            mode="legal_pit",
+            quiet=True,
+            build_full_products=True,
+        ),
+        sinks=ReplayXmlSinks(
+            mutation_events_out=mutation_events,
+            write_audits_out=write_audits,
+        ),
+    )
+
+    assert mutation_events
+    assert write_audits
+    assert all(getattr(event, "source_statute", "") for event in mutation_events)
 
 
 def test_fold_timeline_audit_preserves_typed_renumber_and_rejects_fold_only_section() -> None:
@@ -4647,6 +4678,45 @@ def test_temporal_events_from_lo_ops_keeps_expire_when_group_has_explicit_commen
     assert [event.kind for event in got] == ["expire"]
     assert got[0].expires == "2022-01-31"
     assert tuple(got[0].scope.exact_addresses or ()) == (addr,)
+
+
+def test_temporal_events_from_lo_ops_keeps_ordinal_expiry_targets_distinct() -> None:
+    """Expiry event identity must retain duplicate-label occurrence selectors."""
+
+    first = LegalAddress(path=(("section", "5"),), ordinals=((0, 1),))
+    second = LegalAddress(path=(("section", "5"),), ordinals=((0, 2),))
+
+    def temporary_op(op_id: str, target: LegalAddress) -> LegalOperation:
+        return LegalOperation(
+            op_id=op_id,
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=target,
+            group_id="fi-temporal:duplicate-expiry",
+            source=OperationSource(
+                statute_id="2021/984",
+                title="temporary duplicate occurrence",
+                enacted="2021-11-19",
+                effective="2021-11-24",
+                expires="2022-01-31",
+            ),
+        )
+
+    events = _temporal_events_from_lo_ops(
+        [temporary_op("first", first), temporary_op("second", second)],
+        target_statute="1999/488",
+        covered_expiry_signatures=frozenset(),
+    )
+    expiry_events = tuple(event for event in events if event.kind == "expire")
+
+    assert len(expiry_events) == 2
+    assert {
+        event.scope.exact_addresses[0]
+        for event in expiry_events
+        if event.scope.exact_addresses
+    } == {first, second}
+    assert len({event.event_id for event in expiry_events}) == 2
+    assert all("[ordinals:" in event.event_id for event in expiry_events)
 
 
 def test_replay_xml_expires_2018_11_temporary_content_before_later_permanent_merges() -> None:
@@ -5577,7 +5647,6 @@ def test_replay_xml_1951_83_withholds_1982_601_source_group_binding(
             "fi_source_group_canonical_relocation_unsupported_by_ref_amend_v1",
             "fi_source_group_empty",
             "fi_source_group_member_mismatch",
-            "fi_source_group_parser_lane_unqualified",
             "fi_source_group_unsupported_member",
         )
     )

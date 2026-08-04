@@ -85,8 +85,12 @@ either live text or expiry when the stated bound cannot be proven.
 ### 2.3 Other fields
 
 - `resolved_address` — `{path:[{kind,label}], special, text}` for the resolved
-  timeline. Null on non-resolution. `address_match.mode` is `exact` or
-  `unique_suffix`.
+  timeline. Null on non-resolution. `address_match.mode` is `exact`,
+  `unique_suffix`, or `embedded_descendant_projection`. The last mode is a
+  read-only PIT projection: the unique requested node exists in the
+  materialized tree but has no root timeline of its own. Its
+  `content_derivation` records the selected owning ancestor and latest
+  compatible contributor metadata; it never grants replay authority.
 - `lineage` — `{status, address_chain, migration_event_count_considered,
   fingerprint, fingerprint_algorithm, fingerprint_semantics}`. `status` ∈
   `self_only | migration_chain | unresolved_address`. The `address_chain`
@@ -267,8 +271,13 @@ NOT GUARANTEED:
 ## 4. Address resolution
 
 Resolution is exact-match first, then unique-suffix match. A unique suffix
-match yields `address_match.mode=unique_suffix`. Two or more suffix matches
-yield `ambiguous_address` with sorted `address_candidates`. Zero matches yield
+match yields `address_match.mode=unique_suffix`. If no timeline matches, the
+seam MAY perform a read-only PIT projection when exactly one materialized node
+matches the requested path and a selected owning ancestor plus compatible
+contributor metadata can be proved. That result yields
+`address_match.mode=embedded_descendant_projection` and an explicit
+`content_derivation` block. Two or more direct or projected matches yield
+`ambiguous_address` with sorted `address_candidates`; zero matches yield
 `address_not_found`. There is NO order-dependent or fuzzy fallback.
 
 ## 5. in_force / temporal semantics

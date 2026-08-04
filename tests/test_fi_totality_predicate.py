@@ -121,6 +121,62 @@ def test_subref_guard_requires_exact_emitted_descendant_coordinate() -> None:
     }
 
 
+@pytest.mark.parametrize(
+    ("text", "expected_ops"),
+    [
+        (
+            "muutetaan 8 §:n 10 ja 11 kohta sekä lisätään "
+            "pykälään uusi 12 kohta seuraavasti:",
+            3,
+        ),
+        (
+            "muutetaan 5 §:n 3 momentti sekä lisätään "
+            "pykälään uusi 4 momentti seuraavasti:",
+            2,
+        ),
+        (
+            "muutetaan 1 §:n 4, 8 ja 9 kohta, sekä lisätään "
+            "pykälään uusi 10 kohta seuraavasti:",
+            4,
+        ),
+    ],
+)
+def test_anaphoric_descendant_witness_accounts_raw_label(
+    text: str, expected_ops: int
+) -> None:
+    """A typed cross-verb witness owns its implicit-host descendant label."""
+
+    flagged, n_ops = predicate(text)
+
+    assert n_ops == expected_ops
+    assert flagged == []
+
+
+def test_anaphoric_descendant_witness_does_not_hide_unowned_sibling() -> None:
+    flagged, n_ops = predicate(
+        "muutetaan 5 §:n 3 momentti sekä lisätään "
+        "pykälään uusi 4 momentti ja 9 kohta"
+    )
+
+    assert n_ops == 2
+    assert {(row.label.label, row.label.struct_cat) for row in flagged} == {
+        ("9", "KOHTA")
+    }
+
+
+@pytest.mark.parametrize(
+    ("sid", "expected_ops"),
+    [("1986/824", 3), ("1988/1272", 2), ("1992/324", 4)],
+)
+def test_real_cross_verb_anaphoric_rows_have_no_totality_residual(
+    sid: str, expected_ops: int
+) -> None:
+    flagged, n_ops = _run(sid)
+
+    assert n_ops == expected_ops
+    assert flagged == []
+
+
 def test_subref_guard_rejects_annotation_shield_under_emitted_host() -> None:
     flagged, n_ops = predicate(
         "muutetaan 1 § sekä mainitun 1 §:n 2 momentti seuraavasti"

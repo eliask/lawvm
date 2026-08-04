@@ -2172,6 +2172,31 @@ def _emit_section_snapshot(
     candidate_ops_out = lo_ops_out
     if replay_history_ops is not None:
         lo_ops_out = replay_history_ops
+
+    def _unique_candidate_op_id(base_id: str, target_path: Path) -> str:
+        """Keep same-label snapshot identities distinct at one amendment.
+
+        Snapshot labels are not identities: two sections (or two containers)
+        may legitimately carry the same label in different parents.  The old
+        label-only ids made the final timeline identity gate reject the whole
+        amendment when such a pair was emitted.  Preserve the historical id for
+        the first occurrence, and give later occurrences a deterministic path
+        discriminator.  This is an evidence-plane identity repair only; the
+        legal target path and payload remain unchanged.
+        """
+        used_ids = {candidate.op_id for candidate in candidate_ops_out}
+        if base_id not in used_ids:
+            return base_id
+        path_digest = hashlib.sha256(
+            repr(tuple(target_path)).encode("utf-8")
+        ).hexdigest()[:16]
+        candidate_id = f"{base_id}__path_{path_digest}"
+        suffix = 2
+        while candidate_id in used_ids:
+            candidate_id = f"{base_id}__path_{path_digest}_{suffix}"
+            suffix += 1
+        return candidate_id
+
     action: StructuralAction = StructuralAction.REPLACE
     normalized_target_norm = _norm_num_token(target_norm)
 
@@ -5027,7 +5052,10 @@ def _emit_section_snapshot(
             assert prior_path is not None
             candidate_ops_out.append(
                 _LegalOperation(
-                    op_id=f"snapshot_move_repeal_{target_norm}",
+                    op_id=_unique_candidate_op_id(
+                        f"snapshot_move_repeal_{target_norm}",
+                        prior_path,
+                    ),
                     sequence=0,
                     action=StructuralAction.REPEAL,
                     target=LegalAddress(path=prior_path),
@@ -5613,7 +5641,10 @@ def _emit_section_snapshot(
                     children=tuple(rebound_children),
                 )
     emitted_parent_snapshot = _LegalOperation(
-        op_id=_snapshot_op_id(target_unit_kind, target_norm),
+        op_id=_unique_candidate_op_id(
+            _snapshot_op_id(target_unit_kind, target_norm),
+            tuple(resolved_path),
+        ),
         sequence=0,
         action=action,
         target=LegalAddress(path=tuple(resolved_path)),
@@ -5652,7 +5683,10 @@ def _emit_section_snapshot(
             old_path = (("chapter", moved_from_chapter), ("section", normalized_target_norm))
         candidate_ops_out.append(
             _LegalOperation(
-                op_id=f"snapshot_repeal_old_section_{normalized_target_norm}_from_{moved_from_chapter}",
+                op_id=_unique_candidate_op_id(
+                    f"snapshot_repeal_old_section_{normalized_target_norm}_from_{moved_from_chapter}",
+                    old_path,
+                ),
                 sequence=0,
                 action=StructuralAction.REPEAL,
                 target=LegalAddress(path=old_path),
@@ -5969,9 +6003,12 @@ def _emit_section_snapshot(
             )
             candidate_ops_out.append(
                 _LegalOperation(
-                    op_id=_section_child_snapshot_op_id(
-                        child.label,
-                        parent_norm=target_norm,
+                    op_id=_unique_candidate_op_id(
+                        _section_child_snapshot_op_id(
+                            child.label,
+                            parent_norm=target_norm,
+                        ),
+                        child_path,
                     ),
                     sequence=0,
                     action=(
@@ -6010,9 +6047,12 @@ def _emit_section_snapshot(
                             continue
                         candidate_ops_out.append(
                             _LegalOperation(
-                                op_id=(
-                                    "snapshot_paragraph_"
-                                    f"{paragraph_label}_from_subsection_{child.label}_section_{target_norm}"
+                                op_id=_unique_candidate_op_id(
+                                    (
+                                        "snapshot_paragraph_"
+                                        f"{paragraph_label}_from_subsection_{child.label}_section_{target_norm}"
+                                    ),
+                                    child_path + (("paragraph", paragraph.label),),
                                 ),
                                 sequence=0,
                                 action=(
@@ -6052,9 +6092,12 @@ def _emit_section_snapshot(
                     ):
                         candidate_ops_out.append(
                             _LegalOperation(
-                                op_id=(
-                                    "snapshot_repeal_paragraph_"
-                                    f"{paragraph_label}_from_subsection_{child.label}_section_{target_norm}"
+                                op_id=_unique_candidate_op_id(
+                                    (
+                                        "snapshot_repeal_paragraph_"
+                                        f"{paragraph_label}_from_subsection_{child.label}_section_{target_norm}"
+                                    ),
+                                    child_path + (("paragraph", paragraph_label),),
                                 ),
                                 sequence=0,
                                 action=StructuralAction.REPEAL,
@@ -6099,12 +6142,16 @@ def _emit_section_snapshot(
             if child_label not in missing_repealed_subsections:
                 missing_repealed_subsections.append(child_label)
         for target_label in missing_repealed_subsections:
+            repeal_path = section_path + (("subsection", target_label),)
             candidate_ops_out.append(
                 _LegalOperation(
-                    op_id=f"snapshot_repeal_subsection_{target_label}_from_section_{target_norm}",
+                    op_id=_unique_candidate_op_id(
+                        f"snapshot_repeal_subsection_{target_label}_from_section_{target_norm}",
+                        repeal_path,
+                    ),
                     sequence=0,
                     action=StructuralAction.REPEAL,
-                    target=LegalAddress(path=section_path + (("subsection", target_label),)),
+                    target=LegalAddress(path=repeal_path),
                     payload=None,
                     source=op_source,
                     group_id=f"finland-johto:{amendment_id or 'unknown'}",
@@ -6244,10 +6291,13 @@ def _emit_section_snapshot(
                     child_payload = _stamp_exact_section_snapshot_payload(child_payload)
                 candidate_ops_out.append(
                     _LegalOperation(
-                        op_id=_container_child_snapshot_op_id(
-                            child.label,
-                            parent_unit_kind=target_unit_kind,
-                            parent_norm=target_norm,
+                        op_id=_unique_candidate_op_id(
+                            _container_child_snapshot_op_id(
+                                child.label,
+                                parent_unit_kind=target_unit_kind,
+                                parent_norm=target_norm,
+                            ),
+                            sec_path,
                         ),
                         sequence=0,
                         action=StructuralAction.REPLACE,
@@ -6315,9 +6365,12 @@ def _emit_section_snapshot(
                     continue
                 candidate_ops_out.append(
                     _LegalOperation(
-                        op_id=(
-                            f"snapshot_repeal_missing_{direct_child_kind.value}_"
-                            f"{child_norm}_from_{target_unit_kind}_{target_norm}"
+                        op_id=_unique_candidate_op_id(
+                            (
+                                f"snapshot_repeal_missing_{direct_child_kind.value}_"
+                                f"{child_norm}_from_{target_unit_kind}_{target_norm}"
+                            ),
+                            child_path,
                         ),
                         sequence=0,
                         action=StructuralAction.REPEAL,

@@ -18,9 +18,9 @@ This lowerer parses the AKN/XML enactment STRUCTURE directly. It MUST NOT import
 normalization helpers in ``fi_he_ir_compare`` — that would collapse the two paths back into
 one. It derives each op from the STRUCTURED bill (the ``statuteProvisionsWrapper`` sections
 carry the section label + the proposed body; the ``enactingClause`` carries the single
-governing verb + the governing statute citation), using its OWN small regexes. An
-unsupported / ambiguous construction returns a TYPED residual — it NEVER falls back to the
-shared parser.
+governing verb + the governing statute citation), using its OWN small regexes and bounded target
+recognizer. An unsupported / ambiguous construction returns a TYPED residual — it NEVER falls
+back to the shared parser.
 
 SCOPE (a deliberate clean vertical slice — there is NO requirement that all 578 promote)
 ----------------------------------------------------------------------------------------
@@ -336,16 +336,6 @@ _CHAPTER_IMPLICIT_SECTIONS_RE = re.compile(
     r"|\s{1,4}seuraavasti|[,.:]|\s{0,4}$)",
     re.IGNORECASE,
 )
-_TARGET_ATOM_RE = re.compile(
-    r"^\s{0,3}(?P<start_number>\d{1,4})\s{0,3}(?P<start_letter>[a-zä]?)"
-    r"(?:\s{0,3}[-–—−]\s{0,3}"
-    r"(?:(?P<end_number>\d{1,4})\s{0,3})?(?P<end_letter>[a-zä]?))?\s{0,3}$",
-    re.IGNORECASE,
-)
-_TARGET_LIST_SPLIT_RE = re.compile(
-    r"\s{0,3},\s{0,3}(?:(?:ja|sekä)\s{1,3})?|\s{1,3}(?:ja|sekä)\s{1,3}",
-    re.IGNORECASE,
-)
 
 #: A chapter-qualified target signal. The current independent repeal grammar cannot yet bind
 #: chapter scope to each enumerated section, so this routes to a typed residual rather than
@@ -534,6 +524,21 @@ class _SectionTarget:
     chapter_label: Optional[str]
 
 
+@dataclass(frozen=True, slots=True)
+class _ParsedTargetAtom:
+    """One atom in the independent bounded section-target grammar.
+
+    This is a syntax carrier only.  The candidate lowerer decides whether the closed atom can be
+    expanded; neither this carrier nor its parser grants replay authority.
+    """
+
+    start_number: int
+    start_letter: str
+    end_number: Optional[int]
+    end_letter: str
+    has_range: bool
+
+
 #: The governing verbs paired with their action, scanned to SEGMENT an operative part into spans.
 _VERB_ACTIONS: tuple[tuple[re.Pattern[str], str], ...] = (
     (_VERB_REPLACE_RE, "replace"),
@@ -549,25 +554,163 @@ def _canonical_target_token(token: str) -> str:
     return _canon_section_label(match.group(1), match.group(2))
 
 
+_TARGET_DASHES = frozenset("-–—−")
+_TARGET_LETTERS = frozenset("abcdefghijklmnopqrstuvwxyzä")
+_TARGET_CONJUNCTIONS = ("ja", "sekä")
+
+
+def _consume_target_spaces(text: str, offset: int) -> int:
+    """Consume at most three source whitespace characters for the bounded target grammar."""
+    end = offset
+    while end < len(text) and end - offset < 3 and text[end].isspace():
+        end += 1
+    return end
+
+
+def _target_letter(text: str, offset: int) -> str:
+    """Return a canonical target suffix at ``offset`` or the empty string."""
+    if offset >= len(text):
+        return ""
+    letter = text[offset].lower()
+    return letter if letter in _TARGET_LETTERS else ""
+
+
+def _parse_target_atom(atom: str) -> Optional[_ParsedTargetAtom]:
+    """Parse one bounded label/range atom without regex backtracking.
+
+    The cursor follows the former closed lexical grammar exactly: one to four decimal digits,
+    optional one-letter suffix, and an optional dash range.  Every whitespace run is capped at
+    three characters.  The parser is candidate-only; malformed or open ranges remain residuals in
+    the caller rather than being repaired into an operation.
+    """
+    offset = _consume_target_spaces(atom, 0)
+    start = offset
+    while offset < len(atom) and atom[offset].isdecimal():
+        offset += 1
+    digit_count = offset - start
+    if not 1 <= digit_count <= 4:
+        return None
+    start_number = int(atom[start:offset])
+
+    offset = _consume_target_spaces(atom, offset)
+    start_letter = _target_letter(atom, offset)
+    if start_letter:
+        offset += 1
+    offset = _consume_target_spaces(atom, offset)
+    if offset == len(atom):
+        return _ParsedTargetAtom(
+            start_number=start_number,
+            start_letter=start_letter,
+            end_number=None,
+            end_letter="",
+            has_range=False,
+        )
+    if atom[offset] not in _TARGET_DASHES:
+        return None
+
+    offset = _consume_target_spaces(atom, offset + 1)
+    end_number: Optional[int] = None
+    end_start = offset
+    while offset < len(atom) and atom[offset].isdecimal():
+        offset += 1
+    end_digit_count = offset - end_start
+    if end_digit_count:
+        if end_digit_count > 4:
+            return None
+        end_number = int(atom[end_start:offset])
+    offset = _consume_target_spaces(atom, offset)
+    end_letter = _target_letter(atom, offset)
+    if end_letter:
+        offset += 1
+    offset = _consume_target_spaces(atom, offset)
+    if offset != len(atom):
+        return None
+    return _ParsedTargetAtom(
+        start_number=start_number,
+        start_letter=start_letter,
+        end_number=end_number,
+        end_letter=end_letter,
+        has_range=True,
+    )
+
+
+def _separator_start(text: str, token_start: int, lower_bound: int) -> int:
+    """Return the start of a bounded separator, preserving excess whitespace in the atom."""
+    whitespace_start = token_start
+    while whitespace_start > lower_bound and text[whitespace_start - 1].isspace():
+        whitespace_start -= 1
+    return token_start - min(3, token_start - whitespace_start)
+
+
+def _comma_separator_end(text: str, comma: int) -> int:
+    """Consume one comma separator and its optional bounded conjunction."""
+    offset = _consume_target_spaces(text, comma + 1)
+    for conjunction in _TARGET_CONJUNCTIONS:
+        if text[offset : offset + len(conjunction)].casefold() != conjunction:
+            continue
+        after_word = offset + len(conjunction)
+        if after_word >= len(text) or not text[after_word].isspace():
+            continue
+        return _consume_target_spaces(text, after_word)
+    return offset
+
+
+def _next_target_separator(text: str, lower_bound: int) -> Optional[tuple[int, int]]:
+    """Find the next comma/conjunction separator in one left-to-right pass."""
+    offset = lower_bound
+    while offset < len(text):
+        if text[offset] == ",":
+            start = _separator_start(text, offset, lower_bound)
+            return start, _comma_separator_end(text, offset)
+        for conjunction in _TARGET_CONJUNCTIONS:
+            if text[offset : offset + len(conjunction)].casefold() != conjunction:
+                continue
+            after_word = offset + len(conjunction)
+            before_start = offset
+            while before_start > lower_bound and text[before_start - 1].isspace():
+                before_start -= 1
+            after_end = after_word
+            while after_end < len(text) and text[after_end].isspace():
+                after_end += 1
+            if before_start == offset or after_end == after_word:
+                continue
+            start = _separator_start(text, offset, lower_bound)
+            return start, after_word + min(3, after_end - after_word)
+        offset += 1
+    return None
+
+
+def _split_target_list(expression: str) -> tuple[str, ...]:
+    """Split the bounded target list with the former regex's separator ownership."""
+    atoms: list[str] = []
+    cursor = 0
+    while True:
+        separator = _next_target_separator(expression, cursor)
+        if separator is None:
+            atoms.append(expression[cursor:])
+            return tuple(atoms)
+        start, end = separator
+        atoms.append(expression[cursor:start])
+        cursor = end
+
+
 def _expand_target_atom(atom: str, *, max_members: int = 128) -> tuple[str, ...]:
     """Expand one closed label or range; malformed/open/descending/huge ranges return empty."""
-    match = _TARGET_ATOM_RE.fullmatch(atom)
-    if match is None:
+    parsed = _parse_target_atom(atom)
+    if parsed is None:
         return ()
-    start_number = int(match.group("start_number"))
-    start_letter = (match.group("start_letter") or "").lower()
-    end_number_raw = match.group("end_number")
-    end_letter = (match.group("end_letter") or "").lower()
-    has_range = any(dash in atom for dash in "-–—−")
+    start_number = parsed.start_number
+    start_letter = parsed.start_letter
+    end_number = parsed.end_number
+    end_letter = parsed.end_letter
+    has_range = parsed.has_range
     if not has_range:
         return (_canon_section_label(str(start_number), start_letter),)
 
-    if end_number_raw is None:
+    if end_number is None:
         if not start_letter or not end_letter:
             return ()
         end_number = start_number
-    else:
-        end_number = int(end_number_raw)
 
     if start_letter or end_letter:
         if end_number != start_number or not start_letter or not end_letter:
@@ -594,7 +737,7 @@ def _expand_target_list(expression: str) -> tuple[str, ...]:
     """Expand a bounded comma/conjunction list of section-like labels and closed ranges."""
     seen: set[str] = set()
     labels: list[str] = []
-    for atom in _TARGET_LIST_SPLIT_RE.split(expression):
+    for atom in _split_target_list(expression):
         expanded = _expand_target_atom(atom)
         if not expanded:
             return ()

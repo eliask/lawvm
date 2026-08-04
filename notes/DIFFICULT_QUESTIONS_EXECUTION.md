@@ -150,24 +150,351 @@ operation witness can justify a semantic repair. The five pre-classification
 multiple successors rather than choosing by event order, with a synthetic regression), not
 benchmark exclusions or a missing precedence rule.
 
+## Current-head measurement bundle (2026-08-03; measured at `5d854a525`)
+
+This is the current reproducibility snapshot for the exact LawVM head before the new neutral-account
+profile commit. The Finland source manifest remains
+`1e42b9c1b2c30c7abe1af2cdb29c695fb5bfb2b450f0831bd85941e1563ca8c8`. Heavy runs used bounded
+`systemd-run --user --scope` cgroups; these artifacts are evidence, not release or replay authority.
+
+* **Full FI `legal_pit` benchmark:** 3,544 `OK` rows, one `NO_TRUTH` row (`2017/368`), and one
+  blocking compile failure (`1998/238`, `2000/588:fi_cross_act_commencement_target_unqualified`).
+  Mean structural similarity is `0.9729479677` (2.7052% error), mean Levenshtein similarity
+  `0.9937627429`, and 2,458 rows are perfect. Run label `current-head-20260803`; CSV, evidence,
+  and diagnostics SHA-256 are respectively
+  `39f76c222f91f80130cd9d892b765023a50c96b3a208b2dedc2565cf7f28ec91`,
+  `19ef35a26d6ca5652994df58f5de91e99411ae22aa22a29c2e811ed2eda85cb9`, and
+  `a400fbfe43896af81edefbd6a7efc6f07bc3b3c3e048fa7b012f1fd752b82004`.
+* **Parser census:** 48,022 scanned, 32,358 amendment clauses, 31,035 clean, 1,323 dropped,
+  and 95.911% grammar coverage. The largest typed residue tiers are `unmatched_section=1,177`
+  and `verb_no_op=573`. JSON SHA-256:
+  `bbf4cf5f986d1b3ac60b1d6288caaa1a5b00fccabba4c2f95873d3b3b078c500`.
+* **Fallback/PIT impact:** 58,691 `johtolause` rows and 24,498 fallback firings partition as
+  `NON_AMENDMENT=23,994`, `LOAD_BEARING=504`, `MIGRATABLE=0`. Of the 504 load-bearing rows,
+  `PIT_VERSION_EMITTED=389`, `REPLAY_FAILED=61`, `NO_CANONICAL_OPERATION=44`,
+  `OPERATION_FAILED=6`, and `NOT_INDEXED=4`. The impact JSON SHA-256 is
+  `b5966debd2c54fe1a3157ec5c83a8b79c79295287e1cd7f91a0c3b320c3f2793`.
+* **Scope-confidence producer map:** 3,546 attempted and 3,545 compiled statutes; 32,099
+  pre-fix rows, 29,060 evidence rows, and 3,039 residuals. Residuals are
+  `producer_family_not_selected=2,968` (principally `recovered:body`/`recovered:scope`) and
+  `resolved_target_changed=71` (`grammar_no_recovery`). The eight historical scope witnesses
+  remain at zero residual. Full-map JSON SHA-256:
+  `909bbff24b2e6e19c42b0a6364d313b5d225302f2e85d65dea53db2980f83487`; the known typed
+  cross-act failure means the map covers the succeeded subset only.
+* **CTSF FI #183:** `PASS`, with the frozen nine-row residual set and no new billable, typed,
+  or resolved moves. JSON SHA-256: `3e047762dbf1908cb635565e636e709d75a42413e82ce36cb5effa12c14b0124`.
+* **Top-100 structural triage:** 799 oracle-stale sections, 451 editorial-convention sections,
+  338 source-pathology sections, 105 source-incomplete/reachability sections, and 139
+  replay-missing sections; only 37 sections are class-A candidates. JSON SHA-256:
+  `828133b048dcc0ccd7040e6eb79ea08179800ed8f9f2bcea217519ffaf056e44`. This confirms that
+  parser work must follow replay/PIT impact and source witnesses, not zero-fallback or raw score.
+
+## Current-head evidence delta (2026-08-03; `4d830ef19` + `6fd330fbe` + `8daab7e96` + `eb46f355a`)
+
+The evidence-only FI replay-sink repair is committed at `4d830ef19`; the benchmark, scope, and
+CTSF measurements below are bound to that exact tree. The parser/fallback delta is separately
+bound to `6fd330fbe`. The source manifest is unchanged:
+`data/finland/bench_corpus.csv` SHA-256
+`1e42b9c1b2c30c7abe1af2cdb29c695fb5bfb2b450f0831bd85941e1563ca8c8`.
+
+* **Full FI `legal_pit` benchmark:** 3,544 `OK` rows, one `NO_TRUTH` exclusion (`2017/368`),
+  and one typed blocking crash (`1998/238`,
+  `2000/588:fi_cross_act_commencement_target_unqualified`). Mean structural similarity is
+  `0.972947956828` (2.7052% error), mean Levenshtein similarity `0.993762742946`, with
+  2,458 perfect, 2,484 at least 99%, 2,894 at least 95%, and 330 below 90%. CSV, evidence,
+  and diagnostics SHA-256 are respectively
+  `6df83311027360c025b25e1ae6dcefa18b3f485056faac89e495860655a93a63`,
+  `54d915bc521c2eed710b5790deaf7ba65edb92034da1f638ad4208bd9e316096`, and
+  `2bede5f96327b0b7751612ae9ac8eb3ac3bccaf09cc02e2caf61049672cb02db` for the
+  `20260803T1514_current-head-20260803-4d830ef19` run.
+* **Parser census:** 48,022 scanned, 32,358 amendment clauses, 31,035 clean, 1,323
+  dropped, and 95.911% grammar coverage; the largest typed residue tiers remain
+  `unmatched_section=1,177` and `verb_no_op=573`. Exact-head JSON SHA-256:
+  `ebd146ca5e9d10a5c31d37260a5d427d256e1309de222c9069035ab32e30df8b`.
+* **Scope-confidence census:** 3,546 attempted and 3,545 compiled statutes; 32,099
+  pre-fix rows, 29,060 evidence rows, and 3,039 residuals. Residuals remain
+  `producer_family_not_selected=2,968` and `resolved_target_changed=71`; the eight
+  historical witnesses are still at zero residual. The selected `grammar_no_recovery`
+  family is 29,131 before / 29,060 evidenced / 71 remaining. Exact-head JSON SHA-256:
+  `909bbff24b2e6e19c42b0a6364d313b5d225302f2e85d65dea53db2980f83487`. The one typed
+  cross-act failure means this map covers the succeeded subset only; no recovery family is
+  promoted by the census.
+* **CTSF FI #183:** `PASS`; the frozen nine-row residual set has no new billable, typed, or
+  resolved moves. Exact-head JSON SHA-256:
+  `3e047762dbf1908cb635565e636e709d75a42413e82ce36cb5effa12c14b0124`.
+* **Fallback/PIT impact:** after `6fd330fbe`'s source-witnessed
+  `johon [samalla] siirretään` bridge, the production census is 58,691 `johtolause` rows and
+  24,493 fallback firings: `NON_AMENDMENT=23,994`, `LOAD_BEARING=499`, `MIGRATABLE=0`, with
+  7,137 load-bearing candidate operations. The five promoted single-section witnesses are
+  `1981/371`, `1982/601`, `1988/509`, `1997/1091`, and `1998/303`; ranges/lists remain in the
+  typed fallback frontier. The current typed replay/PIT partition is 386
+  `PIT_VERSION_EMITTED`, 59 `REPLAY_FAILED`, 34 `NO_CANONICAL_OPERATION`, 12
+  `LANDED_WRITE_NO_PIT_VERSION`, 4 `OPERATION_FAILED`, and 4 `NOT_INDEXED`. The exact artifact
+  SHA-256 is `f2c7cebb3008beef18eb3283c9cc93e855dd09078bb458296dcb990efad38355`.
+* **Fallback source-witness refresh (2026-08-04; `52f9cb298`):** the same production counts and
+  replay/PIT partition were regenerated as `fi_fallback_coverage_census.v3` with
+  `--replay-impact --workers 4 --replay-workers 2` under a 16 GiB cgroup. All 499 load-bearing
+  rows carry the bounded `grammar_decline_evidence` source witness (maximum 400 characters; 299
+  are explicitly truncated). The JSON artifact is intentionally kept outside the repository;
+  its SHA-256 is `d29f11a677505f7927e8dc2cc73abbf5977c8ad36ecaebd2c9956f92d07db9b0`.
+* **Parser census refresh (2026-08-04; `52f9cb298`):** 48,022 scanned, 32,358 amendment
+  clauses, 31,035 clean, 1,323 dropped, and 95.911% grammar coverage; JSON SHA-256
+  `bbf4cf5f986d1b3ac60b1d6288caaa1a5b00fccabba4c2f95873d3b3b078c500`.
+* **Scope/CTSF refresh (2026-08-04; `52f9cb298`):** the full scope map reproduced 32,099
+  pre-fix rows, 29,131 evidenced, and 2,968 residuals over 3,545/3,546 succeeded statutes; the
+  one `1998/238` cross-act refusal remains typed and blocking. Scope JSON SHA-256 is
+  `c71e47293f0a3dc6db2bbc73db07fcbf9707056356eac3763ba543ceb6fde490`. The frozen all-frontend
+  CTSF gate passed 142 tests (log SHA-256 `11181bfd07c2a610b4cf2850c6b1685ab01113616351de7388ed5f25f089e91`).
+* **Full FI benchmark refresh (2026-08-04; `52f9cb298`):** the real 3,546-document
+  `legal_pit` run scored 3,544, crashed one typed statute (`1998/238`), and excluded one
+  `NO_TRUTH` statute (`2017/368`). Mean structural error is 2.71%; structural accuracy
+  97.29%; Levenshtein 99.38%; 2,455 rows are perfect, 2,481 are at least 99%, 2,892 at least
+  95%, and 332 below 90%. The unsaved run log SHA-256 is
+  `feebf26d0b2e07fedc0b94fbe69f4bb5242333b18c469db9775912b77d481aa6`.
+
+The structural decision remains family-first: only the exact single-section bridge was promoted;
+the high-impact insertion and cross-verb ranges/lists remain heterogeneous source-language
+residuals, not a safe global parser patch. The `1982/601` source-group dossier is still empty and
+neutral: its parser-lane residual is gone, but typed `LabelAmend` and canonical-relocation
+residuals still withhold qualification. The next semantic work must select one exact
+source-witnessed family, prove its typed grammar and mutation boundary, and compare downstream
+replay/PIT effects; zero fallback is not a valid objective. The `1998/238` appendix/cross-act
+target remains a typed manual-frontier refusal, not an exclusion to silently absorb.
+
+The production `2026/87` source-group probe is a separate authority boundary: the real
+`2023/127` replay emits one complete two-member (`section:3`, `section:4`) source-to-canonical
+binding with coverage `4/4`, neutral stage authority, and no canonical `group_id`; replay and
+write receipts are byte-semantic-neutral with the binding sink enabled. The binding remains
+`source_group_atomicity_unproved` and `replay_authorized=false`. It cannot yet feed a transition
+account because this seam has no candidate-claim, resolver, occurrence, or apply-account subject;
+adding those would be a new group compiler, not a harmless promotion of the evidence row.
+
+* **Fresh exact-head benchmark recheck:** a no-save full `legal_pit` run at `eb46f355a`, under
+  the bounded 24 GiB RAM / 4 GiB swap / 8-vCPU envelope, reproduced the same 3,544 scored rows,
+  one `NO_TRUTH` row (`2017/368`), and the same typed crash (`1998/238` →
+  `2000/588:fi_cross_act_commencement_target_unqualified`). It produced 2,458 perfect rows,
+  2,484 at least 99%, 2,894 at least 95%, and 330 below 90% (97.29% structural and 99.38%
+  Levenshtein at the displayed precision). The complete no-save log is hashed
+  `138a3a4426bc997130663bb769afab60c42818d84aebac4a05fd171389dee963`; the source manifest
+  remains `1e42b9c1b2c30c7abe1af2cdb29c695fb5bfb2b450f0831bd85941e1563ca8c8`. This confirms
+  that the bridge, prefix-lineage guard, and temporal-binding assertion changed evidence and
+  safety only, not the scored semantic population or its exclusion/crash boundary.
+* **Crash-source investigation:** the raw `2000/588` source (SHA-256
+  `18cb84d82708824154017a0590da067f282831565b5793953d48f1a623566d47`) explicitly binds
+  `affectedDocument=1998/238` and the target phrase “liitteen 3 kohdan 1 voimaantulosäännös”,
+  then supplies a fixed 2000-07-01 commencement and a separate transitional payment rule.
+  The raw `1998/238` source (SHA-256
+  `3944e328218bc4faf9acc0edca7872c5f9df2519e707e1afd2cab3c2a49d58de`) contains only the
+  attachment link `media/2251.pdf` for annex 3; its XML body has no typed annex-3 item to bind.
+  The `fi_cross_act_commencement_target_unqualified` refusal is therefore source-faithful and
+  remains blocking until a typed annex source is admitted; resolving it from the attachment or
+  a guessed section path would be an unauthorized XML fallback.
+
+## Current-head identity/timeline refresh (2026-08-04; `312c40d44`, historical)
+
+The full frozen FI `legal_pit` benchmark was rerun at LawVM commit `312c40d44` against the
+same `data/finland/bench_corpus.csv` manifest (`1e42b9c1b2c30c7abe1af2cdb29c695fb5bfb2b450f0831bd85941e1563ca8c8`).
+The bounded 8-worker run completed with 3,544 scored statutes, one `NO_TRUTH` exclusion
+(`2017/368`), and the same one typed crash (`1998/238` →
+`2000/588:fi_cross_act_commencement_target_unqualified`). Mean structural error is 2.67%,
+structural accuracy 97.33%, Levenshtein 99.43%, with 2,459 perfect rows, 2,485 at least 99%,
+2,901 at least 95%, and 327 below 90%. The complete log SHA-256 is
+`23fa7f180927ed3d03c2408440df2e676b258a18b2963f81289ce07405d95514`.
+
+Saved artifacts (run label `current-head-20260804-312c40d44-legal-pit`) are bound by SHA-256:
+CSV `96d6b6fa8527b76f8323e7b00e50d956cb871697693b8ff6570bfebf0a994f13`, evidence
+`443925894345675ac1e9f1ed2ab2ef709936ab4307018948ac4b1ce541d98d34`, diagnostics
+`89a78e84963be8c99aeaa60da39fef9e3d758f00fc92e35afc5c8ce49bdafa52`.
+
+The saved-run audit found 55 changed rows versus the preceding exact-head run. The large
+changes are coverage/lineage improvements: 2016/673 rises from 95.21% to 97.70%; 2012/747,
+2005/767, 2002/1295, and 2005/768 also improve materially. The two apparent score regressions
+are not semantic rollbacks: current replay reduces missing/extra sections for 2017/320 from
+187/127 to 148/83 and for 1734/4-000 from 296/54 to 180/69, bringing previously suppressed
+identity paths into the compared population. The denominator shift is retained as evidence;
+no oracle-driven revert is authorized.
+
+The same frozen run was repeated after the unscoped-chapter-repeal parent-landing repair at
+LawVM commit `b72fa4bd4`. The bounded 8-worker run again covered 3,544 scored statutes, one
+`NO_TRUTH` exclusion (`2017/368`), and the same typed crash (`1998/238` →
+`2000/588:fi_cross_act_commencement_target_unqualified`). Mean structural error remains
+2.67%, structural accuracy 97.33%, with 2,459 perfect rows, 2,485 at least 99%, 2,901 at
+least 95%, and 328 below 90%; Levenshtein is 99.44%. The complete log SHA-256 is
+`5081612973c7478334329851310b80f837dca17df5d192ced8744b4dddfc31c0`.
+
+Saved artifacts (run label `current-head-20260804-b72fa4bd4-legal-pit`) are bound by SHA-256:
+CSV `3b47f85d89ebcad5a736565065b7d7ba70d0a25333a5ec9ec099305e0ad5ac02`, evidence
+`4e0824eacae765905a024b648234e97a3ec28c3795f1bec64ffc6c176153becd`, diagnostics
+`94a1eb3e72e670eafde29dab42670aa5ddf57ecca392421da05d8e7dec7f8f19`.
+
+Only eight scored rows changed against the immediately preceding saved run. Structural
+similarity falls on those rows because the repaired timeline now removes a stale parent
+landing from the compared population; full-text similarity improves on each changed row.
+This is a denominator/identity-boundary change, not an oracle-driven rollback. The direct
+real-corpus witness is `2002/1290`: its `2026/49` unscoped repeal now emits a qualified
+`part:3/chapter:7` timeline operation and no longer leaves chapter 7 materialized.
+
+The complete frozen run was repeated once more at LawVM commit `3aa1b7c95`, after the
+source-complete chapter-base merge projection was added for the same `2002/1290` history. The
+bounded 8-worker run again covered 3,544 scored statutes, one `NO_TRUTH` exclusion (`2017/368`),
+and the same typed crash (`1998/238` → `2000/588:fi_cross_act_commencement_target_unqualified`).
+Mean structural error remains 2.67%, structural accuracy 97.33%, with 2,459 perfect rows,
+2,485 at least 99%, 2,901 at least 95%, and 328 below 90%; Levenshtein is 99.44%. The run
+artifacts are bound by SHA-256: CSV
+`3e123b280b23b5d54ed4d2a4aaf8b44069b4174df2ecbf01b775dc2c484c14de`, evidence
+`811261cb99eda98fad551e048ff4e8450a29ae18e860baadd09643e7d073f5d7`, and diagnostics
+`e5bfb24d13de15ad6241eea16d5ab0ec6b459619d5df7a8fb6f84c64fa18e8b6` (run label
+`current-head-20260804-3aa1b7c95-legal-pit`). Only `2002/1290` changed against the immediately
+preceding `b72fa4bd4` run: structural similarity improved from `0.612245` to `0.623288` and
+Levenshtein from `0.906964` to `0.924683`; all other scored rows, the exclusion, and the crash
+boundary are byte-identical. The direct witness is the complete chapter-9 insert from
+`2022/669`, now projected as an owned qualified base merge so stale descendant timelines no
+longer overwrite its source-complete payload.
+
+The updated `bench-triage` sample (top 20) found no class-A parser-gap sections: `B=101`,
+`C=177`, `N=11`, and `needs_human=35` across the divergent sample. This is a triage result, not
+a claim that the remaining worst rows are resolved; the next semantic repair still requires an
+exact source operation and mutation-boundary witness.
+
+## Current-head evidence census refresh (2026-08-04; semantic `3aa1b7c95`, measurement `d22eb1381`)
+
+The parser, scope, fallback, and CTSF measurements were rerun against the exact semantic head;
+the replay-impact status rebind is recorded at measurement commit `d22eb1381`.
+The parser census scanned `48,022` clauses (`32,358` amendments), with `31,035` clean parses,
+`1,323` drops, and `95.911%` grammar coverage; its JSON digest is
+`ebd146ca5e9d10a5c31d37260a5d427d256e1309de222c9069035ab32e30df8b`. The scope census is
+bound by digest `f60bcc2151f10653798823b18b3b8d8fe361ca5f7cd9aa78f2820621e11d2b1e`: of
+`32,074` candidate gaps, `29,120` remain `grammar_no_recovery`, while `2,954` are typed
+recovery-family gaps (`2,328` body, `557` scope, `69` payload); none is replay authority.
+
+The full fallback census now reuses one read-only Farchive handle per scan worker and closes the
+parent listing handle before fan-out. It completed under the bounded 16 GiB/6-CPU envelope with
+`58,691` statutes carrying a johtolause, `24,493` fallback firings, and the unchanged partition
+`NON_AMENDMENT=23,994`, `LOAD_BEARING=499`, `MIGRATABLE=0`; the no-replay JSON digest is
+`1869dcbfa4fa101ace86bea9fe37b548acf0016db60daf0b093354830392b541`. The bounded replay-impact
+extension completed with the same population and `LOAD_BEARING` candidate-op total `7,137`;
+its digest is `91c5bd3e56b609432c3d3524cbf021649550df4b071bff26f760551434fe6fc3`, with
+`PIT_VERSION_EMITTED=392`, `PARENT_SOURCE_UNAVAILABLE=59`, `REPLAY_FAILED=0`,
+`LANDED_WRITE_NO_PIT_VERSION=12`, `NO_CANONICAL_OPERATION=31`, `NOT_INDEXED=4`, and
+`OPERATION_FAILED=1` (partition valid; 62 parent-level impacts are source-unavailable).
+The largest source families remain `undecodable insertion continuation` (`125` PIT rows,
+`24` parent-source-unavailable impacts) and `out-of-scope insertion shape (uusi anchor present)`
+(`87` PIT rows, `13` parent-source-unavailable impacts). The source-availability residual is
+kept distinct from a replay/compiler failure; neither status is evidence that a parser family is
+safe to promote.
+
+The CTSF current-head report remains `WARN` with no new billable or typed moves and one resolved
+telemetry row (`1978/734:temporal_mismatch 38->36`); its JSON digest is
+`2a1bf89242dc0df47dd34fc3e50f78424a02693ea24a37c5cf92d9a0a182ab66`. These measurements refresh
+the evidence ledger only; they do not widen replay authority or alter the frozen benchmark.
+
+## Current-head performance seam (2026-08-04; pre-commit `aa6d29ad8`)
+
+The bounded single-statute profile for `2002/1290` showed a real replay hot path rather than a
+safe opportunity to parallelize one amendment chain: `execute_replay_plan` is state-dependent,
+while the benchmark's cross-statute workers are already explicit and bounded. Per-op apply was
+copying the LawVM-owned replay-history capture into a fresh plain list, forcing 1,948 repeated
+section-snapshot scans (673,951 history rows examined). The seam now preserves that capture as a
+read-only typed history view; tuple/plain callers retain the prior snapshot-copy behavior.
+
+The target run used a bounded 8 GiB/400% cgroup. Profiled wall/cumulative time fell from about
+13.9s to 12.0s and function calls from 45.2M to 38.5M. Of 1,948 snapshot lookups, 1,927 now use
+the incremental capture index; 21 remain intentionally plain compatibility paths. The old and
+new paths are byte-identical for findings (`10648`, SHA-256
+`45781460f47412a3d2bd602df98ea214e21b0f6f2a8338339f71e1f3d74b2297`), fold IR
+(`32bd5a7e1001b1e19c40eed154253273a842c1ca378e745942634cf3cd46353c`), PIT IR
+(`e1de558b16eb0f0f15ec7a7f9e4a4d1c37e2921ea5fb20758ec1675595b076c5`), timelines
+(`192df0b2a96e652a1153386188efe5b2a2f6b733238aab86a26e1d08d7103196`), and event counts
+(`173` temporal / `19` migration). This is a performance-only repair; no cross-amendment
+parallelism is authorized by the evidence.
+
+## Current-head benchmark binding (2026-08-04; `8ee8ebf7c`)
+
+The frozen FI `legal_pit` benchmark was rerun at the exact checkout head
+`8ee8ebf7c7eedefa1e1a6fd353d194d78a1a76af`, using the unchanged
+`data/finland/bench_corpus.csv` manifest (SHA-256
+`1e42b9c1b2c30c7abe1af2cdb29c695fb5bfb2b450f0831bd85941e1563ca8c8`), the
+`2026-08-04` selection horizon, and eight bounded workers under a 16 GiB/600% cgroup.
+The no-save run (`run_20260804T1222`) covered `3,544` scored statutes, one typed crash
+(`1998/238` → `2000/588:fi_cross_act_commencement_target_unqualified`), and one
+`NO_TRUTH` exclusion (`2017/368`). Mean structural error is `2.67%` (structural accuracy
+`97.33%`), Levenshtein is `99.44%`, with `2,459` perfect rows, `2,485` at least 99%,
+`2,901` at least 95%, and `328` below 90%. The complete log SHA-256 is
+`8872b9b2002ad132b024952c81a7e5e45e6ff0c4699bde849e6528bbd9e06750`.
+The result is semantically unchanged from the preceding exact-head measurement; the
+identity and test-only commits after `3aa1b7c95` did not widen replay authority or alter
+the exclusion/crash boundary. The real CTSF gate was also rerun at this head: the
+preregistered typed telemetry move for `1978/734` is now deliberately bound in the
+baseline as `temporal_mismatch=36` (total residuals `100`, baseline SHA-256
+`76274c3ed109e76e865ec856530df6055f79f94ba20f07ebf840dddad4e16f5b`), and all 35
+focused CTSF tests pass.
+
+The requested Finland performance check found no new production hot-path blocker. A
+single-statute `2002/1290` run completed replay in `7.3s` (25.10s end-to-end benchmark
+process, 3.17 GiB peak RSS) under an 8 GiB/400% cgroup; the exact-head cProfile is
+`15.415s` with the known state-dependent replay/elaboration/apply stack. The full
+cross-statute benchmark already completed safely with eight bounded workers, so no
+cross-amendment parallelism or speculative optimization is authorized by this evidence.
+
+### Dominant fallback witness: chapter-payload ownership (2025/303)
+
+The highest-impact `undecodable insertion continuation` family is not uniformly a
+missing operation. In `2025/303` against parent `2017/320`, the source body places
+section `262` beneath the newly inserted chapter `2a`; LawVM therefore emits one
+typed chapter insertion whose payload owns `262`, while uncovered-body recovery emits
+`chapter_payload_owned` observations for the nested section. The legacy-parser
+diagnostic remains a bounded typed residual, but a second section operation would
+duplicate payload state and violate ownership. This witness is pinned by
+`test_real_mixed_chapter_insert_continuation_is_owned_by_chapter_payload`; it is not
+a parser-family promotion target.
+
+### Cross-verb subsection insertion promotion (1988/1272)
+
+The next ranked `out-of-scope insertion shape (uusi anchor present)` witness was a real
+parser gap, not an ownership residual: `1988/1272` replaces section 5 subsection 3 and
+then adds a new subsection 4 with `pykälään uusi 4 momentti`. The canonical grammar now
+reuses the typed anaphoric-sub-target recognizer for that cross-verb `§:ILL` arm, yielding
+the declared `REPLACE` + `INSERT` pair with witness `fi.anaphoric_pykala_ill`; no raw-text
+fallback is promoted. Synthetic and real-corpus regressions pass, and the bounded full
+run at this change has the same semantic score, crash (`1998/238`), and exclusion
+(`2017/368`) as the prior head; log SHA-256 is
+`dd57d56e22ad69ad193b81e8622b4bde8eb5e0c21f5539393516760a0ba4b551`.
+
+The follow-up accounting repair is `57a95353d`: totality now accepts only the emitted
+anaphoric operation's exact descendant coordinate, rule id, and projected witness tokens
+when the raw phrase has no explicit host. The three real rows (`1986/824`, `1988/1272`,
+`1992/324`) therefore have no residual, while an unowned sibling remains flagged. The
+current-head evidence bundle is bound by these unsaved-artifact digests: benchmark
+`dd57d56e22ad69ad193b81e8622b4bde8eb5e0c21f5539393516760a0ba4b551` (3,544 scored,
+97.33% structural accuracy, 99.44% Levenshtein, one typed crash `1998/238`, one
+`NO_TRUTH` exclusion `2017/368`), parser census
+`db133d60574740066c74002729d550059b21f5539b2c540f076cab5b2a4bf589` (48,022 scanned,
+32,358 amendments, 31,035 clean, 1,323 declines, 95.911% grammar coverage), scope
+census `f60bcc2151f10653798823b18b3b8d8fe361ca5f7cd9aa78f2820621e11d2b1e` (32,074
+before-fix rows, 29,120 evidenced, 2,954 residuals over 3,545/3,546 compiled statutes,
+one typed blocking compile failure), and CTSF `846b9da61925315d527a05b49be58f7be5f1c8781a0142731d66bd16c7d4ce6a`
+(PASS; frozen nine-row, 100-residual baseline unchanged). The affected LawVM gate and
+release hygiene are green; the Ruff 0.16 effective rule set remains explicitly pinned and
+unchanged.
+
 ## Ranked work, with decisions
 
 | Rank | Difficult question | Decision / current state | Closure evidence |
 |---:|---|---|---|
-| 1 | Can any candidate, report, or source-use authorization mutate replay without completing the promotion chain? | **Contained; vertical completion open.** [PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md](PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md) separates non-granting assessment, neutral account validation/reconstruction, isolated dry-run/adjudication evidence, and exact-head process-local admission. The neutral dossier boundary now checks content-addressed assessment, dry-run, and adjudication links as well as the selected claim; `ExecutionAuthorization`, legacy permits, and landed writes do not grant mutation authority. | Compose the existing FI carriers in production without adding another family; the FI strict consolidated-law promotion path remains blocked, and actual receipts must equal the admitted transition. |
+| 1 | Can any candidate, report, or source-use authorization mutate replay without completing the promotion chain? | **Contained; singleton vertical landed, generalized qualification open.** [PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md](PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md) separates non-granting assessment, neutral account validation/reconstruction, isolated dry-run/adjudication evidence, and exact-head process-local admission. The neutral dossier boundary now checks content-addressed assessment, dry-run, and adjudication links as well as the selected claim; `ExecutionAuthorization`, legacy permits, and landed writes do not grant mutation authority. Core RC0 now has explicit singleton, ordered all-write, and ordered one-authorized-no-op validation profiles; each remains evidence-plane only. The FI pilot inclusion verifier now scopes fold/timeline residuals to the exact target with a fail-closed rendered-address parser, so a proven-disjoint `section:6` residual cannot masquerade as a `section:2` failure; the residual remains retained in the product evidence. The exact FI singleton now composes a carrier-complete dossier/adjudication projection in the production path. | Qualify heterogeneous FI cases and declare the occurrence denominator without adding another family; the FI strict consolidated-law promotion path remains blocked, and actual receipts must equal the admitted transition. |
 | 2 | What does HE `ReferenceExact` actually certify? | **Resolved by separation.** Native LawVM promotion proves `(action,target,payload)` for 61 cells in the frozen cohort. The wire certifies declared `/ToUnicode` payload equality for 44. The new operation overlay durably carries the native proof and cannot enter the wire or authorize replay. | Overlay count equals native RX; overlay loci are a subset of native RX; no payload text; no action/target appears in wire; both lineage ids and equivalence id retained. |
 | 3 | May born-digital official HE XML be used when no independent same-representation reference exists? | **Resolved as source-use, not documentary truth.** Authored pins plus manifestation identity can authorize the official source as input. Result remains `Unresolved(NO_INDEPENDENT_REFERENCE)`, unadjudicated, no-replay. | Live CLI happy path and tampered-manifestation full-path rejection; policy matrices; production module-role reachability. |
 | 4 | Why are the 44 wire RX cells **not visible-PDF exactness**, and what independent audit could add that evidence? | **Human frontier.** No machine path using the same pixels/text extraction is independent enough. Execute the already-ready blinded 44/44 audit only with registered human engine, sealed Stage A, credential, and exact census completeness. Until then K-22A remains open. | 44 sealed commitments followed by 44 typed verdicts; exact audit-id set equality; no pre-reveal candidate access; report-only statistical bound, never an authority gate. |
 | 5 | Is the 2023 HE cohort representative of the 8,435 paired corpus? | **Open empirical scale question.** It is a predeclared complete year, only ~1.3% of the paired corpus. Run stratified multi-year/full-corpus census; do not extrapolate percentages from 2023. | Frozen all-year manifest, per-stratum conservation, year/source-regime results, no dropped documents or cells, saved cross-repo validation. |
 | 6 | How should the 1,184 HE unresolved cells be reduced? | **Family-first.** Prioritize the 951 `independent_path_unavailable` cells by construction family, then 151 census-incomplete sentinels. Extend the single independent AKN grammar; never add a shared-parser fallback or optimize the score by dropping fine-grained cells. | Production parser + downstream tests, typed residual reduction by family, negative cases, full saved census comparison, every regression adjudicated. |
 | 7 | Is statute PDF↔XML equivalence ready to scale? | **Acquisition-bound.** The one-statute, 15-cell, RX=0 pilot cannot support an equivalence claim. Build a provenance-pinned statute-PDF acquisition manifest before changing semantics. | Multi-statute predeclared sample, raw byte digests, independent reading lineages, total section census, source-regime stratification. |
-| 8 | Does fallback parsing have replay authority? | **Only quirks-mode recovery today; strict rejects typed `Recovered`.** The remaining hard gap is not the fallback label but the incomplete promotion carrier described in rank 1. Do not mint authority from `op_id` or “write landed.” | Full production strict test blocks a recovered op; permissive run emits its finding; future explicit promotion subject binds the recovery rule and proof. |
+| 8 | Does fallback parsing have replay authority? | **Only quirks-mode recovery today; strict rejects typed `Recovered`.** The remaining hard gap is not the fallback label but the incomplete promotion carrier described in rank 1. Do not mint authority from `op_id` or “write landed.” Declines now carry a bounded normalized-source witness through the parse result, governed diagnostic, `fi-parse-explain`, and fallback census; this improves triage only and does not promote fallback output. | Full production strict test blocks a recovered op; permissive run emits its finding; future explicit promotion subject binds the recovery rule and proof. |
 | 9 | Are all landed writes conserved and mutation-bounded? | **Mostly resolved for FI; cross-jurisdiction closure remains.** FI emits write receipts, observed-write audits, boundary findings, occupancy checks, migration sweeps, and totality assertions. Apply the same typed receipt contract at every frontend seam. | One receipt per landed write, no receipt for no-op, declared/observed set proof, strict blocking on undeclared touch, corpus witnesses per frontend. |
-| 10 | Can a legal address rely on labels or positional identities? | **Architecture resolved; implementation in progress.** [IDENTITY_TEMPORAL_ALGEBRA.md](IDENTITY_TEMPORAL_ALGEBRA.md) separates entity, incarnation, version, and time-varying address assignment; the core resolver now rejects exact successor branches and reachable migration cycles instead of choosing/truncating by event order, the frozen replay identity ledger rejects duplicate migration event identities instead of deduplicating them, and the FI move ledger exposes an explicit occurrence discriminator for repeated cross-part moves. The full entity/incarnation/address-assignment migration and crosswalk remain open. | No positional keys in stored address/timeline/projection; stable reorder tests; migration and PIT tests; total old→new crosswalk. |
+| 10 | Can a legal address rely on labels or positional identities? | **Architecture resolved; implementation in progress.** [IDENTITY_TEMPORAL_ALGEBRA.md](IDENTITY_TEMPORAL_ALGEBRA.md) separates entity, incarnation, version, and time-varying address assignment; the exact and prefix/wave core resolvers now reject successor branches and reachable migration cycles instead of choosing/truncating by event order (`8daab7e96`), the frozen replay identity ledger rejects duplicate migration event identities instead of deduplicating them, and the FI move ledger exposes an explicit occurrence discriminator for repeated cross-part moves. The full entity/incarnation/address-assignment migration and crosswalk remain open. | No positional keys in stored address/timeline/projection; stable reorder tests; migration and PIT tests; total old→new crosswalk. |
 | 11 | Are temporal semantics complete? | **Architecture resolved; implementation open.** The same algebra defines lifecycle states, valid/recorded time, contingent facts, same-moment composition/conflict, repeal/reinsert, and value-plus-residual materialization. Materialized-text patching remains forbidden. | Generated temporal algebra/property tests plus real statutes; ambiguous same-date rows remain competing histories; migration/PIT expectations. |
-| 12 | Is the certificate checker independent of the compiler? | **L0/L1/L3 plus structural envelope and declared coverage attribution partially closed.** The substrate checker independently verifies L0 integrity and L1 finite selection; `lawvm.substrate.trace_checker.check_certified_trace` independently folds L3 transitions, payload blobs, checkpoints, byte-anchor/residual obligations, and source-unit → transition / potential-operation → transition links; and `lawvm.substrate.certificate_checker.check_certificate_bundle` composes those with source-byte, projection, residue, policy-root, and certificate-identity checks. Full source→operation/L2 entailment, independent policy disposition re-derivation, and public envelope admission remain open; do not infer them from these structural passes. | Real 482/2024 producer→checker path is green, including projection-universe and coverage-root reconciliation; tampered source is rejected. Every claimed state node still needs source/op/receipt/admission evidence. |
+| 12 | Is the certificate checker independent of the compiler? | **L0/L1/L3 plus structural envelope, declared coverage attribution, and pinned-policy residue honesty are partially closed.** The substrate checker independently verifies L0 integrity and L1 finite selection; `lawvm.substrate.trace_checker.check_certified_trace` independently folds L3 transitions, payload blobs, checkpoints, byte-anchor/residual obligations, and source-unit → transition / potential-operation → transition links; and `lawvm.substrate.certificate_checker.check_certificate_bundle` composes those with source-byte, projection, residue, bundle-pinned diagnostic-code/kind/disposition checks, policy-root, and certificate-identity checks. Full source→operation/L2 entailment and public envelope admission remain open; do not infer them from these structural passes. | Real 482/2024 producer→checker path is green, including projection-universe and coverage-root reconciliation; tampered source and row-authored policy effects must be rejected. Every claimed state node still needs source/op/receipt/admission evidence. |
 | 13 | Are projections safe to use as authority? | **Architecture resolved; implementation audit ongoing.** [PUBLIC_SCHEMA_PLANE_REGISTRY.md](PUBLIC_SCHEMA_PLANE_REGISTRY.md) requires one plane and explicit authority/root/coverage/rebuild/import semantics per public schema. Projections are pure re-derivable views; overlays and evidence assessments cannot impersonate process-local admission or legal state. | Machine descriptor registry, emitter/consumer gates, static boundary ratchet, and round-trip deletion/rebuild with unchanged legal state. |
-| 14 | Are regexes deciding law past the typed waist? | **Open census/migration program.** Keep bounded predicates; replace phrase families with one structured recognizer. No later-stage raw-text semantic reach-back. The current fallback-impact ranking says to prioritize source-witnessed subfamilies by replay/PIT effect, not to chase zero fallback: `undecodable insertion continuation` has 182 PIT-emitting rows and 26 replay failures; `out-of-scope insertion shape (uusi anchor present)` has 132 PIT-emitting rows and 17 replay failures. | Registered classifier inventory, adversarial performance tests, one-parser parity/deletion gate, typed residue for every unmatched construction; each promoted subfamily must carry a real source witness and downstream replay comparison. |
+| 14 | Are regexes deciding law past the typed waist? | **Open census/migration program.** Keep bounded predicates; replace phrase families with one structured recognizer. No later-stage raw-text semantic reach-back. The current exact-head fallback-impact ranking says to prioritize source-witnessed subfamilies by replay/PIT effect, not to chase zero fallback: `undecodable insertion continuation` has 125 `PIT_VERSION_EMITTED` rows and 24 `PARENT_SOURCE_UNAVAILABLE` impacts; `out-of-scope insertion shape (uusi anchor present)` has 87 `PIT_VERSION_EMITTED` rows and 13 `PARENT_SOURCE_UNAVAILABLE` impacts. There were no genuine `REPLAY_FAILED` impacts in this pass. These are heterogeneous families, not a promotion target by count alone. | Registered classifier inventory, adversarial performance tests, one-parser parity/deletion gate, typed residue for every unmatched construction; each promoted subfamily must carry a real source witness and downstream replay comparison. |
 | 15 | Is Finland’s latest oracle score a reliable objective? | **No.** It is a regression surface. Preserve over-retention, classify deterministic gaps/manual frontier/oracle-suspect, and publish authority-aware metrics beside raw similarity. | Fresh saved full-corpus run, source-faithful node investigations, explicit oracle-suspect journal, no score-driven deletion. |
 | 16 | Is UK replay ready to claim consolidated legal state? | **No.** The saved UK evidence line explicitly makes no replay/canonical-effect/dry-run claim and carries 12,556 unresolved residual tiers. Prioritize source closure, effect lowering, commencement/extent, and conserved apply before text score. | Source-complete curated strata; every effect accepted/rejected with receipt; no oracle alignment in source-first claims; PIT examples. |
 | 17 | What blocks US federal coverage? | **Target grammar and operation composition.** The observed wall (23/231 exact; 22,050 unresolved targets; 23,546 unlowered effects) is not an apply-tuning problem. | Canonical target parser families, typed unresolved reduction, multi-op composition tests, no broad target search. |

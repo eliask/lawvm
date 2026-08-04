@@ -159,6 +159,31 @@ def test_window_with_no_timeline_entry_at_all_fires() -> None:
     assert "no occupant" in findings[0].detail
 
 
+def test_ordinal_distinct_windows_are_not_deduplicated_by_display_address() -> None:
+    first = LegalAddress(path=(("section", "5"),), ordinals=((0, 1),))
+    second = LegalAddress(path=(("section", "5"),), ordinals=((0, 2),))
+    findings = sweep_disjoint_window_materialization(
+        _products(
+            timelines={},
+            temporal_events=(
+                _commence(),
+                _expire(address=first),
+                _expire(address=second),
+            ),
+        )
+    )
+
+    assert len(findings) == 2
+    assert {finding.target_address for finding in findings} == {
+        str(first),
+        str(second),
+    }
+    assert {
+        finding.target_address_identity
+        for finding in findings
+    } == {first, second}
+
+
 # ---------------------------------------------------------------------------
 # SCHED-03: a window carried as a typed residual is accounted-for (silent)
 # ---------------------------------------------------------------------------

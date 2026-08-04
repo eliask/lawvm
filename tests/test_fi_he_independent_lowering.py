@@ -9,11 +9,13 @@ the real chapter-nested structure that motivated behaviour version b3.
 from __future__ import annotations
 
 import gzip
+import time
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+import lawvm.finland.he_independent_lowering as he_lowering
 from lawvm.core.ir import LegalAddress
 from lawvm.core.source_document.disposition import (
     ReferenceExact,
@@ -535,6 +537,16 @@ class TestBoundedTargetListGrammar:
             ("insert", "41b"),
             ("insert", "41c"),
         }
+
+    def test_target_list_scanner_rejects_long_malformed_surface_within_budget(self) -> None:
+        """The candidate-only target grammar remains linear on a separator-heavy refusal."""
+        expression = ("5" + " " * 3 + "ja" + " " * 3) * 1_500 + "x"
+        started = time.perf_counter()
+
+        assert he_lowering._expand_target_list(expression) == ()
+
+        elapsed_ms = (time.perf_counter() - started) * 1000
+        assert elapsed_ms < 100, f"target-list scanner regressed: {elapsed_ms:.1f} ms"
 
     def test_point_range_never_becomes_section_targets(self) -> None:
         clause = (

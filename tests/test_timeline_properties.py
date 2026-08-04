@@ -3058,6 +3058,69 @@ def test_current_address_from_migration_events_rejects_exact_branch() -> None:
         )
 
 
+def test_current_address_with_prefix_migrations_rejects_exact_branch() -> None:
+    """Prefix/wave resolution must not let ordering choose one successor."""
+
+    old_addr = LegalAddress(path=(("chapter", "1"), ("section", "5")))
+    events = (
+        MigrationEvent(
+            event_id="mig:test:chapter1-to-chapter2",
+            kind="move",
+            from_address=LegalAddress(path=(("chapter", "1"),)),
+            to_address=LegalAddress(path=(("chapter", "2"),)),
+            effective="2020-01-01",
+            source_statute="2000/1",
+        ),
+        MigrationEvent(
+            event_id="mig:test:chapter1-to-chapter3",
+            kind="move",
+            from_address=LegalAddress(path=(("chapter", "1"),)),
+            to_address=LegalAddress(path=(("chapter", "3"),)),
+            effective="2020-01-01",
+            source_statute="2000/1",
+        ),
+    )
+
+    with pytest.raises(LineageBranchAmbiguityError, match="LINEAGE.BRANCH_AMBIGUITY"):
+        current_address_with_prefix_migrations_from_events(
+            old_addr,
+            events,
+            as_of_date="2020-12-31",
+        )
+
+
+def test_current_address_with_prefix_migrations_rejects_cycle() -> None:
+    """Prefix/wave resolution must not silently truncate a reachable cycle."""
+
+    first = LegalAddress(path=(("section", "1"),))
+    second = LegalAddress(path=(("section", "2"),))
+    events = (
+        MigrationEvent(
+            event_id="mig:test:prefix-1to2",
+            kind="renumber",
+            from_address=first,
+            to_address=second,
+            effective="2020-01-01",
+            source_statute="2000/1",
+        ),
+        MigrationEvent(
+            event_id="mig:test:prefix-2to1",
+            kind="renumber",
+            from_address=second,
+            to_address=first,
+            effective="2021-01-01",
+            source_statute="2001/1",
+        ),
+    )
+
+    with pytest.raises(LineageCycleError, match="LINEAGE.CYCLE"):
+        current_address_with_prefix_migrations_from_events(
+            first,
+            events,
+            as_of_date="2022-01-01",
+        )
+
+
 def test_current_address_from_migration_events_rejects_cycle() -> None:
     """A direct resolver cannot silently truncate a cyclic migration walk."""
 
@@ -5494,6 +5557,275 @@ def test_materialize_body_preserves_descendant_override_under_inserted_root() ->
     assert subsection.text == "new subsection 1"
 
 
+def test_materialize_body_orders_ordinal_distinct_top_level_nodes_by_identity() -> None:
+    first_address = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 1),),
+    )
+    second_address = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 2),),
+    )
+    first = IRNode(kind=IRNodeKind.SECTION, label="1", text="first")
+    second = IRNode(kind=IRNodeKind.SECTION, label="1", text="second")
+
+    def materialize(
+        active: dict[LegalAddress, IRNode | None],
+    ) -> tuple[str | None, ...]:
+        body = materialize_body(
+            active,
+            {},
+            None,
+            record_issue=lambda *args, **kwargs: None,
+        )
+        return tuple(child.text for child in body.children)
+
+    assert materialize({second_address: second, first_address: first}) == (
+        "first",
+        "second",
+    )
+    assert materialize({first_address: first, second_address: second}) == (
+        "first",
+        "second",
+    )
+
+
+def test_materialize_body_suppresses_stale_ordinal_child_snapshot() -> None:
+    parent_address = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 1),),
+    )
+    child_address = LegalAddress(
+        path=(("section", "1"), ("subsection", "1")),
+        ordinals=((0, 1), (1, 1)),
+    )
+    parent = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        attrs={
+            "lawvm_tail_policy": "replace_if_target_scope_requires",
+            "lawvm_payload_completeness_kind": "complete",
+        },
+        children=(IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="snapshot"),),
+    )
+    stale_child = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="1",
+        text="stale child",
+    )
+    active: dict[LegalAddress, IRNode | None] = {
+        parent_address: parent,
+        child_address: stale_child,
+    }
+    active_versions = {
+        parent_address: ProvisionVersion(
+            effective="2022-01-01",
+            enacted="2022-01-01",
+            content=parent,
+        ),
+        child_address: ProvisionVersion(
+            effective="2021-01-01",
+            enacted="2021-01-01",
+            content=stale_child,
+        ),
+    }
+
+    body = materialize_body(
+        active,
+        active_versions,
+        None,
+        record_issue=lambda *args, **kwargs: None,
+    )
+
+    assert body.children[0].children[0].text == "snapshot"
+
+
+def test_materialize_body_applies_ordinal_child_override_to_selected_duplicate() -> None:
+    parent_address = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 1),),
+    )
+    child_address = LegalAddress(
+        path=(("section", "1"), ("subsection", "1")),
+        ordinals=((0, 1), (1, 2)),
+    )
+    parent = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="first"),
+            IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="second"),
+        ),
+    )
+    override = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="1",
+        text="new second",
+    )
+    active: dict[LegalAddress, IRNode | None] = {
+        parent_address: parent,
+        child_address: override,
+    }
+    active_versions = {
+        parent_address: ProvisionVersion(
+            effective="2020-01-01",
+            enacted="2020-01-01",
+            content=parent,
+        ),
+        child_address: ProvisionVersion(
+            effective="2021-01-01",
+            enacted="2021-01-01",
+            content=override,
+        ),
+    }
+
+    body = materialize_body(
+        active,
+        active_versions,
+        None,
+        record_issue=lambda *args, **kwargs: None,
+    )
+
+    assert [child.text for child in body.children[0].children] == [
+        "first",
+        "new second",
+    ]
+
+
+def test_materialize_body_inserts_ordinal_child_missing_from_parent_snapshot() -> None:
+    """An exact ordinal child remains addressable when the parent snapshot omits it."""
+    parent_address = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 1),),
+    )
+    child_address = LegalAddress(
+        path=(("section", "1"), ("subsection", "1")),
+        ordinals=((0, 1), (1, 2)),
+    )
+    parent = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="first"),),
+    )
+    replacement = IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="new second")
+
+    body = materialize_body(
+        {parent_address: parent, child_address: replacement},
+        {
+            parent_address: ProvisionVersion(
+                effective="2020-01-01",
+                enacted="2020-01-01",
+                content=parent,
+            ),
+            child_address: ProvisionVersion(
+                effective="2021-01-01",
+                enacted="2021-01-01",
+                content=replacement,
+            ),
+        },
+        None,
+        record_issue=lambda *args, **kwargs: None,
+    )
+
+    assert [child.text for child in body.children[0].children] == [
+        "first",
+        "new second",
+    ]
+
+
+def test_materialize_body_applies_ordinal_root_overlay_against_duplicate_base() -> None:
+    """A base duplicate root must honor an exact ordinal active replacement."""
+    base = IRStatute(
+        statute_id="test/materialize-ordinal-root-base",
+        title="Ordinal root base",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="first base"),
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="second base"),
+            ),
+        ),
+    )
+    address = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 2),),
+    )
+    replacement = IRNode(kind=IRNodeKind.SECTION, label="1", text="second replacement")
+    issues: list[TimelineIssue] = []
+
+    def record_issue(sink: list[TimelineIssue] | None, **kwargs: object) -> None:
+        if sink is None:
+            return
+        kwargs.pop("emit_warnings", None)
+        sink.append(TimelineIssue(**cast(Any, kwargs)))
+
+    body = materialize_body(
+        {address: replacement},
+        {
+            address: ProvisionVersion(
+                effective="2020-01-01",
+                enacted="2020-01-01",
+                content=replacement,
+            )
+        },
+        base,
+        issue_sink=issues,
+        record_issue=record_issue,
+    )
+
+    assert [child.text for child in body.children] == [
+        "first base",
+        "second replacement",
+    ]
+    assert not any(issue.kind == "duplicate_base_address_descendant_overlay" for issue in issues)
+
+
+def test_materialize_body_does_not_leak_ordinal_descendant_to_other_duplicate_root() -> None:
+    """An ordinal child overlay remains under its selected duplicate root only."""
+    base = IRStatute(
+        statute_id="test/materialize-ordinal-descendant-base",
+        title="Ordinal descendant base",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="first old"),),
+                ),
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="second old"),),
+                ),
+            ),
+        ),
+    )
+    address = LegalAddress(
+        path=(("section", "1"), ("subsection", "1")),
+        ordinals=((0, 2), (1, 1)),
+    )
+    replacement = IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="second replacement")
+
+    body = materialize_body(
+        {address: replacement},
+        {
+            address: ProvisionVersion(
+                effective="2020-01-01",
+                enacted="2020-01-01",
+                content=replacement,
+            )
+        },
+        base,
+        record_issue=lambda *args, **kwargs: None,
+    )
+
+    assert [
+        next(child for child in section.children if child.kind == IRNodeKind.SUBSECTION).text
+        for section in body.children
+    ] == ["first old", "second replacement"]
+
+
 def test_materialize_body_child_replacement_overrides_duplicate_carried_snapshot_children() -> None:
     base = IRStatute(
         statute_id="test/materialize-duplicate-carried-child-replacement",
@@ -7015,7 +7347,10 @@ def test_repealed_amendment_act_does_not_delete_parent_section() -> None:
     labels = [c.label for c in sub.children if c.kind == IRNodeKind.PARAGRAPH]
 
     assert labels[:8] == ["1", "2", "3", "4", "5", "6", "7", "8"]
-    assert labels[-3:] == ["20", "21", "22"]
+    # The typed suffix-wave history preserves the carried occupant at 20 and
+    # the witnessed 2017/923 insertion wave at 21–23; the parent itself must
+    # never disappear as a false section-level repeal.
+    assert labels[-4:] == ["20", "21", "22", "23"]
 
 
 def test_partial_internal_list_update_does_not_collapse_entire_section() -> None:
@@ -8108,6 +8443,69 @@ def test_materialize_pit_falls_back_to_permanent_version_after_temporary_expiry(
     sec = next((c for c in pit.body.children if c.kind == IRNodeKind.SECTION and c.label == "1"), None)
     assert sec is not None
     assert irnode_to_text(sec) == "permanent text"
+
+
+def test_materialize_pit_suppresses_ordinal_child_expiry_under_parent() -> None:
+    parent_addr = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 1),),
+    )
+    child_addr = LegalAddress(
+        path=(("section", "1"), ("subsection", "1")),
+        ordinals=((0, 1), (1, 1)),
+    )
+    parent_source = OperationSource(
+        statute_id="temporary/parent",
+        enacted="2020-01-01",
+        effective="2020-01-01",
+        expires="2021-01-01",
+    )
+    child_source = OperationSource(
+        statute_id="temporary/child",
+        enacted="2020-01-01",
+        effective="2020-01-01",
+        expires="2021-01-01",
+    )
+    timelines = {
+        parent_addr: ProvisionTimeline(
+            address=parent_addr,
+            versions=(
+                ProvisionVersion(
+                    effective="2020-01-01",
+                    enacted="2020-01-01",
+                    expires="2021-01-01",
+                    variant_kind="temporary",
+                    content=IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="1",
+                        text="temporary parent",
+                    ),
+                    source=parent_source,
+                ),
+            ),
+        ),
+        child_addr: ProvisionTimeline(
+            address=child_addr,
+            versions=(
+                ProvisionVersion(
+                    effective="2020-01-01",
+                    enacted="2020-01-01",
+                    expires="2021-01-01",
+                    variant_kind="temporary",
+                    content=IRNode(
+                        kind=IRNodeKind.SUBSECTION,
+                        label="1",
+                        text="temporary child",
+                    ),
+                    source=child_source,
+                ),
+            ),
+        ),
+    }
+
+    result = materialize_pit_ex(timelines, "2022-01-01")
+
+    assert tuple(tombstone.address for tombstone in result.tombstones) == (parent_addr,)
 
 
 def test_materialize_pit_restores_base_owned_permanent_amendment_after_temporary_chain() -> None:
@@ -9290,6 +9688,101 @@ def test_compile_timelines_renumber_wave_resolves_unique_descendants_from_parent
         ("5", "old fourth"),
         ("6", "old fifth"),
     ]
+
+
+def test_compile_timelines_renumber_wave_binds_absent_transit_from_typed_history() -> None:
+    """A same-wave transit source may be absent until its predecessor lands."""
+
+    def paragraph(label: str) -> LegalAddress:
+        return LegalAddress(
+            path=(("section", "1"), ("paragraph", label))
+        )
+
+    base = IRStatute(
+        statute_id="test/renumber-history-source",
+        title="Renumber history source",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.PARAGRAPH,
+                            label="1",
+                            text="original occupant",
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    source = OperationSource(
+        statute_id="2020/1",
+        enacted="2020-01-01",
+        effective="2020-01-01",
+    )
+    ops, temporal_events = _with_explicit_temporal_authority(
+        base,
+        [
+            LegalOperation(
+                op_id="renumber-1-to-2",
+                sequence=1,
+                action=StructuralAction.RENUMBER,
+                target=paragraph("1"),
+                destination=paragraph("2"),
+                source=source,
+            ),
+            LegalOperation(
+                op_id="renumber-2-to-3",
+                sequence=2,
+                action=StructuralAction.RENUMBER,
+                target=paragraph("2"),
+                destination=paragraph("3"),
+                source=source,
+            ),
+        ],
+    )
+    migration_events = (
+        MigrationEvent(
+            event_id="mig:2020/1:1-to-2",
+            kind="renumber",
+            from_address=paragraph("1"),
+            to_address=paragraph("2"),
+            effective="2020-01-01",
+            source_statute="2020/1",
+        ),
+        MigrationEvent(
+            event_id="mig:2020/1:2-to-3",
+            kind="renumber",
+            from_address=paragraph("2"),
+            to_address=paragraph("3"),
+            effective="2020-01-01",
+            source_statute="2020/1",
+        ),
+    )
+    issues: list[TimelineIssue] = []
+    timelines = compile_timelines(
+        base,
+        ops,
+        base_date="2019-01-01",
+        temporal_events=temporal_events,
+        migration_events=migration_events,
+        issue_sink=issues,
+    )
+
+    active = select_active_version(timelines[paragraph("3")], "2020-01-01")
+    assert active is not None and active.content is not None
+    assert active.content.text == "original occupant"
+    binding = next(
+        issue
+        for issue in issues
+        if issue.kind == "renumber_source_bound_from_migration_history"
+    )
+    assert binding.address == paragraph("2")
+    assert binding.witness_event_ids == ("mig:2020/1:1-to-2",)
+    assert binding.blocking is False
 
 
 def test_later_renumber_uses_newer_parent_snapshot_without_dependency() -> None:

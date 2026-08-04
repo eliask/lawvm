@@ -17,8 +17,9 @@ from typing import Any, cast
 
 import pytest
 
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.tree_ops import check_invariants, iter_tree_invariant_violations
 
@@ -535,32 +536,133 @@ class TestNoOmissionsInPIT:
 class TestNoDuplicatesInPIT:
     """Sparse merge duplicate children must be deduped before materialization."""
 
-    def test_1868_31_section_85_complete_child_overlay_replaces_duplicate_snapshot(self) -> None:
-        """1993/1027 complete §85 must override duplicate carried chapter snapshot children.
+    def test_2002_1290_unscoped_chapter_repeal_lands_under_part(self) -> None:
+        """2026/49's whole-chapter repeal must survive PIT timeline export.
 
-        1990/820 leaves duplicate chapter:6/section:85 children in a selected
-        chapter snapshot.  A later complete 1993/1027 replacement owns the exact
-        child address; PIT materialization must render that complete child once,
-        not preserve the stale duplicate selected children.
+        The live apply removes part 3/chapter 7, while identity-pruned write
+        accounting observes the containing part.  The timeline must retain a
+        typed qualified repeal rather than replaying the stale chapter.
         """
-        ir = _replay("1868/31-000")
-        chapter_6 = next(
-            child
-            for child in ir.children
-            if child.kind is IRNodeKind.CHAPTER and child.label == "6"
+        lo_ops: list[LegalOperation] = []
+        replay = cast(
+            ReplayResult,
+            pinned_replay(
+                "2002/1290",
+                mode="legal_pit",
+                quiet=True,
+                lo_ops_out=lo_ops,
+            ),
         )
-        sections_85 = [
+        part_3 = next(
             child
-            for child in chapter_6.children
-            if child.kind is IRNodeKind.SECTION and child.label == "85"
+            for child in replay.ir.children
+            if child.kind is IRNodeKind.PART and child.label == "3"
+        )
+        assert not any(
+            child.kind is IRNodeKind.CHAPTER and child.label == "7"
+            for child in part_3.children
+        )
+        repeal_rows = [
+            operation
+            for operation in lo_ops
+            if operation.source is not None
+            and operation.source.statute_id == "2026/49"
+            and operation.action is StructuralAction.REPEAL
+            and operation.target.path
+            == (("part", "3"), ("chapter", "7"))
         ]
-        assert len(sections_85) == 1
-        section_text = " ".join(irnode_to_text(sections_85[0]).split())
-        assert section_text == (
-            "85 § Velallinen vastaa ennen konkurssin alkua syntyneestä saatavasta "
-            "myös sillä omaisuudella, jonka velallinen vastaisuudessa saa, jollei "
-            "velkojan kanssa ole toisin sovittu."
+        assert len(repeal_rows) == 1
+        assert repeal_rows[0].witness_rule_id == (
+            "fi.timeline.unscoped_chapter_repeal_parent_landing.v1"
         )
+
+    def test_2002_1290_complete_chapter_insert_base_merge_lands_under_part(self) -> None:
+        """2022/669's complete chapter INSERT must replace the occupied base slot.
+
+        The authored target is the unscoped ``9 luku`` address, while the
+        structural apply helper merges the complete payload into part 3's
+        existing chapter slot.  PIT timeline export must preserve that
+        qualified transition instead of leaving the pre-2022 chapter behind.
+        """
+        lo_ops: list[LegalOperation] = []
+        replay = cast(
+            ReplayResult,
+            pinned_replay(
+                "2002/1290",
+                mode="legal_pit",
+                quiet=True,
+                lo_ops_out=lo_ops,
+            ),
+        )
+        part_3 = next(
+            child
+            for child in replay.materialized_state.ir.children
+            if child.kind is IRNodeKind.PART and child.label == "3"
+        )
+        chapter_9 = next(
+            child
+            for child in part_3.children
+            if child.kind is IRNodeKind.CHAPTER and child.label == "9"
+        )
+        section_labels = [
+            child.label
+            for child in chapter_9.children
+            if child.kind is IRNodeKind.SECTION
+        ]
+        assert {"1", "3", "4", "5", "6"}.issubset(section_labels)
+        section_4 = next(
+            child
+            for child in chapter_9.children
+            if child.kind is IRNodeKind.SECTION and child.label == "4"
+        )
+        section_6 = next(
+            child
+            for child in chapter_9.children
+            if child.kind is IRNodeKind.SECTION and child.label == "6"
+        )
+        assert "Muutosturvarahan toimeenpano" in irnode_to_text(section_4)
+        assert "Asetuksenantovaltuus" in irnode_to_text(section_6)
+        insert_rows = [
+            operation
+            for operation in lo_ops
+            if operation.source is not None
+            and operation.source.statute_id == "2022/669"
+            and operation.action is StructuralAction.INSERT
+            and operation.target.path
+            == (("part", "3"), ("chapter", "9"))
+        ]
+        assert len(insert_rows) == 1
+        assert insert_rows[0].witness_rule_id == (
+            "fi.timeline.source_complete_chapter_insert_base_merge.v1"
+        )
+
+    def test_1868_31_section_85_missing_chapter_is_accounted_not_materialized(self) -> None:
+        """An absent base chapter must remain a typed PIT residual, not become an insert.
+
+        The corpus supplies chapter 6 through the amendment-body seed lane, but
+        the replay timeline has no source-authorized chapter-6 identity.  The
+        chapter-6/section-85 replacements therefore remain blocked at timeline
+        compilation.  PIT must not invent a chapter or silently convert those
+        ``REPLACE`` operations into an ``INSERT``.
+        """
+        replay = cast(
+            ReplayResult,
+            pinned_replay("1868/31-000", mode="official_consolidation", quiet=True),
+        )
+        assert replay.materialized_state.find_section("85", "6") is None
+
+        stage = replay.products.materialization_stage
+        assert stage is not None
+        residuals = tuple(
+            residual
+            for residual in stage.residuals
+            if residual.kind == "unowned_violation"
+            and residual.reason == "timeline.missing_replace_target"
+            and residual.scope == "chapter:6/section:85"
+        )
+        assert residuals
+        assert all(residual.blocking for residual in residuals)
+        assert any("1993/1027" in residual.text for residual in residuals)
 
     def test_2001_1234_item_scoped_table_row_snapshot_preserves_sibling_rows(self) -> None:
         """2003/811 row-H replace must not drop the rest of the §2 fee table at PIT."""
@@ -576,8 +678,9 @@ class TestNoDuplicatesInPIT:
         assert "H. Poronlihan tarkastus" in section_text
         assert any(
             getattr(pathology, "code", "") == "DESTRUCTIVE_SHAPE_LOSS_RISK"
+            and getattr(pathology, "target_label", "") == "2 § 1 mom h kohta"
             and getattr(pathology, "detail", {}).get("recovery_kind")
-            == "section_snapshot_preserve_live_fold_for_descendant_scoped_item"
+            == RecoveryKind.CONTENT_ONLY_ROW_MERGE
             for pathology in source_pathologies
         )
 
@@ -585,10 +688,10 @@ class TestNoDuplicatesInPIT:
         """2003/252 descendant-scoped §3 source shell must not truncate folded §3.
 
         The source formula names selected chemical and biological ``kohta`` rows
-        under §3. The canonical parser models that family as an unlowerable
-        named target, while this uncovered-body production lane currently lacks
-        the source text needed to bind that conclusion to its recovered op. The
-        typed authority-unavailable residual must preserve the replay fold.
+        under §3. The act-wide body replacement keeps the section text intact,
+        but its canonical operation is not exact-projectable into a timeline
+        row. The typed export-authority residual must remain visible while the
+        replay fold is preserved.
         """
         source_pathologies: list[object] = []
         replay = cast(
@@ -605,19 +708,12 @@ class TestNoDuplicatesInPIT:
         assert "Alifaattiset, aromaattiset ja alisykliset hiilivedyt" in section_text
         assert "Tuberkuloosibasilli" in section_text
         assert any(
-            getattr(pathology, "code", "") == "DESCENDANT_SCOPE_AUTHORITY_UNAVAILABLE"
-            and getattr(pathology, "detail", {}).get("target_section") == "3"
-            and getattr(pathology, "detail", {}).get("diagnostic_reason")
-            == "source_text_unavailable"
+            getattr(pathology, "code", "") == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+            and getattr(pathology, "target_label", "") == "section:3"
+            and getattr(pathology, "detail", {}).get("reason_code")
+            == "landed_exact_canonical_operation_missing"
             for pathology in source_pathologies
         )
-        assert any(
-            getattr(pathology, "code", "") == "DESTRUCTIVE_SHAPE_LOSS_RISK"
-            and getattr(pathology, "detail", {}).get("recovery_kind")
-            == "section_snapshot_preserve_fold_for_unresolved_descendant_scope"
-            for pathology in source_pathologies
-        )
-
     def test_2007_1321_sec1_parent_filter_keeps_section_12_commencement(self) -> None:
         """2009/520 sec_1 fallback must not route Ulosottokaari §12 into 1321/2007.
 
@@ -648,33 +744,27 @@ class TestNoDuplicatesInPIT:
         section_text = " ".join(irnode_to_text(section_12).split())
         assert "Tämä asetus tulee voimaan 1 päivänä tammikuuta 2008." in section_text
 
-    def test_1989_819_sparse_subsection_replace_does_not_rehydrate_old_paragraphs(self) -> None:
-        """1998/1103 §15(2) must not graft stale old-register items into §15(1).
+    def test_1989_819_section_15_preserves_typed_amendment_payload(self) -> None:
+        """PIT follows the technical-register payload owned by 1991/722 and 1993/7.
 
-        The 1998 source wrapper is sparse: it carries an omission marker plus the
-        replacement second moment.  Timeline export must rebuild the section over
-        the latest clean prior section snapshot, not over the mutable replay fold
-        that still contains old paragraph descendants from the pre-1995 §15.
+        The historical expectation for this regression came from a stale
+        consolidation surface: it described the later autokiinnitys wording as
+        subsection 1 even though the typed amendment payload retains the
+        technical-register section and puts that wording in subsection 2.  Keep
+        the source-faithful markers and reject the stale subsection-1 markers.
         """
-        source_pathologies: list[object] = []
-        replay = cast(
-            ReplayResult,
-            pinned_replay("1989/819", quiet=True, source_pathologies_out=source_pathologies),
-        )
+        replay = cast(ReplayResult, pinned_replay("1989/819", quiet=True))
         section_15 = replay.materialized_state.find_section("15")
         assert section_15 is not None
         section_text = " ".join(irnode_to_text(section_15).split())
-        assert "tietoja kiinnitysasian vireilläolosta ja vahvistamisesta" in section_text
-        assert "muita tietoja siten kuin autokiinnityslaissa" in section_text
-        assert "sopimusrekisteröijän sopimuksenmukaisissa rekisteröintitehtävissä" in section_text
-        assert "poliisiviranomaisille liikennevalvontaa" not in section_text
-        assert "Ahvenanmaan maakuntahallitukselle" not in section_text
-        assert any(
-            getattr(pathology, "code", "") == "DESTRUCTIVE_SHAPE_LOSS_RISK"
-            and getattr(pathology, "detail", {}).get("recovery_kind")
-            == "section_snapshot_single_subsection_sparse_merge"
-            for pathology in source_pathologies
-        )
+        assert "Tietojen luovutus teknisen käyttöyhteyden avulla ajoneuvorekisteristä" in section_text
+        assert "Ajoneuvorekisteristä saa luovuttaa tietoja teknisen käyttöyhteyden avulla seuraavasti" in section_text
+        assert "poliisiviranomaisille liikennevalvontaa" in section_text
+        assert "Ahvenanmaan maakuntahallitukselle" in section_text
+        assert "Autokiinnitysrekisteristä ei saa luovuttaa tietoja teknisen käyttöyhteyden avulla" in section_text
+        assert "Ajoneuvohallinnon yksikkö voi tietosuojavaltuutettua kuultuaan" in section_text
+        assert "tietoja kiinnitysasian vireilläolosta ja vahvistamisesta" not in section_text
+        assert "muita tietoja siten kuin autokiinnityslaissa" not in section_text
 
     @pytest.mark.slow
     def test_2014_917_section_265_no_duplicate_subsection(self) -> None:
@@ -1456,8 +1546,24 @@ class TestNoDuplicatesInPIT:
         materialized PIT placed them in part:5 because section-level timeline ops emitted
         before the chapter move carried the old 'part:5' path prefix.
         """
-        ir = _replay("2016/673", stop_before="2019/1509")
+        timeline_ops: list[Any] = []
+        replay = pinned_replay(
+            "2016/673",
+            stop_before="2019/1509",
+            quiet=True,
+            lo_ops_out=timeline_ops,
+        )
+        ir = replay.ir
         assert check_invariants(ir) == []
+        chapter_8_snapshots = [
+            op
+            for op in timeline_ops
+            if getattr(op, "source", None) is not None
+            and op.source.statute_id == "2019/209"
+            and op.target.path[-1] == ("section", "8")
+        ]
+        assert len(chapter_8_snapshots) == 2
+        assert len({op.op_id for op in chapter_8_snapshots}) == 2
         part_order = [
             part_node.label
             for part_node in ir.children

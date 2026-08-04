@@ -111,6 +111,11 @@ class RecoveryKind(StrEnum):
     SUBSECTION_REPLACE_UNLABELED_SPARSE_ITEM_MERGE = "subsection_replace_unlabeled_sparse_item_merge"
     UNCOVERED_SECTION_INSERT_SOURCE_OWNED_PART_CHAPTER_SCAFFOLD = "uncovered_section_insert_source_owned_part_chapter_scaffold"
     UNIQUE_ITEM_LABEL_SUBSECTION_FALLBACK = "unique_item_label_subsection_fallback"
+    # The uncovered ``kumotaan`` lane records the action as a recovery kind
+    # even though it does not authorize a replay fallback. Keep that
+    # discriminant in the same closed, serialization-stable vocabulary so the
+    # finding producer cannot smuggle a free string through the typed slot.
+    UNCOVERED_BODY_REPEAL = "repeal"
 
 
 class UnregisteredRecoveryKind(ValueError):

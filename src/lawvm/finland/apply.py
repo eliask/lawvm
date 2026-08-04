@@ -26,7 +26,10 @@ from lawvm.finland.apply_events import ApplyMutationEvent
 from lawvm.finland.apply_intent_facade import dispatch_apply_intent
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.ops import AmendmentOp, FailedOp, ResolvedOp, StrictProfile
-from lawvm.finland.apply_policy import FiSectionResolverAttemptRecorder
+from lawvm.finland.apply_policy import (
+    FiSectionResolverAttempt,
+    FiSectionResolverAttemptRecorder,
+)
 from lawvm.finland.standalone_targets import StandaloneSectionTargetsInput
 
 if TYPE_CHECKING:
@@ -95,6 +98,7 @@ def _apply_op_with_attempt_recorder(
     muutos_ir: Optional[IRNode],
     *,
     recorder: FiSectionResolverAttemptRecorder | None,
+    section_attempts_out: list[FiSectionResolverAttempt] | None = None,
     cross_ir: Optional[IRNode] = None,
     amend_sub_ir: Optional[IRNode] = None,
     slot_assignment: "SubsectionSlotAssignmentResult | None" = None,
@@ -136,4 +140,5 @@ def _apply_op_with_attempt_recorder(
         strict_profile=strict_profile,
         write_audits_out=write_audits_out,
         _section_attempt_recorder=recorder,
+        _section_attempts_out=section_attempts_out,
     )

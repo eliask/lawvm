@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.provenance import MigrationEvent
+from lawvm.core.provision_identity import IntrinsicIdentityResidual
 from lawvm.core.timeline import current_address_from_migration_events
 
 
@@ -105,6 +106,20 @@ class IdentityLedger:
             original_address,
             self.events,
             as_of_date=as_of_date,
+        )
+
+    @property
+    def intrinsic_identity_residuals(self) -> tuple[IntrinsicIdentityResidual, ...]:
+        """Expose the missing intrinsic binding without guessing one.
+
+        The replay migration event remains the source of address continuity.
+        This separate evidence lane makes the identity migration denominator
+        inspectable and is deliberately never consulted by address resolution.
+        """
+
+        return tuple(
+            IntrinsicIdentityResidual.from_migration_event(event)
+            for event in self.events
         )
 
 

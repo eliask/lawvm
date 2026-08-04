@@ -70,6 +70,7 @@ def test_record_carries_all_contract_fields() -> None:
         "old_parser_forced",
     )
     assert "grammar_decline_reason" in record
+    assert "grammar_decline_evidence" in record
     assert "used_legacy_fallback" in record
 
     # (3) OLD-vs-NEW comparison present and well-formed.
@@ -101,6 +102,7 @@ def test_json_mode_serializes(capsys) -> None:
     parsed = json.loads(out)
     assert parsed["statute_id"] == KNOWN_SID
     assert "parser_lane" in parsed
+    assert "grammar_decline_evidence" in parsed
     assert "totality" in parsed
 
 

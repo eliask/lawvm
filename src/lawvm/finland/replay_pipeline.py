@@ -33,6 +33,7 @@ from lawvm.core.write_receipt import WriteReceipt
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE, OBSERVATION_ROLE, PhaseResult
 from lawvm.core.replay_contracts import ReplayCheckpoint, ReplayCheckpointCallback
 from lawvm.core.tree_ops import resort_children as _resort_children
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.finland.amendment_selection import AmendmentSourcePathology
 from lawvm.finland.apply_events import ApplyMutationEvent
 from lawvm.finland.chapter_seed import ChapterSeedDiagnostic
@@ -1093,7 +1094,13 @@ def execute_replay_plan(
                 covered_expiry_signatures=frozenset(
                     (
                         str(event.group_id or ""),
-                        str(next(iter(event.scope.exact_addresses or ()), "") or ""),
+                        (
+                            legal_address_identity_token(
+                                next(iter(event.scope.exact_addresses))
+                            )
+                            if event.scope.exact_addresses
+                            else ""
+                        ),
                         str(event.expires or ""),
                     )
                     for event in signals.temporal_events

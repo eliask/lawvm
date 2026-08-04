@@ -174,9 +174,10 @@ def read_op_execution_authorization(
     simply hands the seam whatever typed :class:`ExecutionAuthorization` proof the
     op carries (``None`` when the op carries none). A frontend that MINTS proofs
     onto its ops wires this onto its ``ApplyProfile.authorization_resolver``; the
-    EV-05 observe gate then goes QUIET for every op carrying a proof with a
-    non-empty ``authorization_rule_id`` and fires only on the genuinely
-    unauthorized residue. This is the carrier-read seam the audit registry's #2
+    EV-05 observe gate then goes QUIET only for every op carrying a proof with a
+    non-empty ``authorization_rule_id`` and both explicit authority booleans set
+    to ``True``; a blocked proof with a rule id remains visible as residue. This
+    is the carrier-read seam the audit registry's #2
     item and ``notes/CROSS_JURISDICTION_PARITY.md`` name as the EV-05 closure
     prerequisite ("a proof carrier on core/ir.LegalOperation — a framework
     change"). The kernel reads the carrier; it never fabricates a proof (§2.10
@@ -960,9 +961,11 @@ def _execution_authorization_observe(
     OV-01) hoisted to the kernel from FI's per-frontend
     ``_gate_execution_authorization_at_op``. ``profile.authorization_resolver``
     answers ``(op) -> ExecutionAuthorization | None``; an op that resolves an
-    authorization with a non-empty ``authorization_rule_id`` met the closure and
-    emits nothing. Otherwise — the ~100% common case today, because no op carries
-    a proof — one non-blocking ``EVID.REPLAY_AUTHORIZATION_PROOF_OBSERVED``
+    authorization with a non-empty rule id AND explicit ``executable=True`` /
+    ``effect_execution_authorization=True`` met the closure and emits nothing.
+    A rule id on a blocked/non-authorized proof is still a firewall-hole witness.
+    Otherwise — the ~100% common case today, because no op carries a proof — one
+    non-blocking ``EVID.REPLAY_AUTHORIZATION_PROOF_OBSERVED``
     observation witnesses the firewall hole.
 
     The returned findings are role=observation, ``blocking=False``, and are
@@ -973,10 +976,17 @@ def _execution_authorization_observe(
     observe-first; EV-04 observation-is-not-authority).
     """
     authorization = profile.authorization_resolver(op)
-    if authorization is not None and authorization.authorization_rule_id:
-        # The op resolves an execution-authorization rule; closure met, no
-        # observation. (Increment 2 promotes the no-proof case to the strict
-        # block ``EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED`` per profile.)
+    if (
+        authorization is not None
+        and authorization.authorization_rule_id
+        and authorization.executable is True
+        and authorization.effect_execution_authorization is True
+    ):
+        # The op resolves a replay-authorized execution rule; closure met, no
+        # observation. A blocked/non-authorized carrier remains visible even if
+        # it has a rule id, so a status string cannot masquerade as authority.
+        # (Increment 2 promotes the no-proof case to the strict block
+        # ``EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED`` per profile.)
         return ()
     return (
         Finding(

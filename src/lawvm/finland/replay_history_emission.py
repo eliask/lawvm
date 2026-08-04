@@ -105,6 +105,18 @@ FI_PERMANENT_SECTION_REINSERT_PROOF_RULE_ID = (
 FI_SOURCE_COMPLETE_CHAPTER_INSERT_PARENT_LANDING_RULE_ID = (
     "fi.timeline.source_complete_chapter_insert_parent_landing.v1"
 )
+FI_SOURCE_COMPLETE_CHAPTER_INSERT_BASE_MERGE_RULE_ID = (
+    "fi.timeline.source_complete_chapter_insert_base_merge.v1"
+)
+FI_SOURCE_COMPLETE_CHAPTER_REPLACE_PARENT_LANDING_RULE_ID = (
+    "fi.timeline.source_complete_chapter_replace_parent_landing.v1"
+)
+FI_UNSCOPED_CHAPTER_REPEAL_PARENT_LANDING_RULE_ID = (
+    "fi.timeline.unscoped_chapter_repeal_parent_landing.v1"
+)
+FI_SOURCE_COMPLETE_CHAPTER_REPLACE_OMISSION_REPEAL_RULE_ID = (
+    "fi.timeline.source_complete_chapter_replace_omission_repeal.v1"
+)
 FI_VTS_REPEAL_PLACEHOLDER_PARSE_RULE_ID = "fi.repeal_vts_voimaantulo"
 
 
@@ -145,6 +157,59 @@ class _SourceCompleteChapterInsertProof:
     apply_sequence: int
 
     rule_id: str = FI_SOURCE_COMPLETE_CHAPTER_INSERT_PARENT_LANDING_RULE_ID
+
+
+@dataclass(frozen=True, slots=True)
+class _SourceCompleteChapterInsertBaseMergeProof:
+    """Typed proof that an unscoped chapter INSERT replaced its base slot."""
+
+    target_path: tuple[tuple[str, str], ...]
+    parent_path: tuple[tuple[str, str], ...]
+    payload: IRNode
+    source: OperationSource
+    template: _LegalOperation
+    apply_sequence: int
+
+    rule_id: str = FI_SOURCE_COMPLETE_CHAPTER_INSERT_BASE_MERGE_RULE_ID
+
+
+@dataclass(frozen=True, slots=True)
+class _SourceCompleteChapterReplaceProof:
+    """Typed proof that a complete chapter REPLACE landed through its part."""
+
+    target_path: tuple[tuple[str, str], ...]
+    parent_path: tuple[tuple[str, str], ...]
+    omitted_child_paths: tuple[tuple[tuple[str, str], ...], ...]
+    payload: IRNode
+    source: OperationSource
+    template: _LegalOperation
+    apply_sequence: int
+
+    rule_id: str = FI_SOURCE_COMPLETE_CHAPTER_REPLACE_PARENT_LANDING_RULE_ID
+
+
+@dataclass(frozen=True, slots=True)
+class _UnscopedChapterRepealProof:
+    """Typed proof that an unscoped chapter repeal landed through its part."""
+
+    target_path: tuple[tuple[str, str], ...]
+    parent_path: tuple[tuple[str, str], ...]
+    source: OperationSource
+    template: _LegalOperation
+    apply_sequence: int
+
+    rule_id: str = FI_UNSCOPED_CHAPTER_REPEAL_PARENT_LANDING_RULE_ID
+
+
+def _stamp_complete_chapter_payload(payload: IRNode) -> IRNode:
+    """Carry the typed complete-child ownership into a chapter timeline row."""
+
+    attrs = dict(payload.attrs)
+    attrs["lawvm_tail_policy"] = "replace_if_target_scope_requires"
+    attrs["lawvm_payload_completeness_kind"] = "complete"
+    if attrs == payload.attrs:
+        return payload
+    return dc_replace(payload, attrs=attrs)
 
 
 def _mutation_boundary_failure_reason(
@@ -610,6 +675,7 @@ _EXACT_DESCENDANT_RECOVERY_KINDS: frozenset[RecoveryKind] = frozenset(
         RecoveryKind.SUBSECTION_REPLACE_SPARSE_OMISSION_ITEM_MERGE,
         RecoveryKind.SUBSECTION_REPLACE_STANDALONE_TAIL_APPEND,
         RecoveryKind.SUBSECTION_REPLACE_STANDALONE_TAIL_SIBLING_PRUNE,
+        RecoveryKind.SHARED_TAIL_ITEM_REPLACE_SANITIZE,
     }
 )
 _EXACT_ANCESTOR_PROJECTION_RECOVERY_KINDS: frozenset[RecoveryKind] = frozenset(
@@ -635,6 +701,9 @@ _EXACT_SUBPARAGRAPH_RECOVERY_RULES: frozenset[str] = frozenset(
 
 EXACT_SUBPARAGRAPH_RECOVERY_PROJECTION_RULE_ID = (
     "fi.timeline.exact_subparagraph_recovery_projection.v1"
+)
+ITEM_JOHD_RECOVERY_PROJECTION_RULE_ID = (
+    "fi.timeline.item_johd_recovery_projection.v1"
 )
 
 
@@ -694,6 +763,31 @@ def _qualify_resolved_path_with_group(
     resolved_parent = resolved[:-1]
     if _path_has_suffix(group_path, resolved_parent):
         return group_path + (resolved[-1],)
+    return resolved
+
+
+def _qualify_descendant_path_with_group(
+    resolved: tuple[tuple[str, str], ...],
+    path_hint: tuple[tuple[str, str], ...] | None,
+) -> tuple[tuple[str, str], ...]:
+    """Attach a validated group prefix to an unscoped descendant target."""
+
+    if not resolved or not path_hint:
+        return resolved
+    section_index = next(
+        (
+            index
+            for index, (kind, _label) in enumerate(resolved)
+            if kind == "section"
+        ),
+        None,
+    )
+    if section_index is None:
+        return resolved
+    resolved_host = resolved[: section_index + 1]
+    group_path = _normalize_receipt_path_for_comparison(path_hint)
+    if _path_has_suffix(group_path, resolved_host):
+        return group_path + resolved[section_index + 1 :]
     return resolved
 
 
@@ -758,6 +852,11 @@ def _canonical_lo_binding_failure_reason(
         expected_target_path,
         template_target_path,
         path_hint=path_hint,
+    ) and not _root_level_descendant_fallback_target_matches(
+        rop,
+        expected_target_path=expected_target_path,
+        template_target_path=template_target_path,
+        path_hint=path_hint,
     ):
         return "canonical_operation_target_identity_mismatch"
 
@@ -821,6 +920,46 @@ def _canonical_lo_binding_failure_reason(
         ):
             return "canonical_operation_destination_identity_mismatch"
     return None
+
+
+def _root_level_descendant_fallback_target_matches(
+    rop: ResolvedOp,
+    *,
+    expected_target_path: tuple[tuple[str, str], ...],
+    template_target_path: tuple[tuple[str, str], ...],
+    path_hint: tuple[tuple[str, str], ...] | None,
+) -> bool:
+    """Match a source chapter target to a proved root-level child landing."""
+
+    scope = rop.resolved_scope_confidence
+    if (
+        scope is None
+        or scope.is_explicit
+        or not path_hint
+        or not expected_target_path
+        or not template_target_path
+        or any(kind == "chapter" for kind, _label in expected_target_path)
+        or not any(kind == "chapter" for kind, _label in template_target_path)
+        or len(expected_target_path) < 2
+        or template_target_path[-len(expected_target_path) :] != expected_target_path
+    ):
+        return False
+    section_index = next(
+        (
+            index
+            for index, (kind, _label) in enumerate(expected_target_path)
+            if kind == "section"
+        ),
+        None,
+    )
+    if section_index is None or section_index == len(expected_target_path) - 1:
+        return False
+    normalized_hint = _normalize_receipt_path_for_comparison(path_hint)
+    expected_host = expected_target_path[: section_index + 1]
+    return bool(normalized_hint) and (
+        normalized_hint == expected_host
+        or _path_has_suffix(expected_host, normalized_hint)
+    )
 
 
 def _declared_move_replace_payload(rop: ResolvedOp) -> IRNode | None:
@@ -1261,6 +1400,25 @@ def emit_granular_subsection_timeline_ops(
             first_group.target_chapter,
             first_group.target_part,
         )
+    if (
+        sec_path is None
+        and first_group.target_chapter
+        and path_hint
+        and first.resolved_scope_confidence is not None
+        and not first.resolved_scope_confidence.is_explicit
+    ):
+        # Apply already proved a carried chapter scope fallback and refreshed
+        # the group hint to the live root-level section.  Reuse that typed hint
+        # for publication; re-running the stale chapter-scoped lookup here
+        # would discard an authorized write and manufacture a refusal.
+        sec_path = _valid_target_group_path_hint(
+            state,
+            first_group.unit_kind,
+            first_group.target_norm,
+            None,
+            first_group.target_part,
+            path_hint,
+        )
     if sec_path is None:
         if source_pathologies_out is not None:
             source_pathologies_out.extend(
@@ -1496,10 +1654,17 @@ def emit_granular_subsection_timeline_ops(
             continue
         if descendant_kind == "section_intro":
             payload = target_state.after_node
-        ancestor_projection_state = _exact_ancestor_recovery_projection_state(
-            evidence,
-            receipt,
-            target_path,
+        ancestor_projection_state = (
+            None
+            if receipt.recovery_rule_ids
+            == (
+                SectionPathResolutionReason.LIVE_UNIQUE_GLOBAL_FALLBACK.value,
+            )
+            else _exact_ancestor_recovery_projection_state(
+                evidence,
+                receipt,
+                target_path,
+            )
         )
         is_recovery = bool(receipt.recovery_rule_ids)
         is_post_repeal_item_shift = (
@@ -1819,7 +1984,10 @@ def _exact_subparagraph_recovery_projection(
     ):
         return None, "exact_subparagraph_recovery_shape_invalid"
     recovery_rule_id = recovery_rule_ids[0]
-    target_path = _normalize_receipt_path_for_comparison(tuple(address.path))
+    target_path = _qualify_descendant_path_with_group(
+        _normalize_receipt_path_for_comparison(tuple(address.path)),
+        path_hint,
+    )
     if (
         not target_path
         or target_path[-1][0] != "subparagraph"
@@ -1839,13 +2007,26 @@ def _exact_subparagraph_recovery_projection(
         return None, "exact_subparagraph_recovery_write_identity_mismatch"
     if receipt.action != str(rop.resolved_action_type).lower():
         return None, "exact_subparagraph_recovery_receipt_action_mismatch"
-    if receipt.bound_target_path != target_path:
+    if receipt.bound_target_path is None:
+        return None, "exact_subparagraph_recovery_bound_target_missing"
+    bound_target_path = _normalize_receipt_path_for_comparison(
+        tuple(receipt.bound_target_path)
+    )
+    if not _scoped_path_matches(
+        target_path,
+        bound_target_path,
+        path_hint=path_hint,
+    ):
         return None, "exact_subparagraph_recovery_bound_target_mismatch"
     if receipt.landed_primary_path is None:
         return None, "exact_subparagraph_recovery_landed_target_missing"
     landed_path = receipt.landed_primary_path
     if not (
         landed_path == target_path
+        or (
+            len(landed_path) == len(target_path) + 1
+            and landed_path[: len(target_path)] == target_path
+        )
         or (
             len(landed_path) == len(target_path) - 1
             and target_path[:-1] == landed_path
@@ -1971,6 +2152,186 @@ def _exact_subparagraph_recovery_projection(
         ),
         None,
     )
+
+
+def _exact_item_johd_recovery_projections(
+    rop: ResolvedOp,
+    evidence: AppliedGroupMemberEvidence,
+    *,
+    source: OperationSource,
+    amendment_id: str,
+    path_hint: tuple[tuple[str, str], ...] | None,
+) -> tuple[tuple[_ExactSubparagraphRecoveryProjection, ...], str | None]:
+    """Project the direct children carried by an item-intro recovery.
+
+    FI's item-intro apply helper can receive a source paragraph snapshot that
+    contains both the replacement intro and newly authored alakohtas.  The
+    physical write is the containing paragraph, but a paragraph snapshot is
+    not safe timeline authority: preserved siblings would be overwritten by a
+    PIT overlay.  This proof therefore reconstructs the helper's named merge
+    from the typed before/after trees and emits one exact child row per changed
+    intro/subparagraph.  The later explicit child operations in a compound
+    amendment are then correctly accounted as no-write passes when their
+    payload is already present.
+    """
+
+    recovery_rule = RecoveryKind.ITEM_JOHD_CLAIMED_SUBPARAGRAPH_MERGE.value
+    receipt = evidence.write_receipt
+    audit = evidence.write_audit
+    address = rop.resolved_target_address
+    template = rop.op.lo
+    if receipt is None or receipt.recovery_rule_ids != (recovery_rule,):
+        return (), None
+    if (
+        audit is None
+        or address is None
+        or address.special is not FacetKind.INTRO
+        or rop.resolved_target_subitem_label is not None
+        or template is None
+        or template.parse_witness is None
+    ):
+        return (), "exact_item_johd_recovery_shape_invalid"
+    target_path = _normalize_receipt_path_for_comparison(tuple(address.path))
+    if not target_path or target_path[-1][0] != "paragraph":
+        return (), "exact_item_johd_recovery_target_shape_invalid"
+    if evidence.disposition != "APPLIED":
+        return (), "exact_item_johd_recovery_apply_not_applied"
+    if receipt.op_id != (rop.op_id or "") or audit.op_id != receipt.op_id:
+        return (), "exact_item_johd_recovery_write_identity_mismatch"
+    if receipt.action != "replace" or receipt.bound_target_path != target_path:
+        return (), "exact_item_johd_recovery_receipt_target_mismatch"
+    if receipt.landed_primary_path != target_path:
+        return (), "exact_item_johd_recovery_landed_target_mismatch"
+    if (
+        receipt.declared_footprint != (target_path,)
+        or receipt.replaced_paths != (target_path,)
+        or receipt.created_paths
+        or receipt.removed_paths
+        or receipt.consumed_paths
+        or receipt.renumbered_paths
+        or receipt.placeholder_created_paths
+        or receipt.placeholder_consumed_paths
+        or receipt.migration_rule_ids
+        or receipt.fallback_rule_ids
+    ):
+        return (), "exact_item_johd_recovery_receipt_shape_invalid"
+    if audit.audit_status not in {"clean", "qualified"}:
+        return (), "exact_item_johd_recovery_audit_not_authorized"
+    if audit.undeclared_paths or audit.unobserved_declared_paths:
+        return (), "exact_item_johd_recovery_audit_account_mismatch"
+    if evidence.boundary_account.disposition is not FiMutationBoundaryDisposition.CLEAR:
+        return (), "exact_item_johd_recovery_mutation_boundary_violation"
+    binding_reason = _canonical_lo_binding_failure_reason(
+        rop,
+        expected_target_path=target_path,
+        source=source,
+        expected_amendment_id=amendment_id,
+        path_hint=path_hint,
+        expected_target_special=FacetKind.INTRO,
+    )
+    if binding_reason is not None:
+        return (), f"exact_item_johd_recovery_{binding_reason}"
+    if (
+        set(receipt.pre_hashes)
+        != {receipt_address_string(path) for path in receipt.declared_footprint}
+        or set(receipt.post_hashes)
+        != {receipt_address_string(path) for path in receipt.declared_footprint}
+    ):
+        return (), "exact_item_johd_recovery_hash_account_shape_invalid"
+    before_tree = evidence.full_tree_before
+    after_tree = evidence.full_tree_after
+    if before_tree is None or after_tree is None:
+        return (), "exact_item_johd_recovery_full_tree_witness_missing"
+    before_parent = _resolve_canonical_receipt_path(before_tree, target_path)
+    after_parent = _resolve_canonical_receipt_path(after_tree, target_path)
+    if before_parent is None or after_parent is None:
+        return (), "exact_item_johd_recovery_parent_state_missing"
+    if before_parent.kind is not IRNodeKind.PARAGRAPH or after_parent.kind is not IRNodeKind.PARAGRAPH:
+        return (), "exact_item_johd_recovery_parent_kind_invalid"
+
+    source_parent = _find_amend_paragraph(
+        target_path[-1][1],
+        rop.resolved_amend_sub_ir(),
+        rop.muutos_ir,
+    )
+    if source_parent is None:
+        return (), "exact_item_johd_recovery_source_parent_missing"
+    source_children: dict[tuple[str, str], IRNode] = {}
+    for child in source_parent.children:
+        if child.kind is IRNodeKind.SUBPARAGRAPH and child.label:
+            source_children[(child.kind.value, normalized_label_key(child.label))] = child
+        elif child.kind in {IRNodeKind.INTRO, IRNodeKind.CONTENT} and child.label is None:
+            intro = (
+                child
+                if child.kind is IRNodeKind.INTRO
+                else dc_replace(child, kind=IRNodeKind.INTRO)
+            )
+            source_children[(IRNodeKind.INTRO.value, "")] = intro
+    before_children = {
+        (child.kind.value, normalized_label_key(child.label or "")): child
+        for child in before_parent.children
+        if child.kind in {IRNodeKind.INTRO, IRNodeKind.CONTENT, IRNodeKind.SUBPARAGRAPH}
+    }
+    changed_keys = tuple(
+        (child.kind.value, normalized_label_key(child.label or ""))
+        for child in after_parent.children
+        if child.kind in {IRNodeKind.INTRO, IRNodeKind.CONTENT, IRNodeKind.SUBPARAGRAPH}
+        and before_children.get((child.kind.value, normalized_label_key(child.label or ""))) != child
+    )
+    if not changed_keys:
+        return (), "exact_item_johd_recovery_changed_child_account_empty"
+    expected_children = list(before_parent.children)
+    for key, payload in source_children.items():
+        matching_index = next(
+            (
+                index
+                for index, child in enumerate(expected_children)
+                if child.kind.value == key[0]
+                and normalized_label_key(child.label or "") == key[1]
+            ),
+            None,
+        )
+        if matching_index is None:
+            expected_children.append(payload)
+        else:
+            expected_children[matching_index] = payload
+    expected_parent = dc_replace(before_parent, children=tuple(expected_children))
+    if after_parent != expected_parent:
+        return (), "exact_item_johd_recovery_full_tree_transition_mismatch"
+
+    projections: list[_ExactSubparagraphRecoveryProjection] = []
+    for child in after_parent.children:
+        if child.kind not in {IRNodeKind.INTRO, IRNodeKind.CONTENT, IRNodeKind.SUBPARAGRAPH}:
+            continue
+        key = (child.kind.value, normalized_label_key(child.label or ""))
+        if key not in changed_keys:
+            continue
+        payload = source_children.get(key)
+        if payload is None or payload != child:
+            return (), "exact_item_johd_recovery_source_child_mismatch"
+        child_path = target_path + ((child.kind.value, child.label or ""),)
+        projections.append(
+            _ExactSubparagraphRecoveryProjection(
+                target_path=child_path,
+                payload=payload,
+                action=(
+                    StructuralAction.INSERT
+                    if key not in before_children
+                    else StructuralAction.REPLACE
+                ),
+                recovery_rule_id=recovery_rule,
+            )
+        )
+    if not projections:
+        return (), "exact_item_johd_recovery_projection_account_empty"
+    audit_reason = _landed_audit_account_failure_reason(
+        receipt,
+        audit,
+        authorized_rule_ids=frozenset({recovery_rule}),
+    )
+    if audit_reason is not None:
+        return (), f"exact_item_johd_recovery_{audit_reason}"
+    return tuple(projections), None
 
 
 def _exact_sparse_parent_child_recovery_projections(
@@ -2179,6 +2540,74 @@ def emit_landed_recovery_timeline_ops(
         receipt = evidence.write_receipt
         audit = evidence.write_audit
         source = _timeline_source_for_rop(rop, group_source)
+        item_johd_projections, item_johd_reason = (
+            _exact_item_johd_recovery_projections(
+                rop,
+                evidence,
+                source=source,
+                amendment_id=amendment_id,
+                path_hint=path_hint,
+            )
+        )
+        if item_johd_reason is not None:
+            if source_pathologies_out is not None:
+                source_pathologies_out.append(
+                    build_timeline_export_authority_unresolved_pathology(
+                        source_statute=source.statute_id,
+                        target_path=(
+                            _normalize_receipt_path_for_comparison(
+                                tuple(rop.resolved_target_address.path)
+                            )
+                            if rop.resolved_target_address is not None
+                            else ()
+                        ),
+                        op_id=rop.op_id or "",
+                        reason_code=item_johd_reason,
+                        source_clause=source.raw_text,
+                    )
+                )
+            continue
+        if item_johd_projections:
+            template = rop.op.lo
+            if template is None:
+                raise RuntimeError(
+                    "FI_ITEM_JOHD_RECOVERY_EXPORT_TEMPLATE_VALIDATION_LOST"
+                )
+            for child_index, projection in enumerate(
+                item_johd_projections,
+                start=1,
+            ):
+                lo_ops_out.append(
+                    dc_replace(
+                        template,
+                        op_id=(
+                            "item_johd_recovery_timeline_"
+                            f"{rop.op_id or group_sequence}_{child_index}"
+                        ),
+                        sequence=evidence.apply_sequence,
+                        action=projection.action,
+                        target=LegalAddress(path=projection.target_path),
+                        payload=projection.payload,
+                        anchor=None,
+                        destination=None,
+                        move_destination=None,
+                        text_patch=None,
+                        source=source,
+                        group_id=f"finland-johto:{amendment_id}",
+                        provenance_tags=tuple(
+                            dict.fromkeys(
+                                (
+                                    *template.provenance_tags,
+                                    projection.recovery_rule_id,
+                                    ITEM_JOHD_RECOVERY_PROJECTION_RULE_ID,
+                                )
+                            )
+                        ),
+                        witness_rule_id=ITEM_JOHD_RECOVERY_PROJECTION_RULE_ID,
+                        execution_authorization=None,
+                    )
+                )
+            continue
         sparse_parent_projections, sparse_parent_reason = (
             _exact_sparse_parent_child_recovery_projections(
                 rop,
@@ -4200,6 +4629,571 @@ def _source_complete_chapter_insert_projection(
     )
 
 
+def _source_complete_chapter_insert_base_merge_projection(
+    rop: ResolvedOp,
+    evidence: AppliedGroupMemberEvidence,
+    *,
+    receipt: WriteReceipt,
+    audit: ObservedWriteAudit,
+    source: OperationSource,
+    amendment_id: str,
+    path_hint: tuple[tuple[str, str], ...] | None,
+) -> tuple[_SourceCompleteChapterInsertBaseMergeProof | None, str | None]:
+    """Prove a complete chapter INSERT replaced one occupied base slot.
+
+    Some Finnish whole-chapter INSERT clauses target an unscoped chapter that
+    already exists in the base statute.  The structural apply helper performs
+    the named ``container_insert_base_chapter_merge`` transition at the
+    unique part-qualified chapter path.  The ordinary exact lane cannot emit
+    that row because its canonical target is the bare chapter address.  This
+    proof admits only the occupied-slot transition witnessed by the canonical
+    complete payload, one clean chapter receipt, and an independent full-tree
+    REPLACE proof; it never turns an absent or ambiguous target into an INSERT.
+    """
+
+    address = rop.resolved_target_address
+    witness = rop.payload_completeness
+    template = rop.op.lo
+    source_payload = rop.muutos_ir
+    landed = (
+        _normalize_receipt_path_for_comparison(
+            tuple(receipt.landed_primary_path)
+        )
+        if receipt.landed_primary_path is not None
+        else ()
+    )
+    candidate = (
+        rop.resolved_action_type == "INSERT"
+        and rop.target_unit_kind == "chapter"
+        and address is not None
+        and address.special is None
+        and not address.root
+        and not address.ordinals
+        and len(address.path) == 1
+        and address.path[0][0] == "chapter"
+        and witness is not None
+        and witness.kind == "complete"
+        and witness.tail_policy == "replace_if_target_scope_requires"
+        and template is not None
+        and template.action is StructuralAction.INSERT
+        and template.parse_witness is not None
+        and source_payload is not None
+        and source_payload.kind is IRNodeKind.CHAPTER
+        and len(landed) == 2
+        and landed[-2][0] == "part"
+        and landed[-1][0] == "chapter"
+    )
+    if not candidate:
+        return None, None
+
+    target_path = _normalize_receipt_path_for_comparison(tuple(address.path))
+    parent_path = landed[:-1]
+    if landed[-1][1] != target_path[-1][1]:
+        return None, "source_complete_chapter_insert_base_merge_target_invalid"
+    if (
+        not source_payload.label
+        or normalized_label_key(source_payload.label)
+        != normalized_label_key(target_path[-1][1])
+        or template.payload != source_payload
+    ):
+        return None, "source_complete_chapter_insert_base_merge_payload_invalid"
+    binding_reason = _canonical_lo_binding_failure_reason(
+        rop,
+        expected_target_path=target_path,
+        source=source,
+        expected_amendment_id=amendment_id,
+        path_hint=path_hint,
+        expected_template_action=StructuralAction.INSERT,
+    )
+    if binding_reason is not None:
+        return None, f"source_complete_chapter_insert_base_merge_{binding_reason}"
+    if (
+        evidence.disposition != "APPLIED"
+        or evidence.migration_events
+        or evidence.full_tree_before is None
+        or evidence.full_tree_after is None
+    ):
+        return None, "source_complete_chapter_insert_base_merge_apply_evidence_missing"
+    boundary_reason = _mutation_boundary_failure_reason(evidence)
+    if boundary_reason is not None:
+        return None, f"source_complete_chapter_insert_base_merge_{boundary_reason}"
+    if (
+        receipt.op_id != (rop.op_id or "")
+        or audit.op_id != receipt.op_id
+        or receipt.action != "insert"
+        or receipt.bound_target_path != target_path
+        or receipt.landed_primary_path != landed
+        or receipt.declared_footprint != (landed,)
+        or receipt.created_paths
+        or receipt.replaced_paths != (landed,)
+        or receipt.removed_paths
+        or receipt.consumed_paths
+        or receipt.renumbered_paths
+        or receipt.placeholder_created_paths
+        or receipt.placeholder_consumed_paths
+        or receipt.recovery_rule_ids
+        or receipt.migration_rule_ids
+        or receipt.fallback_rule_ids
+        or receipt.named_rule_ids
+        or receipt.divergence_kind is not DivergenceKind.UNEXPLAINED_DIVERGENCE
+    ):
+        return None, "source_complete_chapter_insert_base_merge_receipt_invalid"
+    state_reason = _landed_state_hash_account_failure_reason(
+        receipt,
+        dc_replace(evidence, exact_target_state=None),
+    )
+    if state_reason is not None:
+        return None, f"source_complete_chapter_insert_base_merge_{state_reason}"
+    audit_reason = _landed_audit_account_failure_reason(
+        receipt,
+        audit,
+        authorized_rule_ids=frozenset(),
+    )
+    if audit_reason is not None:
+        return None, f"source_complete_chapter_insert_base_merge_{audit_reason}"
+    if audit.audit_status != "clean" or audit.matched_rule_ids:
+        return None, "source_complete_chapter_insert_base_merge_audit_not_clean"
+    if len(evidence.path_states) != 1:
+        return None, "source_complete_chapter_insert_base_merge_state_invalid"
+    state = evidence.path_states[0]
+    if (
+        state.path != landed
+        or state.before_node is None
+        or state.after_node is None
+        or state.before_node.kind is not IRNodeKind.CHAPTER
+        or state.after_node.kind is not IRNodeKind.CHAPTER
+        or normalized_label_key(state.before_node.label)
+        != normalized_label_key(target_path[-1][1])
+        or normalized_label_key(state.after_node.label)
+        != normalized_label_key(target_path[-1][1])
+    ):
+        return None, "source_complete_chapter_insert_base_merge_state_invalid"
+    before_parent = _resolve_canonical_receipt_path(
+        evidence.full_tree_before,
+        parent_path,
+    )
+    after_parent = _resolve_canonical_receipt_path(
+        evidence.full_tree_after,
+        parent_path,
+    )
+    if (
+        before_parent is None
+        or after_parent is None
+        or before_parent.kind is not IRNodeKind.PART
+        or after_parent.kind is not IRNodeKind.PART
+    ):
+        return None, "source_complete_chapter_insert_base_merge_parent_invalid"
+    before_matches = tuple(
+        child
+        for child in before_parent.children
+        if child.kind is IRNodeKind.CHAPTER
+        and normalized_label_key(child.label)
+        == normalized_label_key(target_path[-1][1])
+    )
+    after_matches = tuple(
+        child
+        for child in after_parent.children
+        if child.kind is IRNodeKind.CHAPTER
+        and normalized_label_key(child.label)
+        == normalized_label_key(target_path[-1][1])
+    )
+    if len(before_matches) != 1 or len(after_matches) != 1:
+        return None, "source_complete_chapter_insert_base_merge_occupancy_invalid"
+    payload = after_matches[0]
+    if payload != source_payload or payload != template.payload:
+        return None, "source_complete_chapter_insert_base_merge_payload_mismatch"
+    if not _proves_exact_full_tree_transition(
+        evidence.full_tree_before,
+        evidence.full_tree_after,
+        target_path=landed,
+        # INSERT is the authored action, but the named base-merge helper
+        # replaces an occupied chapter slot.  Prove that replacement without
+        # changing the emitted operation family.
+        action="REPLACE",
+    ):
+        return None, "source_complete_chapter_insert_base_merge_full_tree_delta_invalid"
+    return (
+        _SourceCompleteChapterInsertBaseMergeProof(
+            target_path=landed,
+            parent_path=parent_path,
+            payload=_stamp_complete_chapter_payload(payload),
+            source=source,
+            template=template,
+            apply_sequence=evidence.apply_sequence,
+        ),
+        None,
+    )
+
+
+def _source_complete_chapter_replace_projection(
+    rop: ResolvedOp,
+    evidence: AppliedGroupMemberEvidence,
+    *,
+    receipt: WriteReceipt,
+    audit: ObservedWriteAudit,
+    source: OperationSource,
+    amendment_id: str,
+    path_hint: tuple[tuple[str, str], ...] | None,
+) -> tuple[_SourceCompleteChapterReplaceProof | None, str | None]:
+    """Prove a complete chapter REPLACE landed through one part.
+
+    A source-complete chapter replacement may be authored at the unqualified
+    ``chapter:<label>`` address while the live statute stores that chapter
+    under a unique ``part:<label>`` parent.  The normal exact lane must reject
+    that address mismatch; this proof qualifies it only from the write receipt,
+    one clean parent transition, the source-complete payload witness, and an
+    independent full-tree replacement proof.
+    """
+
+    address = rop.resolved_target_address
+    witness = rop.payload_completeness
+    template = rop.op.lo
+    source_payload = rop.muutos_ir
+    candidate = (
+        rop.resolved_action_type == "REPLACE"
+        and rop.target_unit_kind == "chapter"
+        and address is not None
+        and address.special is None
+        and len(address.path) == 1
+        and address.path[0][0] == "chapter"
+        and witness is not None
+        and witness.kind == "complete"
+        and witness.tail_policy == "replace_if_target_scope_requires"
+        and template is not None
+        and template.action is StructuralAction.REPLACE
+        and template.parse_witness is not None
+        and source_payload is not None
+        and source_payload.kind is IRNodeKind.CHAPTER
+        and receipt.landed_primary_path is not None
+        and bool(receipt.landed_primary_path)
+        and receipt.landed_primary_path[-1][0] == "chapter"
+        and len(receipt.landed_primary_path) >= 2
+        and receipt.landed_primary_path[-2][0] == "part"
+    )
+    if not candidate:
+        return None, None
+
+    target_path = _normalize_receipt_path_for_comparison(tuple(address.path))
+    parent_path = _normalize_receipt_path_for_comparison(
+        tuple(receipt.landed_primary_path[:-1])
+    )
+    if (
+        not source_payload.label
+        or normalized_label_key(source_payload.label)
+        != normalized_label_key(target_path[-1][1])
+        or template.payload != source_payload
+    ):
+        return None, "source_complete_chapter_replace_payload_invalid"
+    binding_reason = _canonical_lo_binding_failure_reason(
+        rop,
+        expected_target_path=target_path,
+        source=source,
+        expected_amendment_id=amendment_id,
+        path_hint=path_hint,
+        expected_template_action=StructuralAction.REPLACE,
+    )
+    if binding_reason is not None:
+        return None, f"source_complete_chapter_replace_{binding_reason}"
+    if (
+        evidence.disposition != "APPLIED"
+        or evidence.migration_events
+        or evidence.full_tree_before is None
+        or evidence.full_tree_after is None
+    ):
+        return None, "source_complete_chapter_replace_apply_evidence_missing"
+    boundary_reason = _mutation_boundary_failure_reason(evidence)
+    if boundary_reason is not None:
+        return None, f"source_complete_chapter_replace_{boundary_reason}"
+    landed_path = _normalize_receipt_path_for_comparison(
+        tuple(receipt.landed_primary_path)
+    )
+    if (
+        receipt.op_id != (rop.op_id or "")
+        or audit.op_id != receipt.op_id
+        or receipt.action != "replace"
+        or receipt.bound_target_path != target_path
+        or receipt.landed_primary_path != landed_path
+        or receipt.declared_footprint != (receipt.landed_primary_path,)
+        or receipt.created_paths
+        or receipt.replaced_paths != (receipt.landed_primary_path,)
+        or receipt.removed_paths
+        or receipt.consumed_paths
+        or receipt.renumbered_paths
+        or receipt.placeholder_created_paths
+        or receipt.placeholder_consumed_paths
+        or receipt.recovery_rule_ids
+        or receipt.migration_rule_ids
+        or receipt.fallback_rule_ids
+        or receipt.named_rule_ids
+        or receipt.divergence_kind is not DivergenceKind.UNEXPLAINED_DIVERGENCE
+    ):
+        return None, "source_complete_chapter_replace_receipt_invalid"
+    state_reason = _landed_state_hash_account_failure_reason(
+        receipt,
+        dc_replace(evidence, exact_target_state=None),
+    )
+    if state_reason is not None:
+        return None, f"source_complete_chapter_replace_{state_reason}"
+    audit_reason = _landed_audit_account_failure_reason(
+        receipt,
+        audit,
+        authorized_rule_ids=frozenset(),
+    )
+    if audit_reason is not None:
+        return None, f"source_complete_chapter_replace_{audit_reason}"
+    if audit.audit_status != "clean" or audit.matched_rule_ids:
+        return None, "source_complete_chapter_replace_audit_not_clean"
+    if len(evidence.path_states) != 1:
+        return None, "source_complete_chapter_replace_parent_state_invalid"
+    source_child_labels_value = witness.detail.get("source_child_labels")
+    if (
+        type(source_child_labels_value) is not tuple
+        or not source_child_labels_value
+        or any(
+            type(label) is not str or not label.strip()
+            for label in source_child_labels_value
+        )
+    ):
+        return None, "source_complete_chapter_replace_child_account_invalid"
+    source_child_labels = {
+        normalized_label_key(label) for label in source_child_labels_value
+    }
+    payload_child_labels = {
+        normalized_label_key(child.label)
+        for child in source_payload.children
+        if child.kind is IRNodeKind.SECTION and child.label
+    }
+    if (
+        len(source_child_labels) != len(source_child_labels_value)
+        or payload_child_labels != source_child_labels
+    ):
+        return None, "source_complete_chapter_replace_child_account_mismatch"
+    parent_state = evidence.path_states[0]
+    if (
+        parent_state.path != landed_path
+        or parent_state.before_node is None
+        or parent_state.after_node is None
+        or parent_state.before_node.kind is not IRNodeKind.CHAPTER
+        or parent_state.after_node.kind is not IRNodeKind.CHAPTER
+        or normalized_label_key(parent_state.before_node.label)
+        != normalized_label_key(target_path[-1][1])
+        or normalized_label_key(parent_state.after_node.label)
+        != normalized_label_key(target_path[-1][1])
+    ):
+        return None, "source_complete_chapter_replace_parent_state_invalid"
+    before_parent = _resolve_canonical_receipt_path(
+        evidence.full_tree_before,
+        parent_path,
+    )
+    after_parent = _resolve_canonical_receipt_path(
+        evidence.full_tree_after,
+        parent_path,
+    )
+    if (
+        before_parent is None
+        or after_parent is None
+        or before_parent.kind is not IRNodeKind.PART
+        or after_parent.kind is not IRNodeKind.PART
+    ):
+        return None, "source_complete_chapter_replace_parent_state_invalid"
+    before_matches = tuple(
+        child
+        for child in before_parent.children
+        if child.kind is IRNodeKind.CHAPTER
+        and normalized_label_key(child.label)
+        == normalized_label_key(target_path[-1][1])
+    )
+    after_matches = tuple(
+        child
+        for child in after_parent.children
+        if child.kind is IRNodeKind.CHAPTER
+        and normalized_label_key(child.label)
+        == normalized_label_key(target_path[-1][1])
+    )
+    if len(before_matches) != 1 or len(after_matches) != 1:
+        return None, "source_complete_chapter_replace_parent_occupancy_invalid"
+    qualified_path = (*parent_path, target_path[-1])
+    payload = after_matches[0]
+    if payload != source_payload or payload != template.payload:
+        return None, "source_complete_chapter_replace_payload_mismatch"
+    omitted_child_paths = tuple(
+        (
+            *qualified_path,
+            ("section", child.label),
+        )
+        for child in before_matches[0].children
+        if child.kind is IRNodeKind.SECTION
+        and child.label
+        and normalized_label_key(child.label) not in source_child_labels
+    )
+    if not _proves_exact_full_tree_transition(
+        evidence.full_tree_before,
+        evidence.full_tree_after,
+        target_path=qualified_path,
+        action="REPLACE",
+    ):
+        return None, "source_complete_chapter_replace_full_tree_delta_invalid"
+    return (
+        _SourceCompleteChapterReplaceProof(
+            target_path=qualified_path,
+            parent_path=parent_path,
+            omitted_child_paths=omitted_child_paths,
+            payload=_stamp_complete_chapter_payload(payload),
+            source=source,
+            template=template,
+            apply_sequence=evidence.apply_sequence,
+        ),
+        None,
+    )
+
+
+def _unscoped_chapter_repeal_projection(
+    rop: ResolvedOp,
+    evidence: AppliedGroupMemberEvidence,
+    *,
+    receipt: WriteReceipt,
+    audit: ObservedWriteAudit,
+    source: OperationSource,
+    amendment_id: str,
+    path_hint: tuple[tuple[str, str], ...] | None,
+) -> tuple[_UnscopedChapterRepealProof | None, str | None]:
+    """Prove an unscoped whole-chapter REPEAL landed through one part.
+
+    Container repeal is a legitimate parent landing: deleting a chapter changes
+    the containing part's child sequence, so the identity-pruned diff reports
+    only that part.  The canonical operation still owns the unscoped chapter
+    target.  Admit the qualified chapter row only when the receipt/audit account
+    is clean, the parent has exactly one matching chapter before and none after,
+    and an independent whole-tree transition proves that exact repeal.
+    """
+
+    address = rop.resolved_target_address
+    template = rop.op.lo
+    candidate = (
+        rop.resolved_action_type == "REPEAL"
+        and rop.target_unit_kind == "chapter"
+        and address is not None
+        and address.special is None
+        and not address.root
+        and not address.ordinals
+        and len(address.path) == 1
+        and address.path[0][0] == "chapter"
+        and template is not None
+        and template.action is StructuralAction.REPEAL
+        and template.parse_witness is not None
+        and receipt.landed_primary_path is not None
+        and bool(receipt.landed_primary_path)
+        and receipt.landed_primary_path[-1][0] == "part"
+    )
+    if not candidate:
+        return None, None
+
+    target_path = _normalize_receipt_path_for_comparison(tuple(address.path))
+    parent_path = _normalize_receipt_path_for_comparison(
+        tuple(receipt.landed_primary_path)
+    )
+    binding_reason = _canonical_lo_binding_failure_reason(
+        rop,
+        expected_target_path=target_path,
+        source=source,
+        expected_amendment_id=amendment_id,
+        path_hint=path_hint,
+        expected_template_action=StructuralAction.REPEAL,
+    )
+    if binding_reason is not None:
+        return None, f"unscoped_chapter_repeal_{binding_reason}"
+    if (
+        evidence.disposition != "APPLIED"
+        or evidence.migration_events
+        or evidence.full_tree_before is None
+        or evidence.full_tree_after is None
+    ):
+        return None, "unscoped_chapter_repeal_apply_evidence_missing"
+    boundary_reason = _mutation_boundary_failure_reason(evidence)
+    if boundary_reason is not None:
+        return None, f"unscoped_chapter_repeal_{boundary_reason}"
+    if (
+        receipt.op_id != (rop.op_id or "")
+        or audit.op_id != receipt.op_id
+        or receipt.action != "repeal"
+        or receipt.bound_target_path != target_path
+        or receipt.declared_footprint != (parent_path,)
+        or receipt.landed_primary_path != parent_path
+        or receipt.created_paths
+        or receipt.replaced_paths != (parent_path,)
+        or receipt.removed_paths
+        or receipt.consumed_paths
+        or receipt.renumbered_paths
+        or receipt.placeholder_created_paths
+        or receipt.placeholder_consumed_paths
+        or receipt.recovery_rule_ids
+        or receipt.migration_rule_ids
+        or receipt.fallback_rule_ids
+        or receipt.named_rule_ids
+        or receipt.divergence_kind is not DivergenceKind.UNEXPLAINED_DIVERGENCE
+    ):
+        return None, "unscoped_chapter_repeal_receipt_invalid"
+    state_reason = _landed_state_hash_account_failure_reason(
+        receipt,
+        dc_replace(evidence, exact_target_state=None),
+    )
+    if state_reason is not None:
+        return None, f"unscoped_chapter_repeal_{state_reason}"
+    audit_reason = _landed_audit_account_failure_reason(
+        receipt,
+        audit,
+        authorized_rule_ids=frozenset(),
+    )
+    if audit_reason is not None:
+        return None, f"unscoped_chapter_repeal_{audit_reason}"
+    if audit.audit_status != "clean" or audit.matched_rule_ids:
+        return None, "unscoped_chapter_repeal_audit_not_clean"
+    if len(evidence.path_states) != 1:
+        return None, "unscoped_chapter_repeal_parent_state_invalid"
+    parent_state = evidence.path_states[0]
+    if (
+        parent_state.path != parent_path
+        or parent_state.before_node is None
+        or parent_state.after_node is None
+        or parent_state.before_node.kind is not IRNodeKind.PART
+        or parent_state.after_node.kind is not IRNodeKind.PART
+    ):
+        return None, "unscoped_chapter_repeal_parent_state_invalid"
+    chapter_label = normalized_label_key(target_path[-1][1])
+    before_matches = tuple(
+        child
+        for child in parent_state.before_node.children
+        if child.kind is IRNodeKind.CHAPTER
+        and normalized_label_key(child.label) == chapter_label
+    )
+    after_matches = tuple(
+        child
+        for child in parent_state.after_node.children
+        if child.kind is IRNodeKind.CHAPTER
+        and normalized_label_key(child.label) == chapter_label
+    )
+    if len(before_matches) != 1 or after_matches:
+        return None, "unscoped_chapter_repeal_parent_occupancy_invalid"
+    qualified_path = (*parent_path, target_path[-1])
+    if not _proves_exact_full_tree_transition(
+        evidence.full_tree_before,
+        evidence.full_tree_after,
+        target_path=qualified_path,
+        action="REPEAL",
+    ):
+        return None, "unscoped_chapter_repeal_full_tree_delta_invalid"
+    return (
+        _UnscopedChapterRepealProof(
+            target_path=qualified_path,
+            parent_path=parent_path,
+            source=source,
+            template=template,
+            apply_sequence=evidence.apply_sequence,
+        ),
+        None,
+    )
+
+
 def emit_landed_exact_timeline_ops(
     group_rops: list[ResolvedOp],
     apply_evidence: tuple[AppliedGroupMemberEvidence, ...],
@@ -4348,6 +5342,216 @@ def emit_landed_exact_timeline_ops(
                         )
                     ),
                     execution_authorization=proof.template.execution_authorization,
+                )
+            )
+            continue
+        source_complete_chapter_base_merge_proof, source_complete_chapter_base_merge_reason = (
+            _source_complete_chapter_insert_base_merge_projection(
+                rop,
+                evidence,
+                receipt=receipt,
+                audit=audit,
+                source=source,
+                amendment_id=amendment_id,
+                path_hint=path_hint,
+            )
+        )
+        if source_complete_chapter_base_merge_reason is not None:
+            failures.append(
+                _TimelineExportFailure(
+                    op_id=rop.op_id or "",
+                    target_path=(
+                        receipt.bound_target_path
+                        or _normalize_receipt_path_for_comparison(
+                            tuple(rop.resolved_target_address.path)
+                        )
+                        if rop.resolved_target_address is not None
+                        else ()
+                    ),
+                    source=source,
+                    reason_code=source_complete_chapter_base_merge_reason,
+                )
+            )
+            continue
+        if source_complete_chapter_base_merge_proof is not None:
+            proof = source_complete_chapter_base_merge_proof
+            rows.append(
+                dc_replace(
+                    proof.template,
+                    op_id=(
+                        "source_complete_chapter_insert_base_merge_timeline_"
+                        f"{rop.op_id or group_sequence}"
+                    ),
+                    sequence=proof.apply_sequence,
+                    action=StructuralAction.INSERT,
+                    target=LegalAddress(path=proof.target_path),
+                    payload=proof.payload,
+                    anchor=None,
+                    destination=None,
+                    move_destination=None,
+                    text_patch=None,
+                    source=proof.source,
+                    group_id=f"finland-johto:{amendment_id}",
+                    witness_rule_id=proof.rule_id,
+                    provenance_tags=tuple(
+                        dict.fromkeys(
+                            (*proof.template.provenance_tags, proof.rule_id)
+                        )
+                    ),
+                    execution_authorization=proof.template.execution_authorization,
+                )
+            )
+            continue
+        source_complete_chapter_replace_proof, source_complete_chapter_replace_reason = (
+            _source_complete_chapter_replace_projection(
+                rop,
+                evidence,
+                receipt=receipt,
+                audit=audit,
+                source=source,
+                amendment_id=amendment_id,
+                path_hint=path_hint,
+            )
+        )
+        if source_complete_chapter_replace_reason is not None:
+            failures.append(
+                _TimelineExportFailure(
+                    op_id=rop.op_id or "",
+                    target_path=(
+                        receipt.bound_target_path
+                        or _normalize_receipt_path_for_comparison(
+                            tuple(rop.resolved_target_address.path)
+                        )
+                        if rop.resolved_target_address is not None
+                        else ()
+                    ),
+                    source=source,
+                    reason_code=source_complete_chapter_replace_reason,
+                )
+            )
+            continue
+        if source_complete_chapter_replace_proof is not None:
+            proof = source_complete_chapter_replace_proof
+            for child_path in proof.omitted_child_paths:
+                child_label = child_path[-1][1]
+                rows.append(
+                    dc_replace(
+                        proof.template,
+                        op_id=(
+                            "source_complete_chapter_replace_omission_timeline_"
+                            f"{rop.op_id or group_sequence}_section_{child_label}"
+                        ),
+                        sequence=proof.apply_sequence,
+                        action=StructuralAction.REPEAL,
+                        target=LegalAddress(path=child_path),
+                        payload=None,
+                        anchor=None,
+                        destination=None,
+                        move_destination=None,
+                        text_patch=None,
+                        source=proof.source,
+                        group_id=f"finland-johto:{amendment_id}",
+                        witness_rule_id=(
+                            FI_SOURCE_COMPLETE_CHAPTER_REPLACE_OMISSION_REPEAL_RULE_ID
+                        ),
+                        provenance_tags=tuple(
+                            dict.fromkeys(
+                                (
+                                    *proof.template.provenance_tags,
+                                    proof.rule_id,
+                                    FI_SOURCE_COMPLETE_CHAPTER_REPLACE_OMISSION_REPEAL_RULE_ID,
+                                )
+                            )
+                        ),
+                        execution_authorization=None,
+                        target_version_dependency=None,
+                    )
+                )
+            rows.append(
+                dc_replace(
+                    proof.template,
+                    op_id=(
+                        "source_complete_chapter_replace_timeline_"
+                        f"{rop.op_id or group_sequence}"
+                    ),
+                    sequence=proof.apply_sequence,
+                    action=StructuralAction.REPLACE,
+                    target=LegalAddress(path=proof.target_path),
+                    payload=proof.payload,
+                    anchor=None,
+                    destination=None,
+                    move_destination=None,
+                    text_patch=None,
+                    source=proof.source,
+                    group_id=f"finland-johto:{amendment_id}",
+                    witness_rule_id=proof.rule_id,
+                    provenance_tags=tuple(
+                        dict.fromkeys(
+                            (
+                                *proof.template.provenance_tags,
+                                proof.rule_id,
+                            )
+                        )
+                    ),
+                    execution_authorization=proof.template.execution_authorization,
+                )
+            )
+            continue
+        unscoped_chapter_repeal_proof, unscoped_chapter_repeal_reason = (
+            _unscoped_chapter_repeal_projection(
+                rop,
+                evidence,
+                receipt=receipt,
+                audit=audit,
+                source=source,
+                amendment_id=amendment_id,
+                path_hint=path_hint,
+            )
+        )
+        if unscoped_chapter_repeal_reason is not None:
+            failures.append(
+                _TimelineExportFailure(
+                    op_id=rop.op_id or "",
+                    target_path=(
+                        receipt.bound_target_path
+                        or _normalize_receipt_path_for_comparison(
+                            tuple(rop.resolved_target_address.path)
+                        )
+                        if rop.resolved_target_address is not None
+                        else ()
+                    ),
+                    source=source,
+                    reason_code=unscoped_chapter_repeal_reason,
+                )
+            )
+            continue
+        if unscoped_chapter_repeal_proof is not None:
+            proof = unscoped_chapter_repeal_proof
+            rows.append(
+                dc_replace(
+                    proof.template,
+                    op_id=(
+                        "unscoped_chapter_repeal_timeline_"
+                        f"{rop.op_id or group_sequence}"
+                    ),
+                    sequence=proof.apply_sequence,
+                    action=StructuralAction.REPEAL,
+                    target=LegalAddress(path=proof.target_path),
+                    payload=None,
+                    anchor=None,
+                    destination=None,
+                    move_destination=None,
+                    text_patch=None,
+                    source=proof.source,
+                    group_id=f"finland-johto:{amendment_id}",
+                    witness_rule_id=proof.rule_id,
+                    provenance_tags=tuple(
+                        dict.fromkeys(
+                            (*proof.template.provenance_tags, proof.rule_id)
+                        )
+                    ),
+                    execution_authorization=proof.template.execution_authorization,
+                    target_version_dependency=None,
                 )
             )
             continue
@@ -4885,12 +6089,15 @@ def _exact_export_evidence_failure_reason(
         )
     )
     if recovery_rules:
+        root_level_scope_fallback = recovery_rules == (
+            SectionPathResolutionReason.LIVE_UNIQUE_GLOBAL_FALLBACK.value,
+        )
         recovery_kind = (
             coerce_recovery_kind(recovery_rules[0])
-            if len(recovery_rules) == 1
+            if len(recovery_rules) == 1 and not root_level_scope_fallback
             else None
         )
-        if (
+        if not root_level_scope_fallback and (
             recovery_kind is None
             or recovery_kind not in _EXACT_DESCENDANT_RECOVERY_KINDS
         ):
@@ -4936,8 +6143,28 @@ def _exact_export_evidence_failure_reason(
         exact_target_state = evidence.exact_target_state
         if exact_target_state is None or exact_target_state.path != target_path:
             return "exact_recovery_target_state_missing"
+        if root_level_scope_fallback:
+            if rop.is_repeal_action:
+                if (
+                    exact_target_state.before_node is None
+                    or (
+                        exact_target_state.after_node is not None
+                        and exact_target_state.after_node.attrs.get(
+                            "lawvm_repeal_placeholder"
+                        )
+                        != "1"
+                    )
+                ):
+                    return "exact_scope_fallback_repeal_state_invalid"
+            elif (
+                rop.resolved_amend_sub_ir() is None
+                or exact_target_state.after_node
+                != rop.resolved_amend_sub_ir()
+            ):
+                return "exact_scope_fallback_payload_not_canonical"
         if (
-            recovery_kind in _EXACT_ANCESTOR_PROJECTION_RECOVERY_KINDS
+            not root_level_scope_fallback
+            and recovery_kind in _EXACT_ANCESTOR_PROJECTION_RECOVERY_KINDS
             and _exact_ancestor_recovery_projection_state(
                 evidence,
                 receipt,
@@ -4946,22 +6173,24 @@ def _exact_export_evidence_failure_reason(
             is None
         ):
             return "exact_ancestor_recovery_projection_account_invalid"
-        semantic_reason = (
-            sparse_omission_item_merge_projection_failure_reason(
-                rop,
-                evidence,
-                target_path=target_path,
+        if not root_level_scope_fallback:
+            assert recovery_kind is not None
+            semantic_reason = (
+                sparse_omission_item_merge_projection_failure_reason(
+                    rop,
+                    evidence,
+                    target_path=target_path,
+                )
+                if recovery_kind
+                is RecoveryKind.SUBSECTION_REPLACE_SPARSE_OMISSION_ITEM_MERGE
+                else _exact_recovery_semantic_failure_reason(
+                    rop,
+                    recovery_kind=recovery_kind,
+                    target_state=exact_target_state,
+                )
             )
-            if recovery_kind
-            is RecoveryKind.SUBSECTION_REPLACE_SPARSE_OMISSION_ITEM_MERGE
-            else _exact_recovery_semantic_failure_reason(
-                rop,
-                recovery_kind=recovery_kind,
-                target_state=exact_target_state,
-            )
-        )
-        if semantic_reason is not None:
-            return semantic_reason
+            if semantic_reason is not None:
+                return semantic_reason
     elif (
         receipt.bound_target_path != target_path
         or receipt.landed_primary_path != target_path
@@ -5643,6 +6872,45 @@ def _exact_recovery_semantic_failure_reason(
             target_state.after_node,
         ):
             return "exact_omission_merge_attrs_complete_proof_missing"
+        return None
+    if recovery_kind is RecoveryKind.SHARED_TAIL_ITEM_REPLACE_SANITIZE:
+        if (
+            not rop.is_replace_action
+            or target_state.before_node is None
+            or target_state.after_node is None
+            or not target_state.path
+            or target_state.path[-1][0] != "paragraph"
+        ):
+            return "exact_shared_tail_recovery_transition_invalid"
+        target_label = target_state.path[-1][1]
+        source_payload = _find_amend_paragraph(
+            target_label,
+            rop.resolved_amend_sub_ir(),
+            None,
+        )
+        if source_payload is None:
+            return "exact_shared_tail_recovery_payload_missing"
+        if not any(child.kind is IRNodeKind.OMISSION for child in source_payload.children):
+            return "exact_shared_tail_recovery_omission_witness_missing"
+        embedded_tail = tuple(
+            child
+            for child in source_payload.children
+            if child.kind
+            in {IRNodeKind.SUBPARAGRAPH, IRNodeKind.CONTENT, IRNodeKind.INTRO}
+            and not child.label
+        )
+        if not any(child.kind is IRNodeKind.SUBPARAGRAPH for child in embedded_tail):
+            return "exact_shared_tail_recovery_embedded_tail_missing"
+        kept_children = tuple(
+            child
+            for child in source_payload.children
+            if child.kind in {IRNodeKind.NUM, IRNodeKind.INTRO, IRNodeKind.CONTENT}
+        )
+        if not kept_children:
+            return "exact_shared_tail_recovery_kept_payload_missing"
+        expected = dc_replace(source_payload, children=kept_children)
+        if target_state.after_node != expected:
+            return "exact_shared_tail_recovery_payload_mismatch"
         return None
     return "exact_recovery_rule_not_exact_projectable"
 

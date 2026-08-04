@@ -40,7 +40,10 @@ from lawvm.finland.ops import (
     typed_intent_action_mismatch,
 )
 from lawvm.finland.standalone_targets import StandaloneSectionTargetsInput
-from lawvm.finland.apply_policy import FiSectionResolverAttemptRecorder
+from lawvm.finland.apply_policy import (
+    FiSectionResolverAttempt,
+    FiSectionResolverAttemptRecorder,
+)
 
 if TYPE_CHECKING:
     from lawvm.finland.payload_normalize import SubsectionSlotAssignmentResult
@@ -262,6 +265,7 @@ def dispatch_apply_intent(
     strict_profile: Optional[StrictProfile] = None,
     write_audits_out: Optional[List[ObservedWriteAudit]] = None,
     _section_attempt_recorder: FiSectionResolverAttemptRecorder | None = None,
+    _section_attempts_out: list[FiSectionResolverAttempt] | None = None,
 ) -> "ReplayState":
     """Single apply entry: typed CanonicalIntent router or legacy strict-only branch."""
     if op is None and rop is None:
@@ -298,6 +302,7 @@ def dispatch_apply_intent(
             strict_profile=strict_profile,
             write_audits_out=write_audits_out,
             section_attempt_recorder=_section_attempt_recorder,
+            section_attempts_out=_section_attempts_out,
         )
 
     if rop is not None and intent_required_for_apply(rop):

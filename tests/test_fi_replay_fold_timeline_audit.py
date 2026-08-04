@@ -16,6 +16,38 @@ from lawvm.core.temporal import (
     TemporalScope,
 )
 from lawvm.finland import replay_fold_timeline_audit as backfill
+from lawvm.finland.pilot_timeline_pit_inclusion import (
+    _pilot_relevant_fold_timeline_authority_residuals,
+)
+
+
+def test_pilot_fold_residual_scope_is_fail_closed_and_target_specific() -> None:
+    target = LegalAddress(path=(("section", "2"),))
+    disjoint = backfill.FoldTimelineAuthorityResidual(
+        address="section:6",
+        source_statute="",
+        effective="",
+        reason_code="stale_parent_timeline_hides_active_descendants",
+    )
+    related_wrapper = backfill.FoldTimelineAuthorityResidual(
+        address="hcontainer:/section:2",
+        source_statute="",
+        effective="",
+        reason_code="fold_section_lacks_timeline_authority",
+    )
+    malformed = backfill.FoldTimelineAuthorityResidual(
+        address="section/2",
+        source_statute="",
+        effective="",
+        reason_code="unknown",
+    )
+
+    relevant = _pilot_relevant_fold_timeline_authority_residuals(
+        (disjoint, related_wrapper, malformed),
+        target=target,
+    )
+
+    assert relevant == (related_wrapper, malformed)
 
 
 def test_fold_backfill_reuses_preview_for_same_active_migration_set(monkeypatch) -> None:

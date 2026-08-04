@@ -86,6 +86,7 @@ from lawvm.finland.johtolause.grammar.moves import (
     recognize_inline_move_tail,
     recognize_leading_move_destination_chapter,
     recognize_leading_move_destination_part,
+    recognize_relative_move_destination_bridge,
     recognize_relabel_from_context,
     retag_moved_targets,
     validate_coordinated_section_move,
@@ -244,6 +245,7 @@ def _restamp_mixed_insertion_batch(
     end: int,
     *,
     residue_boundary: int | None = None,
+    preserve_local_insertion_witnesses: bool = False,
 ) -> list[SurfaceNode]:
     """Restore the legacy shared witness for a typed insertion/heading batch.
 
@@ -256,6 +258,12 @@ def _restamp_mixed_insertion_batch(
     zero-node heading residue interrupts the list, ``residue_boundary`` limits
     this repair to the insertion arms before that residue; a later re-anchored
     insert keeps its own arm-local witness.
+
+    A leading ``STATUTE_NAME_SPAN`` sentinel is a distinct legacy batch shape,
+    and the ``fi.heading_edelle_luvun_otsikko`` heading witness independently
+    identifies the same arm-local stamping behavior.  In those shapes the
+    local insertion witnesses are already authoritative and must not be widened
+    to the whole mixed list.
     """
     if not any(isinstance(node, SurfaceHeadingPlacement) for node in nodes):
         return nodes
@@ -269,9 +277,18 @@ def _restamp_mixed_insertion_batch(
         for node in nodes
     ):
         return nodes
+    if any(
+        isinstance(node, SurfaceHeadingPlacement)
+        and node.witness is not None
+        and node.witness.rule_id == "fi.heading_edelle_luvun_otsikko"
+        for node in nodes
+    ):
+        return nodes
+    if preserve_local_insertion_witnesses:
+        return nodes
     effective_end = residue_boundary if residue_boundary is not None else end
     out: list[SurfaceNode] = []
-    for node in nodes:
+    for index, node in enumerate(nodes):
         if isinstance(node, SurfaceInsertion):
             witness_span = node.witness.source_span if node.witness is not None else None
             if (
@@ -279,6 +296,52 @@ def _restamp_mixed_insertion_batch(
                 and witness_span is not None
                 and witness_span[0] >= residue_boundary
             ):
+                # A later explicit target-first heading is part of the same
+                # legacy target-list batch even when an earlier zero-node
+                # provenance residue set the global boundary.  Preserve that
+                # batch's local witness (the insertion starts after the
+                # residue, and the heading closes it) without widening later
+                # re-anchored inserts past an anaphoric heading residue.
+                run_end = index + 1
+                while run_end < len(nodes):
+                    next_node = nodes[run_end]
+                    if not isinstance(next_node, SurfaceInsertion):
+                        break
+                    next_witness = next_node.witness
+                    if next_witness is None or next_witness.source_span is None:
+                        break
+                    if next_witness.source_span[0] != witness_span[0]:
+                        break
+                    run_end += 1
+                if run_end < len(nodes) and isinstance(
+                    nodes[run_end], SurfaceHeadingPlacement
+                ):
+                    heading_witness = nodes[run_end].witness
+                    if (
+                        heading_witness is not None
+                        and heading_witness.source_span is not None
+                    ):
+                        heading_start, heading_end = heading_witness.source_span
+                        separator_gap = heading_start - witness_span[1]
+                        if separator_gap in (0, 1):
+                            out.append(
+                                SurfaceInsertion(
+                                    kind=node.kind,
+                                    label=node.label,
+                                    chapter=node.chapter,
+                                    part=node.part,
+                                    sub_target=node.sub_target,
+                                    witness=SurfaceWitness(
+                                        rule_id=(
+                                            node.witness.rule_id
+                                            if node.witness is not None
+                                            else insertion_rule_id(node)
+                                        ),
+                                        source_span=(witness_span[0], heading_end),
+                                    ),
+                                )
+                            )
+                            continue
                 out.append(node)
                 continue
             rule_id = node.witness.rule_id if node.witness is not None else insertion_rule_id(node)
@@ -2491,6 +2554,39 @@ def _try_cross_verb_anaphoric_insert(
     if verb != SourceVerb.LISATA or not ctx.last_section:
         return None
     saved = scan.pos
+
+    # A cross-verb ``pykälään uusi <sub>`` / ``momenttiin uusi <sub>`` arm
+    # retains the structural noun instead of the determiner span that the
+    # incumbent cross-verb recognizer normally sees.  Reuse the same typed
+    # anaphoric-sub-target recognizer as the intra-group lane, then resolve its
+    # placeholder section against the prior verb group's discourse context.
+    # This is intentionally limited to sub-target inserts; whole-section and
+    # whole-chapter ``uusi`` arms remain on their existing fail-closed path.
+    while (token := scan.peek()) is not None and token.cat == "WORD":
+        scan.advance()
+    anaphoric_start = scan.pos
+    parsed_sub = recognize_bare_anaphoric_sub_target(scan)
+    if parsed_sub is not None:
+        if parsed_sub.momentti_from_context and not ctx.last_momentti:
+            scan.goto(saved)
+            return None
+        resolved = _resolve_anaphoric_sub_nodes(
+            parsed_sub,
+            ctx.last_section,
+            ctx.last_section_chapter,
+            ctx.last_momentti,
+        )
+        start_token = scan.cur.tokens[anaphoric_start]
+        rule_id = (
+            "fi.anaphoric_pykala_ill"
+            if start_token.cat == "PYKALA"
+            else "fi.anaphoric_momentti_ill"
+        )
+        return _stamp_anaphoric_insertion_witness(
+            resolved, rule_id, saved, scan.pos
+        )
+    scan.goto(saved)
+
     parsed = recognize_cross_verb_anaphoric_insert(scan, ctx.last_momentti)
     if parsed is None:
         scan.goto(saved)
@@ -2698,6 +2794,10 @@ def _parse_verb_group(
         scan.pos < len(scan.cur.tokens)
         and scan.cur.tokens[scan.pos].cat == "CITATION_SPAN"
     )
+    group_started_with_statute_name_span = (
+        scan.pos < len(scan.cur.tokens)
+        and scan.cur.tokens[scan.pos].cat == "STATUTE_NAME_SPAN"
+    )
 
     _skip_sentinels(scan)
     _skip_cat(scan, "TEMPORAL")
@@ -2854,6 +2954,29 @@ def _parse_verb_group(
                         part = _extract_part(more, part)
                         continue
                     scan.goto(saved)
+            # ``_sep`` also advances past a known provenance/citation span when
+            # no list separator follows it.  The incumbent target loop retries
+            # the next target at that advanced cursor for plain insertion arms;
+            # without the same retry, a source like ``uusi 146 e § [PROV]
+            # [REINST] uusi 8 ja 15 §`` declines the whole insertion group even
+            # though both whole-section arms are independently typed. Keep this
+            # bridge narrower than the container path: sub-targets, headings,
+            # appendices, and group/item shapes remain fail-closed.
+            if kind == "insertion" and scan.pos != saved:
+                try:
+                    more, more_kind = _recognize_one_target(
+                        scan, chapter, part, verb
+                    )
+                except OutOfScope:
+                    scan.goto(saved)
+                else:
+                    if more_kind == "insertion" and _is_plain_whole_insertion(more):
+                        nodes.extend(more)
+                        last_batch = list(more)
+                        chapter = _chapter_after_batch(scan, saved, more, chapter, verb)
+                        part = _extract_part(more, part)
+                        continue
+                    scan.goto(saved)
             # MISSING-SEPARATOR juxtaposition recovery. A genuine transcription
             # artifact: the comma between two operative targets in a section /
             # container list was lost, so a fresh ``<NUM> §`` / ``<NUM> luku``
@@ -2934,7 +3057,12 @@ def _parse_verb_group(
             # re-introduces trailing appendix / table arms the old parser keeps —
             # decline. A SECTION batch legitimately reads a trailing out-of-family
             # arm as residue the old section path also drops — do not fail-loud.
+            if kind == "insertion" and _insertion_tail_is_appendix_drop(scan):
+                break
             if kind == "insertion" and not _tail_is_benign(scan):
+                if recognize_relative_move_destination_bridge(scan) is not None:
+                    scan.goto(saved)
+                    break
                 raise OutOfScope("undecodable insertion tail (no separator)")
             if _try_skip_whole_provenance_remention_run(scan):
                 continue
@@ -3054,9 +3182,15 @@ def _parse_verb_group(
         # Folding the multi-section form here over-produces, so it is rejected:
         # the cursor is rewound and the non-benign tail declines loudly below.
         saved_hp = scan.pos
+        initial_batch_is_current = len(last_batch) == len(batch) and all(
+            current is initial
+            for current, initial in zip(last_batch, batch, strict=True)
+        )
         prefer_target_list = kind == "insertion" and all(
             not isinstance(node, SurfaceInsertion) or node.sub_target is None
             for node in last_batch
+        ) and not (
+            group_started_with_statute_name_span and initial_batch_is_current
         )
         hp_nodes = _try_heading_placement(
             scan, chapter, part, prefer_target_list=prefer_target_list
@@ -3282,6 +3416,13 @@ def _parse_verb_group(
                 and not _tail_is_benign(scan)
                 and not _insertion_tail_is_appendix_drop(scan)
             ):
+                if recognize_relative_move_destination_bridge(scan) is not None:
+                    # Close the insertion group before the separator/bridge so
+                    # its witness boundary remains byte-identical to the
+                    # incumbent parser.  The outer loop then consumes the
+                    # relative marker and invokes the ordinary SIIRTAA parser.
+                    scan.goto(saved)
+                    break
                 raise OutOfScope("undecodable insertion continuation")
             if kind == "container" and _has_prov_anaphor_continuation(scan):
                 raise OutOfScope("container näistä/niistä provenance continuation")
@@ -3323,6 +3464,7 @@ def _parse_verb_group(
         first_batch_start,
         scan.pos,
         residue_boundary=mixed_insertion_residue_boundary,
+        preserve_local_insertion_witnesses=group_started_with_statute_name_span,
     )
     nodes = _normalize_intrabatch_explicit_part_scope(nodes, "")
     if move_dest_part:
@@ -3938,6 +4080,12 @@ _BENIGN_TAIL_CATS = frozenset(
         "REINST_SPAN",
         "JOLLOIN_MOVE",
         "VALIOTSIKKO",
+        # ``seuraavasti:`` is a typed terminal marker emitted by the lexer.
+        # The incumbent target loop consumes it as clause-ending evidence rather
+        # than an operative target.  Keeping it in the same bounded benign-tail
+        # set lets a plain insertion group own a terminal ``… uusi 5 kohta
+        # seuraavasti:`` arm without widening any structural target family.
+        "END",
     }
 )
 
@@ -3960,6 +4108,7 @@ _APPENDIX_DROP_FILLER = frozenset(
         "DOC",
         "WORD",
         "UUSI",
+        "TILALLE",
         "NUM",
         "LETTER",
         "DASH",
@@ -4043,6 +4192,24 @@ def _tail_is_benign(scan: _Scan) -> bool:
             continue
         return False
     return True
+
+
+def _is_plain_whole_insertion(nodes: Sequence[SurfaceNode]) -> bool:
+    """True when a sentinel-bridged continuation is only whole-node inserts.
+
+    The target loop may retry after ``_sep`` has consumed a known provenance /
+    citation span without finding a separator. For insertion batches, that
+    retry is safe only for the plain section/chapter arms the existing insertion
+    recognizers already own. Sub-targets (momentti/kohta), appendices, and
+    heading facets retain their fail-closed path because a sentinel can be legal
+    evidence for a different host or an unmodelled source construction.
+    """
+    return bool(nodes) and all(
+        isinstance(node, SurfaceInsertion)
+        and node.sub_target is None
+        and node.kind in {TargetKind.SECTION, TargetKind.CHAPTER}
+        for node in nodes
+    )
 
 
 def parse(

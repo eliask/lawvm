@@ -7,7 +7,8 @@ it re-implements no parsing.
 
 What it dumps:
   1. The raw johtolause text (whitespace-normalized).
-  2. parser_lane + grammar_decline_reason (when the grammar declined to legacy).
+  2. parser_lane + grammar_decline_reason and its bounded source witness (when
+     the grammar declined to legacy).
   3. The OLD-vs-NEW surface-model comparison (equal, or the list of deltas).
   4. The totality predicate result: n_ops + any flagged-drop labels with text.
   5. (--ops) the parsed op codes.
@@ -103,6 +104,11 @@ def _collect(sid: str, *, want_ops: bool) -> dict[str, Any]:
     record["parser_lane"] = result.parser_lane
     record["used_legacy_fallback"] = result.used_legacy_fallback
     record["grammar_decline_reason"] = result.grammar_decline_reason
+    record["grammar_decline_evidence"] = (
+        result.grammar_decline_evidence.to_detail()
+        if result.grammar_decline_evidence is not None
+        else None
+    )
     record["parse_error"] = result.parse_error
 
     # (3) OLD-vs-NEW surface-model comparison on identical footing.
@@ -163,6 +169,13 @@ def _print_human(record: dict[str, Any], *, want_ops: bool) -> None:
     print(f"used_legacy_fallback   : {record['used_legacy_fallback']}")
     if record.get("grammar_decline_reason"):
         print(f"grammar_decline_reason : {record['grammar_decline_reason']}")
+        evidence = record.get("grammar_decline_evidence")
+        if evidence:
+            print(f"grammar_decline_source  : {evidence['source_snippet']!r}")
+            if evidence.get("source_snippet_truncated"):
+                print("grammar_decline_source  : (bounded to 400 characters)")
+            if evidence.get("source_span") is not None:
+                print(f"grammar_decline_span    : {evidence['source_span']}")
     if record.get("parse_error"):
         print(f"parse_error            : {record['parse_error']}")
     print()

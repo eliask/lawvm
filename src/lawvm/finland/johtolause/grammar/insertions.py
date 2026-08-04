@@ -1119,6 +1119,215 @@ def _at_phrase_end(scan: _Scan) -> bool:
     return t.cat in ("END", "END_SENTINEL_SPAN")
 
 
+_APPENDIX_RESIDUE_FILLER = frozenset(
+    {
+        "COMMA",
+        "CONJ",
+        "DASH",
+        "SEKA",
+        "UUSI",
+        "LIITE",
+        "NUM",
+        "LETTER",
+        "END",
+        "END_SENTINEL_SPAN",
+    }
+)
+
+
+def _terminal_uusi_liite_residue_start(scan: _Scan, hard: int) -> int | None:
+    """Locate a terminal ``[sep] uusi liite [numbers]`` residue.
+
+    The incumbent parser accepts the operative section/chapter arms before this
+    construction and then drops the appendix arm.  The grammar must therefore
+    bound its current arm's structural scan at the separator that opens this
+    *known benign* residue, while still declining any tail containing another
+    legal structural noun.  This helper is intentionally narrower than the
+    general appendix recognizer: it only recognizes an explicit ``uusi liite``
+    arm and requires the rest of the stream to contain appendix label fragments
+    and separators through the clause terminator.
+    """
+    toks = scan.cur.tokens
+    start = scan.pos
+    for i in range(start, min(hard, len(toks))):
+        if toks[i].cat != "UUSI":
+            continue
+        if i > start and toks[i - 1].cat not in {"COMMA", "CONJ", "SEKA", "DASH"}:
+            continue
+        if i + 1 >= hard or toks[i + 1].cat != "LIITE":
+            continue
+        for token in toks[i:hard]:
+            if token.cat not in _APPENDIX_RESIDUE_FILLER:
+                break
+        else:
+            return i if i == start else i - 1
+    return None
+
+
+def _terminal_appendix_reinstatement_residue(scan: _Scan, start: int) -> bool:
+    """Recognize a terminal dropped appendix-reinstatement arm.
+
+    Some DOC-level insertion lists end with a source-pathology tail such as
+    ``asetuksesta ... kumotun C liitteen tilalle uusi C liite``.  The incumbent
+    parser keeps the preceding operative section inserts and emits no appendix
+    node for this arm.  The continuation fold may therefore hand the tail back
+    to the outer driver, but only for this closed, typed residue shape.
+
+    The check requires a source appendix before ``TILALLE``, a new appendix
+    after ``UUSI``, and no other structural legal noun or verb.  Unknown tokens
+    fail closed so this helper cannot turn arbitrary prose into a benign drop.
+    """
+    toks = scan.cur.tokens
+    saw_source_liite = False
+    saw_tilalle = False
+    saw_new_liite = False
+    saw_uusi = False
+    for token in toks[start:]:
+        cat = token.cat
+        if cat in {
+            "VERB",
+            "PYKALA",
+            "MOMENTTI",
+            "KOHTA",
+            "LUKU",
+            "OTSIKKO",
+            "VALIOTSIKKO",
+        }:
+            return False
+        if cat == "LIITE":
+            if saw_tilalle:
+                saw_new_liite = True
+            else:
+                saw_source_liite = True
+            continue
+        if cat == "TILALLE":
+            if not saw_source_liite:
+                return False
+            saw_tilalle = True
+            continue
+        if cat == "UUSI":
+            if not saw_tilalle:
+                return False
+            saw_uusi = True
+            continue
+        if cat not in {
+            "COMMA",
+            "CONJ",
+            "DASH",
+            "SEKA",
+            "DOC",
+            "WORD",
+            "NUM",
+            "LETTER",
+            "END",
+            "END_SENTINEL_SPAN",
+            "TEMPORAL",
+            "PROVENANCE_SPAN",
+            "CITATION_SPAN",
+            "REINST_SPAN",
+        }:
+            return False
+    return saw_source_liite and saw_tilalle and saw_uusi and saw_new_liite
+
+
+# Anaphor pronouns (``sen`` / ``niiden`` …) that introduce the placement of a new
+# heading relative to the JUST-INSERTED section(s).  Keep this vocabulary local to
+# the typed residue recognizers: a generic WORD + ``edellä`` predicate would make
+# arbitrary prose a legal continuation boundary.
+_ANAPHOR_HEADING_LEMMAS = frozenset({"se", "sen", "ne", "niiden", "niitä"})
+
+
+def _explicit_heading_continuation_start(scan: _Scan, hard: int) -> int | None:
+    """Locate a separator-led explicit ``§:n edelle uusi otsikko`` arm.
+
+    A bare insertion whose document/name sentinel was consumed before the
+    cursor can be followed by a typed heading-placement target.  The outer
+    driver owns that heading node (and any later insertion); this helper only
+    bounds the insertion recognizer's structural guard at the heading arm.  It
+    does not swallow the heading or authorize a mutation by itself.
+    """
+    toks = scan.cur.tokens
+    start = scan.pos
+    for i in range(start, min(hard, len(toks))):
+        if toks[i].cat != "PYKALA" or toks[i].case != "GEN":
+            continue
+        target_start = i - 1
+        while target_start > start and toks[target_start - 1].cat in {
+            "NUM",
+            "LETTER",
+            "DASH",
+        }:
+            target_start -= 1
+        if target_start == start or toks[target_start - 1].cat not in {
+            "COMMA",
+            "CONJ",
+            "SEKA",
+            "DASH",
+        }:
+            continue
+        j = i + 1
+        if j >= hard or toks[j].cat != "EDELLA":
+            continue
+        j += 1
+        if j < hard and toks[j].cat == "UUSI":
+            j += 1
+        if j >= hard or toks[j].cat not in {"OTSIKKO", "VALIOTSIKKO"}:
+            continue
+        return target_start - 1
+    return None
+
+
+def _anaphoric_heading_continuation_start(scan: _Scan, hard: int) -> int | None:
+    """Locate the first separator-led anaphoric heading residue.
+
+    A bare whole-target insertion may be followed by a *chain* of dropped
+    presentation residues, for example ``uusi 5 § ja sen edelle uusi
+    väliotsikko, uusi 6 § ja sen edelle uusi väliotsikko``.  The existing
+    terminal-residue helper intentionally handles only one residue; using it as
+    the whole-target guard therefore over-declines a real continuation chain.
+
+    This helper only returns a boundary for the exact typed residue shape the
+    parser driver already consumes without minting a node:
+
+    ``[separator] <known anaphor> EDELLA [UUSI] [N LUKU:GEN] (OTSIKKO|VALIOTSIKKO)``.
+
+    The returned index is the leading separator, so the current insertion arm
+    closes before the residue and the outer loop owns both the residue and any
+    following insertion arm.  Unknown words, explicit ``§:GEN edelle`` targets,
+    and malformed heading payloads fail closed and leave the clause out of scope.
+    """
+    toks = scan.cur.tokens
+    start = scan.pos
+    separators = {"COMMA", "CONJ", "SEKA", "DASH"}
+    for edella_idx in range(start, min(hard, len(toks))):
+        if toks[edella_idx].cat != "EDELLA" or edella_idx == 0:
+            continue
+        anaphor = toks[edella_idx - 1]
+        if (
+            anaphor.cat != "WORD"
+            or (anaphor.lemma or anaphor.text).lower() not in _ANAPHOR_HEADING_LEMMAS
+        ):
+            continue
+        leading = edella_idx - 2
+        if leading < start or toks[leading].cat not in separators:
+            continue
+
+        j = edella_idx + 1
+        if j < hard and toks[j].cat == "UUSI":
+            j += 1
+        if j < hard and toks[j].cat == "NUM":
+            j += 1
+            if j < hard and toks[j].cat == "LETTER":
+                j += 1
+            if j < hard and toks[j].cat == "LUKU" and toks[j].case == "GEN":
+                j += 1
+        elif j < hard and toks[j].cat == "LUKU" and toks[j].case == "GEN":
+            j += 1
+        if j < hard and toks[j].cat in {"OTSIKKO", "VALIOTSIKKO"}:
+            return leading
+    return None
+
+
 def recognize_bare_uusi_whole_target(
     scan: _Scan, chapter: str, part: str
 ) -> Optional[list[InsNode]]:
@@ -1164,7 +1373,20 @@ def recognize_bare_uusi_whole_target(
     # to the next VERB / END. (Provenance spans are deliberately NOT scanned — they
     # legitimately trail the target and are left for the outer separator loop.)
     hard = _next_verb_or_end(scan)
-    if _phrase_has_oos_token(scan, hard, _OOS_STRUCTURAL_CATS):
+    appendix_residue_start = _terminal_uusi_liite_residue_start(scan, hard)
+    heading_continuation_start = _explicit_heading_continuation_start(scan, hard)
+    anaphoric_heading_start = _anaphoric_heading_continuation_start(scan, hard)
+    boundaries = tuple(
+        boundary
+        for boundary in (
+            appendix_residue_start,
+            heading_continuation_start,
+            anaphoric_heading_start,
+        )
+        if boundary is not None
+    )
+    structural_scan_end = min(boundaries, default=hard)
+    if _phrase_has_oos_token(scan, structural_scan_end, _OOS_STRUCTURAL_CATS):
         return None
 
     if not _consume_uusi(scan):
@@ -1453,15 +1675,6 @@ def _whole_target_arm_boundary(scan: _Scan, hard: int) -> int:
             return i
         i += 1
     return hard
-
-
-# Anaphor pronouns (``sen`` / ``niiden`` …) that introduce the placement of a new
-# heading relative to the JUST-INSERTED section(s): ``[uusi N §] ja sen edelle uusi
-# väliotsikko``. The old parser consumes this tail but mints NO heading node for the
-# anaphoric form, dropping it entirely; the grammar driver's
-# ``_skip_anaphoric_heading_residue`` reproduces that drop after the section batch.
-_ANAPHOR_HEADING_LEMMAS = frozenset({"se", "sen", "ne", "niiden", "niitä"})
-
 
 def _trailing_anaphoric_heading_residue_start(scan: _Scan, hard: int) -> int | None:
     """Start index of a trailing anaphoric heading residue running to ``hard``.
@@ -2460,6 +2673,26 @@ def _fold_doc_section_continuation(
         if _sep(scan) is None:
             scan.goto(cont_saved)
             return True
+        # A clean chapter insertion may precede a terminal ``uusi liite`` arm:
+        # ``lakiin uusi 29 a §, uusi 10 a luku ja uusi liite 4``.  The legacy
+        # parser keeps the section and chapter nodes and drops the appendix
+        # arm.  Let the driver own the chapter arm separately, but bound this
+        # DOC-level fold before the known benign appendix residue so it does not
+        # reject the whole preceding batch merely because LIITE is downstream.
+        chapter_probe = scan.pos
+        doc_token = scan.peek()
+        if doc_token is not None and doc_token.cat == "DOC" and doc_token.case == "ILL":
+            scan.advance()
+        if _consume_uusi(scan):
+            chapter_nums = _number_list(scan)
+            if chapter_nums and _at_cat_case(scan, "LUKU", "NOM"):
+                scan.advance()
+                if _terminal_uusi_liite_residue_start(
+                    scan, _next_verb_or_end(scan)
+                ) is not None:
+                    scan.goto(cont_saved)
+                    return True
+        scan.goto(chapter_probe)
         # A chapter-scoped heading arm can be folded away by the legacy target
         # list when a later insertion remains operative.  Keep that exact
         # residue behavior here, before the DOC/whole-section continuation
@@ -2469,6 +2702,16 @@ def _fold_doc_section_continuation(
             # The next arm may be chapter- or document-scoped, so forcing it
             # through this DOC-only fold would either mis-scope it or decline the
             # otherwise recoverable insertion batch.
+            return True
+        # A terminal appendix reinstatement tail (``… asetuksesta kumotun C
+        # liitteen tilalle uusi C liite``) is source residue the incumbent parser
+        # drops after keeping the preceding section insertion.  Hand the
+        # separator back to the outer driver so its typed drop accounting owns
+        # the residue; do not let the LIITE marker make the whole DOC batch
+        # decline.
+        scan.goto(chapter_probe)
+        if _terminal_appendix_reinstatement_residue(scan, chapter_probe):
+            scan.goto(cont_saved)
             return True
         # Optional ``…, lakiin uusi …`` re-anchor and repeated ``uusi``.
         if _at_cat_case(scan, "DOC", "ILL"):
@@ -2534,11 +2777,14 @@ def _fold_doc_section_continuation(
             # operative insert remains reachable.
             heading_end = _foldable_anaphoric_heading_arm_end(scan, arm_start)
             if heading_end is not None:
-                if heading_end >= len(scan.cur.tokens) or scan.cur.tokens[heading_end].cat == "END_SENTINEL_SPAN":
-                    scan.goto(cont_saved)
-                    return True
-                scan.goto(heading_end)
-                continue
+                # Hand the zero-node residue back to the outer target-list
+                # driver.  It owns the typed residue skip and the following
+                # arm, while this insertion arm keeps its legacy-local witness
+                # ending at the section target.  Consuming the heading here
+                # would extend every preceding DOC insertion's witness across
+                # presentation-only text and would also hide a later re-anchor.
+                scan.goto(cont_saved)
+                return True
             scan.goto(cont_saved)
             return False
         scan.goto(cont_saved)
@@ -2681,6 +2927,19 @@ def _foldable_anaphoric_heading_arm_end(scan: _Scan, start: int) -> int | None:
         return j
     if k < n and toks[k].cat == "DOC" and toks[k].case == "ILL":
         k += 1
+        # The following insertion arm may carry the same typed source
+        # preambles that ``recognize_insertion`` already owns (for example
+        # ``lakiin siitä ... kumotun 97–99 §:n tilalle uusi 133 r–133 y §``).
+        # These spans are evidence/residue, not a second semantic heading;
+        # stepping over them lets the driver reach the next structural noun
+        # without reinterpreting their raw text.
+        while k < n and toks[k].cat in {
+            "REINST_SPAN",
+            "CITATION_SPAN",
+            "PROVENANCE_SPAN",
+            "COMMA",
+        }:
+            k += 1
     if k < n and toks[k].cat == "UUSI":
         k += 1
     # The following insertion arm may be a range/list (``127 a–127 c §``),

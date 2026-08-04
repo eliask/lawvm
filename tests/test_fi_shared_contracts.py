@@ -166,6 +166,38 @@ def test_execution_authorization_allows_explicit_effect_execution_authorization_
     assert validate_execution_authorization(data) == ()
 
 
+def test_phase_local_replay_gate_rejects_noncanonical_detail_values() -> None:
+    with pytest.raises(ValueError, match="PhaseLocalReplayGate.detail must be canonical JSON evidence"):
+        PhaseLocalReplayGate(
+            gate_id="fi-gate-invalid-detail",
+            jurisdiction="fi",
+            claim_id="claim-1",
+            claim_kind="fi.v1.SPARSE_SLOT_PAYLOAD_RESOLUTION",
+            frontier_ref="frontier-1",
+            owner_phase="typed_elaboration",
+            authorization_rule_id="fi_sparse_slot_phase_gate_v1",
+            required_proofs=("mutation_boundary_proof",),
+            satisfied_proofs=("mutation_boundary_proof",),
+            detail={"unserializable": object()},  # ty: ignore[invalid-argument-type]
+        )
+
+
+def test_phase_local_replay_gate_rejects_nonstring_detail_keys() -> None:
+    with pytest.raises(ValueError, match="PhaseLocalReplayGate.detail must be canonical JSON evidence"):
+        PhaseLocalReplayGate(
+            gate_id="fi-gate-invalid-key",
+            jurisdiction="fi",
+            claim_id="claim-1",
+            claim_kind="fi.v1.SPARSE_SLOT_PAYLOAD_RESOLUTION",
+            frontier_ref="frontier-1",
+            owner_phase="typed_elaboration",
+            authorization_rule_id="fi_sparse_slot_phase_gate_v1",
+            required_proofs=("mutation_boundary_proof",),
+            satisfied_proofs=("mutation_boundary_proof",),
+            detail={1: "not-a-string-key"},  # ty: ignore[invalid-argument-type]
+        )
+
+
 def test_phase_local_replay_gate_authorizes_only_complete_exact_claim() -> None:
     gate = PhaseLocalReplayGate(
         gate_id="fi-gate-1",

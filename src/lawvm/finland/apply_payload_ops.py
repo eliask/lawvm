@@ -33,6 +33,10 @@ _LETTER_ITEM_LABEL_RE = re.compile(r"([a-z])\s*\)")
 _LEADING_DIGIT_MARKER_RE = re.compile(r"\d+")
 # Leading numeric item-marker (``12a) ``) capture on owned payload text.
 _LEADING_NUMERIC_ITEM_RE = re.compile(r"^(\d+[a-z]?)\s*\)")
+# Shared-tail recovery is deliberately sparse.  A larger unlabelled block is
+# treated as item-owned payload unless a dedicated parser rule proves another
+# ownership; this also bounds the sibling-witness work on large legal lists.
+_MAX_SHARED_TAIL_RECOVERY_FRAGMENTS = 4
 
 
 def _has_consecutive_numeric_labels(labels: List[str]) -> bool:
@@ -320,9 +324,33 @@ def _sanitize_shared_tail_item_replace_paragraph_ir(
     *,
     para_idx: int,
 ) -> Optional[IRNode]:
-    """Strip a malformed embedded shared-tail block from an item replace payload."""
-    later_paras = [child for child in master_sub.children if child.kind == IRNodeKind.PARAGRAPH][para_idx + 1 :]
-    if not later_paras:
+    """Strip a malformed embedded shared-tail block from an item replace payload.
+
+    The omission markers alone are not ownership evidence: Finland also uses
+    the same shape for an item-owned, unlabelled list (for example a list of
+    institutions).  Require a structural witness for *every* embedded
+    unlabelled child in a later live sibling before treating the block as
+    carried tail.  This keeps the recovery conservative: an unproved block is
+    retained as authored payload rather than silently discarded.
+    """
+    paragraph_children = [
+        child for child in master_sub.children if child.kind == IRNodeKind.PARAGRAPH
+    ]
+    if para_idx >= len(paragraph_children):
+        return None
+    target_child = paragraph_children[para_idx]
+    target_child_index = next(
+        (
+            index
+            for index, child in enumerate(master_sub.children)
+            if child is target_child
+        ),
+        None,
+    )
+    if target_child_index is None:
+        return None
+    later_siblings = master_sub.children[target_child_index + 1 :]
+    if not later_siblings:
         return None
     if any(child.kind == IRNodeKind.SUBPARAGRAPH and child.label for child in amend_para.children):
         return None
@@ -333,6 +361,31 @@ def _sanitize_shared_tail_item_replace_paragraph_ir(
         child for child in amend_para.children if child.kind in {IRNodeKind.SUBPARAGRAPH, IRNodeKind.CONTENT, IRNodeKind.INTRO} and not child.label
     ]
     if not any(child.kind == IRNodeKind.SUBPARAGRAPH for child in embedded_tail):
+        return None
+
+    # ``INTRO`` is the item's own replacement lead (the shared-tail fixture
+    # also carries one), so only the unlabelled body fragments can be claimed
+    # as carried tail.
+    tail_candidates = tuple(
+        child
+        for child in embedded_tail
+        if child.kind in {IRNodeKind.SUBPARAGRAPH, IRNodeKind.CONTENT}
+    )
+    if len(tail_candidates) > _MAX_SHARED_TAIL_RECOVERY_FRAGMENTS:
+        return None
+    # Compare typed sibling fragments directly.  Recomputing a structural hash
+    # for every descendant here made this recovery probe dominate broad replay
+    # runs; equality preserves the same structural witness without digest work.
+    later_fragments = tuple(
+        fragment
+        for later_sibling in later_siblings
+        for child in (later_sibling, *later_sibling.children)
+        for fragment in (child, *child.children)
+    )
+    if not all(
+        _shared_tail_fragment_has_witness(child, later_fragments)
+        for child in tail_candidates
+    ):
         return None
 
     kept_children = [child for child in amend_para.children if child.kind in {IRNodeKind.NUM, IRNodeKind.INTRO, IRNodeKind.CONTENT}]
@@ -347,6 +400,39 @@ def _sanitize_shared_tail_item_replace_paragraph_ir(
         text=amend_para.text,
         attrs=dict(amend_para.attrs),
         children=tuple(kept_children),
+    )
+
+
+def _shared_tail_fragment_has_witness(
+    candidate: IRNode,
+    later_fragments: tuple[IRNode, ...],
+) -> bool:
+    """Prove one carried-tail fragment against a later owned IR sibling."""
+
+    def _equivalent(left: IRNode, right: IRNode) -> bool:
+        if left == right:
+            return True
+        # Finlex's sparse-tail normalizer may lift a CONTENT child into a
+        # WRAP_UP facet. Compare only these already-owned prose facets, with
+        # bounded normalized text as a typed equivalence witness; this is not a
+        # source-text predicate and cannot authorize an unrelated operation.
+        if {left.kind, right.kind}.issubset(
+            {IRNodeKind.CONTENT, IRNodeKind.INTRO, IRNodeKind.WRAP_UP}
+        ):
+            left_text = " ".join(irnode_to_text(left).split()).rstrip(" .;:!?")
+            right_text = " ".join(irnode_to_text(right).split()).rstrip(" .;:!?")
+            return (
+                len(left_text) >= 80
+                and len(right_text) >= 80
+                and left_text == right_text
+            )
+        return False
+
+    if any(_equivalent(candidate, fragment) for fragment in later_fragments):
+        return True
+    return bool(candidate.children) and all(
+        any(_equivalent(child, fragment) for fragment in later_fragments)
+        for child in candidate.children
     )
 
 

@@ -184,6 +184,11 @@ def replay_xml(
         )
         signals = ReplaySignalBuffers.from_legacy_sinks(
             migration_events_out=replay_call.migration_ledger,
+            # Preserve caller-requested mutation/write evidence through the
+            # typed entrypoint.  These lists are evidence sinks only; binding
+            # them here does not grant replay authority or alter the fold.
+            mutation_events_out=replay_call.mutation_events_out,
+            write_audits_out=replay_call.write_audits_out,
             source_witness_projections_out=(
                 replay_call.source_witness_projections_out
             ),

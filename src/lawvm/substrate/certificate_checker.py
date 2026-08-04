@@ -8,16 +8,16 @@ never emits a mutation permit or an authority-bearing result.
 
 The first implementation closes the deterministic envelope boundary for the
 current v0.4.1 fixture family: source bytes, base tree, trace/materialization,
-declared coverage, projections, residue/findings, policy-manifest roots, stage
-accounts, and certificate identity.  Semantic source-instruction to legal
-operation entailment remains outside this checker by design.
+declared coverage, projections, residue/findings, bundle-pinned policy
+dispositions, policy-manifest roots, stage accounts, and certificate identity.
+Semantic source-instruction to legal-operation entailment remains outside this
+checker by design.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import cast
 
 from lawvm.substrate.canonical_json import JsonValue
+from lawvm.substrate.hashes import is_sha256_identifier
 from lawvm.substrate.roots import RootError, leaf_hash, set_root
 from lawvm.substrate.trace_checker import (
     TRACE_SCHEMA_V1,
@@ -59,7 +60,6 @@ STAGE_ACCOUNTS_DOMAIN = "lawvm.stage_accounts.v0"
 APPLY_OUTCOME_DOMAIN = "lawvm.apply_outcome_consistency.v0"
 CHANGE_DATES_DOMAIN = "lawvm.change_dates.v0"
 
-_HASH_RE = re.compile(r"^(?:sha256:)?[0-9a-f]{64}$")
 _SOURCE_ANCHOR_KINDS = frozenset(("source_anchor_unavailable",))
 
 
@@ -87,6 +87,10 @@ class CertificateEnvelopeViolationCode(StrEnum):
     COVERAGE_MISMATCH = "CERTIFICATE.COVERAGE_MISMATCH"
     STAGE_ACCOUNT_MISMATCH = "CERTIFICATE.STAGE_ACCOUNT_MISMATCH"
     STATUS_MISMATCH = "CERTIFICATE.STATUS_MISMATCH"
+    POLICY_MANIFEST_MISMATCH = "CERTIFICATE.POLICY_MANIFEST_MISMATCH"
+    UNREGISTERED_DIAGNOSTIC = "CERTIFICATE.UNREGISTERED_DIAGNOSTIC"
+    RESIDUAL_KIND_MISMATCH = "CERTIFICATE.RESIDUAL_KIND_MISMATCH"
+    PROFILE_DISPOSITION_MISMATCH = "CERTIFICATE.PROFILE_DISPOSITION_MISMATCH"
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,6 +131,23 @@ class CertificateEnvelopeCheckResult:
 
     def has_code(self, code: CertificateEnvelopeViolationCode) -> bool:
         return any(item.code is code for item in self.violations)
+
+
+@dataclass(frozen=True, slots=True)
+class _PinnedDiagnosticEntry:
+    """The disposition facts a bundle-local registry pins for one code."""
+
+    code: str
+    allowed_residual_kinds: tuple[str, ...]
+    profile_disposition: str
+
+
+@dataclass(frozen=True, slots=True)
+class _PinnedDiagnosticPolicy:
+    """Manifest-derived policy facts; never sourced from live engine code."""
+
+    profile_id: str
+    entries: Mapping[str, _PinnedDiagnosticEntry]
 
 
 def check_certificate_bundle(bundle_dir: str | Path) -> CertificateEnvelopeCheckResult:
@@ -280,7 +301,7 @@ def check_certificate_bundle(bundle_dir: str | Path) -> CertificateEnvelopeCheck
     _check_source_roots(source_identities, artifacts, recomputed, violations)
     _check_base_root(base_tree, artifacts, recomputed, violations)
     _check_ledger_roots(residual_rows, finding_rows, artifacts, recomputed, violations)
-    _check_policy_artifacts(root, artifacts, envelope, violations)
+    pinned_policy = _check_policy_artifacts(root, artifacts, envelope, violations)
     _check_apply_outcome(root, artifacts, recomputed, violations)
     _check_stage_accounts(root, artifacts, recomputed, violations)
     _check_projection(root, artifacts, envelope, checkpoint_rows, initial_state, transition_rows,
@@ -290,7 +311,9 @@ def check_certificate_bundle(bundle_dir: str | Path) -> CertificateEnvelopeCheck
     _check_artifact_root_bindings(artifacts, recomputed, violations)
     _check_top_roots(declared_roots, recomputed, violations)
     _check_certificate_id(envelope, violations)
-    _check_residual_summary(envelope, residual_rows, finding_rows, violations)
+    _check_residual_summary(
+        envelope, residual_rows, finding_rows, pinned_policy, violations
+    )
     _check_authority_quarantine(root, artifacts, violations)
     return _finish(violations, trace_result, recomputed)
 
@@ -746,7 +769,9 @@ def _check_policy_artifacts(
     artifacts: Mapping[str, JsonValue],
     envelope: Mapping[str, JsonValue],
     violations: list[CertificateEnvelopeViolation],
-) -> None:
+) -> _PinnedDiagnosticPolicy | None:
+    profile_manifest: dict[str, JsonValue] | None = None
+    diagnostic_registry_manifest: dict[str, JsonValue] | None = None
     for key in (
         "profile_manifest",
         "interpretation_policy_manifest",
@@ -768,8 +793,187 @@ def _check_policy_artifacts(
         _check_descriptor_root(artifacts, key, root_value, violations)
         if key == "profile_manifest":
             _check_envelope_hash(envelope, "profile", "profile_hash", root_value, violations)
+            profile_manifest = value
         if key == "interpretation_policy_manifest":
             _check_envelope_hash(envelope, "interpretation_policy", "policy_hash", root_value, violations)
+        if key == "diagnostic_registry_manifest":
+            diagnostic_registry_manifest = value
+
+    return _pin_diagnostic_policy(
+        profile_manifest,
+        diagnostic_registry_manifest,
+        envelope,
+        violations,
+    )
+
+
+def _pin_diagnostic_policy(
+    profile_manifest: Mapping[str, JsonValue] | None,
+    diagnostic_registry_manifest: Mapping[str, JsonValue] | None,
+    envelope: Mapping[str, JsonValue],
+    violations: list[CertificateEnvelopeViolation],
+) -> _PinnedDiagnosticPolicy | None:
+    """Decode the bundle's policy facts for residue-honesty checks.
+
+    This is intentionally manifest-driven.  The independent checker may use
+    the policy committed *inside this bundle*, but it must not import the live
+    engine registry or re-derive an old bundle's disposition from current code.
+    A malformed policy is a policy contradiction, not a reason to guess a
+    profile or treat an unknown diagnostic as permitted.
+    """
+
+    profile_value = envelope.get("profile")
+    if not isinstance(profile_value, Mapping):
+        _violate(
+            violations,
+            CertificateEnvelopeViolationCode.POLICY_MANIFEST_MISMATCH,
+            "certificate.profile",
+            "profile must be an object so the selected profile can be pinned",
+        )
+        return None
+    profile_mapping = cast(Mapping[str, JsonValue], profile_value)
+    profile_id = profile_mapping.get("profile_id")
+    if not isinstance(profile_id, str) or not profile_id:
+        _violate(
+            violations,
+            CertificateEnvelopeViolationCode.POLICY_MANIFEST_MISMATCH,
+            "certificate.profile.profile_id",
+            "profile_id must be a non-empty string",
+        )
+        return None
+    if profile_manifest is None or diagnostic_registry_manifest is None:
+        return None
+
+    manifest_profile_id = profile_manifest.get("profile_id")
+    if manifest_profile_id != profile_id:
+        _violate(
+            violations,
+            CertificateEnvelopeViolationCode.POLICY_MANIFEST_MISMATCH,
+            "profile_manifest.profile_id",
+            "profile manifest does not describe the envelope's selected profile",
+            expected=profile_id,
+            actual=repr(manifest_profile_id),
+        )
+        return None
+
+    rows_value = diagnostic_registry_manifest.get("rows")
+    if not isinstance(rows_value, (list, tuple)):
+        _violate(
+            violations,
+            CertificateEnvelopeViolationCode.POLICY_MANIFEST_MISMATCH,
+            "diagnostic_registry_manifest.rows",
+            "diagnostic registry rows must be an array",
+        )
+        return None
+
+    entries: dict[str, _PinnedDiagnosticEntry] = {}
+    aliases: dict[str, str] = {}
+    malformed = False
+    for ordinal, item in enumerate(rows_value):
+        subject = f"diagnostic_registry.rows[{ordinal}]"
+        if not isinstance(item, Mapping):
+            _violate(
+                violations,
+                CertificateEnvelopeViolationCode.POLICY_MANIFEST_MISMATCH,
+                subject,
+                "diagnostic registry row must be an object",
+            )
+            malformed = True
+            continue
+        row = cast(Mapping[str, JsonValue], item)
+        code = row.get("code")
+        allowed = row.get("allowed_residual_kinds")
+        dispositions = row.get("profile_disposition")
+        disposition_mapping = (
+            cast(Mapping[str, JsonValue], dispositions)
+            if isinstance(dispositions, Mapping)
+            else None
+        )
+        if (
+            not isinstance(code, str)
+            or not code
+            or not isinstance(allowed, (list, tuple))
+            or not all(isinstance(kind, str) and kind for kind in allowed)
+            or disposition_mapping is None
+            or not isinstance(disposition_mapping.get(profile_id), str)
+            or disposition_mapping.get(profile_id)
+            not in {"blocks", "qualifies", "permits"}
+        ):
+            _violate(
+                violations,
+                CertificateEnvelopeViolationCode.POLICY_MANIFEST_MISMATCH,
+                subject,
+                "row must contain code, string allowed_residual_kinds, and a "
+                "blocks/qualifies/permits disposition for the selected profile",
+            )
+            malformed = True
+            continue
+        assert isinstance(code, str)
+        assert isinstance(allowed, (list, tuple))
+        assert disposition_mapping is not None
+        disposition = disposition_mapping.get(profile_id)
+        assert isinstance(disposition, str)
+        if code in entries:
+            _violate(
+                violations,
+                CertificateEnvelopeViolationCode.POLICY_MANIFEST_MISMATCH,
+                subject,
+                "diagnostic code is duplicated in the pinned registry",
+                actual=code,
+            )
+            malformed = True
+            continue
+        entry = _PinnedDiagnosticEntry(
+            code=code,
+            allowed_residual_kinds=tuple(cast(Sequence[str], allowed)),
+            profile_disposition=disposition,
+        )
+        entries[code] = entry
+
+        deprecated_aliases = row.get("deprecated_aliases", ())
+        if not isinstance(deprecated_aliases, (list, tuple)) or not all(
+            isinstance(alias, str) and alias for alias in deprecated_aliases
+        ):
+            _violate(
+                violations,
+                CertificateEnvelopeViolationCode.POLICY_MANIFEST_MISMATCH,
+                subject,
+                "deprecated_aliases must be an array of non-empty strings",
+            )
+            malformed = True
+            continue
+        for alias in cast(Sequence[str], deprecated_aliases):
+            previous = aliases.get(alias)
+            if previous is not None and previous != code:
+                _violate(
+                    violations,
+                    CertificateEnvelopeViolationCode.POLICY_MANIFEST_MISMATCH,
+                    subject,
+                    "deprecated alias maps to more than one canonical code",
+                    actual=alias,
+                )
+                malformed = True
+            else:
+                aliases[alias] = code
+
+    if malformed:
+        return None
+    for alias, code in aliases.items():
+        if alias in entries and alias != code:
+            _violate(
+                violations,
+                CertificateEnvelopeViolationCode.POLICY_MANIFEST_MISMATCH,
+                "diagnostic_registry.deprecated_aliases",
+                "deprecated alias collides with another canonical diagnostic code",
+                actual=alias,
+            )
+            malformed = True
+    if malformed:
+        return None
+    entries_with_aliases = dict(entries)
+    for alias, code in aliases.items():
+        entries_with_aliases[alias] = entries[code]
+    return _PinnedDiagnosticPolicy(profile_id, entries_with_aliases)
 
 
 def _check_envelope_hash(
@@ -1075,6 +1279,7 @@ def _check_residual_summary(
     envelope: Mapping[str, JsonValue],
     residual_rows: Sequence[Mapping[str, JsonValue]],
     finding_rows: Sequence[Mapping[str, JsonValue]],
+    pinned_policy: _PinnedDiagnosticPolicy | None,
     violations: list[CertificateEnvelopeViolation],
 ) -> None:
     summary = envelope.get("residual_summary")
@@ -1083,15 +1288,57 @@ def _check_residual_summary(
         return
     by_kind: dict[str, int] = {}
     blocks = qualifies = permits = frontier = 0
-    for row in residual_rows:
+    profile_id = pinned_policy.profile_id if pinned_policy is not None else None
+    for ordinal, row in enumerate(residual_rows):
         kind = row.get("kind")
+        code = row.get("diagnostic_code")
         effect = row.get("profile_effect")
         if not isinstance(kind, str) or not isinstance(effect, Mapping):
             _violate(violations, CertificateEnvelopeViolationCode.RESIDUE_MISMATCH, "residual", "residual kind/profile_effect is malformed")
             continue
+        if pinned_policy is not None:
+            subject = f"residual[{ordinal}]"
+            entry = (
+                pinned_policy.entries.get(code)
+                if isinstance(code, str)
+                else None
+            )
+            if entry is None:
+                _violate(
+                    violations,
+                    CertificateEnvelopeViolationCode.UNREGISTERED_DIAGNOSTIC,
+                    subject,
+                    "residual diagnostic_code is absent from the bundle-pinned registry",
+                    actual=repr(code),
+                )
+            else:
+                if kind not in entry.allowed_residual_kinds:
+                    _violate(
+                        violations,
+                        CertificateEnvelopeViolationCode.RESIDUAL_KIND_MISMATCH,
+                        subject,
+                        "residual kind is not allowed for its pinned diagnostic code",
+                        expected=repr(entry.allowed_residual_kinds),
+                        actual=kind,
+                    )
+                effect_mapping = cast(Mapping[str, JsonValue], effect)
+                committed_effect = effect_mapping.get(pinned_policy.profile_id)
+                if committed_effect != entry.profile_disposition:
+                    _violate(
+                        violations,
+                        CertificateEnvelopeViolationCode.PROFILE_DISPOSITION_MISMATCH,
+                        subject,
+                        "residual profile_effect disagrees with the bundle-pinned registry disposition",
+                        expected=entry.profile_disposition,
+                        actual=repr(committed_effect),
+                    )
         by_kind[kind] = by_kind.get(kind, 0) + 1
         effect_mapping = cast(Mapping[str, JsonValue], effect)
-        disposition = effect_mapping.get("fi.strict.current")
+        disposition = (
+            effect_mapping.get(profile_id)
+            if profile_id is not None
+            else None
+        )
         if disposition == "blocks":
             blocks += 1
         elif disposition == "qualifies":
@@ -1183,6 +1430,10 @@ def _interval(value: JsonValue | None) -> tuple[str, str | None] | None:
 
 
 def _string_root(value: JsonValue | None) -> str | None:
-    if not isinstance(value, str) or not _HASH_RE.fullmatch(value):
+    if not is_sha256_identifier(value):
         return None
-    return value if value.startswith("sha256:") else f"sha256:{value}"
+    return (
+        value
+        if isinstance(value, str) and value.startswith("sha256:")
+        else f"sha256:{value}"
+    )

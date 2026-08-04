@@ -393,7 +393,7 @@ def test_replay_ee_to_pit_routes_apply_through_conserved_wrapper(monkeypatch) ->
 
     # The typed ``FilterResult`` landed on the production result's
     # ``apply_filter_result`` field. Without this assignment, the conserved
-    # wrapper's receipt is computed and then silently dropped — same §2.9
+    # wrapper's partition is computed and then silently dropped — same §2.9
     # worst-class silent failure (field exists, but is never populated from
     # production).
     assert result.apply_filter_result is not None, (
@@ -402,6 +402,15 @@ def test_replay_ee_to_pit_routes_apply_through_conserved_wrapper(monkeypatch) ->
         "result carrier (§2.9 worst-class silent failure)."
     )
     assert isinstance(result.apply_filter_result, FilterResult)
+
+    # The additive EE receipt lane is also reachable from production. Only the
+    # landed replacement has a receipt; the missing target remains represented
+    # by its typed rejection rather than a fabricated write.
+    assert result.write_receipts
+    assert len(result.write_receipts) == 1
+    assert result.write_receipts[0].op_id == "ee-replace-ok-1"
+    assert result.write_receipts[0].action == "replace"
+    assert invocations[0][2]["write_receipts_out"] is not None
 
     rejected_items = list(result.apply_filter_result.rejected_items)
     assert len(rejected_items) == 1, [

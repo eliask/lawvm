@@ -162,6 +162,36 @@ def test_inline_move_tail_matches_old(text: str, expected: tuple[str, str]) -> N
     assert scan.pos == old_s.pos
 
 
+@pytest.mark.parametrize(
+    "text,expected_start",
+    [
+        ("johon samalla siirretään 10 §", 0),
+        (", johon siirretään muutettu 11 §", 1),
+    ],
+)
+def test_relative_move_destination_bridge_stops_before_typed_verb(
+    text: str, expected_start: int
+) -> None:
+    scan = _scan(text)
+    parsed = moves.recognize_relative_move_destination_bridge(scan)
+
+    assert parsed is not None
+    assert parsed.span.start == expected_start
+    next_token = scan.peek()
+    assert next_token is not None
+    assert next_token.verb_code is SourceVerb.SIIRTAA
+    # The bridge is syntax evidence only; the ordinary SIIRTAA recognizer owns
+    # the target at the cursor left by this helper.
+    assert scan.pos == parsed.span.end
+
+
+def test_relative_move_destination_bridge_rejects_completed_past_tense() -> None:
+    scan = _scan("johon samalla on siirretty 10 §")
+
+    assert moves.recognize_relative_move_destination_bridge(scan) is None
+    assert scan.pos == 0
+
+
 @pytest.mark.parametrize("same_time", ["samalla ", ""])
 def test_coordinated_section_move_binds_exact_adjacent_subjects(
     same_time: str,

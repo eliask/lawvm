@@ -2,13 +2,13 @@
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
     "dead": 86,
-    "live": 1289,
+    "live": 1291,
     "test_only_live": 29
   },
   "replay_counts": {
     "exercised": 237,
-    "cold": 240,
-    "in_scope": 477
+    "cold": 241,
+    "in_scope": 478
   },
   "dead": [
     "lawvm.core.claim_assumption_binding",
@@ -233,6 +233,7 @@
     "lawvm.finland.pilot_text_occurrence",
     "lawvm.finland.pilot_timeline_pit_inclusion",
     "lawvm.finland.pilot_transition_account_reconstruction",
+    "lawvm.finland.pilot_validation_traversal",
     "lawvm.finland.pool_mention_extractor",
     "lawvm.finland.pool_mention_primitive",
     "lawvm.finland.promotion_shadow_batch",
@@ -681,6 +682,7 @@
     "lawvm.finland.pilot_text_occurrence": false,
     "lawvm.finland.pilot_timeline_pit_inclusion": false,
     "lawvm.finland.pilot_transition_account_reconstruction": false,
+    "lawvm.finland.pilot_validation_traversal": false,
     "lawvm.finland.pool_mention_extractor": false,
     "lawvm.finland.pool_mention_primitive": false,
     "lawvm.finland.post_process": true,

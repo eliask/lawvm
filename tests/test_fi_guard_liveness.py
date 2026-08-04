@@ -54,6 +54,7 @@ from lawvm.core.fire_drill_registry import (
 )
 from lawvm.core.ir import (
     IRNode,
+    IRStatute,
     LegalAddress,
     LegalOperation,
     OperationSource,
@@ -4320,6 +4321,71 @@ def drill_timeline_execution_issue_replay_products_stage() -> None:
         _require_clean_materialization_stage(stage)
 
 
+def drill_renumber_destination_payload_root_mismatch_timeline_issue() -> None:
+    """Misbound renumber payload reaches its exact blocking finding surface."""
+    from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
+    from lawvm.core.timeline import compile_timelines_ex
+    from lawvm.core.timeline_results import timeline_issues_to_findings
+
+    source = LegalAddress(path=(("section", "27f"),))
+    destination = LegalAddress(path=(("section", "27g"),))
+    base = IRStatute(
+        statute_id="guard-liveness/renumber-payload-root",
+        title="renumber payload root",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="27f", text="source"),),
+        ),
+    )
+    result = compile_timelines_ex(
+        base,
+        [
+            LegalOperation(
+                op_id="misbound-renumber-payload",
+                sequence=1,
+                action=StructuralAction.RENUMBER,
+                target=source,
+                destination=destination,
+                payload=IRNode(kind=IRNodeKind.SECTION, label="27h", text="must not land"),
+                group_id="guard-liveness:renumber-payload-root",
+                source=OperationSource(
+                    statute_id="guard-liveness/renumber-payload-root",
+                    enacted="2003-06-06",
+                    effective="2003-09-01",
+                ),
+            )
+        ],
+        base_date="1999-09-01",
+        temporal_events=(
+            TemporalEvent(
+                event_id="guard-liveness:renumber-payload-root:commence",
+                group_id="guard-liveness:renumber-payload-root",
+                kind="commence",
+                effective="2003-09-01",
+                activation_rule=ActivationRule(
+                    kind="fixed_date",
+                    effective_date="2003-09-01",
+                ),
+                scope=TemporalScope(target_statute=base.statute_id),
+            ),
+        ),
+    )
+    findings = list(timeline_issues_to_findings(result.issues))
+    hits = [
+        finding
+        for finding in findings
+        if finding.kind == "TIME.RENUMBER_DESTINATION_PAYLOAD_ROOT_MISMATCH"
+    ]
+    assert len(hits) == 1
+    assert hits[0].role == "violation"
+    assert hits[0].blocking is True
+    assert "payload root" in str(hits[0].detail["message"])
+    assert (
+        "TIME.RENUMBER_DESTINATION_PAYLOAD_ROOT_MISMATCH"
+        in _verdict_barrier_codes_from_findings(findings=findings)
+    )
+
+
 def drill_atomic_subsection_relabel_wave_blocked_apply_lane() -> None:
     """Atomic-wave preflight denial reaches the real per-op apply emitter."""
     from lawvm.core.provenance import OperationSource
@@ -4714,6 +4780,9 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     ),
     "TIME.TIMELINE_EXECUTION_ISSUE": (
         drill_timeline_execution_issue_replay_products_stage
+    ),
+    "TIME.RENUMBER_DESTINATION_PAYLOAD_ROOT_MISMATCH": (
+        drill_renumber_destination_payload_root_mismatch_timeline_issue
     ),
     "TIME.CANDIDATE_IDENTITY_UNRESOLVED": (
         drill_timeline_candidate_identity_unresolved

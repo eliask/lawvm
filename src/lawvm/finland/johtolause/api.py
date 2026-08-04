@@ -59,6 +59,7 @@ if TYPE_CHECKING:
         SurfaceNode as _SurfaceNodeType,
     )
     from lawvm.finland.johtolause.surface_resolve import ResolvedSurfaceClause as _ResolvedSurfaceClauseType
+    from lawvm.finland.parser_facade import GrammarDeclineEvidence
 
 
 FINLAND_JOHTOLAUSE_FRONTEND_ID = "finland.johtolause.parse_clause"
@@ -447,6 +448,7 @@ class ClauseParseResult:
     parse_totality_residuals: tuple[ParseTotalityResidualRow, ...] = ()
     parser_lane: str = "grammar_owned"
     grammar_decline_reason: str | None = None
+    grammar_decline_evidence: GrammarDeclineEvidence | None = None
 
     @property
     def used_legacy_fallback(self) -> bool:
@@ -534,10 +536,15 @@ def parse_clause(
     # bench is net-positive (smoke structural 96.18% -> 96.24%, Levenshtein flat).
     # Set LAWVM_FI_NEW_PARSER=0 to force the old surface_parse as primary.
     _jolloin_arg = _jolloin_pairs if _jolloin_pairs else None
-    _production = parse_tokens_production(parser_tokens, jolloin_renumber_pairs=_jolloin_arg)
+    _production = parse_tokens_production(
+        parser_tokens,
+        jolloin_renumber_pairs=_jolloin_arg,
+        source_text=parser_evidence.parser_text,
+    )
     _parsed = _production.clause
     parser_lane = _production.parser_lane
     grammar_decline_reason = _production.grammar_decline_reason
+    grammar_decline_evidence = _production.grammar_decline_evidence
     if _parsed.source_text != text:
         original_surface_clause = SurfaceClauseModel(
             verb_groups=_parsed.verb_groups,
@@ -754,6 +761,7 @@ def parse_clause(
         supplementary_clause_count=len(supplementary_nodes),
         parser_lane=parser_lane,
         grammar_decline_reason=grammar_decline_reason,
+        grammar_decline_evidence=grammar_decline_evidence,
         parser_normalization_rule_ids=parser_normalization_rule_ids,
         parse_totality_coverage=totality_evaluation.coverage,
         parse_totality_residuals=totality_evaluation.residuals,
@@ -793,6 +801,7 @@ def parse_clause(
         parse_totality_residuals=totality_evaluation.residuals,
         parser_lane=parser_lane,
         grammar_decline_reason=grammar_decline_reason,
+        grammar_decline_evidence=grammar_decline_evidence,
     )
 
 
@@ -820,6 +829,7 @@ def _build_finland_clause_phase_surface(
     supplementary_clause_count: int,
     parser_lane: str,
     grammar_decline_reason: str | None,
+    grammar_decline_evidence: GrammarDeclineEvidence | None,
     parser_normalization_rule_ids: tuple[str, ...],
     parse_totality_coverage: ParseTotalityCoverageRow,
     parse_totality_residuals: tuple[ParseTotalityResidualRow, ...],
@@ -832,6 +842,7 @@ def _build_finland_clause_phase_surface(
         lowering_diagnostics=lowering_diagnostics,
         parser_lane=parser_lane,
         grammar_decline_reason=grammar_decline_reason,
+        grammar_decline_evidence=grammar_decline_evidence,
         parser_normalization_rule_ids=parser_normalization_rule_ids,
         parse_totality_coverage=parse_totality_coverage,
         parse_totality_residuals=parse_totality_residuals,
@@ -1140,6 +1151,7 @@ def _build_finland_frontend_diagnostics(
     lowering_diagnostics: tuple[Any, ...],
     parser_lane: str,
     grammar_decline_reason: str | None,
+    grammar_decline_evidence: GrammarDeclineEvidence | None,
     parser_normalization_rule_ids: tuple[str, ...],
     parse_totality_coverage: ParseTotalityCoverageRow,
     parse_totality_residuals: tuple[ParseTotalityResidualRow, ...],
@@ -1209,6 +1221,19 @@ def _build_finland_frontend_diagnostics(
     # operator-selected mode (LAWVM_FI_NEW_PARSER=0), not a silent fallback.
     if parser_lane == "legacy_reference_fallback":
         _decline = grammar_decline_reason or "OutOfScope"
+        decline_detail = (
+            grammar_decline_evidence.to_detail()
+            if grammar_decline_evidence is not None
+            else {
+                "reason": _decline,
+                "source_snippet": "",
+                "source_snippet_truncated": False,
+                "token_index": None,
+                "token_category": None,
+                "token_text": None,
+                "source_span": None,
+            }
+        )
         out.append(
             FrontendDiagnostic(
                 diagnostic_id="fi-johtolause-legacy-reference-fallback-used",
@@ -1234,6 +1259,7 @@ def _build_finland_frontend_diagnostics(
                 detail={
                     "parser_lane": parser_lane,
                     "grammar_decline_reason": _decline,
+                    "grammar_decline_evidence": decline_detail,
                 },
             )
         )

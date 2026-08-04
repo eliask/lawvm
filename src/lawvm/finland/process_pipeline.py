@@ -55,6 +55,7 @@ from lawvm.core.effect_lifecycle import (
     append_unique_effect_refs,
     append_unique_effect_relations,
 )
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.finland.acquisition import amendment_lacks_operative_structure as _amendment_lacks_operative_structure
 from lawvm.finland.apply_ops_boundary import (
     ApplyOpsRequest,
@@ -477,6 +478,7 @@ def process_muutoslaki_resolved(
     pilot_admission_terminal_emitted = False
     pilot_local_commit_terminal_emitted = False
     pilot_repeated_shadow_terminal_emitted = False
+    pilot_publication_terminal_emitted = False
 
     def append_pilot_admission_terminal(
         result: FiPilotLocalAdmissionResult,
@@ -496,8 +498,17 @@ def process_muutoslaki_resolved(
         pilot_local_transition_commits_out.append(result)
         pilot_local_commit_terminal_emitted = True
 
+    def append_pilot_main_fold_publication_terminal(
+        result: FiPilotMainFoldPublicationResult,
+    ) -> None:
+        nonlocal pilot_publication_terminal_emitted
+        if pilot_main_fold_publications_out is None:
+            return
+        pilot_main_fold_publications_out.append(result)
+        pilot_publication_terminal_emitted = True
+
     def append_pilot_execution_terminal_if_unowned(diagnostic: str) -> None:
-        """Conserve each requested S5/S6/S7 sink across every production exit."""
+        """Conserve each requested pilot execution sink across every exit."""
 
         from lawvm.finland.pilot_text_occurrence import FI_PILOT_AMENDING_WORK_ID
 
@@ -523,6 +534,8 @@ def process_muutoslaki_resolved(
             append_pilot_admission_terminal(rejection)
         if not pilot_local_commit_terminal_emitted:
             append_pilot_local_commit_terminal(rejection)
+        if not pilot_publication_terminal_emitted:
+            append_pilot_main_fold_publication_terminal(rejection)
         if not pilot_repeated_shadow_terminal_emitted:
             append_pilot_repeated_shadow(
                 FiPilotRepeatedShadowRejected(
@@ -1711,7 +1724,13 @@ def process_muutoslaki_resolved(
                     covered_expiry_signatures=frozenset(
                         (
                             str(event.group_id or ""),
-                            str(next(iter(event.scope.exact_addresses or ()), "") or ""),
+                            (
+                                legal_address_identity_token(
+                                    next(iter(event.scope.exact_addresses))
+                                )
+                                if event.scope.exact_addresses
+                                else ""
+                            ),
                             str(event.expires or ""),
                         )
                         for event in apply_temporal_events
@@ -1825,10 +1844,14 @@ def process_muutoslaki_resolved(
                     prewrite_terminal.admitted_attempt
                 )
                 append_pilot_local_commit_terminal(prewrite_terminal)
+                if not pilot_main_fold_publications:
+                    append_pilot_main_fold_publication_terminal(prewrite_terminal)
             else:
                 assert type(prewrite_terminal) is FiPilotLocalAdmissionRejected
                 append_pilot_admission_terminal(prewrite_terminal)
                 append_pilot_local_commit_terminal(prewrite_terminal)
+                if not pilot_main_fold_publications:
+                    append_pilot_main_fold_publication_terminal(prewrite_terminal)
         if (
             pilot_section_apply_observations is not None
             and len(pilot_section_apply_observations) == 1
@@ -2025,6 +2048,7 @@ def process_muutoslaki_resolved(
                 or pilot_local_transition_commits_out is not None
             )
             and pilot_sink_requested
+            and not pilot_admission_terminal_emitted
             and not pilot_local_commit_terminal_emitted
         ):
             from lawvm.finland.pilot_execution_admission import (
@@ -2317,6 +2341,7 @@ def process_muutoslaki_resolved(
             from lawvm.finland.pilot_execution_admission import (
                 FiPilotLocalAdmissionRejected,
                 FiPilotLocalCommitRejected,
+                FiPilotLocalAdmissionRejectionCode,
                 FiPilotMainFoldPublicationReceipt,
             )
 
@@ -2325,7 +2350,7 @@ def process_muutoslaki_resolved(
                 FiPilotLocalAdmissionRejected,
                 FiPilotLocalCommitRejected,
             }:
-                pilot_main_fold_publications_out.append(publication)
+                append_pilot_main_fold_publication_terminal(publication)
             elif type(publication) is FiPilotMainFoldPublicationReceipt:
                 returned_snapshot = ImmutableIRStateSnapshot(
                     exclusively_owned_root=final_state.ir
@@ -2336,7 +2361,27 @@ def process_muutoslaki_resolved(
                     and final_state.revision
                     == publication.executor_after_revision
                 ):
-                    pilot_main_fold_publications_out.append(publication)
+                    append_pilot_main_fold_publication_terminal(publication)
+                else:
+                    # A sealed publication that no longer matches the returned
+                    # fold is not a publication.  Preserve the terminal as a
+                    # typed refusal instead of silently dropping the requested
+                    # publication sink item (AGENTS.md §1.8).
+                    append_pilot_main_fold_publication_terminal(
+                        FiPilotLocalAdmissionRejected(
+                            code=(
+                                FiPilotLocalAdmissionRejectionCode
+                                .EXPECTED_ACTUAL_MISMATCH
+                            ),
+                            diagnostic=(
+                                "FI pilot main-fold publication differs from "
+                                "the returned state root or revision"
+                            ),
+                            head_checkpoint_id=(
+                                publication.owner_before_checkpoint_id
+                            ),
+                        )
+                    )
             else:
                 raise TypeError(
                     "FI_PILOT_PUBLICATION_RESULT_UNKNOWN: production "

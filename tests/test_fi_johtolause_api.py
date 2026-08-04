@@ -813,6 +813,10 @@ def test_legacy_reference_fallback_is_a_governed_finding() -> None:
     assert result.parser_lane == "legacy_reference_fallback"
     assert result.used_legacy_fallback is True
     assert result.grammar_decline_reason
+    assert result.grammar_decline_evidence is not None
+    assert result.grammar_decline_evidence.reason == result.grammar_decline_reason
+    assert result.grammar_decline_evidence.source_snippet == text
+    assert result.grammar_decline_evidence.source_snippet_truncated is False
 
     # And it is now VISIBLE on the typed proof surface as a non-blocking,
     # self-evidencing diagnostic carrying the decline reason.
@@ -829,6 +833,10 @@ def test_legacy_reference_fallback_is_a_governed_finding() -> None:
     assert diag.rule_id == "fi.johtolause.legacy_reference_fallback_used.v1"
     assert diag.phase == "surface_parse"
     assert diag.detail["grammar_decline_reason"] == result.grammar_decline_reason
+    assert (
+        diag.detail["grammar_decline_evidence"]["source_snippet"]
+        == text
+    )
     assert result.grammar_decline_reason in diag.message
 
     # It projects into the governed Finding ledger.
@@ -845,6 +853,12 @@ def test_legacy_reference_fallback_is_a_governed_finding() -> None:
     assert (
         finding.detail["diagnostic_detail"]["grammar_decline_reason"]
         == result.grammar_decline_reason
+    )
+    assert (
+        finding.detail["diagnostic_detail"]["grammar_decline_evidence"][
+            "source_snippet"
+        ]
+        == text
     )
 
     # The diagnostic id attaches to the surface_parse phase row.

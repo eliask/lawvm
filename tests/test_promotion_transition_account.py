@@ -2959,6 +2959,54 @@ def test_rc0_validation_requires_explicit_ordered_multi_member_profile() -> None
     )
 
 
+def test_rc0_ordered_multi_member_profile_accepts_one_authorized_noop() -> None:
+    subject = _atomic_subject()
+    before, after = _landed_states("before", "after")
+    first_boundary = _mutation_boundary_evidence(subject, before, after).frames[0]
+    second_boundary = _mutation_boundary_evidence(subject, after, after).frames[1]
+    boundary = AccountLocalMutationBoundaryEvidence(
+        frames=(first_boundary, second_boundary)
+    )
+    proof_records = _mutation_boundary_proofs(subject, boundary)
+    resolver_evidence = _resolver_evidence(subject)
+    no_op_member = subject.members[1]
+    no_op_resolver = resolver_evidence.resolver_bindings[1]
+    no_op = _authorized_noop(
+        member_ordinal=no_op_member.member_ordinal,
+        subject_leaf_hash=no_op_member.member_leaf_hash,
+        resolver_binding_id=no_op_resolver.binding.binding_id,
+        mutation_boundary_proof_id=proof_records[1].proof.proof_id,
+    )
+    profile_id = (
+        transition_account_validation_module
+        .TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ONE_AUTHORIZED_NOOP_PROFILE_RC0
+    )
+
+    result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        occurrence_population=_occurrence_population(subject),
+        resolver_evidence=resolver_evidence,
+        landed_evidence=AccountLocalLandedEvidence(
+            frames=(_landed_frame(subject, before, after),)
+        ),
+        mutation_boundary_evidence=boundary,
+        authorized_noops=(no_op,),
+        occupancy_proofs=_occupancy_proofs(subject)[:1],
+        rc0_validation=True,
+        rc0_validation_profile_id=profile_id,
+    )
+
+    assert type(result) is TransitionAccountValidationResultRC0
+    assert result.validation_status is TransitionAccountValidationStatusRC0.VERIFIED
+    assert result.validation_profile_id == profile_id
+    assert result.account is not None
+    assert result._core_checks is not None
+    assert result._core_checks.retained_authorized_noops == (no_op,)
+    assert len(result._core_checks._captured_content.write_receipts) == 1
+
+
 def test_rc0_ordered_multi_member_profile_rejects_singleton_without_fallback() -> None:
     subject = _subject()
     before, after = _landed_states()
@@ -4106,6 +4154,35 @@ def test_v2_checked_content_is_detached_and_emits_rc_account_value(
     assert value.authorizes_mutation is False
     assert value.proves_validation is False
     assert value.recompute_root() == value.transition_account_root
+    reconstructed_lanes = (
+        transition_account_module._ReconstructedTransitionAccountLanesRC0(
+            execution_subject_root=content.execution_subject_root,
+            transition_context_root=content.transition_context_root,
+            before_state_root=content.before_state_root,
+            after_state_root=content.after_state_root,
+            closed_operation_subjects=content.closed_operation_subjects,
+            resolver_bindings=content.resolver_bindings,
+            write_receipts=content.write_receipts,
+            observed_write_audits=content.observed_write_audits,
+            mutation_boundary_proofs=content.mutation_boundary_proofs,
+            occupancy_proofs=content.occupancy_proofs,
+            migrations=content.migrations,
+            findings=content.findings,
+            accepted_items=content.accepted_items,
+            rejected_items=content.rejected_items,
+            residuals=content.residuals,
+            coverage=content.coverage,
+            authorized_noops=content.authorized_noops,
+        )
+    )
+    assert (
+        transition_account_module._build_transition_account_rc0_from_reconstructed_lanes(
+            reconstructed_lanes
+        )
+        == value
+    )
+    with pytest.raises(TypeError, match="exact tuple of Finding"):
+        dc_replace(reconstructed_lanes, findings=(object(),))
     assert (
         value.to_canonical_dict()["before_state"]
         == before.snapshot_root

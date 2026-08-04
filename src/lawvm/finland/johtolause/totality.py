@@ -85,6 +85,16 @@ _SUBREF_STRUCTS: frozenset[str] = frozenset({"MOMENTTI", "KOHTA", "ALAKOHTA"})
 _MOVE_VERB_PREFIXES: tuple[str, ...] = ("siirre", "siirty", "siirret")
 _WS_RE = re.compile(r"\s+")
 
+# These recognizers resolve a descendant from a prior verb group when the
+# operative phrase names the host only anaphorically (``pykälään uusi ...`` or
+# ``momenttiin uusi ...``).  The raw-tape predicate cannot recover that host by
+# proximity: the typed operation and its witness are the only owner of the
+# relation.  Keep this allow-list narrow; it is a coverage-accounting seam, not
+# a second surface recognizer.
+_ANAPHORIC_DESCENDANT_RULES: frozenset[str] = frozenset(
+    {"fi.anaphoric_pykala_ill", "fi.anaphoric_momentti_ill"}
+)
+
 
 # ── Typed parse-totality policy and accounting rows ───────────────────────────
 #
@@ -310,6 +320,22 @@ class DescendantTargetKey:
 
 
 @dataclass(frozen=True, slots=True)
+class AnaphoricDescendantWitness:
+    """Typed raw-token ownership for an anaphoric descendant operation.
+
+    ``raw_indices`` is projected from the emitted operation's filtered-stream
+    witness.  It is deliberately paired with the operation's exact descendant
+    coordinate and rule id: a bare source span never certifies coverage.
+    """
+
+    raw_indices: frozenset[int]
+    host: SectionHostKey
+    struct_cat: str
+    label: str
+    rule_id: str
+
+
+@dataclass(frozen=True, slots=True)
 class PrimaryTargetKey:
     """One exact normalized structural path for an emitted primary unit."""
 
@@ -325,6 +351,7 @@ class FilteredRawCoverage:
     primary_targets: frozenset[PrimaryTargetKey]
     section_labels: frozenset[str]
     descendant_targets: frozenset[DescendantTargetKey]
+    anaphoric_descendant_witnesses: tuple[AnaphoricDescendantWitness, ...]
     has_appendix_op: bool
 
 
@@ -478,6 +505,53 @@ def _filtered_to_raw_coverage(
                     label=_normalize(op.subitem),
                 )
             )
+    anaphoric_descendant_witnesses: list[AnaphoricDescendantWitness] = []
+    for op in _ops:
+        witness = op.witness
+        if (
+            witness is None
+            or witness.rule_id not in _ANAPHORIC_DESCENDANT_RULES
+            or witness.source_span is None
+            or op.kind != "P"
+            or not op.number
+        ):
+            continue
+        start, end = witness.source_span
+        raw_indices: set[int] = set()
+        for filtered_idx in range(start, end):
+            if 0 <= filtered_idx < len(filtered_to_raw):
+                raw_start, raw_end = filtered_to_raw[filtered_idx]
+                raw_indices.update(range(raw_start, raw_end))
+        if not raw_indices:
+            continue
+        host = SectionHostKey(
+            part=_normalize(op.part),
+            chapter=_normalize(op.chapter),
+            section=_normalize(op.number),
+        )
+        # An item/subitem op carries an implicit host momentti in the canonical
+        # operation.  The anaphoric source span names only its most specific
+        # descendant, so do not let that implicit momentti certify a raw label.
+        if op.subitem:
+            struct_cat = "ALAKOHTA"
+            label = _normalize(str(op.subitem))
+        elif op.item:
+            struct_cat = "KOHTA"
+            label = _normalize(str(op.item))
+        elif op.momentti:
+            struct_cat = "MOMENTTI"
+            label = _normalize(str(op.momentti))
+        else:
+            continue
+        anaphoric_descendant_witnesses.append(
+            AnaphoricDescendantWitness(
+                raw_indices=frozenset(raw_indices),
+                host=host,
+                struct_cat=struct_cat,
+                label=label,
+                rule_id=witness.rule_id,
+            )
+        )
     # An appendix/annex (``kind == "A"``) op is a fee-table / luettelo edit. Its
     # part-selector (``maksutaulukon I osan ...``) carries no section number, so it
     # never lands in ``op_labels``; the appendix-table-part guard uses this flag.
@@ -488,6 +562,7 @@ def _filtered_to_raw_coverage(
         primary_targets=frozenset(primary_targets),
         section_labels=section_labels,
         descendant_targets=frozenset(descendant_targets),
+        anaphoric_descendant_witnesses=tuple(anaphoric_descendant_witnesses),
         has_appendix_op=has_appendix_op,
     )
 
@@ -1021,6 +1096,18 @@ def predicate(text: str) -> tuple[list[FlaggedDrop], int]:
         # consume a span yet emit only one of its targets.
         primary_keys = _primary_target_keys(lab, raw_tokens)
         if primary_keys & coverage.primary_targets:
+            continue
+        if any(
+            owner.struct_cat == lab.struct_cat
+            and owner.label == lab.label
+            and all(
+                idx in owner.raw_indices for idx in range(lab.num_idx, lab.end)
+            )
+            for owner in coverage.anaphoric_descendant_witnesses
+        ):
+            # The anaphoric resolver already emitted an exact descendant target;
+            # its typed witness is the only safe way to connect the raw label to
+            # the prior host.  Do not infer that connection from nearby prose.
             continue
         if lab.struct_cat in {"OSA", "LIITE", "KOHTA", "ALAKOHTA"} and any(
             idx in coverage.appendix_owned_raw

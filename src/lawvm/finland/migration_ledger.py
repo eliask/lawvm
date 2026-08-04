@@ -12,6 +12,7 @@ tree surgery succeeds, and the finished ledger is surfaced through the
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import replace as dc_replace
 from functools import lru_cache
 
 from lawvm.core.ir import LegalAddress
@@ -323,6 +324,72 @@ class MigrationLedger:
         self._prefix_signature_cache = None
         self._prefix_source_paths_cache = None
         return event
+
+    def bind_timeline_operation_sequence(
+        self,
+        event_id: str,
+        operation_sequence: int,
+    ) -> MigrationEvent:
+        """Bind an emitted timeline sequence to one already-recorded event.
+
+        FI's recovery recognizer has a local source-operation sequence, while
+        the timeline exporter assigns the canonical emitted operation sequence
+        from the landed apply evidence.  They are different identity axes and
+        must not be compared as if they were interchangeable.  The apply seam
+        calls this method once the landed evidence has assigned its sequence;
+        the resulting witness is then consumed by PIT suffix-wave projection.
+
+        This is evidence/lineage bookkeeping only.  It never changes the
+        migration endpoints or grants replay authority.
+        """
+        if type(operation_sequence) is not int or operation_sequence <= 0:
+            raise ValueError(
+                "FI_MIGRATION_TIMELINE_SEQUENCE_INVALID: operation_sequence "
+                "must be a positive integer"
+            )
+        matches = tuple(
+            index
+            for index, event in enumerate(self._events)
+            if event.event_id == event_id
+        )
+        if len(matches) != 1:
+            raise ValueError(
+                "FI_MIGRATION_TIMELINE_SEQUENCE_EVENT_UNRESOLVED: expected "
+                f"exactly one event for {event_id!r}, found {len(matches)}"
+            )
+        index = matches[0]
+        event = self._events[index]
+        witness = event.witness
+        from lawvm.core.compile_result import SourcePathology
+
+        if not isinstance(witness, SourcePathology):
+            raise TypeError(
+                "FI_MIGRATION_TIMELINE_SEQUENCE_WITNESS_INVALID: event witness "
+                f"for {event_id!r} is not SourcePathology"
+            )
+        existing = witness.detail.get("timeline_operation_sequence")
+        if existing is not None and existing != operation_sequence:
+            raise ValueError(
+                "FI_MIGRATION_TIMELINE_SEQUENCE_CONFLICT: event already binds "
+                f"timeline sequence {existing!r}, cannot replace it with "
+                f"{operation_sequence!r}"
+            )
+        bound_witness = dc_replace(
+            witness,
+            detail={
+                **dict(witness.detail),
+                "timeline_operation_sequence": operation_sequence,
+                "timeline_sequence_rule_id": (
+                    "fi.timeline.suffix_wave_operation_sequence_binding.v1"
+                ),
+            },
+        )
+        bound_event = dc_replace(event, witness=bound_witness)
+        self._events[index] = bound_event
+        self._prefix_cache.clear()
+        self._prefix_signature_cache = None
+        self._prefix_source_paths_cache = None
+        return bound_event
 
     def rollback_since(self, event_count: int) -> tuple[MigrationEvent, ...]:
         """Remove and return events from a failed amendment transaction.

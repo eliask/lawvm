@@ -211,8 +211,9 @@ def test_chapter_heading_residue_keeps_later_insertion_scope() -> None:
         ("3b", "21"),
         ("4a", "21"),
     ]
-    assert all(node.witness is not None for node in insertions)
-    assert all(node.witness.rule_id == "fi.insertion_section" for node in insertions)
+    for node in insertions:
+        assert node.witness is not None
+        assert node.witness.rule_id == "fi.insertion_section"
 
 
 def test_terminal_chapter_heading_residue_stays_declined() -> None:
@@ -421,6 +422,143 @@ def test_anaphoric_heading_between_doc_level_inserts_keeps_later_insert() -> Non
     (vg,) = model.verb_groups
     labels = [node.label for node in vg.nodes if isinstance(node, SurfaceInsertion)]
     assert labels == ["9b", "118b"]
+
+
+def test_reinstated_doc_insert_chain_keeps_anaphoric_heading_witness_boundaries() -> None:
+    """Owned ``REINST`` spans must not hide later DOC insertion arms.
+
+    This is the compact shape from 2021/387: an anaphoric heading follows a
+    reinstated section insert, and another reinstated insert follows the
+    heading.  The heading mints no node, while each insertion keeps the
+    incumbent arm-local witness (the explicit target-first heading elsewhere
+    in the chain still closes its preceding batch).
+    """
+    text = (
+        "lisätään lakiin uusi 16 b ja 19 c § ja viimeksi mainitun edelle uusi "
+        "väliotsikko, lakiin uusi 19 d ja 60 b §, 63 b §:n edelle uusi "
+        "väliotsikko, 63 c §:ään, sellaisena kuin se on laissa 1113/2019, "
+        "uusi 4 momentti, lakiin uusi 69 m § ja sen edelle uusi väliotsikko, "
+        "lakiin siitä lailla 1218/1994 kumotun 97–99 §:n tilalle uusi 97–99 § "
+        "ja niiden edelle uusi väliotsikko, lakiin siitä lailla 505/2014 "
+        "kumotun 133 r–133 y §:n tilalle uusi 133 r–133 y § ja niiden edelle "
+        "uusi väliotsikko, lakiin uusi 133 z §"
+    )
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, report.summary()
+
+
+def test_real_2021_387_reinstated_doc_insert_chain_is_zero_delta() -> None:
+    """Keep the motivating production clause pinned when the corpus is present."""
+    from pathlib import Path
+
+    from farchive import Farchive
+
+    from lawvm.finland.metadata import get_johtolause
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+    from lawvm.tools.parse_bench import _archive_path
+
+    archive_path = Path(_archive_path())
+    if not archive_path.exists():
+        pytest.skip("canonical Finland farchive is unavailable")
+    store = TransparentCorpusStore(Farchive(archive_path, readonly=True))
+    xml = store.read_source("2021/387") or store.read_amendment("2021/387")
+    if not xml:
+        pytest.skip("2021/387 is absent from the canonical Finland farchive")
+    text = get_johtolause(xml)
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, report.summary()
+
+
+def test_real_2007_1464_named_document_insert_heading_chain_is_zero_delta() -> None:
+    """Pin the production named-document/heading chain that motivated the fix."""
+    from pathlib import Path
+
+    from farchive import Farchive
+
+    from lawvm.finland.metadata import get_johtolause
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+    from lawvm.tools.parse_bench import _archive_path
+
+    archive_path = Path(_archive_path())
+    if not archive_path.exists():
+        pytest.skip("canonical Finland farchive is unavailable")
+    store = TransparentCorpusStore(Farchive(archive_path, readonly=True))
+    xml = store.read_source("2007/1464") or store.read_amendment("2007/1464")
+    if not xml:
+        pytest.skip("2007/1464 is absent from the canonical Finland farchive")
+    text = get_johtolause(xml)
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, report.summary()
+
+
+def test_doc_insertion_drops_terminal_appendix_reinstatement_residue() -> None:
+    """Keep an operative DOC insert when the legacy tail drops a C appendix."""
+    text = (
+        "lisätään 1 §:ään uusi 2 momentti, asetukseen uusi 142 a § ja "
+        "asetuksesta mainitulla 16 päivänä kesäkuuta 1995 annetulla asetuksella "
+        "kumotun C liitteen tilalle uusi C liite seuraavasti:"
+    )
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, report.summary()
+
+    model = parse_text_with(text, new_parser.parse)
+    labels = [
+        node.label
+        for node in model.verb_groups[0].nodes
+        if isinstance(node, SurfaceInsertion)
+    ]
+    assert labels == ["1", "142a"]
+
+
+def test_real_1996_473_terminal_appendix_reinstatement_is_zero_delta() -> None:
+    """Pin the large production chain that exposed the terminal residue."""
+    from pathlib import Path
+
+    from farchive import Farchive
+
+    from lawvm.finland.metadata import get_johtolause
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+    from lawvm.tools.parse_bench import _archive_path
+
+    archive_path = Path(_archive_path())
+    if not archive_path.exists():
+        pytest.skip("canonical Finland farchive is unavailable")
+    store = TransparentCorpusStore(Farchive(archive_path, readonly=True))
+    xml = store.read_source("1996/473") or store.read_amendment("1996/473")
+    if not xml:
+        pytest.skip("1996/473 is absent from the canonical Finland farchive")
+    text = get_johtolause(xml)
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, report.summary()
+
+
+def test_terminal_uusi_liite_residue_preserves_prior_chapter_insert() -> None:
+    """A dropped appendix tail must not hide preceding section/chapter inserts."""
+    text = "lisätään lakiin uusi 29 a §, uusi 10 a luku ja uusi liite 4"
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, report.summary()
+
+
+def test_real_2018_1166_terminal_uusi_liite_residue_is_zero_delta() -> None:
+    """Pin the production chain that motivated the terminal appendix boundary."""
+    from pathlib import Path
+
+    from farchive import Farchive
+
+    from lawvm.finland.metadata import get_johtolause
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+    from lawvm.tools.parse_bench import _archive_path
+
+    archive_path = Path(_archive_path())
+    if not archive_path.exists():
+        pytest.skip("canonical Finland farchive is unavailable")
+    store = TransparentCorpusStore(Farchive(archive_path, readonly=True))
+    xml = store.read_source("2018/1166") or store.read_amendment("2018/1166")
+    if not xml:
+        pytest.skip("2018/1166 is absent from the canonical Finland farchive")
+    text = get_johtolause(xml)
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, report.summary()
 
 
 def test_whole_section_insert_carries_section_witness() -> None:
@@ -1015,11 +1153,31 @@ def test_doc_insertion_heading_chain_preserves_later_inserts() -> None:
         "126e",
         "126f",
     ]
-    assert [
-        node.witness.rule_id
-        for node in nodes
-        if isinstance(node, SurfaceHeadingPlacement)
-    ] == ["fi.heading_edelle_otsikko_target_list"] * 2
+    heading_rule_ids: list[str] = []
+    for node in nodes:
+        if isinstance(node, SurfaceHeadingPlacement):
+            assert node.witness is not None
+            heading_rule_ids.append(node.witness.rule_id)
+    assert heading_rule_ids == ["fi.heading_edelle_otsikko_target_list"] * 2
+
+
+def test_named_document_insertion_heading_chain_is_zero_delta() -> None:
+    """A named-document sentinel keeps arm-local insertion witnesses.
+
+    ``työjärjestykseen`` is folded into ``STATUTE_NAME_SPAN`` by the scanner.
+    The incumbent target-list parser treats the first insertion, the explicit
+    heading placement, and the later named-document insertion as three typed
+    arms with local insertion spans and the window-heading witness.  The
+    grammar's mixed-batch repair must not widen those witnesses to the whole
+    list or choose the target-list heading arm merely because the first target
+    is a whole-section insert.
+    """
+    text = (
+        "lisätään työjärjestykseen uusi 4 a §, 16 §:n edelle uusi väliotsikko "
+        "ja työjärjestykseen uusi 47 a §"
+    )
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, report.summary()
 
 
 def test_doc_insertion_coordinated_number_list_without_repeated_uusi_is_zero_delta() -> None:
@@ -1348,6 +1506,29 @@ def test_cross_verb_anaphoric_insert_resolves_prior_section() -> None:
     assert node.witness.rule_id == "fi.cross_verb_bare_uusi"
 
 
+def test_cross_verb_explicit_pykala_ill_insert_resolves_prior_section() -> None:
+    """The retained ``§:ILL`` arm is a typed cross-verb sub-target insert."""
+    text = (
+        "muutetaan lain 5 §:n 3 momentti sekä lisätään pykälään uusi 4 momentti "
+        "seuraavasti:"
+    )
+    model = parse_text_with(text, new_parser.parse)
+    assert [group.verb for group in model.verb_groups] == [
+        VerbKind.MUUTTAA,
+        VerbKind.LISATA,
+    ]
+    node = _as_insertion(model.verb_groups[1].nodes[0])
+    assert (node.label, node.sub_target and node.sub_target.momentti) == ("5", 4)
+    assert node.witness is not None
+    assert node.witness.rule_id == "fi.anaphoric_pykala_ill"
+
+    # The incumbent surface parser drops this second verb group; keeping that
+    # witness here makes the motivating parser-gap boundary explicit rather than
+    # allowing a future parity assertion to hide the source-faithful improvement.
+    incumbent = surface_parse.parse(_tokenize(text)[0])
+    assert len(incumbent.verb_groups) == 1
+
+
 def test_cross_verb_whole_section_insert_is_not_claimed_as_anaphora() -> None:
     # ``… sekä lisätään … uusi 50 a § ja sen edelle uusi väliotsikko`` is a
     # WHOLE-section insert whose trailing anaphoric heading the old parser DROPS.
@@ -1438,6 +1619,168 @@ def test_bare_uusi_recovery_owns_trailing_anaphoric_heading_residue() -> None:
     )
     report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
     assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+
+
+def test_bare_uusi_recovery_keeps_repeated_anaphoric_heading_chain() -> None:
+    # Each ``sen edelle uusi väliotsikko`` is a zero-node presentation residue;
+    # the following ``uusi`` arm remains an operative whole-section insert. The
+    # boundary helper closes one arm at a time and leaves later inserts to the
+    # normal typed recognizer.
+    text = (
+        "lisätään lakiin uusi 2 a § ja sen edelle uusi väliotsikko, uusi 5 § "
+        "ja sen edelle uusi väliotsikko, uusi 6 § ja sen edelle uusi väliotsikko "
+        "sekä uusi 7 §"
+    )
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, f"delta on {text!r}: {report.summary()}"
+    model = parse_text_with(text, new_parser.parse)
+    labels = [
+        node.label
+        for group in model.verb_groups
+        for node in group.nodes
+        if isinstance(node, SurfaceInsertion)
+    ]
+    assert labels == ["2a", "5", "6", "7"]
+
+
+def test_real_2005_795_repeated_anaphoric_heading_chain_is_zero_delta() -> None:
+    """Pin the production chain with three dropped anaphoric heading arms."""
+    from pathlib import Path
+
+    from farchive import Farchive
+
+    from lawvm.finland.metadata import get_johtolause
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+    from lawvm.tools.parse_bench import _archive_path
+
+    archive_path = Path(_archive_path())
+    if not archive_path.exists():
+        pytest.skip("canonical Finland farchive is unavailable")
+    store = TransparentCorpusStore(Farchive(archive_path, readonly=True))
+    xml = store.read_source("2005/795") or store.read_amendment("2005/795")
+    if not xml:
+        pytest.skip("2005/795 is absent from the canonical Finland farchive")
+    text = get_johtolause(xml)
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, report.summary()
+
+
+def test_real_sentinel_bridged_plain_insertions_are_zero_delta() -> None:
+    """Known provenance spans may bridge later plain section insertions."""
+    from pathlib import Path
+
+    from farchive import Farchive
+
+    from lawvm.finland.metadata import get_johtolause
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+    from lawvm.tools.parse_bench import _archive_path
+
+    archive_path = Path(_archive_path())
+    if not archive_path.exists():
+        pytest.skip("canonical Finland farchive is unavailable")
+    store = TransparentCorpusStore(Farchive(archive_path, readonly=True))
+    for statute_id in ("1990/697", "2001/375", "1991/1366"):
+        xml = store.read_source(statute_id) or store.read_amendment(statute_id)
+        if not xml:
+            pytest.skip(f"{statute_id} is absent from the canonical Finland farchive")
+        text = get_johtolause(xml)
+        report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+        assert report.equal, f"{statute_id}: {report.summary()}"
+
+
+def test_real_2017_198_terminal_end_marker_is_zero_delta() -> None:
+    """Pin the terminal ``seuraavasti:`` insertion-tail witness."""
+    from pathlib import Path
+
+    from farchive import Farchive
+
+    from lawvm.finland.metadata import get_johtolause
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+    from lawvm.tools.parse_bench import _archive_path
+
+    archive_path = Path(_archive_path())
+    if not archive_path.exists():
+        pytest.skip("canonical Finland farchive is unavailable")
+    store = TransparentCorpusStore(Farchive(archive_path, readonly=True))
+    xml = store.read_source("2017/198") or store.read_amendment("2017/198")
+    if not xml:
+        pytest.skip("2017/198 is absent from the canonical Finland farchive")
+    text = get_johtolause(xml)
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, report.summary()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "lisätään lakiin uusi 3 a luku, johon samalla siirretään 10 §",
+        "lisätään lakiin uusi 3 a luku, johon samalla siirretään muutettu 11 §",
+        "lisätään lakiin uusi 3 a luku, johon siirretään muutettu 11 §, seuraavasti:",
+    ],
+)
+def test_relative_move_destination_bridge_is_zero_delta(text: str) -> None:
+    """A relative insertion-to-move bridge closes the insertion at its target.
+
+    The comma/``johon [samalla]`` phrase is not a second insertion tail: the
+    following typed SIIRTAA verb owns its own group, exactly as in the incumbent
+    surface model.
+    """
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, report.summary()
+
+
+def test_relative_move_destination_bridge_keeps_completed_past_tense_fail_closed() -> None:
+    """``on siirretty`` is not promoted to a live SIIRTAA group by the bridge."""
+    text = (
+        "lisätään lakiin uusi 3 a luku, johon samalla on siirretty nykyinen "
+        "10 §, seuraavasti:"
+    )
+    with pytest.raises(OutOfScope):
+        parse_text_with(text, new_parser.parse)
+
+
+def test_real_relative_move_destination_bridge_witnesses_are_zero_delta() -> None:
+    """Pin the measured bridge family on current production amendments."""
+    from pathlib import Path
+
+    from farchive import Farchive
+
+    from lawvm.finland.metadata import get_johtolause
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+    from lawvm.tools.parse_bench import _archive_path
+
+    archive_path = Path(_archive_path())
+    if not archive_path.exists():
+        pytest.skip("canonical Finland farchive is unavailable")
+    store = TransparentCorpusStore(Farchive(archive_path, readonly=True))
+    for statute_id in ("1981/371", "1982/601", "1988/509", "1997/1091", "1998/303"):
+        xml = store.read_source(statute_id) or store.read_amendment(statute_id)
+        if not xml:
+            pytest.skip(f"{statute_id} is absent from the canonical Finland farchive")
+        text = get_johtolause(xml)
+        report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+        assert report.equal, f"{statute_id}: {report.summary()}"
+
+
+def test_sentinel_bridge_does_not_promote_group_item_shape() -> None:
+    """A §:GEN group/item continuation remains fail-closed."""
+    from pathlib import Path
+
+    from farchive import Farchive
+
+    from lawvm.finland.metadata import get_johtolause
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+    from lawvm.tools.parse_bench import _archive_path
+
+    archive_path = Path(_archive_path())
+    if not archive_path.exists():
+        pytest.skip("canonical Finland farchive is unavailable")
+    store = TransparentCorpusStore(Farchive(archive_path, readonly=True))
+    xml = store.read_source("2002/45") or store.read_amendment("2002/45")
+    if not xml:
+        pytest.skip("2002/45 is absent from the canonical Finland farchive")
+    with pytest.raises(OutOfScope):
+        parse_text_with(get_johtolause(xml), new_parser.parse)
 
 
 def test_bare_uusi_recovery_declines_on_explicit_target_heading_fold() -> None:
@@ -1559,3 +1902,32 @@ def test_bare_nojalla_abutting_uusi_recovers_real_insert() -> None:
     # The mis-read authority section ``14`` must NOT appear as a target.
     labels = [getattr(n, "label", None) for vg in model.verb_groups for n in vg.nodes]
     assert "14" not in labels
+
+
+def test_terminal_seuraavasti_marker_after_plain_insert_is_zero_delta() -> None:
+    """A terminal ``seuraavasti:`` marker is benign insertion-tail evidence.
+
+    Real witness: FI 2017/198 (``muutetaan 9 §:n 4 kohta seuraavasti sekä
+    lisätään 9 §:ään uusi 5 kohta seuraavasti:``).  The old parser emits one
+    replacement and one plain item insertion; the grammar must own the same
+    two typed nodes instead of declining solely on the terminal END token.
+    """
+
+    text = (
+        "muutetaan 9 §:n 4 kohta seuraavasti sekä lisätään 9 §:ään "
+        "uusi 5 kohta seuraavasti:"
+    )
+    old = parse_text_with(text, surface_parse.parse)
+    new = parse_text_with(text, new_parser.parse)
+    assert compare_surface_parsers(
+        text, surface_parse.parse, new_parser.parse
+    ).equal
+    assert len(old.verb_groups) == len(new.verb_groups) == 2
+    assert [len(group.nodes) for group in old.verb_groups] == [
+        len(group.nodes) for group in new.verb_groups
+    ] == [1, 1]
+    assert isinstance(new.verb_groups[1].nodes[0], SurfaceInsertion)
+    insertion = new.verb_groups[1].nodes[0]
+    assert insertion.label == "9"
+    assert insertion.sub_target is not None
+    assert insertion.sub_target.item == "5"

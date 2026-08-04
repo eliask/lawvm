@@ -139,6 +139,37 @@ def test_parallel_census_uses_finite_bounded_pool_generations(
     assert imap_chunksizes == [2, 2]
 
 
+def test_scan_store_reuses_one_read_only_handle_per_process(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The scan worker does not reopen the multi-gigabyte archive per statute."""
+
+    archive_calls: list[tuple[object, bool]] = []
+
+    class FakeArchive:
+        def __init__(self, path: object, *, readonly: bool) -> None:
+            archive_calls.append((path, readonly))
+
+    class FakeStore:
+        def __init__(self, archive: FakeArchive) -> None:
+            self.archive = archive
+
+    import farchive
+    import lawvm.finland.transparent_store as transparent_store
+    import lawvm.tools.parse_bench as parse_bench
+
+    monkeypatch.setattr(coverage_census, "_FALLBACK_SCAN_STORE", None)
+    monkeypatch.setattr(farchive, "Farchive", FakeArchive)
+    monkeypatch.setattr(transparent_store, "TransparentCorpusStore", FakeStore)
+    monkeypatch.setattr(parse_bench, "_archive_path", lambda: "archive.farchive")
+
+    first = coverage_census._fallback_scan_store()
+    second = coverage_census._fallback_scan_store()
+
+    assert first is second
+    assert archive_calls == [("archive.farchive", True)]
+
+
 def _load_bearing_row(
     statute_id: str,
     *,
@@ -241,6 +272,29 @@ def test_replay_exception_is_a_localized_typed_partition(
         and item.diagnostic_code == "fi_fallback_impact_replay_failed"
         and "synthetic compile boundary failure" in item.diagnostic
         for item in impacts
+    )
+
+
+def test_unresolved_parent_is_not_reported_as_compiler_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A missing historical base is a source-availability residual, not replay loss."""
+
+    def raising_replay(*, request: object, sinks: object) -> object:
+        del request, sinks
+        raise RuntimeError(
+            "FI_STATUTE_ID_UNRESOLVED: säädös id '1983/150' did not resolve"
+        )
+
+    monkeypatch.setattr(
+        "lawvm.finland.replay_entrypoint.replay_xml",
+        raising_replay,
+    )
+    impacts = coverage_census._replay_parent_impacts(("1983/150", ("2001/1",)))
+
+    assert impacts[0].status is FallbackReplayImpactStatus.PARENT_SOURCE_UNAVAILABLE
+    assert impacts[0].diagnostic_code == (
+        "fi_fallback_impact_parent_source_unavailable"
     )
 
 
@@ -397,7 +451,7 @@ def test_census_json_is_deterministic_and_complete(_census) -> None:
     j1 = result_to_json(_census)
     j2 = result_to_json(_census)
     assert j1 == j2
-    assert j1["schema"] == "fi_fallback_coverage_census.v2"
+    assert j1["schema"] == "fi_fallback_coverage_census.v3"
     assert j1["partition_ok"] is True
     assert set(j1["buckets"]) == set(FALLBACK_COVERAGE_BUCKETS)
     assert sum(j1["buckets"].values()) == j1["total_fallback_firings"]
@@ -410,6 +464,10 @@ def test_census_json_is_deterministic_and_complete(_census) -> None:
         == j1["load_bearing_candidate_op_count"]
     )
     assert len(j1["load_bearing_rows"]) == j1["buckets"]["LOAD_BEARING"]
+    assert all(
+        "grammar_decline_evidence" in row
+        for row in j1["load_bearing_rows"]
+    )
     assert sum(
         row["candidate_op_count"] for row in j1["load_bearing_rows"]
     ) == j1["load_bearing_candidate_op_count"]

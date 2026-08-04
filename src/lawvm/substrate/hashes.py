@@ -22,6 +22,25 @@ import hashlib
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.canonical_json import semantic_hash as _semantic_hash
 
+_LOWER_HEX = frozenset("0123456789abcdef")
+
+
+def is_sha256_identifier(value: object) -> bool:
+    """Return whether ``value`` is a bare or prefixed lower-case SHA-256 id.
+
+    Certificate and trace transport accept both ``<64 hex>`` and
+    ``sha256:<64 hex>`` spellings before normalizing to the prefixed form.  The
+    grammar is a fixed identifier shape, not a prose classifier, so a direct
+    length/alphabet check keeps that boundary out of the classifier-regex
+    surface while remaining explicit and allocation-light.
+    """
+    if not isinstance(value, str):
+        return False
+    digest = value.removeprefix("sha256:")
+    return len(digest) == 64 and all(
+        character in _LOWER_HEX for character in digest
+    )
+
 
 def raw_witness_hash(raw_bytes: bytes) -> str:
     """``"sha256:" + sha256(raw source bytes)`` — what was observed (§3).

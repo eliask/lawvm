@@ -1,7 +1,7 @@
 {
   "registry_id": "lawvm.fi.v1.evidence_policy",
   "registry_version": "v0",
-  "registry_hash": "4ab2af723839b749ee21cb3a2b250876884303214139f885228c7c6a3631eefb",
+  "registry_hash": "4b5f20b5c8d87c9dcee1c8c4319fa4424999227d311fcc23b7c76660cb456780",
   "predicates": [
     {
       "predicate_id": "fi.v1.INLINE_STATUTE_RESOLUTION.strict",
@@ -208,6 +208,102 @@
     {
       "predicate_id": "fi.v1.SOURCE_CHAIN_RESOLUTION.strict",
       "claim_kind": "fi.v1.SOURCE_CHAIN_RESOLUTION",
+      "required": [
+        {
+          "op": "exists",
+          "args": {
+            "attestation_kind": "span_verified"
+          }
+        },
+        {
+          "op": "exists",
+          "args": {
+            "attestation_kind": "entailment_verified"
+          }
+        },
+        {
+          "op": "exists",
+          "args": {
+            "attestation_kind": "reviewed"
+          }
+        }
+      ],
+      "forbidden": [
+        {
+          "op": "exists",
+          "args": {
+            "attestation_kind": "retracted"
+          }
+        }
+      ]
+    },
+    {
+      "predicate_id": "fi.v1.RENUMBER_SOURCE_LINEAGE_RESOLUTION.strict",
+      "claim_kind": "fi.v1.RENUMBER_SOURCE_LINEAGE_RESOLUTION",
+      "required": [
+        {
+          "op": "exists",
+          "args": {
+            "attestation_kind": "span_verified"
+          }
+        },
+        {
+          "op": "exists",
+          "args": {
+            "attestation_kind": "entailment_verified"
+          }
+        },
+        {
+          "op": "exists",
+          "args": {
+            "attestation_kind": "reviewed"
+          }
+        }
+      ],
+      "forbidden": [
+        {
+          "op": "exists",
+          "args": {
+            "attestation_kind": "retracted"
+          }
+        }
+      ]
+    },
+    {
+      "predicate_id": "fi.v1.ITEM_SHIFT_MIGRATION_RESOLUTION.strict",
+      "claim_kind": "fi.v1.ITEM_SHIFT_MIGRATION_RESOLUTION",
+      "required": [
+        {
+          "op": "exists",
+          "args": {
+            "attestation_kind": "span_verified"
+          }
+        },
+        {
+          "op": "exists",
+          "args": {
+            "attestation_kind": "entailment_verified"
+          }
+        },
+        {
+          "op": "exists",
+          "args": {
+            "attestation_kind": "reviewed"
+          }
+        }
+      ],
+      "forbidden": [
+        {
+          "op": "exists",
+          "args": {
+            "attestation_kind": "retracted"
+          }
+        }
+      ]
+    },
+    {
+      "predicate_id": "fi.v1.TIMELINE_EXPORT_AUTHORIZATION.strict",
+      "claim_kind": "fi.v1.TIMELINE_EXPORT_AUTHORIZATION",
       "required": [
         {
           "op": "exists",

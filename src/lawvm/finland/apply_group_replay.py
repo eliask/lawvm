@@ -8,11 +8,13 @@ from typing import TYPE_CHECKING, Optional
 
 from lawvm.core import tree_ops as _tops
 from lawvm.core.ir import LegalAddress, LegalOperation
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.elaboration_context import TargetUnitKind
 from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.tree_ops import normalized_label_key
 from lawvm.finland._receipt_path_norm import (
     _normalize_receipt_path_for_comparison,
+    _resolve_canonical_receipt_path,
 )
 from lawvm.finland.apply_loop_state import ApplyGroupState
 from lawvm.finland.apply_runtime_support import (
@@ -20,6 +22,7 @@ from lawvm.finland.apply_runtime_support import (
     _resolved_destination_path_for_rop,
     _valid_target_group_path_hint,
 )
+from lawvm.finland.apply_payload_ops import _find_amend_paragraph
 from lawvm.finland.migration_ledger import MigrationLedger, migration_lower_bound_for_op
 from lawvm.finland.ops import ResolvedOp
 from lawvm.finland.promotion_apply_occurrence import (
@@ -45,6 +48,7 @@ from lawvm.finland.timeline_export_plan import (
 
 if TYPE_CHECKING:
     from lawvm.core.compile_result import SourcePathology
+    from lawvm.finland.apply_loop_state import AppliedGroupMemberEvidence
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,6 +106,64 @@ class SameEffectiveTargetPartition:
     accepted: tuple[LegalOperation, ...] = ()
     conflicts: tuple[SameEffectiveTargetConflict, ...] = ()
     benign_duplicates: tuple[SameEffectiveTargetBenignDuplicate, ...] = ()
+
+
+IDEMPOTENT_CHILD_NOOP_RULE_ID = "fi.apply.idempotent_child_noop.v1"
+
+
+def _proves_exact_idempotent_child_noop(
+    evidence: "AppliedGroupMemberEvidence",
+) -> bool:
+    """Prove a required child op was already present with its source payload.
+
+    A required canonical op normally may not disappear merely because apply
+    returned no tree write.  The one explicit exception is a same-effective
+    child INSERT/REPLACE whose typed source payload is already exactly at the
+    named child address.  The full before/after tree witness, canonical parse
+    witness, and source-child equality make this an owned idempotent no-op;
+    object identity or text-only equality is not sufficient.
+    """
+
+    rop = evidence.rop
+    before = evidence.full_tree_before
+    after = evidence.full_tree_after
+    if rop is None or before is None or after is None or before != after:
+        return False
+    if evidence.disposition != "NO_APPLY_PASS":
+        return False
+    if evidence.boundary_account.disposition is not FiMutationBoundaryDisposition.CLEAR:
+        return False
+    address = rop.resolved_target_address
+    if (
+        address is None
+        or rop.resolved_target_subitem_label is None
+        or rop.resolved_action_type not in {"INSERT", "REPLACE"}
+        or rop.op.lo is None
+        or rop.op.lo.parse_witness is None
+    ):
+        return False
+    target_path = _normalize_receipt_path_for_comparison(tuple(address.path))
+    if len(target_path) < 2 or target_path[-1][0] != "subparagraph":
+        return False
+    target_node = _resolve_canonical_receipt_path(after, target_path)
+    if target_node is None or target_node.kind is not IRNodeKind.SUBPARAGRAPH:
+        return False
+    source_parent = _find_amend_paragraph(
+        target_path[-2][1],
+        rop.resolved_amend_sub_ir(),
+        rop.muutos_ir,
+    )
+    if source_parent is None:
+        return False
+    matches = tuple(
+        child
+        for child in source_parent.children
+        if child.kind is IRNodeKind.SUBPARAGRAPH
+        and child.label
+        and normalized_label_key(child.label)
+        == normalized_label_key(target_path[-1][1])
+    )
+    return len(matches) == 1 and matches[0] == target_node
 
 
 def _apply_group_member_subset(
@@ -209,6 +271,54 @@ def emit_apply_group_snapshot_if_allowed(
             accepted=(*omission_rows, *partition.accepted),
         )
 
+    # An item-intro recovery has a valid typed merge witness, but its source
+    # address carries the legacy ``item/.../johd`` facet which the generic
+    # address-identity partition must reject.  Admit only the evidence-owned
+    # recovery members through their dedicated exact-child projector before
+    # partitioning the remaining group; unsupported ordinary item-intro ops stay
+    # localized refusals.
+    item_johd_recovery_rule = (
+        RecoveryKind.ITEM_JOHD_CLAIMED_SUBPARAGRAPH_MERGE.value
+    )
+    item_johd_members = tuple(
+        evidence.rop
+        for evidence in group.member_evidence
+        if evidence.write_receipt is not None
+        and evidence.write_receipt.recovery_rule_ids == (item_johd_recovery_rule,)
+    )
+    pre_recovery_rows: list[LegalOperation] = []
+    pre_recovery_owned: set[str] = set()
+    if item_johd_members:
+        item_johd_ids = {id(rop) for rop in item_johd_members}
+        pre_recovery_owned.update(
+            emit_landed_recovery_timeline_ops(
+                list(item_johd_members),
+                tuple(
+                    evidence
+                    for evidence in group.member_evidence
+                    if id(evidence.rop) in item_johd_ids
+                ),
+                pre_recovery_rows,
+                amendment_id,
+                source_title,
+                amendment_issue_date,
+                amendment_effective_date,
+                source_pathologies_out,
+                path_hint=group.group_path_hint,
+            )
+        )
+        remaining_members = tuple(
+            rop
+            for rop in group.group_rops
+            if (rop.op_id or "") not in pre_recovery_owned
+        )
+        if not remaining_members:
+            lo_ops_out.extend(pre_recovery_rows)
+            return _with_omission_rows(
+                SameEffectiveTargetPartition(accepted=tuple(pre_recovery_rows))
+            )
+        group = _apply_group_member_subset(group, remaining_members)
+
     member_partition = partition_timeline_export_members(group.group_rops)
     unsupported_ids = {
         rop.op_id or ""
@@ -243,7 +353,7 @@ def emit_apply_group_snapshot_if_allowed(
         )
         return SameEffectiveTargetPartition()
     if export_plan.mode is TimelineExportMode.EXACT_DESCENDANT_OPS:
-        candidate_rows: list[LegalOperation] = []
+        candidate_rows: list[LegalOperation] = list(pre_recovery_rows)
         recovery_projection_kinds = frozenset(
             {
                 RecoveryKind.ITEM_REPLACE_TAIL_SUBSECTION_ABSORB.value,
@@ -324,8 +434,9 @@ def emit_apply_group_snapshot_if_allowed(
                 accepted=tuple(candidate_rows)
             )
         )
-    candidate_rows = []
-    owned_op_ids = set(
+    candidate_rows = list(pre_recovery_rows)
+    owned_op_ids = set(pre_recovery_owned)
+    owned_op_ids.update(
         emit_landed_migration_timeline_ops(
             group.group_rops,
             tuple(group.member_evidence),
@@ -591,7 +702,10 @@ def _proved_no_apply_pass_op_ids(group: ApplyGroupState) -> set[str]:
             and not matching[0].migration_events
             and matching[0].boundary_account.disposition
             is FiMutationBoundaryDisposition.CLEAR
-            and not rop.replay_requires_apply_pass
+            and (
+                not rop.replay_requires_apply_pass
+                or _proves_exact_idempotent_child_noop(matching[0])
+            )
         ):
             proved.add(rop.op_id or "")
     return proved

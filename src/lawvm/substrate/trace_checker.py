@@ -16,7 +16,6 @@ silently becoming a second pack loader or replay kernel.
 from __future__ import annotations
 
 import hashlib
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
@@ -24,6 +23,7 @@ from enum import StrEnum
 from typing import cast
 
 from lawvm.substrate.canonical_json import JsonValue
+from lawvm.substrate.hashes import is_sha256_identifier
 from lawvm.substrate.roots import RootError, leaf_hash, seq_root, set_root
 
 
@@ -43,7 +43,6 @@ TRACE_MATERIALIZATION_DOMAIN = "lawvm.materialization_index.v0"
 TRACE_SOURCE_ANCHOR_RESIDUAL_KIND = "source_anchor_unavailable"
 TRACE_SOURCE_ANCHOR_RESIDUAL_CODE = "CERT.SOURCE_ANCHOR_UNAVAILABLE"
 
-_HASH_RE = re.compile(r"^(?:sha256:)?[0-9a-f]{64}$")
 _ACTIONS = frozenset(("set_subtree", "delete_subtree"))
 _TRACE_SCHEMAS = frozenset((TRACE_SCHEMA_V0, TRACE_SCHEMA_V1))
 
@@ -1358,7 +1357,7 @@ def _hash_field(
 
 
 def _normalize_hash(value: str) -> str:
-    if not isinstance(value, str) or not _HASH_RE.fullmatch(value):
+    if not is_sha256_identifier(value):
         return ""
     return value if value.startswith("sha256:") else f"sha256:{value}"
 

@@ -9,6 +9,7 @@ legacy module re-exports these helpers for compatibility.
 from __future__ import annotations
 
 import re as _re
+from dataclasses import dataclass
 from typing import Callable, Iterator, Optional, Tuple
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, ProvisionVersion
@@ -18,6 +19,85 @@ from lawvm.roman import roman_to_arabic
 
 _LETTER_SUFFIX_LABEL_RE = _re.compile(r"^(\d+)([a-z]+)$", _re.IGNORECASE)
 STRUCTURAL_RENUMBER_SNAPSHOT_ATTR = "lawvm_structural_renumber_snapshot"
+
+
+@dataclass(frozen=True, slots=True, order=True)
+class LegalAddressSortKey:
+    """Named ordering carrier for every identity axis of a legal address.
+
+    The key is intentionally a record rather than an anonymous four-tuple:
+    callers use it only for ordering, but the fields are semantic identity
+    axes and must not become a positional carrier across the timeline seam.
+    ``order=True`` preserves the historical lexicographic tuple ordering.
+    """
+
+    path: Tuple[Tuple[str, str], ...]
+    ordinals: Tuple[Tuple[int, int], ...]
+    special: str
+    root: str
+
+
+def legal_address_sort_key(
+    address: LegalAddress,
+) -> LegalAddressSortKey:
+    """Return a deterministic ordering key that preserves address identity.
+
+    ``LegalAddress.__str__`` is a display form and intentionally omits sparse
+    ordinal occurrence selectors.  It is therefore unsuitable for ordering
+    entries that may merge or otherwise make a semantic decision.  Keep the
+    historical path-first order for ordinary addresses, then include every
+    identity-bearing axis that the display form may omit.
+    """
+
+    return LegalAddressSortKey(
+        path=address.path,
+        ordinals=address.ordinals,
+        special=address.special.value if address.special is not None else "",
+        root=address.root or "",
+    )
+
+
+def legal_address_identity_token(address: LegalAddress) -> str:
+    """Return a stable string token for an address-bearing event identity.
+
+    The display form remains the legacy token for ordinary addresses so
+    existing event IDs stay byte-compatible. Ordinal-bearing addresses add
+    their sparse occurrence selectors; otherwise two distinct legal targets
+    would share one event ID or de-duplication signature.
+    """
+
+    rendered = str(address)
+    if not address.ordinals:
+        return rendered
+    ordinal_text = ",".join(
+        f"{index}={ordinal}" for index, ordinal in address.ordinals
+    )
+    return f"{rendered}[ordinals:{ordinal_text}]"
+
+
+def legal_address_prefix(address: LegalAddress, depth: int) -> LegalAddress:
+    """Return an identity-preserving prefix of ``address``.
+
+    Ancestor lookups must retain the ordinal selectors and compartment root
+    that belong to the surviving prefix.  Rebuilding a prefix from ``path``
+    alone silently turns a duplicate occurrence or supplement target into the
+    body/default occurrence.
+    """
+
+    if depth < 0 or depth > len(address.path):
+        raise ValueError(
+            f"address prefix depth {depth} is outside path depth {len(address.path)}"
+        )
+    return LegalAddress(
+        path=address.path[:depth],
+        special=address.special if depth == len(address.path) else None,
+        ordinals=tuple(
+            (index, ordinal)
+            for index, ordinal in address.ordinals
+            if index < depth
+        ),
+        root=address.root,
+    )
 
 
 def _sort_label_key(label: Optional[str]) -> Tuple[Tuple[int, int, str], ...]:

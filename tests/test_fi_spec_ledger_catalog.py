@@ -95,6 +95,32 @@ def _resolve_rule_literal(node: ast.expr, consts: dict[str, str]) -> str | None:
     return None
 
 
+def _resolve_rule_literals(node: ast.expr, consts: dict[str, str]) -> set[str]:
+    """Resolve every FI rule literal carried by a witness expression.
+
+    Witness values are sometimes conditional expressions (for example, a timeline
+    row chooses one rule for an absent source payload and another for a landed
+    migration). The catalog guard must account for every branch rather than
+    treating the whole expression as an opaque, uncataloged shape.
+    """
+    found: set[str] = set()
+
+    def visit(expression: ast.expr) -> None:
+        # A JoinedStr's Constant children are only f-string fragments (for
+        # example ``"fi.scope_block_"``), not complete witness identifiers.
+        if isinstance(expression, ast.JoinedStr):
+            return
+        rule_id = _resolve_rule_literal(expression, consts)
+        if rule_id is not None:
+            found.add(rule_id)
+        for child in ast.iter_child_nodes(expression):
+            if isinstance(child, ast.expr):
+                visit(child)
+
+    visit(node)
+    return found
+
+
 def _file_parse_witness_rule_ids(tree: ast.Module) -> set[str]:
     """Parse-witness rule ids reachable in one module's witness contexts."""
     consts = _module_rule_constants(tree)
@@ -108,20 +134,14 @@ def _file_parse_witness_rule_ids(tree: ast.Module) -> set[str]:
                 else None
             )
             if fname == "_make_witness" and node.args:
-                rid = _resolve_rule_literal(node.args[0], consts)
-                if rid:
-                    found.add(rid)
+                found.update(_resolve_rule_literals(node.args[0], consts))
             if fname == "ParseRule":
                 for kw in node.keywords:
                     if kw.arg == "rule_id":
-                        rid = _resolve_rule_literal(kw.value, consts)
-                        if rid:
-                            found.add(rid)
+                        found.update(_resolve_rule_literals(kw.value, consts))
             for kw in node.keywords:
                 if kw.arg == "witness_rule_id":
-                    rid = _resolve_rule_literal(kw.value, consts)
-                    if rid:
-                        found.add(rid)
+                    found.update(_resolve_rule_literals(kw.value, consts))
         if isinstance(node, ast.Assign):
             for target in node.targets:
                 is_witness_target = (
@@ -130,9 +150,7 @@ def _file_parse_witness_rule_ids(tree: ast.Module) -> set[str]:
                     isinstance(target, ast.Attribute) and target.attr == "witness_rule_id"
                 )
                 if is_witness_target:
-                    rid = _resolve_rule_literal(node.value, consts)
-                    if rid:
-                        found.add(rid)
+                    found.update(_resolve_rule_literals(node.value, consts))
     return found
 
 

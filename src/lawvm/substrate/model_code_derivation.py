@@ -216,6 +216,15 @@ def _text_hash(text: str) -> str:
     return leaf_hash("model_code_text", {"text": text})
 
 
+def _edit_script_body(script: EditScript) -> dict[str, JsonValue]:
+    """Return the canonical, content-addressed body of an edit script."""
+    return {
+        "ops": [op.to_json() for op in script.ops],
+        "baseline_text_hash": script.baseline_text_hash,
+        "sibling_text_hash": script.sibling_text_hash,
+    }
+
+
 def compute_edit_script(baseline_text: str, sibling_text: str) -> EditScript:
     """Compute a DETERMINISTIC baseline→sibling edit script (copy/insert ops).
 
@@ -238,11 +247,14 @@ def compute_edit_script(baseline_text: str, sibling_text: str) -> EditScript:
             ops.append(EditOp(op=_OP_INSERT, text=sibling_text[j1:j2]))
         # ``delete`` contributes nothing to the output (baseline-only span).
     coverage = (copied / len(sibling_text)) if sibling_text else 1.0
-    body: dict[str, JsonValue] = {
-        "ops": [op.to_json() for op in ops],
-        "baseline_text_hash": _text_hash(baseline_text),
-        "sibling_text_hash": _text_hash(sibling_text),
-    }
+    body = _edit_script_body(
+        EditScript(
+            ops=tuple(ops),
+            baseline_text_hash=_text_hash(baseline_text),
+            sibling_text_hash=_text_hash(sibling_text),
+            copy_coverage=coverage,
+        )
+    )
     edit_script_id = leaf_hash(_DOMAIN_EDIT_SCRIPT, body)
     return EditScript(
         ops=tuple(ops),
@@ -251,6 +263,79 @@ def compute_edit_script(baseline_text: str, sibling_text: str) -> EditScript:
         copy_coverage=coverage,
         edit_script_id=edit_script_id,
     )
+
+
+def _require_verified_edit_script(
+    baseline_text: str,
+    sibling_text: str,
+    script: EditScript,
+) -> None:
+    """Validate the witness required before emitting a legal-state edge.
+
+    A caller-provided ``EditScript`` is only a candidate until its source and
+    target hashes, canonical id, replay output, and copy-coverage accounting all
+    agree with the concrete text bytes at this seam.  The public edge builder
+    calls this guard so it cannot mint authority from an unverified caller claim.
+    """
+
+    baseline_hash = _text_hash(baseline_text)
+    if script.baseline_text_hash != baseline_hash:
+        raise ValueError(
+            "DERIVATION_SOURCE_HASH_MISMATCH: edit script does not bind the "
+            "provided baseline text"
+        )
+    sibling_hash = _text_hash(sibling_text)
+    if script.sibling_text_hash != sibling_hash:
+        raise ValueError(
+            "DERIVATION_TARGET_HASH_MISMATCH: edit script does not bind the "
+            "provided sibling text"
+        )
+    expected_id = leaf_hash(_DOMAIN_EDIT_SCRIPT, _edit_script_body(script))
+    if script.edit_script_id != expected_id:
+        raise ValueError(
+            "DERIVATION_SCRIPT_ID_MISMATCH: edit script content hash is not "
+            "consistent with its operations and text hashes"
+        )
+    copied = 0
+    for op in script.ops:
+        if op.op == _OP_COPY:
+            if not (
+                isinstance(op.start, int)
+                and isinstance(op.end, int)
+                and 0 <= op.start <= op.end <= len(baseline_text)
+            ):
+                raise ValueError(
+                    "DERIVATION_COPY_RANGE_INVALID: copy operation is outside "
+                    "the bound baseline span"
+                )
+            copied += op.end - op.start
+        elif op.op == _OP_INSERT:
+            if not isinstance(op.text, str):
+                raise ValueError(
+                    "DERIVATION_INSERT_TEXT_INVALID: insert operation text is "
+                    "not a string"
+                )
+        else:
+            raise ValueError(
+                f"DERIVATION_EDIT_OP_UNKNOWN: unsupported edit operation {op.op!r}"
+            )
+    replayed = apply_edit_script(baseline_text, script)
+    if replayed != sibling_text:
+        raise ValueError(
+            "DERIVATION_REPLAY_MISMATCH: edit script does not reproduce the "
+            "provided sibling text byte-for-byte"
+        )
+    coverage = copied / len(sibling_text) if sibling_text else 1.0
+    if script.copy_coverage != coverage:
+        raise ValueError(
+            "DERIVATION_COVERAGE_ACCOUNTING_MISMATCH: edit script coverage does "
+            "not equal the copied target-byte count"
+        )
+    if coverage < DERIVATION_COPY_COVERAGE_MIN:
+        raise ValueError(
+            "DERIVATION_COPY_COVERAGE_BELOW_MINIMUM: sibling text is not a "
+            "sufficiently bounded derivation of the baseline"
+        )
 
 
 def apply_edit_script(baseline_text: str, script: EditScript) -> str:
@@ -400,19 +485,23 @@ def build_verified_derivation_edge(
     baseline_work_id: str,
     sibling_work_id: str,
     address: str,
+    baseline_text: str,
+    sibling_text: str,
     script: EditScript,
     corpus_version: str,
 ) -> dict[str, JsonValue]:
     """A byte-reproducible derivation: ``verified_textual_derivation``, LEGAL_STATE.
 
     The STRONG side of the matrix — ``delta_verified`` evidence, ``legal_state``
-    plane, ``effect_execution_authorization=true``. The caller MUST have already replayed the
-    ``script`` over the baseline text and confirmed it reproduces the sibling text
-    byte-for-byte. The edge body carries the ``edit_script_id`` + the baseline/
-    sibling text hashes (in ``effective_scope``), so the ``delta_verified`` claim
-    is checkable: a tampered delta changes the script hash / fails replay and can
-    never re-earn this posture.
+    plane, ``effect_execution_authorization=true``. The concrete source and
+    sibling bytes are required so this authority boundary can independently
+    validate the script's hashes, content id, replay output, and coverage. A
+    caller's prior replay claim is evidence only; it is not trusted as authority.
+    The edge body carries the ``edit_script_id`` + the baseline/sibling text
+    hashes (in ``effective_scope``), so the ``delta_verified`` claim is checkable,
+    not asserted.
     """
+    _require_verified_edit_script(baseline_text, sibling_text, script)
     authorization = ExecutionAuthorization(
         executable=True,
         effect_execution_authorization=True,
@@ -550,6 +639,8 @@ def derive_model_code_edges(
                     baseline_work_id=baseline_work_id,
                     sibling_work_id=sibling_work_id,
                     address=address,
+                    baseline_text=baseline_text,
+                    sibling_text=sibling_text,
                     script=script,
                     corpus_version=corpus_version,
                 )

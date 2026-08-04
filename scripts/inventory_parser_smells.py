@@ -181,10 +181,6 @@ CATEGORY_MAP: dict[str, str] = {
     "src/lawvm/finland/references/elliptical_resolve.py": "owning_parser",
     "src/lawvm/finland/references/resolve.py": "owning_parser",
     "src/lawvm/finland/references/shared_reference_orchestrator.py": "owning_parser",
-    # Cited-version item-clause recognizer (E1b): owns the item-cited-version parse
-    # over its own clause text, routes the cited statute id to the references id
-    # constructor; the snapshot-drop it informs is witnessed (CitedVersionSnapshotDrop).
-    "src/lawvm/finland/references/cited_version.py": "owning_parser",
     # references/ tail owning recognizers (C6 triage: surface-fact recognizers, each
     # the owning parser for its family — temporal H3, treaty/SopS, modal actor,
     # sanction, vague targetless-phrase selector — over their own input `text`).
