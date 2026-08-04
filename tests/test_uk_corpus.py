@@ -1085,6 +1085,66 @@ def test_do_refresh_can_force_one_statute_current_and_effects() -> None:
     ]
 
 
+def test_do_refresh_without_statutes_reuses_complete_effects_pager() -> None:
+    sid = "ukpga/2020/21"
+    current_url = f"{acquire_uk_corpus._LEG_BASE}/{sid}/data.xml"
+    feed_url = (
+        f"{acquire_uk_corpus._LEG_BASE}/changes/affected/{sid}/"
+        "data.feed?results-count=50&sort=modified"
+    )
+    feed_page_2_url = f"{feed_url}&page=2"
+    feed = (
+        b'<feed xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation">'
+        b"<leg:totalPages>2</leg:totalPages></feed>"
+    )
+    class _PatternArchive(_FakeArchive):
+        def locators(self, pattern: str) -> list[str]:
+            if pattern == "%/data.xml":
+                return sorted(url for url in self._data if url.endswith("/data.xml"))
+            if pattern == "%/data.feed%":
+                return sorted(url for url in self._data if "/data.feed" in url)
+            return super().locators(pattern)
+
+    archive = _PatternArchive()
+    archive.store(current_url, b"<Legislation>" + b"old" * 40 + b"</Legislation>")
+    archive.store(
+        feed_url,
+        b'<feed xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation">'
+        b"<leg:totalPages>1</leg:totalPages></feed>",
+    )
+    archive.store(feed_page_2_url, b"<feed>old-page-2</feed>")
+    archive.store_calls.clear()
+    http = _FakeHTTP(
+        {current_url: 200, feed_url: 200, feed_page_2_url: 200},
+        data_by_url={
+            current_url: b"<Legislation>" + b"new" * 40 + b"</Legislation>",
+            feed_url: feed,
+            feed_page_2_url: b"<feed>new-page-2</feed>",
+        },
+    )
+
+    result = acquire_uk_corpus.do_refresh(
+        cast(Any, archive),
+        cast(Any, http),
+        force=True,
+    )
+
+    assert result == {"current": 1, "effects": 1}
+    assert http.calls == [current_url, feed_url, feed_page_2_url]
+    assert archive.store_calls == [
+        (current_url, b"<Legislation>" + b"new" * 40 + b"</Legislation>", "xml"),
+        (feed_url, feed, "xml"),
+        (feed_page_2_url, b"<feed>new-page-2</feed>", "xml"),
+    ]
+
+
+def test_effect_feed_locator_parser_rejects_unowned_shapes() -> None:
+    with pytest.raises(ValueError, match="invalid UK effects-feed locator"):
+        acquire_uk_corpus._statute_id_from_effect_feed_locator(
+            f"{acquire_uk_corpus._LEG_BASE}/changes/affected/ukpga/2020/21/data.feed/extra"
+        )
+
+
 def test_fetch_effects_pages_rejects_missing_page_instead_of_returning_partial_success() -> None:
     act_type, year, number = "ukpga", "2020", "17"
     feed_url = (

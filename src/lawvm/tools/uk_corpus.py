@@ -1070,6 +1070,37 @@ def _split_statute_id(statute_id: str) -> tuple[str, str, str]:
     return _parse_statute_id(statute_id)
 
 
+def _statute_id_from_effect_feed_locator(locator: str) -> str:
+    """Recover the statute id from one archive-backed effects-feed URL.
+
+    Page locators carry their page number in the query string, so strip the
+    query before removing the stable ``data.feed`` suffix. The returned id is
+    still validated by ``_split_statute_id`` at the acquisition seam; malformed
+    archive locators therefore cannot be silently turned into a neighboring
+    statute.
+    """
+    prefix = f"{_LEG_BASE}/changes/affected/"
+    if not locator.startswith(prefix):
+        raise ValueError(
+            f"invalid UK effects-feed locator: {locator[:400]!r} "
+            "(expected legislation.gov.uk changes/affected URL)"
+        )
+    path = locator.split("?", 1)[0]
+    suffix = "/data.feed"
+    if not path.endswith(suffix):
+        raise ValueError(
+            f"invalid UK effects-feed locator: {locator[:400]!r} "
+            "(expected /data.feed path)"
+        )
+    statute_id = path[len(prefix) : -len(suffix)].strip("/")
+    if not statute_id:
+        raise ValueError(
+            f"invalid UK effects-feed locator: {locator[:400]!r} "
+            "(missing statute id)"
+        )
+    return statute_id
+
+
 # ── Phases ──────────────────────────────────────────────────────────────────
 
 
@@ -1299,7 +1330,8 @@ def do_refresh(
             continue
         cached_status = _cached_source_xml_status(archive, loc)
         if (
-            cached_status
+            force
+            or cached_status
             in {UKSourceStatus.ABSENT, UKSourceStatus.MULTIPLE_CHOICES}
             or _is_stale(archive, loc, _TTL_CURRENT)
         ):
@@ -1317,12 +1349,28 @@ def do_refresh(
             elif data and source_error is None:
                 _store_source_xml_if_available(archive, loc, data)
                 n_current += 1
-    for loc in archive.locators("%/data.feed%"):
-        if _is_stale(archive, loc, _TTL_EFFECTS):
-            data = http.get(loc)
-            if data:
-                _store_if_new(archive, loc, data, "xml")
-                n_effects += 1
+    # Refresh one complete, validated generation per statute. The old broad
+    # path refreshed each cached page locator independently, ignored HTTP/root
+    # failures, and ignored ``force``; that could publish a bad page or count a
+    # partial page refresh as an effects success. Reuse the same pager as the
+    # targeted path so pagination, root validation, atomic publication, and
+    # zero-page witnesses are shared across both entry points.
+    effect_statute_ids = {
+        _statute_id_from_effect_feed_locator(locator)
+        for locator in archive.locators("%/data.feed%")
+    }
+    for statute_id in sorted(effect_statute_ids):
+        act_type, year, number = _split_statute_id(statute_id)
+        if _fetch_effects_pages(
+            act_type,
+            year,
+            number,
+            archive,
+            http,
+            force=force,
+            empty_feeds_out=empty_effects_out,
+        ) > 0:
+            n_effects += 1
     return {"current": n_current, "effects": n_effects}
 
 

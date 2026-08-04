@@ -1651,3 +1651,15 @@ contains namespaced ``entry`` descendants is classified as
 it cannot inflate the cached effect-feed coverage denominator. This keeps the
 frontier sensor from disagreeing with the parser merely because a non-feed
 projection happens to contain Atom-looking descendants.
+
+### v119 broad refresh uses the complete effects pager (2026-08-05)
+
+The archive-wide ``uk-corpus refresh`` path no longer re-fetches each cached
+``data.feed`` page independently. It derives distinct statute ids from the
+cached feed locators and delegates each one to the validated pagination seam,
+so ``--force`` is honored and the same HTTP, page-count, root, atomic-generation,
+and explicit-empty-feed rules apply whether a refresh is targeted or broad.
+Malformed/non-feed responses are therefore blocking typed pagination failures,
+not silently cached or counted as partial effects successes. The regression
+drives a forced archive-wide refresh through a two-page feed and asserts the
+complete pager call/store sequence.
