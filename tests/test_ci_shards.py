@@ -957,6 +957,12 @@ def test_test_shard_maps_uk_broad_baseline_to_its_production_consumers() -> None
     ]
 
 
+def test_test_shard_maps_legacy_uk_effect_fetcher_to_uk() -> None:
+    module = _load_test_shard_module()
+
+    assert module.affected_shards(["scripts/uk_fetch_effects.py"]) == ["uk"]
+
+
 def test_test_shard_maps_nested_test_paths_by_relative_test_name() -> None:
     module = _load_test_shard_module()
 

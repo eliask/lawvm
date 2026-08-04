@@ -1718,6 +1718,10 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # consumer test. Keep both direct owners in the affected closure so a
     # JSON/report-waist change cannot bypass either production lane.
     "scripts/uk_broad_baseline.py": ("finland_replay_rules", "uk"),
+    # The legacy manual effects fetcher writes the same UK source surface as
+    # the archive-backed acquisition path; route its production changes through
+    # the UK shard instead of leaving ``--affected`` unable to classify them.
+    "scripts/uk_fetch_effects.py": ("uk",),
     "scripts/test_shard.py": ("tools_audit_release",),
     "scripts/test_shard.sh": ("tools_audit_release",),
     "scripts/release_hygiene.sh": ("tools_audit_release",),
