@@ -1928,12 +1928,16 @@ def _promote_text_fragment_substitutions(
             str(table_cell_selector.get("match_text") or "").split()
         ).strip()
         if selector_match:
+            # The table selector is a separate, source-owned carrier witness.  It
+            # may refine the primary preimage, but it must not replace the typed
+            # fragment list: a single table-cell instruction can carry several
+            # quoted deletions, and metadata-carried fragments own their own
+            # rule ids for the evidence ledger.
             primary = {
                 **primary,
                 "original": selector_match,
                 "rule_id": str(table_cell_selector.get("rule_id") or selector_rule_id),
             }
-            subs = [primary]
 
     op_text_match = primary["original"]
     op_text_replacement = primary["replacement"]
