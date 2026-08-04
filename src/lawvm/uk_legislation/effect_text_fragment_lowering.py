@@ -51,6 +51,7 @@ from lawvm.uk_legislation.source_definition_context import (
     _scope_fragment_substitutions_to_source_definition_parent,
 )
 from lawvm.uk_legislation.source_definition_fragments import (
+    parse_uk_appropriate_place_definition_entry,
     _fragment_substitution_source_carried_after_quoted_anchor_insert,
     _fragment_substitution_source_carried_definition_child_insert,
     _fragment_substitution_source_carried_definition_child_text_omission,
@@ -73,6 +74,8 @@ from lawvm.uk_legislation.source_fragment_context import (
     _fragment_substitution_source_parent_tail_substitution,
     _fragment_substitution_source_parent_word_range_substitution,
     _fragment_substitutions_source_parent_each_provision_substitution,
+    UK_SOURCE_PARENT_FLATTENED_CHILD_RANGE_REPLACEMENT_RULE_ID,
+    source_parent_flattened_child_range_replacement,
     append_source_fragment_context_observations,
 )
 from lawvm.uk_legislation.source_table_entry_paragraph import (
@@ -88,6 +91,7 @@ from lawvm.uk_legislation.table_sources import (
     lower_uk_table_driven_corresponding_entry_word_substitution,
 )
 from lawvm.uk_legislation.table_selectors import (
+    UK_TABLE_CELL_WHOLE_TEXT_SENTINEL,
     _uk_table_column_entry_text_patch_claim,
     _uk_table_entry_text_patch_claim,
     _uk_table_target_column_text_patch_claim,
@@ -134,7 +138,7 @@ from lawvm.uk_legislation.lowering_records import (
     _append_uk_effect_lowering_rejection,
 )
 from lawvm.uk_legislation.uk_grafter import _clean_num
-from lawvm.uk_legislation.xml_helpers import _direct_structural_num, _text_content
+from lawvm.uk_legislation.xml_helpers import _direct_structural_num, _tag, _text_content
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 
@@ -501,7 +505,84 @@ def lower_uk_text_fragment_rewrite(
     lowering_rejections_out: Optional[list[dict[str, Any]]],
 ) -> UKTextFragmentLowering:
     """Lower source-carried word fragments into typed text patch fields."""
-    fragment_parse_text = lowering_extracted_text or extracted_text
+    # The canonical parser accepts text, while either extraction lane may be
+    # absent.  Empty text is a typed non-match; it is not a semantic fallback.
+    fragment_parse_text = lowering_extracted_text or extracted_text or ""
+    appropriate_place_definition_entry = parse_uk_appropriate_place_definition_entry(
+        fragment_parse_text
+    )
+    if appropriate_place_definition_entry is not None and (
+        extracted_el is None or _tag(extracted_el) in {"P1", "P2", "P3", "Article", "Section"}
+    ):
+        # The source parser owns the definition term/body.  The replay carrier
+        # remains a typed marker; it will admit the insertion only when the live
+        # target is a source-marked Definition list whose ordering preimage is
+        # verified.  No raw formula is re-scanned after this waist.
+        return UKTextFragmentLowering(
+            target=target,
+            curr_action="text_replace",
+            content_ir=None,
+            fragment_subs=[appropriate_place_definition_entry],
+            op_text_match=appropriate_place_definition_entry["original"],
+            op_text_replacement=appropriate_place_definition_entry["replacement"],
+            op_text_occurrence=0,
+            op_text_end_occurrence=0,
+        )
+    # ``for the entries relating to ... substitute \"X\"`` is a complete
+    # source-owned mutation even though it carries no quoted old wording.  The
+    # table selector has already parsed the relation list and replacement; do
+    # not fall back to a raw-text scan here.  Replay will resolve every named
+    # row and verify each live cell preimage before replacing its whole text.
+    if (
+        table_cell_selector is not None
+        and (
+            str(table_cell_selector.get("selector_mode") or "")
+            == "unique_relating_cells"
+            or (
+                str(table_cell_selector.get("selector_mode") or "")
+                == "unique_relating_cell"
+                and str(table_cell_selector.get("match_text") or "").strip()
+                == UK_TABLE_CELL_WHOLE_TEXT_SENTINEL
+            )
+        )
+    ):
+        replacement = " ".join(
+            str(table_cell_selector.get("replacement_text") or "").split()
+        ).strip()
+        match_text = str(table_cell_selector.get("match_text") or "").strip()
+        if replacement and match_text:
+            rule_id = str(
+                table_cell_selector.get("rule_id") or selector_rule_id
+            )
+            return UKTextFragmentLowering(
+                target=target,
+                curr_action="text_replace",
+                content_ir=None,
+                fragment_subs=[
+                    {
+                        "original": match_text,
+                        "replacement": replacement,
+                        "rule_id": rule_id,
+                        "occurrence": "0",
+                        "end_occurrence": "0",
+                    }
+                ],
+                op_text_match=match_text,
+                op_text_replacement=replacement,
+                op_text_occurrence=0,
+                op_text_end_occurrence=0,
+            )
+        return UKTextFragmentLowering(
+            target=target,
+            curr_action=None,
+            content_ir=None,
+            fragment_subs=None,
+            op_text_match=None,
+            op_text_replacement=None,
+            op_text_occurrence=0,
+            op_text_end_occurrence=0,
+            unlowered_overlap_reason="relating_cells_selector_missing_replacement",
+        )
     if not extracted_text:
         return UKTextFragmentLowering(
             target=target,
@@ -519,6 +600,56 @@ def lower_uk_text_fragment_rewrite(
         and curr_action != "repeal"
         and structural_sibling_insert_detail is None
     )
+    # Historical CLML occasionally flattens an existing subsection into its
+    # section's text.  When the affecting source explicitly targets that
+    # subsection and carries a labelled ``from X to the end`` replacement,
+    # retain the source proof on each structural child payload.  Replay uses
+    # this marker only at the missing-parent boundary; it is not a generic
+    # text fallback and cannot fire without the exact source grammar proof.
+    source_flattened_child_range = None
+    if curr_action == "replace" and content_ir is not None:
+        source_flattened_child_range = source_parent_flattened_child_range_replacement(
+            extracted_el=extracted_el,
+            source_root=source_root,
+            extracted_text=extracted_text,
+            target=target,
+        )
+        if source_flattened_child_range is not None:
+            marked_content = dict(content_ir)
+            marked_attrs = dict(marked_content.get("attrs") or {})
+            marked_attrs.update(
+                {
+                    "source_recovery_rule_id": UK_SOURCE_PARENT_FLATTENED_CHILD_RANGE_REPLACEMENT_RULE_ID,
+                    **{
+                        key: value
+                        for key, value in source_flattened_child_range.items()
+                        if key != "rule_id"
+                    },
+                }
+            )
+            marked_content["attrs"] = marked_attrs
+            content_ir = marked_content
+            _append_uk_effect_lowering_observation(
+                lowering_rejections_out,
+                rule_id=UK_SOURCE_PARENT_FLATTENED_CHILD_RANGE_REPLACEMENT_RULE_ID,
+                family="source_context_elaboration",
+                reason_code="flattened_subsection_child_range_carried_on_payload",
+                reason=(
+                    "The affecting source explicitly names a section/subsection and a "
+                    "quoted range-to-end replacement while carrying labelled child rows; "
+                    "the typed payload retains that proof for the narrow missing-parent "
+                    "recovery seam."
+                ),
+                effect=effect,
+                extracted_el=extracted_el,
+                extracted_text=extracted_text,
+                detail={
+                    "target": str(target),
+                    **source_flattened_child_range,
+                    "strict_disposition": "record",
+                    "quirks_disposition": "apply",
+                },
+            )
     heading_full_replacement_precheck = (
         _heading_facet_full_replacement_fragment(extracted_text) if heading_facet_target else None
     )
@@ -642,7 +773,7 @@ def lower_uk_text_fragment_rewrite(
         )
         if quote_only_omission_lowering.applied:
             return UKTextFragmentLowering(
-                target=target,
+                target=quote_only_omission_lowering.target or target,
                 curr_action=quote_only_omission_lowering.curr_action,
                 content_ir=quote_only_omission_lowering.content_ir,
                 fragment_subs=quote_only_omission_lowering.fragment_subs,
@@ -826,7 +957,7 @@ def lower_uk_text_fragment_rewrite(
         )
         if quote_only_omission_lowering.applied:
             return UKTextFragmentLowering(
-                target=target,
+                target=quote_only_omission_lowering.target or target,
                 curr_action=quote_only_omission_lowering.curr_action,
                 content_ir=quote_only_omission_lowering.content_ir,
                 fragment_subs=quote_only_omission_lowering.fragment_subs,
@@ -2805,7 +2936,7 @@ def _effect_metadata_carried_at_end_add_insert_fragment(
     extracted_text: str,
 ) -> Optional[dict[str, str]]:
     norm_effect_type = " ".join(str(effect.effect_type or "").lower().split())
-    if norm_effect_type not in {"word inserted", "words inserted"}:
+    if norm_effect_type not in {"word inserted", "words inserted", "word added", "words added"}:
         return None
     text = " ".join(str(extracted_text or "").split()).strip()
     if not text:
@@ -3004,6 +3135,19 @@ def _source_parent_label_at_end_insert(prefix: str) -> str:
 
 def _parse_at_end_add_insert(text: str) -> Optional[tuple[str, str, str, str]]:
     lower = text.lower()
+    passive_add = re.search(
+        r"\b(?:there\s+(?:is|are|shall\s+be)\s+added)\s+at\s+(?:the\s+)?end\b",
+        lower,
+    )
+    if passive_add is not None:
+        cursor = _skip_spaces(text, passive_add.end())
+        if lower.startswith("the words ", cursor):
+            cursor += len("the words ")
+        elif lower.startswith("the word ", cursor):
+            cursor += len("the word ")
+        inserted = _read_quoted(text, cursor)
+        if inserted is not None and inserted[0].strip():
+            return "", "", "", inserted[0].strip()
     at_end_idx = lower.find("at the end")
     if at_end_idx < 0:
         return None
@@ -3023,12 +3167,81 @@ def _parse_at_end_add_insert(text: str) -> Optional[tuple[str, str, str, str]]:
                 source_label = text[cursor:label_end]
                 cursor = label_end + 1
                 break
+            # UK drafting also names a section without a parenthesized
+            # subsection/paragraph label (for example, ``at the end of
+            # section 69 ... there shall be added``).  Keep this as the same
+            # typed unit-binding production rather than letting the later
+            # source-ancestor recovery scan sibling instructions.  The label
+            # is deliberately bounded to one alphanumeric token; malformed or
+            # compound prose remains unresolved.
+            bare_label_prefix = f"{candidate} "
+            if lower.startswith(bare_label_prefix, cursor):
+                label_match = re.match(r"[0-9A-Za-z]+", text[cursor + len(bare_label_prefix) :])
+                if label_match is None:
+                    return None
+                source_kind = candidate
+                cursor += len(bare_label_prefix)
+                source_label = label_match.group(0)
+                cursor += len(source_label)
+                break
         if not source_kind:
             return None
+        # A source clause may continue the named section with its principal-Act
+        # citation before the operative verb, e.g. ``section 69 of the
+        # Management Act (recovery of interest on tax) there shall be added``.
+        # Admit only this bounded, same-clause bridge.  It must reach the
+        # explicit ``there ... added`` production without a sentence/semicolon
+        # boundary; otherwise the source remains a residual and no ancestor
+        # text may be mined for a replacement.
+        cursor = _skip_at_end_add_separator(text, cursor)
+        if lower.startswith("of ", cursor):
+            bridge = re.match(
+                r"of [^.;]{0,240}?(?P<operative>\bthere\s+(?:shall\s+be|is|are)\s+added\b)",
+                lower[cursor:],
+                flags=re.I,
+            )
+            if bridge is None:
+                return None
+            cursor += bridge.start("operative")
     cursor = _skip_at_end_add_separator(text, cursor)
-    if not lower.startswith("add ", cursor):
+    # A UK source clause may carry a parenthetical explanation between the
+    # named unit and the operative ``there shall be added`` phrase.  Skip one
+    # bounded, balanced aside only; a malformed/unbounded aside remains a
+    # residual rather than becoming an invisible text append.
+    if cursor < len(text) and text[cursor] == "(":
+        depth = 1
+        aside_end = cursor + 1
+        while aside_end < len(text) and aside_end - cursor <= 500:
+            if text[aside_end] == "(":
+                depth += 1
+            elif text[aside_end] == ")":
+                depth -= 1
+                if depth == 0:
+                    aside_end += 1
+                    break
+            aside_end += 1
+        if depth != 0:
+            return None
+        cursor = _skip_at_end_add_separator(text, aside_end)
+    add_prefix = ""
+    for candidate in (
+        "there shall be added",
+        "there is added",
+        "there are added",
+        "add",
+    ):
+        if lower.startswith(candidate, cursor):
+            add_prefix = candidate
+            break
+    if not add_prefix:
         return None
-    inserted = _read_quoted(text, cursor + len("add "))
+    cursor += len(add_prefix)
+    cursor = _skip_spaces(text, cursor)
+    if lower.startswith("the words ", cursor):
+        cursor += len("the words ")
+    elif lower.startswith("the word ", cursor):
+        cursor += len("the word ")
+    inserted = _read_quoted(text, cursor)
     if inserted is None:
         return None
     parent_label = _source_parent_label_before_at_end(lower[:at_end_idx])

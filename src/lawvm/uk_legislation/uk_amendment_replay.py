@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import contextvars
 import hashlib
+import os
 from dataclasses import dataclass, replace as _dc_replace
 from enum import Enum
 import json as json
@@ -39,7 +40,7 @@ from lawvm.core.ir import (
     LegalOperation,
     OperationSource,
 )
-from lawvm.core.provenance import SourceAnchor, unique_byte_run_text_positions
+from lawvm.core.provenance import MigrationEvent, SourceAnchor, unique_byte_run_text_positions
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.uk_grafter import _LEG_NS as _LEG_NS
@@ -51,6 +52,8 @@ from lawvm.uk_legislation.effects import (
     uk_effect_requires_affecting_source_for_replay,
 )
 from lawvm.uk_legislation.effect_temporal import (
+    resolve_uk_affecting_source_extent_witnesses,
+    resolve_uk_prospective_affecting_provision_dates,
     resolve_uk_effective_date_overrides_for_replay,
 )
 from lawvm.uk_legislation.affecting_act_commencement import (
@@ -88,9 +91,13 @@ from lawvm.uk_legislation.unknown_attestation_policy_probe import (
 from lawvm.uk_legislation.timeline_invariants_probe import (
     probe_uk_timeline_invariants,
 )
+from lawvm.uk_legislation.target_placement_probe import (
+    probe_uk_target_placement,
+)
 from lawvm.uk_legislation.citation_graph_totality_probe import (
     probe_uk_citation_graph_totality,
 )
+from lawvm.uk_legislation.uk_migration_events import derive_uk_migration_events
 from lawvm.uk_legislation.effect_compiler import compile_effect_to_ir_ops
 from lawvm.uk_legislation.effect_source_selection import (
     EffectSourceSelection as _EffectSourceSelection,
@@ -158,9 +165,42 @@ from lawvm.uk_legislation.source_feed_reconciliation_claim import (
     gate_source_feed_reconciliation_claim,
     validate_source_feed_reconciliation_claim,
 )
+from lawvm.uk_legislation.historical_source_chain_claim import (
+    HistoricalSourceChainInsertionClaim,
+    build_historical_source_chain_effect,
+    gate_historical_source_chain_insertion_claim,
+    validate_historical_source_chain_insertion_claim,
+)
+from lawvm.uk_legislation.historical_source_chain_substitution_claim import (
+    HistoricalSourceChainSubstitutionClaim,
+    build_historical_source_chain_substitution_effect,
+    gate_historical_source_chain_substitution_claim,
+    validate_historical_source_chain_substitution_claim,
+)
+from lawvm.uk_legislation.historical_table_chain_claim import (
+    HistoricalTableChainSubstitutionClaim,
+    build_historical_table_chain_substitution_effect,
+    gate_historical_table_chain_substitution_claim,
+    prepare_historical_table_chain_substitution_operations,
+    validate_historical_table_chain_substitution_claim,
+)
+from lawvm.uk_legislation.historical_table_effect_claim import (
+    HistoricalTableEffectClaim,
+    build_historical_table_effect_effect,
+    gate_historical_table_effect_claim,
+    validate_historical_table_effect_claim,
+)
+from lawvm.uk_legislation.historical_text_effect_claim import (
+    HistoricalTextEffectClaim,
+    build_historical_text_effect,
+    gate_historical_text_effect_claim,
+    validate_historical_text_effect_claim,
+)
 from lawvm.uk_legislation.ordering import (
+    UKSameMomentConflictMode,
     _order_uk_effects_for_replay,
     _order_uk_text_patch_preimage_chains,
+    filter_uk_effects_for_same_moment_conflicts,
 )
 from lawvm.uk_legislation.repeal_no_double_entry import (
     collect_repeal_no_double_entry_groups,
@@ -642,6 +682,9 @@ class UKReplayPipeline:
         same_moment_precedence_claims: Optional[
             "Sequence[SameMomentPrecedenceClaim]"
         ] = None,
+        same_moment_conflict_mode: UKSameMomentConflictMode = (
+            UKSameMomentConflictMode.WITHHOLD_UNRESOLVED
+        ),
         appropriate_place_claims: Optional[
             "Sequence[AppropriatePlaceInsertClaim]"
         ] = None,
@@ -659,6 +702,21 @@ class UKReplayPipeline:
         ] = None,
         source_feed_reconciliation_claims: Optional[
             "Sequence[SourceFeedReconciliationClaim]"
+        ] = None,
+        historical_source_chain_claims: Optional[
+            "Sequence[HistoricalSourceChainInsertionClaim]"
+        ] = None,
+        historical_source_chain_substitution_claims: Optional[
+            "Sequence[HistoricalSourceChainSubstitutionClaim]"
+        ] = None,
+        historical_text_effect_claims: Optional[
+            "Sequence[HistoricalTextEffectClaim]"
+        ] = None,
+        historical_table_chain_substitution_claims: Optional[
+            "Sequence[HistoricalTableChainSubstitutionClaim]"
+        ] = None,
+        historical_table_effect_claims: Optional[
+            "Sequence[HistoricalTableEffectClaim]"
         ] = None,
         preloaded_effects: Optional[Sequence[UKEffectRecord]] = None,
     ) -> list[LegalOperation]:
@@ -698,8 +756,183 @@ class UKReplayPipeline:
             )
         _mark_compile_phase("compile_load_effects")
 
+        # §historical_source_chain: the effects feed can omit the original act
+        # that inserted a parent later amendments rely on.  An authored claim is
+        # admitted only when the exact enacted source bytes are present, hash
+        # match, carry the named source provision and commencement witness, and
+        # contain one whole-section BlockAmendment.  The resulting typed effect
+        # enters the ordinary ordering/source-selection/lowering path; the claim
+        # never constructs a LegalOperation or consults current/oracle text.
+        if historical_source_chain_claims:
+            existing_effect_ids = {
+                str(effect.effect_id) for effect in effects if str(effect.effect_id or "")
+            }
+            for historical_claim in historical_source_chain_claims:
+                source_bytes = get_affecting_act_enacted_xml_from_archive(
+                    historical_claim.source_statute_id, archive
+                )
+                commencement_source_bytes = None
+                if historical_claim.commencement_source_statute_id:
+                    commencement_source_bytes = get_affecting_act_enacted_xml_from_archive(
+                        historical_claim.commencement_source_statute_id, archive
+                    )
+                historical_validation = validate_historical_source_chain_insertion_claim(
+                    historical_claim,
+                    source_bytes=source_bytes,
+                    commencement_source_bytes=commencement_source_bytes,
+                    expected_statute_id=affected_act_id,
+                )
+                if effect_diagnostics_out is not None:
+                    effect_diagnostics_out.append(historical_validation.to_dict())
+                duplicate_effect = historical_claim.claim_id in existing_effect_ids
+                historical_gate = gate_historical_source_chain_insertion_claim(
+                    historical_claim,
+                    validated=historical_validation.validated,
+                    duplicate_effect=duplicate_effect,
+                )
+                if effect_diagnostics_out is not None:
+                    effect_diagnostics_out.append(historical_gate.to_dict())
+                if historical_gate.emitted:
+                    effects.append(build_historical_source_chain_effect(historical_claim))
+                    existing_effect_ids.add(historical_claim.claim_id)
+        if historical_source_chain_substitution_claims:
+            existing_effect_ids = {
+                str(effect.effect_id) for effect in effects if str(effect.effect_id or "")
+            }
+            for historical_claim in historical_source_chain_substitution_claims:
+                source_bytes = get_affecting_act_enacted_xml_from_archive(
+                    historical_claim.source_statute_id, archive
+                )
+                historical_validation = validate_historical_source_chain_substitution_claim(
+                    historical_claim,
+                    source_bytes=source_bytes,
+                    expected_statute_id=affected_act_id,
+                )
+                if effect_diagnostics_out is not None:
+                    effect_diagnostics_out.append(historical_validation.to_dict())
+                historical_gate = gate_historical_source_chain_substitution_claim(
+                    historical_claim,
+                    validated=historical_validation.validated,
+                    duplicate_effect=historical_claim.claim_id in existing_effect_ids,
+                )
+                if effect_diagnostics_out is not None:
+                    effect_diagnostics_out.append(historical_gate.to_dict())
+                if historical_gate.emitted:
+                    effects.append(
+                        build_historical_source_chain_substitution_effect(historical_claim)
+                    )
+                    existing_effect_ids.add(historical_claim.claim_id)
+        if historical_text_effect_claims:
+            existing_effect_ids = {
+                str(effect.effect_id) for effect in effects if str(effect.effect_id or "")
+            }
+            for historical_claim in historical_text_effect_claims:
+                source_bytes = get_affecting_act_enacted_xml_from_archive(
+                    historical_claim.source_statute_id, archive
+                )
+                historical_validation = validate_historical_text_effect_claim(
+                    historical_claim,
+                    source_bytes=source_bytes,
+                    expected_statute_id=affected_act_id,
+                )
+                if effect_diagnostics_out is not None:
+                    effect_diagnostics_out.append(historical_validation.to_dict())
+                historical_gate = gate_historical_text_effect_claim(
+                    historical_claim,
+                    validated=historical_validation.validated,
+                    duplicate_effect=historical_claim.claim_id in existing_effect_ids,
+                )
+                if effect_diagnostics_out is not None:
+                    effect_diagnostics_out.append(historical_gate.to_dict())
+                if historical_gate.emitted:
+                    effects.append(build_historical_text_effect(historical_claim))
+                    existing_effect_ids.add(historical_claim.claim_id)
+        validated_historical_table_claims: dict[
+            str, HistoricalTableChainSubstitutionClaim
+        ] = {}
+        historical_table_source_bytes_by_effect: dict[str, bytes] = {}
+        if historical_table_chain_substitution_claims:
+            existing_effect_ids = {
+                str(effect.effect_id) for effect in effects if str(effect.effect_id or "")
+            }
+            for historical_claim in historical_table_chain_substitution_claims:
+                source_bytes = get_affecting_act_enacted_xml_from_archive(
+                    historical_claim.source_statute_id, archive
+                )
+                commencement_source_bytes = get_affecting_act_enacted_xml_from_archive(
+                    historical_claim.commencement_source_statute_id, archive
+                )
+                historical_validation = validate_historical_table_chain_substitution_claim(
+                    historical_claim,
+                    source_bytes=source_bytes,
+                    commencement_source_bytes=commencement_source_bytes,
+                    expected_statute_id=affected_act_id,
+                )
+                if effect_diagnostics_out is not None:
+                    effect_diagnostics_out.append(historical_validation.to_dict())
+                historical_gate = gate_historical_table_chain_substitution_claim(
+                    historical_claim,
+                    validated=historical_validation.validated,
+                    duplicate_effect=historical_claim.claim_id in existing_effect_ids,
+                )
+                if effect_diagnostics_out is not None:
+                    effect_diagnostics_out.append(historical_gate.to_dict())
+                if historical_gate.emitted:
+                    effects.append(
+                        build_historical_table_chain_substitution_effect(historical_claim)
+                    )
+                    existing_effect_ids.add(historical_claim.claim_id)
+                    validated_historical_table_claims[historical_claim.claim_id] = (
+                        historical_claim
+                    )
+                    if source_bytes is not None:
+                        historical_table_source_bytes_by_effect[
+                            historical_claim.claim_id
+                        ] = source_bytes
+        if historical_table_effect_claims:
+            existing_effect_ids = {
+                str(effect.effect_id) for effect in effects if str(effect.effect_id or "")
+            }
+            for historical_claim in historical_table_effect_claims:
+                source_bytes = get_affecting_act_enacted_xml_from_archive(
+                    historical_claim.source_statute_id, archive
+                )
+                historical_validation = validate_historical_table_effect_claim(
+                    historical_claim,
+                    source_bytes=source_bytes,
+                    expected_statute_id=affected_act_id,
+                )
+                if effect_diagnostics_out is not None:
+                    effect_diagnostics_out.append(historical_validation.to_dict())
+                historical_gate = gate_historical_table_effect_claim(
+                    historical_claim,
+                    validated=historical_validation.validated,
+                    duplicate_effect=historical_claim.claim_id in existing_effect_ids,
+                )
+                if effect_diagnostics_out is not None:
+                    effect_diagnostics_out.append(historical_gate.to_dict())
+                if historical_gate.emitted:
+                    effects.append(build_historical_table_effect_effect(historical_claim))
+                    existing_effect_ids.add(historical_claim.claim_id)
+        _mark_compile_phase("compile_admit_historical_source_chain_claims")
+
         temporal_observations: list[dict[str, Any]] = []
         effective_date_overrides = resolve_uk_effective_date_overrides_for_replay(
+            effects,
+            archive,
+            diagnostics_out=temporal_observations,
+        )
+        # Build the source-first dated chain for prospective rows as an
+        # observation-only lane.  In particular, this must not turn a feed row
+        # with ``Applied=false`` into a replay operation; the returned index is
+        # retained for accounting only and the typed diagnostic carries the
+        # archived source locator/date witness.
+        resolve_uk_prospective_affecting_provision_dates(
+            effects,
+            archive,
+            diagnostics_out=temporal_observations,
+        )
+        resolve_uk_affecting_source_extent_witnesses(
             effects,
             archive,
             diagnostics_out=temporal_observations,
@@ -1030,6 +1263,15 @@ class UKReplayPipeline:
                 )
             replayable = pit_replayable
 
+        same_moment_admission = filter_uk_effects_for_same_moment_conflicts(
+            replayable,
+            effective_date_overrides=effective_date_overrides,
+            same_moment_precedence_claims=same_moment_precedence_claims,
+            mode=same_moment_conflict_mode,
+            diagnostics_out=effect_diagnostics_out,
+            lowering_observations_out=lowering_rejections_out,
+        )
+        replayable = list(same_moment_admission.accepted_items)
         replayable = _order_uk_effects_for_replay(
             replayable,
             effective_date_overrides=effective_date_overrides,
@@ -1090,6 +1332,7 @@ class UKReplayPipeline:
                 source_required_for_replay = source_selection.source_required_for_replay
                 source_context = source_selection.source_context
                 el = source_selection.extracted_el
+                payload_el = source_selection.payload_element
                 xml_bytes = source_context.xml_bytes
                 root = source_context.root
 
@@ -1105,6 +1348,7 @@ class UKReplayPipeline:
                 compiled = compile_effect_to_ir_ops(
                     e,
                     el,
+                    payload_extracted_el=payload_el,
                     sequence=i,
                     fallback_for_missing_extracted_source=(
                         source_required_for_replay
@@ -1117,6 +1361,36 @@ class UKReplayPipeline:
                     source_metadata_only=source_context.source_metadata_only,
                     lower_phase_timings_out=compile_phase_timings_out,
                 )
+                historical_table_claim = validated_historical_table_claims.get(
+                    str(e.effect_id)
+                )
+                if historical_table_claim is not None:
+                    table_preparation = (
+                        prepare_historical_table_chain_substitution_operations(
+                            compiled,
+                            historical_table_claim,
+                            source_bytes=historical_table_source_bytes_by_effect.get(
+                                str(e.effect_id)
+                            ),
+                        )
+                    )
+                    if effect_diagnostics_out is not None:
+                        effect_diagnostics_out.append(
+                            {
+                                **table_preparation.to_dict(),
+                                "effect_id": e.effect_id,
+                                "affected_statute_id": affected_act_id,
+                            }
+                        )
+                    if lowering_rejections_out is not None:
+                        lowering_rejections_out.append(
+                            {
+                                **table_preparation.to_dict(),
+                                "effect_id": e.effect_id,
+                                "affected_statute_id": affected_act_id,
+                            }
+                        )
+                    compiled = list(table_preparation.operations)
                 if compile_phase_timings_out is None:
                     _mark_compile_phase("compile_lower_effect")
                 else:
@@ -1446,15 +1720,55 @@ class UKReplayPipeline:
         adjudications_out: Optional[List[CompileAdjudication]] = None,
         oracle_alignment_events_out: Optional[list[dict[str, Any]]] = None,
         mutation_events_out: Optional[list[MutationEvent]] = None,
+        migration_events_out: Optional[list[MigrationEvent]] = None,
     ) -> IRStatute:
+        guard_liveness_enabled = os.environ.get("LAWVM_UK_GUARD_LIVENESS", "").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }
+        migration_capture: Optional[list[MutationEvent]] = (
+            [] if migration_events_out is not None and mutation_events_out is None else None
+        )
+        guard_mutation_events: Optional[list[MutationEvent]] = (
+            None
+            if (
+                mutation_events_out is not None
+                or migration_capture is not None
+                or not guard_liveness_enabled
+            )
+            else []
+        )
+        effective_mutation_events_out = (
+            mutation_events_out
+            if mutation_events_out is not None
+            else migration_capture if migration_capture is not None else guard_mutation_events
+        )
+        # Keep the timeline projection on the same replay-owned physical
+        # snapshot evidence as the conserved fold.  This sink is private when
+        # callers did not request ``lo_ops_out``; it is populated only for the
+        # opt-in guard lane and never changes the replayed IR.
+        timeline_snapshot_sink: Optional[list[LegalOperation]] = (
+            lo_ops_out
+            if lo_ops_out is not None
+            else []
+            if guard_liveness_enabled
+            else None
+        )
+        mutation_event_start = (
+            len(effective_mutation_events_out)
+            if effective_mutation_events_out is not None
+            else 0
+        )
         executor = UKReplayExecutor(
             base_ir,
             eid_map=eid_map if allow_oracle_alignment else None,
             text_map=text_map if allow_oracle_alignment else None,
             verbose=verbose,
-            lo_ops_out=lo_ops_out,
+            lo_ops_out=timeline_snapshot_sink,
             adjudications_out=adjudications_out,
-            mutation_events_out=mutation_events_out,
+            mutation_events_out=effective_mutation_events_out,
         )
         prepared_ops = _prepare_replay_uk_ops(
             ops,
@@ -1485,11 +1799,20 @@ class UKReplayPipeline:
         # Sub-PR C+D: ``executor.statute`` is the immutable ``IRStatute`` — no
         # ``UKMutableStatute.to_irstatute()`` boundary call left.
         replayed = executor.statute
+        current_mutation_events = tuple(effective_mutation_events_out or ())[mutation_event_start:]
+        migration_events = derive_uk_migration_events(current_mutation_events)
+        if migration_events_out is not None:
+            migration_events_out.extend(migration_events)
         probe_uk_materialization_totality(
             base=base_ir,
             replayed=replayed,
             adjudications_out=adjudications_out,
             source_statute=base_ir.statute_id,
+            mutation_events=(
+                effective_mutation_events_out
+                if effective_mutation_events_out is not None
+                else ()
+            ),
         )
         probe_uk_identity_intrinsic(
             replayed,
@@ -1497,7 +1820,7 @@ class UKReplayPipeline:
             source_statute=base_ir.statute_id,
         )
         probe_uk_lineage_acyclic(
-            mutation_events_out,
+            effective_mutation_events_out,
             adjudications_out=adjudications_out,
             source_statute=base_ir.statute_id,
         )
@@ -1522,6 +1845,14 @@ class UKReplayPipeline:
         probe_uk_timeline_invariants(
             base_ir,
             prepared_ops.accepted_ops,
+            adjudications_out=adjudications_out,
+            source_statute=base_ir.statute_id,
+            materialized_ir=replayed,
+            migration_events=migration_events,
+            replay_snapshots=timeline_snapshot_sink,
+        )
+        probe_uk_target_placement(
+            effective_mutation_events_out,
             adjudications_out=adjudications_out,
             source_statute=base_ir.statute_id,
         )

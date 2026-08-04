@@ -1,9 +1,12 @@
 """Production loader for authored UK manual-compilation claims.
 
-Eight opt-in claim kinds exist in ``src/lawvm/uk_legislation/`` (M1 contingent
+Fourteen opt-in claim kinds exist in ``src/lawvm/uk_legislation/`` (M1 contingent
 commencement, M2 same-moment precedence, appropriate-place insert, M6 deixis-in-
 application, savings-scoped omission, range-to-container, M5 application overlay,
-N5 source/feed reconciliation). Each is a frozen dataclass with a uniform
+N5 source/feed reconciliation, historical source-chain insertion, historical
+source-chain substitution, omitted historical text effect, historical
+table-chain substitution, and omitted historical table effect). Each is a
+frozen dataclass with a uniform
 ``claim_from_dict`` deserializer and a deterministic ``validate_*`` gate;
 ``UKReplayPipeline.compile_ops_for_statute`` already accepts one opt-in
 ``Sequence[...]`` parameter per kind, defaulting to ``None`` ⇒ replay
@@ -95,6 +98,31 @@ from lawvm.uk_legislation.source_feed_reconciliation_claim import (
     SourceFeedReconciliationClaim,
     claim_from_dict as _source_feed_from_dict,
 )
+from lawvm.uk_legislation.historical_source_chain_claim import (
+    HISTORICAL_SOURCE_CHAIN_INSERTION_CLAIM_KIND,
+    HistoricalSourceChainInsertionClaim,
+    claim_from_dict as _historical_source_chain_from_dict,
+)
+from lawvm.uk_legislation.historical_source_chain_substitution_claim import (
+    HISTORICAL_SOURCE_CHAIN_SUBSTITUTION_CLAIM_KIND,
+    HistoricalSourceChainSubstitutionClaim,
+    claim_from_dict as _historical_source_chain_substitution_from_dict,
+)
+from lawvm.uk_legislation.historical_table_chain_claim import (
+    HISTORICAL_TABLE_CHAIN_SUBSTITUTION_CLAIM_KIND,
+    HistoricalTableChainSubstitutionClaim,
+    claim_from_dict as _historical_table_chain_substitution_from_dict,
+)
+from lawvm.uk_legislation.historical_table_effect_claim import (
+    HISTORICAL_TABLE_EFFECT_CLAIM_KIND,
+    HistoricalTableEffectClaim,
+    claim_from_dict as _historical_table_effect_from_dict,
+)
+from lawvm.uk_legislation.historical_text_effect_claim import (
+    HISTORICAL_TEXT_EFFECT_CLAIM_KIND,
+    HistoricalTextEffectClaim,
+    claim_from_dict as _historical_text_effect_from_dict,
+)
 
 # ── Feature flag ─────────────────────────────────────────────────────────────
 _ENABLE_ENV_VAR = "LAWVM_UK_MANUAL_CLAIMS"
@@ -142,6 +170,15 @@ BUCKET_SAVINGS = "savings_omission_claims"
 BUCKET_RANGE = "range_to_container_claims"
 BUCKET_APPLICATION_OVERLAY = "application_overlay_claims"
 BUCKET_SOURCE_FEED = "source_feed_reconciliation_claims"
+BUCKET_HISTORICAL_SOURCE_CHAIN = "historical_source_chain_claims"
+BUCKET_HISTORICAL_SOURCE_CHAIN_SUBSTITUTION = (
+    "historical_source_chain_substitution_claims"
+)
+BUCKET_HISTORICAL_TABLE_CHAIN_SUBSTITUTION = (
+    "historical_table_chain_substitution_claims"
+)
+BUCKET_HISTORICAL_TABLE_EFFECT = "historical_table_effect_claims"
+BUCKET_HISTORICAL_TEXT_EFFECT = "historical_text_effect_claims"
 
 ALL_BUCKETS: tuple[str, ...] = (
     BUCKET_CONTINGENT,
@@ -152,6 +189,11 @@ ALL_BUCKETS: tuple[str, ...] = (
     BUCKET_RANGE,
     BUCKET_APPLICATION_OVERLAY,
     BUCKET_SOURCE_FEED,
+    BUCKET_HISTORICAL_SOURCE_CHAIN,
+    BUCKET_HISTORICAL_SOURCE_CHAIN_SUBSTITUTION,
+    BUCKET_HISTORICAL_TABLE_CHAIN_SUBSTITUTION,
+    BUCKET_HISTORICAL_TABLE_EFFECT,
+    BUCKET_HISTORICAL_TEXT_EFFECT,
 )
 
 # claim_kind → bucket. The appropriate-place family carries three kinds, all of
@@ -165,6 +207,11 @@ _KIND_TO_BUCKET: dict[str, str] = {
     RANGE_TO_CONTAINER_CLAIM_KIND: BUCKET_RANGE,
     APPLICATION_OVERLAY_CLAIM_KIND: BUCKET_APPLICATION_OVERLAY,
     SOURCE_FEED_RECONCILIATION_CLAIM_KIND: BUCKET_SOURCE_FEED,
+    HISTORICAL_SOURCE_CHAIN_INSERTION_CLAIM_KIND: BUCKET_HISTORICAL_SOURCE_CHAIN,
+    HISTORICAL_SOURCE_CHAIN_SUBSTITUTION_CLAIM_KIND: BUCKET_HISTORICAL_SOURCE_CHAIN_SUBSTITUTION,
+    HISTORICAL_TABLE_CHAIN_SUBSTITUTION_CLAIM_KIND: BUCKET_HISTORICAL_TABLE_CHAIN_SUBSTITUTION,
+    HISTORICAL_TABLE_EFFECT_CLAIM_KIND: BUCKET_HISTORICAL_TABLE_EFFECT,
+    HISTORICAL_TEXT_EFFECT_CLAIM_KIND: BUCKET_HISTORICAL_TEXT_EFFECT,
 }
 for _ap_kind in _APPROPRIATE_PLACE_CLAIM_KINDS:
     _KIND_TO_BUCKET[_ap_kind] = BUCKET_APPROPRIATE_PLACE
@@ -179,6 +226,11 @@ _BUCKET_DESERIALIZER = {
     BUCKET_RANGE: _range_from_dict,
     BUCKET_APPLICATION_OVERLAY: _application_overlay_from_dict,
     BUCKET_SOURCE_FEED: _source_feed_from_dict,
+    BUCKET_HISTORICAL_SOURCE_CHAIN: _historical_source_chain_from_dict,
+    BUCKET_HISTORICAL_SOURCE_CHAIN_SUBSTITUTION: _historical_source_chain_substitution_from_dict,
+    BUCKET_HISTORICAL_TABLE_CHAIN_SUBSTITUTION: _historical_table_chain_substitution_from_dict,
+    BUCKET_HISTORICAL_TABLE_EFFECT: _historical_table_effect_from_dict,
+    BUCKET_HISTORICAL_TEXT_EFFECT: _historical_text_effect_from_dict,
 }
 
 
@@ -214,6 +266,21 @@ class LoadedManualClaims:
         default_factory=list
     )
     source_feed_reconciliation_claims: list[SourceFeedReconciliationClaim] = field(
+        default_factory=list
+    )
+    historical_source_chain_claims: list[HistoricalSourceChainInsertionClaim] = field(
+        default_factory=list
+    )
+    historical_source_chain_substitution_claims: list[
+        HistoricalSourceChainSubstitutionClaim
+    ] = field(default_factory=list)
+    historical_table_chain_substitution_claims: list[
+        HistoricalTableChainSubstitutionClaim
+    ] = field(default_factory=list)
+    historical_table_effect_claims: list[HistoricalTableEffectClaim] = field(
+        default_factory=list
+    )
+    historical_text_effect_claims: list[HistoricalTextEffectClaim] = field(
         default_factory=list
     )
     unknown_kind_rows: list[dict[str, Any]] = field(default_factory=list)

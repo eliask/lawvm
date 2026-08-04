@@ -1,0 +1,499 @@
+"""Source-pinned admission for omitted historical UK text effects.
+
+The UK effects feed is not a complete historical ledger.  A later feed effect
+may therefore name text which was inserted by an earlier affecting Act whose
+effect row is absent.  This module admits one deliberately small construction:
+the enacted source provision must itself prove an explicit ``at the end of
+section N ... there shall be added`` instruction, including the quoted text and
+the source-named section.  The claim is evidence and admission metadata only;
+the ordinary UK source selector and text lowerer still own operation semantics.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import dataclass, field
+from typing import Any, Optional
+
+from lxml import etree as ET
+
+from lawvm.core.xml_parse import parse_corpus_xml
+from lawvm.uk_legislation.effects import UKEffectRecord
+from lawvm.uk_legislation.effect_text_fragment_lowering import (
+    _parse_at_end_add_insert,
+)
+from lawvm.uk_legislation.historical_source_chain_claim import (
+    _source_commencement_date,
+    _statute_id_from_uri,
+    _normalise_text,
+)
+from lawvm.uk_legislation.phase_discipline import UK_PHASE_EFFECT_METADATA_FRONTEND
+from lawvm.uk_legislation.provision_extractor import extract_provision_element_from_bytes
+from lawvm.uk_legislation.target_parser import (
+    _parse_affected_target,
+    _split_metadata_provisions,
+)
+from lawvm.uk_legislation.xml_helpers import _tag, _text_content
+
+
+HISTORICAL_TEXT_EFFECT_CLAIM_KIND = "historical_text_effect"
+HISTORICAL_TEXT_EFFECT_PROOF_SEMANTIC = "historical_text_effect_claim"
+CLAIM_VALIDATED_RULE_ID = "uk_historical_text_effect_claim_validated"
+CLAIM_REJECTED_SCHEMA_RULE_ID = "uk_historical_text_effect_claim_rejected_schema"
+CLAIM_REJECTED_SOURCE_MISSING_RULE_ID = (
+    "uk_historical_text_effect_claim_rejected_source_missing"
+)
+CLAIM_REJECTED_SOURCE_HASH_RULE_ID = (
+    "uk_historical_text_effect_claim_rejected_source_hash"
+)
+CLAIM_REJECTED_SOURCE_STATUTE_RULE_ID = (
+    "uk_historical_text_effect_claim_rejected_source_statute"
+)
+CLAIM_REJECTED_SOURCE_PROVISION_RULE_ID = (
+    "uk_historical_text_effect_claim_rejected_source_provision"
+)
+CLAIM_REJECTED_SOURCE_SHAPE_RULE_ID = (
+    "uk_historical_text_effect_claim_rejected_source_shape"
+)
+CLAIM_REJECTED_TARGET_RULE_ID = "uk_historical_text_effect_claim_rejected_target"
+CLAIM_REJECTED_COMMENCEMENT_RULE_ID = (
+    "uk_historical_text_effect_claim_rejected_commencement"
+)
+EFFECT_EMITTED_RULE_ID = "uk_historical_text_effect_emitted"
+WITHHELD_RULE_ID = "uk_historical_text_effect_withheld"
+DUPLICATE_RULE_ID = "uk_historical_text_effect_duplicate_rejected"
+SOURCE_PARSE_RULE_ID = "uk_historical_text_effect_at_end_section_source_parse"
+
+_STATUTE_ID_RE = re.compile(
+    r"(?P<slug>[A-Za-z0-9-]+)/(?P<year>\d{4})/(?P<number>\d+)"
+)
+_SUPPORTED_EFFECT_TYPES = frozenset(
+    {"word inserted", "words inserted", "word added", "words added"}
+)
+
+
+def _class_for_statute(statute_id: str) -> str:
+    slug = str(statute_id or "").split("/", 1)[0].lower()
+    if slug == "ukpga":
+        return "UnitedKingdomPublicGeneralAct"
+    if slug == "uksi":
+        return "UnitedKingdomStatutoryInstrument"
+    return ""
+
+
+@dataclass(frozen=True, slots=True)
+class HistoricalTextEffectClaim:
+    """One exact, source-owned text insertion omitted from the effects feed."""
+
+    claim_id: str
+    claim_kind: str
+    statute_id: str
+    source_statute_id: str
+    source_provision: str
+    effect_type: str
+    affected_provisions: str
+    effective_date: str
+    source_snippet: str
+    commencement_snippet: str
+    source_sha256: str
+    inserted_text: str
+    rationale: str = ""
+    claimant: str = ""
+    claim_status: str = "proposed"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "claim_id": self.claim_id,
+            "claim_kind": self.claim_kind,
+            "statute_id": self.statute_id,
+            "source_statute_id": self.source_statute_id,
+            "source_provision": self.source_provision,
+            "effect_type": self.effect_type,
+            "affected_provisions": self.affected_provisions,
+            "effective_date": self.effective_date,
+            "source_snippet": self.source_snippet,
+            "commencement_snippet": self.commencement_snippet,
+            "source_sha256": self.source_sha256,
+            "inserted_text": self.inserted_text,
+            "rationale": self.rationale,
+            "claimant": self.claimant,
+            "claim_status": self.claim_status,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class HistoricalTextEffectValidation:
+    claim_id: str
+    statute_id: str
+    source_statute_id: str
+    validated: bool
+    rule_id: str
+    proof_semantic: str
+    reason: str
+    detail: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        row: dict[str, Any] = {
+            "claim_id": self.claim_id,
+            "statute_id": self.statute_id,
+            "source_statute_id": self.source_statute_id,
+            "validated": self.validated,
+            "rule_id": self.rule_id,
+            "proof_semantic": self.proof_semantic,
+            "reason": self.reason,
+            "owner_phase": UK_PHASE_EFFECT_METADATA_FRONTEND,
+        }
+        for key in sorted(self.detail):
+            row.setdefault(key, self.detail[key])
+        return row
+
+
+@dataclass(frozen=True, slots=True)
+class HistoricalTextEffectGateResult:
+    claim_id: str
+    statute_id: str
+    source_statute_id: str
+    emitted: bool
+    rule_id: str
+    reason: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "claim_id": self.claim_id,
+            "statute_id": self.statute_id,
+            "source_statute_id": self.source_statute_id,
+            "emitted": self.emitted,
+            "rule_id": self.rule_id,
+            "reason": self.reason,
+            "proof_semantic": HISTORICAL_TEXT_EFFECT_PROOF_SEMANTIC,
+            "owner_phase": UK_PHASE_EFFECT_METADATA_FRONTEND,
+        }
+
+
+def claim_from_dict(row: Any) -> HistoricalTextEffectClaim:
+    get = row.get
+    return HistoricalTextEffectClaim(
+        claim_id=str(get("claim_id") or ""),
+        claim_kind=str(get("claim_kind") or ""),
+        statute_id=str(get("statute_id") or ""),
+        source_statute_id=str(get("source_statute_id") or ""),
+        source_provision=str(get("source_provision") or ""),
+        effect_type=str(get("effect_type") or ""),
+        affected_provisions=str(get("affected_provisions") or ""),
+        effective_date=str(get("effective_date") or ""),
+        source_snippet=str(get("source_snippet") or ""),
+        commencement_snippet=str(get("commencement_snippet") or ""),
+        source_sha256=str(get("source_sha256") or ""),
+        inserted_text=str(get("inserted_text") or ""),
+        rationale=str(get("rationale") or ""),
+        claimant=str(get("claimant") or ""),
+        claim_status=str(get("claim_status") or "proposed"),
+    )
+
+
+def _base(claim: HistoricalTextEffectClaim) -> dict[str, Any]:
+    return {
+        "claim_id": claim.claim_id,
+        "statute_id": claim.statute_id,
+        "source_statute_id": claim.source_statute_id,
+        "proof_semantic": HISTORICAL_TEXT_EFFECT_PROOF_SEMANTIC,
+    }
+
+
+def _schema_error(claim: HistoricalTextEffectClaim) -> str:
+    if claim.claim_kind != HISTORICAL_TEXT_EFFECT_CLAIM_KIND:
+        return f"unsupported claim_kind {claim.claim_kind!r}"
+    required = (
+        ("claim_id", claim.claim_id),
+        ("statute_id", claim.statute_id),
+        ("source_statute_id", claim.source_statute_id),
+        ("source_provision", claim.source_provision),
+        ("effect_type", claim.effect_type),
+        ("affected_provisions", claim.affected_provisions),
+        ("effective_date", claim.effective_date),
+        ("source_snippet", claim.source_snippet),
+        ("commencement_snippet", claim.commencement_snippet),
+        ("source_sha256", claim.source_sha256),
+        ("inserted_text", claim.inserted_text),
+    )
+    for name, value in required:
+        if not str(value).strip():
+            return f"missing {name}"
+    if _STATUTE_ID_RE.fullmatch(claim.statute_id) is None:
+        return f"statute_id is not a statute identity: {claim.statute_id!r}"
+    if _STATUTE_ID_RE.fullmatch(claim.source_statute_id) is None:
+        return f"source_statute_id is not a statute identity: {claim.source_statute_id!r}"
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", claim.effective_date):
+        return f"effective_date is not ISO date {claim.effective_date!r}"
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", claim.source_sha256):
+        return "source_sha256 must be a 64-character hexadecimal digest"
+    if claim.effect_type.strip().lower() not in _SUPPORTED_EFFECT_TYPES:
+        return (
+            "historical text effects require a words/word inserted or added "
+            f"effect type, got {claim.effect_type!r}"
+        )
+    return ""
+
+
+def _target_section_label(claim: HistoricalTextEffectClaim) -> str:
+    refs = _split_metadata_provisions(claim.affected_provisions)
+    if len(refs) != 1:
+        return ""
+    try:
+        target = _parse_affected_target(refs[0])
+    except (TypeError, ValueError):
+        return ""
+    if len(target.path) != 1 or target.path[0][0] != "section":
+        return ""
+    return _normalise_text(target.path[0][1]).casefold()
+
+
+def validate_historical_text_effect_claim(
+    claim: HistoricalTextEffectClaim,
+    *,
+    source_bytes: Optional[bytes],
+    expected_statute_id: Optional[str] = None,
+) -> HistoricalTextEffectValidation:
+    """Validate a claim against exact enacted source bytes.
+
+    Validation is observation/admission evidence.  It does not construct a
+    legal operation and does not consult the current consolidation/oracle.
+    """
+
+    base = _base(claim)
+    schema_error = _schema_error(claim)
+    if schema_error:
+        return HistoricalTextEffectValidation(
+            validated=False,
+            rule_id=CLAIM_REJECTED_SCHEMA_RULE_ID,
+            reason=schema_error,
+            **base,
+        )
+    if expected_statute_id and claim.statute_id != expected_statute_id:
+        return HistoricalTextEffectValidation(
+            validated=False,
+            rule_id=CLAIM_REJECTED_TARGET_RULE_ID,
+            reason="claim statute_id does not match the compile target",
+            detail={"expected_statute_id": expected_statute_id},
+            **base,
+        )
+    if source_bytes is None:
+        return HistoricalTextEffectValidation(
+            validated=False,
+            rule_id=CLAIM_REJECTED_SOURCE_MISSING_RULE_ID,
+            reason="the affecting-act enacted XML is absent from the archive",
+            **base,
+        )
+    digest = hashlib.sha256(source_bytes).hexdigest()
+    if digest.lower() != claim.source_sha256.lower():
+        return HistoricalTextEffectValidation(
+            validated=False,
+            rule_id=CLAIM_REJECTED_SOURCE_HASH_RULE_ID,
+            reason="source bytes do not match the claim's pinned SHA-256 digest",
+            detail={
+                "actual_sha256": digest,
+                "expected_sha256": claim.source_sha256,
+            },
+            **base,
+        )
+    try:
+        root = parse_corpus_xml(source_bytes)
+    except ET.XMLSyntaxError as exc:
+        return HistoricalTextEffectValidation(
+            validated=False,
+            rule_id=CLAIM_REJECTED_SOURCE_SHAPE_RULE_ID,
+            reason="source XML could not be parsed for the claimed provision",
+            detail={"parse_error": str(exc)[:300]},
+            **base,
+        )
+
+    source_id = _statute_id_from_uri(root.get("IdURI") or root.get("DocumentURI") or "")
+    if source_id != claim.source_statute_id.lower():
+        return HistoricalTextEffectValidation(
+            validated=False,
+            rule_id=CLAIM_REJECTED_SOURCE_STATUTE_RULE_ID,
+            reason="source XML document identity does not match source_statute_id",
+            detail={"source_document_id": source_id},
+            **base,
+        )
+    target_label = _target_section_label(claim)
+    if not target_label:
+        return HistoricalTextEffectValidation(
+            validated=False,
+            rule_id=CLAIM_REJECTED_TARGET_RULE_ID,
+            reason="affected_provisions must resolve to exactly one body section",
+            detail={"affected_provisions": claim.affected_provisions[:240]},
+            **base,
+        )
+    payload = extract_provision_element_from_bytes(
+        source_bytes, claim.source_provision, root=root
+    )
+    if payload is None:
+        return HistoricalTextEffectValidation(
+            validated=False,
+            rule_id=CLAIM_REJECTED_SOURCE_PROVISION_RULE_ID,
+            reason="claimed source provision is absent from the enacted source XML",
+            detail={"source_provision": claim.source_provision},
+            **base,
+        )
+    provision_text = _normalise_text(_text_content(payload))
+    source_snippet = _normalise_text(claim.source_snippet)
+    if source_snippet not in provision_text:
+        return HistoricalTextEffectValidation(
+            validated=False,
+            rule_id=CLAIM_REJECTED_SOURCE_SHAPE_RULE_ID,
+            reason="source_snippet is not owned by the named source provision",
+            detail={"source_provision_preview": provision_text[:500]},
+            **base,
+        )
+    parsed = _parse_at_end_add_insert(provision_text)
+    if parsed is None:
+        return HistoricalTextEffectValidation(
+            validated=False,
+            rule_id=CLAIM_REJECTED_SOURCE_SHAPE_RULE_ID,
+            reason=(
+                "source provision does not prove the canonical at-end section "
+                "text-insertion construction"
+            ),
+            detail={"source_provision_preview": provision_text[:500]},
+            **base,
+        )
+    _parent_label, source_kind, source_label, parsed_inserted = parsed
+    if source_kind.replace("-", "").casefold() != "section":
+        return HistoricalTextEffectValidation(
+            validated=False,
+            rule_id=CLAIM_REJECTED_SOURCE_SHAPE_RULE_ID,
+            reason="source insertion names a non-section unit",
+            detail={"source_kind": source_kind, "source_label": source_label},
+            **base,
+        )
+    if _normalise_text(source_label).casefold() != target_label:
+        return HistoricalTextEffectValidation(
+            validated=False,
+            rule_id=CLAIM_REJECTED_TARGET_RULE_ID,
+            reason="source-named section does not equal the claimed affected section",
+            detail={
+                "source_section_label": source_label,
+                "target_section_label": target_label,
+            },
+            **base,
+        )
+    normalized_inserted = _normalise_text(parsed_inserted)
+    if normalized_inserted != _normalise_text(claim.inserted_text):
+        return HistoricalTextEffectValidation(
+            validated=False,
+            rule_id=CLAIM_REJECTED_SOURCE_SHAPE_RULE_ID,
+            reason="inserted_text does not equal the canonical source parser payload",
+            detail={
+                "parsed_inserted_text": normalized_inserted,
+                "claimed_inserted_text": _normalise_text(claim.inserted_text),
+            },
+            **base,
+        )
+    commencement = _normalise_text(claim.commencement_snippet)
+    full_text = _normalise_text(_text_content(root))
+    if commencement not in full_text:
+        return HistoricalTextEffectValidation(
+            validated=False,
+            rule_id=CLAIM_REJECTED_COMMENCEMENT_RULE_ID,
+            reason="commencement_snippet is absent from the source XML",
+            detail={"commencement_snippet": commencement[:300]},
+            **base,
+        )
+    source_date = _source_commencement_date(commencement)
+    if source_date != claim.effective_date:
+        return HistoricalTextEffectValidation(
+            validated=False,
+            rule_id=CLAIM_REJECTED_COMMENCEMENT_RULE_ID,
+            reason="commencement witness does not resolve to effective_date",
+            detail={"source_date": source_date, "effective_date": claim.effective_date},
+            **base,
+        )
+    return HistoricalTextEffectValidation(
+        validated=True,
+        rule_id=CLAIM_VALIDATED_RULE_ID,
+        reason=(
+            "exact enacted bytes prove the named section, the canonical at-end "
+            "inserted text, and its commencement witness"
+        ),
+        detail={
+            "source_sha256": digest,
+            "source_provision": claim.source_provision,
+            "source_provision_tag": _tag(payload),
+            "source_document_id": source_id,
+            "affected_provisions": claim.affected_provisions,
+            "source_section_label": source_label,
+            "inserted_text": normalized_inserted,
+            "source_date": source_date,
+            "source_parse_rule_id": SOURCE_PARSE_RULE_ID,
+        },
+        **base,
+    )
+
+
+def build_historical_text_effect(claim: HistoricalTextEffectClaim) -> UKEffectRecord:
+    """Lower a validated claim to the ordinary typed effect carrier."""
+
+    source_match = _STATUTE_ID_RE.fullmatch(claim.source_statute_id)
+    affected_match = _STATUTE_ID_RE.fullmatch(claim.statute_id)
+    if source_match is None or affected_match is None:
+        raise ValueError("validated historical text claim has malformed statute identity")
+    return UKEffectRecord(
+        effect_id=claim.claim_id,
+        effect_type=claim.effect_type,
+        applied=True,
+        requires_applied=False,
+        modified=claim.effective_date,
+        affected_uri=f"/id/{claim.statute_id}",
+        affected_class=_class_for_statute(claim.statute_id),
+        affected_year=affected_match.group("year"),
+        affected_number=affected_match.group("number"),
+        affected_provisions=claim.affected_provisions,
+        affecting_uri=f"/id/{claim.source_statute_id}",
+        affecting_class=_class_for_statute(claim.source_statute_id),
+        affecting_year=source_match.group("year"),
+        affecting_number=source_match.group("number"),
+        affecting_provisions=claim.source_provision,
+        affecting_title="",
+        in_force_dates=[
+            {"date": claim.effective_date, "applied": "true", "prospective": "false"}
+        ],
+        comments=claim.rationale,
+    )
+
+
+def gate_historical_text_effect_claim(
+    claim: HistoricalTextEffectClaim,
+    *,
+    validated: bool,
+    duplicate_effect: bool = False,
+) -> HistoricalTextEffectGateResult:
+    """Admit only validated, non-duplicate claims to the effect stream."""
+
+    if duplicate_effect:
+        return HistoricalTextEffectGateResult(
+            claim_id=claim.claim_id,
+            statute_id=claim.statute_id,
+            source_statute_id=claim.source_statute_id,
+            emitted=False,
+            rule_id=DUPLICATE_RULE_ID,
+            reason="claim effect_id already exists in the effect stream; duplicate withheld",
+        )
+    if not validated:
+        return HistoricalTextEffectGateResult(
+            claim_id=claim.claim_id,
+            statute_id=claim.statute_id,
+            source_statute_id=claim.source_statute_id,
+            emitted=False,
+            rule_id=WITHHELD_RULE_ID,
+            reason="claim validation failed; no synthetic effect was admitted",
+        )
+    return HistoricalTextEffectGateResult(
+        claim_id=claim.claim_id,
+        statute_id=claim.statute_id,
+        source_statute_id=claim.source_statute_id,
+        emitted=True,
+        rule_id=EFFECT_EMITTED_RULE_ID,
+        reason="validated historical text effect admitted to the normal effect compiler",
+    )

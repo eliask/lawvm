@@ -364,3 +364,919 @@ The UK target architecture is:
 
 This keeps UK hard cases source-faithful without letting the implementation
 become a pile of unowned special cases.
+
+## 9. Frontier snapshot (2026-08-04)
+
+The source-first hard canary (`ukpga/1970/9`, replay with source closure,
+effect-accounting, and guard-liveness gates) currently emits 2,255 operations;
+1,850 are classified as deterministically frontend-supported, 28 as manual
+compile candidates, and 66 as source-insufficient.  The replayed commenced
+structural-coverage score is 79.6% (up from 40.8% enacted baseline), with no
+regression and 94.8% text similarity on common eIds.  These scores are
+diagnostics, not a definition of legal correctness.
+
+The recent grouped repeal-table recognizer and source-owned table-carrier
+recovery are source-owned: grouped column-entry clauses lower to bounded
+per-entry text repeals, and an explicit ``section … Table`` marker may admit a
+unique nested table/cell only after replay proves that shape.  The v27 canary
+still has 48 blocking lowering rejections and no score increase (the historical
+preimage is the limiting factor, not table geometry).  Its typed replay
+residuals are 133 unresolved table-entry inline attempts (96 live-cell
+preimage misses, 25 source-deictic preimage misses, and the rest ambiguity), 28
+table-row position gaps, 8 genuine table-shape gaps, 487 target
+placement/lineage gaps, and 153 missing-root-parent shape gaps.
+
+The next deterministic family is the table-entry inline/row preimage chain:
+recover an exact source anchor and live cell/row boundary, emit a witness, and
+leave the operation withheld when the preimage is not unique.  The 21
+`appropriate place` table inserts remain a manual-claim frontier; they must not
+be auto-placed from current text or oracle order.  Placement/lineage and
+historical root-parent families follow after the table preimage work.
+
+The v27 migration-wire canary is neutral on replay output (79.6% commenced
+structural coverage and 94.8% common-eId text similarity, unchanged from v26).
+The normal UK replay and conserved-apply seams now expose the newly emitted
+`MigrationEvent` suffix to core timeline/lineage consumers; production tests
+cover direct, conserved, and pipeline entry points.  This closes only the
+wire/reachability gap.  Dated persisted lineage, same-label repeal/reinsert
+pairing, native-versus-migrated collision handling, and no-revive semantics
+remain explicit frontier work rather than inferred from addresses.
+
+The v28 target-placement canary remains neutral as well (79.6% commenced
+structural coverage, 94.8% common-eId text similarity, 2,255 operations, and
+the same 487 placement observations).  The placement probe now compares the
+full typed path after case/whitespace normalisation, so presentation-only
+spelling differences cannot be misreported as lineage; every surviving v28
+witness has a genuinely different enclosing route.  This is an accounting
+correction, not replay authority or a score-improvement claim.  The next
+source-proved closure remains exact table preimage/row recovery, followed by
+historical effect-chain acquisition for missing-root-parent targets.
+
+The v32 source-chain canary (2026-08-04) promoted four authored, source-pinned
+claims for the TMA 1970 stream into the ordinary compiler: three one-section
+insertions, including one whose effective date is proved by a separate appointed-
+day order, and one whole-section substitution carrying the ordered ``8, 8A, 9``
+payload.  The primary affecting-act XML remains the mutation authority; a
+delegated commencement source is accepted only as a typed date witness.  Claims
+whose archived source is unavailable remain withheld and emit the normal source
+acquisition rejection rather than silently lowering.
+
+With those claims admitted, the same source-closed hard canary emits 2,261
+operations, reaches 80.1% commenced structural coverage (77.8% before filtering)
+and 94.9% common-eId text similarity, versus 79.6% / 94.8% at v31.  The
+missing-root-parent shape gap falls to 98; the 48 blocking lowering rejections
+remain visible.  Source-closure, effect-accounting, and guard-liveness gates all
+pass, so the small score increase is evidence of a proved family, not an oracle
+alignment shortcut.  The next source census is the 20-series substitution chain
+(Finance Act 1976 s.57/Sch.6) and other exact parent insertions (notably the
+Finance Act 1989 43A/43B family); the table-entry/row preimage family remains the
+largest deterministic replay frontier and must be closed in parallel.
+
+### v33 table-preimage census (2026-08-04)
+
+The v33 table seam now carries source-owned row-anchor normalizations through
+the typed selector: an explicitly named ``principal Act`` may bind to the
+affected title, ``that Act``/``that Schedule`` may bind only to a preceding
+same-container statutory witness, and a distributed row's trailing ``, and``
+is stripped only when the source grammar proves a coordinated sibling.  The
+normalized anchor, original source spelling, witness, and rule id are retained;
+replay still requires one exact live row/cell and emits a nonblocking
+observation only after a unique splice.  Inline table-cell aliases use the same
+source-deictic witness discipline.  Production-path tests cover principal and
+deictic rows, inline deictic cells, duplicate anchors, absent witnesses, and
+the full schedule compiler (1,363 tests).
+
+The bounded source-first hard canary remains deliberately neutral at 2,261
+operations: 80.1% commenced structural coverage (77.8% unfiltered), 94.9%
+common-eId text similarity, 48 blocking lowering rejections, 133 unresolved
+inline table-entry attempts, 28 unresolved row inserts, and 8 table-shape gaps.
+The three motivating real rows (TMA 1970 s. 98 anchors for section 234,
+regulations under section 333, and section 375(5)) now carry exact source
+witnesses but remain `entry_not_found`: the enacted 1970 table predates those
+ICTA-era rows, and the archived effect stream does not contain the historical
+1988 insertions that would create their preimages.  This is a source-closure /
+historical-table-row frontier, not permission to fall back to the current
+consolidation or to infer a row from an oracle.  The next highest-yield seam is
+therefore an authored, source-pinned historical table-row claim family (or
+acquisition of the missing 1988 source/effect chain), followed by genuine table
+shape and target-placement/lineage gaps.
+
+### v37 historical table-chain claim (2026-08-04)
+
+The first historical-table claim is now source-executable.  The archived
+enacted XML for Income and Corporation Taxes Act 1988, Sch. 29 para. 9 is pinned
+by SHA-256 and proves that a complete structural ``Table`` was substituted for
+the table in TMA 1970 s. 98; s. 844(1) and the Act date are retained as the
+commencement witness.  Validation requires the exact source provision,
+instruction snippet, table shape, target ``section:98/subsection:table``, and
+the separate commencement-source bytes.  A failed or duplicate claim remains
+withheld with a typed receipt.
+
+The ordinary effect compiler still emits the claim's logical target.  A
+lowering seam then carries the exact parsed ``IRNodeKind.TABLE`` payload and a
+source-pinned selector, including the original rewrite witness, so
+``source_text_only`` authority does not mistake the prepared operation for an
+unwitnessed fallback.  Replay resolves only the uniquely existing physical
+descendant table under section 98, replaces it in place, preserves its
+subsection/paragraph carriers and eId, and declares the physical table and
+parent paths.  Zero or multiple descendant tables are blocking unresolved
+receipts; replay never inserts a pseudo ``subsection:table`` sibling.
+
+The v37 source-closed canary therefore emits 2,262 operations and passes source
+closure, effect accounting, and guard-liveness.  It remains 80.1% commenced
+structural coverage (77.8% unfiltered) and 94.9% common-eId text similarity:
+the claim closes a source-faithful historical replay gap without claiming an
+oracle-alignment improvement.  The residual frontier is still explicit—125
+unresolved inline table-entry preimages, 28 row-position gaps, 8 table-shape
+gaps, 510 target-placement/lineage observations, and 98 missing-root-parent
+shape gaps.  The next totality work should repeat this promotion chain for the
+remaining source-proved table preimages and historical parent chains, then
+separate deterministic parser/replay gaps from manual-compilation and
+oracle-suspect classifications.
+
+### v46 historical parent-chain closure (2026-08-04)
+
+The next four source-pinned parent-chain claims are now admitted through the
+ordinary compiler, not replay-side patches.  Primary enacted XML proves
+Finance Act 1984 Sch. 22 para. 1 (the ordered ``4, 4A`` substitution), Finance
+Act 1986 Sch. 9 para. 22 (``47B`` insertion), Debtors (Scotland) Act 1987 Sch.
+4 para. 2 (the ordered ``63, 63A`` substitution), and Finance Act 1988 s. 129
+(``97A`` insertion).  The two substitutions retain their source action family;
+the normal lowering emits only the necessary missing-parent insert alongside
+the source-prescribed replacement.  Each claim carries its enacted-date and
+content hash witness, and validation remains strict-rejectable.
+
+With the six historical claims added across v45/v46, the source-first hard
+canary emits 2,286 typed operations.  Commenced replay structural coverage is
+80.7% and raw all-effects replay is 81.5%; common-eId text similarity is
+95.1%.  Source-closure, effect-accounting, and guard-liveness all pass.  The
+five remaining root-parent gaps in v45 are now zero, which is a source-chain
+closure result for this canary, not an oracle-alignment or whole-jurisdiction
+completion claim.
+
+The residual ledger is still the roadmap: 48 blocking lowerings; 125 table
+inline preimage gaps, 28 table-row preimage gaps, and 8 table-shape gaps; 546
+target-placement/lineage observations; 43 missing-parent/grandparent gaps and
+67 absent-sibling-range gaps; 28 manual-compilation candidates; 80
+source-insufficient effects; 110 application-by-reference effects outside the
+replay scope; and one source/feed target conflict.  The next deterministic
+promotion should close exact table preimage/row chains, then physical
+placement/lineage and remaining historical parent chains.  Only after those
+proof-backed seams are exhausted should the manual frontier (appropriate-place
+placement, savings and exceptions, contingent commencement, cross-act
+precedence, and genuinely underdetermined table/word boundaries) be compiled
+through owned claims.  Non-textual and out-of-scope effects remain explicit
+residuals rather than guessed mutations.
+
+### v50 source-owned table citation-prefix preimages (2026-08-04)
+
+The table-cell citation-prefix family is now wired through every production
+lowering seam, including the direct column-entry omission and repeal-table
+paths that bypass generic selector preparation.  A selector may carry the
+prefix only when elaboration has a typed source witness for the named
+singular section/paragraph; replay then requires one full-cell match, a
+delimiter-safe boundary, and (when the source names a Schedule) the same
+Schedule context.  The matcher records the source spelling, live preimage,
+stem, context, rule id, and candidate count.  Plural/list citations,
+unwitnessed selectors, mismatched labels, and mismatched Schedules remain
+unresolved.
+
+The v49 source-first canary closed 12 previously blocking inline preimages
+(125 to 113) and emitted 14 nonblocking alias observations (two existing exact
+aliases plus 12 citation-prefix matches); v50 repeated the run after the
+Schedule-context guard and retained the same source-faithful result without
+the previously observed over-broad ``paragraph 7`` cross-Schedule candidate.
+The canary remains 2,286 operations, 80.7% commenced / 81.5% raw replay
+structural coverage, and 95.1% common-eId text similarity; source closure,
+effect accounting, and guard-liveness all pass.  This is a bounded preimage
+classification, not an oracle-alignment shortcut or a claim that UK law is
+complete.  The next deterministic frontier is the remaining exact inline/row
+preimages and their historical table chains, then physical placement/lineage
+and missing parent chains; manual savings, exceptions, contingent
+commencement, and genuinely underdetermined boundaries remain typed residuals.
+
+### v51 source-owned whitespace-elision preimages (2026-08-04)
+
+The ordinary text-patch lane now has one additional, deliberately narrow
+recovery: when XML serialization elides a source whitespace boundary, the
+typed selector may match exactly one target-local span whose non-whitespace
+characters are identical.  The resolver is boundary-checked and rejects
+punctuation changes, case/word changes, non-default occurrence selectors, and
+ambiguous candidates; replay emits the registered
+``uk_replay_text_match_whitespace_elision_normalized`` observation with
+``strict_disposition=record``.  It is therefore a source-surface repair, not a
+raw-text semantic fallback.
+
+The real Finance Act 1998 ``section 94(6) above`` → ``section 94(6)above``
+operation is covered end-to-end, along with the negative punctuation and
+duplicate-candidate witnesses.  On the v51 source-first hard canary this
+closed five deterministic text misses (the normalized-preimage residual fell
+from four to one); the run remains 2,286 operations, 80.7% commenced / 81.5%
+raw replay structural coverage, and 95.2% common-eId text similarity.  Source
+closure, effect accounting, and guard-liveness still pass.  The remaining
+text drift is not presumed recoverable: exact source chains, placement/lineage,
+historical table rows, and manual/frontier claims remain the next promotion
+targets.
+
+### v52 source-owned table-row anchor preimages (2026-08-04)
+
+The table-row insertion resolver now preserves one more source-proved
+distinction in the ``column_entry`` family.  When elaboration carries an
+explicit table/column payload and a source anchor, a cell whose surface begins
+with that anchor at a legal delimiter is preferred over an explanatory cell
+that merely contains the same citation.  Exact-cell and bounded-prefix matches
+share the same source-owned rank; two preferred cells remain ambiguous and
+blocking.  The preference is target-local, cached, and emits
+``uk_replay_table_entry_row_anchor_prefix_exact_resolved`` with the selector,
+match mode, and insertion index.  It never broadens a target, converts an
+action family, or authorizes a duplicate.
+
+The synthetic suite covers the explanatory-cell collision and the duplicate
+preferred-anchor negative witness.  The real ``ukpga/1994/9`` effects for the
+TMA 1970 s. 98 table now replay after the exact ``regulations under section
+602`` entry rather than blocking on the longer explanatory cell.  In the v52
+source-first hard canary, unresolved table-row insertions fell from 26 to 24;
+the run emitted seven bounded-anchor observations and two additional typed row
+effects.  Source closure, effect accounting, and guard-liveness remain PASS;
+coverage is unchanged at 80.7% commenced / 81.5% raw replay and 95.2%
+common-eId text similarity.  Remaining row misses are mostly historical
+preimage chains, absent table carriers, or source-insufficient placement
+claims, so the next deterministic promotion is to classify those witnesses
+before considering any further resolver recovery.
+
+### v53 qualified ``regulations under`` row preimages (2026-08-04)
+
+The same source-owned alias seam now recognizes the qualified regulatory-row
+form ``regulations under section N of [Act]``.  Older enacted tables commonly
+retain only ``regulations under section N;``; the parser carries the bounded
+``regulations under section N`` stem only when the source-parent conjunction
+witness is present.  Replay still requires a delimiter-safe, unique physical
+row, records the stem and match mode in the alias observation, and rejects
+near labels such as ``section 333A``.
+
+The real Finance Act 1995 s. 98 row now resolves against the enacted TMA row.
+The v53 hard canary reduces unresolved table-row insertions from 24 to 23 and
+raises source-alias observations from two to three, with no score change or
+new blocking diagnostic.  Source closure, effect accounting, and guard-
+liveness remain PASS (80.7% commenced / 81.5% raw replay; 95.2% common-eId
+text similarity).  The remaining row residuals are still dominated by absent
+historical preimages/carriers and underdetermined placement, not evidence for
+a broader text search.
+
+### v54–v57 source-owned table geometry and historical citation preimages (2026-08-04)
+
+The next table-chain seam stayed source-owned at every phase boundary.  v54
+recovered a unique descendant table and an explicit first/second-column
+witness from the source-parent instruction; v55 converted only the
+`entry_group_heading`/whole-row payloads that carried that witness, preserving
+the original mode and emitting a typed conversion finding.  This closed the
+1998 first/second-column rows whose live table cells are ordinary two-column
+entries rather than headings.  v56 then admitted the exact affected-title
+deictic correspondence `Part III of the Taxes Management Act 1970` → `Part III
+of this Act`, and v57 added the delimiter-safe `Schedule 13` citation stem for
+the 1996 instruction naming `Schedule 13 to the Taxes Act 1988` while the
+1988 table preimage is `Schedule 13;`.  A stem is only a typed source witness;
+replay still requires one unique target-local cell and rejects `Schedule 13A`
+or duplicate preferred cells.
+
+The source-first hard canary remains source-closed, effect-accounting-clean,
+and guard-live: 2,286 typed operations, 80.7% commenced / 81.5% raw
+structural replay coverage, 95.2% common-eId text similarity, and 64.8s wall
+time at ~2.5GB RSS.  The deterministic table-row residual fell from 16 to 13
+and source-alias observations rose to 18; the headline score did not move,
+which is expected because these closures repair a small historical chain in a
+large amended statute.  The remaining row residuals are chiefly absent
+historical preimages, duplicate/ambiguous table carriers, and genuinely
+unresolved source references; no oracle text was used to authorize replay.
+
+v58 propagated the same parent-table witness when the child selector had
+already been recognized as a `relating_entry`.  The unique descendant carrier
+is now admitted only when the source-parent section witness is present; zero
+or multiple descendant tables remain blocking.  The real 2010 `section 647`
+row closes through this seam.  The hard canary remains at 2,286 operations and
+80.7% commenced / 81.5% raw structural replay (~58.7s wall at ~2.5GB RSS), while unresolved row inserts
+fall from 13 to 12 and all source-closure, effect-accounting, and guard-liveness
+gates stay PASS.
+
+### v60 physical timeline projection and adjudication ownership (2026-08-04)
+
+The UK fold already records a replay-owned physical snapshot when a source
+target is uniquely resolved below an enacted transparent wrapper such as
+`part:PART I`.  The timeline-invariant probe now consumes that evidence only
+when one snapshot matches one source operation and its physical path is a
+strict wrapper extension whose suffix is the typed source path.  Wrapper-root
+snapshots and ambiguous matches remain on the original operation stream, so
+the probe never broadens a target or chooses by iteration order.  This is a
+projection repair: the replayed IR and source operation authority are
+unchanged.  A wrapped-Part synthetic regression and the production physical
+snapshot suite pin the seam.
+
+The source-adjudication ledger also now owns the timeline-invariant and
+per-operation mutation-boundary probe kinds explicitly.  They are classified
+as replay-bug evidence (real core invariant debt), rather than disappearing in
+`unknown`; commencement-totality and flattened-sublist lint observations are
+owned as nonblocking observations.  The v60 source-first hard canary remains
+source-closed, effect-accounting-clean, and guard-live: 2,286 typed operations,
+80.7% commenced / 81.5% raw structural replay coverage, and 95.2% common-eId
+text similarity.  Robust timeline findings fell from 1,566 to 1,466
+(timeline-without-IR 474→406, IR-without-timeline 214→180,
+active-descendant materialization 778→757); the remaining findings stay
+visible, including content mismatches and precedence overlaps.  The run has
+zero unknown replay adjudication kinds, with 2,373 replay-bug, 390
+source-shape, 99 text-surface, and 3,143 nonblocking observations.
+
+### v61/v62 source-owned split-reference table substitutions (2026-08-04)
+
+The UK table parser now owns the source grammar ``for the references to A and
+B ... substitute C`` when the enacted table stores A and B as separate
+physical cells.  A validated reference-group selector preserves the
+Act-qualified source wording as evidence, carries the singular citation stems
+and exact target column as typed scope, and lowers one all-or-nothing
+``unique_relating_cells`` text operation.  Replay must resolve every named
+cell in that column and verify the non-empty whole-cell preimage before any
+mutation; a missing or duplicate anchor leaves every cell unchanged with the
+original typed operation and a blocking residual.  The source/manual-frontier
+classifier recognizes the new lowering rule as deterministic support only after
+the typed op exists and no blocking lowering record remains.
+
+The real Finance Act 1995 Sch. 17 para. 23 operation on TMA 1970 s. 98 now
+replaces both ``section 669;`` and ``section 680;`` with ``section 660F`` while
+leaving the second column untouched.  Synthetic positive, missing-anchor, and
+full-column-scope regressions plus the archive-backed real witness cover the
+promotion.  The v62 source-first hard canary remains source-closure-,
+effect-accounting-, and guard-liveness-clean: 2,286 typed operations, 80.7%
+commenced / 81.5% raw structural replay coverage, and 95.2% common-eId text
+similarity.  The split-reference residual closes one table inline gap (112 →
+111) and one source-shape row (390 → 389); all remaining observations stay
+typed, including 2,374 replay-bug, 389 source-shape, 99 text-surface, and 3,144
+nonblocking adjudications.  This is a bounded source-family closure, not an
+oracle-alignment or whole-UK completion claim.  The next high-value seam is
+the missing historical table-effect chain (especially early row insertions),
+followed by physical placement/lineage and the still-observed timeline and
+mutation-boundary invariants.
+
+### v63 source-pinned omitted historical table effects (2026-08-04)
+
+The historical-table frontier now has a separate ``historical_table_effect``
+claim family for affecting Acts whose enacted XML is archived but whose
+``changes`` feed rows are absent.  The claim validator requires the exact
+source hash and document identity, one explicit ``s. N Table`` target, an
+owned source provision, a construction-specific witness (one structural row
+payload or one quoted inline substitution), and a dated commencement snippet.
+Only the admission gate emits a normal ``UKEffectRecord``; the existing table
+lowerer, authority filter, replay conservation, and physical table resolver
+remain unchanged.  Invalid hashes, targets, source shapes, dates, and
+duplicates are retained as typed receipts and cannot mutate replay.
+
+The first authored real witnesses are Finance (No. 2) Act 1992 s. 28(4) (an
+omitted second-column row insertion) and Sch. 11 para. 4 (an omitted
+second-column cell substitution) against TMA 1970 s. 98.  Both validate from
+the local enacted archive and enter the ordinary compiler; the synthetic suite
+also pins instruction/payload separation, negative target/hash witnesses,
+strict withholding, and no instruction-text leakage into the inserted row.
+
+The v63 source-first hard canary is source-closure-, effect-accounting-, and
+guard-liveness-clean with 2,288 operations (up from 2,286), 80.7% commenced /
+81.5% raw structural replay coverage, and 95.2% common-eId text similarity.
+The two admitted effects close two table-inline residuals (111 → 109) and
+reduce source-shape adjudications (389 → 387); all remaining residuals stay
+typed, including 2,377 replay-bug, 387 source-shape, 99 text-surface, and
+3,150 nonblocking observations.  This is a source-witnessed feed-gap repair,
+not permission to infer other missing rows; the next table frontier is to
+catalog additional omitted source provisions and promote them only when this
+same proof shape holds.
+
+### v65 historical table-row lowering seam (2026-08-04)
+
+The historical-table family now carries typed witnesses for direct-text
+``BlockAmendment`` payloads as well as structural rows and inline patches.  A
+bounded source-parent production covers the common older drafting form
+``in the second column in the Table ... there shall be added at the end``;
+the row selector preserves the column and final-entry scope and emits a
+normal row operation.  A second production covers ``in each column, before
+“anchor” there shall be inserted``.  Both are source-parent recoveries: the
+parent wording supplies placement, while the child payload supplies only the
+cell text.  The synthetic full-pipeline regression and the real Finance Act
+1990 s. 28(2) witness prove the seam; no instruction text is admitted as
+payload, and unsupported multi-column or word-append forms remain residuals.
+
+The authored dossier now contains twelve exact historical table claims across
+Finance Acts 1988–1992.  Ten lower to ordinary typed operations; after the v66
+promotion, eleven lower and one remains a source-valid lowerer-frontier claim
+(the first/second-column shared-anchor form).  Its effect is conserved and its
+non-execution is visible rather than guessed.  The v65 hard canary is
+source-closure-, effect-accounting-, and guard-liveness-clean with 2,296
+operations, 80.7% commenced / 81.5% raw structural replay coverage, and 95.2%
+common-eId text similarity.  Blocking lowerings fall 55 → 50 and table
+instruction rejections 32 → 28; the headline score is unchanged because
+these rows affect table content rather than provision identity.  The remaining
+table residuals and the one source-valid frontier claim are the next bounded
+promotion targets; this is not an oracle-alignment or whole-UK completion
+claim.
+
+### v66 historical each-column final-words lowering (2026-08-04)
+
+The exact historical wording ``The words “X” shall be added at the end of
+each column`` is now admitted through a named source construction,
+``uk_effect_table_each_column_final_words_row_insert``.  It is deliberately
+not a generic word-append fallback: the enacted clause must carry one quoted
+payload, name the affected table, and use the final-entry/every-column
+construction.  The selector lowers it to the existing typed each-column row
+operation, whose replay geometry expands one source cell to every physical
+table column only after resolving one unique table carrier.  The source
+instruction remains evidence; only the quoted words become payload.
+
+The Finance Act 1989 s. 57(2) archive witness now compiles and replays, with
+synthetic positive, strict/negative claim, and no-leak coverage.  The v66
+source-first hard canary remains source-closure-, effect-accounting-, and
+guard-liveness-clean: 2,297 operations, 80.7% commenced / 81.5% raw
+structural replay coverage, and 95.2% common-eId text similarity.  Blocking
+lowerings fall 50 → 49; the table-target unsupported pathology falls 31 → 30
+and the manual table-entry frontier 9 → 8.  The headline score is unchanged,
+as expected for a table-content mutation.  The first/second-column shared
+anchor claim remains withheld until its multi-column cell scope is proven;
+this seam does not authorize that broader construction.
+
+### v67 historical first/second-column shared-anchor lowering (2026-08-04)
+
+The remaining authored historical-table witness is now admitted through the
+named source construction
+``uk_effect_table_first_second_columns_row_insert``.  The enacted wording
+``there shall be inserted in the first and second columns, after the entry
+relating to A`` is joined to its owned ``UnorderedList`` child payload; the
+parent supplies placement and the child supplies only the new entry text.
+The lowered carrier records the exact selected column set ``(1, 2)`` rather
+than widening to ``each_column``.  Replay requires one table carrier whose
+first and second cells both contain the typed anchor, then expands the row to
+the table's physical width: selected cells receive the payload and every
+unselected cell is blank.  A missing or mismatched selected anchor blocks the
+operation atomically, so a third column cannot be changed by coincidence.
+
+The Finance Act 1990 Sch. 5 para. 15 archive witness now compiles through the
+ordinary source-authorized path, and synthetic replay proves the selected
+scope.  The hard canary still records a typed ``entry_not_found`` residual for
+this historical operation because the replay-time table preimage does not
+contain the two-cell anchor; that is a replay-state/preimage frontier, not a
+reason to widen the selector.  Synthetic positive, selected-scope/no-widening,
+anchor-mismatch, and archive-backed real lowering regressions cover the seam;
+the official consolidation is not used as authority (it does not contain the
+historically inserted ``477A`` text).  The v67 source-first hard canary is
+source-closure-, effect-accounting-, and guard-liveness-clean with
+2,298 operations, 80.7% commenced / 81.5% raw structural replay coverage,
+and 95.2% common-eId text similarity.  Blocking lowerings fall 49 → 48 and
+the table-target unsupported pathology falls 30 → 29; the headline score is
+unchanged, as expected for a table-content mutation.  The twelve authored
+historical table claims are now all either lowered or explicitly rejected by
+their typed proof gates; one remains replay-preimage-blocked in the hard
+canary, and remaining table residuals are broader corpus source families, not
+an unowned dossier claim.
+
+### v68 independent selected-column table placement (2026-08-04)
+
+The v67 replay residual was a geometry error, not a missing source witness.
+Finance Act 1990 Sch. 5 para. 15 names the first and second columns, but the
+``regulations under section 476(1)`` anchor occupies different physical rows
+in those columns after the Finance Act 1988 table substitution.  A single
+shared-anchor row would therefore be an invented scope.  The typed replay
+carrier now resolves one unique anchor plan per selected column, requires all
+plans before applying any mutation, and splices a payload row at each physical
+position while blanking every unselected cell.  Equal positions are grouped;
+distinct positions remain distinct rows.  Missing or duplicate anchors block
+the whole operation.
+
+The archive-backed 1988→1990 chain now replays the ``477A`` entry in exactly
+the two independently named columns, with no oracle alignment.  Synthetic
+positive, selected-scope/no-widening, and missing-anchor regressions plus the
+real chain witness cover the seam.  The v68 source-first hard canary remains
+source-closure-, effect-accounting-, and guard-liveness-clean: 2,298 typed
+operations, 80.7% commenced / 81.5% raw structural replay coverage, and 95.2%
+common-eId text similarity.  The row-insert residual falls 14 → 13 and
+source-shape adjudications 387 → 386; the headline is unchanged because this
+is table-content placement.  The authored historical claim is no longer
+replay-preimage-blocked; the remaining 13 row residuals are independent
+corpus families.
+
+### v69 source-owned regulations citation-prefix preimages (2026-08-04)
+
+The existing typed statutory-prefix resolver now also admits the singular
+``regulations under section/paragraph N`` form for source-owned table-cell
+omissions and substitutions.  The source selector must carry a table/source
+witness and a legal action; replay still requires one unique live cell and a
+delimiter-safe stem, so plural citation lists and near labels such as
+``section 42AA`` remain unresolved.  No raw prose is consulted after the
+selector waist, and the source Act suffix is retained as evidence rather than
+treated as payload.
+
+The real Income Tax Act 2007 Sch. 1 para. 260(8)(a) witness now compiles and
+replays ``regulations under section 42A of ICTA`` against the live table's
+``regulations under section 42A;`` cell.  Synthetic positive, near-label
+negative, binding, and blocking/unresolved coverage accompany the archive
+witness.  The v69 hard canary remains source-closure-, effect-accounting-, and
+guard-liveness-clean with the same 2,298 operations and 80.7% / 81.5% / 95.2%
+fidelity metrics.  Inline table-cell residuals fall 107 → 76 and source-shape
+adjudications 386 → 355; the score is unchanged, as expected for table text.
+Resolving those 31 formerly blocked operations also exposes 31 pre-existing
+physical-target mutation-boundary observations (wrapper paths such as
+``part:PART X``); they remain visible replay-bug evidence and are the next
+core target-path/lineage seam, not a reason to widen the cell selector.
+
+### v70 stable descendant identity for UK mutation-boundary accounting (2026-08-04)
+
+The physical-path seam is now owned in the shared changed-path accountant.  A
+duplicate anonymous wrapper (the common enacted ``p1group`` shape) may be
+paired across persistent IR snapshots only when its direct shape is unchanged
+and its nearest explicit ``id``/``eId`` sequence is unique and unchanged.
+The IDs are accounting evidence, not a new legal address or replay selector;
+missing, malformed, repeated, reordered, or suffix-ambiguous identity keeps
+the conservative parent-path finding.  This removes the temptation to declare
+the whole ``Part`` as a recovery region merely because a source-owned table
+cell sits below a transparent wrapper.
+
+The production UK replay regression drives the source-owned statutory-prefix
+table-cell deletion through two anonymous ``p1group`` siblings and confirms
+that the mutation remains accounted at the physical section path.  A matching
+no-ID regression still emits the typed per-op boundary finding, and core tests
+cover both ``id`` and ``eId`` plus repeated-ID rejection.  The v70 hard canary
+is source-closure-, effect-accounting-, and guard-liveness-clean with 2,298
+operations, 80.7% commenced replay coverage / 81.5% raw structural replay
+coverage, and 95.2% common-eId text similarity.  The typed physical-target
+binding count remains 1,755, while conservative per-op mutation-boundary
+findings fall 945 → 267 (678 false parent-path reports removed).  Legal
+operation admission and all fidelity metrics are unchanged; this is an
+accounting-only correction that makes existing evidence precise, not a widening
+of replay authority.
+
+### v71/v72 replay-owned physical leaf timeline projection (2026-08-04)
+
+The UK replay snapshot projection now follows the exact mutation-site path
+through repeated anonymous ``p1group``/crossheading carriers instead of
+rejecting it at the first ambiguous intermediate wrapper.  The projection
+admits a leaf only when the replay-owned path yields exactly one terminal IR
+node; duplicate terminal leaves remain unresolved.  This is a proof-carrying
+projection repair, not a target resolver or a replay mutation.
+
+The snapshot target is then reduced to the core timeline address waist by
+dropping only *unlabeled* transparent wrappers.  The physical payload and the
+full path remain in the replay evidence/op-id, while the timeline key matches
+the canonical ``part/section`` (or descendant) address emitted by
+``core.timeline_addresses``.  Labeled wrappers and every legal node remain
+explicit; no ambiguous terminal path is selected by iteration order.
+
+Synthetic production-path tests cover repeated anonymous carriers, duplicate
+terminal rejection, canonical timeline projection, and the existing flat/
+wrapped insert lanes.  On the v72 hard source-first canary, legal replay and
+effect admission are byte-stable: 2,298 operations, 80.7% commenced / 81.5%
+raw replay structural coverage, 95.2% common-eId text similarity, and
+source-closure, effect-accounting, and guard-liveness all PASS.  Timeline
+invariant observations fall 1,466 (v70) → 1,050 (v72), including
+``timeline_without_ir`` 406 → 51 and ``ir_without_timeline`` 180 → 95;
+the remaining active-descendant, shadow, content, and precedence findings stay
+typed and visible.  The 546 target-placement witnesses and 267 conservative
+mutation-boundary findings remain evidence frontiers, not silently widened
+authority.  No official-consolidation text is used to authorize this
+projection.
+
+### v73 independent each-column table-entry placement (2026-08-04)
+
+The source construction "in each column, before/after the entry relating to
+X" now has an explicit typed placement witness,
+uk_effect_table_each_column_entry_independent_anchor. Earlier replay treated
+each_column_entry as one physical row whose every cell had to contain the
+anchor. That is not the UK table model: each column is an independent ordered
+list, and the source may name one anchor in each column at different physical
+rows. The resolver now proves exactly one anchor plan per live column, groups
+equal insertion positions, and emits separate blank-carried rows for distinct
+positions. A missing or duplicate anchor in any column blocks the entire
+operation; no sibling column or unmentioned cell is widened by coincidence.
+
+Synthetic production-path tests cover split-row placement, duplicate-anchor
+strict blocking, unchanged same-row behavior, and payload/no-instruction
+leakage. The archive-backed 1988 table-chain -> Finance Act 1990 s. 28(2)
+witness now replays "regulations under section 326C" into the two named
+columns at their distinct source-ordered positions. The same seam also closes
+the later Finance Act 1998 "section 333B" each-column insertion. The v73
+source-first hard canary remains source-closure-, effect-accounting-, and
+guard-liveness-clean with 2,298 operations, 80.7% commenced / 81.5% raw
+structural replay coverage, and 95.2% common-eId text similarity. Blocking
+table-row replay residuals fall 13 -> 11 and source-shape adjudications
+355 -> 351; legal operation authority remains source-only and no oracle text
+is consulted.
+
+### v74 distinct first/second-column table payload accounting (2026-08-04)
+
+The UK table row lane now carries a typed ``column -> anchor`` witness for the
+construction ``after the entry in the first column ... and after the entry in
+the second column ..., there shall, in each case, be inserted``. Unlike the
+shared-anchor form, each selected column is resolved independently; a single
+direct ``Text`` child of a ``BlockAmendment`` is admitted only for this exact
+source construction and is lowered into one source-owned row payload. The
+replay seam still requires one unique physical anchor per named column,
+preserves unmentioned columns as blanks, and blocks the whole op on a missing
+or duplicate anchor.
+
+Synthetic production-path tests cover direct-text payload admission, split-row
+placement, negative anchor mismatch, and strict blocking. The Finance Act
+1995 s. 40(2) source is deliberately retained as an unresolved source/live
+column mismatch: its enacted wording names a first-column ``section 42`` entry,
+while the source-derived replay table currently contains ``section 42`` and
+``section 41(2)`` in the second physical column. No column widening or
+oracle-driven correction is authorized without an owned legal adjudication.
+The v74 hard source-first canary is source-closure-, effect-accounting-, and
+guard-liveness-clean with 2,298 operations, 80.7% commenced / 81.5% raw
+structural replay coverage, and 95.2% common-eId text similarity; the 11
+blocking table-row residuals and 351 source-shape adjudications are unchanged.
+
+### v75 typed parent-context witnesses and Finance Act 1990 table preimages (2026-08-04)
+
+Historical table-effect claims now admit a child clause whose typed parent
+instruction explicitly names the target table section. The child still owns
+the source snippet and payload; the parent contributes only a bounded target
+context witness. A missing or mismatched parent section remains rejected, so
+this is not a live-tree table search or a replay-state fallback.
+
+The archive-backed Finance Act 1990 s. 68(3)(c)/(d) claims are now opt-in,
+source-hash-pinned preimages for the two omitted TMA 1970 s. 98 table-cell
+insertions. They lower through the normal typed ``TEXT_PATCH`` path and make
+the downstream Finance Act 1998 s. 115(2) ``section 767C`` insertion resolve.
+The source-derived replay surface intentionally preserves the enacted
+insert-after punctuation (including the source semicolon); no oracle text is
+used to normalize it.
+
+The v75 hard source-first canary remains source-closure-, effect-accounting-,
+and guard-liveness-clean with 2,300 operations, 80.7% commenced / 81.5% raw
+structural replay coverage, and 95.2% common-eId text similarity. Blocking
+table-row residuals fall 11 → 10, inline table residuals 74 → 73, and
+source-shape adjudications 351 → 349. The remaining row frontier is explicit:
+1996/8 and 2003/14 historical anchors are absent from the replay preimage,
+2000/17 is non-unique, 2006/25 and 2008/9 lack a live final-entry target, and
+2013/29 plus 2014/26 retain source-shape/table-carrier gaps. The 1995 source
+versus live-column conflict remains deliberately unresolved.
+
+### v76 source-pinned live-column preimage recovery (2026-08-04)
+
+The omitted enacted Finance Act 1995 s. 40(2) table insertion is now admitted
+through a hash-pinned historical claim (``db332adb...97f7032``). Its wording
+names the first-column ``section 42`` preimage and the second-column
+``section 41(2)`` preimage, while the source-derived 1988 table physically
+carries both rows in column 2. A typed
+``uk_effect_table_source_live_column_recovery`` witness maps source lookup
+columns ``(1 → 2, 2 → 2)`` only for resolving those named live preimages;
+replay still writes to the source-named destination columns. Missing, duplicate,
+or differently shaped mappings remain blocking, and no oracle text is consulted.
+
+Synthetic fail-closed/positive tests and an archive-backed real regression cover
+the promotion. The v76 hard source-first canary remains source-closure-,
+effect-accounting-, and guard-liveness-clean with 2,301 operations, 80.7%
+commenced / 81.5% raw structural replay coverage, and 95.2% common-eId text
+similarity. Blocking table-row residuals fall 10 → 8, inline table residuals
+73 → 71, and source-shape adjudications 349 → 345. The remaining row frontier
+is now limited to the 2000/17 duplicate alias, 2003/14 and 2013/29 missing
+preimages, 2006/25 and 2008/9 final-entry target gaps, and the 2014/26 table
+carrier/shape gaps; each remains an owned blocking residual rather than a
+guessed mutation.
+
+### v77 source-owned Schedule context for row aliases (2026-08-04)
+
+Row citation aliases now carry the typed Schedule context already present in
+the source witness. A selector for ``paragraph 4 of Schedule 22`` therefore
+requires the live cell to contain both the delimiter-safe ``paragraph 4`` stem
+and ``Schedule 22``; a row for ``paragraph 4(3) of Schedule 12`` cannot satisfy
+it. Missing or mismatched context remains a blocking row residual. The
+observation receipt carries the context so the decision is reconstructible.
+
+Synthetic positive, mismatch, and duplicate-safety tests plus an archive-backed
+Finance Act 2000 regression cover the production path. The v77 hard source-first
+canary remains source-closure-, effect-accounting-, and guard-liveness-clean
+with 2,301 operations, 80.7% commenced / 81.5% raw structural replay coverage,
+and 95.2% common-eId text similarity. Blocking table-row residuals fall 8 → 7,
+inline table residuals 71 → 70, and source-shape adjudications 345 → 343.
+
+### v78 coordinated first/second-column direct rows (2026-08-04)
+
+The historical table-effect lane now has one canonical typed recognizer for the
+older construction ``the entry X shall be inserted — (a) in the first column
+after Y and (b) in the second column after Z``. Its source witness proves both
+selected columns and lowers one source-owned row payload with explicit blank
+carriers for unmentioned columns; malformed or incomplete clauses remain
+rejected. A production-path synthetic suite and the archive-backed Finance Act
+1995 Schedule 8 paragraph 50 source prove the construction without introducing
+a second replay parser.
+
+The first attempted persisted claim was withdrawn after the source-first canary
+showed that the normal feed already supplied the same amendment as two canonical
+split clauses. Keeping both would have duplicated legal authority and made the
+target ambiguous. The capability remains covered by an explicit archive-backed
+test claim; production data therefore stays source-closed. This is an evidence
+and de-duplication result, not a score optimization.
+
+### v79 typed principal-Act title alias (2026-08-04)
+
+The row selector admits one narrow source-owned alias for ``regulations under
+section N ... of the principal Act`` when the typed affected-title carrier
+proves the exact principal Act title and reference. The alias rewrites only the
+source citation stem to that exact title and records the rule and witness in the
+selector receipt. Generic ``section N of the principal Act`` remains blocked;
+no live-tree or oracle title is inferred. The alias closes the Finance Act 2003
+section 14 row without broadening citation matching.
+
+### v80 source-feed de-duplication and residual accounting (2026-08-04)
+
+After removing the overlapping persisted direct claim, the tight source-first
+canary returns to one authority path: 2,301 operations, 80.7% commenced /
+81.5% raw structural replay coverage, and 95.2% common-eId text similarity.
+Source closure, effect accounting, and guard-liveness all pass. The formerly
+ambiguous 2003/14 row is no longer a replay failure. Six table-row residuals
+remain explicitly owned (2006/25, 2008/9, 2013/29, and three 2014/26 shapes);
+their receipts preserve the source text, selector mode, target, and blocking
+reason. A stable score is not treated as proof of completeness.
+
+### v81 unique immediate-parent table carrier (2026-08-04)
+
+When a source row instruction names an explicit subsection that is absent from
+the enacted preimage, replay may now recover the *immediate* parent section only
+if the source-owned selector proves exactly one descendant table and the parent
+address is otherwise unambiguous. The recovery emits the existing typed target-
+resolution observation with ``source_owned_table_descendant_parent_insert``;
+recursive search, sibling widening, and duplicate tables remain blocking. A
+synthetic full-production-path test covers the missing-subsection case and its
+negative ambiguity boundary.
+
+The v81 hard source-first canary remains source-closure-, effect-accounting-,
+and guard-liveness-clean with 2,301 operations, 80.7% commenced / 81.5% raw
+structural replay coverage, and 95.2% common-eId text similarity. The 2006/25
+missing-subsection row closes; blocking table-row residuals fall 6 → 5 and
+applied row inserts rise 63 → 64. The five remaining rows are deliberately
+left as typed blockers: a 2008/9 mixed table/text placement, a 2013/29
+statutory preimage alias, two 2014/26 table-carrier cases, and a 2014/26
+section-98C table-shape case. No official-consolidation text authorizes these
+mutations.
+
+### v82/v83/v84 bounded table context and typed target carriers (2026-08-04)
+
+The table-row elaborator now bounds inherited source context at the nearest
+ordinary provision. A broad Part/Body table mention cannot reroute an unrelated
+child paragraph into table replay; the boundary is a nonblocking typed
+observation and the ordinary source lane remains available. The guard also
+recognizes the UK split construction in which the parent supplies the
+``the words ... shall be inserted`` lead-in and child paragraphs supply the
+column/entry clauses. That parent-plus-child witness is admitted as one source
+instruction, so it does not suppress the later source-anchored row.
+
+For an affected target typed as ``s. 98 Table``, the target itself is now a
+bounded table-carrier witness when the selector proves exactly one descendant
+table. The 2014 construction whose child text omits the word ``table`` is
+therefore lowered through the normal row operation, with a second typed
+recovery that switches an ``entry_group_heading`` source witness to the
+all-cell ``relating_entry`` resolver only for the proved two-cell physical row.
+Missing, duplicate, or differently shaped tables remain blocking.
+
+The v82/v83 runs exposed a guard-liveness regression in the first version of
+the parent boundary: it hid the Finance Act 1996 parent-led column rows and
+made the later ``sub-paragraph (1)(a)`` anchor disappear. The v84 correction
+tests the complete parent-plus-child witness before stopping. Synthetic
+positive/negative/strict tests, the archive-backed 1996 chain, the 2008 mixed
+table/text case, and the 2014 target-carrier rows now all pass.
+
+The v84 hard source-first canary is source-closure-, effect-accounting-, and
+guard-liveness-clean: 3,317 effect rows, 2,301 operations, replay coverage
+80.7% commenced / 81.5% raw, 95.2% common-eId text similarity, 5,002
+adjudications, and no regressions. Lowering receipts include 326 bounded
+context observations, two typed target-carrier admissions, and two
+entry-group-to-relating-row recoveries. The remaining table-row replay
+frontier is three explicit blockers: the 2013/29 ``section 552ZA(6)`` missing
+preimage, the 2014/26 ``section 228 of TIOPA 2010`` row whose predecessor is
+the still-unplaced 2010 ``at the appropriate place`` insertion, and the
+2014/26 section-98C(2ZA) target whose enacted preimage has no table. These are
+source-chain/shape frontiers, not permissions to copy the current official
+consolidation.
+
+### v85/v86/v87 source-parent table chain completion (2026-08-04)
+
+The historical Finance Act 1995 form
+``for the entry relating to section 552 ... there shall be substituted the
+following entries`` is now one bounded source-language family. The parent
+instruction proves the table section, physical column, and citation stem; its
+direct ``Text`` child contributes only the semicolon-preserving replacement
+entries. Lowering emits a typed column-only row payload. Replay admits a
+unique descendant table when the typed ``s. 98 Table`` target names a logical
+wrapper, preserves every non-target cell with an explicit row span, and blocks
+non-unit or ambiguous geometry. The generic flat table-fragment guard remains
+unchanged for nearby shapes.
+
+The real source chain is covered end-to-end: Finance Act 1995 s. 57(3), the
+two Finance Act 2001 s. 98 entry substitutions, and Finance Act 2013 Sch. 9
+para. 12 now replay in order. Semicolon preservation is material: it supplies
+the exact preimage required by the 2001 text substitutions and lets the 2013
+column-row insertion resolve without consulting the consolidation.
+
+The v87 hard source-first canary remains source-closure-, effect-accounting-,
+and guard-liveness-clean: 3,317 effect rows, 2,302 operations, 80.7%
+commenced / 81.5% raw structural replay coverage, 95.2% common-eId text
+similarity, 5,005 adjudications, and no regressions. The focused synthetic,
+negative, strict/guard-liveness, nested-table replay, and archive-backed tests
+pass. The remaining named table-chain blockers are now two: the 2014/26
+``section 228 of TIOPA 2010`` insertion whose predecessor is the still-unplaced
+2010 ``at the appropriate place`` insertion, and the 2014/26 section-98C(2ZA)
+target whose enacted preimage has no table. The broader table residuals remain
+typed preimage/shape findings; none authorize copying current official text.
+
+### v88 embedded-table source-lane completion (2026-08-04)
+
+The remaining section-98C(2ZA) blocker was a deterministic source-shape defect,
+not a missing legal placement proof. Current consolidated Finance Act 2010 XML
+keeps the operative ``following table`` instruction and its table as siblings
+under the enclosing amendment, while the enacted source owns that table under
+the inserted 2ZA subsection. A typed source-lane comparison now admits the
+enacted provision only when the structural child carrying ``following table``
+has no owned table in the current source and the exact enacted provision has
+one. It emits
+``uk_affecting_act_current_embedded_table_gap_enacted_source_selected``;
+nearby current XML whose child already owns its table stays on the current lane.
+
+The synthetic production-path positive/negative tests and the archive-backed
+Finance Act 2010 regression pass. The real 2ZA operation now carries the
+seven-row table, and an archive-wide 1970 compile/replay fold applies the later
+2014 section-98C(2ZA) final-entry insertion as a non-blocking
+``table_final_entry`` row operation. The source-chain table blockers therefore
+reduce from two to one: the 2014 section-228 row still depends on the 2010
+``at the appropriate place`` insertion, whose position remains an explicit
+source/manual frontier rather than an oracle-derived guess.
+
+### v89 exact patch preimage recovery for abbreviated relating cells (2026-08-04)
+
+Some older table substitutions say ``for the words X ... substitute Y`` and
+name a relating citation whose live row has since been editorially abbreviated
+or no longer contains that citation verbatim. The typed fragment parser still
+owns the exact ``X`` preimage, so the selector now carries
+``uk_effect_table_relating_anchor_exact_patch_preimage``. Replay may use that
+marker only after ordinary relating-cell resolution fails, and only when one
+declared table and one target-column cell contain the exact source patch. The
+write replaces that substring, preserving the live cell's surrounding text;
+missing, duplicate, source-parent, or non-unique-table cases remain blocking.
+
+The replay observation is
+``uk_replay_table_relating_anchor_exact_patch_preimage_resolved``. Synthetic
+positive/duplicate-anchor regressions and an archive-backed Finance Act 1990
+Sch. 14 para. 15 substitution cover the production selector, replay witness,
+strict negative, and source-hash footing. This is a source-owned preimage
+repair, not an official-consolidation alias or a target-widening fallback.
+
+### v90 bounded flat-subsection child-range recovery (2026-08-04)
+
+Historical UK XML can flatten an existing subsection into its section text while
+an affecting Act carries a labelled structural child list. Lowering now retains
+the typed marker
+``uk_effect_source_parent_flattened_child_range_replacement`` only for the
+bounded source form ``In subsection (N) of section S ... for the words from
+“X” to the end ... substituted the words—`` with a flat, matching payload label
+and an exact ``section:S/subsection:N`` target. Replay admits the marker only
+when the immediate parent is absent, the host section is uniquely resolved, its
+only existing descendants are heading-like, and ``X`` occurs exactly once in
+the host text. It then records the host recovery path, preserves the prefix,
+and materializes the labelled child under the source-named subsection carrier.
+Duplicate anchors, competing structural descendants, mismatched labels, and
+missing preimages remain blocking; the rule never copies a consolidated node or
+widens the target.
+
+The production-path synthetic positive/duplicate-anchor tests and an
+archive-backed Finance Act 1994 regression cover the guard. The real 1994
+Finance Act witness carries the marker but its 1970 enacted ancestor has no
+``twenty years`` preimage, so replay correctly leaves both operations as
+``uk_replay_missing_parent_grandparent_present_gap``. This is a source-chain
+frontier, not a permission to invent the absent intermediate amendment; the
+marker is evidence for a future acquired-chain claim rather than replay
+authority by itself.
+
+The recovery is ordered before generic recursive target fallback, so a typed
+source marker cannot be made unreachable by a later, lossy target binding. Its
+host lookup remains exact (EID/direct path only); a nested host without an
+exact identity is retained as a residual rather than broadened. The full
+``replay_uk_ops`` seam test also checks that the declared recovery paths close
+the mutation-accounting ledger.
+
+### v91 source-pinned omitted historical text effect (2026-08-04)
+
+The Finance (No. 2) Act 1987 s. 86(1) source is present in the enacted archive,
+but its ``changes/affected/ukpga/1970/9`` effect row is absent. The source
+provision is an exact, bounded ``at the end of section 69 ... there shall be
+added`` construction. The canonical at-end parser now owns the unparenthesized
+``section 69`` form and carries the explicit principal-Act citation only
+through the same-clause bridge. It emits the exact ``TEXT_END`` payload and
+cannot mine a neighbouring instruction.
+
+That missing row is represented by the new ``historical_text_effect`` claim
+family. Admission pins the source Act identity and SHA-256, the named source
+provision, the exact source snippet and inserted text, the one section target,
+and the commencement date. A typed validation receipt and a non-duplicate gate
+are emitted before the ordinary effect compiler runs; no claim constructs an
+operation directly. The claim remains ``proposed`` and opt-in through
+``LAWVM_UK_MANUAL_CLAIMS``, so the default effect feed and no-claims replay are
+unchanged. With the claim enabled, the 1987 append enters the same dated chain
+as the 1994 s. 69 substitutions, closing the source-backed preimage without
+using the current consolidation as authority.
+
+The synthetic parser/claim tests, production compile seam, and real archive
+hash/provision witness are green. This closes one deterministic historical gap;
+it does not promote the entire manual-claim store or imply that remaining
+source-feed omissions are safe to infer. Residual work remains typed in the
+manual-frontier ledger and must be promoted claim-by-claim.
