@@ -903,6 +903,23 @@ def test_test_shard_maps_repo_hygiene_and_ratchet_baselines_narrowly() -> None:
         "tests/data/ctsf_gate_uk_residual_baseline.json",
         "tests/data/ctsf_gate_us_residual_baseline.json",
     ]) == ["tools_ctsf_gate"]
+
+
+def test_test_shard_maps_evidence_inputs_and_parser_sensor_to_direct_owners() -> None:
+    module = _load_test_shard_module()
+
+    assert module.affected_shards([
+        "data/fi/v1/evidence_policy/lawvm.fi.v1.evidence_policy.v0.json",
+        "tests/data/fi_scope_confidence_producer_map_golden.json",
+        "scripts/inventory_parser_smells.py",
+    ]) == [
+        "core_discipline_gates",
+        "core_ir_contracts",
+        "evidence_claims",
+        "finland_replay_rules",
+        "tools_bench_inventory",
+        "tools_cli_debug",
+    ]
     assert _without_path_expanded_shards(module.affected_plan([
         ".gitignore",
         "tests/data/classifier_wrap_ratchet_baseline.json",
