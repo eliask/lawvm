@@ -161,6 +161,7 @@ class FallbackReplayImpactStatus(StrEnum):
     """
 
     NOT_INDEXED = "NOT_INDEXED"
+    PARENT_SOURCE_UNAVAILABLE = "PARENT_SOURCE_UNAVAILABLE"
     REPLAY_FAILED = "REPLAY_FAILED"
     PIT_PRODUCTS_UNAVAILABLE = "PIT_PRODUCTS_UNAVAILABLE"
     NO_CANONICAL_OPERATION = "NO_CANONICAL_OPERATION"
@@ -427,16 +428,27 @@ def _replay_parent_impacts(
                 mutation_events_out=mutation_events,
             ),
         )
-    except Exception as exc:  # lawvm-failloud: report boundary emits REPLAY_FAILED with a bounded diagnostic for every affected amendment
+    except Exception as exc:  # lawvm-failloud: report boundary emits a typed failure partition for every affected amendment
         # Named report-boundary failure partition.  A replay/compiler exception
         # is an outcome to rank, never a reason to drop every affected decline.
         diagnostic = f"{type(exc).__name__}: {exc}"[:400]
+        source_unavailable = "FI_STATUTE_ID_UNRESOLVED:" in diagnostic
+        status = (
+            FallbackReplayImpactStatus.PARENT_SOURCE_UNAVAILABLE
+            if source_unavailable
+            else FallbackReplayImpactStatus.REPLAY_FAILED
+        )
+        diagnostic_code = (
+            "fi_fallback_impact_parent_source_unavailable"
+            if source_unavailable
+            else "fi_fallback_impact_replay_failed"
+        )
         return tuple(
             FallbackParentReplayImpact(
                 amendment_id=amendment_id,
                 parent_statute_id=parent_id,
-                status=FallbackReplayImpactStatus.REPLAY_FAILED,
-                diagnostic_code="fi_fallback_impact_replay_failed",
+                status=status,
+                diagnostic_code=diagnostic_code,
                 diagnostic=diagnostic,
             )
             for amendment_id in amendment_ids
@@ -529,13 +541,14 @@ def _replay_parent_impacts(
 
 _IMPACT_STATUS_PRIORITY: Mapping[FallbackReplayImpactStatus, int] = {
     FallbackReplayImpactStatus.NOT_INDEXED: 0,
-    FallbackReplayImpactStatus.REPLAY_FAILED: 1,
-    FallbackReplayImpactStatus.PIT_PRODUCTS_UNAVAILABLE: 2,
-    FallbackReplayImpactStatus.NO_CANONICAL_OPERATION: 3,
-    FallbackReplayImpactStatus.COMPILED_NOT_APPLIED: 4,
-    FallbackReplayImpactStatus.OPERATION_FAILED: 5,
-    FallbackReplayImpactStatus.LANDED_WRITE_NO_PIT_VERSION: 6,
-    FallbackReplayImpactStatus.PIT_VERSION_EMITTED: 7,
+    FallbackReplayImpactStatus.PARENT_SOURCE_UNAVAILABLE: 1,
+    FallbackReplayImpactStatus.REPLAY_FAILED: 2,
+    FallbackReplayImpactStatus.PIT_PRODUCTS_UNAVAILABLE: 3,
+    FallbackReplayImpactStatus.NO_CANONICAL_OPERATION: 4,
+    FallbackReplayImpactStatus.COMPILED_NOT_APPLIED: 5,
+    FallbackReplayImpactStatus.OPERATION_FAILED: 6,
+    FallbackReplayImpactStatus.LANDED_WRITE_NO_PIT_VERSION: 7,
+    FallbackReplayImpactStatus.PIT_VERSION_EMITTED: 8,
 }
 
 

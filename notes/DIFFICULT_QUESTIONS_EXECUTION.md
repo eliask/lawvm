@@ -356,9 +356,10 @@ The updated `bench-triage` sample (top 20) found no class-A parser-gap sections:
 a claim that the remaining worst rows are resolved; the next semantic repair still requires an
 exact source operation and mutation-boundary witness.
 
-## Current-head evidence census refresh (2026-08-04; `3aa1b7c95`)
+## Current-head evidence census refresh (2026-08-04; semantic `3aa1b7c95`, measurement `b86c02daa`)
 
-The parser, scope, fallback, and CTSF measurements were rerun against the exact semantic head.
+The parser, scope, fallback, and CTSF measurements were rerun against the exact semantic head;
+the replay-impact status rebind is recorded at measurement commit `b86c02daa`.
 The parser census scanned `48,022` clauses (`32,358` amendments), with `31,035` clean parses,
 `1,323` drops, and `95.911%` grammar coverage; its JSON digest is
 `ebd146ca5e9d10a5c31d37260a5d427d256e1309de222c9069035ab32e30df8b`. The scope census is
@@ -372,13 +373,15 @@ parent listing handle before fan-out. It completed under the bounded 16 GiB/6-CP
 `NON_AMENDMENT=23,994`, `LOAD_BEARING=499`, `MIGRATABLE=0`; the no-replay JSON digest is
 `1869dcbfa4fa101ace86bea9fe37b548acf0016db60daf0b093354830392b541`. The bounded replay-impact
 extension completed with the same population and `LOAD_BEARING` candidate-op total `7,137`;
-its digest is `114637796f7cad2e5012911d59e08f8954539f111d460d8955875c2201c4ac13`, with
-`PIT_VERSION_EMITTED=392`, `REPLAY_FAILED=59`, `LANDED_WRITE_NO_PIT_VERSION=12`,
-`NO_CANONICAL_OPERATION=31`, `NOT_INDEXED=4`, and `OPERATION_FAILED=1` (partition valid).
+its digest is `91c5bd3e56b609432c3d3524cbf021649550df4b071bff26f760551434fe6fc3`, with
+`PIT_VERSION_EMITTED=392`, `PARENT_SOURCE_UNAVAILABLE=59`, `REPLAY_FAILED=0`,
+`LANDED_WRITE_NO_PIT_VERSION=12`, `NO_CANONICAL_OPERATION=31`, `NOT_INDEXED=4`, and
+`OPERATION_FAILED=1` (partition valid; 62 parent-level impacts are source-unavailable).
 The largest source families remain `undecodable insertion continuation` (`125` PIT rows,
-`24` replay failures) and `out-of-scope insertion shape (uusi anchor present)` (`87` PIT rows,
-`13` replay failures). The replay failures are retained typed diagnostics—predominantly
-unresolved historical parent identifiers—not evidence that a parser family is safe to promote.
+`24` parent-source-unavailable impacts) and `out-of-scope insertion shape (uusi anchor present)`
+(`87` PIT rows, `13` parent-source-unavailable impacts). The source-availability residual is
+kept distinct from a replay/compiler failure; neither status is evidence that a parser family is
+safe to promote.
 
 The CTSF current-head report remains `WARN` with no new billable or typed moves and one resolved
 telemetry row (`1978/734:temporal_mismatch 38->36`); its JSON digest is
@@ -422,7 +425,7 @@ parallelism is authorized by the evidence.
 | 11 | Are temporal semantics complete? | **Architecture resolved; implementation open.** The same algebra defines lifecycle states, valid/recorded time, contingent facts, same-moment composition/conflict, repeal/reinsert, and value-plus-residual materialization. Materialized-text patching remains forbidden. | Generated temporal algebra/property tests plus real statutes; ambiguous same-date rows remain competing histories; migration/PIT expectations. |
 | 12 | Is the certificate checker independent of the compiler? | **L0/L1/L3 plus structural envelope, declared coverage attribution, and pinned-policy residue honesty are partially closed.** The substrate checker independently verifies L0 integrity and L1 finite selection; `lawvm.substrate.trace_checker.check_certified_trace` independently folds L3 transitions, payload blobs, checkpoints, byte-anchor/residual obligations, and source-unit → transition / potential-operation → transition links; and `lawvm.substrate.certificate_checker.check_certificate_bundle` composes those with source-byte, projection, residue, bundle-pinned diagnostic-code/kind/disposition checks, policy-root, and certificate-identity checks. Full source→operation/L2 entailment and public envelope admission remain open; do not infer them from these structural passes. | Real 482/2024 producer→checker path is green, including projection-universe and coverage-root reconciliation; tampered source and row-authored policy effects must be rejected. Every claimed state node still needs source/op/receipt/admission evidence. |
 | 13 | Are projections safe to use as authority? | **Architecture resolved; implementation audit ongoing.** [PUBLIC_SCHEMA_PLANE_REGISTRY.md](PUBLIC_SCHEMA_PLANE_REGISTRY.md) requires one plane and explicit authority/root/coverage/rebuild/import semantics per public schema. Projections are pure re-derivable views; overlays and evidence assessments cannot impersonate process-local admission or legal state. | Machine descriptor registry, emitter/consumer gates, static boundary ratchet, and round-trip deletion/rebuild with unchanged legal state. |
-| 14 | Are regexes deciding law past the typed waist? | **Open census/migration program.** Keep bounded predicates; replace phrase families with one structured recognizer. No later-stage raw-text semantic reach-back. The current exact-head fallback-impact ranking says to prioritize source-witnessed subfamilies by replay/PIT effect, not to chase zero fallback: `undecodable insertion continuation` has 125 `PIT_VERSION_EMITTED` rows and 24 `REPLAY_FAILED`; `out-of-scope insertion shape (uusi anchor present)` has 87 `PIT_VERSION_EMITTED` rows and 13 `REPLAY_FAILED`. These are heterogeneous families, not a promotion target by count alone. | Registered classifier inventory, adversarial performance tests, one-parser parity/deletion gate, typed residue for every unmatched construction; each promoted subfamily must carry a real source witness and downstream replay comparison. |
+| 14 | Are regexes deciding law past the typed waist? | **Open census/migration program.** Keep bounded predicates; replace phrase families with one structured recognizer. No later-stage raw-text semantic reach-back. The current exact-head fallback-impact ranking says to prioritize source-witnessed subfamilies by replay/PIT effect, not to chase zero fallback: `undecodable insertion continuation` has 125 `PIT_VERSION_EMITTED` rows and 24 `PARENT_SOURCE_UNAVAILABLE` impacts; `out-of-scope insertion shape (uusi anchor present)` has 87 `PIT_VERSION_EMITTED` rows and 13 `PARENT_SOURCE_UNAVAILABLE` impacts. There were no genuine `REPLAY_FAILED` impacts in this pass. These are heterogeneous families, not a promotion target by count alone. | Registered classifier inventory, adversarial performance tests, one-parser parity/deletion gate, typed residue for every unmatched construction; each promoted subfamily must carry a real source witness and downstream replay comparison. |
 | 15 | Is Finland’s latest oracle score a reliable objective? | **No.** It is a regression surface. Preserve over-retention, classify deterministic gaps/manual frontier/oracle-suspect, and publish authority-aware metrics beside raw similarity. | Fresh saved full-corpus run, source-faithful node investigations, explicit oracle-suspect journal, no score-driven deletion. |
 | 16 | Is UK replay ready to claim consolidated legal state? | **No.** The saved UK evidence line explicitly makes no replay/canonical-effect/dry-run claim and carries 12,556 unresolved residual tiers. Prioritize source closure, effect lowering, commencement/extent, and conserved apply before text score. | Source-complete curated strata; every effect accepted/rejected with receipt; no oracle alignment in source-first claims; PIT examples. |
 | 17 | What blocks US federal coverage? | **Target grammar and operation composition.** The observed wall (23/231 exact; 22,050 unresolved targets; 23,546 unlowered effects) is not an apply-tuning problem. | Canonical target parser families, typed unresolved reduction, multi-op composition tests, no broad target search. |

@@ -275,6 +275,29 @@ def test_replay_exception_is_a_localized_typed_partition(
     )
 
 
+def test_unresolved_parent_is_not_reported_as_compiler_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A missing historical base is a source-availability residual, not replay loss."""
+
+    def raising_replay(*, request: object, sinks: object) -> object:
+        del request, sinks
+        raise RuntimeError(
+            "FI_STATUTE_ID_UNRESOLVED: säädös id '1983/150' did not resolve"
+        )
+
+    monkeypatch.setattr(
+        "lawvm.finland.replay_entrypoint.replay_xml",
+        raising_replay,
+    )
+    impacts = coverage_census._replay_parent_impacts(("1983/150", ("2001/1",)))
+
+    assert impacts[0].status is FallbackReplayImpactStatus.PARENT_SOURCE_UNAVAILABLE
+    assert impacts[0].diagnostic_code == (
+        "fi_fallback_impact_parent_source_unavailable"
+    )
+
+
 def test_completed_replay_impact_status_partition_is_closed() -> None:
     def status(
         *,
