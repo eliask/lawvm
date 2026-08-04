@@ -356,10 +356,10 @@ The updated `bench-triage` sample (top 20) found no class-A parser-gap sections:
 a claim that the remaining worst rows are resolved; the next semantic repair still requires an
 exact source operation and mutation-boundary witness.
 
-## Current-head evidence census refresh (2026-08-04; semantic `3aa1b7c95`, measurement `b86c02daa`)
+## Current-head evidence census refresh (2026-08-04; semantic `3aa1b7c95`, measurement `d22eb1381`)
 
 The parser, scope, fallback, and CTSF measurements were rerun against the exact semantic head;
-the replay-impact status rebind is recorded at measurement commit `b86c02daa`.
+the replay-impact status rebind is recorded at measurement commit `d22eb1381`.
 The parser census scanned `48,022` clauses (`32,358` amendments), with `31,035` clean parses,
 `1,323` drops, and `95.911%` grammar coverage; its JSON digest is
 `ebd146ca5e9d10a5c31d37260a5d427d256e1309de222c9069035ab32e30df8b`. The scope census is
