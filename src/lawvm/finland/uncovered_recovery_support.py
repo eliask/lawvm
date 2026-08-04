@@ -6,11 +6,11 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Dict, Optional, cast
 
-from lawvm.core.ir import IRNode, LegalAddress, OperationSource
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.payload_elaboration import PayloadCompletenessWitness
 from lawvm.core.payload_surface import TargetUnitKind
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.finland.body_pairing import should_use_body_section
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.op_provenance import RecognizerId
@@ -189,6 +189,38 @@ def build_uncovered_rop(
     op_source: Optional[OperationSource],
 ) -> ResolvedOp:
     """Build a ResolvedOp for an uncovered-body section operation."""
+    target_address = LegalAddress(
+        path=(
+            (("part", draft.target_part),) if draft.target_part else ()
+        )
+        + ((("chapter", draft.target_chapter),) if draft.target_chapter else ())
+        + (("section", draft.target_label),)
+    )
+    action = {
+        OpType.INSERT: StructuralAction.INSERT,
+        OpType.REPLACE: StructuralAction.REPLACE,
+    }.get(draft.op_type)
+    if action is None:
+        raise ValueError(
+            "uncovered-body recovery only mints INSERT/REPLACE neutral operations; "
+            f"got op_type={draft.op_type!r} op_id={draft.op_id!r}"
+        )
+    # Recovery is a named lowering lane, not an anonymous late-waist shell.
+    # Mint the neutral operation at the same seam as parsed producers so the
+    # scope-totality audit can compare source-owned target identity to the
+    # address consumed by replay. The recovery rule remains evidence; it does
+    # not grant authority beyond the existing strict-profile gate.
+    lo = LegalOperation(
+        op_id=draft.op_id,
+        sequence=0,
+        action=action,
+        target=target_address,
+        payload=draft.muutos_ir,
+        source=op_source,
+        group_id=f"finland-johto:{amendment_id}",
+        witness_rule_id=FI_RECOVERY_UNCOVERED_BODY_RULE_ID,
+        scope_confidence=draft.scope_confidence,
+    )
     am_op = AmendmentOp(
         op_id=draft.op_id,
         op_type=draft.op_type,
@@ -204,6 +236,7 @@ def build_uncovered_rop(
         # ``uncovered_body_recovery`` boolean).
         _stamped_recognizers=frozenset({RecognizerId.UNCOVERED_BODY}),
         witness_rule_id=FI_RECOVERY_UNCOVERED_BODY_RULE_ID,
+        lo=lo,
     )
     return ResolvedOp.from_amendment_op(
         am_op,
@@ -217,13 +250,7 @@ def build_uncovered_rop(
             muutos_ir=draft.muutos_ir,
         ),
         op_source=op_source,
-        target_address=LegalAddress(
-            path=(
-                ((("part", draft.target_part),) if draft.target_part else ())
-                + ((("chapter", draft.target_chapter),) if draft.target_chapter else ())
-                + (("section", draft.target_label),)
-            )
-        ),
+        target_address=target_address,
     )
 
 

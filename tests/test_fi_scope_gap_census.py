@@ -479,8 +479,8 @@ def test_recovery_residual_keeps_policy_blocker_and_deferred_shape_reason() -> N
     facts = ScopeConfidenceTotalityFacts(
         scope_confidence_present=False,
         provenance=ScopeGapProvenance(
-            producer_family="recovered:body",
-            frontend_path="uncovered_body_recovery",
+            producer_family="recovered:payload",
+            frontend_path="rebase_duplicate_target_shifted_replace",
             scope_source="absent",
         ),
         op_id="recovered-op",
@@ -513,6 +513,37 @@ def test_recovery_residual_keeps_policy_blocker_and_deferred_shape_reason() -> N
         ("section", "3"),
     )
     assert residual["authorizes_replay"] is False
+
+
+def test_body_recovery_with_neutral_target_is_evidence_only() -> None:
+    """The promoted body lane proves identity without minting scope authority."""
+
+    target = LegalAddress(path=(("chapter", "24"), ("section", "3")))
+    facts = ScopeConfidenceTotalityFacts(
+        scope_confidence_present=False,
+        provenance=ScopeGapProvenance(
+            producer_family="recovered:body",
+            frontend_path="uncovered_body_recovery",
+            scope_source="absent",
+        ),
+        op_id="recovered-op",
+        op_type="INSERT",
+        target_unit_kind="section",
+        target_norm="3",
+        source_statute="2099/8",
+        legal_operation_present=True,
+        canonical_operation_id="recovered-op",
+        bound_source_statute="2099/8",
+        canonical_target=target,
+        resolved_target=target,
+    )
+
+    finding = scope_confidence_totality_finding_from_facts(facts)
+    assert finding is not None
+    assert finding.kind == SCOPE_CONFIDENCE_EVIDENCE_AT_OP_CODE
+    evidence = finding.detail["scope_evidence"]
+    assert evidence["producer_family"] == "recovered:body"
+    assert evidence["authorizes_replay"] is False
 
 
 def test_changed_target_remains_owned_typed_residual() -> None:
@@ -762,8 +793,8 @@ def test_producer_row_preserves_deferred_residual_reason() -> None:
         ScopeConfidenceTotalityFacts(
             scope_confidence_present=False,
             provenance=ScopeGapProvenance(
-                producer_family="recovered:body",
-                frontend_path="uncovered_body_recovery",
+                producer_family="recovered:payload",
+                frontend_path="rebase_duplicate_target_shifted_replace",
                 scope_source="absent",
             ),
             op_id="recovered-op",

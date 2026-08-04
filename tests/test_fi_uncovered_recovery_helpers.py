@@ -22,6 +22,8 @@ from lawvm.finland.uncovered_recovery_support import (
     ChapterPayloadOwnershipRequest,
     PreGuardRequest,
     PreGuardVerdict,
+    UncoveredRopDraft,
+    build_uncovered_rop,
     _evaluate_chapter_payload_ownership,
     _evaluate_pre_guards,
     _next_letter_label,
@@ -280,6 +282,34 @@ def test_uncovered_chapter_scaffold_lo_has_stable_witness_rule_id() -> None:
     assert lo.source is source
     assert lo.group_id == "finland-johto:2020/1"
     assert lo.witness_rule_id == FI_RECOVERY_UNCOVERED_CHAPTER_SCAFFOLD_RULE_ID
+
+
+def test_uncovered_body_builder_mints_neutral_operation() -> None:
+    payload = IRNode(kind=IRNodeKind.SECTION, label="3", text="body")
+    source = OperationSource(statute_id="2020/1", effective="2020-01-01")
+    rop = build_uncovered_rop(
+        UncoveredRopDraft(
+            op_type=OpType.INSERT,
+            target_label="3",
+            target_chapter="7",
+            target_part=None,
+            muutos_ir=payload,
+            op_id="uncovered_insert_3",
+        ),
+        amendment_id="2020/1",
+        op_source=source,
+    )
+
+    lo = rop.op.lo
+    assert lo is not None
+    assert lo.action is StructuralAction.INSERT
+    assert lo.target == LegalAddress(
+        path=(("chapter", "7"), ("section", "3"))
+    )
+    assert lo.payload is payload
+    assert lo.source is source
+    assert lo.op_id == rop.op_id == "uncovered_insert_3"
+    assert lo.witness_rule_id == "fi.recovery.uncovered_body"
 
 
 def test_uncovered_chapter_migrated_section_snapshot_requires_exact_typed_destination() -> None:

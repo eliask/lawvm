@@ -280,6 +280,16 @@ SCOPE_CONFIDENCE_TOTALITY_OWNER = (
     "lawvm.finland.apply_op_closure_sweeps.scope_confidence_totality"
 )
 SCOPE_CONFIDENCE_SELECTED_FIX_FAMILY = SCOPE_GAP_PRODUCER_GRAMMAR_NO_RECOVERY
+# Recovery families are admitted one at a time, after their producer mints the
+# same neutral LegalOperation waist as parsed operations.  The body lane is the
+# first recovery family to cross that boundary; payload/scope recoveries remain
+# explicit residuals until their own canonical source witness exists.
+SCOPE_CONFIDENCE_SELECTED_FIX_FAMILIES = frozenset(
+    {
+        SCOPE_GAP_PRODUCER_GRAMMAR_NO_RECOVERY,
+        "recovered:body",
+    }
+)
 
 
 class ScopeConfidenceEvidenceReason(StrEnum):
@@ -627,7 +637,7 @@ def assess_scope_confidence_totality_from_facts(
 
     if type(facts) is not ScopeConfidenceTotalityFacts:
         raise TypeError("facts must be exactly ScopeConfidenceTotalityFacts")
-    if facts.provenance.producer_family != SCOPE_CONFIDENCE_SELECTED_FIX_FAMILY:
+    if facts.provenance.producer_family not in SCOPE_CONFIDENCE_SELECTED_FIX_FAMILIES:
         return _scope_residual(
             reason=ScopeConfidenceResidualReason.PRODUCER_FAMILY_NOT_SELECTED,
             facts=facts,

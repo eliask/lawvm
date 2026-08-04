@@ -506,6 +506,24 @@ of 256 residuals from the preceding map. No replay state, text, or admission aut
 the residuals remain typed and unpromoted. JSON SHA-256:
 `4dca565ae9896fffbaae8ef6cafafeddd3a622a97fff6baed8d2d04190879ae5`.
 
+The next producer-family closure made uncovered-body recovery mint a neutral
+`LegalOperation` before the `ResolvedOp` shell and admitted only exact canonical-target
+equivalence as evidence. No scope carrier was promoted and the strict recovery gate is
+unchanged. The bounded map now has 31,557 candidate rows, 31,425 evidence rows, and 132
+typed residuals: `recovered:body` 2,305 proved / 23 residual, `recovered:payload` 65
+residual, and `recovered:scope` 44 residual. JSON SHA-256:
+`973e3bd45d45efdc65adcef12400ba6ee88b1ec8f88aae46be6017019a0f073a`.
+The run still covers 3,545/3,546 statutes and retains the typed `1998/238` → `2000/588`
+compile frontier; the final 132 rows remain unpromoted pending their own canonical source
+witnesses.
+
+The 2026-08-04 architecture review confirms this is the right direction: stop adding
+adjacent semantic surfaces, converge one canonical effect/transition account, freeze the
+public source/address/selection/pack/checker waists, and leave intrinsic identity,
+multi-axis time, proposal branches, and richer document ingestion for after the bounded
+release profile. The review is a static assessment of pre-wave HEAD `3423de5d7`; it is not
+a current-head certification.
+
 ## Ranked work, with decisions
 
 | Rank | Difficult question | Decision / current state | Closure evidence |
