@@ -616,6 +616,10 @@ UK_REPLAY_NONBLOCKING_OBSERVATION_KINDS = frozenset(
         "uk_replay_crossheading_structural_insert_already_materialized",
         "uk_replay_crossheading_structural_insert_resolved",
         "uk_replay_crossheading_structural_wrapper_parent_recovered",
+        # Source-parent flattening is an explicitly witnessed, bounded
+        # recovery that proceeds after rebuilding the missing carrier; it is
+        # an observation, not an unresolved source-shape gap.
+        "uk_replay_source_parent_flattened_child_range_recovered",
         "uk_replay_nested_renumber_split_applied",
         "uk_replay_table_entry_relating_cells_text_patch_resolved",
         "uk_replay_guard_liveness_executed",
