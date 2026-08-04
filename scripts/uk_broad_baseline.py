@@ -1410,7 +1410,9 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
         for _per_statute_row in (
             _row.get("compare_adjudication_rows") or ()
         ):
-            _compare_adjudication_rows.append(_per_statute_row)
+            _compare_adjudication_rows.append(
+                _coerce_adjudication_row(_per_statute_row)
+            )
     _compare_eid_double_classified_count, _compare_eid_double_classified_observations = (
         assert_classification_exclusive(_compare_adjudication_rows)
     )
@@ -4818,14 +4820,9 @@ def run_compare(before_path: Path, after_path: Path) -> int:
 # which is stale; resolution per spec §9 is via attestation retraction or
 # manual-frontier claim promotion, never silent demotion).
 #
-# WIRE STATUS: the audit helper + AdjudicationRow/EidClassificationConflict
-# carriers + the synthetic regression test are LANDSCAPE-LANDED here; the
-# WIRE into ``summarize_results`` after ``manual_frontier_records`` and the
-# per-EID ``oracle_suspect``/``deterministic_gap`` projections exist is staged
-# as a follow-up commit per the D7/D8/D11 staged-wire discipline. Until that
-# wire, the audit runs from the unit/helper lane only; the strict-block code
-# is unreachable from production. Declared honestly via NO_FIRE_DRILL_YET in
-# tests/test_fi_guard_liveness.py per AGENTS.md §2.9.
+# WIRE STATUS: the typed audit carriers, JSON-waist restoration, and
+# ``summarize_results`` production wire are landed together. The strict audit
+# remains evidence/reporting output; it does not authorize replay.
 
 COMPAREEID_DOUBLE_CLASSIFIED_FINDING_CODE = "COMPARE.EID_DOUBLE_CLASSIFIED"
 _D10_AUDIT_STAGE = "compare_oracle_classification"
@@ -4895,6 +4892,55 @@ class EidClassificationConflict:
 def _adjudication_row_key(row: AdjudicationRow) -> tuple[str, str]:
     """Stable per-(statute_id, eid) grouping key."""
     return (row.statute_id, row.eid)
+
+
+def _coerce_adjudication_row(
+    value: AdjudicationRow | Mapping[str, Any],
+) -> AdjudicationRow:
+    """Restore the typed D10 carrier at the JSON/report waist.
+
+    ``score_one`` keeps the raw snapshot JSONable and therefore serializes the
+    dataclass projection to a mapping.  The in-process unit lane can still pass
+    a live ``AdjudicationRow``.  Accept both representations explicitly; a
+    malformed mapping is a producer contract violation and must fail loudly
+    rather than disappearing from the disjoint-classification audit.
+    """
+    if isinstance(value, AdjudicationRow):
+        return value
+    if not isinstance(value, Mapping):
+        raise TypeError(
+            "compare_adjudication_rows must contain AdjudicationRow or mapping, "
+            f"got {type(value).__name__}"
+        )
+    required_fields = ("statute_id", "eid", "classification", "source_rule_id")
+    missing_fields = tuple(field for field in required_fields if field not in value)
+    if missing_fields:
+        raise ValueError(
+            "serialized AdjudicationRow is missing required fields: "
+            + ", ".join(missing_fields)
+        )
+    text_fields = {
+        field: value[field]
+        for field in required_fields
+    }
+    invalid_fields = tuple(
+        field for field, field_value in text_fields.items() if not isinstance(field_value, str)
+    )
+    if invalid_fields:
+        raise TypeError(
+            "serialized AdjudicationRow fields must be strings: "
+            + ", ".join(invalid_fields)
+        )
+    witness = value.get("witness", "")
+    if not isinstance(witness, str):
+        raise TypeError("serialized AdjudicationRow witness must be a string")
+    return AdjudicationRow(
+        statute_id=text_fields["statute_id"],
+        eid=text_fields["eid"],
+        classification=text_fields["classification"],
+        source_rule_id=text_fields["source_rule_id"],
+        witness=witness,
+    )
 
 
 def _emit_compare_adjudication_rows(
