@@ -85,7 +85,9 @@ def _csv_page(*rows: tuple[str, str, str]) -> bytes:
 
 
 def test_enumerate_type_accepts_a_complete_short_csv_page() -> None:
-    url = f"{acquire_uk_corpus._LEG_BASE}/ukpga/data.csv?results-count=500&page=1"
+    url = acquire_uk_corpus._csv_page_url(
+        "ukpga", page_size=acquire_uk_corpus._CSV_PAGE_SIZE, page=1
+    )
     http = _FakeHTTP(
         {url: 200},
         data_by_url={url: _csv_page(("2020", "1", "One Act"))},
@@ -240,7 +242,9 @@ def test_enumerate_type_rejects_an_unavailable_page_instead_of_truncating(
 
 
 def test_enumerate_type_rejects_non_csv_payload() -> None:
-    url = f"{acquire_uk_corpus._LEG_BASE}/ukpga/data.csv?results-count=500&page=1"
+    url = acquire_uk_corpus._csv_page_url(
+        "ukpga", page_size=acquire_uk_corpus._CSV_PAGE_SIZE, page=1
+    )
     http = _FakeHTTP(
         {url: 200},
         data_by_url={url: b"<html><body>temporary error</body></html>"},
@@ -253,7 +257,9 @@ def test_enumerate_type_rejects_non_csv_payload() -> None:
 
 
 def test_enumerate_type_rejects_rows_missing_identity_columns() -> None:
-    url = f"{acquire_uk_corpus._LEG_BASE}/ukpga/data.csv?results-count=500&page=1"
+    url = acquire_uk_corpus._csv_page_url(
+        "ukpga", page_size=acquire_uk_corpus._CSV_PAGE_SIZE, page=1
+    )
     http = _FakeHTTP(
         {url: 200},
         data_by_url={url: b"YEAR,NUMBER,TITLE\n2020,,Missing number\n"},

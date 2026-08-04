@@ -69,8 +69,13 @@ SECONDARY_TYPES = frozenset(
 )
 
 _DEFAULT_DELAY = 0.3  # seconds between requests
-_CSV_PAGE_SIZE = 500
-_CSV_FALLBACK_PAGE_SIZE = 100
+# The legislation.gov.uk CSV endpoint intermittently stalls or returns 5xx for
+# 500-row windows (most visibly on the EUR feed).  Keep the normal request
+# bounded to the responsive 100-row shape and retain a smaller, independently
+# complete recovery window.  Pagination is row-count driven, so this changes
+# transport granularity only; it cannot make a partial manifest look complete.
+_CSV_PAGE_SIZE = 100
+_CSV_FALLBACK_PAGE_SIZE = 50
 _MAX_RETRIES = 3
 _RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 
