@@ -68,7 +68,7 @@ from typing import Any, Literal, get_args
 from lawvm.core.phase_result import Finding
 from lawvm.finland.apply_op_closure_sweeps import (
     SCOPE_CONFIDENCE_EVIDENCE_AT_OP_CODE,
-    SCOPE_CONFIDENCE_SELECTED_FIX_FAMILY,
+    SCOPE_CONFIDENCE_SELECTED_FIX_FAMILIES,
     SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP_CODE,
 )
 from lawvm.tools.corpus_io import CorpusSource, load_statute_ids
@@ -410,7 +410,7 @@ def census_for_statutes(
 
 
 ScopeConfidenceDisposition = Literal["evidence", "residual"]
-SCOPE_CONFIDENCE_PRODUCER_MAP_SCHEMA = "fi.scope_confidence_producer_map.v1"
+SCOPE_CONFIDENCE_PRODUCER_MAP_SCHEMA = "fi.scope_confidence_producer_map.v2"
 
 
 @dataclass(frozen=True, slots=True)
@@ -587,7 +587,7 @@ class ProducerFamilyDelta:
 class ScopeConfidenceProducerMap:
     """Deterministic T4b map of the pre-fix population and remaining residuals."""
 
-    selected_fix_family: str
+    selected_fix_families: tuple[str, ...]
     total_before_fix: int
     evidence_count: int
     remaining_gap_count: int
@@ -624,29 +624,28 @@ class ScopeConfidenceProducerMap:
     def failed_statutes(self) -> tuple[StatuteCompileFailure, ...]:
         return self.remaining_gaps.failed_statutes
 
-    @property
-    def selected_family_delta(self) -> ProducerFamilyDelta:
-        for row in self.family_deltas:
-            if row.producer_family == self.selected_fix_family:
-                return row
-        return ProducerFamilyDelta(self.selected_fix_family, 0, 0, 0)
+    def selected_family_deltas(self) -> tuple[ProducerFamilyDelta, ...]:
+        selected = set(self.selected_fix_families)
+        return tuple(
+            row for row in self.family_deltas if row.producer_family in selected
+        )
 
     def as_jsonable(self) -> dict[str, Any]:
-        selected = self.selected_family_delta
+        selected = self.selected_family_deltas()
         return {
             "schema": self.schema,
             "finding_codes": {
                 "evidence": SCOPE_CONFIDENCE_EVIDENCE_AT_OP_CODE,
                 "remaining_gap": SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP_CODE,
             },
-            "selected_fix_family": self.selected_fix_family,
+            "selected_fix_families": list(self.selected_fix_families),
             "population": {
                 "before_fix_count": self.total_before_fix,
                 "evidence_count": self.evidence_count,
                 "remaining_gap_count": self.remaining_gap_count,
                 "drop_count": self.total_before_fix - self.remaining_gap_count,
             },
-            "selected_family_delta": selected.as_jsonable(),
+            "selected_family_deltas": [row.as_jsonable() for row in selected],
             "by_producer_family_before_fix": [list(row) for row in self.by_producer_family_before_fix],
             "by_producer_family_evidence": [list(row) for row in self.by_producer_family_evidence],
             "by_producer_family_remaining": [list(row) for row in self.by_producer_family_remaining],
@@ -740,7 +739,7 @@ def build_producer_map(
         sorted(shapes.items(), key=lambda kv: (-kv[1], kv[0]))[:TOP_SHAPE_LIMIT]
     )
     return ScopeConfidenceProducerMap(
-        selected_fix_family=SCOPE_CONFIDENCE_SELECTED_FIX_FAMILY,
+        selected_fix_families=tuple(sorted(SCOPE_CONFIDENCE_SELECTED_FIX_FAMILIES)),
         total_before_fix=len(rows),
         evidence_count=sum(evidence_family.values()),
         remaining_gap_count=len(gap_rows),

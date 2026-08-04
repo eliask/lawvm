@@ -632,15 +632,27 @@
     ],
     "total_gaps": 43
   },
-  "schema": "fi.scope_confidence_producer_map.v1",
-  "selected_family_delta": {
-    "before_fix_count": 100,
-    "drop_count": 70,
-    "evidence_count": 70,
-    "producer_family": "grammar_no_recovery",
-    "remaining_gap_count": 30
-  },
-  "selected_fix_family": "grammar_no_recovery",
+  "schema": "fi.scope_confidence_producer_map.v2",
+  "selected_family_deltas": [
+    {
+      "before_fix_count": 100,
+      "drop_count": 70,
+      "evidence_count": 70,
+      "producer_family": "grammar_no_recovery",
+      "remaining_gap_count": 30
+    },
+    {
+      "before_fix_count": 9,
+      "drop_count": 0,
+      "evidence_count": 0,
+      "producer_family": "recovered:body",
+      "remaining_gap_count": 9
+    }
+  ],
+  "selected_fix_families": [
+    "grammar_no_recovery",
+    "recovered:body"
+  ],
   "top_recurrence_shapes_before_fix": [
     {
       "count": 50,

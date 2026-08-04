@@ -543,6 +543,7 @@ def test_body_recovery_with_neutral_target_is_evidence_only() -> None:
     assert finding.kind == SCOPE_CONFIDENCE_EVIDENCE_AT_OP_CODE
     evidence = finding.detail["scope_evidence"]
     assert evidence["producer_family"] == "recovered:body"
+    assert evidence["rung_id"] == ""
     assert evidence["authorizes_replay"] is False
 
 
@@ -776,12 +777,15 @@ def test_producer_map_is_deterministic_and_top_family_drops() -> None:
     second = build_producer_map(tuple(reversed(rows))).to_json()
     assert first == second
     report = build_producer_map(rows)
-    delta = report.selected_family_delta
-    assert delta.producer_family == "grammar_no_recovery"
+    deltas = {row.producer_family: row for row in report.selected_family_deltas()}
+    assert set(deltas) == {"grammar_no_recovery", "recovered:body"}
+    delta = deltas["grammar_no_recovery"]
     assert delta.before_fix_count == 100
     assert delta.evidence_count == 70
     assert delta.remaining_gap_count == 30
     assert delta.drop_count == 70
+    assert deltas["recovered:body"].before_fix_count == 9
+    assert deltas["recovered:body"].remaining_gap_count == 9
     assert report.total_before_fix == 113
     assert report.evidence_count == 70
     assert report.remaining_gap_count == 43

@@ -343,11 +343,12 @@ def _address_detail(address: LegalAddress | None) -> dict[str, object]:
 class ScopeConfidenceEvidence:
     """Real evidence that one missing-witness op needed no scope inference.
 
-    Minted only at the post-write LS-05 audit seam: a no-recovery op's typed
+    Minted only at the post-write LS-05 audit seam: a producer-owned op's typed
     LegalOperation target and the exact ResolvedOp target consumed by apply are
     equal, either byte-for-byte or under an existing named FI address
     canonicalization (Roman-numeral part labels or the section-host heading
-    projection). It is evidence-only;
+    projection). For a recovery producer this proves transport conservation
+    only; it does not claim an explicit-source scope rung. It is evidence-only;
     it is not stored back onto the op and cannot influence target resolution.
     """
 
@@ -362,7 +363,7 @@ class ScopeConfidenceEvidence:
     source_statute: str
     canonical_target: LegalAddress
     resolved_target: LegalAddress
-    rung_id: str = "explicit_source"
+    rung_id: str | None = None
     resolver_binding: ResolverBinding | None = None
 
     def as_detail(self) -> Mapping[str, object]:
@@ -386,7 +387,7 @@ class ScopeConfidenceEvidence:
                 ScopeConfidenceEvidenceReason.CANONICAL_TARGET_RESOLVER_BOUND_EQUIVALENT:
                     "canonical_target_resolver_bound_equivalence",
             }[self.reason],
-            "rung_id": self.rung_id,
+            "rung_id": self.rung_id or "",
             "canonical_target": _address_detail(self.canonical_target),
             "resolved_target": _address_detail(self.resolved_target),
             "resolver_binding": (
@@ -773,7 +774,12 @@ def assess_scope_confidence_totality_from_facts(
                 == ScopeConfidenceEvidenceReason.CANONICAL_TARGET_RESOLVER_BOUND_EQUIVALENT
                 and facts.resolver_attempt is not None
                 and facts.resolver_attempt.binding is not None
-                else "explicit_source"
+                else (
+                    "explicit_source"
+                    if facts.provenance.producer_family
+                    == SCOPE_GAP_PRODUCER_GRAMMAR_NO_RECOVERY
+                    else None
+                )
             ),
         )
     )
