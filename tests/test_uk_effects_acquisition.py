@@ -262,5 +262,34 @@ def test_fetch_effects_for_statute_rejects_later_page_without_persisting_it(
     failure = caught.value.failure
     assert failure.page == 2
     assert failure.reason_code == "unexpected_effects_feed_root"
-    assert (dest_dir / "data.feed").read_bytes() == first_payload
+    assert not (dest_dir / "data.feed").exists()
     assert not (dest_dir / "pages" / "page-2.feed").exists()
+
+
+def test_fetch_effects_for_statute_preserves_prior_generation_on_later_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    dest_dir = tmp_path / "effects"
+    pages_dir = dest_dir / "pages"
+    pages_dir.mkdir(parents=True)
+    prior_page_one = _feed(total_pages="1", body="<entry id='prior' />")
+    prior_page_two = _feed(total_pages="2", body="<entry id='prior-two' />")
+    (dest_dir / "data.feed").write_bytes(prior_page_one)
+    (pages_dir / "page-2.feed").write_bytes(prior_page_two)
+
+    payloads = [
+        _feed(total_pages="2", body="<entry id='new' />"),
+        b"<html><body>temporary error</body></html>",
+    ]
+
+    def fake_download(_url: str) -> bytes:
+        return payloads.pop(0)
+
+    monkeypatch.setattr(effects, "_download_bytes", fake_download)
+
+    with pytest.raises(UKEffectsFeedAcquisitionError):
+        fetch_effects_for_statute("ukpga/2020/17", dest_dir)
+
+    assert (dest_dir / "data.feed").read_bytes() == prior_page_one
+    assert (pages_dir / "page-2.feed").read_bytes() == prior_page_two

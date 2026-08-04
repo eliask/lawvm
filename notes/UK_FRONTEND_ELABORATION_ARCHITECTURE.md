@@ -1676,3 +1676,14 @@ trusted as a complete feed merely because its locator was fresh. The
 production-path regression seeds a valid page one plus a cached HTML page two,
 asserts the exact failure witness, and verifies that the prior generation is
 left byte-for-byte untouched.
+
+### v121 legacy effects generations publish atomically (2026-08-05)
+
+The legacy on-disk effects pager now stages page one and every declared later
+page for a non-empty feed, publishing them only after all page payloads pass the
+feed-root gate. A failed page-two fetch therefore cannot expose a fresh page-one
+prefix or overwrite a previously complete generation; stale numbered-page
+cleanup still runs only after successful publication. Single-page and
+source-proved no-pagination feeds retain their existing immediate page-one
+witness path. Production-path regressions cover both first-generation failure
+and byte-for-byte preservation of an existing prior generation.

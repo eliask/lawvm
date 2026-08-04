@@ -1092,8 +1092,14 @@ def fetch_effects_for_statute(statute_id: str, dest_dir: Path) -> int:
             )
         )
 
-    p1_file.write_bytes(p1_data)
+    # Stage a non-empty generation until every declared page has passed the
+    # feed-root gate. Writing page one before a later page is validated can
+    # expose a partial refresh (or overwrite a prior generation) to the
+    # loader. The final writes below are deliberately the first publication
+    # point for a multi-page generation.
+    pending_pages: list[tuple[Path, bytes]] = [(p1_file, p1_data)]
     if total_pages <= 1:
+        p1_file.write_bytes(p1_data)
         _remove_stale_effect_feed_pages(pages_dir, last_page=1)
         return 1
 
@@ -1109,12 +1115,14 @@ def fetch_effects_for_statute(statute_id: str, dest_dir: Path) -> int:
             url=url,
             data=page_data,
         )
-        dest.write_bytes(page_data)
+        pending_pages.append((dest, page_data))
 
     # Only clean old numbered pages after every newly declared page has passed
     # the admission gate. A failed refresh therefore cannot destroy the prior
     # numbered-page cache, while a successful refresh cannot leave a superseded
     # page to be silently loaded alongside the new generation.
+    for path, data in pending_pages:
+        path.write_bytes(data)
     _remove_stale_effect_feed_pages(pages_dir, last_page=total_pages)
     return total_pages
 
