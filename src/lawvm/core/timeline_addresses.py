@@ -9,6 +9,7 @@ legacy module re-exports these helpers for compatibility.
 from __future__ import annotations
 
 import re as _re
+from dataclasses import dataclass
 from typing import Callable, Iterator, Optional, Tuple
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, ProvisionVersion
@@ -20,14 +21,25 @@ _LETTER_SUFFIX_LABEL_RE = _re.compile(r"^(\d+)([a-z]+)$", _re.IGNORECASE)
 STRUCTURAL_RENUMBER_SNAPSHOT_ATTR = "lawvm_structural_renumber_snapshot"
 
 
+@dataclass(frozen=True, slots=True, order=True)
+class LegalAddressSortKey:
+    """Named ordering carrier for every identity axis of a legal address.
+
+    The key is intentionally a record rather than an anonymous four-tuple:
+    callers use it only for ordering, but the fields are semantic identity
+    axes and must not become a positional carrier across the timeline seam.
+    ``order=True`` preserves the historical lexicographic tuple ordering.
+    """
+
+    path: Tuple[Tuple[str, str], ...]
+    ordinals: Tuple[Tuple[int, int], ...]
+    special: str
+    root: str
+
+
 def legal_address_sort_key(
     address: LegalAddress,
-) -> tuple[
-    Tuple[Tuple[str, str], ...],
-    Tuple[Tuple[int, int], ...],
-    str,
-    str,
-]:
+) -> LegalAddressSortKey:
     """Return a deterministic ordering key that preserves address identity.
 
     ``LegalAddress.__str__`` is a display form and intentionally omits sparse
@@ -37,11 +49,11 @@ def legal_address_sort_key(
     identity-bearing axis that the display form may omit.
     """
 
-    return (
-        address.path,
-        address.ordinals,
-        address.special.value if address.special is not None else "",
-        address.root or "",
+    return LegalAddressSortKey(
+        path=address.path,
+        ordinals=address.ordinals,
+        special=address.special.value if address.special is not None else "",
+        root=address.root or "",
     )
 
 

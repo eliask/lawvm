@@ -27,7 +27,7 @@ import pytest
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core import tree_ops
-from lawvm.core.timeline_addresses import legal_address_prefix
+from lawvm.core.timeline_addresses import LegalAddressSortKey, legal_address_prefix, legal_address_sort_key
 
 
 def _resolve_text(
@@ -168,6 +168,20 @@ def test_legal_address_prefix_preserves_ancestor_identity_axes() -> None:
     assert legal_address_prefix(address, 2) == address
     with pytest.raises(ValueError, match="outside path depth"):
         legal_address_prefix(address, 3)
+
+
+def test_legal_address_sort_key_is_named_and_order_compatible() -> None:
+    ordinary = LegalAddress(path=((_SECTION, "2"),))
+    ordinal = LegalAddress(path=((_SECTION, "2"),), ordinals=((0, 2),))
+
+    ordinary_key = legal_address_sort_key(ordinary)
+    ordinal_key = legal_address_sort_key(ordinal)
+
+    assert isinstance(ordinary_key, LegalAddressSortKey)
+    assert ordinary_key.path == ordinary.path
+    assert ordinary_key.ordinals == ()
+    assert ordinal_key.ordinals == ((0, 2),)
+    assert ordinary_key < ordinal_key
 
 
 # ---------------------------------------------------------------------------
