@@ -1516,6 +1516,64 @@ def test_load_effects_from_archive_records_missing_indexed_feed_payload() -> Non
     ]
 
 
+def test_load_effects_from_archive_ignores_pages_past_current_total_pages() -> None:
+    page_one = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom" '
+        b'xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata" '
+        b'xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation">'
+        b"<leg:totalPages>1</leg:totalPages><entry><ukm:Effect "
+        b'EffectId="current" Type="inserted" Applied="true"/>'
+        b"</entry></feed>"
+    )
+    stale_page = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom" '
+        b'xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata">'
+        b'<entry><ukm:Effect EffectId="stale" Type="inserted" '
+        b'Applied="true"/></entry></feed>'
+    )
+    page_one_locator = (
+        "https://www.legislation.gov.uk/changes/affected/ukpga/2000/10/"
+        "data.feed?results-count=50&sort=modified"
+    )
+    stale_locator = f"{page_one_locator}&page=2"
+    archive = _FakeUKArchive(
+        {page_one_locator: page_one, stale_locator: stale_page},
+        locators=[stale_locator, page_one_locator],
+    )
+    parse_rejections: list[dict[str, Any]] = []
+
+    records = load_effects_for_statute_from_archive(
+        "ukpga/2000/10",
+        archive,
+        parse_rejections_out=parse_rejections,
+    )
+
+    assert [record.effect_id for record in records] == ["current"]
+    stale_receipts = [
+        row
+        for row in parse_rejections
+        if row["rule_id"] == "uk_effect_feed_stale_page_ignored_recorded"
+    ]
+    assert stale_receipts == [
+        {
+            "rule_id": "uk_effect_feed_stale_page_ignored_recorded",
+            "family": "source_pathology",
+            "phase": "acquisition",
+            "statute_id": "ukpga/2000/10",
+            "feed_locator": stale_locator,
+            "feed_page": 2,
+            "declared_total_pages": 1,
+            "reason": (
+                "UK effect feed locator was outside the current page-one "
+                "totalPages declaration and was withheld from parsing."
+            ),
+            "blocking": False,
+            "strict_disposition": "record",
+            "quirks_disposition": "record",
+        }
+    ]
+
+
 def test_load_effects_from_archive_records_absent_feed_pages() -> None:
     archive = _FakeUKArchive({}, locators=[])
     parse_rejections: list[dict[str, Any]] = []

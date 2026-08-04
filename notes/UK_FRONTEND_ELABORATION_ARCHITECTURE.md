@@ -1614,3 +1614,15 @@ the native pager checked page roots: HTML/XHTML or other XML wrappers produce a
 blocking ``uk_effect_feed_unexpected_root_rejected`` receipt with the root name,
 locator, and bounded source preview. The parser therefore cannot silently erase
 an effect stream merely because a cached error page happens to be XML-shaped.
+
+### v116 archive feed-generation boundary (2026-08-05)
+
+Archive-backed effect loading now treats the current page-one ``totalPages``
+declaration as a bounded generation witness. Numbered locators beyond that
+declaration remain in the archive as source history but are withheld from
+parsing with a nonblocking ``uk_effect_feed_stale_page_ignored_recorded``
+receipt. The filter is conservative: it activates only for one unambiguous,
+well-formed page-one declaration and leaves ambiguous or malformed rows on the
+existing parser path, so no effect is silently discarded without an owned
+receipt. This prevents a refresh that shrinks the feed from replaying obsolete
+historical pages.

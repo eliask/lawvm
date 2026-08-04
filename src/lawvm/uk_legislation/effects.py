@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 
 from lawvm.core.diagnostic_records import diagnostic_detail
@@ -639,6 +640,89 @@ def parse_effects_from_feeds(
     )
 
 
+def _effect_feed_page_number(locator: str) -> int | None:
+    """Return a feed locator's declared page number, defaulting to page one."""
+    values = parse_qs(urlsplit(locator).query, keep_blank_values=True).get("page")
+    if not values:
+        return 1
+    if len(values) != 1 or not values[0].isdecimal():
+        return None
+    page = int(values[0])
+    return page if page >= 1 else None
+
+
+def _effect_feed_declared_page_count(data: bytes) -> int | None:
+    """Read a valid feed's page count without authorizing any effect."""
+    try:
+        root = parse_corpus_xml(data)
+    except ET.ParseError:
+        return None
+    root_name = str(root.tag).rsplit("}", 1)[-1].casefold()
+    if root_name != "feed":
+        return None
+    text = root.findtext(
+        ".//{http://www.legislation.gov.uk/namespaces/legislation}totalPages"
+    )
+    if not text or not text.strip().isdecimal():
+        return None
+    page_count = int(text.strip())
+    return page_count if page_count >= 0 else None
+
+
+def _filter_stale_effect_feed_rows(
+    statute_id: str,
+    rows: list[tuple[str, bytes | None]],
+    *,
+    parse_rejections_out: Optional[list[dict[str, Any]]],
+) -> list[tuple[str, bytes | None]]:
+    """Exclude numbered archive pages beyond the current page-one declaration.
+
+    Farchive keeps locator history, so a feed refresh cannot delete a page URL
+    whose newer response declares fewer pages. If exactly one page-one locator
+    proves a nonnegative ``totalPages`` value, later numbered locators outside
+    that generation are retained as evidence but withheld from parsing with a
+    nonblocking receipt. Ambiguous or malformed declarations leave all rows in
+    the parser so their existing diagnostics remain visible.
+    """
+    page_one_rows = [
+        (locator, data)
+        for locator, data in rows
+        if _effect_feed_page_number(locator) == 1
+    ]
+    if len(page_one_rows) != 1:
+        return rows
+    _, page_one_data = page_one_rows[0]
+    if not page_one_data:
+        return rows
+    declared_page_count = _effect_feed_declared_page_count(page_one_data)
+    if declared_page_count is None:
+        return rows
+
+    selected: list[tuple[str, bytes | None]] = []
+    for locator, data in rows:
+        page_number = _effect_feed_page_number(locator)
+        if page_number is None or page_number <= declared_page_count:
+            selected.append((locator, data))
+            continue
+        if parse_rejections_out is not None:
+            parse_rejections_out.append(
+                _uk_effect_feed_diagnostic(
+                    rule_id="uk_effect_feed_stale_page_ignored_recorded",
+                    phase="acquisition",
+                    reason=(
+                        "UK effect feed locator was outside the current page-one "
+                        "totalPages declaration and was withheld from parsing."
+                    ),
+                    blocking=False,
+                    statute_id=statute_id,
+                    feed_locator=locator,
+                    feed_page=page_number,
+                    declared_total_pages=declared_page_count,
+                )
+            )
+    return selected
+
+
 def _parse_uk_effect_savings_references(
     effect: ET._Element,
     ns: dict[str, str],
@@ -817,10 +901,20 @@ def load_effects_for_statute_from_archive(
             )
         )
 
-    feed_bytes_list: list[bytes] = []
-    feed_locators: list[str] = []
+    feed_rows: list[tuple[str, bytes | None]] = []
     for (url,) in rows:
         data = archive.get(url)
+        feed_rows.append((url, data))
+
+    feed_rows = _filter_stale_effect_feed_rows(
+        statute_id,
+        feed_rows,
+        parse_rejections_out=parse_rejections_out,
+    )
+
+    feed_bytes_list: list[bytes] = []
+    feed_locators: list[str] = []
+    for url, data in feed_rows:
         if data:
             feed_bytes_list.append(data)
             feed_locators.append(url)
