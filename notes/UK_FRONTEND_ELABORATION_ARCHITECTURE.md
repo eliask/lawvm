@@ -1382,3 +1382,15 @@ such rows (``eur/2002/1325`` and ``eur/2002/1241``); both now enumerate with
 their original titles and explicit receipts. A complete all-types acquisition
 is running separately so its terminal manifest/download counts can qualify
 the repair without turning an incomplete fetch into a corpus claim.
+
+### v98 flat-schedule numeric column carrier (2026-08-04)
+
+The same source-owned quoted-word selector now covers the flat repeal-schedule
+form ``In section 98 in column 1 of the Table ...`` (numeric as well as
+ordinal columns). It is admitted only after the flat clause has already
+matched the affected enactment and exact section/Table target; the lowering
+then carries the same unique-descendant-table proof and per-cell preimage
+checks. A real ``ukpga/2001/2`` witness pins the numeric-column form. The
+1970/9 replay therefore closes one further table-shape residual; three rows
+remain because their source clauses do not provide an explicit physical Table
+column or instead name ordinary section text.

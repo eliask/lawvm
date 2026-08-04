@@ -217,6 +217,12 @@ _UK_TABLE_COLUMN_PHRASE_RE = compile_classifier_regex(
     flags=re.I,
     classifier_id="uk_repeal_table_column_entry_group",
 )
+_UK_TABLE_COLUMN_WORDS_PHRASE_RE = compile_classifier_regex(
+    r"\b(?:(?P<ordinal>first|second|third|fourth|fifth|sixth|seventh|eighth|"
+    r"ninth|tenth)\s+column|column\s+(?P<number>\d+))\b",
+    flags=re.I,
+    classifier_id="uk_repeal_table_column_quoted_words",
+)
 _UK_TABLE_ENTRY_ANCHOR_RE = compile_classifier_regex(
     r"\b(?P<plural>entries|entry)\s+(?:for|relating\s+to)\b",
     flags=re.I,
@@ -955,6 +961,10 @@ def _uk_flat_repeal_schedule_quoted_words_text_repeal(
             end_occurrence = 0
         if not original:
             continue
+        table_cell_selector = _uk_repeal_table_column_words_text_selector(
+            clause,
+            original=original,
+        )
         matches.append(
             _UKRepealTableQuotedWordsMatch(
                 table_index=-1,
@@ -967,6 +977,7 @@ def _uk_flat_repeal_schedule_quoted_words_text_repeal(
                 enactment_cell=" ".join(enactment_context.split())[-240:],
                 extent_cell=clause,
                 enactment_match_basis=enactment_match_basis,
+                table_cell_selector=table_cell_selector,
             )
         )
     if len(matches) != 1:
@@ -989,6 +1000,7 @@ def _uk_flat_repeal_schedule_quoted_words_text_repeal(
         enactment_match_basis=flat_match.enactment_match_basis,
         occurrence=flat_match.occurrence,
         end_occurrence=flat_match.end_occurrence,
+        table_cell_selector=flat_match.table_cell_selector,
     )
 
 
@@ -1229,10 +1241,13 @@ def _uk_repeal_table_column_words_text_selector(
         or re.search(r"\bthe\s+words?\b", text, flags=re.I) is None
     ):
         return None
-    column_matches = tuple(_UK_SOURCE_ENTRY_COLUMN_RE.finditer(text))
+    column_matches = tuple(_UK_TABLE_COLUMN_WORDS_PHRASE_RE.finditer(text))
     if len(column_matches) != 1:
         return None
-    column_index = _uk_ordinal_to_int(column_matches[0].group("ordinal"))
+    column_match = column_matches[0]
+    column_index = _uk_ordinal_to_int(
+        column_match.group("ordinal") or column_match.group("number") or ""
+    )
     if column_index is None or column_index < 1:
         return None
     # The quoted-word parser is the authority for the spelling.  Require one

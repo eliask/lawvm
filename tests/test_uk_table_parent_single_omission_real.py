@@ -156,6 +156,10 @@ def test_real_explicit_column_quoted_repeals_carry_nested_table_selectors() -> N
             2,
             ("Schedule 13;", "Schedule 13A, paragraphs 11, 12 and 13;"),
         ),
+        "key-8a22621b18fe117e43b6d7d040070096": (
+            1,
+            ("Sections 23(4) and 49(4) of the Capital Allowances Act 1990",),
+        ),
     }
     with Farchive(_DB_PATH, readonly=True) as archive:
         effects = load_effects_for_statute_from_archive("ukpga/1970/9", archive)
