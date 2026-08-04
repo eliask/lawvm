@@ -231,6 +231,12 @@ bound to `6fd330fbe`. The source manifest is unchanged:
   `PIT_VERSION_EMITTED`, 59 `REPLAY_FAILED`, 34 `NO_CANONICAL_OPERATION`, 12
   `LANDED_WRITE_NO_PIT_VERSION`, 4 `OPERATION_FAILED`, and 4 `NOT_INDEXED`. The exact artifact
   SHA-256 is `f2c7cebb3008beef18eb3283c9cc93e855dd09078bb458296dcb990efad38355`.
+* **Fallback source-witness refresh (2026-08-04; `52f9cb298`):** the same production counts and
+  replay/PIT partition were regenerated as `fi_fallback_coverage_census.v3` with
+  `--replay-impact --workers 4 --replay-workers 2` under a 16 GiB cgroup. All 499 load-bearing
+  rows carry the bounded `grammar_decline_evidence` source witness (maximum 400 characters; 299
+  are explicitly truncated). The JSON artifact is intentionally kept outside the repository;
+  its SHA-256 is `d29f11a677505f7927e8dc2cc73abbf5977c8ad36ecaebd2c9956f92d07db9b0`.
 
 The structural decision remains family-first: only the exact single-section bridge was promoted;
 the high-impact insertion and cross-verb ranges/lists remain heterogeneous source-language
