@@ -36,6 +36,7 @@ import time
 import xml.etree.ElementTree as ET
 import zlib
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Optional
 from urllib.error import HTTPError, URLError
@@ -77,6 +78,43 @@ _TTL_EFFECTS = 300 * 86400
 
 _DEFAULT_ARCHIVE = Path(__file__).resolve().parents[3] / "data" / "uk_legislation.farchive"
 UKActRow = dict[str, str]
+
+
+@dataclass(frozen=True, slots=True)
+class UKCorpusEnumerationFailure:
+    """Evidence for a corpus CSV enumeration that could not be completed.
+
+    A partial CSV walk is not a valid corpus manifest: treating a transport
+    failure or malformed page as the end of pagination silently narrows the
+    legal source universe.  Keep the load-bearing acquisition context on the
+    typed failure so callers can report or retry it without re-running the
+    crawl (AGENTS.md \u00a71.10 and \u00a72.7).
+    """
+
+    act_type: str
+    page: int
+    url: str
+    reason: str
+    http_status: int | None
+    partial_count: int
+
+
+class UKCorpusEnumerationError(RuntimeError):
+    """Raised when a UK act-type CSV enumeration is not source-complete."""
+
+    def __init__(self, failure: UKCorpusEnumerationFailure) -> None:
+        self.failure = failure
+        status = (
+            f"http_status={failure.http_status}"
+            if failure.http_status is not None
+            else "http_status=unknown"
+        )
+        super().__init__(
+            "UK corpus enumeration incomplete: "
+            f"type={failure.act_type!r} page={failure.page} "
+            f"partial_count={failure.partial_count} {status} "
+            f"reason={failure.reason}; url={failure.url}"
+        )
 
 
 def _missing_enacted_locator(act_id: str) -> str:
@@ -216,15 +254,26 @@ def _is_stale(archive: Farchive, url: str, ttl: float) -> bool:
     return (time.time() - last.timestamp()) > ttl
 
 
-def _parse_csv_acts(act_type: str, data: bytes) -> list[UKActRow]:
+def _parse_csv_acts(
+    act_type: str,
+    data: bytes,
+    *,
+    strict: bool = False,
+) -> list[UKActRow]:
     text = data.decode("utf-8-sig", errors="replace")
     acts: list[UKActRow] = []
-    for row in csv.DictReader(io.StringIO(text)):
+    reader = csv.DictReader(io.StringIO(text))
+    for row_index, row in enumerate(reader, start=2):
         year = (row.get("YEAR") or row.get("Year") or "").strip()
         num = (row.get("NUMBER") or row.get("Number") or "").strip()
         title = (row.get("TITLE") or row.get("Title") or "").strip()
         if year and num:
             acts.append({"type": act_type, "year": year, "num": num, "title": title})
+        elif strict and any(str(value or "").strip() for value in row.values()):
+            raise ValueError(
+                f"row {row_index} is missing YEAR or NUMBER; "
+                f"fields={sorted(str(key) for key in row if key is not None)}"
+            )
     return acts
 
 
@@ -233,13 +282,70 @@ def _enumerate_type(act_type: str, http: _HTTP) -> list[UKActRow]:
     page = 1
     while True:
         url = f"{_LEG_BASE}/{act_type}/data.csv?results-count={_CSV_PAGE_SIZE}&page={page}"
-        data = http.get(url)
-        if not data:
-            break
-        acts = _parse_csv_acts(act_type, data)
+        data, status = http.get_with_status(url)
+        if data is None:
+            raise UKCorpusEnumerationError(
+                UKCorpusEnumerationFailure(
+                    act_type=act_type,
+                    page=page,
+                    url=url,
+                    reason="page_payload_unavailable",
+                    http_status=status,
+                    partial_count=len(all_acts),
+                )
+            )
+        if status is not None and status != 200:
+            raise UKCorpusEnumerationError(
+                UKCorpusEnumerationFailure(
+                    act_type=act_type,
+                    page=page,
+                    url=url,
+                    reason="unexpected_http_status",
+                    http_status=status,
+                    partial_count=len(all_acts),
+                )
+            )
+        try:
+            header = next(csv.reader(io.StringIO(data.decode("utf-8-sig", errors="replace"))), [])
+        except csv.Error as exc:
+            raise UKCorpusEnumerationError(
+                UKCorpusEnumerationFailure(
+                    act_type=act_type,
+                    page=page,
+                    url=url,
+                    reason=f"csv_header_parse_failed:{exc}",
+                    http_status=status,
+                    partial_count=len(all_acts),
+                )
+            ) from exc
+        normalized_header = {str(field).strip().upper() for field in header}
+        if not {"YEAR", "NUMBER"}.issubset(normalized_header):
+            raise UKCorpusEnumerationError(
+                UKCorpusEnumerationFailure(
+                    act_type=act_type,
+                    page=page,
+                    url=url,
+                    reason="csv_header_missing_year_or_number",
+                    http_status=status,
+                    partial_count=len(all_acts),
+                )
+            )
+        try:
+            acts = _parse_csv_acts(act_type, data, strict=True)
+        except ValueError as exc:
+            raise UKCorpusEnumerationError(
+                UKCorpusEnumerationFailure(
+                    act_type=act_type,
+                    page=page,
+                    url=url,
+                    reason=f"csv_row_invalid:{exc}",
+                    http_status=status,
+                    partial_count=len(all_acts),
+                )
+            ) from exc
         all_acts.extend(acts)
         if len(acts) < _CSV_PAGE_SIZE:
-            break
+            return all_acts
         page += 1
     return all_acts
 

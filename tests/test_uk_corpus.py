@@ -6,6 +6,8 @@ import json
 from types import SimpleNamespace
 from typing import Any, cast
 
+import pytest
+
 from lawvm.tools import uk_corpus as acquire_uk_corpus
 
 
@@ -70,6 +72,78 @@ class _FakeHTTP:
         if status >= 200 and status < 300:
             return b"<xml>" + b"y" * 128 + b"</xml>", status
         return None, status
+
+
+def _csv_page(*rows: tuple[str, str, str]) -> bytes:
+    lines = ["YEAR,NUMBER,TITLE"]
+    lines.extend(",".join(row) for row in rows)
+    return ("\n".join(lines) + "\n").encode()
+
+
+def test_enumerate_type_accepts_a_complete_short_csv_page() -> None:
+    url = f"{acquire_uk_corpus._LEG_BASE}/ukpga/data.csv?results-count=500&page=1"
+    http = _FakeHTTP(
+        {url: 200},
+        data_by_url={url: _csv_page(("2020", "1", "One Act"))},
+    )
+
+    assert acquire_uk_corpus._enumerate_type("ukpga", cast(Any, http)) == [
+        {"type": "ukpga", "year": "2020", "num": "1", "title": "One Act"}
+    ]
+
+
+def test_enumerate_type_rejects_an_unavailable_page_instead_of_truncating(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(acquire_uk_corpus, "_CSV_PAGE_SIZE", 2)
+    page_one = f"{acquire_uk_corpus._LEG_BASE}/ukpga/data.csv?results-count=2&page=1"
+    page_two = f"{acquire_uk_corpus._LEG_BASE}/ukpga/data.csv?results-count=2&page=2"
+    http = _FakeHTTP(
+        {page_one: 200, page_two: 503},
+        data_by_url={
+            page_one: _csv_page(("2020", "1", "One"), ("2020", "2", "Two")),
+        },
+    )
+
+    try:
+        acquire_uk_corpus._enumerate_type("ukpga", cast(Any, http))
+    except acquire_uk_corpus.UKCorpusEnumerationError as exc:
+        assert exc.failure == acquire_uk_corpus.UKCorpusEnumerationFailure(
+            act_type="ukpga",
+            page=2,
+            url=page_two,
+            reason="page_payload_unavailable",
+            http_status=503,
+            partial_count=2,
+        )
+    else:
+        raise AssertionError("an unavailable page must not be treated as pagination end")
+
+
+def test_enumerate_type_rejects_non_csv_payload() -> None:
+    url = f"{acquire_uk_corpus._LEG_BASE}/ukpga/data.csv?results-count=500&page=1"
+    http = _FakeHTTP(
+        {url: 200},
+        data_by_url={url: b"<html><body>temporary error</body></html>"},
+    )
+
+    with pytest.raises(acquire_uk_corpus.UKCorpusEnumerationError) as caught:
+        acquire_uk_corpus._enumerate_type("ukpga", cast(Any, http))
+
+    assert caught.value.failure.reason == "csv_header_missing_year_or_number"
+
+
+def test_enumerate_type_rejects_rows_missing_identity_columns() -> None:
+    url = f"{acquire_uk_corpus._LEG_BASE}/ukpga/data.csv?results-count=500&page=1"
+    http = _FakeHTTP(
+        {url: 200},
+        data_by_url={url: b"YEAR,NUMBER,TITLE\n2020,,Missing number\n"},
+    )
+
+    with pytest.raises(acquire_uk_corpus.UKCorpusEnumerationError) as caught:
+        acquire_uk_corpus._enumerate_type("ukpga", cast(Any, http))
+
+    assert caught.value.failure.reason.startswith("csv_row_invalid:row 2")
 
 
 def test_do_affecting_marks_missing_laws_and_skips_retry(monkeypatch) -> None:
