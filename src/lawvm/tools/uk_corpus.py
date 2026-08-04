@@ -897,6 +897,15 @@ def _fetch_effects_pages(
             http_status=http_status,
             fetched_pages=(),
         )
+    root_name = str(root.tag).rsplit("}", 1)[-1].casefold()
+    if root_name != "feed":
+        fail(
+            page=1,
+            url=p1_url,
+            reason="page_root_not_feed",
+            http_status=http_status,
+            fetched_pages=(),
+        )
     el = root.find(f".//{ns}")
     if el is None or not el.text:
         fail(
@@ -996,12 +1005,21 @@ def _fetch_effects_pages(
                 fetched_pages=fetched_pages,
             )
         try:
-            ET.fromstring(pdata)
+            page_root = ET.fromstring(pdata)
         except ET.ParseError as exc:
             fail(
                 page=p,
                 url=purl,
                 reason=f"page_xml_parse_failed:{exc}",
+                http_status=page_status,
+                fetched_pages=fetched_pages,
+            )
+        page_root_name = str(page_root.tag).rsplit("}", 1)[-1].casefold()
+        if page_root_name != "feed":
+            fail(
+                page=p,
+                url=purl,
+                reason="page_root_not_feed",
                 http_status=page_status,
                 fetched_pages=fetched_pages,
             )

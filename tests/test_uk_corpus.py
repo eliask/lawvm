@@ -1124,6 +1124,48 @@ def test_fetch_effects_pages_rejects_missing_page_instead_of_returning_partial_s
     assert not archive.has(page_two_url)
 
 
+def test_fetch_effects_pages_rejects_well_formed_non_feed_later_page() -> None:
+    act_type, year, number = "ukpga", "2020", "19"
+    feed_url = (
+        f"{acquire_uk_corpus._LEG_BASE}/changes/affected/{act_type}/{year}/{number}/"
+        "data.feed?results-count=50&sort=modified"
+    )
+    page_two_url = f"{feed_url}&page=2"
+    feed = (
+        b'<feed xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation">'
+        b"<leg:totalPages>2</leg:totalPages></feed>"
+    )
+    archive = _FakeArchive()
+    http = _FakeHTTP(
+        {feed_url: 200, page_two_url: 200},
+        data_by_url={
+            feed_url: feed,
+            page_two_url: b"<html><body>temporary error</body></html>",
+        },
+    )
+
+    with pytest.raises(acquire_uk_corpus.UKEffectsPaginationError) as caught:
+        acquire_uk_corpus._fetch_effects_pages(
+            act_type,
+            year,
+            number,
+            cast(Any, archive),
+            cast(Any, http),
+            force=True,
+        )
+
+    assert caught.value.failure == acquire_uk_corpus.UKEffectsPaginationFailure(
+        statute_id="ukpga/2020/19",
+        page=2,
+        url=page_two_url,
+        reason="page_root_not_feed",
+        http_status=200,
+        fetched_pages=(1,),
+    )
+    assert archive.has(feed_url)
+    assert not archive.has(page_two_url)
+
+
 def test_fetch_effects_pages_accepts_source_proved_empty_feed() -> None:
     act_type, year, number = "ukpga", "2026", "27"
     feed_url = (

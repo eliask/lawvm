@@ -1593,3 +1593,14 @@ pages, and archive-backed effect locators request an explicit ``ORDER BY
 locator`` so feed iteration never depends on filesystem or SQLite row order.
 Production-path tests cover bounded stale-page cleanup and the
 ``page-2``/``page-10`` ordering witness.
+
+### v114 native pager Atom-root gate (2026-08-05)
+
+The native ``uk-corpus`` effects pager now requires every fetched page—not
+only page one—to have an Atom ``feed`` root before it can be cached. A
+well-formed HTML/XHTML document is still XML, but it is not an effects feed and
+must remain a typed ``page_root_not_feed`` pagination failure. The gate is
+applied after the page-specific HTTP/parse checks and before ``_store_if_new``;
+the already validated predecessor remains visible while the invalid page is
+absent. A production-path regression covers a 200 wrong-root later page and
+asserts the exact failure carrier and cache boundary.
