@@ -58,6 +58,7 @@ from lawvm.substrate.certificate_checker import (
     CertificateEnvelopeViolationCode,
     check_certificate_bundle,
 )
+from lawvm.substrate import certificate_checker as substrate_certificate_checker
 
 _CORPUS = Path("data/finlex.farchive")
 _corpus_skip = pytest.mark.skipif(
@@ -357,6 +358,101 @@ def test_registry_rows_shape_and_invariants() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Independent checker policy disposition tests
+# ---------------------------------------------------------------------------
+
+
+def _pinned_policy_for_checker_tests() -> substrate_certificate_checker._PinnedDiagnosticPolicy:
+    violations: list[substrate_certificate_checker.CertificateEnvelopeViolation] = []
+    policy = substrate_certificate_checker._pin_diagnostic_policy(
+        {"profile_id": "test.profile"},
+        {
+            "schema": "lawvm.diagnostic_registry.v0",
+            "rows": [
+                {
+                    "code": "TEST.MANUAL_FRONTIER",
+                    "allowed_residual_kinds": ["manual_frontier"],
+                    "profile_disposition": {"test.profile": "blocks"},
+                    "deprecated_aliases": [],
+                }
+            ],
+        },
+        {"profile": {"profile_id": "test.profile"}},
+        violations,
+    )
+    assert violations == []
+    assert policy is not None
+    return policy
+
+
+def test_independent_checker_uses_pinned_registry_for_residual_disposition() -> None:
+    policy = _pinned_policy_for_checker_tests()
+    violations: list[substrate_certificate_checker.CertificateEnvelopeViolation] = []
+    substrate_certificate_checker._check_residual_summary(
+        {
+            "residual_summary": {
+                "blocking_count": 0,
+                "qualified_count": 0,
+                "observation_count": 1,
+                "frontier_count": 1,
+                "by_kind": {"manual_frontier": 1},
+            }
+        },
+        [
+            {
+                "diagnostic_code": "TEST.MANUAL_FRONTIER",
+                "kind": "manual_frontier",
+                "profile_effect": {"test.profile": "permits"},
+                "finding_refs": [],
+            }
+        ],
+        [],
+        policy,
+        violations,
+    )
+    assert any(
+        item.code is CertificateEnvelopeViolationCode.PROFILE_DISPOSITION_MISMATCH
+        for item in violations
+    )
+
+
+def test_independent_checker_rejects_unregistered_and_wrong_residual_kind() -> None:
+    policy = _pinned_policy_for_checker_tests()
+    violations: list[substrate_certificate_checker.CertificateEnvelopeViolation] = []
+    substrate_certificate_checker._check_residual_summary(
+        {
+            "residual_summary": {
+                "blocking_count": 2,
+                "qualified_count": 0,
+                "observation_count": 0,
+                "frontier_count": 0,
+                "by_kind": {"other": 2},
+            }
+        },
+        [
+            {
+                "diagnostic_code": "TEST.MANUAL_FRONTIER",
+                "kind": "other",
+                "profile_effect": {"test.profile": "blocks"},
+                "finding_refs": [],
+            },
+            {
+                "diagnostic_code": "UNKNOWN.CODE",
+                "kind": "other",
+                "profile_effect": {"test.profile": "blocks"},
+                "finding_refs": [],
+            },
+        ],
+        [],
+        policy,
+        violations,
+    )
+    codes = {item.code for item in violations}
+    assert CertificateEnvelopeViolationCode.RESIDUAL_KIND_MISMATCH in codes
+    assert CertificateEnvelopeViolationCode.UNREGISTERED_DIAGNOSTIC in codes
+
+
+# ---------------------------------------------------------------------------
 # Real-corpus bundle (482/2024 — fixed-term with extension)
 # ---------------------------------------------------------------------------
 
@@ -373,6 +469,32 @@ def bundle_482(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 def _envelope(bundle_dir: Path) -> JsonObj:
     return json.loads((bundle_dir / "certificate.json").read_text(encoding="utf-8"))
+
+
+@_corpus_skip
+def test_independent_checker_rejects_row_authored_profile_effect(
+    bundle_482: Path, tmp_path: Path
+) -> None:
+    blocked = _blocked_bundle(bundle_482, tmp_path / "blocked_witness")
+    residual_path = blocked / "residue/residuals.jsonl"
+    rows = [
+        json.loads(line)
+        for line in residual_path.read_text(encoding="utf-8").splitlines()
+        if line
+    ]
+    target = next(
+        row for row in rows if row["profile_effect"].get(PROFILE_ID) == "blocks"
+    )
+    target["profile_effect"][PROFILE_ID] = "permits"
+    residual_path.write_text(
+        "\n".join(canonical_json_bytes(row).decode("ascii") for row in rows) + "\n",
+        encoding="utf-8",
+    )
+
+    result = check_certificate_bundle(blocked)
+
+    assert result.status is CertificateEnvelopeCheckStatus.INVALID
+    assert result.has_code(CertificateEnvelopeViolationCode.PROFILE_DISPOSITION_MISMATCH)
 
 
 def _blocked_bundle(bundle_482: Path, destination: Path) -> Path:
