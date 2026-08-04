@@ -333,9 +333,6 @@ def _fetch_effects_pages_for_statute(
         # complete to the single-statute CLI.
         return 0, parse_error or "malformed_effects_feed"
 
-    _store_if_new(archive, p1_url, data, "xml")
-    pages_fetched = 1
-
     el = root.find(".//{http://www.legislation.gov.uk/namespaces/legislation}totalPages")
     page_count_text = (el.text or "").strip() if el is not None else ""
     if not page_count_text:
@@ -344,9 +341,12 @@ def _fetch_effects_pages_for_statute(
         try:
             total_pages = int(page_count_text)
         except (TypeError, ValueError):
-            return pages_fetched, "invalid_effects_page_count"
+            return 0, "invalid_effects_page_count"
         if total_pages < 0:
-            return pages_fetched, "invalid_effects_page_count"
+            return 0, "invalid_effects_page_count"
+
+    _store_if_new(archive, p1_url, data, "xml")
+    pages_fetched = 1
 
     for p in range(2, total_pages + 1):
         purl = f"{p1_url}&page={p}"

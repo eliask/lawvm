@@ -628,6 +628,38 @@ def test_acquire_statute_rejects_unavailable_effects_page(monkeypatch) -> None:
     assert not any("page=2" in locator for locator, _ in archive.store_calls)
 
 
+@pytest.mark.parametrize("page_count", ["not-a-number", "-1"])
+def test_acquire_statute_rejects_invalid_effects_page_count(
+    monkeypatch,
+    page_count: str,
+) -> None:
+    archive = _FakeArchive()
+
+    def fake_get(
+        url: str,
+        delay: float = 0.5,
+        last_time: list[float] | None = None,
+    ) -> tuple[bytes, int]:
+        del delay, last_time
+        if "data.feed" in url:
+            return (
+                (
+                    "<feed><totalPages xmlns=\"http://www.legislation.gov.uk/"
+                    f'namespaces/legislation\">{page_count}</totalPages></feed>'
+                ).encode(),
+                200,
+            )
+        return b"<Legislation>" + (b"x" * 100) + b"</Legislation>", 200
+
+    monkeypatch.setattr("lawvm.uk_legislation.uk_acquire._http_get", fake_get)
+
+    report = acquire_statute("ukpga/2020/17", archive)
+
+    assert report.effects_error == "invalid_effects_page_count"
+    assert report.effects_pages_fetched == 0
+    assert not any("data.feed" in locator for locator, _ in archive.store_calls)
+
+
 def test_acquire_statute_no_errors_when_all_cached(monkeypatch) -> None:
     import datetime
 
