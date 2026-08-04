@@ -1459,3 +1459,13 @@ also rejected as ``invalid_effects_page_count``. The page-2 production-path
 regression preserves the fetched first page for resumability, records the
 blocking error, and proves that the missing page is not fabricated or counted
 as fetched.
+
+### v104 single-statute per-page feed validation (2026-08-05)
+
+Every effects page in the legacy single-statute path now has to parse as an
+Atom ``feed`` before it is stored or counted. A 200 response containing HTML,
+or a later page with malformed XML, remains a typed
+``unexpected_effects_feed_root`` or ``malformed_effects_feed`` error rather
+than becoming cached source state. The production regression drives a
+200/HTML page through the declared page-2 path and proves that only the
+validated first page is retained.
