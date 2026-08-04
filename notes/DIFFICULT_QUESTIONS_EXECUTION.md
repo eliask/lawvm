@@ -290,7 +290,7 @@ adding those would be a new group compiler, not a harmless promotion of the evid
   remains blocking until a typed annex source is admitted; resolving it from the attachment or
   a guessed section path would be an unauthorized XML fallback.
 
-## Current-head identity/timeline refresh (2026-08-04; `312c40d44`)
+## Current-head identity/timeline refresh (2026-08-04; `312c40d44`, historical)
 
 The full frozen FI `legal_pit` benchmark was rerun at LawVM commit `312c40d44` against the
 same `data/finland/bench_corpus.csv` manifest (`1e42b9c1b2c30c7abe1af2cdb29c695fb5bfb2b450f0831bd85941e1563ca8c8`).
@@ -313,6 +313,26 @@ are not semantic rollbacks: current replay reduces missing/extra sections for 20
 187/127 to 148/83 and for 1734/4-000 from 296/54 to 180/69, bringing previously suppressed
 identity paths into the compared population. The denominator shift is retained as evidence;
 no oracle-driven revert is authorized.
+
+The same frozen run was repeated after the unscoped-chapter-repeal parent-landing repair at
+LawVM commit `b72fa4bd4`. The bounded 8-worker run again covered 3,544 scored statutes, one
+`NO_TRUTH` exclusion (`2017/368`), and the same typed crash (`1998/238` →
+`2000/588:fi_cross_act_commencement_target_unqualified`). Mean structural error remains
+2.67%, structural accuracy 97.33%, with 2,459 perfect rows, 2,485 at least 99%, 2,901 at
+least 95%, and 328 below 90%; Levenshtein is 99.44%. The complete log SHA-256 is
+`5081612973c7478334329851310b80f837dca17df5d192ced8744b4dddfc31c0`.
+
+Saved artifacts (run label `current-head-20260804-b72fa4bd4-legal-pit`) are bound by SHA-256:
+CSV `3b47f85d89ebcad5a736565065b7d7ba70d0a25333a5ec9ec099305e0ad5ac02`, evidence
+`4e0824eacae765905a024b648234e97a3ec28c3795f1bec64ffc6c176153becd`, diagnostics
+`94a1eb3e72e670eafde29dab42670aa5ddf57ecca392421da05d8e7dec7f8f19`.
+
+Only eight scored rows changed against the immediately preceding saved run. Structural
+similarity falls on those rows because the repaired timeline now removes a stale parent
+landing from the compared population; full-text similarity improves on each changed row.
+This is a denominator/identity-boundary change, not an oracle-driven rollback. The direct
+real-corpus witness is `2002/1290`: its `2026/49` unscoped repeal now emits a qualified
+`part:3/chapter:7` timeline operation and no longer leaves chapter 7 materialized.
 
 ## Current-head performance seam (2026-08-04; pre-commit `aa6d29ad8`)
 
