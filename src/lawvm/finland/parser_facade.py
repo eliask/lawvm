@@ -16,6 +16,7 @@ from lawvm.finland.johtolause.grammar.diff import (
 from lawvm.finland.johtolause.surface_model import SurfaceClause
 from lawvm.finland.johtolause.lexicon import Token
 from lawvm.core.regex_safety import compile_classifier_regex
+from lawvm.substrate.canonical_json import JsonValue
 
 ParserLaneId = str  # grammar_owned | legacy_reference_fallback | old_parser_forced
 
@@ -56,7 +57,7 @@ class GrammarDeclineEvidence:
         if self.token_index is not None and self.token_index < 0:
             raise ValueError("grammar decline token index must be non-negative")
 
-    def to_detail(self) -> dict[str, object]:
+    def to_detail(self) -> dict[str, JsonValue]:
         """Project the carrier into a JSON/report detail row."""
         return {
             "reason": self.reason,
