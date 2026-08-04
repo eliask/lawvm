@@ -253,17 +253,9 @@ class SourcePathology:
                 target_label=target_label,
                 detail=detail_payload,
             )
-        if code in {"EMPTY_OPERATIVE_BODY", "fi_amendment_selection_source_artifact_missing"}:
-            return cls(
-                code=code,
-                message=message,
-                source_statute=source_statute,
-                target_label=target_label,
-                detail=detail_payload,
-            )
         raise ValueError(
-            "SourcePathology.from_internal_detail requires explicit neutral target_unit_kind "
-            "for structural pathologies"
+            "SourcePathology.from_internal_detail requires the explicit neutral "
+            "target_unit_kind field (use an empty string for a scope-less pathology)"
         )
 
     @classmethod

@@ -1756,7 +1756,7 @@ class TestCompileResultPathologyCarriers:
             frozen_detail["extra"] = "blocked"
 
     def test_source_pathology_from_internal_detail_requires_neutral_scope(self) -> None:
-        with pytest.raises(ValueError, match="requires explicit neutral target_unit_kind"):
+        with pytest.raises(ValueError, match="requires the explicit neutral target_unit_kind"):
             SourcePathology.from_internal_detail(
                 source_statute="2024/1",
                 detail={
@@ -1798,16 +1798,29 @@ class TestCompileResultPathologyCarriers:
         assert pathology.target_label == "3"
         assert pathology.detail == {"target_kind": "L"}
 
-    def test_source_pathology_from_internal_detail_keeps_explicit_non_structural_case(self) -> None:
+    def test_source_pathology_from_internal_detail_keeps_explicit_scope_less_case(self) -> None:
         pathology = SourcePathology.from_internal_detail(
             source_statute="2024/1",
             detail={
                 "code": "EMPTY_OPERATIVE_BODY",
                 "message": "test",
+                "target_unit_kind": "",
                 "target_label": "2024/1",
             },
         )
         assert pathology.target_unit_kind == ""
+
+    def test_source_pathology_from_internal_detail_does_not_allow_frontend_code_compatibility(
+        self,
+    ) -> None:
+        with pytest.raises(ValueError, match="requires the explicit neutral target_unit_kind"):
+            SourcePathology.from_internal_detail(
+                source_statute="2024/1",
+                detail={
+                    "code": "fi_amendment_selection_source_artifact_missing",
+                    "message": "source XML bytes missing",
+                },
+            )
 
     def test_compile_failure_carries_neutral_target_unit_kind(self) -> None:
         failure = CompileFailure(
