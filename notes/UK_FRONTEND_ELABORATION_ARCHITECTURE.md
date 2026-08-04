@@ -1469,3 +1469,11 @@ or a later page with malformed XML, remains a typed
 than becoming cached source state. The production regression drives a
 200/HTML page through the declared page-2 path and proves that only the
 validated first page is retained.
+
+### v105 invalid page-count non-persistence (2026-08-05)
+
+The same pager validates ``totalPages`` before persisting page 1. Non-numeric
+and negative counts therefore produce ``invalid_effects_page_count`` without
+leaving an invalid feed in the archive. Parameterized production-path tests
+cover both malformed count shapes and assert zero effects pages were fetched
+or stored.
