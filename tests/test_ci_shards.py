@@ -948,6 +948,15 @@ def test_test_shard_maps_evidence_inputs_and_parser_sensor_to_direct_owners() ->
     }
 
 
+def test_test_shard_maps_uk_broad_baseline_to_its_production_consumers() -> None:
+    module = _load_test_shard_module()
+
+    assert module.affected_shards(["scripts/uk_broad_baseline.py"]) == [
+        "finland_replay_rules",
+        "uk",
+    ]
+
+
 def test_test_shard_maps_nested_test_paths_by_relative_test_name() -> None:
     module = _load_test_shard_module()
 

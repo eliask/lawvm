@@ -1712,6 +1712,11 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
         "core_ir_contracts",
         "tools_bench_inventory",
     ),
+    # The broad UK baseline is a UK replay diagnostic producer and its D10
+    # classification audit is exercised by the shared Finland guard-liveness
+    # consumer test. Keep both direct owners in the affected closure so a
+    # JSON/report-waist change cannot bypass either production lane.
+    "scripts/uk_broad_baseline.py": ("finland_replay_rules", "uk"),
     "scripts/test_shard.py": ("tools_audit_release",),
     "scripts/test_shard.sh": ("tools_audit_release",),
     "scripts/release_hygiene.sh": ("tools_audit_release",),
