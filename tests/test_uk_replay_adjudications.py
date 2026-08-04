@@ -922,6 +922,38 @@ def test_replay_blocks_non_object_rewrite_witness_sidecar() -> None:
     assert adjudications[0].detail["reason"] == "non_object_payload"
 
 
+def test_replay_blocks_malformed_rewrite_witness_typed_shape() -> None:
+    """Required top-level keys do not authorize malformed nested JSON shape."""
+
+    witness_payload = {
+        "effect_witness": {},
+        "extraction_witness": {},
+        "target_expansion_witness": {},
+        "text_rewrite_witness": [],
+    }
+    op = LegalOperation(
+        op_id="uk-test-malformed-rewrite-witness-shape",
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("section", "1"),)),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="Section one.", occurrence=0),
+            replacement="Changed.",
+        ),
+        source=_source(),
+        sequence=1,
+        provenance_tags=("rewrite_witness:" + json.dumps(witness_payload),),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(_base_statute(), [op], adjudications_out=adjudications)
+
+    assert replayed == _base_statute()
+    assert len(adjudications) == 1
+    assert adjudications[0].kind == "uk_replay_malformed_rewrite_witness_provenance"
+    assert adjudications[0].detail["reason"] == "invalid_typed_shape:AttributeError"
+
+
 def test_replay_keeps_valid_fragment_substitution_fallback() -> None:
     """A well-formed fragment carrier remains the explicitly owned recovery lane."""
 
