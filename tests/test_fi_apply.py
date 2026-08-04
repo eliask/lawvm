@@ -3704,12 +3704,22 @@ def test_emit_section_snapshot_reuses_replay_owned_subsection_lineage_without_ba
     section_snapshot = next(
         op
         for op in lo_ops
-        if op.op_id == "snapshot_section_1" and op.source is not None and op.source.statute_id == "2021/1242"
+        if op.target.path == (("chapter", "12"), ("section", "1"))
+        and op.source is not None
+        and op.source.statute_id == "2021/1242"
     )
     assert section_snapshot.action is StructuralAction.REPLACE
     assert section_snapshot.target.path == (("chapter", "12"), ("section", "1"))
     assert section_snapshot.source is not None
     assert section_snapshot.source.statute_id == "2021/1242"
+    assert section_snapshot.op_id.startswith("snapshot_section_1")
+    assert section_snapshot.op_id != "snapshot_section_1"
+    assert any(
+        op.op_id == "snapshot_section_1"
+        and op.source is not None
+        and op.source.statute_id == "1999/416"
+        for op in lo_ops
+    )
     assert not any(
         op.op_id == "snapshot_subsection_1_from_section_1"
         and op.source is not None
