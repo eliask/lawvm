@@ -153,6 +153,9 @@ _ZOMBIE_LOCAL_TEXT_STRUCTURAL_TAGS: frozenset[str] = frozenset(
     }
 )
 _ZOMBIE_LOCAL_TEXT_SKIP_TAGS: frozenset[str] = frozenset({"pnumber", "number", "title", "commentaryref"})
+_ORACLE_ALL_DESCENDANTS_ZOMBIE_RULE_ID = (
+    "uk_oracle_all_structural_descendants_zombie_elided"
+)
 
 # ---------------------------------------------------------------------------
 # Parsing helpers
@@ -1530,7 +1533,45 @@ def _is_zombie(el: ET._Element, force_active: bool = False, pit_date: Optional[s
                     break
         if not has_active:
             return True
+
+    # A container can carry ordinary heading/number text while every legal
+    # descendant is already a repealed shell.  The local-dot test above cannot
+    # see through structural wrappers (for example a Part containing only
+    # repealed Pblocks), so do the same narrow descendant proof explicitly.
+    # This is a source-projection classification only: it removes no live
+    # descendant and never grants replay authority.
+    structural_children = tuple(
+        child
+        for child in el
+        if _tag(child).lower() in _ZOMBIE_LOCAL_TEXT_STRUCTURAL_TAGS
+    )
+    if structural_children and all(
+        _is_zombie(child, False, pit_date) for child in structural_children
+    ):
+        return True
     return False
+
+
+def _all_structural_descendants_zombie(
+    el: ET._Element,
+    *,
+    pit_date: Optional[str],
+) -> bool:
+    """Return whether a wrapper has only zombie legal descendants.
+
+    Kept separate from :func:`_is_zombie` so the oracle identity projection can
+    emit a named observation for this recovery-shaped source cleanup without
+    changing the existing boolean helper's API.
+    """
+
+    structural_children = tuple(
+        child
+        for child in el
+        if _tag(child).lower() in _ZOMBIE_LOCAL_TEXT_STRUCTURAL_TAGS
+    )
+    return bool(structural_children) and all(
+        _is_zombie(child, False, pit_date) for child in structural_children
+    )
 
 
 def _local_content_is_dot_or_space_only(el: ET._Element) -> bool:
@@ -2407,6 +2448,23 @@ def _visit_eid(
     retain_text_fully_repealed_eids: Optional[set[str]] = None,
 ):
     if not is_known_live and _is_zombie(el, False, pit_date):
+        if (
+            _all_structural_descendants_zombie(el, pit_date=pit_date)
+            and not el.get("Status")
+            and not el.get("RestrictStartDate")
+            and not el.get("RestrictEndDate")
+        ):
+            oracle_identity_observations.append(
+                {
+                    "rule_id": _ORACLE_ALL_DESCENDANTS_ZOMBIE_RULE_ID,
+                    "phase": "oracle_compare_normalization",
+                    "family": "presentation_cleanup",
+                    "xml_tag": _tag(el),
+                    "physical_path_key": parent_path_key,
+                    "strict_disposition": "record",
+                    "quirks_disposition": QuirksDisposition.RECORD,
+                }
+            )
         return
     if tag is None:
         tag = _tag(el)
@@ -2650,6 +2708,23 @@ def _visit_eid(
         if ct in _EDITORIAL_TAGS:
             continue
         if _is_zombie(child, False, pit_date):
+            if (
+                _all_structural_descendants_zombie(child, pit_date=pit_date)
+                and not child.get("Status")
+                and not child.get("RestrictStartDate")
+                and not child.get("RestrictEndDate")
+            ):
+                oracle_identity_observations.append(
+                    {
+                        "rule_id": _ORACLE_ALL_DESCENDANTS_ZOMBIE_RULE_ID,
+                        "phase": "oracle_compare_normalization",
+                        "family": "presentation_cleanup",
+                        "xml_tag": ct,
+                        "physical_path_key": next_parent_path,
+                        "strict_disposition": "record",
+                        "quirks_disposition": QuirksDisposition.RECORD,
+                    }
+                )
             continue
         ck = _get_kind(ct, new_context, is_eur)
         if ck not in _EID_TRANSPARENT_TAGS:

@@ -45,6 +45,62 @@ def test_is_zombie_keeps_dot_only_parent_with_active_structural_child() -> None:
     assert not _is_zombie(el)
 
 
+def test_is_zombie_classifies_container_with_only_repealed_wrapped_children() -> None:
+    """A headed container is a zombie when every legal descendant is a shell."""
+
+    el = _xml_elem(
+        """\
+<Part xmlns="http://www.legislation.gov.uk/namespaces/legislation">
+  <Number>Part II</Number>
+  <Title>Registered offices</Title>
+  <Pblock>
+    <Title>Situation of registered office</Title>
+    <P1 Status="Repealed">
+      <Pnumber>9</Pnumber>
+      <P1para><Text>. . .</Text></P1para>
+    </P1>
+  </Pblock>
+</Part>
+"""
+    )
+
+    assert _is_zombie(el)
+
+
+def test_extract_eid_map_elides_container_with_only_repealed_wrapped_children() -> None:
+    xml = b"""\
+<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation">
+  <Schedules>
+    <Schedule id="schedule-1">
+      <Number>Schedule 1</Number>
+      <ScheduleBody>
+        <Part id="schedule-part-II">
+          <Number>Part II</Number>
+          <Title>Registered offices</Title>
+          <Pblock>
+            <Title>Situation of registered office</Title>
+            <P1 id="schedule-paragraph-9" Status="Repealed">
+              <Pnumber>9</Pnumber>
+              <P1para><Text>. . .</Text></P1para>
+            </P1>
+          </Pblock>
+        </Part>
+      </ScheduleBody>
+    </Schedule>
+  </Schedules>
+</Legislation>
+"""
+
+    data = extract_eid_map_bytes(xml)
+
+    assert "schedule-part-II" not in set(data["eid_map"].values())
+    assert any(
+        observation["rule_id"]
+        == "uk_oracle_all_structural_descendants_zombie_elided"
+        for observation in data["oracle_identity_observations"]
+    )
+
+
 def test_extract_eid_map_skips_zombie_child_ordinals(tmp_path: Path) -> None:
     xml_path = tmp_path / "uk_oracle.xml"
     xml_path.write_text(
