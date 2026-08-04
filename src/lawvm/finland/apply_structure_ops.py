@@ -2076,6 +2076,20 @@ def _apply_container_op(
                     if child.kind is IRNodeKind.SECTION and child.label
                 ]
                 payload_has_heading = any(child.kind is IRNodeKind.HEADING for child in muutos_ir.children)
+                # A typed complete-container witness owns the entire direct
+                # child surface.  It must take the replacement arm below,
+                # even when its new child set is smaller than the live one.
+                # The fragmentary merge is only for payloads whose source
+                # scope is incomplete; applying it to a complete chapter
+                # replacement silently retained omitted sections (for
+                # example 2016/519's complete 6-luku left sections 3--9
+                # behind in 2012/746).
+                complete_container_replacement = (
+                    view.payload_completeness is not None
+                    and view.payload_completeness.kind == "complete"
+                    and str(view.payload_completeness.tail_policy or "").strip()
+                    == "replace_if_target_scope_requires"
+                )
                 if (
                     _target_unit_kind == "chapter"
                     and _same_norm_label(node.label, muutos_ir.label)
@@ -2083,6 +2097,7 @@ def _apply_container_op(
                     and payload_section_labels
                     and len(payload_section_labels) < len(live_section_labels)
                     and set(payload_section_labels).issubset(set(live_section_labels))
+                    and not complete_container_replacement
                 ):
                     merged = _merge_same_numbered_container_insert_ir(
                         node,

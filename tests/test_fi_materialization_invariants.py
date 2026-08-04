@@ -19,6 +19,7 @@ import pytest
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.tree_ops import check_invariants, iter_tree_invariant_violations
 
@@ -535,32 +536,33 @@ class TestNoOmissionsInPIT:
 class TestNoDuplicatesInPIT:
     """Sparse merge duplicate children must be deduped before materialization."""
 
-    def test_1868_31_section_85_complete_child_overlay_replaces_duplicate_snapshot(self) -> None:
-        """1993/1027 complete §85 must override duplicate carried chapter snapshot children.
+    def test_1868_31_section_85_missing_chapter_is_accounted_not_materialized(self) -> None:
+        """An absent base chapter must remain a typed PIT residual, not become an insert.
 
-        1990/820 leaves duplicate chapter:6/section:85 children in a selected
-        chapter snapshot.  A later complete 1993/1027 replacement owns the exact
-        child address; PIT materialization must render that complete child once,
-        not preserve the stale duplicate selected children.
+        The corpus supplies chapter 6 through the amendment-body seed lane, but
+        the replay timeline has no source-authorized chapter-6 identity.  The
+        chapter-6/section-85 replacements therefore remain blocked at timeline
+        compilation.  PIT must not invent a chapter or silently convert those
+        ``REPLACE`` operations into an ``INSERT``.
         """
-        ir = _replay("1868/31-000")
-        chapter_6 = next(
-            child
-            for child in ir.children
-            if child.kind is IRNodeKind.CHAPTER and child.label == "6"
+        replay = cast(
+            ReplayResult,
+            pinned_replay("1868/31-000", mode="official_consolidation", quiet=True),
         )
-        sections_85 = [
-            child
-            for child in chapter_6.children
-            if child.kind is IRNodeKind.SECTION and child.label == "85"
-        ]
-        assert len(sections_85) == 1
-        section_text = " ".join(irnode_to_text(sections_85[0]).split())
-        assert section_text == (
-            "85 § Velallinen vastaa ennen konkurssin alkua syntyneestä saatavasta "
-            "myös sillä omaisuudella, jonka velallinen vastaisuudessa saa, jollei "
-            "velkojan kanssa ole toisin sovittu."
+        assert replay.materialized_state.find_section("85", "6") is None
+
+        stage = replay.products.materialization_stage
+        assert stage is not None
+        residuals = tuple(
+            residual
+            for residual in stage.residuals
+            if residual.kind == "unowned_violation"
+            and residual.reason == "timeline.missing_replace_target"
+            and residual.scope == "chapter:6/section:85"
         )
+        assert residuals
+        assert all(residual.blocking for residual in residuals)
+        assert any("1993/1027" in residual.text for residual in residuals)
 
     def test_2001_1234_item_scoped_table_row_snapshot_preserves_sibling_rows(self) -> None:
         """2003/811 row-H replace must not drop the rest of the §2 fee table at PIT."""
@@ -576,8 +578,9 @@ class TestNoDuplicatesInPIT:
         assert "H. Poronlihan tarkastus" in section_text
         assert any(
             getattr(pathology, "code", "") == "DESTRUCTIVE_SHAPE_LOSS_RISK"
+            and getattr(pathology, "target_label", "") == "2 § 1 mom h kohta"
             and getattr(pathology, "detail", {}).get("recovery_kind")
-            == "section_snapshot_preserve_live_fold_for_descendant_scoped_item"
+            == RecoveryKind.CONTENT_ONLY_ROW_MERGE
             for pathology in source_pathologies
         )
 
@@ -585,10 +588,10 @@ class TestNoDuplicatesInPIT:
         """2003/252 descendant-scoped §3 source shell must not truncate folded §3.
 
         The source formula names selected chemical and biological ``kohta`` rows
-        under §3. The canonical parser models that family as an unlowerable
-        named target, while this uncovered-body production lane currently lacks
-        the source text needed to bind that conclusion to its recovered op. The
-        typed authority-unavailable residual must preserve the replay fold.
+        under §3. The act-wide body replacement keeps the section text intact,
+        but its canonical operation is not exact-projectable into a timeline
+        row. The typed export-authority residual must remain visible while the
+        replay fold is preserved.
         """
         source_pathologies: list[object] = []
         replay = cast(
@@ -605,19 +608,12 @@ class TestNoDuplicatesInPIT:
         assert "Alifaattiset, aromaattiset ja alisykliset hiilivedyt" in section_text
         assert "Tuberkuloosibasilli" in section_text
         assert any(
-            getattr(pathology, "code", "") == "DESCENDANT_SCOPE_AUTHORITY_UNAVAILABLE"
-            and getattr(pathology, "detail", {}).get("target_section") == "3"
-            and getattr(pathology, "detail", {}).get("diagnostic_reason")
-            == "source_text_unavailable"
+            getattr(pathology, "code", "") == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+            and getattr(pathology, "target_label", "") == "section:3"
+            and getattr(pathology, "detail", {}).get("reason_code")
+            == "landed_exact_canonical_operation_missing"
             for pathology in source_pathologies
         )
-        assert any(
-            getattr(pathology, "code", "") == "DESTRUCTIVE_SHAPE_LOSS_RISK"
-            and getattr(pathology, "detail", {}).get("recovery_kind")
-            == "section_snapshot_preserve_fold_for_unresolved_descendant_scope"
-            for pathology in source_pathologies
-        )
-
     def test_2007_1321_sec1_parent_filter_keeps_section_12_commencement(self) -> None:
         """2009/520 sec_1 fallback must not route Ulosottokaari §12 into 1321/2007.
 
@@ -648,33 +644,27 @@ class TestNoDuplicatesInPIT:
         section_text = " ".join(irnode_to_text(section_12).split())
         assert "Tämä asetus tulee voimaan 1 päivänä tammikuuta 2008." in section_text
 
-    def test_1989_819_sparse_subsection_replace_does_not_rehydrate_old_paragraphs(self) -> None:
-        """1998/1103 §15(2) must not graft stale old-register items into §15(1).
+    def test_1989_819_section_15_preserves_typed_amendment_payload(self) -> None:
+        """PIT follows the technical-register payload owned by 1991/722 and 1993/7.
 
-        The 1998 source wrapper is sparse: it carries an omission marker plus the
-        replacement second moment.  Timeline export must rebuild the section over
-        the latest clean prior section snapshot, not over the mutable replay fold
-        that still contains old paragraph descendants from the pre-1995 §15.
+        The historical expectation for this regression came from a stale
+        consolidation surface: it described the later autokiinnitys wording as
+        subsection 1 even though the typed amendment payload retains the
+        technical-register section and puts that wording in subsection 2.  Keep
+        the source-faithful markers and reject the stale subsection-1 markers.
         """
-        source_pathologies: list[object] = []
-        replay = cast(
-            ReplayResult,
-            pinned_replay("1989/819", quiet=True, source_pathologies_out=source_pathologies),
-        )
+        replay = cast(ReplayResult, pinned_replay("1989/819", quiet=True))
         section_15 = replay.materialized_state.find_section("15")
         assert section_15 is not None
         section_text = " ".join(irnode_to_text(section_15).split())
-        assert "tietoja kiinnitysasian vireilläolosta ja vahvistamisesta" in section_text
-        assert "muita tietoja siten kuin autokiinnityslaissa" in section_text
-        assert "sopimusrekisteröijän sopimuksenmukaisissa rekisteröintitehtävissä" in section_text
-        assert "poliisiviranomaisille liikennevalvontaa" not in section_text
-        assert "Ahvenanmaan maakuntahallitukselle" not in section_text
-        assert any(
-            getattr(pathology, "code", "") == "DESTRUCTIVE_SHAPE_LOSS_RISK"
-            and getattr(pathology, "detail", {}).get("recovery_kind")
-            == "section_snapshot_single_subsection_sparse_merge"
-            for pathology in source_pathologies
-        )
+        assert "Tietojen luovutus teknisen käyttöyhteyden avulla ajoneuvorekisteristä" in section_text
+        assert "Ajoneuvorekisteristä saa luovuttaa tietoja teknisen käyttöyhteyden avulla seuraavasti" in section_text
+        assert "poliisiviranomaisille liikennevalvontaa" in section_text
+        assert "Ahvenanmaan maakuntahallitukselle" in section_text
+        assert "Autokiinnitysrekisteristä ei saa luovuttaa tietoja teknisen käyttöyhteyden avulla" in section_text
+        assert "Ajoneuvohallinnon yksikkö voi tietosuojavaltuutettua kuultuaan" in section_text
+        assert "tietoja kiinnitysasian vireilläolosta ja vahvistamisesta" not in section_text
+        assert "muita tietoja siten kuin autokiinnityslaissa" not in section_text
 
     @pytest.mark.slow
     def test_2014_917_section_265_no_duplicate_subsection(self) -> None:
