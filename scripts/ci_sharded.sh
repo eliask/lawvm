@@ -22,6 +22,25 @@ set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 
+# The semantic engine has no BLAS-sized numeric kernel.  Keep optional native
+# math libraries from multiplying each bounded pytest shard's process budget;
+# an intentional numeric workload may override the single shared budget with
+# LAWVM_NATIVE_THREADS=<positive integer>.
+LAWVM_NATIVE_THREADS="${LAWVM_NATIVE_THREADS:-1}"
+if [[ ! "$LAWVM_NATIVE_THREADS" =~ ^[1-9][0-9]*$ ]]; then
+    echo "LAWVM_NATIVE_THREADS must be a positive integer" >&2
+    exit 2
+fi
+export LAWVM_NATIVE_THREADS
+export OMP_NUM_THREADS="$LAWVM_NATIVE_THREADS"
+export OMP_THREAD_LIMIT="$LAWVM_NATIVE_THREADS"
+export OPENBLAS_NUM_THREADS="$LAWVM_NATIVE_THREADS"
+export MKL_NUM_THREADS="$LAWVM_NATIVE_THREADS"
+export BLIS_NUM_THREADS="$LAWVM_NATIVE_THREADS"
+export GOTO_NUM_THREADS="$LAWVM_NATIVE_THREADS"
+export NUMEXPR_NUM_THREADS="$LAWVM_NATIVE_THREADS"
+export VECLIB_MAXIMUM_THREADS="$LAWVM_NATIVE_THREADS"
+
 DEFAULT_SHARD_GROUPS="frontends modules"
 # Static-check the WHOLE tree, not a drift-prone script allowlist. An earlier
 # allowlist (test_shard.py + 4 named uk scripts) silently exempted ~85 of the 90

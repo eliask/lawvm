@@ -32,6 +32,39 @@ _SHARD_PYTEST_WORKER_DEFAULTS: dict[str, str] = {
     "finland_sources": "8",
 }
 
+# LawVM's deterministic compiler does not use BLAS-style numeric kernels.  A
+# transitive optional dependency (for example NumPy imported by a test helper)
+# can nevertheless initialize a large native thread pool in every xdist
+# worker.  Keep that hidden multiplier bounded; callers doing a deliberate
+# numeric workload can opt into a larger budget with LAWVM_NATIVE_THREADS.
+_NATIVE_THREAD_ENV_VARS: tuple[str, ...] = (
+    "OMP_NUM_THREADS",
+    "OMP_THREAD_LIMIT",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "BLIS_NUM_THREADS",
+    "GOTO_NUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+    "VECLIB_MAXIMUM_THREADS",
+)
+
+
+def _native_thread_env(base_env: dict[str, str] | None = None) -> dict[str, str]:
+    """Return a child environment with one explicit native-thread budget.
+
+    The budget is intentionally independent of pytest/xdist worker count:
+    process-level parallelism is the runner's visible scheduling control, while
+    native math libraries are not part of LawVM's semantic execution path.
+    """
+
+    env = dict(os.environ if base_env is None else base_env)
+    raw_budget = env.get("LAWVM_NATIVE_THREADS", "1").strip()
+    if not raw_budget.isdigit() or int(raw_budget) < 1:
+        raise ValueError("LAWVM_NATIVE_THREADS must be a positive integer")
+    for name in _NATIVE_THREAD_ENV_VARS:
+        env[name] = raw_budget
+    return env
+
 EXCLUDED_TESTS = {
     "test_fi_citation_routing.py": "large skip-heavy/gold-style corpus route inventory",
     "test_fi_pipeline_gold.py": "gold corpus suite; intentionally outside bounded non-network CI",
@@ -2665,7 +2698,11 @@ def run_shard(shard: str, *, pytest_args: list[str], timing_jsonl: str | None = 
         flush=True,
     )
     started = time.perf_counter()
-    exit_code = subprocess.call(effective_cmd, cwd=REPO_ROOT)
+    exit_code = subprocess.call(
+        effective_cmd,
+        cwd=REPO_ROOT,
+        env=_native_thread_env(),
+    )
     elapsed = time.perf_counter() - started
     if memcap and effective_cmd is not cmd and exit_code in (143, 137):
         _report_memcap_oom(shard, exit_code)

@@ -9,6 +9,24 @@ set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 
+# Release checks run pytest directly as well as through the shard runner.  Keep
+# optional native math libraries from creating a hidden thread pool per test
+# process; LawVM's semantic path does not rely on BLAS parallelism.
+LAWVM_NATIVE_THREADS="${LAWVM_NATIVE_THREADS:-1}"
+if [[ ! "$LAWVM_NATIVE_THREADS" =~ ^[1-9][0-9]*$ ]]; then
+    echo "LAWVM_NATIVE_THREADS must be a positive integer" >&2
+    exit 2
+fi
+export LAWVM_NATIVE_THREADS
+export OMP_NUM_THREADS="$LAWVM_NATIVE_THREADS"
+export OMP_THREAD_LIMIT="$LAWVM_NATIVE_THREADS"
+export OPENBLAS_NUM_THREADS="$LAWVM_NATIVE_THREADS"
+export MKL_NUM_THREADS="$LAWVM_NATIVE_THREADS"
+export BLIS_NUM_THREADS="$LAWVM_NATIVE_THREADS"
+export GOTO_NUM_THREADS="$LAWVM_NATIVE_THREADS"
+export NUMEXPR_NUM_THREADS="$LAWVM_NATIVE_THREADS"
+export VECLIB_MAXIMUM_THREADS="$LAWVM_NATIVE_THREADS"
+
 ALLOW_DIRTY=0
 if [ "${1:-}" = "--allow-dirty" ]; then
     ALLOW_DIRTY=1

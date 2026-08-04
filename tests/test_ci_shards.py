@@ -455,6 +455,38 @@ def test_test_shard_global_worker_override_wins_over_shard_budget(
     assert module._pytest_workers_for_shard("finland_sources") == "0"
 
 
+def test_test_shard_caps_native_math_threads_without_touching_process_workers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_test_shard_module()
+
+    monkeypatch.setenv("LAWVM_NATIVE_THREADS", "1")
+    monkeypatch.setenv("OPENBLAS_NUM_THREADS", "32")
+    env = module._native_thread_env({"LAWVM_NATIVE_THREADS": "1", "OPENBLAS_NUM_THREADS": "32"})
+    assert env["OPENBLAS_NUM_THREADS"] == "1"
+    assert env["OMP_NUM_THREADS"] == "1"
+    assert env["OMP_THREAD_LIMIT"] == "1"
+    assert env["MKL_NUM_THREADS"] == "1"
+    assert env["BLIS_NUM_THREADS"] == "1"
+    assert env["NUMEXPR_NUM_THREADS"] == "1"
+    assert env["LAWVM_NATIVE_THREADS"] == "1"
+
+    wider = module._native_thread_env({"LAWVM_NATIVE_THREADS": "3"})
+    assert {wider[name] for name in module._NATIVE_THREAD_ENV_VARS} == {"3"}
+
+    with pytest.raises(ValueError, match="positive integer"):
+        module._native_thread_env({"LAWVM_NATIVE_THREADS": "0"})
+
+
+def test_ci_entrypoints_export_native_thread_budget() -> None:
+    root = Path(__file__).resolve().parents[1]
+    for relative in ("scripts/ci_sharded.sh", "scripts/release_hygiene.sh"):
+        script = (root / relative).read_text(encoding="utf-8")
+        assert 'LAWVM_NATIVE_THREADS="${LAWVM_NATIVE_THREADS:-1}"' in script
+        assert 'export OPENBLAS_NUM_THREADS="$LAWVM_NATIVE_THREADS"' in script
+        assert 'export OMP_THREAD_LIMIT="$LAWVM_NATIVE_THREADS"' in script
+
+
 def test_test_shard_timing_record_can_include_run_id() -> None:
     module = _load_test_shard_module()
 
