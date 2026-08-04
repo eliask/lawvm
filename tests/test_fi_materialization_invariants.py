@@ -1446,8 +1446,24 @@ class TestNoDuplicatesInPIT:
         materialized PIT placed them in part:5 because section-level timeline ops emitted
         before the chapter move carried the old 'part:5' path prefix.
         """
-        ir = _replay("2016/673", stop_before="2019/1509")
+        timeline_ops: list[Any] = []
+        replay = pinned_replay(
+            "2016/673",
+            stop_before="2019/1509",
+            quiet=True,
+            lo_ops_out=timeline_ops,
+        )
+        ir = replay.ir
         assert check_invariants(ir) == []
+        chapter_8_snapshots = [
+            op
+            for op in timeline_ops
+            if getattr(op, "source", None) is not None
+            and op.source.statute_id == "2019/209"
+            and op.target.path[-1] == ("section", "8")
+        ]
+        assert len(chapter_8_snapshots) == 2
+        assert len({op.op_id for op in chapter_8_snapshots}) == 2
         part_order = [
             part_node.label
             for part_node in ir.children

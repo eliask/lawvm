@@ -733,6 +733,31 @@ def _qualify_resolved_path_with_group(
     return resolved
 
 
+def _qualify_descendant_path_with_group(
+    resolved: tuple[tuple[str, str], ...],
+    path_hint: tuple[tuple[str, str], ...] | None,
+) -> tuple[tuple[str, str], ...]:
+    """Attach a validated group prefix to an unscoped descendant target."""
+
+    if not resolved or not path_hint:
+        return resolved
+    section_index = next(
+        (
+            index
+            for index, (kind, _label) in enumerate(resolved)
+            if kind == "section"
+        ),
+        None,
+    )
+    if section_index is None:
+        return resolved
+    resolved_host = resolved[: section_index + 1]
+    group_path = _normalize_receipt_path_for_comparison(path_hint)
+    if _path_has_suffix(group_path, resolved_host):
+        return group_path + resolved[section_index + 1 :]
+    return resolved
+
+
 def _timeline_source_for_rop(
     rop: ResolvedOp,
     group_source: OperationSource,
@@ -1926,7 +1951,10 @@ def _exact_subparagraph_recovery_projection(
     ):
         return None, "exact_subparagraph_recovery_shape_invalid"
     recovery_rule_id = recovery_rule_ids[0]
-    target_path = _normalize_receipt_path_for_comparison(tuple(address.path))
+    target_path = _qualify_descendant_path_with_group(
+        _normalize_receipt_path_for_comparison(tuple(address.path)),
+        path_hint,
+    )
     if (
         not target_path
         or target_path[-1][0] != "subparagraph"
@@ -1946,13 +1974,26 @@ def _exact_subparagraph_recovery_projection(
         return None, "exact_subparagraph_recovery_write_identity_mismatch"
     if receipt.action != str(rop.resolved_action_type).lower():
         return None, "exact_subparagraph_recovery_receipt_action_mismatch"
-    if receipt.bound_target_path != target_path:
+    if receipt.bound_target_path is None:
+        return None, "exact_subparagraph_recovery_bound_target_missing"
+    bound_target_path = _normalize_receipt_path_for_comparison(
+        tuple(receipt.bound_target_path)
+    )
+    if not _scoped_path_matches(
+        target_path,
+        bound_target_path,
+        path_hint=path_hint,
+    ):
         return None, "exact_subparagraph_recovery_bound_target_mismatch"
     if receipt.landed_primary_path is None:
         return None, "exact_subparagraph_recovery_landed_target_missing"
     landed_path = receipt.landed_primary_path
     if not (
         landed_path == target_path
+        or (
+            len(landed_path) == len(target_path) + 1
+            and landed_path[: len(target_path)] == target_path
+        )
         or (
             len(landed_path) == len(target_path) - 1
             and target_path[:-1] == landed_path
