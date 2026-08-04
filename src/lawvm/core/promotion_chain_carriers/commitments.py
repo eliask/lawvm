@@ -613,7 +613,12 @@ class PinnedStateCheckpointV2:
             ) from exc
         if type(state) is not ImmutableIRStateSnapshot:
             raise TypeError("checkpoint owned state must be exactly ImmutableIRStateSnapshot")
-        detached = ImmutableIRStateSnapshot(exclusively_owned_root=state.to_ir_node())
+        # ``ImmutableIRStateSnapshot`` has already validated and owns its
+        # canonical projection.  Reusing the validated carrier avoids a second
+        # full tree capture on every checkpoint identity read.  A forged or
+        # tampered snapshot misses its validation memo and returns a freshly
+        # rebuilt detached carrier from ``_validated_owned_state`` instead.
+        detached = state._validated_snapshot()
         stored_root = _exact_hash(
             before_state_snapshot_root, "before_state_snapshot_root"
         )

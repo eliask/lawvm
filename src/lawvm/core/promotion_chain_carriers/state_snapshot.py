@@ -290,14 +290,22 @@ def _capture_node(
 class ImmutableIRStateSnapshot:
     """Deep, portable capture of one exact replay ``IRNode`` state.
 
-    Only immutable canonical JSON text is retained.  ``to_ir_node`` returns a
-    fresh reconstruction, so neither caller mutation after capture nor mutation
-    of a returned projection can change the stored state or its root.
+    Immutable canonical JSON text is the owned state.  A private validation
+    marker avoids repeating the closed-grammar preflight for an untouched
+    carrier; ``to_ir_node`` still parses a fresh reconstruction, so neither
+    caller mutation after capture nor mutation of a returned projection can
+    change the stored state or its root.
     """
 
     _canonical_json: str = field(repr=False)
     node_count: int
     snapshot_root: str
+    # The marker is private and non-authoritative.  It is keyed by the exact
+    # live field values below, so an ``object.__setattr__`` bypass of any
+    # identity-bearing field falls back through the complete validator.
+    _validated_canonical_text: str = field(init=False, repr=False)
+    _validated_node_count: int = field(init=False, repr=False)
+    _validated_snapshot_root: str = field(init=False, repr=False)
 
     authorizes_mutation: ClassVar[bool] = False
     root_recipe: ClassVar[str] = _DOMAIN_IR_STATE_SNAPSHOT
@@ -348,6 +356,13 @@ class ImmutableIRStateSnapshot:
             "snapshot_root",
             leaf_hash(_DOMAIN_IR_STATE_SNAPSHOT, identity_body),
         )
+        object.__setattr__(self, "_validated_canonical_text", canonical_text)
+        object.__setattr__(self, "_validated_node_count", budget.node_count)
+        object.__setattr__(
+            self,
+            "_validated_snapshot_root",
+            self.snapshot_root,
+        )
 
     @staticmethod
     def _capture_stable_pass(
@@ -366,6 +381,53 @@ class ImmutableIRStateSnapshot:
         return budget, projection, encoded
 
     def _validated_owned_state(self) -> tuple[IRNode, "ImmutableIRStateSnapshot"]:
+        canonical_text = self._canonical_json
+        if type(canonical_text) is not str:
+            raise IRStateSnapshotError("owned canonical IR state must be exactly str")
+        if type(self.node_count) is not int or self.node_count < 1:
+            raise IRStateSnapshotError("owned canonical IR state node_count must be a positive int")
+        if type(self.snapshot_root) is not str or not is_content_hash(self.snapshot_root):
+            raise IRStateSnapshotError(
+                "owned canonical IR state snapshot_root must be an exact canonical hash string"
+            )
+
+        # Validation is intentionally repeatable after hostile frozen-carrier
+        # tampering, but the same untouched snapshot is traversed thousands of
+        # times by nested evidence validation.  An identity-keyed marker removes
+        # only the repeated lexical/closed-grammar preflight; field changes
+        # cannot hit it.  ``json.loads`` and ``irnode_from_dict`` still create a
+        # fresh caller-owned IR tree on every call.
+        try:
+            cached_text = self._validated_canonical_text
+            cached_node_count = self._validated_node_count
+            cached_root = self._validated_snapshot_root
+        except AttributeError:
+            cached_text = ""
+            cached_node_count = 0
+            cached_root = ""
+        if (
+            cached_text is canonical_text
+            and cached_node_count == self.node_count
+            and cached_root == self.snapshot_root
+        ):
+            try:
+                decoded = json.loads(canonical_text)
+                if type(decoded) is not dict:
+                    raise IRStateSnapshotError(
+                        "owned canonical IR state projection is not an object"
+                    )
+                root = irnode_from_dict(cast(dict[str, object], decoded))
+            except IRStateSnapshotError:
+                raise
+            except (AttributeError, KeyError, TypeError, ValueError, RecursionError) as exc:
+                raise IRStateSnapshotError(
+                    "owned canonical IR state violates the closed grammar"
+                ) from exc
+            return (
+                root,
+                self,
+            )
+
         def _closed_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
             result: dict[str, object] = {}
             for key, value in pairs:
@@ -376,15 +438,6 @@ class ImmutableIRStateSnapshot:
                 result[key] = value
             return result
 
-        canonical_text = self._canonical_json
-        if type(canonical_text) is not str:
-            raise IRStateSnapshotError("owned canonical IR state must be exactly str")
-        if type(self.node_count) is not int or self.node_count < 1:
-            raise IRStateSnapshotError("owned canonical IR state node_count must be a positive int")
-        if type(self.snapshot_root) is not str or not is_content_hash(self.snapshot_root):
-            raise IRStateSnapshotError(
-                "owned canonical IR state snapshot_root must be an exact canonical hash string"
-            )
         if len(canonical_text) > _MAX_ESTIMATED_CANONICAL_BYTES:
             raise IRStateSnapshotError("owned canonical IR state exceeds the encoded-size bound")
         if not canonical_text.isascii():
@@ -471,7 +524,46 @@ class ImmutableIRStateSnapshot:
             raise IRStateSnapshotError("owned canonical IR state node_count mismatch")
         if rebuilt.snapshot_root != self.snapshot_root:
             raise IRStateSnapshotError("owned canonical IR state snapshot_root mismatch")
+        object.__setattr__(self, "_validated_canonical_text", canonical_text)
+        object.__setattr__(self, "_validated_node_count", self.node_count)
+        object.__setattr__(self, "_validated_snapshot_root", self.snapshot_root)
         return rebuilt_root, rebuilt
+
+    def _validated_snapshot(self) -> "ImmutableIRStateSnapshot":
+        """Validate this carrier and return an owned snapshot without a tree copy.
+
+        Checkpoint identity validation needs the detached snapshot commitment,
+        not an ``IRNode`` reconstruction.  Keeping that distinction explicit
+        avoids rebuilding the same tree on every nested identity read while
+        retaining the full validator on cache misses (including hostile frozen
+        carrier tampering).
+        """
+
+        canonical_text = self._canonical_json
+        if type(canonical_text) is not str:
+            raise IRStateSnapshotError("owned canonical IR state must be exactly str")
+        if type(self.node_count) is not int or self.node_count < 1:
+            raise IRStateSnapshotError("owned canonical IR state node_count must be a positive int")
+        if type(self.snapshot_root) is not str or not is_content_hash(self.snapshot_root):
+            raise IRStateSnapshotError(
+                "owned canonical IR state snapshot_root must be an exact canonical hash string"
+            )
+        try:
+            cached_text = self._validated_canonical_text
+            cached_node_count = self._validated_node_count
+            cached_root = self._validated_snapshot_root
+        except AttributeError:
+            cached_text = ""
+            cached_node_count = 0
+            cached_root = ""
+        if (
+            cached_text is canonical_text
+            and cached_node_count == self.node_count
+            and cached_root == self.snapshot_root
+        ):
+            return self
+        _root, rebuilt = self._validated_owned_state()
+        return rebuilt
 
     def canonical_projection(self) -> dict[str, JsonValue]:
         """Return a fresh mutable projection, never the stored representation."""

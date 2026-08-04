@@ -30,6 +30,7 @@ from lawvm.core.promotion_chain_carriers import (
     compare_pinned_state_checkpoints_exactly,
 )
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
+    IRStateSnapshotError,
     SCHEMA_IR_STATE_SNAPSHOT,
     ImmutableIRStateSnapshot,
 )
@@ -170,6 +171,14 @@ def test_exact_checkpoint_comparison_fails_closed_on_nested_tamper() -> None:
         compare_pinned_state_checkpoints_exactly(live, expected)
         is PinnedStateCheckpointMatchStatus.INVALID
     )
+
+
+def test_snapshot_validation_memo_is_invalidated_by_canonical_text_tamper() -> None:
+    state = _state()
+    object.__setattr__(state, "_canonical_json", state._canonical_json.replace("state", "forged"))
+
+    with pytest.raises(IRStateSnapshotError, match="snapshot_root mismatch"):
+        state.recompute_root()
 
 
 def _context_v2(**kwargs) -> TransitionContextDescriptorV2:
