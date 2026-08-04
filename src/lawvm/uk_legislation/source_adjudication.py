@@ -468,6 +468,10 @@ UK_REPLAY_BUG_ADJUDICATION_KINDS = frozenset(
         # execution debt behind the generic ``unknown`` bucket.
         "uk_replay_timeline_invariants_observed",
         "uk_replay_mutation_boundary_per_op_violation_observed",
+        # A strict dossier rejection is a publication-policy failure over
+        # already-typed invariant evidence. Keep it out of the unknown bucket
+        # while preserving the replay-bug severity of the blocking result.
+        "uk_replay_strict_dossier_rejected",
         "uk_replay_target_not_found",
         "uk_replay_payload_mismatch",
         "uk_replay_payload_missing",
@@ -623,6 +627,7 @@ UK_REPLAY_NONBLOCKING_OBSERVATION_KINDS = frozenset(
         "uk_replay_nested_renumber_split_applied",
         "uk_replay_table_entry_relating_cells_text_patch_resolved",
         "uk_replay_guard_liveness_executed",
+        "uk_replay_strict_dossier_accepted",
         "uk_replay_target_placement_lineage_gap",
         "uk_replay_physical_snapshot_path_bound",
         "uk_replay_target_physical_path_bound",

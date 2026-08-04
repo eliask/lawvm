@@ -1722,12 +1722,23 @@ class UKReplayPipeline:
         mutation_events_out: Optional[list[MutationEvent]] = None,
         migration_events_out: Optional[list[MigrationEvent]] = None,
     ) -> IRStatute:
+        from lawvm.uk_legislation.strict_profile import active_uk_strict_profile
+
+        strict_profile = active_uk_strict_profile()
+        strict_dossier_enabled = bool(
+            strict_profile is not None and strict_profile.enforces_uk_fold_exit_dossier
+        )
         guard_liveness_enabled = os.environ.get("LAWVM_UK_GUARD_LIVENESS", "").strip().lower() in {
             "1",
             "true",
             "yes",
             "on",
-        }
+        } or strict_dossier_enabled
+        if strict_dossier_enabled and adjudications_out is None:
+            adjudications_out = []
+        fold_exit_adjudication_start = (
+            len(adjudications_out) if adjudications_out is not None else 0
+        )
         migration_capture: Optional[list[MutationEvent]] = (
             [] if migration_events_out is not None and mutation_events_out is None else None
         )
@@ -1861,4 +1872,16 @@ class UKReplayPipeline:
             adjudications_out=adjudications_out,
             source_statute=base_ir.statute_id,
         )
+        if strict_dossier_enabled:
+            from lawvm.uk_legislation.strict_fold_exit_gate import (
+                enforce_uk_strict_dossier,
+            )
+
+            assert adjudications_out is not None
+            enforce_uk_strict_dossier(
+                adjudications_out,
+                start_index=fold_exit_adjudication_start,
+                source_statute=base_ir.statute_id,
+                profile_name=str(strict_profile.profile_name),
+            )
         return replayed

@@ -107,7 +107,12 @@ def boundary_probe_enabled() -> bool:
     the boundary observer unconditionally; this gate only controls whether
     ``replay_uk_ops`` PROJECTS the drained observation into ``adjudications_out``.
     """
-    return mutation_boundary_audit_enabled(_PROBE_ENV_FLAG)
+    if mutation_boundary_audit_enabled(_PROBE_ENV_FLAG):
+        return True
+    from lawvm.uk_legislation.strict_profile import active_uk_strict_profile
+
+    profile = active_uk_strict_profile()
+    return bool(profile is not None and profile.enforces_uk_fold_exit_dossier)
 
 
 def project_boundary_observation(

@@ -25,8 +25,29 @@ from lawvm.core.probe_adjudication import (
     detail_mapping_to_json_safe_dict,
     make_probe_observed_adjudication,
     make_probe_skip_adjudication,
-    probe_env_enabled,
+    probe_env_enabled as _core_probe_env_enabled,
 )
+from lawvm.uk_legislation.strict_fold_exit_gate import (
+    UK_STRICT_FOLD_EXIT_PROBE_FLAGS,
+)
+
+
+def probe_env_enabled(env_flag: str) -> bool:
+    """Honor an explicit flag or the named UK strict dossier profile.
+
+    The shared core helper remains environment-only. This UK shim adds the
+    profile-owned probe lane without mutating process environment or granting
+    replay authority.
+    """
+
+    if _core_probe_env_enabled(env_flag):
+        return True
+    if env_flag not in UK_STRICT_FOLD_EXIT_PROBE_FLAGS:
+        return False
+    from lawvm.uk_legislation.strict_profile import active_uk_strict_profile
+
+    profile = active_uk_strict_profile()
+    return bool(profile is not None and profile.enforces_uk_fold_exit_dossier)
 
 __all__ = [
     "ProbeSpec",

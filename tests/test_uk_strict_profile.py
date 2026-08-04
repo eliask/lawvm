@@ -20,6 +20,7 @@ from lawvm.uk_legislation.strict_profile import (
     UK_INGESTION_V1,
     UkStrictProfile,
     active_uk_strict_profile,
+    default_uk_dossier_strict_profile,
     default_uk_strict_profile,
     default_uk_strict_profile_with_uk_gates,
 )
@@ -103,6 +104,7 @@ def test_uk_strict_profile_with_uk_gates_wraps_uk_ingestion_v1() -> None:
         "allows_uk_partial_whole_act_repeal",
         "allows_uk_empty_effect_type_whole_act",
         "allows_uk_definition_child_structural_insert",
+        "enforces_uk_fold_exit_dossier",
     )
     for fname in uk_fields:
         assert getattr(p, fname) is False, (
@@ -150,9 +152,25 @@ def test_active_uk_strict_profile_returns_default_when_env_set(monkeypatch) -> N
     assert p == default_uk_strict_profile_with_uk_gates()
 
 
+def test_uk_dossier_strict_profile_enables_only_post_fold_gate() -> None:
+    p = default_uk_dossier_strict_profile()
+
+    assert p.profile_name == "uk_ingestion_v1_dossier"
+    assert p.enforces_uk_fold_exit_dossier is True
+    assert p.allows_uk_savings_qualified_repeal is False
+
+
+def test_active_uk_dossier_strict_profile_is_named(monkeypatch) -> None:
+    monkeypatch.setenv("LAWVM_UK_STRICT_PROFILE", "uk_ingestion_v1_dossier")
+
+    p = active_uk_strict_profile()
+
+    assert p is not None
+    assert p == default_uk_dossier_strict_profile()
+
+
 def test_active_uk_strict_profile_rejects_unknown_preset_name(monkeypatch) -> None:
-    """``LAWVM_UK_STRICT_PROFILE=unknown`` raises ValueError (§1.10 fail-
-    loud) — the only recognized v0 preset is ``uk_ingestion_v1``."""
+    """Unknown ``LAWVM_UK_STRICT_PROFILE`` values fail loudly (§1.10)."""
     monkeypatch.setenv("LAWVM_UK_STRICT_PROFILE", "unknown_preset")
     with pytest.raises(ValueError, match="Unknown"):
         active_uk_strict_profile()
