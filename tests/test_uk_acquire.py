@@ -579,6 +579,34 @@ def test_acquire_statute_rejects_malformed_effects_feed_without_caching(monkeypa
     assert not any("data.feed" in locator for locator, _storage_class in archive.store_calls)
 
 
+def test_acquire_statute_rejects_unavailable_effects_page(monkeypatch) -> None:
+    archive = _FakeArchive()
+
+    def fake_get(
+        url: str,
+        delay: float = 0.5,
+        last_time: list[float] | None = None,
+    ) -> tuple[bytes | None, int | None]:
+        del delay, last_time
+        if "data.feed" in url:
+            if "page=2" in url:
+                return None, 503
+            return (
+                b"<feed><totalPages xmlns=\"http://www.legislation.gov.uk/namespaces/legislation\">2</totalPages></feed>",
+                200,
+            )
+        return b"<Legislation>" + (b"x" * 100) + b"</Legislation>", 200
+
+    monkeypatch.setattr("lawvm.uk_legislation.uk_acquire._http_get", fake_get)
+
+    report = acquire_statute("ukpga/2020/17", archive)
+
+    assert report.effects_pages_fetched == 0
+    assert report.effects_error == "http_503"
+    assert any("data.feed?results-count=50" in locator for locator, _ in archive.store_calls)
+    assert not any("page=2" in locator for locator, _ in archive.store_calls)
+
+
 def test_acquire_statute_no_errors_when_all_cached(monkeypatch) -> None:
     import datetime
 
