@@ -80,6 +80,7 @@ from lawvm.core.ir import (
     LegalOperation,
     ScopePredicate,
     TargetVersionDependency,
+    TextSelector,
 )
 from lawvm.core.parse_witness import ParseWitness, ResolutionWitness
 from lawvm.core.mutation_boundary_proof import (
@@ -430,7 +431,39 @@ def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, Js
             "source_span": operation.target_version_dependency.source_span,
         }
 
-    return {
+    text_split: JsonValue = None
+    if operation.text_split is not None:
+        split = operation.text_split
+
+        def _selector_projection(selector: TextSelector) -> dict[str, JsonValue]:
+            # ``LegalOperation`` has already validated this carrier at the
+            # semantic waist; keep the projection explicit and closed here.
+            return {
+                "match_text": selector.match_text,
+                "occurrence": selector.occurrence,
+                "end_occurrence": selector.end_occurrence,
+                "end_match_text": selector.end_match_text,
+                "occurrence_mode": selector.occurrence_mode,
+            }
+
+        text_split = {
+            "source_rule_id": split.source_rule_id,
+            "prefix_selector": _selector_projection(split.prefix_selector),
+            "children": [
+                {
+                    "kind": child.kind.value,
+                    "label": child.label,
+                    "end_selector": (
+                        _selector_projection(child.end_selector)
+                        if child.end_selector is not None
+                        else None
+                    ),
+                }
+                for child in split.children
+            ],
+        }
+
+    projection = {
         "op_id": operation.op_id,
         "sequence": operation.sequence,
         "action": operation.action.value,
@@ -450,7 +483,13 @@ def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, Js
         "raw_text": operation.raw_text,
         "execution_authorization": execution_authorization,
         "target_version_dependency": target_version_dependency,
+        # Keep every LegalOperation field in the closed projection, including
+        # the optional typed structural split program.  ``None`` is deliberate:
+        # the boundary manifest is total even for ordinary operations, while a
+        # populated split remains committed in the same operation hash.
+        "text_split": text_split,
     }
+    return projection
 
 
 def elaborated_payload_commitment(elaboration_bundle: JsonValue) -> str:

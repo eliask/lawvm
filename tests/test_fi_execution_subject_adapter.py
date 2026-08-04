@@ -163,11 +163,11 @@ def test_projection_shape_and_key_fields():
     rop, _address, _payload = _replace_rop()
     closed = extract_closed_executable_operation(rop)
     assert _d(closed["projection_schema"])["adapter_id"] == "fi.execution_subject_adapter"
-    assert FI_EXECUTION_SUBJECT_ADAPTER_VERSION == "v6"
-    assert FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID == "fi.execution_subject_read_set.v5"
-    assert _d(closed["projection_schema"])["adapter_version"] == "v6"
+    assert FI_EXECUTION_SUBJECT_ADAPTER_VERSION == "v7"
+    assert FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID == "fi.execution_subject_read_set.v6"
+    assert _d(closed["projection_schema"])["adapter_version"] == "v7"
     assert _d(closed["projection_schema"])["read_set_manifest_id"] == (
-        "fi.execution_subject_read_set.v5"
+        "fi.execution_subject_read_set.v6"
     )
     boundary_binding = _d(closed["mutation_boundary_binding"])
     assert boundary_binding["legal_operation_projection_hash"] == canonical_json_hash(

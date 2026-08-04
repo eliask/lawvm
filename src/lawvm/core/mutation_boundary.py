@@ -26,6 +26,22 @@ class NodeShapeSignature:
 
 
 @dataclass(frozen=True, slots=True)
+class _ChildPairingSignature:
+    """Evidence used to pair duplicate path-key wrappers across snapshots.
+
+    ``TreePath`` deliberately has no ordinal component, so an anonymous
+    wrapper can be descended into only when the transition itself supplies a
+    stable, source-carried discriminator.  The discriminator is restricted to
+    explicit ``id``/``eId`` attributes found in the wrapper subtree; rendered
+    text, child order, and Python object identity are not identity evidence.
+    """
+
+    path_key: TreePathStep
+    shape: NodeShapeSignature
+    stable_subtree_identity: tuple[tuple[str, str], ...] | None
+
+
+@dataclass(frozen=True, slots=True)
 class TreePathPrefixProjection:
     """Total result of projecting changed paths into one root coordinate frame."""
 
@@ -624,19 +640,47 @@ def _duplicate_path_keys_have_stable_unique_shapes(
     remains mandatory.
     """
 
-    before_identities = tuple(
+    before_direct = tuple(
         (
             (_kind_str(child.kind), child.label or ""),
             _node_without_children(child),
         )
         for child in before.children
     )
-    after_identities = tuple(
+    after_direct = tuple(
         (
             (_kind_str(child.kind), child.label or ""),
             _node_without_children(child),
         )
         for child in after.children
+    )
+    if before_direct != after_direct:
+        return False
+    if all(
+        identity not in before_direct[:index]
+        for index, identity in enumerate(before_direct)
+    ):
+        # Preserve the cheap, pre-existing direct-shape path for ordinary
+        # wrappers.  Descendant traversal is needed only for genuinely
+        # indistinguishable direct shapes.
+        return True
+
+    duplicate_direct = tuple(
+        identity for identity in before_direct if before_direct.count(identity) > 1
+    )
+    before_identities = tuple(
+        _child_pairing_signature(
+            child,
+            include_stable_identity=identity in duplicate_direct,
+        )
+        for child, identity in zip(before.children, before_direct, strict=True)
+    )
+    after_identities = tuple(
+        _child_pairing_signature(
+            child,
+            include_stable_identity=identity in duplicate_direct,
+        )
+        for child, identity in zip(after.children, after_direct, strict=True)
     )
     if before_identities != after_identities:
         return False
@@ -644,6 +688,62 @@ def _duplicate_path_keys_have_stable_unique_shapes(
         identity not in before_identities[:index]
         for index, identity in enumerate(before_identities)
     )
+
+
+def _child_pairing_signature(
+    child: IRNode,
+    *,
+    include_stable_identity: bool,
+) -> _ChildPairingSignature:
+    """Return explicit, non-positional pairing evidence for one child.
+
+    Anonymous wrappers in enacted UK XML often have identical direct shape but
+    contain a section with a stable ``id``/``eId``.  Carrying that descendant
+    identity into the diff signature lets the accounting walk pair the
+    wrapper without widening the legal mutation boundary.  If no explicit
+    identifier is present, the result remains ``None`` and the caller keeps
+    the conservative parent-path finding.
+    """
+
+    return _ChildPairingSignature(
+        path_key=(_kind_str(child.kind), child.label or ""),
+        shape=_node_without_children(child),
+        stable_subtree_identity=(
+            _stable_subtree_identity(child) if include_stable_identity else None
+        ),
+    )
+
+
+def _stable_subtree_identity(
+    node: IRNode,
+) -> tuple[tuple[str, str], ...] | None:
+    """Collect the nearest explicit stable IDs in a subtree, in source order.
+
+    This is intentionally a narrow accounting aid, not a general identity
+    inference mechanism: only non-blank string-valued ``id`` and ``eId``
+    attributes count.  Missing, malformed, or duplicated evidence is handled
+    by the caller as unresolved and therefore remains conservative.  The
+    search stops at the first depth that supplies an explicit ID, so deeper
+    content cannot widen the pairing claim.
+    """
+
+    frontier = (node,)
+    while frontier:
+        entries: list[tuple[str, str]] = []
+        next_frontier: list[IRNode] = []
+        for current in frontier:
+            for attr_name in ("eId", "id"):
+                value = current.attrs.get(attr_name)
+                if type(value) is str and value.strip():
+                    entries.append((attr_name, value.strip()))
+            next_frontier.extend(current.children)
+        if entries:
+            # The nearest explicit IDs are the narrowest available source
+            # discriminator.  Do not scan or fold deeper rendered content into
+            # the pairing key once this level has supplied one.
+            return tuple(entries)
+        frontier = tuple(next_frontier)
+    return None
 
 
 _DiffFunction: TypeAlias = Callable[[IRNode, IRNode, TreePath], list[TreePath]]

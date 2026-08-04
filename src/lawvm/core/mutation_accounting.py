@@ -70,6 +70,12 @@ APPLIED_MUTATION_OUTCOMES = frozenset(
         "table_column_inserted",
         "table_rows_inserted",
         "table_rows_replaced",
+        # UK's source-column replacement lane preserves every non-target
+        # column while expanding the source-named column.  It is a structural
+        # table-row replacement, not an unknown outcome: keep the local label
+        # on the evidence event but classify it as an applied mutation so the
+        # conservation/boundary ledger can account for its touched table path.
+        "source_column_table_rows_replaced",
         "whole_act_repealed",
         "whole_act_text_patch_applied",
     }

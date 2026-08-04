@@ -222,6 +222,7 @@ TimelineIssueKind = Literal[
     "renumber_destination_payload_root_mismatch",
     "renumber_source_bound_from_active_ancestor",
     "renumber_source_shadowed_by_active_ancestor",
+    "renumber_text_split_preimage_gap",
     "same_moment_target_version_dependency_applied",
     "same_moment_target_version_dependency_new_insert_independent",
     "same_moment_target_version_dependency_ambiguous",

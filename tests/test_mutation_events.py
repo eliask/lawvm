@@ -444,6 +444,7 @@ def test_core_mutation_accounting_flags_out_of_scope_touches() -> None:
 def test_core_mutation_accounting_classifies_frontend_specific_applied_outcomes() -> None:
     assert mutation_event_outcome_family("replaced_node") == "applied"
     assert mutation_event_outcome_family("table_rows_inserted") == "applied"
+    assert mutation_event_outcome_family("source_column_table_rows_replaced") == "applied"
     assert mutation_event_outcome_family("skipped") == "skipped"
     assert mutation_event_outcome_family("failed") == "failed"
     assert mutation_event_outcome_family("local_observation") == "unknown"

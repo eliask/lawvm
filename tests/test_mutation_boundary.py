@@ -243,6 +243,81 @@ def test_diff_ir_paths_descends_through_stably_distinct_duplicate_wrappers() -> 
     assert diff_ir_paths_identity_pruned(before, after) == expected
 
 
+@pytest.mark.parametrize("identity_attr", ("id", "eId"))
+def test_diff_ir_paths_pairs_anonymous_wrappers_by_stable_descendant_identity(
+    identity_attr: str,
+) -> None:
+    """Explicit source IDs let the accounting walk descend through wrappers.
+
+    UK enacted XML commonly emits several anonymous ``p1group`` containers.
+    Their direct path steps are indistinguishable, while each section below
+    carries an explicit ``id``/``eId``.  The IDs are pairing evidence only: the
+    emitted path still has to be unique at the changed suffix.
+    """
+
+    def wrapper(label: str, text: str) -> IRNode:
+        return IRNode(
+            kind=IRNodeKind.P1GROUP,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label=label,
+                    attrs={identity_attr: f"section-{label}"},
+                    text=text,
+                ),
+            ),
+        )
+
+    before = IRNode(
+        kind=IRNodeKind.PART,
+        label="PART X",
+        children=(wrapper("97", "same"), wrapper("98", "old")),
+    )
+    after = IRNode(
+        kind=IRNodeKind.PART,
+        label="PART X",
+        children=(wrapper("97", "same"), wrapper("98", "new")),
+    )
+
+    expected = ((
+        ("p1group", ""),
+        ("section", "98"),
+    ),)
+    assert diff_ir_paths(before, after) == expected
+    assert diff_ir_paths_identity_pruned(before, after) == expected
+
+
+def test_diff_ir_paths_keeps_parent_when_duplicate_wrapper_ids_are_ambiguous() -> None:
+    """A repeated descendant ID is not enough to authorize a narrower path."""
+
+    def wrapper(label: str, text: str) -> IRNode:
+        return IRNode(
+            kind=IRNodeKind.P1GROUP,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label=label,
+                    attrs={"id": "repeated"},
+                    text=text,
+                ),
+            ),
+        )
+
+    before = IRNode(
+        kind=IRNodeKind.PART,
+        label="PART X",
+        children=(wrapper("97", "same"), wrapper("98", "old")),
+    )
+    after = IRNode(
+        kind=IRNodeKind.PART,
+        label="PART X",
+        children=(wrapper("97", "same"), wrapper("98", "new")),
+    )
+
+    assert diff_ir_paths(before, after) == ((),)
+    assert diff_ir_paths_identity_pruned(before, after) == ((),)
+
+
 def test_diff_ir_paths_keeps_parent_for_indistinguishable_duplicate_wrappers() -> None:
     before = IRNode(
         kind=IRNodeKind.HCONTAINER,

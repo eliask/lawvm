@@ -115,6 +115,7 @@ from lawvm.core.timeline_temporal_events import (
     build_temporal_event_selection_account,
     temporal_overrides_for_op as _temporal_overrides_for_op,
 )
+from lawvm.core.text_split import apply_text_split
 from lawvm.core.commencement_totality_audit import (
     assert_selected_effect_totality,
 )
@@ -617,12 +618,26 @@ def compile_timelines(
         )
         if not scoped_roots:
             return frozenset(), frozenset(), frozenset()
+        requested_candidates: list[LegalAddress] = []
+        for candidate in ops:
+            requested_candidates.extend(
+                path
+                for path in (candidate.target, candidate.destination)
+                if path is not None
+            )
+            if candidate.text_split is not None and candidate.destination is not None:
+                requested_candidates.extend(
+                    LegalAddress(
+                        path=candidate.destination.path
+                        + ((child.kind.value, child.label),),
+                        root=candidate.destination.root,
+                    )
+                    for child in candidate.text_split.children
+                )
         requested = frozenset(
             _norm_addr(path)
-            for candidate in ops
-            for path in (candidate.target, candidate.destination)
-            if path is not None
-            and path.path
+            for path in requested_candidates
+            if path.path
             and _norm_addr(path) != root_address
             and _norm_addr(path).has_prefix(root_address)
         )
@@ -1740,6 +1755,21 @@ def compile_timelines(
                 )
                 continue
             destination_payload = op.payload
+            if op.text_split is not None and destination_payload is not None:
+                _src_id = op.source.statute_id if op.source else "?"
+                _record_timeline_issue(
+                    issue_sink,
+                    kind="renumber_text_split_preimage_gap",
+                    message=(
+                        "compile_timelines: rejecting a RENUMBER text-split op "
+                        "that also carries a destination payload; the typed split "
+                        "must be the sole destination construction authority"
+                    ),
+                    address=destination,
+                    source_statute=_src_id,
+                    emit_warnings=emit_warnings,
+                )
+                continue
             if (
                 destination_payload is not None
                 and not _renumber_destination_payload_matches_root(
@@ -1786,11 +1816,78 @@ def compile_timelines(
                 if op.applicability
                 else list(source_active.applicability)
             )
-            migrated_content = (
-                destination_payload
-                if destination_payload is not None
-                else _retarget_root_node(source_active.content, destination)
-            )
+            if op.text_split is not None:
+                try:
+                    destination_kind = IRNodeKind(destination.path[-1][0])
+                except (IndexError, ValueError):
+                    _src_id = op.source.statute_id if op.source else "?"
+                    _record_timeline_issue(
+                        issue_sink,
+                        kind="renumber_text_split_preimage_gap",
+                        message=(
+                            "compile_timelines: typed RENUMBER text-split "
+                            "destination has no supported IR kind"
+                        ),
+                        address=destination,
+                        source_statute=_src_id,
+                        emit_warnings=emit_warnings,
+                    )
+                    continue
+                split_result = apply_text_split(
+                    source_active.content,
+                    op.text_split,
+                    destination_kind=destination_kind,
+                    destination_label=destination.path[-1][1],
+                )
+                if not split_result.applied or split_result.node is None:
+                    _src_id = op.source.statute_id if op.source else "?"
+                    _record_timeline_issue(
+                        issue_sink,
+                        kind="renumber_text_split_preimage_gap",
+                        message=(
+                            "compile_timelines: typed RENUMBER text-split "
+                            "anchors did not resolve against the active source "
+                            f"({split_result.reason_code}: {split_result.detail})"
+                        ),
+                        address=destination,
+                        source_statute=_src_id,
+                        emit_warnings=emit_warnings,
+                    )
+                    continue
+                # The replay tree keeps the source section as a wrapper, but a
+                # destination timeline is rooted at the newly-created
+                # subsection itself.  Store that exact destination root here;
+                # otherwise descendant seeding would manufacture a duplicate
+                # ``subsection:1/subsection:1`` address.
+                migrated_content = next(
+                    (
+                        child
+                        for child in split_result.node.children
+                        if child.kind is destination_kind
+                        and child.label == destination.path[-1][1]
+                    ),
+                    None,
+                )
+                if migrated_content is None:
+                    _src_id = op.source.statute_id if op.source else "?"
+                    _record_timeline_issue(
+                        issue_sink,
+                        kind="renumber_text_split_preimage_gap",
+                        message=(
+                            "compile_timelines: typed RENUMBER text-split "
+                            "did not produce its declared destination root"
+                        ),
+                        address=destination,
+                        source_statute=_src_id,
+                        emit_warnings=emit_warnings,
+                    )
+                    continue
+            else:
+                migrated_content = (
+                    destination_payload
+                    if destination_payload is not None
+                    else _retarget_root_node(source_active.content, destination)
+                )
             migrated_content = IRNode(
                 kind=migrated_content.kind,
                 label=migrated_content.label,

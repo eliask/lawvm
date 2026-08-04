@@ -517,6 +517,76 @@ def test_replay_timeline_ir_without_timeline() -> None:
     assert any("IR_WITHOUT_TIMELINE" in v for v in violations)
 
 
+def test_insert_payload_descendant_is_accounted_as_ancestor_owned() -> None:
+    """An INSERT parent owns its exact child surface until a child op lands."""
+    child = IRNode(kind=IRNodeKind.SECTION, label="2A", text="inserted child")
+    parent = IRNode(
+        kind=IRNodeKind.PART,
+        label="PART I",
+        children=(child,),
+    )
+    body = IRNode(kind=IRNodeKind.BODY, children=(parent,))
+    parent_address = _addr(("part", "PART I"))
+    timelines = {
+        parent_address: _tl(
+            parent_address,
+            [
+                _pv(
+                    "2024-01-01",
+                    content=parent,
+                    source=OperationSource(statute_id="2024/1"),
+                )
+            ],
+        ),
+    }
+
+    string_rows = check_replay_timeline_consistency(body, timelines, "2025-01-01")
+    typed = check_all_timeline_invariants_typed(body, timelines, "2025-01-01")
+
+    assert any("ANCESTOR_OWNED_INSERT_DESCENDANT" in row for row in string_rows)
+    assert not any("IR_WITHOUT_TIMELINE" in row for row in string_rows)
+    observation = next(
+        row for row in typed if row.kind == "ancestor_owned_insert_descendant"
+    )
+    assert observation.address_path == "part:PART I/section:2A"
+    assert observation.detail["ancestor_address"] == "part:PART I"
+    assert observation.detail["ownership"] == "ancestor_owned_insert_payload"
+    assert not any(row.kind == "ir_without_timeline" for row in typed)
+
+
+def test_insert_payload_descendant_ownership_requires_structural_equality() -> None:
+    """A stale child is not excused by a text-only ancestor ownership claim."""
+    payload_child = IRNode(kind=IRNodeKind.SECTION, label="2A", text="source child")
+    parent = IRNode(
+        kind=IRNodeKind.PART,
+        label="PART I",
+        children=(payload_child,),
+    )
+    stale_child = IRNode(kind=IRNodeKind.SECTION, label="2A", text="stale child")
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(IRNode(kind=IRNodeKind.PART, label="PART I", children=(stale_child,)),),
+    )
+    parent_address = _addr(("part", "PART I"))
+    timelines = {
+        parent_address: _tl(
+            parent_address,
+            [
+                _pv(
+                    "2024-01-01",
+                    content=parent,
+                    source=OperationSource(statute_id="2024/1"),
+                )
+            ],
+        ),
+    }
+
+    typed = check_all_timeline_invariants_typed(body, timelines, "2025-01-01")
+
+    assert any(row.kind == "ir_without_timeline" for row in typed)
+    assert not any(row.kind == "ancestor_owned_insert_descendant" for row in typed)
+
+
 def test_replay_timeline_timeline_without_ir() -> None:
     """Active timeline version but missing from IR flags a violation."""
     body = IRNode(kind=IRNodeKind.BODY, children=())

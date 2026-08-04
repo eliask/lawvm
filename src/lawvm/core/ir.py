@@ -257,6 +257,80 @@ class TextPatchSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class TextSplitChildSpec:
+    """One typed child produced by a source-proven text split.
+
+    ``end_selector`` names the exact source anchor at which this child's text
+    ends (the anchor itself remains in the child).  The final child may omit
+    the selector and consumes the remaining source text.  This carrier keeps
+    a split program in the semantic waist; replay never has to re-scan a raw
+    amendment clause to decide where a child begins or ends.
+    """
+
+    kind: IRNodeKind
+    label: str
+    end_selector: Optional[TextSelector] = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.kind, IRNodeKind):
+            raise TypeError(
+                "TextSplitChildSpec.kind must be an IRNodeKind, got "
+                f"{type(self.kind).__name__}"
+            )
+        if type(self.label) is not str or not self.label.strip():
+            raise ValueError("TextSplitChildSpec.label must be a non-empty string")
+        if self.label != self.label.strip():
+            raise ValueError("TextSplitChildSpec.label must be canonical (no boundary whitespace)")
+        if self.end_selector is not None and not isinstance(self.end_selector, TextSelector):
+            raise TypeError(
+                "TextSplitChildSpec.end_selector must be a TextSelector or None"
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class TextSplitSpec:
+    """Typed program for wrapping and splitting one existing IR node.
+
+    The prefix selector ends the new destination container's introductory
+    text.  Children then consume the source text in order.  This is deliberately
+    narrower than a generic rewrite language: it models only a source-proven
+    structural split and therefore remains auditable at the replay boundary.
+    """
+
+    prefix_selector: TextSelector
+    children: Tuple[TextSplitChildSpec, ...]
+    source_rule_id: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.prefix_selector, TextSelector):
+            raise TypeError("TextSplitSpec.prefix_selector must be a TextSelector")
+        object.__setattr__(self, "children", tuple(self.children))
+        if not self.children:
+            raise ValueError("TextSplitSpec.children must be non-empty")
+        if type(self.source_rule_id) is not str or not self.source_rule_id.strip():
+            raise ValueError("TextSplitSpec.source_rule_id must be a non-empty string")
+        if self.source_rule_id != self.source_rule_id.strip():
+            raise ValueError("TextSplitSpec.source_rule_id must be canonical")
+        labels: set[tuple[IRNodeKind, str]] = set()
+        for index, child in enumerate(self.children):
+            if not isinstance(child, TextSplitChildSpec):
+                raise TypeError(
+                    f"TextSplitSpec.children[{index}] must be TextSplitChildSpec"
+                )
+            key = (child.kind, child.label)
+            if key in labels:
+                raise ValueError(
+                    "TextSplitSpec.children must not repeat a kind/label pair: "
+                    f"{child.kind.value}:{child.label}"
+                )
+            labels.add(key)
+            if index < len(self.children) - 1 and child.end_selector is None:
+                raise ValueError(
+                    "only the final TextSplitSpec child may omit end_selector"
+                )
+
+
+@dataclass(frozen=True, slots=True)
 class TargetVersionDependency:
     """Typed claim that an op addresses state produced by one cited source.
 
@@ -380,6 +454,10 @@ class LegalOperation:
     # ``authorization_rule_id`` at the apply seam (§2.10 evidence-is-not-authority).
     execution_authorization: Optional["ExecutionAuthorization"] = None
     target_version_dependency: Optional[TargetVersionDependency] = None
+    # A source-owned structural split carried by a RENUMBER operation.  The
+    # core stores and validates the neutral carrier; jurisdiction frontends
+    # mint it and replay/timeline consume only the typed selectors.
+    text_split: Optional[TextSplitSpec] = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.action, StructuralAction):
@@ -406,6 +484,14 @@ class LegalOperation:
             raise TypeError(
                 "LegalOperation.target_version_dependency must be a "
                 "TargetVersionDependency instance when provided"
+            )
+        if self.text_split is not None and not isinstance(self.text_split, TextSplitSpec):
+            raise TypeError(
+                "LegalOperation.text_split must be a TextSplitSpec when provided"
+            )
+        if self.text_split is not None and self.action is not StructuralAction.RENUMBER:
+            raise ValueError(
+                "LegalOperation.text_split is only valid for renumber operations"
             )
         if self.anchor is not None and self.action is not StructuralAction.INSERT:
             raise ValueError(f"LegalOperation anchor is only valid for insert; got action={self.action!r}")

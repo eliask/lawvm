@@ -144,8 +144,8 @@ _STRUCTURAL_ACTION_TO_OPTYPE: dict[StructuralAction, OpType] = {
 # and the FI subrecord carriers are now typed-total before projection (sol HIGH 1/2). The
 # READ SET (which ResolvedOp fields are read) is unchanged, so the read-set manifest id holds.
 FI_EXECUTION_SUBJECT_ADAPTER_ID = "fi.execution_subject_adapter"
-FI_EXECUTION_SUBJECT_ADAPTER_VERSION = "v6"
-FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID = "fi.execution_subject_read_set.v5"
+FI_EXECUTION_SUBJECT_ADAPTER_VERSION = "v7"
+FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID = "fi.execution_subject_read_set.v6"
 FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX = (("hcontainer", ""),)
 _FI_INTRINSIC_OPERATION_ID_ROLE = (
     "source_local_evidence_not_replay_or_public_join_key"
@@ -498,6 +498,7 @@ _LEGAL_OPERATION_BOUNDARY_READ_SET = frozenset(
         "raw_text",
         "execution_authorization",
         "target_version_dependency",
+        "text_split",
     }
 )
 

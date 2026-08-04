@@ -11,6 +11,14 @@ Invariants checked:
   4. Replay-timeline consistency (IR tree matches timeline predictions)
   5. Aggregate check running all four above
 
+The replay-timeline accounting also records a narrow ownership observation for
+labelled descendants carried by an operation-created parent snapshot.  An
+``INSERT`` creates one authoritative parent timeline; its child surface is
+intentionally ancestor-owned until a child operation creates an independent
+timeline (see ``core.timeline._seed_payload_descendants``).  That state is
+not a missing-timeline failure, but it must remain visible in the typed
+account so a reduction in ``ir_without_timeline`` cannot hide work.
+
 Usage:
     from lawvm.core.timeline_invariants import check_all_timeline_invariants
     violations = check_all_timeline_invariants(ir_node, timelines, pit_date)
@@ -437,6 +445,80 @@ def _materialized_node_for_address(
     return None
 
 
+def _ancestor_owned_insert_descendant_witness(
+    *,
+    address: LegalAddress,
+    materialized_node: IRNode,
+    active_versions: Mapping[LegalAddress, ProvisionVersion],
+) -> tuple[LegalAddress, ProvisionVersion] | None:
+    """Prove that an unindexed IR descendant is carried by an inserted parent.
+
+    ``compile_timelines`` deliberately does not mint independent rows for
+    every child of an ``INSERT`` payload.  Treating those children as orphaned
+    would turn an intentional ownership boundary into a false
+    ``IR_WITHOUT_TIMELINE`` finding.  This helper is deliberately narrow:
+
+    * the nearest active ancestor must have operation provenance (a base
+      snapshot has no ``OperationSource`` and cannot confer this exception);
+    * the ancestor's selected payload must contain exactly one node at the
+      descendant's relative address; and
+    * that node must be structurally equal to the materialized node.
+
+    A text-only or label-only match is insufficient: sibling deletion or a
+    stale overlay must remain a real residual.
+    """
+    if len(address.path) <= 1:
+        return None
+
+    def resolve_relative(root: IRNode, relative: tuple[tuple[str, str], ...]) -> IRNode | None:
+        frontier: tuple[IRNode, ...] = (root,)
+        for kind, label in relative:
+            matches: list[IRNode] = []
+            for node in frontier:
+                matches.extend(
+                    child
+                    for child in node.children
+                    if _kind_str(child.kind) == kind and (child.label or "") == label
+                )
+            if len(matches) != 1:
+                return None
+            frontier = (matches[0],)
+        return frontier[0] if frontier else None
+
+    # Prefer the nearest owner.  A parent-created snapshot is the only
+    # authority we need; allowing a farther base ancestor would hide a real
+    # missing child timeline when an intermediate node is malformed.
+    for depth in range(len(address.path) - 1, 0, -1):
+        ancestor = LegalAddress(path=address.path[:depth])
+        version = active_versions.get(ancestor)
+        if version is None or version.content is None or version.source is None:
+            continue
+        candidate = resolve_relative(version.content, address.path[depth:])
+        if candidate is None or candidate != materialized_node:
+            continue
+        return ancestor, version
+    return None
+
+
+def _ancestor_owned_insert_descendant_message(
+    *,
+    address: LegalAddress,
+    ancestor_address: LegalAddress,
+    ancestor_version: ProvisionVersion,
+    pit_date: str,
+) -> str:
+    source_statute = _source_statute_id(ancestor_version)
+    source_text = f" from {source_statute}" if source_statute else ""
+    return (
+        f"ANCESTOR_OWNED_INSERT_DESCENDANT: {address} is present in the "
+        f"materialized IR at {pit_date} but has no independent timeline row; "
+        f"the exact node is carried by operation-created ancestor "
+        f"{ancestor_address}{source_text}. This is an accounting observation, "
+        "not a missing-timeline failure; an independently scoped child op may "
+        "mint its own row."
+    )
+
+
 def _materialized_text_witness(
     *,
     ir_node: IRNode | IRStatute,
@@ -517,6 +599,22 @@ def check_replay_timeline_consistency(
             # Only flag section-level addresses (depth 1-2) which should
             # always have timeline entries.
             if len(address.path) <= 2:
+                ancestor_witness = _ancestor_owned_insert_descendant_witness(
+                    address=address,
+                    materialized_node=ir_nodes[address],
+                    active_versions=active_versions,
+                )
+                if ancestor_witness is not None:
+                    ancestor_address, ancestor_version = ancestor_witness
+                    violations.append(
+                        _ancestor_owned_insert_descendant_message(
+                            address=address,
+                            ancestor_address=ancestor_address,
+                            ancestor_version=ancestor_version,
+                            pit_date=pit_date,
+                        )
+                    )
+                    continue
                 note = selection_notes.get(address)
                 note_text = f" ({_selection_note_from_detail(note)})" if note else ""
                 violations.append(
@@ -641,6 +739,7 @@ InvariantKind = Literal[
     "temporary_overlap",
     "expiry_chain_non_monotone",
     "ir_without_timeline",
+    "ancestor_owned_insert_descendant",
     "timeline_without_ir",
     "content_mismatch",
     "same_source_descendant_shadow",
@@ -1106,6 +1205,33 @@ def check_all_timeline_invariants_typed(
             if address in active_versions or _is_facet_timeline_address(address):
                 continue
             if len(address.path) <= 2:
+                ancestor_witness = _ancestor_owned_insert_descendant_witness(
+                    address=address,
+                    materialized_node=ir_nodes[address],
+                    active_versions=active_versions,
+                )
+                if ancestor_witness is not None:
+                    ancestor_address, ancestor_version = ancestor_witness
+                    typed_violations.append(
+                        _typed_violation_from_address(
+                            kind="ancestor_owned_insert_descendant",
+                            address=address,
+                            message=_ancestor_owned_insert_descendant_message(
+                                address=address,
+                                ancestor_address=ancestor_address,
+                                ancestor_version=ancestor_version,
+                                pit_date=pit_date,
+                            ),
+                            detail={
+                                "ancestor_address": str(ancestor_address),
+                                "source_statute": _source_statute_id(ancestor_version),
+                                "ancestor_effective": ancestor_version.effective,
+                                "ancestor_enacted": ancestor_version.enacted,
+                                "ownership": "ancestor_owned_insert_payload",
+                            },
+                        )
+                    )
+                    continue
                 note = selection_notes.get(address)
                 note_text = f" ({_selection_note_from_detail(note)})" if note else ""
                 typed_violations.append(
