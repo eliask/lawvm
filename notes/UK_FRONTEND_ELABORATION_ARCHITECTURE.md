@@ -1342,3 +1342,25 @@ pins the source parent, section target, and descendant-table carrier. In the
 the table geometry and, where their historical preimage is still absent,
 remain explicit ``cell_text_not_found`` residuals rather than becoming
 unowned mutations.
+
+### v96 explicit column-scoped quoted-word repeal rows (2026-08-04)
+
+Some repeal-table rows use the quoted-word grammar rather than an ``entry
+relating to`` grammar, while still naming one physical Table column (for
+example, ``In section 98, in the second column of the Table, the words
+“Schedule 13;”``). The canonical repeal-table recognizer now carries a typed
+``unique_column_text`` selector for exactly one Table phrase, one explicit
+column phrase, and one source spelling. Multiple quoted words receive
+per-operation selector witnesses; a row with multiple columns, a range, a
+duplicate spelling, or no explicit column remains on the ordinary text lane.
+Replay still requires one unique descendant table and an exact live preimage;
+the selector never broadens a target or consults the consolidated oracle.
+
+The synthetic production-path regression replays two quoted deletions through
+a table nested under section 98(3), preserving the other column. Real archive
+witnesses from ``uksi/1994/1813`` and ``ukpga/1998/36`` pin the one- and
+two-quoted-word forms. On the 1970/9 broad replay, four of eight former
+``uk_replay_table_shape_gap`` rows now close their physical carrier; the
+remaining four are source rows without an explicit Table-column witness. The
+two multi-word operations whose earlier table state lacks the quoted text stay
+typed ``cell_text_not_found`` residuals.

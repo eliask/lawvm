@@ -284,3 +284,122 @@ def test_multiple_quoted_table_words_are_not_silently_truncated() -> None:
         "Schedule 13A, paragraphs 11, 12 and 13;",
     )
     assert result.source_group_scope is not None
+    assert result.table_cell_selector is not None
+    assert result.table_cell_selector["selector_mode"] == "unique_column_text"
+    assert result.table_cell_selector["column_index"] == 2
+    assert result.table_cell_selector["match_scope"] == "contains"
+
+
+def test_multiple_quoted_table_words_replay_through_nested_column_carrier() -> None:
+    source = ET.fromstring(
+        f"""
+        <Legislation xmlns="{_LEG_NS}">
+          <Schedule id="schedule-27"><Part id="schedule-27-part-III">
+            <Chapter id="schedule-27-part-III-chapter-2"><Number>(2)</Number>
+              <Tabular><table xmlns="http://www.w3.org/1999/xhtml"><tbody>
+                <tr><th>Chapter</th><th>Short title</th><th>Extent of repeal</th></tr>
+                <tr><td>1970 c. 9.</td><td>The Taxes Management Act 1970.</td>
+                  <td>In section 98, in the second column of the Table, the words “Schedule 13;” and “Schedule 13A, paragraphs 11, 12 and 13;”.</td></tr>
+              </tbody></table></Tabular>
+            </Chapter>
+          </Part></Schedule>
+        </Legislation>
+        """
+    )
+    effect = _effect(
+        affecting_provisions="Sch. 27 Pt. 3(2)",
+        affected_provisions="s. 98 Table",
+    )
+    diagnostics: list[dict[str, object]] = []
+    ops = compile_effect_to_ir_ops(
+        effect,
+        source,
+        sequence=0,
+        source_root=source,
+        lowering_rejections_out=diagnostics,
+    )
+    assert len(ops) == 2
+    selectors = [
+        json.loads(
+            next(tag for tag in op.provenance_tags if tag.startswith("table_cell_selector:"))
+            .removeprefix("table_cell_selector:")
+        )
+        for op in ops
+    ]
+    assert [selector["match_text"] for selector in selectors] == [
+        "Schedule 13;",
+        "Schedule 13A, paragraphs 11, 12 and 13;",
+    ]
+    assert all(selector["allow_unique_descendant_table"] is True for selector in selectors)
+
+    table = IRNode(
+        kind=IRNodeKind.TABLE,
+        children=(
+            IRNode(
+                kind=IRNodeKind.ROW,
+                children=(
+                    IRNode(kind=IRNodeKind.CELL, text="1970 c. 9."),
+                    IRNode(
+                        kind=IRNodeKind.CELL,
+                        text="Schedule 13; Schedule 13A, paragraphs 11, 12 and 13;",
+                    ),
+                ),
+            ),
+        ),
+    )
+    base = IRStatute(
+        statute_id="ukpga/1970/9",
+        title="Income Tax Act 1970",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="98",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="3",
+                            children=(table,),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    adjudications = []
+    replayed = UKReplayPipeline(Path(".")).apply_ops(
+        base,
+        ops,
+        adjudications_out=adjudications,
+    )
+    replayed_table = replayed.body.children[0].children[0].children[0]
+    assert replayed_table.children[0].children[1].text.strip() == ""
+    assert not any(row.kind == "uk_replay_table_shape_gap" for row in adjudications)
+
+
+def test_column_words_selector_requires_one_explicit_column() -> None:
+    source = ET.fromstring(
+        f"""
+        <Legislation xmlns="{_LEG_NS}">
+          <Schedule id="schedule-1"><Part id="schedule-1-part-I">
+            <Tabular><table xmlns="http://www.w3.org/1999/xhtml"><tbody>
+              <tr><th>Reference</th><th>Extent of repeal</th></tr>
+              <tr><td>1970 c. 9.</td><td>In section 98, in the Table, the words “Schedule 13;”.</td></tr>
+            </tbody></table></Tabular>
+          </Part></Schedule>
+        </Legislation>
+        """
+    )
+    result = _uk_table_driven_repeal_table_quoted_words_text_repeal(
+        effect=_effect(
+            affecting_provisions="Sch. 1 Pt. 1",
+            affected_provisions="s. 98 Table",
+        ),
+        extracted_el=source,
+        extracted_text=_text_content(source),
+        source_root=source,
+        target=LegalAddress(path=(("section", "98"), ("subsection", "table"))),
+    )
+    assert result.original == "Schedule 13;"
+    assert result.table_cell_selector is None

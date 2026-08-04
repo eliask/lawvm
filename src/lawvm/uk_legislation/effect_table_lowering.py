@@ -2061,6 +2061,15 @@ def try_lower_repeal_table_effect(
             if repeal_table_selector is not None
             else ""
         )
+        provenance_notes: tuple[str, ...] = ()
+        if repeal_table_selector is not None:
+            provenance_notes = tuple(
+                (
+                    f"{_NOTE_TABLE_CELL_SELECTOR}"
+                    f"{json.dumps({**repeal_table_selector, 'match_text': original, 'text_patch_original': original}, ensure_ascii=False)}"
+                )
+                for original in repeal_table_originals
+            )
         return UKTableBatchLoweringResult(
             handled=True,
             ops=_build_repeal_table_text_ops(
@@ -2079,6 +2088,7 @@ def try_lower_repeal_table_effect(
                 original_targets_str=original_targets_str,
                 t_str=t_str,
                 provenance_note=provenance_note,
+                provenance_notes=provenance_notes,
             ),
         )
     if repeal_table_text_repeal.recognized:
@@ -2834,6 +2844,7 @@ def _build_repeal_table_text_ops(
     t_str: str,
     op_id_suffix: str = "",
     provenance_note: str = "",
+    provenance_notes: tuple[str, ...] = (),
 ) -> tuple[LegalOperation, ...]:
     src = OperationSource(
         statute_id=effect.affecting_act_id,
@@ -2901,7 +2912,15 @@ def _build_repeal_table_text_ops(
                 group_id=_uk_temporal_group_id(effect),
                 provenance_tags=(
                     *_uk_lowered_op_provenance_tags(lowered_witness),
-                    *((provenance_note,) if provenance_note else ()),
+                    *(
+                        (
+                            provenance_notes[original_index]
+                            if original_index < len(provenance_notes)
+                            else provenance_note,
+                        )
+                        if provenance_notes or provenance_note
+                        else ()
+                    ),
                 ),
                 text_patch=text_patch,
                 witness_rule_id=rule_id,
