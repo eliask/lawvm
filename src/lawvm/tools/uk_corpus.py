@@ -991,10 +991,18 @@ def _fetch_effects_pages(
     fetched_pages = (1,)
     for p in range(2, total_pages + 1):
         purl = f"{p1_url}&page={p}"
+        cached_page = False
         if not force and not _is_stale(archive, purl, _TTL_EFFECTS):
-            fetched_pages += (p,)
-            continue
-        pdata, page_status = http.get_with_status(purl)
+            # A fresh history row is not itself a payload witness. Archives
+            # can retain a locator after its blob is unavailable, and an older
+            # acquisition may have admitted well-formed non-feed XML. Treat
+            # every page in the declared generation as a page-level source
+            # witness before counting it as complete.
+            pdata = archive.get(purl)
+            page_status = None
+            cached_page = True
+        else:
+            pdata, page_status = http.get_with_status(purl)
         if pdata is None:
             fail(
                 page=p,
@@ -1030,7 +1038,8 @@ def _fetch_effects_pages(
                 http_status=page_status,
                 fetched_pages=fetched_pages,
             )
-        pending_stores.append((purl, pdata))
+        if not cached_page:
+            pending_stores.append((purl, pdata))
         fetched_pages += (p,)
     for pending_url, pending_data in pending_stores:
         _store_if_new(archive, pending_url, pending_data, "xml")

@@ -1267,6 +1267,44 @@ def test_fetch_effects_pages_rejects_well_formed_non_feed_later_page() -> None:
     assert not archive.has(page_two_url)
 
 
+def test_fetch_effects_pages_rejects_invalid_cached_later_page() -> None:
+    act_type, year, number = "ukpga", "2020", "22"
+    feed_url = (
+        f"{acquire_uk_corpus._LEG_BASE}/changes/affected/{act_type}/{year}/{number}/"
+        "data.feed?results-count=50&sort=modified"
+    )
+    page_two_url = f"{feed_url}&page=2"
+    feed = (
+        b'<feed xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation">'
+        b"<leg:totalPages>2</leg:totalPages></feed>"
+    )
+    archive = _FakeArchive()
+    archive.store(feed_url, feed)
+    archive.store(page_two_url, b"<html><body>cached error</body></html>")
+    archive.store_calls.clear()
+
+    with pytest.raises(acquire_uk_corpus.UKEffectsPaginationError) as caught:
+        acquire_uk_corpus._fetch_effects_pages(
+            act_type,
+            year,
+            number,
+            cast(Any, archive),
+            cast(Any, _FakeHTTP({})),
+        )
+
+    assert caught.value.failure == acquire_uk_corpus.UKEffectsPaginationFailure(
+        statute_id="ukpga/2020/22",
+        page=2,
+        url=page_two_url,
+        reason="page_root_not_feed",
+        http_status=None,
+        fetched_pages=(1,),
+    )
+    assert archive.get(feed_url) == feed
+    assert archive.get(page_two_url) == b"<html><body>cached error</body></html>"
+    assert archive.store_calls == []
+
+
 def test_fetch_effects_pages_accepts_source_proved_empty_feed() -> None:
     act_type, year, number = "ukpga", "2026", "27"
     feed_url = (

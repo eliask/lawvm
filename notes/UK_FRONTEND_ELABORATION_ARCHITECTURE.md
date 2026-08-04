@@ -1663,3 +1663,16 @@ Malformed/non-feed responses are therefore blocking typed pagination failures,
 not silently cached or counted as partial effects successes. The regression
 drives a forced archive-wide refresh through a two-page feed and asserts the
 complete pager call/store sequence.
+
+### v120 cached effects pages remain page-level witnesses (2026-08-05)
+
+The native effects pager now validates every fresh cached later page before
+counting it toward the page-one ``totalPages`` generation. A missing cached
+payload or a well-formed non-Atom document is a typed pagination failure even
+when its history row is within the effects TTL; only validated cached pages may
+join the complete generation, and cached pages are not redundantly rewritten.
+This closes the reader-side hole where a prior malformed/evicted page could be
+trusted as a complete feed merely because its locator was fresh. The
+production-path regression seeds a valid page one plus a cached HTML page two,
+asserts the exact failure witness, and verifies that the prior generation is
+left byte-for-byte untouched.
