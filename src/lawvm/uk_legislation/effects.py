@@ -146,6 +146,87 @@ def _uk_effect_feed_diagnostic(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class UKEffectsFeedAcquisitionFailure:
+    """Typed failure for the legacy on-disk effects-feed fetcher.
+
+    The manual fetch script predates the archive-backed acquisition report and
+    has no report sink of its own.  Keeping the failure as a carrier still
+    preserves the source witness when the script exits: a caller can inspect
+    the statute, page, stable reason code, and bounded response preview without
+    re-running the network request.
+    """
+
+    statute_id: str
+    page: int
+    url: str
+    rule_id: str
+    reason_code: str
+    source_preview: str
+
+    def to_dict(self) -> dict[str, str | int]:
+        return {
+            "statute_id": self.statute_id,
+            "page": self.page,
+            "url": self.url,
+            "rule_id": self.rule_id,
+            "reason_code": self.reason_code,
+            "source_preview": self.source_preview,
+        }
+
+
+class UKEffectsFeedAcquisitionError(RuntimeError):
+    """Blocking, source-witnessed failure from the legacy effects pager."""
+
+    def __init__(self, failure: UKEffectsFeedAcquisitionFailure) -> None:
+        self.failure = failure
+        super().__init__(
+            f"{failure.rule_id}: {failure.reason_code} for "
+            f"{failure.statute_id} page {failure.page} ({failure.url})"
+        )
+
+
+def _effects_feed_source_preview(data: bytes) -> str:
+    """Return a bounded source witness for a rejected downloaded payload."""
+    return data[:400].decode("utf-8", errors="replace")
+
+
+def _parse_effects_feed_payload(data: bytes) -> tuple[ET._Element | None, str | None]:
+    """Parse one downloaded body and require an Atom ``feed`` root."""
+    try:
+        root = ET.fromstring(data)
+    except ET.XMLSyntaxError:
+        return None, "malformed_effects_feed"
+    root_name = str(root.tag).rsplit("}", 1)[-1].casefold()
+    if root_name != "feed":
+        return None, "unexpected_effects_feed_root"
+    return root, None
+
+
+def _validated_effects_feed_page(
+    *,
+    statute_id: str,
+    page: int,
+    url: str,
+    data: bytes,
+) -> ET._Element:
+    """Return a parsed feed or raise a typed, non-persisting rejection."""
+    root, payload_error = _parse_effects_feed_payload(data)
+    if root is not None and payload_error is None:
+        return root
+    reason_code = payload_error or "malformed_effects_feed"
+    raise UKEffectsFeedAcquisitionError(
+        UKEffectsFeedAcquisitionFailure(
+            statute_id=statute_id,
+            page=page,
+            url=url,
+            rule_id="uk_legacy_effects_feed_payload_rejected",
+            reason_code=reason_code,
+            source_preview=_effects_feed_source_preview(data),
+        )
+    )
+
+
 def _is_uk_renumber_effect_type(effect_type: str) -> bool:
     return bool(re.search(r"\brenumbered\s+as\b", str(effect_type or ""), flags=re.I))
 
@@ -829,26 +910,49 @@ def fetch_effects_for_statute(statute_id: str, dest_dir: Path) -> int:
     p1_file = dest_dir / "data.feed"
 
     print(f"Fetching page 1: {base_url}")
-    _download_file(base_url, p1_file)
+    p1_data = _download_bytes(base_url)
+    p1_root = _validated_effects_feed_page(
+        statute_id=statute_id,
+        page=1,
+        url=base_url,
+        data=p1_data,
+    )
 
     ns = {
         "atom": "http://www.w3.org/2005/Atom",
         "leg": "http://www.legislation.gov.uk/namespaces/legislation",
     }
     try:
-        root = ET.parse(p1_file).getroot()
-    except ET.ParseError as e:
-        print(f"Warning: could not parse effects feed XML: {e}")
-        return 1
-    try:
-        total_pages_el = root.find(".//leg:totalPages", ns)
+        total_pages_el = p1_root.find(".//leg:totalPages", ns)
         if total_pages_el is None or not total_pages_el.text:
+            p1_file.write_bytes(p1_data)
             return 1
         total_pages = int(total_pages_el.text)
-    except (ValueError, TypeError) as e:
-        print(f"Warning: could not parse total pages: {e}")
-        return 1
+    except (ValueError, TypeError) as exc:
+        raise UKEffectsFeedAcquisitionError(
+            UKEffectsFeedAcquisitionFailure(
+                statute_id=statute_id,
+                page=1,
+                url=base_url,
+                rule_id="uk_legacy_effects_feed_page_count_rejected",
+                reason_code="invalid_effects_page_count",
+                source_preview=_effects_feed_source_preview(p1_data),
+            )
+        ) from exc
 
+    if total_pages < 0:
+        raise UKEffectsFeedAcquisitionError(
+            UKEffectsFeedAcquisitionFailure(
+                statute_id=statute_id,
+                page=1,
+                url=base_url,
+                rule_id="uk_legacy_effects_feed_page_count_rejected",
+                reason_code="invalid_effects_page_count",
+                source_preview=_effects_feed_source_preview(p1_data),
+            )
+        )
+
+    p1_file.write_bytes(p1_data)
     if total_pages <= 1:
         return 1
 
@@ -857,7 +961,14 @@ def fetch_effects_for_statute(statute_id: str, dest_dir: Path) -> int:
         url = f"{base_url}&page={p}"
         dest = pages_dir / f"page-{p}.feed"
         print(f"Fetching page {p}/{total_pages}: {url}")
-        _download_file(url, dest)
+        page_data = _download_bytes(url)
+        _validated_effects_feed_page(
+            statute_id=statute_id,
+            page=p,
+            url=url,
+            data=page_data,
+        )
+        dest.write_bytes(page_data)
 
     return total_pages
 
@@ -918,20 +1029,24 @@ def load_effects_for_statute(
     return merged
 
 
-def _download_file(url: str, dest: Path) -> None:
-    """Download a file with User-Agent header."""
+def _download_bytes(url: str) -> bytes:
+    """Download response bytes with the shared User-Agent header."""
     req = Request(url)
     req.add_header("User-Agent", _USER_AGENT)
     try:
         with urlopen(req, timeout=60) as response:
-            with open(dest, "wb") as f:
-                f.write(response.read())
+            return response.read()
     except HTTPError as e:
         print(f"HTTP Error {e.code}: {url}")
         raise
     except URLError as e:
         print(f"URL Error: {e.reason}")
         raise
+
+
+def _download_file(url: str, dest: Path) -> None:
+    """Download a file with User-Agent header."""
+    dest.write_bytes(_download_bytes(url))
 
 
 def load_effects_for_statute_from_raw(raw_dir: Path) -> list[UKEffectRecord]:

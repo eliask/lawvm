@@ -1486,3 +1486,16 @@ HTML download is counted as a named failure and is not written to the page
 directory; valid Atom feeds retain their existing metadata sidecar behavior.
 The bootstrap regression drives a 200/HTML page through the real download seam
 and asserts that neither the page nor its digest sidecar is created.
+
+### v107 legacy effects pager validation (2026-08-05)
+
+The older on-disk ``uk_fetch_effects.py`` path now has the same persistence
+boundary as the archive-backed and bootstrap pagers: page bytes are parsed and
+required to have a ``feed`` root before they are written, and the declared
+``totalPages`` value is validated before page 1 is retained. A rejected page
+raises a typed ``UKEffectsFeedAcquisitionError`` carrying the statute, page,
+URL, stable rule/reason code, and a bounded response witness; the script emits
+that carrier as JSON rather than leaving an apparently usable partial file.
+The production-path tests cover valid multi-page acquisition, malformed and
+wrong-root first pages, invalid counts, and a wrong-root later page whose
+validated predecessor remains resumable while the rejected page is absent.
