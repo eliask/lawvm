@@ -36,6 +36,7 @@ from lawvm.core.semantic_types import legacy_text_action_value
 from lawvm.core.replay_contracts import ReplaySummary
 from lawvm.core.timeline import compile_timelines, materialize_pit
 from lawvm.core.timeline_consistency import ingest_consolidated, verify_consistency
+from lawvm.core.write_receipt import WriteReceipt
 from lawvm.estonia.grafter import (
     _extract_intro_statute_fragment,
     _first_tavatekst_text,
@@ -1517,6 +1518,12 @@ class EEPitResult:
     # occupancy transitions, so the LS-03 gate must stay OBSERVE (not block).
     seam_observations: list[Finding] = field(default_factory=list)
 
+    # Per-op landed-write receipts from the production conserved apply lane.
+    # This is additive evidence: it does not authorize replay, but keeps the
+    # EE receipt producer reachable from the real replay result so certificate
+    # and mutation-account consumers do not depend on an opt-in test sink.
+    write_receipts: tuple[WriteReceipt, ...] = ()
+
     def to_replay_summary(self) -> ReplaySummary:
         """Project this EE-specific result onto the shared ``ReplaySummary``
         contract from ``core/replay_contracts.py``, giving downstream
@@ -1975,6 +1982,7 @@ def replay_ee_to_pit(
 
     # ── Step 5: Apply ops ─────────────────────────────────────────────────────
     lo_ops_out: list[LegalOperation] = []
+    write_receipts_out: list[WriteReceipt] = []
     # Pre-populate the production result's adjudication ledger with the
     # upstream-phase adjudications (oracle parse / cancellation filter /
     # commencement precomposition / slice filter / source-lane failure /
@@ -2014,9 +2022,11 @@ def replay_ee_to_pit(
             lo_ops_out=lo_ops_out,
             adjudications_out=result.adjudications,
             seam_observations_out=result.seam_observations,
+            write_receipts_out=write_receipts_out,
         )
         result.replayed = apply_result.statute
         result.apply_filter_result = apply_result.filter_result
+        result.write_receipts = tuple(write_receipts_out)
     # lawvm-failloud (AGENTS.md §1.10): NOT a silent swallow. An apply-stage
     # failure is recorded as a distinct, self-evidencing "Failed to apply ops:
     # {e}" banner (exception embedded) that classify_ee_replayability maps to
@@ -2036,6 +2046,9 @@ def replay_ee_to_pit(
     # maps it to ``REPLAY_ERROR_OTHER``). Mirrors the EE conserved-wrapper's
     # ``RejectedItem.blocking=False`` witness pattern.
     except Exception as e:
+        # Preserve any receipt witnesses emitted before a mid-fold failure;
+        # the apply adjudication ledger follows the same monotone rule.
+        result.write_receipts = tuple(write_receipts_out)
         result.adjudications.append(
             _ee_orchestration_adjudication(
                 kind="ee_replay_apply_raise",
