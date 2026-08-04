@@ -1768,3 +1768,13 @@ geometry resolution. Replay emits the existing blocking row-replacement
 adjudication with the bounded raw field witness and leaves the table unchanged.
 A full replay regression covers the JSON-valid malformed carrier, while the
 existing two-row replacement remains the valid control.
+
+### v129 fragment-substitution provenance is fail-closed (2026-08-05)
+
+The legacy ``fragment_substitution`` carrier now validates its complete
+non-empty list-of-objects shape before replay. Invalid JSON, empty/non-list
+payloads, and malformed entries emit a blocking
+``uk_replay_malformed_fragment_substitution_provenance`` adjudication with a
+bounded raw-note witness; the primary text selector cannot silently proceed
+after its typed recovery evidence disappears. A valid carrier still reaches
+the existing source-owned fallback lane, preserving the positive replay path.

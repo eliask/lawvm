@@ -53,6 +53,9 @@ from lawvm.uk_legislation.provenance_notes import (
     _table_cell_selector,
     _table_row_insert_selector,
 )
+from lawvm.uk_legislation.text_rewrite_fragments import (
+    _malformed_fragment_substitution_note,
+)
 from lawvm.uk_legislation.replay_renumber_apply import UKReplayRenumberApplyMixin
 from lawvm.uk_legislation.replay_repeal_apply import UKReplayRepealApplyMixin
 from lawvm.uk_legislation.replay_replace_apply import UKReplayReplaceApplyMixin
@@ -73,6 +76,9 @@ from lawvm.uk_legislation.effects import UKEffectRecord
 
 _UK_REPLAY_MALFORMED_SELECTOR_NOTE_RULE_ID = (
     "uk_replay_malformed_provenance_selector"
+)
+_UK_REPLAY_MALFORMED_FRAGMENT_NOTE_RULE_ID = (
+    "uk_replay_malformed_fragment_substitution_provenance"
 )
 
 
@@ -229,6 +235,29 @@ class UKReplayExecutor(
                         reason=malformed_selector.reason,
                         selector_prefix=malformed_selector.prefix,
                         raw_note_preview=malformed_selector.raw_preview,
+                        strict_disposition="block",
+                        quirks_disposition="record",
+                    ),
+                )
+                return
+            malformed_fragment = _malformed_fragment_substitution_note(op)
+            if malformed_fragment is not None:
+                _append_uk_replay_adjudication(
+                    self.adjudications_out,
+                    kind=_UK_REPLAY_MALFORMED_FRAGMENT_NOTE_RULE_ID,
+                    message=(
+                        "UK replay blocked an operation whose fragment-substitution "
+                        "provenance carrier is malformed; no primary or fallback "
+                        "text path may reinterpret it."
+                    ),
+                    op=op,
+                    detail=uk_replay_blocking_action_target_detail(
+                        op,
+                        op.target,
+                        family="fragment_substitution_provenance_decode",
+                        reason=malformed_fragment.reason,
+                        raw_note_preview=malformed_fragment.raw_preview,
+                        item_index=malformed_fragment.item_index,
                         strict_disposition="block",
                         quirks_disposition="record",
                     ),

@@ -773,6 +773,67 @@ def test_replay_blocks_non_object_selector_note() -> None:
     assert adjudications[0].detail["reason"] == "non_object_payload"
 
 
+def test_replay_blocks_malformed_fragment_substitution_note() -> None:
+    """A corrupt fragment carrier cannot disappear into the primary text path."""
+
+    op = LegalOperation(
+        op_id="uk-test-malformed-fragment-provenance",
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("section", "1"),)),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="not present", occurrence=0),
+            replacement="Changed",
+        ),
+        source=_source(),
+        sequence=1,
+        provenance_tags=("fragment_substitution:{not-json",),
+    )
+    statute = _base_statute()
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(statute, [op], adjudications_out=adjudications)
+
+    assert replayed == statute
+    assert len(adjudications) == 1
+    assert adjudications[0].kind == (
+        "uk_replay_malformed_fragment_substitution_provenance"
+    )
+    detail = adjudications[0].detail
+    assert detail["reason"] == "invalid_json"
+    assert detail["raw_note_preview"] == "fragment_substitution:{not-json"
+    assert detail["strict_disposition"] == "block"
+
+
+def test_replay_keeps_valid_fragment_substitution_fallback() -> None:
+    """A well-formed fragment carrier remains the explicitly owned recovery lane."""
+
+    op = LegalOperation(
+        op_id="uk-test-valid-fragment-provenance",
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("section", "1"),)),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="not present", occurrence=0),
+            replacement="Changed",
+        ),
+        source=_source(),
+        sequence=1,
+        provenance_tags=(
+            "fragment_substitution:"
+            + json.dumps([{"original": "Section one.", "replacement": "Changed."}]),
+        ),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(_base_statute(), [op], adjudications_out=adjudications)
+
+    assert replayed.body.children[0].text == "Changed."
+    assert [row.kind for row in adjudications] == [
+        "uk_replay_text_fragment_substitution_fallback_applied",
+    ]
+
+
 def test_replay_uk_ops_emit_mutation_event_for_table_row_replace() -> None:
     mutation_events: list[MutationEvent] = []
     statute = IRStatute(

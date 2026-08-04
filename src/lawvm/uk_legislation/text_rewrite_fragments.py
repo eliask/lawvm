@@ -252,6 +252,15 @@ class UKLabeledChildEndRangeLowering:
     skip_effect: bool
 
 
+@dataclass(frozen=True, slots=True)
+class UKMalformedFragmentSubstitutionNote:
+    """A fragment-substitution carrier that fails its typed JSON shape."""
+
+    reason: str
+    raw_preview: str
+    item_index: int | None = None
+
+
 def _multi_quoted_word_repeal_fragments(
     *,
     extracted_text: Optional[str],
@@ -331,6 +340,61 @@ def _fragment_substitution(op: LegalOperation) -> Optional[list[dict[str, str]]]
                     fragment["end_occurrence"] = str(item.get("end_occurrence") or "")
                 fragments.append(fragment)
             return fragments
+    return None
+
+
+def _malformed_fragment_substitution_note(
+    op: LegalOperation,
+) -> UKMalformedFragmentSubstitutionNote | None:
+    """Return a blocking witness for a present-but-invalid fragment carrier.
+
+    A fragment note is a list of objects because empty replacements are legal
+    (word omission). The old decoder silently skipped malformed entries or
+    returned ``None`` on invalid JSON, which made a typed recovery lane vanish
+    and left the primary text operation free to proceed. Validate the complete
+    carrier before replay so that carrier corruption is visible and fail-closed.
+    """
+
+    for note in getattr(op, "provenance_tags", ()) or ():
+        note_text = str(note)
+        if not note_text.startswith(NOTE_FRAGMENT_SUB):
+            continue
+        raw_payload = note_text[len(NOTE_FRAGMENT_SUB) :]
+        try:
+            payload = json.loads(raw_payload)
+        except json.JSONDecodeError:
+            return UKMalformedFragmentSubstitutionNote(
+                reason="invalid_json",
+                raw_preview=note_text[:400],
+            )
+        if not isinstance(payload, list) or not payload:
+            return UKMalformedFragmentSubstitutionNote(
+                reason="non_empty_list_required",
+                raw_preview=note_text[:400],
+            )
+        for index, item in enumerate(payload):
+            if not isinstance(item, dict):
+                return UKMalformedFragmentSubstitutionNote(
+                    reason="item_not_object",
+                    raw_preview=note_text[:400],
+                    item_index=index,
+                )
+            item_payload = cast(dict[str, Any], item)
+            original = item_payload.get("original")
+            replacement = item_payload.get("replacement", "")
+            if not isinstance(original, str) or not original.strip():
+                return UKMalformedFragmentSubstitutionNote(
+                    reason="item_original_missing",
+                    raw_preview=note_text[:400],
+                    item_index=index,
+                )
+            if not isinstance(replacement, str):
+                return UKMalformedFragmentSubstitutionNote(
+                    reason="item_replacement_not_string",
+                    raw_preview=note_text[:400],
+                    item_index=index,
+                )
+        break
     return None
 
 
