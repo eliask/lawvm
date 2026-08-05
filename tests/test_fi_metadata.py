@@ -1,7 +1,9 @@
 """Unit tests for lawvm.finland.metadata — date/johtolause extraction helpers."""
 import datetime as dt
+import time
 
 import lxml.etree as etree
+import pytest
 
 from lawvm.corpus_store import CorpusStore
 import lawvm.finland.metadata as metadata
@@ -622,6 +624,47 @@ def test_separate_commencement_index_uses_bulk_internal_scan_when_available(monk
     assert witness.effective_date == dt.date(2021, 1, 1)
 
 
+def test_single_target_commencement_scan_clears_tree_caches_on_extractor_failure(
+    monkeypatch,
+) -> None:
+    source = _xml(
+        "<body><section><num>1 §</num><content>"
+        "Seuraavat lait tulevat voimaan 1 päivänä tammikuuta 2021: "
+        "laki testistä (947/2018)."
+        "</content></section></body>"
+    )
+
+    class OneSourceCorpus:
+        def iter_source_bytes_for_internal_scan(
+            self, *, min_year: int | None = None
+        ):
+            assert min_year == 2018
+            yield "2020/1", source
+
+    def fail_after_populating_root_caches(**_kwargs: object):
+        metadata._normalized_tree_text_cache[(1, 1)] = "stale"
+        metadata._temporary_provision_expiry_cache[(1, "x", 1)] = ()
+        metadata._temporary_section_expiry_cache[(1, "x", 1)] = ()
+        raise RuntimeError("synthetic extractor failure")
+
+    metadata._separate_commencement_witnesses_for_target.cache_clear()
+    monkeypatch.setattr("lawvm.finland.corpus.get_corpus", lambda: OneSourceCorpus())
+    monkeypatch.setattr(
+        metadata,
+        "_separate_commencement_witnesses_from_tree",
+        fail_after_populating_root_caches,
+    )
+    try:
+        with pytest.raises(RuntimeError, match="synthetic extractor failure"):
+            separate_commencement_law_witness("2018/947")
+    finally:
+        metadata._separate_commencement_witnesses_for_target.cache_clear()
+
+    assert metadata._normalized_tree_text_cache == {}
+    assert metadata._temporary_provision_expiry_cache == {}
+    assert metadata._temporary_section_expiry_cache == {}
+
+
 def test_batched_separate_commencement_uses_typed_witness_index(monkeypatch) -> None:
     class IndexOnlyCorpus:
         def iter_source_bytes_for_internal_scan(
@@ -661,6 +704,108 @@ def test_batched_separate_commencement_uses_typed_witness_index(monkeypatch) -> 
     assert len(rows) == 1
     assert rows[0].commencement_statute_id == "2020/1"
     assert rows[0].effective_date == dt.date(2021, 1, 1)
+
+
+def test_batched_separate_commencement_routes_list_only_and_target_instrument_families(
+    monkeypatch,
+) -> None:
+    real_corpus = get_corpus()
+    target_instrument_source = real_corpus.read_source("2002/11")
+    assert target_instrument_source is not None
+
+    class MixedFamilyCorpus:
+        def iter_source_bytes_for_internal_scan(
+            self, *, min_year: int | None = None
+        ):
+            assert min_year == 2000
+            # This malformed root contains the exact list target without the
+            # parentheses required by the typed list extractor.  List-only
+            # routing must reject it before XML parsing.
+            yield (
+                "2020/2",
+                b"<not-xml>Seuraavat lait tulevat voimaan 1 paivana tammikuuta "
+                b"2021: laki testista 947/2018.</not-xml>",
+            )
+            yield (
+                "2020/1",
+                _xml(
+                    "<body><section><num>1 §</num><content>"
+                    "Seuraavat lait tulevat voimaan 1 päivänä tammikuuta 2021: "
+                    "laki testistä (947/2018)."
+                    "</content></section></body>"
+                ),
+            )
+            # The target-instrument-version owner admits an exact version ID
+            # outside parentheses, so this target must retain broad routing.
+            yield "2002/11", target_instrument_source
+
+    metadata._separate_commencement_witness_index.cache_clear()
+    metadata._separate_commencement_witnesses_for_target.cache_clear()
+    monkeypatch.setattr(
+        "lawvm.finland.corpus.get_corpus", lambda: MixedFamilyCorpus()
+    )
+    try:
+        resolved = metadata.separate_commencement_law_witnesses_for_targets(
+            ("2018/947", "2000/1184"),
+            list_only_target_statute_ids=("2018/947",),
+        )
+    finally:
+        metadata._separate_commencement_witness_index.cache_clear()
+        metadata._separate_commencement_witnesses_for_target.cache_clear()
+
+    list_rows = resolved["2018/947"]
+    assert len(list_rows) == 1
+    assert list_rows[0].rule_id == "fi_separate_commencement_law_list"
+    target_rows = resolved["2000/1184"]
+    assert len(target_rows) == 1
+    assert target_rows[0].rule_id == (
+        "fi_separate_commencement_target_instrument_version_v1"
+    )
+
+
+@pytest.mark.parametrize(
+    "list_only_targets",
+    (("invalid",), ("2018/999",)),
+)
+def test_batched_separate_commencement_rejects_invalid_list_only_routing_scope(
+    list_only_targets: tuple[str, ...],
+) -> None:
+    with pytest.raises(ValueError, match="list-only separate-commencement target"):
+        metadata.separate_commencement_law_witnesses_for_targets(
+            ("2018/947",),
+            list_only_target_statute_ids=list_only_targets,
+        )
+
+
+def test_list_only_separate_commencement_prefilter_is_linear_on_near_misses(
+    monkeypatch,
+) -> None:
+    near_miss = (
+        b"tulevat voimaan (946/2018) " * 100_000
+        + b"unparenthesized target 947/2018"
+    )
+
+    class NearMissCorpus:
+        def iter_source_bytes_for_internal_scan(
+            self, *, min_year: int | None = None
+        ):
+            assert min_year == 2018
+            yield "2020/1", near_miss
+
+    metadata._separate_commencement_witness_index.cache_clear()
+    monkeypatch.setattr("lawvm.finland.corpus.get_corpus", lambda: NearMissCorpus())
+    started = time.perf_counter()
+    try:
+        resolved = metadata.separate_commencement_law_witnesses_for_targets(
+            ("2018/947",),
+            list_only_target_statute_ids=("2018/947",),
+        )
+    finally:
+        elapsed = time.perf_counter() - started
+        metadata._separate_commencement_witness_index.cache_clear()
+
+    assert resolved == {"2018/947": ()}
+    assert elapsed < 0.1
 
 
 def test_separate_commencement_target_scan_skips_unrelated_candidate_bytes(monkeypatch) -> None:

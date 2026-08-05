@@ -390,6 +390,8 @@ def _read_amendment_candidates(
 
     candidates: list[AmendmentSelectionCandidate | _PendingSeparateCommencementCandidate] = []
     residuals: list[AmendmentSourcePathology] = []
+    list_witness_target_statute_ids: set[str] = set()
+    broad_witness_target_statute_ids: set[str] = set()
     edge_kind_by_amendment = {
         amendment_id: edge_kind
         for amendment_id, edge_kind in amendment_child_edges_by_parent().get(parent_id, ())
@@ -536,6 +538,20 @@ def _read_amendment_candidates(
         separate_target_statute_id = _separate_commencement_target_statute_id(
             amendment_tree
         )
+        if separate_target_statute_id is not None:
+            if (
+                effective_date_qualification.qualification_status
+                is FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+            ):
+                # This target came from the already-owned separate-law legacy
+                # construction.  Its current typed witness owners extract only
+                # parenthesized list citations; the set affects source routing,
+                # never witness or replay authority.
+                list_witness_target_statute_ids.add(separate_target_statute_id)
+            else:
+                # Unknown, qualified, and unresolved families retain the broad
+                # locator.  Only the exact deferred legacy family is narrowed.
+                broad_witness_target_statute_ids.add(separate_target_statute_id)
         if (
             separate_target_statute_id is None
             and effective_date_qualification.reason_code
@@ -545,6 +561,15 @@ def _read_amendment_candidates(
             # amendment identity; preserve its historical cross-source lookup
             # without widening legacy/deferred clauses into a new witness lane.
             separate_target_statute_id = amendment_id
+        if (
+            separate_target_statute_id is not None
+            and effective_date_qualification.reason_code
+            == "fi_cross_act_commencement_pending_decree_unresolved"
+        ):
+            # Target-instrument witnesses may carry the exact version outside
+            # parentheses.  Broad routing wins if a target appears in both
+            # families in one batch.
+            broad_witness_target_statute_ids.add(separate_target_statute_id)
         row = _PendingSeparateCommencementCandidate(
             amendment_id=amendment_id,
             amendment_tree=amendment_tree,
@@ -566,10 +591,26 @@ def _read_amendment_candidates(
         if isinstance(row, _PendingSeparateCommencementCandidate)
     )
     if pending_rows:
+        list_only_target_statute_ids = tuple(
+            dict.fromkeys(
+                row.separate_target_statute_id
+                for row in pending_rows
+                if (
+                    row.separate_target_statute_id is not None
+                    and row.separate_target_statute_id
+                    in list_witness_target_statute_ids
+                    and row.separate_target_statute_id
+                    not in broad_witness_target_statute_ids
+                )
+            )
+        )
         witnesses_by_target = separate_commencement_law_witnesses_for_targets(
-            row.separate_target_statute_id
-            for row in pending_rows
-            if row.separate_target_statute_id is not None
+            (
+                row.separate_target_statute_id
+                for row in pending_rows
+                if row.separate_target_statute_id is not None
+            ),
+            list_only_target_statute_ids=list_only_target_statute_ids,
         )
         resolved_candidates: list[
             AmendmentSelectionCandidate | _PendingSeparateCommencementCandidate

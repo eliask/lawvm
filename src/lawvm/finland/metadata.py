@@ -1475,6 +1475,14 @@ def with_separate_commencement_witness_batch_scope(
     return wrapped
 
 
+def _clear_separate_commencement_scan_tree_caches() -> None:
+    """Release all metadata caches keyed by a short-lived parsed source root."""
+
+    _normalized_tree_text_cache.clear()
+    _temporary_provision_expiry_cache.clear()
+    _temporary_section_expiry_cache.clear()
+
+
 @lru_cache(maxsize=256)
 def _separate_commencement_witnesses_for_target(
     target_statute_id: str,
@@ -1516,14 +1524,18 @@ def _separate_commencement_witnesses_for_target(
             )
         ):
             continue
-        tree = parse_corpus_xml(xml_bytes)
-        for witness in _separate_commencement_witnesses_from_tree(
-            commencement_statute_id=source_id,
-            tree=tree,
-            source_bytes=xml_bytes,
-        ):
-            if witness.target_statute_id == normalized_target:
-                witnesses.append(witness)
+        _clear_separate_commencement_scan_tree_caches()
+        try:
+            tree = parse_corpus_xml(xml_bytes)
+            for witness in _separate_commencement_witnesses_from_tree(
+                commencement_statute_id=source_id,
+                tree=tree,
+                source_bytes=xml_bytes,
+            ):
+                if witness.target_statute_id == normalized_target:
+                    witnesses.append(witness)
+        finally:
+            _clear_separate_commencement_scan_tree_caches()
     return tuple(sorted(witnesses, key=lambda row: (row.effective_date, row.commencement_statute_id)))
 
 
@@ -1562,9 +1574,7 @@ def _separate_commencement_witness_index() -> dict[str, tuple[SeparateCommenceme
         # object-id can be reused while the index is being built.  Clear those
         # caches around each root; the index stores only typed witness values,
         # never a source tree, and therefore does not need to retain them.
-        _normalized_tree_text_cache.clear()
-        _temporary_provision_expiry_cache.clear()
-        _temporary_section_expiry_cache.clear()
+        _clear_separate_commencement_scan_tree_caches()
         tree = parse_corpus_xml(xml_bytes)
         try:
             for witness in _separate_commencement_witnesses_from_tree(
@@ -1574,9 +1584,7 @@ def _separate_commencement_witness_index() -> dict[str, tuple[SeparateCommenceme
             ):
                 index.setdefault(witness.target_statute_id, []).append(witness)
         finally:
-            _normalized_tree_text_cache.clear()
-            _temporary_provision_expiry_cache.clear()
-            _temporary_section_expiry_cache.clear()
+            _clear_separate_commencement_scan_tree_caches()
     return {
         target_id: tuple(sorted(rows, key=lambda row: (row.effective_date, row.commencement_statute_id)))
         for target_id, rows in index.items()
@@ -1585,6 +1593,8 @@ def _separate_commencement_witness_index() -> dict[str, tuple[SeparateCommenceme
 
 def _separate_commencement_witness_index_for_targets(
     target_statute_ids: tuple[str, ...],
+    *,
+    list_only_target_statute_ids: tuple[str, ...] = (),
 ) -> dict[str, tuple[SeparateCommencementLawWitness, ...]]:
     """Build a typed commencement index only for the requested target IDs.
 
@@ -1606,6 +1616,12 @@ def _separate_commencement_witness_index_for_targets(
     )
     if not valid_targets:
         return {}
+    list_only_targets = frozenset(list_only_target_statute_ids)
+    if not list_only_targets.issubset(valid_targets):
+        raise ValueError(
+            "list-only separate-commencement targets must be normalized members "
+            "of the requested target set"
+        )
     # Benchmarks may deliberately build the complete typed index once before
     # forking workers.  Reuse that immutable value rather than rescanning the
     # archive for every parent; ordinary replay callers still take the bounded
@@ -1616,24 +1632,63 @@ def _separate_commencement_witness_index_for_targets(
             target: full_index.get(target, ())
             for target in valid_targets
         }
-    target_citations: set[bytes] = set()
-    for target in valid_targets:
-        year, number = target.split("/", 1)
-        # Both forms are accepted by the typed source extractor's identifier
-        # normalization (published corpus clauses use either ordering).
-        target_citations.add(f"{int(number)}/{int(year)}".encode("ascii"))
-        target_citations.add(f"{int(year)}/{int(number)}".encode("ascii"))
+
+    def _citation_bytes(targets: Iterable[str]) -> set[bytes]:
+        citations: set[bytes] = set()
+        for target in targets:
+            year, number = target.split("/", 1)
+            # Both forms are accepted by the typed source extractor's
+            # identifier normalization (published corpus clauses use either
+            # ordering).
+            citations.add(f"{int(number)}/{int(year)}".encode("ascii"))
+            citations.add(f"{int(year)}/{int(number)}".encode("ascii"))
+        return citations
+
+    broad_target_citations = _citation_bytes(
+        target for target in valid_targets if target not in list_only_targets
+    )
+    list_target_citations = {
+        citation
+        for target in list_only_targets
+        if (citation := _target_statute_id_citation_bytes(target)) is not None
+    }
+    target_citation_alternatives: list[bytes] = []
+    if broad_target_citations:
+        target_citation_alternatives.append(
+            b"(?:"
+            + b"|".join(
+                re.escape(citation)
+                for citation in sorted(
+                    broad_target_citations,
+                    key=len,
+                    reverse=True,
+                )
+            )
+            + b")"
+        )
+    if list_target_citations:
+        # The list and inline-list witness owners extract target IDs only from
+        # exact parenthesized citations via ``_PAREN_STATUTE_ID_RE``.  Routing
+        # those already-typed list-only targets through the same bounded shape
+        # avoids parsing unrelated source roots; it does not produce a witness.
+        target_citation_alternatives.append(
+            rb"\((?:"
+            + b"|".join(
+                re.escape(citation)
+                for citation in sorted(
+                    list_target_citations,
+                    key=len,
+                    reverse=True,
+                )
+            )
+            + rb")\)"
+        )
     # Search the source bytes once for the whole finite target set.  Calling
     # ``bytes.__contains__`` once per target made a large amendment stream
     # quadratic in the number of pending targets; this remains a routing-only
     # prefilter and the typed tree extractor below still owns witness facts.
     target_citation_pattern = re.compile(
-        rb"(?:"
-        + b"|".join(
-            re.escape(citation)
-            for citation in sorted(target_citations, key=len, reverse=True)
-        )
-        + rb")"
+        rb"(?:" + b"|".join(target_citation_alternatives) + rb")"
     )
 
     from lawvm.finland.corpus import get_corpus
@@ -1670,9 +1725,7 @@ def _separate_commencement_witness_index_for_targets(
         tree = parse_corpus_xml(xml_bytes)
         # See the all-target index for why these caches are cleared around each
         # short-lived root.  This function stores typed witnesses only.
-        _normalized_tree_text_cache.clear()
-        _temporary_provision_expiry_cache.clear()
-        _temporary_section_expiry_cache.clear()
+        _clear_separate_commencement_scan_tree_caches()
         try:
             for witness in _separate_commencement_witnesses_from_tree(
                 commencement_statute_id=source_id,
@@ -1682,9 +1735,7 @@ def _separate_commencement_witness_index_for_targets(
                 if witness.target_statute_id in wanted:
                     index.setdefault(witness.target_statute_id, []).append(witness)
         finally:
-            _normalized_tree_text_cache.clear()
-            _temporary_provision_expiry_cache.clear()
-            _temporary_section_expiry_cache.clear()
+            _clear_separate_commencement_scan_tree_caches()
     return {
         target_id: tuple(
             sorted(rows, key=lambda row: (row.effective_date, row.commencement_statute_id))
@@ -1718,13 +1769,19 @@ def separate_commencement_law_witness(
 
 def separate_commencement_law_witnesses_for_targets(
     target_statute_ids: Iterable[str],
+    *,
+    list_only_target_statute_ids: Iterable[str] = (),
 ) -> dict[str, tuple[SeparateCommencementLawWitness, ...]]:
     """Resolve several deferred-commencement targets in one source scan.
 
     The single-target resolver remains the public compatibility surface for
     callers that need one witness.  Replay selection already has a bounded set
     of candidate acts, however; scanning the archive once for that set avoids
-    repeating the same read-only corpus walk for every pending act.  The
+    repeating the same read-only corpus walk for every pending act.  Typed
+    selection may identify targets whose only supported witness family uses an
+    exact parenthesized citation and pass them through
+    ``list_only_target_statute_ids``.  That value narrows source-byte routing
+    only: the structural extractor remains the sole witness producer.  The
     returned rows use the exact same typed extractor and ordering as the
     single-target path, and are empty for missing/ambiguous targets rather than
     granting any new authority.
@@ -1739,6 +1796,22 @@ def separate_commencement_law_witnesses_for_targets(
     )
     if not normalized_targets:
         return {}
+    normalized_list_only_targets: list[str] = []
+    for raw in list_only_target_statute_ids:
+        normalized = _normalize_statute_id_for_separate_commencement_target(raw)
+        if normalized is None:
+            raise ValueError(
+                "list-only separate-commencement target must be a valid statute ID"
+            )
+        if normalized not in normalized_list_only_targets:
+            normalized_list_only_targets.append(normalized)
+    unknown_list_only_targets = set(normalized_list_only_targets).difference(
+        normalized_targets
+    )
+    if unknown_list_only_targets:
+        raise ValueError(
+            "list-only separate-commencement targets must belong to the requested set"
+        )
     target_citations = {
         target: _target_statute_id_citation_bytes(target)
         for target in normalized_targets
@@ -1764,7 +1837,14 @@ def separate_commencement_law_witnesses_for_targets(
     # target-local scan.  Filter its rows by the target/source-year relation
     # that the batch scan enforced; this keeps the optimization observational
     # and prevents an earlier commencement witness from becoming admissible.
-    index = _separate_commencement_witness_index_for_targets(valid_targets)
+    index = _separate_commencement_witness_index_for_targets(
+        valid_targets,
+        list_only_target_statute_ids=tuple(
+            target
+            for target in normalized_list_only_targets
+            if target in valid_targets
+        ),
+    )
     resolved: dict[str, tuple[SeparateCommencementLawWitness, ...]] = {}
     for target in normalized_targets:
         target_year = valid_target_years.get(target)

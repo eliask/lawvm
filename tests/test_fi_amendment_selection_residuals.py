@@ -417,12 +417,34 @@ def test_real_cross_act_temporal_trigger_is_selected_with_preserved_residual(
         "amendment_child_edges_by_parent",
         lambda: {parent_id: [(amendment_id, "oracle_amendedBy")]},
     )
+    original_witness_lookup = sel.separate_commencement_law_witnesses_for_targets
+    routed_target_sets: list[tuple[tuple[str, ...], tuple[str, ...]]] = []
+
+    def observed_witness_lookup(
+        target_statute_ids,
+        *,
+        list_only_target_statute_ids=(),
+    ):
+        targets = tuple(target_statute_ids)
+        list_only = tuple(list_only_target_statute_ids)
+        routed_target_sets.append((targets, list_only))
+        return original_witness_lookup(
+            targets,
+            list_only_target_statute_ids=list_only,
+        )
+
+    monkeypatch.setattr(
+        sel,
+        "separate_commencement_law_witnesses_for_targets",
+        observed_witness_lookup,
+    )
 
     candidates, residuals = sel._read_amendment_candidates(
         parent_id,
         get_corpus_store(),
     )
 
+    assert routed_target_sets == [((amendment_id,), ())]
     assert residuals == ()
     assert len(candidates) == 1
     candidate = candidates[0]
