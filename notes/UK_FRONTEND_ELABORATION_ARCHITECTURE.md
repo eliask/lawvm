@@ -2489,3 +2489,14 @@ containers, malformed label sequences, and source/payload label disagreement
 produce blocking
 ``uk_effect_after_section_subsection_range_insert_payload_shape_rejected``
 residuals rather than disappearing as an empty operation list.
+
+### v196 UK rule catalog closes the post-hardening accounting gap (2026-08-05)
+
+The believed-spec catalog now covers the 104 static UK rule IDs introduced by
+the source-owned table recoveries, historical/manual claim gates, malformed
+provenance receipts, replay invariant dossiers, and recent payload-shape
+guards.  The catalog entries are descriptive evidence only: they do not grant
+replay authority, alter lowering, or convert a manual/source frontier into an
+operation.  The static discovery gate therefore returns to a complete
+cataloged population while dynamic rule-id families remain explicitly
+excluded by their named prefix/suffix policy.
