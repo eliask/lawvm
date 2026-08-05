@@ -2052,3 +2052,14 @@ target, and an explicitly present malformed ``proposed_node`` can no longer
 vanish through a truthiness default. Omitted optional fields retain their prior
 defaults; present malformed carriers fail closed before any branch graph or
 proposal operation is built.
+
+### v155 oracle-suspect compare-store rows retain typed residuals (2026-08-05)
+
+The compare-only ``oracle_suspect`` claim loader now accounts for malformed
+JSON, malformed store roots, missing/non-list ``claims`` fields, unknown claim
+kinds, malformed rows, and coercive ``suspect_eids`` carriers as bounded
+evidence diagnostics. A valid neighbouring claim is still validated and can
+produce its comparison-only presence drop; a malformed row cannot become a
+different claim through scalar/list/member ``str(...)`` coercion. Store
+residuals never enter replay or authorize legal state, and the default
+comparison result is unchanged when no valid authored claim is admitted.

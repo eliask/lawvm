@@ -13,6 +13,14 @@ oracle must retain each eId live. Any failing leg rejects the whole claim.
 """
 from __future__ import annotations
 
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from lawvm.core.ir import LegalAddress
+from lawvm.core.semantic_types import StructuralAction
+from lawvm.tools import uk_bench
 from lawvm.uk_legislation.oracle_suspect_claim import (
     CLAIM_REJECTED_FEED_NOT_APPLIED_RULE_ID,
     CLAIM_REJECTED_NO_REPEAL_OP_RULE_ID,
@@ -20,6 +28,7 @@ from lawvm.uk_legislation.oracle_suspect_claim import (
     CLAIM_REJECTED_SCHEMA_RULE_ID,
     CLAIM_VALIDATED_RULE_ID,
     ORACLE_SUSPECT_CLAIM_KIND,
+    ORACLE_SUSPECT_CLAIM_STORE_RESIDUAL_RULE_ID,
     OracleSuspectClaim,
     claim_from_dict,
     validate_oracle_suspect_claim,
@@ -149,6 +158,109 @@ def test_claim_from_dict_round_trip() -> None:
     assert claim.claim_kind == ORACLE_SUSPECT_CLAIM_KIND
     assert claim.suspect_eids == ("section-80-5", "section-80-6")
     assert claim.effect_id == _EFFECT
+
+
+@pytest.mark.parametrize(
+    "raw_eids",
+    [
+        "section-80-5",
+        {"eid": "section-80-5"},
+        ["section-80-5", 6],
+        ["section-80-5", True],
+        ["section-80-5", "  "],
+    ],
+)
+def test_claim_from_dict_rejects_coercive_eid_carriers(raw_eids: object) -> None:
+    row = _claim().to_dict()
+    row["suspect_eids"] = raw_eids
+    with pytest.raises((TypeError, ValueError), match="suspect_eids"):
+        claim_from_dict(row)
+
+
+def _resolver_op(*, section: str, subsection: str) -> SimpleNamespace:
+    return SimpleNamespace(
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(
+            path=(("section", section), ("subsection", subsection))
+        ),
+    )
+
+
+def _resolver_effect() -> SimpleNamespace:
+    return SimpleNamespace(
+        effect_id=_EFFECT,
+        applied=True,
+        effect_type="repealed",
+    )
+
+
+def test_resolver_retains_malformed_row_and_valid_neighbour(
+    tmp_path, monkeypatch
+) -> None:
+    """The production compare loader accounts for one bad row without losing a valid claim."""
+    monkeypatch.setattr(uk_bench, "_ORACLE_SUSPECT_CLAIMS_DIR", tmp_path)
+    path = tmp_path / "ukpga__1949__97.json"
+    valid = _claim().to_dict()
+    malformed = _claim(claim_id="os-malformed").to_dict()
+    malformed["suspect_eids"] = ["section-80-5", 6]
+    path.write_text(json.dumps({"claims": [malformed, valid]}), encoding="utf-8")
+
+    diagnostics: list[dict] = []
+    eids = uk_bench._resolve_oracle_suspect_eids(
+        _SID,
+        [_resolver_op(section="80", subsection="5"), _resolver_op(section="80", subsection="6")],
+        [_resolver_effect()],
+        ("section-80-5", "section-80-6"),
+        validations_out=diagnostics,
+    )
+
+    assert eids == {"section-80-5", "section-80-6"}
+    residuals = [
+        row
+        for row in diagnostics
+        if row.get("rule_id") == ORACLE_SUSPECT_CLAIM_STORE_RESIDUAL_RULE_ID
+    ]
+    assert len(residuals) == 1
+    assert residuals[0]["reason_code"] == (
+        "uk_oracle_suspect_claim_store_deserialization_error"
+    )
+    assert residuals[0]["row_index"] == 0
+    assert any(row.get("rule_id") == CLAIM_VALIDATED_RULE_ID for row in diagnostics)
+
+
+@pytest.mark.parametrize(
+    ("raw_text", "reason_code"),
+    [
+        ("{not-json", "uk_oracle_suspect_claim_store_json_decode"),
+        ("[1, 2]", "uk_oracle_suspect_claim_store_root_not_object"),
+        ('{"statute_id": "ukpga/1949/97"}', "uk_oracle_suspect_claim_store_claims_field_missing"),
+        (
+            '{"claims": "not-a-list"}',
+            "uk_oracle_suspect_claim_store_claims_field_not_list",
+        ),
+    ],
+)
+def test_resolver_retains_malformed_store_shapes(
+    tmp_path, monkeypatch, raw_text: str, reason_code: str
+) -> None:
+    monkeypatch.setattr(uk_bench, "_ORACLE_SUSPECT_CLAIMS_DIR", tmp_path)
+    path = tmp_path / "ukpga__1949__97.json"
+    path.write_text(raw_text, encoding="utf-8")
+    diagnostics: list[dict] = []
+
+    assert (
+        uk_bench._resolve_oracle_suspect_eids(
+            _SID,
+            (),
+            (),
+            (),
+            validations_out=diagnostics,
+        )
+        == set()
+    )
+    assert len(diagnostics) == 1
+    assert diagnostics[0]["rule_id"] == ORACLE_SUSPECT_CLAIM_STORE_RESIDUAL_RULE_ID
+    assert diagnostics[0]["reason_code"] == reason_code
 
 
 def test_no_claim_is_empty_union() -> None:
