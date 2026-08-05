@@ -2211,3 +2211,14 @@ coercive ``int(...)`` after the source-owned row span has been authorized. A
 missing typed column is a blocking ``missing_typed_source_column`` residual
 with the raw selector witness; valid legacy digit-string columns still resolve
 once in the table geometry resolver and preserve non-target cells unchanged.
+
+### v171 selected-column integer carriers retain nested shape (2026-08-05)
+
+Selected-column table selectors now validate their explicit ``column_indices``
+collection and source→live ``selected_column_live_anchor_indices`` pairs at the
+provenance boundary. A boolean, malformed pair, or non-integer member can no
+longer become an empty/default recovery scope in the table resolver; the
+existing blocking ``uk_replay_malformed_provenance_selector`` adjudication
+retains the field and bounded shape witness. Legacy comma-separated digit
+strings for ``column_indices`` remain accepted, and valid source/live pairs are
+unchanged.
