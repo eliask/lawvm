@@ -71622,6 +71622,58 @@ def test_compile_after_section_subsection_range_insert_requires_contiguous_paylo
     )
 
 
+def test_compile_after_section_subsection_range_rejects_missing_payload_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    effect = UKEffectRecord(
+        effect_id="uk_test_after_section_subsection_range_missing_payload_source",
+        effect_type="inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2016-07-11",
+        affected_uri="/id/ukpga/1962/46/section/14/4A-4D",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="1962",
+        affected_number="46",
+        affected_provisions="s. 14(4A-4D)",
+        affecting_uri="/id/uksi/2000/3251/article/2",
+        affecting_class="UnitedKingdomStatutoryInstrument",
+        affecting_year="2000",
+        affecting_number="3251",
+        affecting_provisions="art. 2 Sch. 2 para. 2(7)",
+        affecting_title="Test Transfer Order",
+    )
+    monkeypatch.setattr(
+        effect_compiler_mod,
+        "_source_after_section_subsection_range_insert_block_amendment",
+        lambda **_kwargs: {
+            "rule_id": "uk_effect_after_section_subsection_range_insert_block_amendment_lowered",
+            "section": "14",
+            "anchor_label": "4",
+            "payload_labels": ("4A", "4B"),
+        },
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        None,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert ops == []
+    rejection = next(
+        row
+        for row in lowering_records
+        if row["rule_id"]
+        == "uk_effect_after_section_subsection_range_insert_payload_shape_rejected"
+    )
+    assert rejection["blocking"] is True
+    assert rejection["reason_code"] == "missing_extracted_source"
+    assert rejection["at_end_single"] is False
+
+
 def test_compile_at_end_section_subsection_insert_block_amendment() -> None:
     extracted_el = ET.fromstring(
         f"""

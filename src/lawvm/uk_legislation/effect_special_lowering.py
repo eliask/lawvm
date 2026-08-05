@@ -37,6 +37,7 @@ from lawvm.uk_legislation.source_definition_structural_insert import (
 from lawvm.uk_legislation.nlp_parser import US
 from lawvm.uk_legislation.source_parent_payloads import (
     UK_AFTER_SECTION_SUBSECTION_RANGE_INSERT_BLOCK_AMENDMENT_RULE_ID,
+    UK_AFTER_SECTION_SUBSECTION_RANGE_INSERT_PAYLOAD_SHAPE_REJECTED_RULE_ID,
     UK_AT_END_SECTION_SUBSECTION_INSERT_BLOCK_AMENDMENT_RULE_ID,
     UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_ANCHOR_PATCH_KIND_REJECTED_RULE_ID,
     UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_RULE_ID,
@@ -1232,8 +1233,32 @@ def lower_uk_after_section_subsection_range_insert_block_amendment(
             if key != "rule_id"
         },
     )
-    if extracted_el is None:
+    def _reject_payload_shape(
+        reason_code: str,
+        reason: str,
+        detail: dict[str, Any],
+    ) -> list[LegalOperation]:
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_AFTER_SECTION_SUBSECTION_RANGE_INSERT_PAYLOAD_SHAPE_REJECTED_RULE_ID,
+            family="source_context_elaboration",
+            reason_code=reason_code,
+            reason=reason,
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={"at_end_single": at_end_single, **detail},
+        )
         return []
+    if extracted_el is None:
+        return _reject_payload_shape(
+            "missing_extracted_source",
+            (
+                "The source-proved subsection-range insertion carrier had no "
+                "extracted amendment payload; no structural sibling may be invented."
+            ),
+            {"payload_witness": str(after_section_subsection_range_insert)[:400]},
+        )
     amendment = next(
         (
             candidate
@@ -1243,17 +1268,78 @@ def lower_uk_after_section_subsection_range_insert_block_amendment(
         None,
     )
     if amendment is None:
-        return []
+        return _reject_payload_shape(
+            "missing_block_amendment",
+            (
+                "The source-proved subsection-range insertion carrier did not "
+                "contain a BlockAmendment payload; lowering remains blocked."
+            ),
+            {"source_tag": _tag(extracted_el)},
+        )
     payload_children = tuple(child for child in list(amendment) if _tag(child) == "P2")
-    expected_labels = tuple(
-        str(label) for label in after_section_subsection_range_insert["payload_labels"]
-    )
+    expected_labels_raw = after_section_subsection_range_insert.get("payload_labels")
+    if not isinstance(expected_labels_raw, (list, tuple)) or not expected_labels_raw:
+        return _reject_payload_shape(
+            "malformed_payload_labels",
+            (
+                "The source-proved subsection-range insertion carrier lacked a "
+                "non-empty ordered payload-label sequence."
+            ),
+            {
+                "payload_labels_type": type(expected_labels_raw).__name__,
+                "payload_labels_witness": str(expected_labels_raw)[:400],
+            },
+        )
+    if any(not isinstance(label, str) or not label.strip() for label in expected_labels_raw):
+        return _reject_payload_shape(
+            "malformed_payload_labels",
+            (
+                "The source-proved subsection-range insertion carrier carried a "
+                "non-string or empty payload label."
+            ),
+            {"payload_labels_witness": str(expected_labels_raw)[:400]},
+        )
+    expected_labels = tuple(expected_labels_raw)
+    if not payload_children:
+        return _reject_payload_shape(
+            "missing_payload_children",
+            (
+                "The source-proved subsection-range insertion carrier contained "
+                "no P2 payload children for its claimed range."
+            ),
+            {"expected_labels": expected_labels},
+        )
     payload_by_label = {
         str(_direct_structural_num(child) or "").strip().strip("()").lower(): child
         for child in payload_children
     }
     if tuple(payload_by_label) != expected_labels:
-        return []
+        return _reject_payload_shape(
+            "payload_labels_do_not_match_source",
+            (
+                "The extracted P2 payload labels do not exactly match the "
+                "source-proved ordered subsection range."
+            ),
+            {
+                "expected_labels": expected_labels,
+                "actual_labels": tuple(payload_by_label),
+            },
+        )
+    for field_name in ("section", "anchor_label"):
+        field_value = after_section_subsection_range_insert.get(field_name)
+        if not isinstance(field_value, str) or not field_value.strip():
+            return _reject_payload_shape(
+                "malformed_anchor_field",
+                (
+                    "The source-proved subsection-range insertion carrier carried "
+                    f"a missing or non-string {field_name!r} anchor field."
+                ),
+                {
+                    "anchor_field": field_name,
+                    "anchor_field_type": type(field_value).__name__,
+                    "anchor_field_witness": str(field_value)[:400],
+                },
+            )
     src = OperationSource(
         statute_id=effect.affecting_act_id,
         title=effect.affecting_title,

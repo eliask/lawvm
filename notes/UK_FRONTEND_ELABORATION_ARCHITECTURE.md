@@ -2480,3 +2480,12 @@ missing/unknown/wrong-granularity carriers remain blocking
 ``uk_effect_after_paragraph_insert_single_label_payload_shape_rejected``
 residuals instead of inheriting a paragraph default or raising after partial
 lowering.
+
+### v195 subsection-range insertion payloads fail closed (2026-08-05)
+
+The subsection-range/at-end insertion lowerer now owns malformed source
+carriers explicitly.  Missing extracted payloads, missing ``BlockAmendment``
+containers, malformed label sequences, and source/payload label disagreement
+produce blocking
+``uk_effect_after_section_subsection_range_insert_payload_shape_rejected``
+residuals rather than disappearing as an empty operation list.
