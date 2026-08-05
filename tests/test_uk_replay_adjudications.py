@@ -1331,7 +1331,9 @@ def _table_child_list_statute(metadata: str | None) -> IRStatute:
     )
 
 
-def _table_child_list_op() -> LegalOperation:
+def _table_child_list_op(
+    *, source_row_number: object = "1", source_column_index: object = "3"
+) -> LegalOperation:
     return LegalOperation(
         op_id="uk-test-table-cell-child-list-metadata-residual",
         action=StructuralAction.INSERT,
@@ -1348,8 +1350,8 @@ def _table_child_list_op() -> LegalOperation:
             "table_cell_child_list_insert_selector:"
             + json.dumps(
                 {
-                    "source_table_row_number": "1",
-                    "source_table_column_index": "3",
+                    "source_table_row_number": source_row_number,
+                    "source_table_column_index": source_column_index,
                     "table_child_anchor_kind": "paragraph",
                     "table_child_anchor_label": "a",
                     "table_child_insert_direction": "after",
@@ -1357,6 +1359,30 @@ def _table_child_list_op() -> LegalOperation:
             ),
         ),
     )
+
+
+def test_table_cell_child_list_insert_accounts_malformed_numeric_selector() -> None:
+    op = _table_child_list_op(source_row_number="not-a-number")
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(
+        _table_child_list_statute(
+            '[{"label":"a","text":"leading rate;"}]'
+        ),
+        [op],
+        adjudications_out=adjudications,
+    )
+
+    assert replayed == _table_child_list_statute(
+        '[{"label":"a","text":"leading rate;"}]'
+    )
+    assert len(adjudications) == 1
+    assert adjudications[0].kind == "uk_replay_table_cell_child_list_insert_unresolved"
+    detail = adjudications[0].detail
+    assert detail["reason_code"] == "invalid_numeric_selector_witness"
+    assert detail["source_table_row_number_raw"] == "not-a-number"
+    assert detail["source_table_column_index_raw"] == "3"
+    assert detail["strict_disposition"] == "block"
 
 
 def test_table_cell_child_list_insert_accounts_ordered_list_metadata_residuals() -> None:

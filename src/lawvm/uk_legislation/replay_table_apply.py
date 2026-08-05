@@ -474,20 +474,42 @@ class UKReplayTableApplyMixin:
                 ),
             )
             return False
-        try:
-            source_row_number = int(selector.get("source_table_row_number") or 0)
-            source_column_index = int(selector.get("source_table_column_index") or 0)
-        except (TypeError, ValueError):
-            source_row_number = 0
-            source_column_index = 0
+        raw_source_row_number = selector.get("source_table_row_number")
+        raw_source_column_index = selector.get("source_table_column_index")
+        source_row_number = _uk_selector_integer(raw_source_row_number)
+        source_column_index = _uk_selector_integer(raw_source_column_index)
+        if (
+            source_row_number is None
+            or source_column_index is None
+            or source_row_number < 1
+            or source_column_index < 1
+        ):
+            _append_uk_replay_adjudication(
+                self.adjudications_out,
+                kind=_UK_REPLAY_TABLE_CELL_CHILD_LIST_INSERT_UNRESOLVED_RULE_ID,
+                message="UK replay rejected a table-cell child-list insertion with malformed numeric selector witnesses.",
+                op=op,
+                detail=uk_replay_blocking_action_target_detail(
+                    op,
+                    target,
+                    selector=dict(selector),
+                    reason_code="invalid_numeric_selector_witness",
+                    source_table_row_number_raw=_uk_selector_raw_witness(
+                        raw_source_row_number
+                    ),
+                    source_table_column_index_raw=_uk_selector_raw_witness(
+                        raw_source_column_index
+                    ),
+                    family="source_table_elaboration",
+                ),
+            )
+            return False
         anchor_label = _clean_num(str(selector.get("table_child_anchor_label") or ""))
         direction = str(selector.get("table_child_insert_direction") or "")
         if (
             _uk_kind_value(new_node.kind).lower() != "item"
             or not new_node.label
             or not new_node.text
-            or source_row_number < 1
-            or source_column_index < 1
             or not anchor_label
             or direction not in {"before", "after"}
         ):

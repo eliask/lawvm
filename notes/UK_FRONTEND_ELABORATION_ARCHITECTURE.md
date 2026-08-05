@@ -1888,3 +1888,12 @@ values (or digit strings from the legacy JSON carrier), emits the existing
 ``uk_replay_table_column_insert_unresolved`` residual with bounded raw fields,
 and leaves the table unchanged. A valid between-columns insertion remains on
 the existing source-owned mutation path.
+
+### v140 table-cell child-list indices retain malformed witnesses (2026-08-05)
+
+The table-cell child-list replay lane now validates its source row and column
+indices before row/cell lookup. Missing, boolean, non-numeric, and non-positive
+values emit ``uk_replay_table_cell_child_list_insert_unresolved`` with bounded
+raw selector fields and the ``invalid_numeric_selector_witness`` reason; the
+ordered-list text is left unchanged. Valid legacy digit strings retain the
+existing source-owned child insertion path.
