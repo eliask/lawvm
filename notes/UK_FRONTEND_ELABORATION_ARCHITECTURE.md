@@ -2551,3 +2551,14 @@ a blocking
 residual with a bounded witness.  Valid parent-context and block-amendment
 forms remain unchanged; malformed carriers can no longer synthesize a
 definition path or partially emit sibling operations.
+
+### v201 parent quoted-child carriers fail closed (2026-08-05)
+
+The source-carried parent quoted-child lowerer now validates its carrier,
+target reference, replacement text, and source-anchor preimage before emitting
+the parent text patch.  Non-mapping carriers and missing/non-string fields
+produce a blocking
+``uk_effect_source_carried_parent_quoted_child_substitution_payload_shape_rejected``
+residual with a bounded witness; target conversion failures remain typed rather
+than being turned into a coerced address.  Valid labelled child source forms
+retain their existing parent-scoped patch and evidence.
