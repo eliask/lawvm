@@ -5412,6 +5412,206 @@ def test_executor_blocks_malformed_is_eur_statute_metadata() -> None:
     assert detail["strict_disposition"] == "block"
 
 
+@pytest.mark.parametrize(
+    ("target", "expected_field", "expected_reason", "expected_raw"),
+    (
+        (
+            cast(LegalAddress, {"path": [["section", "1"]]}),
+            "target",
+            "target_not_legal_address",
+            "dict",
+        ),
+        (
+            LegalAddress(
+                path=cast(
+                    tuple[tuple[str, str], ...],
+                    (["section", "1"],),
+                )
+            ),
+            "path[0]",
+            "path_entry_not_pair",
+            "['section', '1']",
+        ),
+        (
+            LegalAddress(
+                path=cast(tuple[tuple[str, str], ...], ((3, "1"),))
+            ),
+            "path[0].kind",
+            "path_kind_not_string",
+            "3",
+        ),
+        (
+            LegalAddress(
+                path=cast(tuple[tuple[str, str], ...], (("section", False),))
+            ),
+            "path[0].label",
+            "path_label_not_string",
+            "False",
+        ),
+        (
+            LegalAddress(
+                path=(("section", "1"),),
+                special=cast(FacetKind, "whole_act"),
+            ),
+            "special",
+            "special_not_facet",
+            "whole_act",
+        ),
+        (
+            LegalAddress(path=(("section", "1"),), root=cast(str, True)),
+            "root",
+            "root_not_string",
+            "True",
+        ),
+        (
+            LegalAddress(
+                path=(("section", "1"),),
+                ordinals=cast(tuple[tuple[int, int], ...], ((0, True),)),
+            ),
+            "ordinals[0].ordinal",
+            "ordinal_not_integer",
+            "True",
+        ),
+    ),
+)
+def test_executor_blocks_malformed_target_address_carriers(
+    target: LegalAddress,
+    expected_field: str,
+    expected_reason: str,
+    expected_raw: str,
+) -> None:
+    op = LegalOperation(
+        op_id="uk-test-malformed-target-address",
+        action=StructuralAction.TEXT_PATCH,
+        target=target,
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="Section one.", occurrence=0),
+            replacement="Must not be applied.",
+        ),
+        source=_source(),
+        sequence=1,
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(_base_statute(), [op], adjudications_out=adjudications)
+
+    assert replayed == _base_statute()
+    assert len(adjudications) == 1
+    assert adjudications[0].kind == "uk_replay_malformed_target_address"
+    detail = adjudications[0].detail
+    assert detail["reason_code"] == expected_reason
+    assert detail["target_field"] == expected_field
+    assert detail["target_field_raw"] == expected_raw
+    assert detail["strict_disposition"] == "block"
+
+
+def test_prepare_conserves_malformed_target_address_rejection() -> None:
+    op = LegalOperation(
+        op_id="uk-test-conserved-malformed-target-address",
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=cast(tuple[tuple[str, str], ...], (("section", False),))
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="Section one.", occurrence=0),
+            replacement="Must not be applied.",
+        ),
+        source=_source(),
+        sequence=1,
+    )
+
+    prepared = _prepare_replay_uk_ops([op])
+
+    assert prepared.accepted_ops == ()
+    assert prepared.rejected_ops == (op,)
+    assert prepared.filter_result.accepted_items == ()
+    assert prepared.filter_result.rejected_payloads == (op,)
+    assert len(prepared.filter_result.rejected_items) == 1
+    rejected = prepared.filter_result.rejected_items[0]
+    assert rejected.reason_code == "uk_replay_malformed_target_address"
+    assert rejected.blocking is True
+    assert len(prepared.rejected_adjudications) == 1
+    assert prepared.rejected_adjudications[0].detail["reason_code"] == (
+        "path_label_not_string"
+    )
+
+
+def test_direct_executor_apply_blocks_malformed_target_address() -> None:
+    op = LegalOperation(
+        op_id="uk-test-direct-malformed-target-address",
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=cast(tuple[tuple[str, str], ...], (("section", False),))
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="Section one.", occurrence=0),
+            replacement="Must not be applied.",
+        ),
+        source=_source(),
+        sequence=1,
+    )
+    adjudications: list[CompileAdjudication] = []
+    executor = UKReplayExecutor(_base_statute(), adjudications_out=adjudications)
+
+    executor.apply_op(op)
+
+    assert executor.statute == _base_statute()
+    assert len(adjudications) == 1
+    assert adjudications[0].kind == "uk_replay_malformed_target_address"
+    assert adjudications[0].detail["reason_code"] == "path_label_not_string"
+
+
+def test_direct_executor_checks_target_before_malformed_selector_note() -> None:
+    op = LegalOperation(
+        op_id="uk-test-direct-malformed-target-and-selector",
+        action=StructuralAction.INSERT,
+        target=LegalAddress(
+            path=cast(tuple[tuple[str, str], ...], (("section", False),))
+        ),
+        payload=IRNode(kind=IRNodeKind.ROW, text="Must not be inserted."),
+        source=_source(),
+        sequence=1,
+        provenance_tags=("table_row_insert_selector:{not-json",),
+    )
+    adjudications: list[CompileAdjudication] = []
+    executor = UKReplayExecutor(_base_statute(), adjudications_out=adjudications)
+
+    executor.apply_op(op)
+
+    assert executor.statute == _base_statute()
+    assert [row.kind for row in adjudications] == [
+        "uk_replay_malformed_target_address"
+    ]
+    assert adjudications[0].detail["reason_code"] == "path_label_not_string"
+
+
+def test_executor_accepts_well_typed_target_address_carrier() -> None:
+    op = LegalOperation(
+        op_id="uk-test-valid-target-address",
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("section", "1"),)),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="Section one.", occurrence=0),
+            replacement="Section one, amended.",
+        ),
+        source=_source(),
+        sequence=1,
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(_base_statute(), [op], adjudications_out=adjudications)
+
+    assert replayed.body.children[0].text == "Section one, amended."
+    assert all(
+        row.kind != "uk_replay_malformed_target_address"
+        for row in adjudications
+    )
+
+
 def test_executor_records_text_match_missing() -> None:
     adjudications: list[CompileAdjudication] = []
     executor = UKReplayExecutor(_base_statute(), adjudications_out=adjudications)

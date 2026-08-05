@@ -1303,6 +1303,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "Replay rejects malformed rewrite-witness provenance before it can authorize a text or structural mutation.",
     "uk_replay_malformed_statute_metadata":
         "Replay rejects malformed statute metadata at target lookup instead of deriving identity from a lossy field.",
+    "uk_replay_malformed_target_address":
+        "Replay rejects a malformed LegalAddress path, facet, root, or ordinal carrier before target lookup can coerce it into a different legal target.",
     "uk_replay_malformed_table_geometry":
         "Replay rejects malformed table geometry before row or column placement can be selected by coercion.",
     "uk_replay_strict_fold_exit_dossier_gate":

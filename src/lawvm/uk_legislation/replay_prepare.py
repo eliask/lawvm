@@ -18,6 +18,10 @@ from lawvm.uk_legislation.replay_prepare_ordering import (
     _collect_renumber_before_insert_edges,
     _order_ops_by_before_edges,
 )
+from lawvm.uk_legislation.replay_target_lookup import (
+    append_uk_replay_malformed_target_address_adjudication,
+    _uk_target_address_shape_error,
+)
 from lawvm.uk_legislation.replay_records import (
     UKReplayPrepareResult,
     append_same_source_text_patch_overlap_blocked_adjudication,
@@ -79,15 +83,29 @@ def prepare_replay_uk_ops(
     adjudications_out: Optional[list[CompileAdjudication]] = None,
 ) -> UKReplayPrepareResult:
     """Normalize replay ops so every UK replay entry point applies the same semantics."""
-    prepared_input_ops = tuple(_canonicalize_uk_operation_address_aliases(op) for op in ops)
+    prepared_input: list[LegalOperation] = []
+    rejected_ops: list[LegalOperation] = []
+    rejected_adjudications: list[CompileAdjudication] = []
+    for op in ops:
+        malformed_target = _uk_target_address_shape_error(op.target)
+        if malformed_target is not None:
+            rejected_ops.append(op)
+            rejected_adjudications.append(
+                append_uk_replay_malformed_target_address_adjudication(
+                    adjudications_out,
+                    op=op,
+                    error=malformed_target,
+                )
+            )
+            continue
+        prepared_input.append(_canonicalize_uk_operation_address_aliases(op))
+    prepared_input_ops = tuple(prepared_input)
     overlap_classification = _classify_same_source_text_patch_overlaps(
         prepared_input_ops,
         base_executor=base_executor,
     )
 
     filtered_ops: list[LegalOperation] = []
-    rejected_ops: list[LegalOperation] = []
-    rejected_adjudications: list[CompileAdjudication] = []
     for op in prepared_input_ops:
         if _is_unsafe_schedule_entry_repeal_op(op):
             if verbose:
