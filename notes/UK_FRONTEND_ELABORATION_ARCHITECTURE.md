@@ -2119,3 +2119,12 @@ numeric or boolean routing value can no longer cross through ``str(...)`` and
 fall into a different table lane; the existing blocking
 ``uk_replay_malformed_provenance_selector`` adjudication retains the field and
 bounded note. Valid selector routing remains unchanged.
+
+### v162 table preimage text retains typed provenance (2026-08-05)
+
+Table-cell selectors now require present match, relation, deictic, and
+source-witness text carriers to remain strings before replay. A numeric or
+boolean preimage witness can no longer cross through ``str(...)`` and name a
+different live cell; the existing blocking
+``uk_replay_malformed_provenance_selector`` adjudication retains the field and
+bounded note. Valid source-owned preimage text remains unchanged.
