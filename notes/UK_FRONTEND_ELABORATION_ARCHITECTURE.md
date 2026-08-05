@@ -2690,3 +2690,15 @@ does not stringify boolean, numeric, or object payload attributes.  Empty
 list-type and decoration values remain valid.  Valid lowering/replay output is
 byte-stable, and the production-path regression covers coercion attempts for
 each payload field.
+
+### v213 replay target-address carriers fail closed (2026-08-05)
+
+The UK replay entry now validates the complete ``LegalAddress`` carrier before
+target derivation or lookup: the target object, every path pair and string
+field, the typed facet, compartment root, and ordinal pairs.  A malformed
+carrier produces the blocking ``uk_replay_malformed_target_address`` residual
+with an exact field, reason code, and bounded raw witness.  Target lookup may
+therefore neither stringify a boolean/number/object into a legal address nor
+crash part-way through dispatch.  The production-path regression drives each
+malformed carrier through ``replay_uk_ops`` and proves the statute is unchanged;
+a valid typed address remains replay-authorized and byte-compatible.

@@ -73,6 +73,8 @@ from lawvm.uk_legislation.replay_target_lookup import (
     UKReplayTargetLookupMixin,
     UK_REPLAY_MALFORMED_STATUTE_METADATA_RULE_ID,
     UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+    append_uk_replay_malformed_target_address_adjudication,
+    _uk_target_address_shape_error,
     _uk_statute_metadata_shape_error,
 )
 from lawvm.uk_legislation.replay_text_action_apply import UKReplayTextActionApplyMixin
@@ -275,6 +277,14 @@ class UKReplayExecutor(
         receipts_on = self.write_receipts_out is not None
         before_snapshot = self.statute.body if receipts_on else None
         try:
+            malformed_target = _uk_target_address_shape_error(op.target)
+            if malformed_target is not None:
+                append_uk_replay_malformed_target_address_adjudication(
+                    self.adjudications_out,
+                    op=op,
+                    error=malformed_target,
+                )
+                return
             malformed_selector = _malformed_selector_note(op)
             if malformed_selector is not None:
                 _append_uk_replay_adjudication(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import NamedTuple, Optional, Protocol, cast
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
@@ -16,7 +17,7 @@ from lawvm.core.target_resolution import (
     TargetResolutionCandidate,
     TargetResolutionCoverage,
 )
-from lawvm.core.semantic_types import legacy_text_action_value
+from lawvm.core.semantic_types import FacetKind, legacy_text_action_value
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.addressing import _action_name, _addr_container, _addr_leaf_kind, _addr_leaf_label, _uk_kind_value
 from lawvm.uk_legislation.canonicalize import (
@@ -32,6 +33,7 @@ from lawvm.uk_legislation.canonicalize import (
 from lawvm.uk_legislation.replay_records import (
     _append_uk_replay_adjudication,
     uk_replay_action_target_detail,
+    uk_replay_blocking_action_target_detail,
     uk_replay_recovery_action_target_detail,
 )
 from lawvm.uk_legislation.replay_state import NodeLookupResult, TargetLookupKey, _RecursiveMatchAllKey
@@ -72,6 +74,168 @@ UK_REPLAY_TARGET_AMBIGUOUS_RECURSIVE_DESCENT_RULE_ID = (
 UK_REPLAY_MALFORMED_STATUTE_METADATA_RULE_ID = (
     "uk_replay_malformed_statute_metadata"
 )
+UK_REPLAY_MALFORMED_TARGET_ADDRESS_RULE_ID = (
+    "uk_replay_malformed_target_address"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class UKTargetAddressShapeError:
+    """One typed failure in the LegalAddress carrier at the replay waist."""
+
+    field: str
+    reason_code: str
+    raw_witness: str
+
+
+def _uk_target_address_raw_witness(raw: object) -> str:
+    """Return a bounded witness without using the value for resolution."""
+
+    if raw is None:
+        return "<missing>"
+    return str(raw)[:120]
+
+
+def _uk_target_address_shape_error(
+    target: object,
+) -> UKTargetAddressShapeError | None:
+    """Reject malformed LegalAddress carriers before target lookup can coerce them."""
+
+    if not isinstance(target, LegalAddress):
+        return UKTargetAddressShapeError(
+            field="target",
+            reason_code="target_not_legal_address",
+            raw_witness=type(target).__name__,
+        )
+    path = target.path
+    if not isinstance(path, tuple):
+        return UKTargetAddressShapeError(
+            field="path",
+            reason_code="path_not_tuple",
+            raw_witness=_uk_target_address_raw_witness(path),
+        )
+    for index, entry in enumerate(path):
+        if not isinstance(entry, tuple) or len(entry) != 2:
+            return UKTargetAddressShapeError(
+                field=f"path[{index}]",
+                reason_code="path_entry_not_pair",
+                raw_witness=_uk_target_address_raw_witness(entry),
+            )
+        kind, label = entry
+        if not isinstance(kind, str):
+            return UKTargetAddressShapeError(
+                field=f"path[{index}].kind",
+                reason_code="path_kind_not_string",
+                raw_witness=_uk_target_address_raw_witness(kind),
+            )
+        if not kind:
+            return UKTargetAddressShapeError(
+                field=f"path[{index}].kind",
+                reason_code="path_kind_empty",
+                raw_witness="",
+            )
+        if not isinstance(label, str):
+            return UKTargetAddressShapeError(
+                field=f"path[{index}].label",
+                reason_code="path_label_not_string",
+                raw_witness=_uk_target_address_raw_witness(label),
+            )
+    if target.special is not None and not isinstance(target.special, FacetKind):
+        return UKTargetAddressShapeError(
+            field="special",
+            reason_code="special_not_facet",
+            raw_witness=_uk_target_address_raw_witness(target.special),
+        )
+    if target.root is not None and not isinstance(target.root, str):
+        return UKTargetAddressShapeError(
+            field="root",
+            reason_code="root_not_string",
+            raw_witness=_uk_target_address_raw_witness(target.root),
+        )
+    if target.root == "":
+        return UKTargetAddressShapeError(
+            field="root",
+            reason_code="root_empty",
+            raw_witness="",
+        )
+    ordinals = target.ordinals
+    if not isinstance(ordinals, tuple):
+        return UKTargetAddressShapeError(
+            field="ordinals",
+            reason_code="ordinals_not_tuple",
+            raw_witness=_uk_target_address_raw_witness(ordinals),
+        )
+    seen_ordinal_path_indices: set[int] = set()
+    for ordinal_index, pair in enumerate(ordinals):
+        if not isinstance(pair, tuple) or len(pair) != 2:
+            return UKTargetAddressShapeError(
+                field=f"ordinals[{ordinal_index}]",
+                reason_code="ordinal_entry_not_pair",
+                raw_witness=_uk_target_address_raw_witness(pair),
+            )
+        path_index, ordinal = pair
+        if type(path_index) is not int:
+            return UKTargetAddressShapeError(
+                field=f"ordinals[{ordinal_index}].path_index",
+                reason_code="ordinal_path_index_not_integer",
+                raw_witness=_uk_target_address_raw_witness(path_index),
+            )
+        if type(ordinal) is not int:
+            return UKTargetAddressShapeError(
+                field=f"ordinals[{ordinal_index}].ordinal",
+                reason_code="ordinal_not_integer",
+                raw_witness=_uk_target_address_raw_witness(ordinal),
+            )
+        if not 0 <= path_index < len(path):
+            return UKTargetAddressShapeError(
+                field=f"ordinals[{ordinal_index}].path_index",
+                reason_code="ordinal_path_index_out_of_range",
+                raw_witness=_uk_target_address_raw_witness(path_index),
+            )
+        if ordinal < 1:
+            return UKTargetAddressShapeError(
+                field=f"ordinals[{ordinal_index}].ordinal",
+                reason_code="ordinal_not_positive",
+                raw_witness=_uk_target_address_raw_witness(ordinal),
+            )
+        if path_index in seen_ordinal_path_indices:
+            return UKTargetAddressShapeError(
+                field=f"ordinals[{ordinal_index}].path_index",
+                reason_code="ordinal_path_index_duplicate",
+                raw_witness=_uk_target_address_raw_witness(path_index),
+            )
+        seen_ordinal_path_indices.add(path_index)
+    return None
+
+
+def append_uk_replay_malformed_target_address_adjudication(
+    adjudications_out: Optional[list[CompileAdjudication]],
+    *,
+    op: LegalOperation,
+    error: UKTargetAddressShapeError,
+) -> CompileAdjudication:
+    """Emit the one canonical blocking receipt for a malformed target carrier."""
+
+    return _append_uk_replay_adjudication(
+        adjudications_out,
+        kind=UK_REPLAY_MALFORMED_TARGET_ADDRESS_RULE_ID,
+        message=(
+            "UK replay blocked an operation with a malformed LegalAddress "
+            "target carrier; no target resolver may coerce its path, facet, "
+            "root, or ordinal fields."
+        ),
+        op=op,
+        detail=uk_replay_blocking_action_target_detail(
+            op,
+            op.target,
+            family="target_address_decode",
+            reason_code=error.reason_code,
+            target_field=error.field,
+            target_field_raw=error.raw_witness,
+            strict_disposition="block",
+            quirks_disposition="record",
+        ),
+    )
 
 
 def _uk_statute_is_eur_metadata(statute: IRStatute) -> bool:
