@@ -27,7 +27,7 @@ from functools import lru_cache, wraps
 import logging
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
-from dataclasses import dataclass, replace as dc_replace
+from dataclasses import dataclass, field, replace as dc_replace
 from datetime import date
 from difflib import SequenceMatcher
 from typing import TYPE_CHECKING, Callable, FrozenSet, Iterator, List, Optional, ParamSpec, Sequence, TypeVar, cast
@@ -1412,6 +1412,10 @@ class _FlatBodyScopeInferenceCache:
         _FlatBodyScopeInferenceCacheKey,
         tuple[str | None, str] | None,
     ]
+    body_scope_entries: OrderedDict[
+        tuple[int, str],
+        tuple[str | None, str | None] | None,
+    ] = field(default_factory=OrderedDict)
     max_entries: int = 512
 
     def lookup(
@@ -3427,6 +3431,20 @@ def _body_scope_for_section_label(
     if source_model is not None:
         return source_model.body_section_wrapper_scope(section_label)
 
+    # The raw-tree fallback is pure for the lifetime of one normalization
+    # call, but it is intentionally not a process-lifetime cache: the key is
+    # an XML-root identity and the root must not be retained after its phase.
+    # A large amendment group can ask this same question thousands of times
+    # while applying several scope-recovery predicates.  Reuse only within
+    # the call-local cache installed by ``normalize_and_compile_ops``; the
+    # source-model path above remains the indexed owner when available.
+    cache = _FLAT_BODY_SCOPE_INFERENCE_SCOPE.get()
+    target_norm = _norm_num_token(section_label)
+    body_cache_key = (id(muutos_tree), target_norm)
+    if cache is not None and body_cache_key in cache.body_scope_entries:
+        cache.body_scope_entries.move_to_end(body_cache_key)
+        return cache.body_scope_entries[body_cache_key]
+
     body = (
         muutos_tree
         if etree.QName(muutos_tree.tag).localname == "body"
@@ -3458,7 +3476,6 @@ def _body_scope_for_section_label(
         return None
 
     scopes: set[tuple[str | None, str | None]] = set()
-    target_norm = _norm_num_token(section_label)
     for sec in body.findall(".//{*}section"):
         num_el = sec.find("{*}num")
         if num_el is None or not num_el.text:
@@ -3467,9 +3484,13 @@ def _body_scope_for_section_label(
         if sec_norm != target_norm:
             continue
         scopes.add((_part_label_for_element(sec), _chapter_label_for_element(sec)))
-    if len(scopes) != 1:
-        return None
-    return next(iter(scopes))
+    result = next(iter(scopes)) if len(scopes) == 1 else None
+    if cache is not None:
+        cache.body_scope_entries[body_cache_key] = result
+        cache.body_scope_entries.move_to_end(body_cache_key)
+        while len(cache.body_scope_entries) > cache.max_entries:
+            cache.body_scope_entries.popitem(last=False)
+    return result
 
 
 def _unborn_source_chapter_labels(

@@ -4712,6 +4712,38 @@ def test_strip_impossible_chapter_scope_for_bare_body_section_op_keeps_real_chap
     assert patched is None
 
 
+def test_body_scope_raw_tree_cache_is_call_local_and_root_sensitive() -> None:
+    import lawvm.finland.frontend_compile as frontend_compile
+
+    first_tree = etree.fromstring(
+        "<body><chapter><num>2 luku</num><section><num>4 §</num></section></chapter></body>"
+    )
+    second_tree = etree.fromstring(
+        "<body><chapter><num>3 luku</num><section><num>4 §</num></section></chapter></body>"
+    )
+
+    @frontend_compile.with_flat_body_scope_inference_cache
+    def resolve_scopes() -> tuple[
+        tuple[str | None, str | None] | None,
+        tuple[str | None, str | None] | None,
+        int,
+    ]:
+        first = frontend_compile._body_scope_for_section_label(
+            muutos_tree=first_tree,
+            section_label="4",
+        )
+        second = frontend_compile._body_scope_for_section_label(
+            muutos_tree=second_tree,
+            section_label="4",
+        )
+        cache = frontend_compile._FLAT_BODY_SCOPE_INFERENCE_SCOPE.get()
+        assert cache is not None
+        return first, second, len(cache.body_scope_entries)
+
+    assert resolve_scopes() == ((None, "2"), (None, "3"), 2)
+    assert frontend_compile._FLAT_BODY_SCOPE_INFERENCE_SCOPE.get() is None
+
+
 def test_duplicate_section_scope_from_source_heading_binds_unique_live_duplicate() -> None:
     import lawvm.finland.frontend_compile as frontend_compile
     from lawvm.finland.ops import AmendmentOp
