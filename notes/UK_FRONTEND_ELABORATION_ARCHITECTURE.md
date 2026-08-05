@@ -1938,3 +1938,13 @@ existing blocking ``invalid_selector`` residual instead of becoming falsey and
 silently falling back to a shared ``relating_text`` anchor. Omitted legacy
 fields retain the existing fallback; valid per-column anchor lists remain
 unchanged.
+
+### v145 parser-owned EUR metadata remains typed at replay (2026-08-05)
+
+UK replay now validates the parser-owned ``IRStatute.metadata["is_eur"]``
+marker before dispatch. A present string/number cannot silently choose the
+non-EUR or EUR target grammar through truthiness; replay emits the blocking
+``uk_replay_malformed_statute_metadata`` residual with the field and bounded
+raw witness, and performs no operation. Missing legacy metadata remains the
+non-EUR shape, while the grafter's valid boolean marker and all ordinary UK
+target/replay paths are unchanged.

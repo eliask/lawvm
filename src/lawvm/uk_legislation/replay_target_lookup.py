@@ -69,6 +69,33 @@ UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID = (
 UK_REPLAY_TARGET_AMBIGUOUS_RECURSIVE_DESCENT_RULE_ID = (
     "uk_replay_target_ambiguous_recursive_descent"
 )
+UK_REPLAY_MALFORMED_STATUTE_METADATA_RULE_ID = (
+    "uk_replay_malformed_statute_metadata"
+)
+
+
+def _uk_statute_is_eur_metadata(statute: IRStatute) -> bool:
+    """Read the parser-owned EUR marker without truthy coercion.
+
+    The UK grafter emits a JSON boolean.  Missing metadata remains the legacy
+    non-EUR shape; a present malformed value is reported by the replay
+    executor's pre-dispatch guard before this conservative false result can
+    influence target resolution.
+    """
+
+    raw = statute.metadata.get("is_eur", False)
+    return raw if type(raw) is bool else False
+
+
+def _uk_statute_metadata_shape_error(statute: IRStatute) -> tuple[str, str] | None:
+    """Return a present UK statute metadata field with an invalid shape."""
+
+    if "is_eur" not in statute.metadata:
+        return None
+    raw = statute.metadata.get("is_eur")
+    if type(raw) is bool:
+        return None
+    return "is_eur", "<missing>" if raw is None else str(raw)[:120]
 
 
 class _ExistingInsertTargetResolution(NamedTuple):
@@ -306,7 +333,7 @@ class UKReplayTargetLookupMixin:
             if not roots:
                 return NodeLookupResult(node=None, parent=None, index=None)
 
-            is_eur = bool(self.statute.metadata.get("is_eur", False))
+            is_eur = _uk_statute_is_eur_metadata(self.statute)
             curr_cands = roots
             for p_kind, p_label in path:
                 next_cands: list[UKCanonicalNodeMatch] = []

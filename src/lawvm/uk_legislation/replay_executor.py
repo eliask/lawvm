@@ -67,7 +67,9 @@ from lawvm.uk_legislation.replay_table_geometry import uk_table_selector_tables
 from lawvm.uk_legislation.replay_target_diagnostics import UKReplayTargetDiagnosticsMixin
 from lawvm.uk_legislation.replay_target_lookup import (
     UKReplayTargetLookupMixin,
+    UK_REPLAY_MALFORMED_STATUTE_METADATA_RULE_ID,
     UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+    _uk_statute_metadata_shape_error,
 )
 from lawvm.uk_legislation.replay_text_action_apply import UKReplayTextActionApplyMixin
 from lawvm.uk_legislation.replay_text_apply import UKReplayTextApplyMixin
@@ -241,6 +243,30 @@ class UKReplayExecutor(
                         selector_field=malformed_selector.field_name,
                         selector_field_raw=malformed_selector.field_raw,
                         raw_note_preview=malformed_selector.raw_preview,
+                        strict_disposition="block",
+                        quirks_disposition="record",
+                    ),
+                )
+                return
+            malformed_metadata = _uk_statute_metadata_shape_error(self.statute)
+            if malformed_metadata is not None:
+                metadata_field, metadata_raw = malformed_metadata
+                _append_uk_replay_adjudication(
+                    self.adjudications_out,
+                    kind=UK_REPLAY_MALFORMED_STATUTE_METADATA_RULE_ID,
+                    message=(
+                        "UK replay blocked an operation because parser-owned "
+                        "statute metadata has a malformed typed field; target "
+                        "resolution cannot safely select a jurisdiction lane."
+                    ),
+                    op=op,
+                    detail=uk_replay_blocking_action_target_detail(
+                        op,
+                        op.target,
+                        family="statute_metadata_decode",
+                        reason=f"invalid_typed_shape:{metadata_field}_not_boolean",
+                        metadata_field=metadata_field,
+                        metadata_field_raw=metadata_raw,
                         strict_disposition="block",
                         quirks_disposition="record",
                     ),
