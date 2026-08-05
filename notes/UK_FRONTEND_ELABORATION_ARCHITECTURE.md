@@ -2440,3 +2440,14 @@ the UK-owned shim is the phase boundary for the UK fold-exit probes and
 per-operation invariant observations.  This makes every UK probe residual
 explicitly groupable without kind/phase re-derivation, while preserving the
 observation-only authority firewall.
+
+### v191 connector-sibling payload kinds fail closed (2026-08-05)
+
+The connector-sibling lowerer no longer defaults a missing or malformed source
+payload ``kind`` to ``paragraph``.  The source-owned payload boundary now
+requires a mapping with string ``kind``, ``label``, ``text``, and ``target``;
+missing fields, unknown IR kinds, and non-mapping carriers remain a blocking
+``uk_effect_after_paragraph_insert_connector_payload_shape_rejected`` record
+with the bounded carrier witness.  Valid paragraph/item/schedule sibling
+inserts are byte-stable, while malformed carriers cannot invent a structural
+payload or replay target.
