@@ -795,6 +795,54 @@ def try_lower_schedule_list_entry_mutation(
             )
         return None
 
+    def _validate_replace_selector(
+        selector: object,
+    ) -> Optional[UKScheduleBatchLoweringResult]:
+        if not isinstance(selector, Mapping):
+            return _reject_selector_shape(
+                selector,
+                reason_code="malformed_replace_selector_shape",
+                detail={"selector_type": type(selector).__name__},
+            )
+        selector_map = cast(Mapping[str, Any], selector)
+        for field_name in ("anchor", "replacement_text", "target_ref", "target"):
+            field_value = selector_map.get(field_name)
+            if not isinstance(field_value, str) or not field_value.strip():
+                return _reject_selector_shape(
+                    selector,
+                    reason_code="malformed_replace_selector_field",
+                    detail={
+                        "selector_field": field_name,
+                        "selector_field_type": type(field_value).__name__,
+                        "selector_field_witness": str(field_value)[:400],
+                    },
+                )
+        replacement_texts = selector_map.get("replacement_texts")
+        if replacement_texts is not None:
+            if not isinstance(replacement_texts, (list, tuple)) or not replacement_texts:
+                return _reject_selector_shape(
+                    selector,
+                    reason_code="malformed_replace_selector_replacements",
+                    detail={
+                        "selector_field": "replacement_texts",
+                        "selector_field_type": type(replacement_texts).__name__,
+                        "selector_field_witness": str(replacement_texts)[:400],
+                    },
+                )
+            if any(
+                not isinstance(replacement, str) or not replacement.strip()
+                for replacement in replacement_texts
+            ):
+                return _reject_selector_shape(
+                    selector,
+                    reason_code="malformed_replace_selector_replacement",
+                    detail={
+                        "selector_field": "replacement_texts",
+                        "selector_field_witness": str(replacement_texts)[:400],
+                    },
+                )
+        return None
+
     words_before_table_result = _try_lower_schedule_words_before_table_substitution(
         effect=effect,
         action=action,
@@ -1271,6 +1319,9 @@ def try_lower_schedule_list_entry_mutation(
     )
     if schedule_list_entry_replace_selector is None:
         return UKScheduleBatchLoweringResult(handled=False)
+    selector_rejection = _validate_replace_selector(schedule_list_entry_replace_selector)
+    if selector_rejection is not None:
+        return selector_rejection
 
     _append_uk_effect_lowering_observation(
         lowering_rejections_out,

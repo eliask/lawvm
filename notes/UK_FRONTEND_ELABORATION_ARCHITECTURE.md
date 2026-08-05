@@ -2653,3 +2653,14 @@ or non-string anchor produces the existing blocking
 ``uk_effect_schedule_list_entry_selector_shape_rejected`` residual with a
 bounded witness.  Valid single and plural entry repeals remain unchanged;
 malformed selectors cannot crash or broaden a deletion to the schedule carrier.
+
+### v210 schedule-entry replacement selectors fail closed (2026-08-05)
+
+The schedule-list replacement lowerer now validates the selector before
+recording its observation or constructing a replacement payload.  A
+non-mapping carrier, malformed anchor/target/replacement text, or malformed
+replacement sequence produces the existing blocking
+``uk_effect_schedule_list_entry_selector_shape_rejected`` residual with a
+bounded witness.  Valid singular and indexed multi-entry replacements remain
+unchanged; malformed selectors cannot coerce an anchor or emit a replacement
+with an invented payload sequence.
