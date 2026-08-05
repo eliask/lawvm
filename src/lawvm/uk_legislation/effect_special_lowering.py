@@ -46,6 +46,7 @@ from lawvm.uk_legislation.source_parent_payloads import (
     UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_PAYLOAD_SHAPE_REJECTED_RULE_ID,
     UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_RULE_ID,
     UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_RULE_ID,
+    UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_CARRIER_SHAPE_REJECTED_RULE_ID,
     UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_PAYLOAD_SHAPE_REJECTED_RULE_ID,
     UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_SIBLING_RULE_ID,
     UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_CARRIER_SHAPE_REJECTED_RULE_ID,
@@ -1567,12 +1568,56 @@ def lower_uk_after_paragraph_insert_single_label(
     extracted_el: Optional[ET._Element],
     extracted_text: Optional[str],
     sequence: int,
-    after_paragraph_insert: dict[str, Any],
+    after_paragraph_insert: Mapping[str, Any],
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     lowering_rejections_out: Optional[list[dict[str, Any]]],
 ) -> list[LegalOperation]:
     """Lower a source-owned single labelled paragraph insert."""
+    if not isinstance(after_paragraph_insert, Mapping):
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_CARRIER_SHAPE_REJECTED_RULE_ID,
+            family="source_context_elaboration",
+            reason_code="malformed_carrier_shape",
+            reason=(
+                "The source-proved single-label carrier was not a mapping; the "
+                "lowerer cannot derive an anchor or payload without coercing "
+                "an untyped value."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "carrier_type": type(after_paragraph_insert).__name__,
+                "carrier_witness": str(after_paragraph_insert)[:400],
+            },
+        )
+        return []
+    for field_name in ("section", "subsection", "anchor_label"):
+        field_value = after_paragraph_insert.get(field_name)
+        if not isinstance(field_value, str) or not field_value.strip():
+            _append_uk_effect_lowering_rejection(
+                lowering_rejections_out,
+                rule_id=UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_CARRIER_SHAPE_REJECTED_RULE_ID,
+                family="source_context_elaboration",
+                reason_code="malformed_carrier_field",
+                reason=(
+                    "The source-proved single-label carrier carried a missing or "
+                    f"non-string {field_name!r} field; no sibling anchor may be "
+                    "synthesized from a coerced value."
+                ),
+                effect=effect,
+                extracted_el=extracted_el,
+                extracted_text=extracted_text,
+                detail={
+                    "carrier_field": field_name,
+                    "carrier_field_type": type(field_value).__name__,
+                    "carrier_field_witness": str(field_value)[:400],
+                    "carrier_witness": str(after_paragraph_insert)[:400],
+                },
+            )
+            return []
     rule_id = str(
         after_paragraph_insert.get("rule_id")
         or UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_RULE_ID

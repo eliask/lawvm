@@ -1105,6 +1105,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A labelled after-paragraph series with a malformed carrier, payload sequence, or payload field is retained as a blocking residual rather than coercing an address or sibling node.",
     "uk_effect_after_paragraph_insert_single_label_payload_shape_rejected":
         "A single-label after-paragraph insert with a malformed payload mapping or granularity is rejected before a sibling operation is emitted.",
+    "uk_effect_after_paragraph_insert_single_label_carrier_shape_rejected":
+        "A single-label after-paragraph carrier with a malformed mapping or anchor field is retained as a blocking residual before any sibling insert is emitted.",
     "uk_effect_after_section_subsection_range_insert_payload_shape_rejected":
         "A subsection-range insertion whose extracted BlockAmendment or ordered labels are malformed is retained as a blocking residual, never an empty operation list.",
     "uk_effect_malformed_table_geometry":
