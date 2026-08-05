@@ -2500,3 +2500,16 @@ replay authority, alter lowering, or convert a manual/source frontier into an
 operation.  The static discovery gate therefore returns to a complete
 cataloged population while dynamic rule-id families remain explicitly
 excluded by their named prefix/suffix policy.
+
+### v197 labelled-series payload carriers fail closed (2026-08-05)
+
+The labelled-series lowerer now validates the source-owned carrier before it
+constructs either the semicolon patch or labelled paragraph siblings.  A
+non-mapping carrier, missing structural field, empty/non-sequence payload list,
+non-mapping payload, or missing/non-string payload field produces a blocking
+``uk_effect_after_paragraph_insert_labelled_series_payload_shape_rejected``
+residual with a bounded witness.  Payload target references are parsed at the
+same boundary before replay authority is emitted.  The existing anchor-patch
+kind rejection remains distinct, and valid P2/P3/P4 source forms are
+byte-stable; malformed compatibility carriers can no longer crash, coerce an
+address, or emit a partial patch-and-sibling operation set.
