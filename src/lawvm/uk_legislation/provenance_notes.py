@@ -105,6 +105,13 @@ _SELECTOR_BOOLEAN_FIELDS = frozenset(
 _SELECTOR_INTEGER_FIELDS = frozenset({"anchor_ordinal", "expected_table_count"})
 _SELECTOR_INTEGER_STRING_COMPAT_FIELDS = frozenset({"expected_table_count"})
 
+# Selected-column table selectors carry a source-owned column scope and, for
+# live-column recovery, a source-column → live-column correspondence.  Both
+# are nested numeric carriers rather than ordinary string lists; validate them
+# before a resolver turns a malformed pair into an empty/default scope.
+_SELECTOR_INTEGER_LIST_FIELDS = frozenset({"column_indices"})
+_SELECTOR_INTEGER_PAIR_FIELDS = frozenset({"selected_column_live_anchor_indices"})
+
 # Selected-column table insertion carries one typed ``[column, anchor]`` pair
 # per source-named column. The replay resolver historically called ``str`` on
 # the anchor member, which let a numeric/boolean/object carrier silently name a
@@ -302,6 +309,57 @@ def _selector_anchor_pair_shape_error(
     return None
 
 
+def _selector_integer_list_shape_error(
+    payload: dict[str, Any],
+) -> tuple[str, str] | None:
+    """Return a malformed source-owned list of integer column indices."""
+
+    for field_name in sorted(_SELECTOR_INTEGER_LIST_FIELDS):
+        if field_name not in payload:
+            continue
+        value = payload[field_name]
+        if isinstance(value, str):
+            items: tuple[object, ...] = tuple(
+                part.strip() for part in value.split(",") if part.strip()
+            )
+        elif isinstance(value, (list, tuple)):
+            items = tuple(value)
+        else:
+            return field_name, "not_list"
+        for item in items:
+            if isinstance(item, bool) or not isinstance(item, (int, str)):
+                return field_name, "item_not_integer"
+            if isinstance(item, str) and not item.strip().isdigit():
+                return field_name, "item_not_integer"
+    return None
+
+
+def _selector_integer_pair_shape_error(
+    payload: dict[str, Any],
+) -> tuple[str, str] | None:
+    """Return a malformed source-column → live-column integer pair list."""
+
+    for field_name in sorted(_SELECTOR_INTEGER_PAIR_FIELDS):
+        if field_name not in payload:
+            continue
+        value = payload[field_name]
+        if not isinstance(value, (list, tuple)):
+            return field_name, "not_list"
+        for item in value:
+            if not isinstance(item, (list, tuple)) or len(item) != 2:
+                return field_name, "item_not_pair"
+            source_column, live_column = item
+            for column_name, column in (
+                ("source_column", source_column),
+                ("live_column", live_column),
+            ):
+                if isinstance(column, bool) or not isinstance(column, (int, str)):
+                    return field_name, f"{column_name}_not_integer"
+                if isinstance(column, str) and not column.strip().isdigit():
+                    return field_name, f"{column_name}_not_integer"
+    return None
+
+
 def _selector_string_shape_error(
     payload: dict[str, Any],
 ) -> tuple[str, str] | None:
@@ -400,6 +458,26 @@ def _malformed_selector_note(op: LegalOperation) -> UKMalformedSelectorNote | No
             anchor_pair_shape_error = _selector_anchor_pair_shape_error(payload)
             if anchor_pair_shape_error is not None:
                 field_name, reason = anchor_pair_shape_error
+                return UKMalformedSelectorNote(
+                    prefix=prefix,
+                    reason=f"invalid_typed_shape:{field_name}_{reason}",
+                    raw_preview=note_text[:400],
+                    field_name=field_name,
+                    field_raw=reason,
+                )
+            integer_list_shape_error = _selector_integer_list_shape_error(payload)
+            if integer_list_shape_error is not None:
+                field_name, reason = integer_list_shape_error
+                return UKMalformedSelectorNote(
+                    prefix=prefix,
+                    reason=f"invalid_typed_shape:{field_name}_{reason}",
+                    raw_preview=note_text[:400],
+                    field_name=field_name,
+                    field_raw=reason,
+                )
+            integer_pair_shape_error = _selector_integer_pair_shape_error(payload)
+            if integer_pair_shape_error is not None:
+                field_name, reason = integer_pair_shape_error
                 return UKMalformedSelectorNote(
                     prefix=prefix,
                     reason=f"invalid_typed_shape:{field_name}_{reason}",
