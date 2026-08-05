@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from lxml import etree as ET
 from dataclasses import replace
 from typing import Any, Optional
@@ -16,7 +17,10 @@ from lawvm.core.ir import (
 from lawvm.core.ir_helpers import irnode_from_dict
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.uk_legislation.effects import UKEffectRecord
-from lawvm.uk_legislation.lowering_records import _append_uk_effect_lowering_observation
+from lawvm.uk_legislation.lowering_records import (
+    _append_uk_effect_lowering_observation,
+    _append_uk_effect_lowering_rejection,
+)
 from lawvm.uk_legislation.metadata_rewrites import UKMetadataRenumberTargets
 from lawvm.uk_legislation.source_nested_renumber import (
     UKNestedRenumberSplitProgram,
@@ -37,6 +41,7 @@ from lawvm.uk_legislation.source_parent_payloads import (
     UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_RULE_ID,
     UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_RULE_ID,
     UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_SIBLING_RULE_ID,
+    UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_PAYLOAD_SHAPE_REJECTED_RULE_ID,
     UK_SOURCE_CARRIED_PARENT_QUOTED_CHILD_SUBSTITUTION_RULE_ID,
     UK_SOURCE_CARRIED_INSERTED_SUBSECTION_CHILD_RANGE_SUBSTITUTION_RULE_ID,
     UK_SOURCE_CARRIED_STRUCTURED_TAIL_SUBSTITUTION_RULE_ID,
@@ -752,12 +757,80 @@ def lower_uk_after_paragraph_insert_connector_sibling(
         text_rewrite_witness=anchor_rewrite,
         insertion_anchor_witness=None,
     )
-    payload = after_paragraph_connector["payload"]
-    payload_target = _address_from_serialized_path(str(payload["target"]))
+    payload = after_paragraph_connector.get("payload")
+    payload_witness = str(payload)[:400]
+    if not isinstance(payload, Mapping):
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_PAYLOAD_SHAPE_REJECTED_RULE_ID,
+            family="source_context_elaboration",
+            reason_code="malformed_payload_shape",
+            reason=(
+                "The source-proved connector-sibling payload was not a mapping; "
+                "no default payload kind or structural target may be invented."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "payload_type": type(payload).__name__,
+                "payload_witness": payload_witness,
+            },
+        )
+        return []
+    for field_name in ("kind", "label", "text", "target"):
+        field_value = payload.get(field_name)
+        if not isinstance(field_value, str) or not field_value.strip():
+            _append_uk_effect_lowering_rejection(
+                lowering_rejections_out,
+                rule_id=UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_PAYLOAD_SHAPE_REJECTED_RULE_ID,
+                family="source_context_elaboration",
+                reason_code="malformed_payload_field",
+                reason=(
+                    "The source-proved connector-sibling payload carried a "
+                    f"missing or non-string {field_name!r} field; the lowerer "
+                    "must preserve the unresolved carrier instead of coercing it."
+                ),
+                effect=effect,
+                extracted_el=extracted_el,
+                extracted_text=extracted_text,
+                detail={
+                    "payload_field": field_name,
+                    "payload_field_type": type(field_value).__name__,
+                    "payload_field_witness": str(field_value)[:400],
+                    "payload_witness": payload_witness,
+                },
+            )
+            return []
+    payload_kind_text = payload["kind"]
+    try:
+        payload_kind = IRNodeKind(payload_kind_text)
+    except ValueError:
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_PAYLOAD_SHAPE_REJECTED_RULE_ID,
+            family="source_context_elaboration",
+            reason_code="unknown_payload_kind",
+            reason=(
+                "The source-proved connector-sibling payload carried an unknown "
+                "IR node kind; no fallback kind may acquire replay authority."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "payload_field": "kind",
+                "payload_field_type": type(payload_kind_text).__name__,
+                "payload_field_witness": str(payload_kind_text)[:400],
+                "payload_witness": payload_witness,
+            },
+        )
+        return []
+    payload_target = _address_from_serialized_path(payload["target"])
     payload_node = IRNode(
-        kind=IRNodeKind(str(payload.get("kind") or "paragraph")),
-        label=str(payload["label"]),
-        text=str(payload["text"]),
+        kind=payload_kind,
+        label=payload["label"],
+        text=payload["text"],
     )
     insert_witness = UKLoweredOperationWitness(
         op_id=f"{effect.effect_id}_insert",

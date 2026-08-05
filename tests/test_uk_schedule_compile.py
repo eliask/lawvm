@@ -9,6 +9,7 @@ from typing import Any, cast
 import pytest
 
 import lawvm.uk_legislation.commencement as commencement_mod
+import lawvm.uk_legislation.effect_compiler as effect_compiler_mod
 import lawvm.uk_legislation.effect_table_lowering as effect_table_lowering_mod
 import lawvm.uk_legislation.replay_target_lookup as replay_target_lookup_mod
 import lawvm.uk_legislation.table_selectors as table_selectors_mod
@@ -66510,6 +66511,83 @@ def test_compile_after_paragraph_insert_connector_sibling_lowers_schedule_parent
         and row["payload"]["target"] == "@supplements schedule:4/paragraph:82/subparagraph:3/item:d"
         for row in observations
     )
+
+
+@pytest.mark.parametrize("payload_kind", [None, "not-an-ir-node-kind"])
+def test_compile_after_paragraph_connector_rejects_malformed_payload_kind(
+    monkeypatch: pytest.MonkeyPatch,
+    payload_kind: object,
+) -> None:
+    """Malformed source payload kinds never acquire the paragraph default."""
+
+    extracted_el = ET.fromstring(
+        f"""
+        <P3 xmlns="{_LEG_NS}" id="section-127-7-source-malformed-kind">
+          <Pnumber>b</Pnumber>
+          <P3para>
+            <Text>b after paragraph (b) insert , or c inserted condition; .</Text>
+          </P3para>
+        </P3>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_after_paragraph_connector_malformed_kind",
+        effect_type="words inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2017-04-06",
+        affected_uri="/id/ukpga/2012/5/section/127/subsection/7",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2012",
+        affected_number="5",
+        affected_provisions="s. 127(7)",
+        affecting_uri="/id/ukpga/2017/2",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2017",
+        affecting_number="2",
+        affecting_provisions="Sch. 2 para. 17(8)(b)",
+        affecting_title="Savings (Government Contributions) Act 2017",
+        in_force_dates=[],
+    )
+
+    monkeypatch.setattr(
+        effect_compiler_mod,
+        "_source_after_paragraph_insert_connector_sibling",
+        lambda **_kwargs: {
+            "rule_id": "uk_effect_after_paragraph_insert_connector_sibling_lowered",
+            "anchor_target": "section:127/subsection:7/paragraph:b",
+            "anchor_patch": ", or",
+            "payload": {
+                "kind": payload_kind,
+                "label": "c",
+                "text": "inserted condition",
+                "target": "section:127/subsection:7/paragraph:c",
+            },
+        },
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert ops == []
+    rejections = [
+        row
+        for row in lowering_records
+        if row["rule_id"]
+        == "uk_effect_after_paragraph_insert_connector_payload_shape_rejected"
+    ]
+    assert len(rejections) == 1
+    assert rejections[0]["blocking"] is True
+    assert rejections[0]["reason_code"] == (
+        "malformed_payload_field" if payload_kind is None else "unknown_payload_kind"
+    )
+    assert rejections[0]["payload_field"] == "kind"
+    assert rejections[0]["payload_field_witness"] == str(payload_kind)
 
 
 def test_compile_after_paragraph_insert_connector_sibling_lowers_roman_and_connector() -> None:
