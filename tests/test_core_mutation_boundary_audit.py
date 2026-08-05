@@ -128,6 +128,14 @@ def test_out_of_boundary_quirks_emits_non_blocking_observation() -> None:
     assert finding.detail["strict_disposition"] == "record"
     assert finding.detail["boundary_status"] == "out_of_boundary"
     assert finding.detail["op_id"] == op.op_id
+    assert finding.detail["action"] == "text_patch"
+    assert finding.detail["target"] == "chapter:1/section:1"
+    assert finding.detail["allowed_mutation_regions"] == (
+        "chapter:1/section:1",
+    )
+    assert finding.detail["declared_migration_paths"] == ()
+    assert finding.detail["declared_recovery_paths"] == ()
+    assert finding.detail["declared_editorial_projection_paths"] == ()
     # §1.10: the diagnostic must name the concrete escaped path, not be opaque.
     assert finding.detail["out_of_boundary_paths"], (
         "out_of_boundary_paths must name the escaped sibling path"

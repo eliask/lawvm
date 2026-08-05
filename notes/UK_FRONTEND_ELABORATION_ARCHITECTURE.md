@@ -1973,3 +1973,16 @@ operation and does not let the historical unit-span defaults decide selector
 or payload shape. Replay keeps its independent IR-side
 ``uk_replay_malformed_table_geometry`` guard for already-materialized
 operations, while valid source table payloads retain their existing path.
+
+### v148 mutation-boundary findings carry the repair context (2026-08-05)
+
+The core per-operation mutation-boundary finding now carries the operation
+action, canonical target, operation source statute, complete allowed mutation
+regions, and each declared migration/recovery/editorial prefix. The UK
+observation projector preserves that context verbatim. A boundary escape can
+therefore be triaged from one finding row: the changed path, the path that was
+allowed, and the recovery witness that was (or was not) declared are visible
+together. This is evidence-only; it does not widen a mutation boundary,
+authorize replay, or suppress the existing conservative finding. The synthetic
+core and UK seam tests assert the full production path and keep the default-off
+replay output unchanged.

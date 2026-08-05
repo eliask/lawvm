@@ -617,6 +617,11 @@ def mutation_boundary_finding_detail(
     verdict: PerOpMutationBoundaryVerdict,
     *,
     source_statute: str = "",
+    operation: LegalOperation | None = None,
+    allowed_mutation_regions: Sequence[TreePath] = (),
+    declared_migration_prefixes: Sequence[TreePath] = (),
+    declared_recovery_prefixes: Sequence[TreePath] = (),
+    declared_editorial_projection_prefixes: Sequence[TreePath] = (),
     extra: Mapping[str, Any] | None = None,
 ) -> dict[str, JsonValue]:
     """Build the canonical ``Finding.detail`` payload for a per-op escape.
@@ -637,7 +642,33 @@ def mutation_boundary_finding_detail(
         "changed_paths": list(verdict.changed_paths),
         "out_of_boundary_paths": list(verdict.out_of_boundary_paths),
         "boundary_status": verdict.boundary_status,
+        # The escaped paths are only useful for repair when the record also
+        # states what the operation was permitted to touch.  Keep this context
+        # on the core-owned finding rather than making each frontend reconstruct
+        # it from a lossy adjudication row (§3.2 evidence path).
+        "allowed_mutation_regions": [
+            _cached_tree_path_to_diagnostic_string(path)
+            for path in allowed_mutation_regions
+        ],
+        "declared_migration_paths": [
+            _cached_tree_path_to_diagnostic_string(path)
+            for path in declared_migration_prefixes
+        ],
+        "declared_recovery_paths": [
+            _cached_tree_path_to_diagnostic_string(path)
+            for path in declared_recovery_prefixes
+        ],
+        "declared_editorial_projection_paths": [
+            _cached_tree_path_to_diagnostic_string(path)
+            for path in declared_editorial_projection_prefixes
+        ],
     }
+    if operation is not None:
+        detail["action"] = operation.action.value
+        detail["target"] = str(operation.target)
+        detail["operation_source_statute"] = str(
+            operation.source.statute_id if operation.source is not None else ""
+        )
     if extra:
         detail.update(extra)
     return detail
@@ -688,8 +719,23 @@ def audit_op_mutation_boundary(
     )
     if verdict.within_boundary:
         return PerOpMutationBoundaryAudit(verdict=verdict, findings=())
+    allowed_mutation_regions = operation_storage_boundary_prefixes(
+        op,
+        (
+            *declared_migration_prefixes,
+            *declared_recovery_prefixes,
+            *declared_editorial_projection_prefixes,
+        ),
+    )
     detail = mutation_boundary_finding_detail(
-        verdict, source_statute=source_statute, extra=detail_extra
+        verdict,
+        source_statute=source_statute,
+        operation=op,
+        allowed_mutation_regions=allowed_mutation_regions,
+        declared_migration_prefixes=declared_migration_prefixes,
+        declared_recovery_prefixes=declared_recovery_prefixes,
+        declared_editorial_projection_prefixes=declared_editorial_projection_prefixes,
+        extra=detail_extra,
     )
     if is_strict:
         finding = Finding(
