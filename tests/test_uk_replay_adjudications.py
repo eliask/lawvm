@@ -989,7 +989,67 @@ def test_replay_blocks_malformed_rewrite_witness_typed_shape() -> None:
     assert replayed == _base_statute()
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_malformed_rewrite_witness_provenance"
-    assert adjudications[0].detail["reason"] == "invalid_typed_shape:AttributeError"
+    assert adjudications[0].detail["reason"] == (
+        "invalid_typed_shape:text_rewrite_witness_not_object"
+    )
+
+
+def test_replay_blocks_coercive_rewrite_witness_fields() -> None:
+    """Typed witness fields cannot silently become defaults or coerced values."""
+
+    cases: tuple[tuple[str, object, str], ...] = (
+        ("sequence", True, "invalid_typed_shape:sequence_not_integer"),
+        (
+            "text_rewrite_witness",
+            {"occurrence": "1"},
+            "invalid_typed_shape:occurrence_not_integer",
+        ),
+        (
+            "effect_witness",
+            [],
+            "invalid_typed_shape:effect_witness_not_object",
+        ),
+        (
+            "effect_applicability",
+            "false",
+            "invalid_typed_shape:applied_not_boolean",
+        ),
+    )
+
+    for index, (field_name, value, expected_reason) in enumerate(cases):
+        attrs = _insertion_anchor_witness_attrs(preceding_eid="section-2")
+        witness_data = cast(dict[str, Any], attrs["rewrite_witness"])
+        if field_name == "effect_applicability":
+            effect_data = cast(dict[str, Any], witness_data["effect_witness"])
+            applicability = cast(dict[str, Any], effect_data["applicability"])
+            applicability["applied"] = value
+        else:
+            witness_data[field_name] = value
+        op = LegalOperation(
+            op_id=f"uk-test-coercive-rewrite-witness-{index}",
+            action=StructuralAction.INSERT,
+            target=LegalAddress(path=(("section", "3"),)),
+            payload=IRNode(
+                kind=IRNodeKind.SECTION,
+                label="3",
+                text="Section three.",
+                attrs=attrs,
+            ),
+            source=_source(),
+            sequence=1,
+        )
+        adjudications: list[CompileAdjudication] = []
+
+        replayed = replay_uk_ops(
+            _sort_order_statute(), [op], adjudications_out=adjudications
+        )
+
+        assert replayed == _sort_order_statute()
+        assert len(adjudications) == 1
+        assert adjudications[0].kind == (
+            "uk_replay_malformed_rewrite_witness_provenance"
+        )
+        assert adjudications[0].detail["reason"] == expected_reason
 
 
 def test_replay_keeps_valid_fragment_substitution_fallback() -> None:

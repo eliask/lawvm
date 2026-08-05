@@ -132,6 +132,84 @@ _REWRITE_WITNESS_REQUIRED_KEYS = frozenset(
 )
 
 
+def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
+    """Return a stable reason for coercive rewrite-witness fields.
+
+    The JSON-safe sidecar is a typed carrier.  ``_lowered_witness_from_payload_data``
+    historically used ``dict.get(..., default)`` and ``int(...)`` while
+    rehydrating it, which meant a present boolean, numeric string, or malformed
+    nested container could become a different witness without a residual.  Keep
+    omitted legacy optional fields compatible, but reject present values whose
+    shape would otherwise be coerced.
+    """
+
+    for field_name in sorted(_REWRITE_WITNESS_REQUIRED_KEYS):
+        if not isinstance(data.get(field_name), dict):
+            return f"invalid_typed_shape:{field_name}_not_object"
+
+    for field_name in ("target", "source"):
+        if field_name in data and not isinstance(data[field_name], dict):
+            return f"invalid_typed_shape:{field_name}_not_object"
+
+    sequence = data.get("sequence")
+    if "sequence" in data and (
+        isinstance(sequence, bool) or not isinstance(sequence, int)
+    ):
+        return "invalid_typed_shape:sequence_not_integer"
+
+    effect_data = cast(dict[str, Any], data["effect_witness"])
+    applicability = effect_data.get("applicability")
+    if "applicability" in effect_data and not isinstance(applicability, dict):
+        return "invalid_typed_shape:applicability_not_object"
+    if isinstance(applicability, dict):
+        for field_name in ("requires_applied", "applied"):
+            if field_name not in applicability:
+                continue
+            if not isinstance(applicability[field_name], bool):
+                return f"invalid_typed_shape:{field_name}_not_boolean"
+        if "in_force_dates" in applicability and not isinstance(
+            applicability["in_force_dates"], (list, tuple)
+        ):
+            return "invalid_typed_shape:in_force_dates_not_list"
+
+    expansion_data = cast(dict[str, Any], data["target_expansion_witness"])
+    if "expanded_refs" in expansion_data and not isinstance(
+        expansion_data["expanded_refs"], (list, tuple)
+    ):
+        return "invalid_typed_shape:expanded_refs_not_list"
+
+    text_rewrite_data = data.get("text_rewrite_witness")
+    if text_rewrite_data is not None:
+        if not isinstance(text_rewrite_data, dict):
+            return "invalid_typed_shape:text_rewrite_witness_not_object"
+        for field_name in ("occurrence", "end_occurrence"):
+            if field_name not in text_rewrite_data:
+                continue
+            value = text_rewrite_data[field_name]
+            if isinstance(value, bool) or not isinstance(value, int):
+                return f"invalid_typed_shape:{field_name}_not_integer"
+        if "alternatives" in text_rewrite_data and not isinstance(
+            text_rewrite_data["alternatives"], (list, tuple)
+        ):
+            return "invalid_typed_shape:alternatives_not_list"
+        alternatives = text_rewrite_data.get("alternatives")
+        if isinstance(alternatives, (list, tuple)):
+            for item in alternatives:
+                if (
+                    not isinstance(item, (list, tuple))
+                    or len(item) != 2
+                    or any(not isinstance(value, str) for value in item)
+                ):
+                    return "invalid_typed_shape:alternatives_item_not_pair"
+
+    insertion_anchor_data = data.get("insertion_anchor_witness")
+    if insertion_anchor_data is not None and not isinstance(
+        insertion_anchor_data, dict
+    ):
+        return "invalid_typed_shape:insertion_anchor_witness_not_object"
+    return None
+
+
 def _decode_rewrite_witness_data(
     data: object,
     *,
@@ -162,6 +240,13 @@ def _decode_rewrite_witness_data(
             reason="missing_required_keys",
             raw_preview=raw_preview[:400],
             missing_keys=missing_keys,
+        )
+    shape_error = _rewrite_witness_shape_error(cast(dict[str, Any], data))
+    if shape_error is not None:
+        return None, UKMalformedRewriteWitnessNote(
+            carrier=carrier,
+            reason=shape_error,
+            raw_preview=raw_preview[:400],
         )
     # Importing here avoids provenance_notes ↔ witness_sidecars import cycle.
     from lawvm.uk_legislation.witness_sidecars import _lowered_witness_from_payload_data
