@@ -1109,6 +1109,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A single-label after-paragraph carrier with a malformed mapping or anchor field is retained as a blocking residual before any sibling insert is emitted.",
     "uk_effect_after_section_subsection_range_insert_payload_shape_rejected":
         "A subsection-range insertion whose extracted BlockAmendment or ordered labels are malformed is retained as a blocking residual, never an empty operation list.",
+    "uk_effect_after_section_subsection_range_insert_carrier_shape_rejected":
+        "A subsection-range insertion carrier with a malformed mapping or anchor field is retained as a blocking residual before any sibling range operation is emitted.",
     "uk_effect_malformed_table_geometry":
         "A table operation with malformed geometry is rejected at the table resolver boundary so a coercive row or column coordinate cannot authorize a mutation.",
     "uk_effect_repeal_table_column_words_text_repeal":

@@ -2609,3 +2609,15 @@ residual with a bounded witness.  The existing payload-shape residual remains
 distinct for malformed paragraph payloads; valid source rows are unchanged,
 while malformed compatibility carriers cannot crash or synthesize a sibling
 anchor through string coercion.
+
+### v206 subsection-range carriers fail closed (2026-08-05)
+
+The after-section/subsection range lowerer now validates its carrier before
+recording the lowering observation or inspecting the source ``BlockAmendment``.
+A non-mapping carrier or missing/non-string ``section`` or ``anchor_label``
+produces a blocking
+``uk_effect_after_section_subsection_range_insert_carrier_shape_rejected``
+residual with a bounded witness.  The existing payload-shape residual remains
+distinct for malformed source geometry or ordered labels; valid range and
+at-end insertions are unchanged, while malformed compatibility carriers cannot
+crash or synthesize a sibling range anchor through coercion.

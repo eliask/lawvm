@@ -65,6 +65,9 @@ UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_PAYLOAD_SHAPE_REJECTED_RULE_ID = (
 UK_AFTER_SECTION_SUBSECTION_RANGE_INSERT_BLOCK_AMENDMENT_RULE_ID = (
     "uk_effect_after_section_subsection_range_insert_block_amendment_lowered"
 )
+UK_AFTER_SECTION_SUBSECTION_RANGE_INSERT_CARRIER_SHAPE_REJECTED_RULE_ID = (
+    "uk_effect_after_section_subsection_range_insert_carrier_shape_rejected"
+)
 UK_AFTER_SECTION_SUBSECTION_RANGE_INSERT_PAYLOAD_SHAPE_REJECTED_RULE_ID = (
     "uk_effect_after_section_subsection_range_insert_payload_shape_rejected"
 )
