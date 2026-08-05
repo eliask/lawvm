@@ -20048,6 +20048,80 @@ def test_compile_source_carried_structured_tail_rejects_unknown_payload_kind(
     assert rejection["payload_kind_witness"] == str(payload_kind)
 
 
+@pytest.mark.parametrize(
+    ("carrier", "reason_code"),
+    [
+        ([], "malformed_carrier_shape"),
+        ({"payload_kind": "paragraph", "payloads": None}, "malformed_payload_sequence"),
+        (
+            {"payload_kind": "paragraph", "payloads": ("not-a-payload",)},
+            "malformed_payload_shape",
+        ),
+        (
+            {
+                "payload_kind": "paragraph",
+                "payloads": ({"label": "a", "text": "replacement"},),
+            },
+            "malformed_payload_field",
+        ),
+        (
+            {
+                "payload_kind": "paragraph",
+                "payloads": (
+                    {"label": "a", "text": "replacement", "target_ref": None},
+                ),
+            },
+            "malformed_payload_field",
+        ),
+    ],
+)
+def test_compile_source_carried_structured_tail_rejects_malformed_carrier(
+    monkeypatch: pytest.MonkeyPatch,
+    carrier: object,
+    reason_code: str,
+) -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P2 xmlns="{_LEG_NS}" id="section-5-2-malformed-carrier">
+          <Pnumber>2</Pnumber>
+          <P2para>
+            <Text>2 In subsection (2), for the words from “more than” to the end substitute — a replacement.</Text>
+          </P2para>
+        </P2>
+        """
+    )
+    effect = _minimal_uk_effect(
+        "uk_test_structured_tail_malformed_carrier",
+        affecting_provisions="s. 5(2)",
+        affected_provisions="s. 5(2)",
+    )
+    monkeypatch.setattr(
+        effect_compiler_mod,
+        "_source_carried_structured_tail_substitution",
+        lambda **_kwargs: carrier,
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert ops == []
+    rejection = next(
+        row
+        for row in lowering_records
+        if row["rule_id"]
+        == "uk_effect_source_carried_structured_tail_payload_shape_rejected"
+    )
+    assert rejection["blocking"] is True
+    assert rejection["phase"] == "lowering"
+    assert rejection["reason_code"] == reason_code
+    assert rejection["owner_phase"] == "affecting_source_extraction"
+
+
 def test_compile_source_carried_structured_tail_substitution_with_section_context() -> None:
     extracted_el = ET.fromstring(
         f"""

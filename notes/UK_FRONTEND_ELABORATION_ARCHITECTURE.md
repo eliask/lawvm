@@ -2513,3 +2513,16 @@ same boundary before replay authority is emitted.  The existing anchor-patch
 kind rejection remains distinct, and valid P2/P3/P4 source forms are
 byte-stable; malformed compatibility carriers can no longer crash, coerce an
 address, or emit a partial patch-and-sibling operation set.
+
+### v198 structured-tail payload carriers fail closed (2026-08-05)
+
+The source-carried structured-tail lowerer now validates the carrier and its
+ordered child payload sequence after the existing payload-kind gate.  A
+non-mapping carrier, empty/non-sequence payload list, non-mapping child, or
+missing/non-string label, text, or target reference produces a blocking
+``uk_effect_source_carried_structured_tail_payload_shape_rejected`` residual
+with a bounded witness.  Target references are parsed before any child
+replacement is emitted, so malformed compatibility carriers cannot crash, turn
+non-string values into legal addresses, or leave a partially emitted replace
+set.  Existing paragraph/item source forms and the distinct unknown-kind
+residual remain unchanged.
