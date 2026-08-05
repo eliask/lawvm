@@ -992,7 +992,12 @@ class UKReplayScheduleListApplyMixin:
                 ]
                 parenthetical_paragraph_normalized = len(matches) == 1
         raw_anchor_ordinal = selector.get("anchor_ordinal")
-        anchor_ordinal = raw_anchor_ordinal if isinstance(raw_anchor_ordinal, int) else 0
+        anchor_ordinal = (
+            raw_anchor_ordinal
+            if isinstance(raw_anchor_ordinal, int)
+            and not isinstance(raw_anchor_ordinal, bool)
+            else 0
+        )
         if len(matches) > 1 and anchor_ordinal > 0:
             pre_ordinal_anchor_match_count = len(matches)
             ordinal_index = anchor_ordinal - 1
