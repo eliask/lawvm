@@ -6543,6 +6543,95 @@ def test_cited_scope_cache_is_lru_bounded(monkeypatch: pytest.MonkeyPatch) -> No
         monkeypatch.setattr(frontend_compile, "_CITED_SCOPE_CACHE_MAX", old_cap)
 
 
+def test_cited_scope_preflight_requires_typed_scope_or_body_witness(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A typed body chapter keeps the full cited compiler on the positive path."""
+    from lawvm.finland import frontend_compile
+
+    parse_result = SimpleNamespace(
+        parse_error=None,
+        used_legacy_fallback=False,
+        residuals=[],
+        parsed_ops=[SimpleNamespace(chapter="", part="")],
+    )
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="2",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="9", children=()),),
+                ),
+            ),
+        )
+    )
+    op = LegalOperation(
+        op_id="insert-1",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "1"),)),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", children=()),
+        source=OperationSource(statute_id="1999/1", effective="1999-01-01"),
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "extract_johtolause_legal_ops_from_parse_result",
+        lambda _result: [op],
+    )
+    assert frontend_compile._cited_scope_preflight_has_candidate(
+        cited_parse_result=parse_result,
+        cited_johto="lisätään 1 §",
+        cited_tree=etree.fromstring(
+            b"<body><chapter><num>2</num><section><num>1</num>"
+            b"<content><p>x</p></content></section></chapter></body>"
+        ),
+        master=master,
+    ) is True
+
+
+def test_cited_scope_preflight_negative_is_typed_and_body_local(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A complete unscoped section clause can skip recursive cited compilation."""
+    from lawvm.finland import frontend_compile
+
+    parse_result = SimpleNamespace(
+        parse_error=None,
+        used_legacy_fallback=False,
+        residuals=[],
+        parsed_ops=[SimpleNamespace(chapter="", part="")],
+    )
+    op = LegalOperation(
+        op_id="replace-1",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", children=()),
+        source=OperationSource(statute_id="1999/1", effective="1999-01-01"),
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "extract_johtolause_legal_ops_from_parse_result",
+        lambda _result: [op],
+    )
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="9", children=()),),
+        )
+    )
+    assert frontend_compile._cited_scope_preflight_has_candidate(
+        cited_parse_result=parse_result,
+        cited_johto="muutetaan 1 §",
+        cited_tree=etree.fromstring(
+            b"<body><section><num>1</num><content><p>x</p></content></section></body>"
+        ),
+        master=master,
+    ) is False
+
+
 def test_cited_effective_date_cache_is_lru_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
     """Cited effective-date cache stores misses too, but stays bounded."""
     import lawvm.finland.frontend_compile as frontend_compile

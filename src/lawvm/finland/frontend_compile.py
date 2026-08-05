@@ -1651,6 +1651,72 @@ def _cached_cited_parse_result(
     )
 
 
+def _cited_scope_preflight_has_candidate(
+    *,
+    cited_parse_result: "ClauseParseResult",
+    cited_johto: str,
+    cited_tree: "etree._Element",
+    master: "ReplayState",
+) -> bool:
+    """Prove that the cited-scope compiler has a typed scope candidate.
+
+    ``_compiled_cited_section_scopes`` exists only to recover a chapter/part
+    scope for the parent operation.  Its expensive recursive compiler used to
+    run even when the cited clause's already-typed section operations had no
+    scope and the amendment body supplied no unique chapter scope.  Re-run the
+    same initial typed scope chain used by ``normalize_and_compile_ops`` and
+    retain the full compiler only when that chain, or its existing typed body
+    inference, has a candidate.  This is a pruning proof, not a replacement
+    parser: fallback/partial parses and non-section output stay conservative.
+    """
+
+    if cited_parse_result.parse_error or cited_parse_result.used_legacy_fallback:
+        return True
+    if cited_parse_result.residuals:
+        return True
+    parsed_ops = cited_parse_result.parsed_ops
+    if not parsed_ops:
+        return True
+    # A parser-owned chapter/part is already a positive scope witness.  Avoid
+    # re-running the preflight chain for that common case; the full compiler
+    # still owns the final scope map and all later enrichments.
+    if any(
+        parsed_op.chapter or parsed_op.part
+        for parsed_op in parsed_ops
+    ):
+        return True
+    legal_ops = extract_johtolause_legal_ops_from_parse_result(cited_parse_result)
+    if not legal_ops:
+        return True
+    legal_ops = _strip_unjustified_chapter_scope_from_unique_sections(
+        legal_ops,
+        cited_johto,
+        master,
+    )
+    legal_ops = _assign_chapter_scope_from_johtolause(legal_ops, cited_johto, master)
+    legal_ops = _assign_scope_from_renumber_destinations(legal_ops)
+    ops: list[AmendmentOp] = []
+    for index, legal_op in enumerate(legal_ops):
+        ops.extend(AmendmentOp.from_lo(legal_op, index))
+    if not ops or any(op.target_cols.target_unit_kind != "section" for op in ops):
+        return True
+    if any(
+        op.target_cols.target_chapter or op.target_cols.target_part
+        for op in ops
+    ):
+        return True
+    return any(
+        _body_chapter_scope_for_section_op(
+            op=op,
+            muutos_tree=cited_tree,
+            master=master,
+            johto=cited_johto,
+        )
+        is not None
+        for op in ops
+    )
+
+
 def _compiled_cited_section_scopes(
     *,
     cited_id: str,
@@ -1700,6 +1766,16 @@ def _compiled_cited_section_scopes(
         cited_johto,
         parse_totality_policy,
     )
+    if not _cited_scope_preflight_has_candidate(
+        cited_parse_result=cited_parse_result,
+        cited_johto=cited_johto,
+        cited_tree=cited_tree,
+        master=master,
+    ):
+        _store_cited_scope_cache(cache_key, {})
+        if topology_cache is not None and topology_key is not None:
+            topology_cache.put(topology_key, {})
+        return {}
     depth_token = _CITED_SCOPE_COMPILATION_DEPTH.set(
         _CITED_SCOPE_COMPILATION_DEPTH.get() + 1
     )
