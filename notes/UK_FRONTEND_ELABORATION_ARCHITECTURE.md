@@ -2152,3 +2152,14 @@ select a different live row/table; the existing blocking
 ``uk_replay_malformed_provenance_selector`` adjudication retains the field and
 bounded shape witness. Valid table-row insert/replace and source-context lanes
 remain unchanged.
+
+### v165 historical table selectors retain typed claim identity (2026-08-05)
+
+Source-pinned historical-table replacement selectors now require their claim
+identity, section label, source statute/provision/hash, and logical-target
+carriers to remain strings at the provenance boundary. A numeric or boolean
+identity value can no longer cross through ``str(...)`` and authorize a
+different physical table replacement; the existing blocking
+``uk_replay_malformed_provenance_selector`` adjudication retains the offending
+field and bounded witness. Valid historical table-chain claims and their
+unique-descendant replay lane remain unchanged.
