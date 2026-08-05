@@ -1906,3 +1906,14 @@ longer becomes column 1 through Python's ``int(bool)`` behavior; replay emits
 the existing ``invalid_source_table_entry_group_column_index`` residual with a
 bounded raw witness and leaves the operation unapplied. Digit strings and
 ordinary positive integers retain the existing valid path.
+
+### v142 table geometry selectors retain typed numeric witnesses (2026-08-05)
+
+The shared table-geometry resolver now uses one strict selector decoder for
+column, entry, row, and source/live-column correspondence fields. Booleans and
+truncating numeric values can no longer acquire a table position through
+Python's ``int(...)`` coercion; legacy digit strings remain accepted. Invalid
+fields return ``invalid_selector`` with bounded raw witnesses, so the replay
+adjudication preserves the malformed source carrier and performs no table
+mutation. The existing apply lanes reuse the same decoder, while valid
+source-owned table-cell, row, and column paths remain unchanged.

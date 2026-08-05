@@ -39,6 +39,38 @@ UK_REPLAY_TABLE_RELATING_ANCHOR_PREIMAGE_RULE_ID = (
     "uk_replay_table_relating_anchor_exact_patch_preimage_resolved"
 )
 
+_UNSIGNED_INT_RE = re.compile(r"[0-9]+")
+
+
+def _uk_selector_integer(raw: object) -> int | None:
+    """Decode a table selector integer without Python's coercive defaults.
+
+    Selector values cross the JSON/provenance boundary.  ``bool`` is an
+    ``int`` subclass, and ``int(1.5)`` silently truncates, so neither may
+    acquire table geometry authority.  Legacy JSON carriers may still use
+    digit strings, which remain accepted for compatibility.
+    """
+
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return raw
+    if not isinstance(raw, str):
+        return None
+    normalized = raw.strip()
+    if not normalized or _UNSIGNED_INT_RE.fullmatch(normalized) is None:
+        return None
+    try:
+        return int(normalized)
+    except ValueError:
+        return None
+
+
+def _uk_selector_raw_witness(raw: object) -> str:
+    """Return a bounded raw selector witness for an invalid field."""
+
+    return "<missing>" if raw is None else str(raw)[:120]
+
 
 @dataclass(frozen=True, slots=True)
 class UKTableOwnedColumnRange:
@@ -180,10 +212,10 @@ def _selected_table_column_indices(selector: dict[str, Any]) -> tuple[int, ...]:
         return ()
     parsed: list[int] = []
     for value in values:
-        try:
-            parsed.append(int(value))
-        except (TypeError, ValueError):
+        parsed_value = _uk_selector_integer(value)
+        if parsed_value is None:
             return ()
+        parsed.append(parsed_value)
     result = tuple(parsed)
     if not result or any(index < 1 for index in result):
         return ()
@@ -211,9 +243,8 @@ def _selected_column_anchor_texts(
     for item in raw:
         if not isinstance(item, (list, tuple)) or len(item) != 2:
             return ()
-        try:
-            column_index = int(item[0])
-        except (TypeError, ValueError):
+        column_index = _uk_selector_integer(item[0])
+        if column_index is None:
             return ()
         anchor = " ".join(str(item[1] or "").split()).strip(" ,;.")
         if column_index < 1 or not anchor:
@@ -239,10 +270,9 @@ def _selected_column_live_anchor_indices(
     for item in raw:
         if not isinstance(item, (list, tuple)) or len(item) != 2:
             return ()
-        try:
-            source_column = int(item[0])
-            live_column = int(item[1])
-        except (TypeError, ValueError):
+        source_column = _uk_selector_integer(item[0])
+        live_column = _uk_selector_integer(item[1])
+        if source_column is None or live_column is None:
             return ()
         if source_column < 1 or live_column < 1:
             return ()
@@ -883,11 +913,28 @@ def resolve_uk_table_entry_row_insert_index(
             selected_column_plans=selected_column_plans,
         )
 
-    try:
-        column_index = int(selector.get("column_index") or 0)
-        entry_index = int(selector.get("entry_index") or 0)
-    except (TypeError, ValueError):
-        return result(None, None, "invalid_selector", {})
+    raw_column_index = selector.get("column_index")
+    raw_entry_index = selector.get("entry_index")
+    column_index = (
+        _uk_selector_integer(raw_column_index)
+        if raw_column_index is not None
+        else 0
+    )
+    entry_index = (
+        _uk_selector_integer(raw_entry_index)
+        if raw_entry_index is not None
+        else 0
+    )
+    if column_index is None or entry_index is None:
+        return result(
+            None,
+            None,
+            "invalid_selector",
+            {
+                "column_index_raw": _uk_selector_raw_witness(raw_column_index),
+                "entry_index_raw": _uk_selector_raw_witness(raw_entry_index),
+            },
+        )
     relating_norm = _compact_normalized_text(str(selector.get("relating_text") or ""))
     row_anchor_norms = tuple(
         anchor_norm
@@ -906,12 +953,26 @@ def resolve_uk_table_entry_row_insert_index(
         if not anchor_entry_label:
             return result(None, None, "invalid_selector", {})
     elif selector_mode == "row_number":
-        try:
-            row_number = int(selector.get("row_number") or 0)
-        except (TypeError, ValueError):
-            row_number = 0
+        raw_row_number = selector.get("row_number")
+        row_number = (
+            _uk_selector_integer(raw_row_number)
+            if raw_row_number is not None
+            else 0
+        )
+        if row_number is None:
+            return result(
+                None,
+                None,
+                "invalid_selector",
+                {"row_number_raw": _uk_selector_raw_witness(raw_row_number)},
+            )
         if row_number < 1:
-            return result(None, None, "invalid_selector", {})
+            return result(
+                None,
+                None,
+                "invalid_selector",
+                {"row_number": row_number},
+            )
     elif selector_mode == "entry_group_heading":
         if not relating_norm:
             return result(None, None, "invalid_selector", {})
@@ -1153,7 +1214,18 @@ def resolve_uk_table_entry_row_insert_index(
             selected_column_plans=selected_plans,
         )
     if selector_mode == "row_number":
-        row_number = int(selector["row_number"])
+        row_number = _uk_selector_integer(selector.get("row_number"))
+        if row_number is None:
+            return result(
+                None,
+                None,
+                "invalid_selector",
+                {
+                    "row_number_raw": _uk_selector_raw_witness(
+                        selector.get("row_number")
+                    )
+                },
+            )
         if row_number > len(table.children):
             return result(
                 None,
@@ -1607,15 +1679,23 @@ def resolve_uk_table_entry_row_replace_span(
     table = tables[0]
     expanded_rows = expanded_uk_table_rows_with_physical_index(table)
     matches_by_anchor: list[_UKTableRelatingAnchorMatches] = []
-    try:
-        source_column_index = int(selector.get("column_index") or 0)
-    except (TypeError, ValueError):
+    raw_source_column_index = selector.get("column_index")
+    source_column_index = (
+        _uk_selector_integer(raw_source_column_index)
+        if raw_source_column_index is not None
+        else 0
+    )
+    if source_column_index is None:
         return result(
             None,
             None,
             None,
             "invalid_selector",
-            {"column_index_raw": str(selector.get("column_index") or "")[:120]},
+            {
+                "column_index_raw": _uk_selector_raw_witness(
+                    raw_source_column_index
+                )
+            },
         )
     if selector_mode == "relating_entry_column" and source_column_index < 1:
         return result(None, None, None, "invalid_selector", {"column_index": source_column_index})
@@ -1726,10 +1806,18 @@ def resolve_unique_uk_table_relating_cell(
     ) -> UKTableCellResolution:
         return UKTableCellResolution(cell=cell, reason_code=reason_code, detail=detail)
 
-    try:
-        column_index = int(selector.get("column_index") or 0)
-    except (TypeError, ValueError):
-        return result(None, "invalid_selector", {})
+    raw_column_index = selector.get("column_index")
+    column_index = (
+        _uk_selector_integer(raw_column_index)
+        if raw_column_index is not None
+        else 0
+    )
+    if column_index is None:
+        return result(
+            None,
+            "invalid_selector",
+            {"column_index_raw": _uk_selector_raw_witness(raw_column_index)},
+        )
     relating_norm = _compact_normalized_text(str(selector.get("relating_text") or ""))
     if column_index < 1 or not relating_norm:
         return result(None, "invalid_selector", {})
@@ -1942,10 +2030,18 @@ def resolve_unique_uk_table_entry_cells(
     ) -> UKTableCellsResolution:
         return UKTableCellsResolution(cells=cells, reason_code=reason_code, detail=detail)
 
-    try:
-        column_index = int(selector.get("column_index") or 0)
-    except (TypeError, ValueError):
-        return result([], "invalid_selector", {})
+    raw_column_index = selector.get("column_index")
+    column_index = (
+        _uk_selector_integer(raw_column_index)
+        if raw_column_index is not None
+        else 0
+    )
+    if column_index is None:
+        return result(
+            [],
+            "invalid_selector",
+            {"column_index_raw": _uk_selector_raw_witness(raw_column_index)},
+        )
     raw_labels = selector.get("entry_labels")
     if not isinstance(raw_labels, (list, tuple)) or not raw_labels:
         return result([], "invalid_selector", {})
@@ -2026,18 +2122,38 @@ def resolve_unique_uk_table_relating_cells(
     ) -> UKTableCellsResolution:
         return UKTableCellsResolution(cells=cells, reason_code=reason_code, detail=detail)
 
-    try:
-        column_index = int(selector.get("column_index") or 0)
-    except (TypeError, ValueError):
-        return result([], "invalid_selector", {})
+    raw_column_index = selector.get("column_index")
+    column_index = (
+        _uk_selector_integer(raw_column_index)
+        if raw_column_index is not None
+        else 0
+    )
+    if column_index is None:
+        return result(
+            [],
+            "invalid_selector",
+            {"column_index_raw": _uk_selector_raw_witness(raw_column_index)},
+        )
     relation_scope = str(selector.get("relation_scope") or "").strip()
     if relation_scope == "row_any_cell":
         relation_column_index = 0
     else:
-        try:
-            relation_column_index = int(selector.get("relation_column_index") or 0)
-        except (TypeError, ValueError):
-            return result([], "invalid_selector", {})
+        raw_relation_column_index = selector.get("relation_column_index")
+        relation_column_index = (
+            _uk_selector_integer(raw_relation_column_index)
+            if raw_relation_column_index is not None
+            else 0
+        )
+        if relation_column_index is None:
+            return result(
+                [],
+                "invalid_selector",
+                {
+                    "relation_column_index_raw": _uk_selector_raw_witness(
+                        raw_relation_column_index
+                    )
+                },
+            )
     raw_anchors = selector.get("relating_texts")
     if (
         column_index < 1
@@ -2327,10 +2443,18 @@ def resolve_unique_uk_table_entry_cell(
     ) -> UKTableCellResolution:
         return UKTableCellResolution(cell=cell, reason_code=reason_code, detail=detail)
 
-    try:
-        column_index = int(selector.get("column_index") or 0)
-    except (TypeError, ValueError):
-        return result(None, "invalid_selector", {})
+    raw_column_index = selector.get("column_index")
+    column_index = (
+        _uk_selector_integer(raw_column_index)
+        if raw_column_index is not None
+        else 0
+    )
+    if column_index is None:
+        return result(
+            None,
+            "invalid_selector",
+            {"column_index_raw": _uk_selector_raw_witness(raw_column_index)},
+        )
     entry_label_norm = _compact_normalized_text(str(selector.get("entry_label") or ""))
     if column_index < 1 or not entry_label_norm:
         return result(None, "invalid_selector", {})
@@ -2397,11 +2521,27 @@ def resolve_unique_uk_table_column_text_cell(
     ) -> UKTableCellResolution:
         return UKTableCellResolution(cell=cell, reason_code=reason_code, detail=detail)
 
-    try:
-        column_index = int(selector.get("column_index") or 0)
-        row_index = int(selector.get("row_index") or 0)
-    except (TypeError, ValueError):
-        return result(None, "invalid_selector", {})
+    raw_column_index = selector.get("column_index")
+    raw_row_index = selector.get("row_index")
+    column_index = (
+        _uk_selector_integer(raw_column_index)
+        if raw_column_index is not None
+        else 0
+    )
+    row_index = (
+        _uk_selector_integer(raw_row_index)
+        if raw_row_index is not None
+        else 0
+    )
+    if column_index is None or row_index is None:
+        return result(
+            None,
+            "invalid_selector",
+            {
+                "column_index_raw": _uk_selector_raw_witness(raw_column_index),
+                "row_index_raw": _uk_selector_raw_witness(raw_row_index),
+            },
+        )
     row_index_mode = str(selector.get("row_index_mode") or "")
     match_norm = _compact_normalized_text(str(selector.get("match_text") or ""))
     full_cell_match = str(selector.get("match_scope") or "") == "full_cell"
@@ -2552,11 +2692,27 @@ def _resolve_uk_table_entry_inline_cell_exact(
     if selector_mode == "unique_entry_cell":
         return resolve_unique_uk_table_entry_cell(node, selector)
 
-    try:
-        column_index = int(selector.get("column_index") or 0)
-        entry_index = int(selector.get("entry_index") or 0)
-    except (TypeError, ValueError):
-        return result(None, "invalid_selector", {})
+    raw_column_index = selector.get("column_index")
+    raw_entry_index = selector.get("entry_index")
+    column_index = (
+        _uk_selector_integer(raw_column_index)
+        if raw_column_index is not None
+        else 0
+    )
+    entry_index = (
+        _uk_selector_integer(raw_entry_index)
+        if raw_entry_index is not None
+        else 0
+    )
+    if column_index is None or entry_index is None:
+        return result(
+            None,
+            "invalid_selector",
+            {
+                "column_index_raw": _uk_selector_raw_witness(raw_column_index),
+                "entry_index_raw": _uk_selector_raw_witness(raw_entry_index),
+            },
+        )
     relating_norm = _compact_normalized_text(str(selector.get("relating_text") or ""))
     if column_index < 1 or entry_index < 1 or not relating_norm:
         return result(None, "invalid_selector", {})
