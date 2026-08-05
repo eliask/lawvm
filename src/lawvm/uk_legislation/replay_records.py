@@ -23,6 +23,7 @@ from lawvm.core.semantic_types import StructuralAction, legacy_text_action_value
 from lawvm.core.totalization import FailureClass, Reject
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.uk_legislation.phase_discipline import uk_phase_owner_for_diagnostic
 from lawvm.uk_legislation.totalization_table import UK_TOTALIZATION_TABLE
 
 
@@ -73,6 +74,14 @@ def _build_uk_replay_adjudication(
     detail_payload: dict[str, Any] = dict(detail or {})
     detail_payload.setdefault("rule_id", str(kind))
     detail_payload.setdefault("phase", "replay")
+    # Replay adjudications are a residual/evidence waist just like lowering
+    # records.  Stamp the owning UK phase at the single constructor so every
+    # production replay lane can be grouped without each call site inventing
+    # (or forgetting) an owner.  This is classification only: it does not
+    # authorize, filter, or otherwise alter the operation.
+    detail_payload.setdefault(
+        "owner_phase", uk_phase_owner_for_diagnostic(detail_payload)
+    )
     if kind == "uk_replay_unsupported_action":
         detail_payload.setdefault("family", "unsupported_or_unresolved_action")
         detail_payload.setdefault("blocking", True)
