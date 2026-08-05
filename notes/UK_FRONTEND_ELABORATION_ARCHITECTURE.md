@@ -1812,3 +1812,13 @@ turns malformed content into an empty claim set or filters rows before the
 accounting seam. Residuals are projected into replay/bench diagnostics, while
 only deserialized claims can reach the per-kind validator gates, so a malformed
 optional overlay cannot acquire replay authority or change the no-claim path.
+
+### v133 bootstrap effects metadata is fail-closed (2026-08-05)
+
+The legacy effects-feed bootstrap now treats missing, malformed, or
+out-of-range ``page``, ``totalPages``, and ``totalResults`` metadata as
+blocking source diagnostics (with a distinct missing-vs-rejected rule). The
+page fetcher refuses to fetch or publish a generation when ``totalPages`` is
+not a valid non-negative integer; graph coverage carries the metadata residual
+and marks the feed partial instead of presenting an apparently complete count.
+Valid ``totalPages=0`` remains accepted as the publisher's empty-feed shape.
