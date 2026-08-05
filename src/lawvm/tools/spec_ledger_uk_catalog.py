@@ -1082,3 +1082,216 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "SE's single `se_renumber_relabel` and NO's `no_section_renumber_relabel` "
         "(one id per family, the broad RENUMBER owner).",
 }
+
+# Recent UK source-chain and table geometry owners are kept in this explicit
+# additive block so the anti-drift catalog remains complete when those owners
+# are introduced in a separate frontend lane.  These are not catch-all
+# descriptions: each statement names the bounded source witness or refusal
+# that the corresponding rule emits.
+_UK_RULE_SPECS.update(
+    {
+        # -- Table source selectors / geometry ---------------------------------
+        "uk_appropriate_place_claim_rejected_numeric_witness":
+            "An appropriate-place claim carrying only a numeric position witness is rejected because a number does not identify an owned sibling or source-defined insertion slot.",
+        "uk_effect_malformed_table_geometry":
+            "A table mutation with malformed row/cell geometry is refused before replay, retaining the offending geometry as a typed source residual rather than guessing a table shape.",
+        "uk_effect_repeal_table_column_words_text_repeal":
+            "A repeal-table row naming words in one column lowers to a bounded text repeal of those resolved cells and does not remove the surrounding row or other columns.",
+        "uk_effect_source_parent_flattened_child_range_replacement":
+            "A flattened child range carried by a source parent is lowered only across the parent-owned contiguous child span, preserving each child boundary and refusing a broad host replacement.",
+        "uk_effect_table_coordinated_first_second_columns_direct_row_insert":
+            "A coordinated first/second-column source instruction emits one source-owned row insert with an independent typed anchor for each named column.",
+        "uk_effect_table_distinct_first_second_columns_row_insert":
+            "An instruction addressing distinct first and second columns inserts the payload only at those two source-selected anchors and leaves later columns untouched.",
+        "uk_effect_table_each_column_entry_independent_anchor":
+            "An each-column insertion resolves one live entry anchor per selected physical column instead of assuming that all columns share one row position.",
+        "uk_effect_table_each_column_final_words_row_insert":
+            "A final-words-in-each-column instruction remains a source-owned row insertion whose payload and column set are explicit, not a generic per-cell append.",
+        "uk_effect_table_entry_group_source_column_witness_recovered":
+            "A table-entry group carrying a source column witness preserves that named column through lowering while replay still requires one unique live anchor.",
+        "uk_effect_table_entry_row_replace_direct_text_following_entries":
+            "A direct-text following-entries payload replaces the one source-selected table row span and preserves non-target columns instead of treating text as a whole-table payload.",
+        "uk_effect_table_entry_row_replace_source_anchor_citation_stem":
+            "A row replacement may use the source-owned citation stem as its bounded anchor only when the typed table target and live preimage agree.",
+        "uk_effect_table_entry_row_replace_source_parent_following_entries":
+            "A source parent that names following entries supplies the row-replacement context, while the child payload remains limited to the parent-owned table row.",
+        "uk_effect_table_entry_row_selector_numeric_witness_rejected":
+            "A numeric-only table-row selector is rejected because a row ordinal is not an intrinsic source-owned table identity.",
+        "uk_effect_table_entry_row_target_title_this_act_alias_resolved":
+            "A source-owned 'this Act' table-row alias resolves only when it matches the typed affecting and affected titles and the exact live table carrier.",
+        "uk_effect_table_first_second_columns_row_insert":
+            "A first-and-second-columns row insertion mutates only those explicitly selected columns with separate anchors and leaves any third column unchanged.",
+        "uk_effect_table_reference_group_cells_text_patch":
+            "A reference group naming several statutory cells patches every uniquely resolved named cell atomically and refuses partial or extra-cell matches.",
+        "uk_effect_table_regulations_principal_act_target_title_alias":
+            "A regulations/principal-Act table alias is accepted only when the typed affected title and source table host identify the same legal carrier.",
+        "uk_effect_table_relating_anchor_exact_patch_preimage":
+            "A relating-entry text patch requires the exact source-witnessed cell preimage before changing only the named cell text.",
+        "uk_effect_table_source_live_column_recovery":
+            "An admitted source-to-live column recovery records an exact column mapping and permits replay only for the mapped source columns with unique live anchors.",
+        "uk_effect_table_source_parent_context_bounded_at_nearest_non_table_provision":
+            "A carried table child inherits source table context only up to the nearest non-table provision, preventing a broad Part or Body marker from authorizing an unrelated child.",
+        "uk_effect_table_source_parent_table_context_recovered":
+            "A source parent table context is recovered as evidence for the child selector while the child target and table geometry remain independently typed.",
+        "uk_effect_table_typed_target_entry_group_relating_row":
+            "A typed table entry-group target carrying a relating row preserves the whole source row while replay resolves the named physical cell group exactly.",
+        "uk_effect_table_typed_target_table_carrier":
+            "A typed Table target authorizes table-descendant resolution only within that table carrier and never broadens to a neighbouring provision.",
+        # -- Historical source-chain claims ------------------------------------
+        "uk_historical_source_chain_commencement_tax_year_start":
+            "A historical source-chain claim records the tax-year commencement date only when the source witness supplies that typed date; it does not infer a date from filing order.",
+        "uk_historical_source_chain_insertion_claim_rejected_commencement":
+            "A historical insertion claim is refused when its commencement witness cannot prove the claimed effective date.",
+        "uk_historical_source_chain_insertion_claim_rejected_commencement_source":
+            "A historical insertion claim is refused when its secondary commencement source is missing, mismatched, or not hash-bound to the claimed provision.",
+        "uk_historical_source_chain_insertion_claim_rejected_schema":
+            "A historical insertion claim with malformed claim, target, source, or status fields is rejected before any effect is emitted.",
+        "uk_historical_source_chain_insertion_claim_rejected_source_hash":
+            "A historical insertion claim is refused when the acquired source bytes do not match its pinned SHA-256 witness.",
+        "uk_historical_source_chain_insertion_claim_rejected_source_missing":
+            "A historical insertion claim is refused when its source artifact cannot be acquired, preserving the missing-source residual.",
+        "uk_historical_source_chain_insertion_claim_rejected_source_shape":
+            "A historical insertion claim is refused when the source provision does not contain the exact supported inserted-structure shape.",
+        "uk_historical_source_chain_insertion_claim_rejected_statute":
+            "A historical insertion claim is refused when the source and affected statute identities do not match the claimed legal relation.",
+        "uk_historical_source_chain_insertion_claim_validated":
+            "A historical insertion claim is validated only after its source bytes, source provision, target, action, and commencement witness all pass the typed admission checks.",
+        "uk_historical_source_chain_insertion_duplicate_effect_rejected":
+            "A duplicate historical insertion claim for the same source-owned effect is rejected rather than emitting a second mutation.",
+        "uk_historical_source_chain_insertion_effect_emitted":
+            "A validated historical insertion claim emits the ordinary typed insertion effect with its source and claim evidence attached.",
+        "uk_historical_source_chain_insertion_withheld":
+            "An unvalidated historical insertion claim is withheld from replay and remains visible as an owned residual.",
+        "uk_historical_source_chain_substitution_claim_rejected_commencement":
+            "A historical substitution claim is refused when its commencement witness cannot prove the claimed effective date.",
+        "uk_historical_source_chain_substitution_claim_rejected_schema":
+            "A historical substitution claim with malformed claim, target, source, or status fields is rejected before any effect is emitted.",
+        "uk_historical_source_chain_substitution_claim_rejected_source_hash":
+            "A historical substitution claim is refused when the acquired source bytes do not match its pinned SHA-256 witness.",
+        "uk_historical_source_chain_substitution_claim_rejected_source_missing":
+            "A historical substitution claim is refused when its source artifact cannot be acquired, preserving the missing-source residual.",
+        "uk_historical_source_chain_substitution_claim_rejected_source_shape":
+            "A historical substitution claim is refused when the source provision does not contain the exact supported substitution shape.",
+        "uk_historical_source_chain_substitution_claim_rejected_statute":
+            "A historical substitution claim is refused when the source and affected statute identities do not match the claimed legal relation.",
+        "uk_historical_source_chain_substitution_claim_validated":
+            "A historical substitution claim is validated only after its source bytes, source provision, target, action, and commencement witness all pass the typed admission checks.",
+        "uk_historical_source_chain_substitution_duplicate_effect_rejected":
+            "A duplicate historical substitution claim for the same source-owned effect is rejected rather than emitting a second mutation.",
+        "uk_historical_source_chain_substitution_effect_emitted":
+            "A validated historical substitution claim emits the ordinary typed substitution effect with its source and claim evidence attached.",
+        "uk_historical_source_chain_substitution_schedule_payload_link_validated":
+            "A schedule payload link is validated only when the source claim binds the schedule payload to the named affected provision and exact source witness.",
+        "uk_historical_source_chain_substitution_withheld":
+            "An unvalidated historical substitution claim is withheld from replay and remains visible as an owned residual.",
+        # -- Historical table-chain / table-effect claims ----------------------
+        "uk_historical_table_chain_substitution_claim_rejected_commencement":
+            "A historical table-chain substitution is refused when its commencement witness cannot prove the claimed effective date.",
+        "uk_historical_table_chain_substitution_claim_rejected_commencement_source":
+            "A historical table-chain substitution is refused when its secondary commencement source is not hash-bound to the claimed date.",
+        "uk_historical_table_chain_substitution_claim_rejected_schema":
+            "A historical table-chain substitution with malformed claim or target schema is rejected before table payload preparation.",
+        "uk_historical_table_chain_substitution_claim_rejected_statute":
+            "A historical table-chain substitution is refused when its source and affected statute identities do not match the claimed legal relation.",
+        "uk_historical_table_chain_substitution_claim_rejected_source_hash":
+            "A historical table-chain substitution is refused when the acquired source bytes do not match its pinned hash.",
+        "uk_historical_table_chain_substitution_claim_rejected_source_missing":
+            "A historical table-chain substitution is refused when its source artifact is unavailable.",
+        "uk_historical_table_chain_substitution_claim_rejected_source_shape":
+            "A historical table-chain substitution is refused when the source payload is not one complete supported Table shape.",
+        "uk_historical_table_chain_substitution_claim_validated":
+            "A historical table-chain substitution is validated only after the source table, target provision, hash, and commencement witnesses agree.",
+        "uk_historical_table_chain_substitution_duplicate_effect_rejected":
+            "A duplicate historical table-chain substitution is rejected rather than applying the same table mutation twice.",
+        "uk_historical_table_chain_substitution_effect_emitted":
+            "A validated historical table-chain substitution emits the ordinary typed table effect with its source claim evidence.",
+        "uk_historical_table_chain_substitution_payload_preparation_rejected":
+            "A historical table-chain payload that cannot be prepared into the supported typed table carrier is rejected and retained as a residual.",
+        "uk_historical_table_chain_substitution_unique_descendant_replay":
+            "Replay applies a validated historical table-chain substitution only to the unique source-owned descendant table of the named target provision.",
+        "uk_historical_table_chain_substitution_withheld":
+            "An unvalidated historical table-chain substitution is withheld from replay and remains visible as an owned residual.",
+        "uk_historical_table_effect_claim_rejected_commencement":
+            "A historical table effect claim is refused when its commencement witness cannot prove the claimed effective date.",
+        "uk_historical_table_effect_claim_rejected_schema":
+            "A historical table effect claim with malformed claim or target schema is rejected before effect emission.",
+        "uk_historical_table_effect_claim_rejected_statute":
+            "A historical table effect claim is refused when its source and affected statute identities do not match the claimed legal relation.",
+        "uk_historical_table_effect_claim_rejected_source_hash":
+            "A historical table effect claim is refused when the acquired source bytes do not match its pinned hash.",
+        "uk_historical_table_effect_claim_rejected_source_missing":
+            "A historical table effect claim is refused when its source artifact is unavailable.",
+        "uk_historical_table_effect_claim_rejected_source_shape":
+            "A historical table effect claim is refused when its source provision lacks one of the exact supported table effect shapes.",
+        "uk_historical_table_effect_claim_validated":
+            "A historical table effect claim is validated only after its source table, target, action, hash, and commencement witnesses agree.",
+        "uk_historical_table_effect_duplicate_effect_rejected":
+            "A duplicate historical table effect claim is rejected rather than applying the same table mutation twice.",
+        "uk_historical_table_effect_effect_emitted":
+            "A validated historical table effect claim emits the ordinary typed effect with its source claim evidence.",
+        "uk_historical_table_effect_source_parent_table_context":
+            "A historical table effect retains the nearest source-parent table context as evidence for lowering without broadening the affected target.",
+        "uk_historical_table_effect_withheld":
+            "An unvalidated historical table effect claim is withheld from replay and remains visible as an owned residual.",
+        # -- Historical text effects -------------------------------------------
+        "uk_historical_text_effect_at_end_section_source_parse":
+            "The historical text-effect parser admits an at-end-of-section source only when its section target and quoted insertion are both structurally witnessed.",
+        "uk_historical_text_effect_claim_rejected_commencement":
+            "A historical text effect claim is refused when its commencement witness cannot prove the claimed effective date.",
+        "uk_historical_text_effect_claim_rejected_schema":
+            "A historical text effect claim with malformed claim, target, or payload schema is rejected before text lowering.",
+        "uk_historical_text_effect_claim_rejected_source_hash":
+            "A historical text effect claim is refused when the acquired source bytes do not match its pinned hash.",
+        "uk_historical_text_effect_claim_rejected_source_missing":
+            "A historical text effect claim is refused when its source artifact is unavailable.",
+        "uk_historical_text_effect_claim_rejected_source_provision":
+            "A historical text effect claim is refused when its named source provision cannot be resolved in the source statute.",
+        "uk_historical_text_effect_claim_rejected_source_shape":
+            "A historical text effect claim is refused when the source lacks the exact supported at-end insertion shape.",
+        "uk_historical_text_effect_claim_rejected_source_statute":
+            "A historical text effect claim is refused when its source statute identity does not match the pinned source artifact.",
+        "uk_historical_text_effect_claim_rejected_target":
+            "A historical text effect claim is refused when its affected target is absent, ambiguous, or not the source-named section.",
+        "uk_historical_text_effect_claim_validated":
+            "A historical text effect claim is validated only after its source bytes, source provision, target, quoted payload, hash, and commencement witness agree.",
+        "uk_historical_text_effect_duplicate_rejected":
+            "A duplicate historical text effect claim is rejected rather than applying the same text insertion twice.",
+        "uk_historical_text_effect_emitted":
+            "A validated historical text effect claim emits the ordinary typed text effect with its source claim evidence.",
+        "uk_historical_text_effect_withheld":
+            "An unvalidated historical text effect claim is withheld from replay and remains visible as an owned residual.",
+        # -- Store, replay, and oracle residuals -------------------------------
+        "uk_manual_claim_store_residual":
+            "A malformed or unknown manual-claim-store row is retained as a typed residual while valid neighbouring claims remain independently loadable.",
+        "uk_oracle_all_structural_descendants_zombie_elided":
+            "Oracle comparison elides only structural descendants proven to be zombie remnants of an applied source-owned repeal, never live replay state.",
+        "uk_replay_historical_table_chain_substitution_applied":
+            "Replay records application of a validated historical table-chain substitution to its exact table descendant.",
+        "uk_replay_historical_table_chain_substitution_unresolved":
+            "Replay records a typed unresolved historical table-chain substitution when its unique table descendant or preimage cannot be proved.",
+        "uk_replay_malformed_fragment_substitution_provenance":
+            "Replay blocks a substitution carrying malformed fragment provenance and preserves the offending witness in the receipt.",
+        "uk_replay_malformed_provenance_selector":
+            "Replay blocks an operation carrying a malformed provenance selector rather than selecting a target from a lossy fallback.",
+        "uk_replay_malformed_rewrite_witness_provenance":
+            "Replay blocks a rewrite whose witness provenance is malformed or incomplete and records the missing witness fields.",
+        "uk_replay_malformed_statute_metadata":
+            "Replay blocks a statute whose load-bearing metadata shape is malformed rather than deriving defaults from an absent field.",
+        "uk_replay_malformed_table_geometry":
+            "Replay blocks a table operation whose live row/cell geometry is malformed and preserves the concrete geometry residual.",
+        "uk_replay_strict_fold_exit_dossier_gate":
+            "Strict replay exits only after emitting a complete dossier for blocking residuals, so a failed fold cannot masquerade as a clean result.",
+        "uk_replay_table_entry_group_source_column_resolved":
+            "Replay records the exact source-column witness used to resolve a table-entry group and mutates only that selected cell group.",
+        "uk_replay_table_entry_row_anchor_prefix_exact_resolved":
+            "Replay resolves a row anchor from an exact source-owned citation prefix and records the live preimage before writing.",
+        "uk_replay_table_entry_row_replace_preserve_non_target_columns":
+            "Replay replaces only the selected table-row column content and proves that non-target columns retain their preimages.",
+        "uk_replay_table_entry_row_source_alias_resolved":
+            "Replay records a source-owned table-row alias resolution only when the alias and exact live row target agree.",
+        "uk_replay_table_relating_anchor_exact_patch_preimage_resolved":
+            "Replay applies a relating-anchor cell patch only after the exact source-witnessed cell preimage is found.",
+        "uk_replay_table_source_live_column_recovery":
+            "Replay records the admitted source-to-live column recovery and refuses any cell outside that exact mapping.",
+    }
+)
