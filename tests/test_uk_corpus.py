@@ -1211,12 +1211,12 @@ def test_do_refresh_without_statutes_reuses_complete_effects_pager() -> None:
         b"<leg:totalPages>2</leg:totalPages></feed>"
     )
     class _PatternArchive(_FakeArchive):
-        def locators(self, pattern: str) -> list[str]:
-            if pattern == "%/data.xml":
+        def locators(self, _pattern: str) -> list[str]:
+            if _pattern == "%/data.xml":
                 return sorted(url for url in self._data if url.endswith("/data.xml"))
-            if pattern == "%/data.feed%":
+            if _pattern == "%/data.feed%":
                 return sorted(url for url in self._data if "/data.feed" in url)
-            return super().locators(pattern)
+            return super().locators(_pattern)
 
     archive = _PatternArchive()
     archive.store(current_url, b"<Legislation>" + b"old" * 40 + b"</Legislation>")
@@ -1668,11 +1668,11 @@ def test_source_xml_fetch_rejects_malformed_xml_and_invalidates_cached_copy() ->
     archive = _FakeArchive()
     url = f"{acquire_uk_corpus._LEG_BASE}/ukpga/2020/17/data.xml"
     archive.store(url, malformed)
-    assert acquire_uk_corpus._cached_source_xml_status(archive, url) is acquire_uk_corpus.UKSourceStatus.ABSENT
+    assert acquire_uk_corpus._cached_source_xml_status(cast(Any, archive), url) is acquire_uk_corpus.UKSourceStatus.ABSENT
 
     html_url = f"{acquire_uk_corpus._LEG_BASE}/ukpga/2020/18/data.xml"
     archive.store(html_url, b"<html><body>temporary error</body></html>" + (b"x" * 100))
-    assert acquire_uk_corpus._cached_source_xml_status(archive, html_url) is acquire_uk_corpus.UKSourceStatus.ABSENT
+    assert acquire_uk_corpus._cached_source_xml_status(cast(Any, archive), html_url) is acquire_uk_corpus.UKSourceStatus.ABSENT
 
 
 def test_do_download_reacquires_malformed_fresh_current_source() -> None:
