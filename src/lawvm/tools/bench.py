@@ -1793,7 +1793,7 @@ def _oracle_stale_adjusted_stats(
 
 def _score_one_with_meta(
     args: Tuple[int, str, Any, Literal["official_consolidation", "legal_pit"], bool, bool],
-) -> Tuple[int, str, float, str, float, str, float, Dict[str, int], float]:
+) -> Tuple[int, str, float, str, float, str, float, Dict[str, int], Optional[float]]:
     """Wrapper for parallel execution — takes (count, sid, diagnostic_replay, mode, fast).
 
     Returns (count, sid, struct_sim, status, elapsed, warning_summary, lev_sim, warning_counts, replay_elapsed).
@@ -1819,13 +1819,13 @@ def _score_one_with_meta(
         _format_bench_warning_summary(warning_counts),
         lev_sim,
         dict(warning_counts),
-        replay_elapsed_out[0] if replay_elapsed_out else 0.0,
+        replay_elapsed_out[0] if replay_elapsed_out else None,
     )
 
 
 def _score_one_with_meta_section(
     args: Tuple[int, str, bool, Literal["official_consolidation", "legal_pit"]],
-) -> Tuple[int, str, float, float, str, float, str, Dict[str, int], float]:
+) -> Tuple[int, str, float, float, str, float, str, Dict[str, int], Optional[float]]:
     """Wrapper for parallel execution with --section-score.
 
     Takes (count, sid, diagnostic_replay, mode); returns
@@ -1850,7 +1850,7 @@ def _score_one_with_meta_section(
         elapsed,
         _format_bench_warning_summary(warning_counts),
         dict(warning_counts),
-        replay_elapsed_out[0] if replay_elapsed_out else 0.0,
+        replay_elapsed_out[0] if replay_elapsed_out else None,
     )
 
 
@@ -1921,7 +1921,7 @@ def _run_benchmark_section(
                 idx = future_to_idx[future]
                 result = future.result()
                 results[idx] = result[:6]
-                if replay_elapsed_out is not None:
+                if replay_elapsed_out is not None and result[8] is not None:
                     replay_elapsed_out[result[1]] = result[8]
                 done += 1
                 if diagnostic_summaries_out is not None:
@@ -1958,8 +1958,8 @@ def _run_benchmark_section(
         )
         elapsed = time.time() - t0
         results_by_index[orig_idx] = (count, sid, text_sim, section_sim, status, elapsed)
-        if replay_elapsed_out is not None:
-            replay_elapsed_out[sid] = replay_elapsed_out_row[0] if replay_elapsed_out_row else 0.0
+        if replay_elapsed_out is not None and replay_elapsed_out_row:
+            replay_elapsed_out[sid] = replay_elapsed_out_row[0]
         warning_summary = _format_bench_warning_summary(warning_counts)
         if diagnostic_summaries_out is not None:
             diagnostic_summaries_out[sid] = warning_summary
@@ -2045,7 +2045,7 @@ def _run_benchmark(
                 result = future.result()
                 count, sid, sim, status, elapsed, warning_summary, lev_sim, warning_counts, replay_elapsed = result
                 results[idx] = (count, sid, sim, status, elapsed)
-                if replay_elapsed_out is not None:
+                if replay_elapsed_out is not None and replay_elapsed is not None:
                     replay_elapsed_out[sid] = replay_elapsed
                 if lev_sims is not None:
                     lev_sims[sid] = lev_sim
@@ -2079,8 +2079,8 @@ def _run_benchmark(
         )
         elapsed = time.time() - t0
         results_by_index[orig_idx] = (count, sid, sim, status, elapsed)
-        if replay_elapsed_out is not None:
-            replay_elapsed_out[sid] = replay_elapsed_out_row[0] if replay_elapsed_out_row else 0.0
+        if replay_elapsed_out is not None and replay_elapsed_out_row:
+            replay_elapsed_out[sid] = replay_elapsed_out_row[0]
         if lev_sims is not None:
             lev_sims[sid] = lev_sim
         warning_summary = _format_bench_warning_summary(warning_counts)
@@ -4080,8 +4080,9 @@ def main(args) -> None:
     _show_errors(results)
 
     # A benchmark that silently tolerates a slow replay turns a performance
-    # regression into a scheduling problem.  Keep the default hard; only the
-    # explicitly evidenced exception ledger can widen one row's limit.
+    # regression into a scheduling problem. Keep the default hard; the only
+    # escape hatch is an explicitly investigated, per-run override, which is
+    # not a persisted exception ledger or a source of replay authority.
     _enforce_replay_runtime_budget(
         results,
         replay_elapsed=replay_elapsed,

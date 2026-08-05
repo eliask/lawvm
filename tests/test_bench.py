@@ -590,6 +590,15 @@ def test_replay_runtime_budget_is_hard_by_default() -> None:
     ) == [("slow", 10.01, 10.0)]
 
 
+def test_replay_runtime_budget_rejects_missing_scored_timer() -> None:
+    results = [(1, "scored-without-timer", 1.0, "OK", 0.1)]
+
+    assert bench._replay_runtime_budget_violations(
+        results,
+        replay_elapsed={},
+    ) == [("scored-without-timer", float("inf"), 10.0)]
+
+
 def test_replay_runtime_budget_override_is_explicit_and_not_persisted(capsys) -> None:
     results = [(1, "slow", 1.0, "OK", 999.0)]
     bench._enforce_replay_runtime_budget(
