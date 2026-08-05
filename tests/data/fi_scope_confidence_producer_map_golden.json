@@ -654,6 +654,11 @@
     "recovered:body",
     "recovered:payload"
   ],
+  "selected_fix_paths": [
+    "fi.historical_top_level_kohta_as_subsection",
+    "item_and_moment_target_supplement",
+    "repeal_reenact_normalized"
+  ],
   "top_recurrence_shapes_before_fix": [
     {
       "count": 50,

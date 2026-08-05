@@ -295,6 +295,18 @@ SCOPE_CONFIDENCE_SELECTED_FIX_FAMILIES = frozenset(
         "recovered:payload",
     }
 )
+# These recovered-scope paths have independent typed source producers and real
+# corpus witnesses whose canonical LegalOperation target is carried unchanged
+# to apply.  Select the paths—not the heterogeneous ``recovered:scope`` family—
+# so ceremonial/body-only and act-wide recoveries with no canonical target stay
+# residuals until their own owner is proven.
+SCOPE_CONFIDENCE_SELECTED_FIX_PATHS = frozenset(
+    {
+        "fi.historical_top_level_kohta_as_subsection",
+        "item_and_moment_target_supplement",
+        "repeal_reenact_normalized",
+    }
+)
 
 
 class ScopeConfidenceEvidenceReason(StrEnum):
@@ -643,7 +655,12 @@ def assess_scope_confidence_totality_from_facts(
 
     if type(facts) is not ScopeConfidenceTotalityFacts:
         raise TypeError("facts must be exactly ScopeConfidenceTotalityFacts")
-    if facts.provenance.producer_family not in SCOPE_CONFIDENCE_SELECTED_FIX_FAMILIES:
+    selected_family = facts.provenance.producer_family in SCOPE_CONFIDENCE_SELECTED_FIX_FAMILIES
+    selected_path = (
+        facts.provenance.producer_family == "recovered:scope"
+        and facts.provenance.frontend_path in SCOPE_CONFIDENCE_SELECTED_FIX_PATHS
+    )
+    if not (selected_family or selected_path):
         return _scope_residual(
             reason=ScopeConfidenceResidualReason.PRODUCER_FAMILY_NOT_SELECTED,
             facts=facts,

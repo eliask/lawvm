@@ -70,6 +70,7 @@ from typing import Any, Literal, get_args
 from lawvm.core.phase_result import Finding
 from lawvm.finland.apply_op_closure_sweeps import (
     SCOPE_CONFIDENCE_EVIDENCE_AT_OP_CODE,
+    SCOPE_CONFIDENCE_SELECTED_FIX_PATHS,
     SCOPE_CONFIDENCE_SELECTED_FIX_FAMILIES,
     SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP_CODE,
 )
@@ -604,6 +605,7 @@ class ScopeConfidenceProducerMap:
     """Deterministic T4b map of the pre-fix population and remaining residuals."""
 
     selected_fix_families: tuple[str, ...]
+    selected_fix_paths: tuple[str, ...]
     total_before_fix: int
     evidence_count: int
     remaining_gap_count: int
@@ -655,6 +657,7 @@ class ScopeConfidenceProducerMap:
                 "remaining_gap": SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP_CODE,
             },
             "selected_fix_families": list(self.selected_fix_families),
+            "selected_fix_paths": list(self.selected_fix_paths),
             "population": {
                 "before_fix_count": self.total_before_fix,
                 "evidence_count": self.evidence_count,
@@ -756,6 +759,7 @@ def build_producer_map(
     )
     return ScopeConfidenceProducerMap(
         selected_fix_families=tuple(sorted(SCOPE_CONFIDENCE_SELECTED_FIX_FAMILIES)),
+        selected_fix_paths=tuple(sorted(SCOPE_CONFIDENCE_SELECTED_FIX_PATHS)),
         total_before_fix=len(rows),
         evidence_count=sum(evidence_family.values()),
         remaining_gap_count=len(gap_rows),

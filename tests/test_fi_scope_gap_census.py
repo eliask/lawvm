@@ -61,6 +61,7 @@ from lawvm.tools.fi_scope_confidence_gap_census import (
     _scope_census_worker_context,
     build_census,
     build_producer_map,
+    collect_scope_confidence_producer_rows,
     main,
     producer_map_for_statutes,
 )
@@ -621,6 +622,58 @@ def test_payload_recovery_changed_target_remains_typed_residual() -> None:
         finding.detail["scope_residual"]["reason_code"]
         == ScopeConfidenceResidualReason.RESOLVED_TARGET_CHANGED.value
     )
+
+
+def test_selected_scope_paths_are_evidence_only() -> None:
+    """Named recovered-scope paths prove transport, never replay authority."""
+
+    target = LegalAddress(path=(("section", "4"), ("subsection", "24")))
+    for frontend_path in (
+        "fi.historical_top_level_kohta_as_subsection",
+        "item_and_moment_target_supplement",
+        "repeal_reenact_normalized",
+    ):
+        facts = ScopeConfidenceTotalityFacts(
+            scope_confidence_present=False,
+            provenance=ScopeGapProvenance(
+                producer_family="recovered:scope",
+                frontend_path=frontend_path,
+                scope_source="absent",
+            ),
+            op_id=f"scope-{frontend_path}",
+            op_type="REPLACE",
+            target_unit_kind="subsection",
+            target_norm="4",
+            source_statute="2099/8",
+            legal_operation_present=True,
+            canonical_operation_id=f"scope-{frontend_path}",
+            bound_source_statute="2099/8",
+            canonical_target=target,
+            resolved_target=target,
+        )
+
+        finding = scope_confidence_totality_finding_from_facts(facts)
+        assert finding is not None
+        assert finding.kind == SCOPE_CONFIDENCE_EVIDENCE_AT_OP_CODE
+        assert finding.detail["scope_evidence"]["authorizes_replay"] is False
+
+
+def test_real_historical_scope_path_is_evidence_only() -> None:
+    """The 1992/147 historical producer reaches the real LS-05 seam."""
+
+    with contextlib.redirect_stdout(io.StringIO()):
+        rows, failures = collect_scope_confidence_producer_rows(
+            ("1992/147",), replay_mode="legal_pit", workers=1
+        )
+    assert failures == ()
+    historical = [
+        row
+        for row in rows
+        if row.frontend_path == "fi.historical_top_level_kohta_as_subsection"
+    ]
+    assert len(historical) == 3
+    assert all(row.disposition == "evidence" for row in historical)
+    assert {row.source_statute for row in historical} == {"1995/337"}
 
 
 def test_changed_target_remains_owned_typed_residual() -> None:
