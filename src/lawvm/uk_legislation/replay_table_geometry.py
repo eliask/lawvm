@@ -180,6 +180,12 @@ class UKTableRowInsertResolution:
     reason_code: str
     detail: dict[str, Any]
     selected_column_plans: tuple["UKTableSelectedColumnInsertPlan", ...] = ()
+    # The expanded table width is a resolver-owned semantic carrier.  Replay
+    # must consume this typed value for the source payload expansion lanes;
+    # re-decoding ``detail["table_column_count"]`` after authorization would
+    # reopen a dynamic dict boundary and allow a malformed direct caller to
+    # choose a different expansion scope.
+    table_column_count: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -980,6 +986,7 @@ def resolve_uk_table_entry_row_insert_index(
         detail: dict[str, Any],
         *,
         selected_column_plans: tuple[UKTableSelectedColumnInsertPlan, ...] = (),
+        table_column_count: int | None = None,
     ) -> UKTableRowInsertResolution:
         return UKTableRowInsertResolution(
             table=table,
@@ -987,6 +994,7 @@ def resolve_uk_table_entry_row_insert_index(
             reason_code=reason_code,
             detail=detail,
             selected_column_plans=selected_column_plans,
+            table_column_count=table_column_count,
         )
 
     raw_column_index = selector.get("column_index")
@@ -1246,6 +1254,10 @@ def resolve_uk_table_entry_row_insert_index(
     else:
         table = tables[0]
     expanded_rows = expanded_uk_table_rows_with_physical_index(table)
+    table_column_count = max(
+        (max(row_cells) for _row_index, row_cells in expanded_rows if row_cells),
+        default=0,
+    )
     if selector_mode == "selected_columns_entry":
         selected_plans, selected_reason, selected_detail = _selected_column_anchor_plans(
             table,
@@ -1271,10 +1283,7 @@ def resolve_uk_table_entry_row_insert_index(
             {
                 "matching_entry_count": len(selected_plans),
                 "matching_rows": tuple(plan.row_preview for plan in selected_plans),
-                "table_column_count": max(
-                    (max(row_cells) for _row_index, row_cells in expanded_rows if row_cells),
-                    default=0,
-                ),
+                "table_column_count": table_column_count,
                 "selected_column_indices": _selected_table_column_indices(selector),
                 "selected_column_insert_indices": tuple(
                     (plan.column_index, plan.insert_index) for plan in selected_plans
@@ -1288,6 +1297,7 @@ def resolve_uk_table_entry_row_insert_index(
                 **carrier_detail,
             },
             selected_column_plans=selected_plans,
+            table_column_count=table_column_count,
         )
     if selector_mode == "row_number":
         row_number = _uk_selector_integer(selector.get("row_number"))
@@ -1332,7 +1342,7 @@ def resolve_uk_table_entry_row_insert_index(
             },
         )
     if selector_mode == "each_column_final_entry":
-        column_count = max((max(row_cells) for _row_index, row_cells in expanded_rows if row_cells), default=0)
+        column_count = table_column_count
         if column_count < 1:
             return result(
                 None,
@@ -1361,6 +1371,7 @@ def resolve_uk_table_entry_row_insert_index(
                 ),
                 **carrier_detail,
             },
+            table_column_count=column_count,
         )
     if selector_mode == "table_final_entry":
         return result(
@@ -1375,7 +1386,7 @@ def resolve_uk_table_entry_row_insert_index(
             },
         )
     if selector_mode == "each_column_entry":
-        column_count = max((max(row_cells) for _row_index, row_cells in expanded_rows if row_cells), default=0)
+        column_count = table_column_count
         if column_count < 1:
             return result(
                 None,
@@ -1450,6 +1461,7 @@ def resolve_uk_table_entry_row_insert_index(
                 **carrier_detail,
             },
             selected_column_plans=independent_plans,
+            table_column_count=column_count,
         )
     if selector_mode == "entry_group_heading":
         matching_groups: list[_UKTableInsertRowMatch] = []

@@ -46,6 +46,8 @@ from lawvm.uk_legislation.replay_text_apply import (
 from lawvm.uk_legislation.replay_state import NodeLookupResult
 from lawvm.uk_legislation.replay_target_gaps import uk_item_order_shape_gap
 from lawvm.uk_legislation.replay_conserved import replay_uk_ops_conserved
+from lawvm.uk_legislation.replay_table_geometry import UKTableRowInsertResolution
+import lawvm.uk_legislation.replay_table_apply as replay_table_apply
 from lawvm.uk_legislation.source_adjudication import classify_uk_replay_adjudication_bucket
 from lawvm.uk_legislation.uk_amendment_replay import (
     UKReplayExecutor,
@@ -698,6 +700,52 @@ def test_replay_uk_ops_emit_mutation_event_for_table_row_insert() -> None:
     assert event.parent_path == table_path
     assert event.replaced_paths == (table_path,)
     assert event.reason_code == "source_owned_table_entry_selector"
+
+
+def test_replay_table_row_expansion_requires_typed_resolution_width(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The replay path must not recover expansion scope from detail JSON."""
+
+    base = _table_cell_statute()
+    selector = {
+        "selector_mode": "each_column_final_entry",
+        "direction": "after",
+        "source_payload_mode": "each_column_entry_text",
+        "allow_unique_descendant_table": True,
+    }
+    op = LegalOperation(
+        op_id="uk-test-missing-typed-table-column-count",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "159"), ("subsection", "5"))),
+        payload=IRNode(
+            kind=IRNodeKind.ROW,
+            children=(IRNode(kind=IRNodeKind.CELL, text="new entry"),),
+        ),
+        source=_source(),
+        provenance_tags=(f"table_row_insert_selector:{json.dumps(selector)}",),
+    )
+    table = base.body.children[0].children[0].children[0]
+    monkeypatch.setattr(
+        replay_table_apply,
+        "resolve_uk_table_entry_row_insert_index",
+        lambda _node, _selector: UKTableRowInsertResolution(
+            table=table,
+            insert_index=len(table.children),
+            reason_code="",
+            detail={"table_column_count": "2"},
+        ),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(base, [op], adjudications_out=adjudications)
+
+    assert replayed == base
+    assert len(adjudications) == 1
+    assert adjudications[0].kind == "uk_replay_table_entry_row_insert_unresolved"
+    assert adjudications[0].detail["reason_code"] == "missing_typed_table_column_count"
+    assert adjudications[0].detail["table_column_count_raw"] == "2"
 
 
 def _malformed_table_geometry_statute() -> IRStatute:

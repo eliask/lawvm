@@ -2269,3 +2269,19 @@ coordinate after authorization.
 The source-column list payload helper now enforces the same exact integer
 carrier when it consumes a validated ``column_indices`` tuple; it no longer
 uses ``int(...)`` to repair a late string witness.
+
+### v176 table expansion width stays on the typed resolver waist (2026-08-05)
+
+The table-row geometry resolver now carries the expanded physical column width
+as ``UKTableRowInsertResolution.table_column_count``.  The two replay payload
+expansion lanes (``each_column_entry_text`` and
+``selected_columns_entry_list_rows``) consume that exact integer carrier;
+``detail`` remains an evidence projection and is no longer re-decoded with
+``int(...)`` after target resolution.  A direct/bypassing caller that omits or
+malforms the carrier receives the existing blocking row-insert adjudication
+with ``missing_typed_table_column_count`` and the bounded detail witness; no
+row or sibling cell is mutated.  The valid resolver witness, full replay
+guard-liveness path, and the existing 1,712-test schedule/replay shard cover
+the production and negative paths.  Source-generated operations are
+byte-identical; this closes a representation-regression seam rather than
+changing table placement semantics.
