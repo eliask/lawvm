@@ -1010,6 +1010,45 @@ def try_lower_schedule_list_entry_mutation(
         else None
     )
     if connector_substitution_selector is not None:
+        selector_rejection = _validate_selector(connector_substitution_selector)
+        if selector_rejection is not None:
+            return selector_rejection
+        connector_selector_map = cast(
+            Mapping[str, Any], connector_substitution_selector
+        )
+        for field_name in (
+            "inserted_label",
+            "heading_text",
+            "connector_text",
+            "anchor_child_kind",
+            "anchor_child_label",
+        ):
+            field_value = connector_selector_map.get(field_name)
+            if not isinstance(field_value, str) or not field_value.strip():
+                return _reject_selector_shape(
+                    connector_substitution_selector,
+                    reason_code="malformed_connector_selector_field",
+                    detail={
+                        "selector_field": field_name,
+                        "selector_field_type": type(field_value).__name__,
+                        "selector_field_witness": str(field_value)[:400],
+                    },
+                )
+        if connector_selector_map["anchor_child_kind"] not in {
+            "paragraph",
+            "subparagraph",
+            "subsection",
+        }:
+            return _reject_selector_shape(
+                connector_substitution_selector,
+                reason_code="unknown_connector_child_kind",
+                detail={
+                    "selector_field": "anchor_child_kind",
+                    "selector_field_witness": str(
+                        connector_selector_map["anchor_child_kind"]
+                    )[:400],
+                },
+            )
         connector_text = str(connector_substitution_selector["connector_text"])
         anchor_child_kind = str(connector_substitution_selector["anchor_child_kind"])
         anchor_child_label = str(connector_substitution_selector["anchor_child_label"])

@@ -2632,3 +2632,14 @@ direction produces a blocking
 bounded witness.  Valid schedule and local-list insertions remain unchanged;
 malformed selector carriers cannot crash, default a direction, or turn a
 coerced anchor into replay authority.
+
+### v208 connector-child selectors retain shape residuals (2026-08-05)
+
+The connector-before-child schedule selector now crosses the same typed shape
+gate before its contextual text patch and child insert are built.  A malformed
+carrier, missing connector/child field, or unsupported child kind produces the
+existing blocking ``uk_effect_schedule_list_entry_selector_shape_rejected``
+residual with a bounded witness; the former unknown-kind default to a generic
+schedule entry is gone.  Valid paragraph, subparagraph, and subsection forms
+remain byte-stable, while malformed selectors cannot emit a partial pair of
+operations.
