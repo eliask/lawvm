@@ -243,6 +243,9 @@ class AppropriatePlaceInsertClaim:
       (one is set per the matching ``position_kind``).
     - ``alphabetical_index``: the explicit 0-based slot index into the target list
       (set when ``position_kind == alphabetical_index``).
+    - ``alphabetical_index_raw``: bounded witness retained when a persisted claim
+      carries a malformed alphabetical index; the validator rejects it before
+      any position gate can consume the sentinel.
     - ``claimant`` / ``claim_status``: provenance and lifecycle.
     - ``relating_column_index_raw``: bounded source witness retained when a
       persisted table-row claim carries a malformed or missing column index;
@@ -261,6 +264,7 @@ class AppropriatePlaceInsertClaim:
     preceding_sibling_eid: str = ""
     following_sibling_eid: str = ""
     alphabetical_index: int = -1
+    alphabetical_index_raw: str = ""
     container_kind: str = CONTAINER_LIST_ENTRY
     relating_column_index: int = 1
     claimant: str = ""
@@ -286,6 +290,8 @@ class AppropriatePlaceInsertClaim:
             "claimant": self.claimant,
             "claim_status": self.claim_status,
         }
+        if self.alphabetical_index_raw:
+            row["alphabetical_index_raw"] = self.alphabetical_index_raw
         if self.relating_column_index_raw:
             row["relating_column_index_raw"] = self.relating_column_index_raw
         return row
@@ -328,10 +334,24 @@ def claim_from_dict(row: Any) -> AppropriatePlaceInsertClaim:
     """
     get = row.get
     raw_index = get("alphabetical_index")
-    try:
-        alphabetical_index = int(raw_index) if raw_index is not None else -1
-    except (TypeError, ValueError):
+    if raw_index is None:
         alphabetical_index = -1
+        alphabetical_index_raw = ""
+    elif type(raw_index) is int:
+        alphabetical_index = raw_index
+        alphabetical_index_raw = ""
+    else:
+        # This is a typed position carrier. Do not let bool/float/string
+        # coercion turn malformed authored input into an executable slot. Keep
+        # the bounded witness on the claim so the ordinary validator and
+        # production diagnostic path can account for the row.
+        alphabetical_index = -1
+        alphabetical_index_raw = str(raw_index)[:400]
+    persisted_index_raw = get("alphabetical_index_raw")
+    if persisted_index_raw not in (None, ""):
+        # Preserve an already-witnessed malformed value across a store
+        # round-trip (the executable index is the non-authorizing sentinel).
+        alphabetical_index_raw = str(persisted_index_raw)[:400]
     container_kind = str(get("container_kind") or CONTAINER_LIST_ENTRY)
     raw_column = get("relating_column_index")
     relating_column_index_raw = ""
@@ -376,6 +396,7 @@ def claim_from_dict(row: Any) -> AppropriatePlaceInsertClaim:
         preceding_sibling_eid=str(get("preceding_sibling_eid") or ""),
         following_sibling_eid=str(get("following_sibling_eid") or ""),
         alphabetical_index=alphabetical_index,
+        alphabetical_index_raw=alphabetical_index_raw,
         container_kind=container_kind,
         relating_column_index=relating_column_index,
         relating_column_index_raw=relating_column_index_raw,
@@ -446,6 +467,21 @@ def validate_appropriate_place_claim(
     }
 
     # 1. Schema.
+    if claim.alphabetical_index_raw:
+        return AppropriatePlaceClaimValidation(
+            validated=False,
+            rule_id=CLAIM_REJECTED_NUMERIC_WITNESS_RULE_ID,
+            reason=(
+                "claim carries a malformed alphabetical_index witness; the "
+                "claim cannot authorize an appropriate-place insertion"
+            ),
+            detail={
+                "claim_kind": claim.claim_kind,
+                "position_kind": claim.position_kind,
+                "alphabetical_index_raw": claim.alphabetical_index_raw,
+            },
+            **base,
+        )
     if claim.relating_column_index_raw:
         return AppropriatePlaceClaimValidation(
             validated=False,

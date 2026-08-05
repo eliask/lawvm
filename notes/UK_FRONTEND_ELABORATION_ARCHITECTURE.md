@@ -1999,3 +1999,15 @@ strings, booleans, floats, and nulls no longer become columns through
 ``int(...)`` coercion. No residual row is placed in a compile bucket, so this
 change grants no replay authority and preserves the existing opt-in/default-off
 semantics.
+
+### v150 appropriate-place claims retain malformed ordering witnesses (2026-08-05)
+
+Persisted ``appropriate_place`` claims now carry a bounded
+``alphabetical_index_raw`` witness when the ordering slot is not a JSON integer.
+Booleans, floats, numeric strings, and other malformed values remain on the
+non-authorizing ``-1`` sentinel and the existing
+``uk_appropriate_place_claim_rejected_numeric_witness`` diagnostic identifies
+the field; a named-sibling claim can no longer hide an extra malformed ordering
+claim by relying on the sentinel. The witness survives claim-store
+serialization/deserialization, while valid integer positions and the existing
+table-row column witness path remain unchanged.
