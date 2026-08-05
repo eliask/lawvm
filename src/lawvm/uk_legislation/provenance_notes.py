@@ -111,6 +111,10 @@ _SELECTOR_ANCHOR_PAIR_FIELDS = frozenset(
 # value select a different child or insertion direction.
 _SELECTOR_STRING_FIELDS = frozenset(
     {
+        "source_table_alias_match_context",
+        "source_table_alias_match_mode",
+        "source_table_alias_match_stem",
+        "source_table_alias_rule_id",
         "table_child_anchor_kind",
         "table_child_anchor_label",
         "table_child_insert_direction",

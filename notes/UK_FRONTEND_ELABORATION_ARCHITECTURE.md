@@ -2092,3 +2092,12 @@ provenance boundary. Numeric or boolean carriers can no longer cross through
 ``str(...)`` and select a different child or action direction; the existing
 blocking ``uk_replay_malformed_provenance_selector`` adjudication retains the
 field witness. Valid ordered-list child insertions remain unchanged.
+
+### v159 statutory table-alias witnesses retain typed provenance (2026-08-05)
+
+Source-owned table-alias selectors now require their present rule id, match
+mode, citation stem, and context carriers to remain strings before replay. A
+numeric or boolean alias witness can no longer cross through ``str(...)`` and
+authorize a different qualified live preimage; the existing blocking
+``uk_replay_malformed_provenance_selector`` adjudication retains the offending
+field and bounded note. Valid source-pinned statutory aliases remain unchanged.
