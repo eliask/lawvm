@@ -17505,6 +17505,95 @@ def test_compile_definition_child_range_substitution_lowers_same_label_children(
     )
 
 
+@pytest.mark.parametrize(
+    ("carrier", "reason_code"),
+    [
+        ([], "malformed_carrier_shape"),
+        (
+            {
+                "target_ref": None,
+                "fragments": (),
+            },
+            "malformed_carrier_field",
+        ),
+        (
+            {
+                "target_ref": "s. 127(7)",
+                "fragments": None,
+            },
+            "malformed_fragment_sequence",
+        ),
+        (
+            {
+                "target_ref": "s. 127(7)",
+                "fragments": ("not-a-fragment",),
+            },
+            "malformed_fragment_shape",
+        ),
+        (
+            {
+                "target_ref": "s. 127(7)",
+                "fragments": (
+                    {
+                        "original": "old",
+                        "source_definition_term": "term",
+                        "source_child_label": "a",
+                        "rule_id": "source-rule",
+                    },
+                ),
+            },
+            "malformed_fragment_field",
+        ),
+    ],
+)
+def test_compile_definition_child_range_substitution_rejects_malformed_carrier(
+    monkeypatch: pytest.MonkeyPatch,
+    carrier: object,
+    reason_code: str,
+) -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P1 xmlns="{_LEG_NS}" id="definition-child-range-malformed-carrier">
+          <Pnumber>61</Pnumber>
+          <Text>61 in section 127(7), for paragraphs (a) to (c) of the definition of “term”, substitute— a replacement.</Text>
+        </P1>
+        """
+    )
+    effect = dc_replace(
+        _minimal_uk_effect(
+            "uk_test_definition_child_range_malformed_carrier",
+            affecting_provisions="Sch. 6 para. 61",
+            affected_provisions="s. 127(7)",
+        ),
+        effect_type="words substituted",
+    )
+    monkeypatch.setattr(
+        effect_compiler_mod,
+        "source_definition_child_range_substitution",
+        lambda **_kwargs: carrier,
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert ops == []
+    rejection = next(
+        row
+        for row in lowering_records
+        if row["rule_id"]
+        == "uk_effect_definition_child_range_substitution_payload_shape_rejected"
+    )
+    assert rejection["blocking"] is True
+    assert rejection["phase"] == "lowering"
+    assert rejection["reason_code"] == reason_code
+    assert rejection["owner_phase"] == "typed_elaboration"
+
+
 def test_compile_definition_child_range_substitution_replays_structured_children() -> None:
     extracted_el = ET.fromstring(
         f"""

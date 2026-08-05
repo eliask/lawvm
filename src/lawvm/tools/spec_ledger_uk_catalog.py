@@ -188,6 +188,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A definition's child and its trailing tail are substituted together as one rewrite.",
     "uk_effect_definition_child_range_substitution_text_patch":
         "A range within a definition's children is substituted with the payload.",
+    "uk_effect_definition_child_range_substitution_payload_shape_rejected":
+        "A definition child range substitution with a malformed carrier or fragment sequence/field is retained as a blocking residual rather than coercing a text patch.",
     "uk_effect_definition_child_tail_after_anchor_to_end_text_patch":
         "A definition child's tail after a quoted anchor is rewritten to the entry end.",
     "uk_effect_unquoted_definition_range_to_end_substitution_text_patch":

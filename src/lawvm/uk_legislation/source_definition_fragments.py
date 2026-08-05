@@ -42,6 +42,9 @@ _SOURCE_CARRIED_FRAGMENT_ACTION_RE = re.compile(
 UK_DEFINITION_CHILD_RANGE_SUBSTITUTION_RULE_ID = (
     "uk_effect_definition_child_range_substitution_text_patch"
 )
+UK_DEFINITION_CHILD_RANGE_SUBSTITUTION_PAYLOAD_SHAPE_REJECTED_RULE_ID = (
+    "uk_effect_definition_child_range_substitution_payload_shape_rejected"
+)
 UK_SOURCE_CARRIED_DEICTIC_DEFINITION_ENTRY_INSERT_RULE_ID = (
     "uk_effect_source_carried_deictic_definition_entry_insert_text_patch"
 )
