@@ -2320,3 +2320,14 @@ the blocking ``uk_replay_malformed_rewrite_witness_provenance`` finding with a
 stable field-specific reason; no primary text or structural path can consume a
 partially rehydrated witness.  The decoder now uses the common action codec so
 valid legacy aliases continue to round-trip.
+
+### v180 contingent-commencement claim scalars remain typed (2026-08-05)
+
+The opt-in contingent-commencement claim deserializer no longer stringifies
+present authored scalars.  Identifiers, source snippets, dates, resolutions,
+and witness fields must already be strings; missing fields retain the existing
+validator-facing defaults, while a present boolean/list/number/null is rejected
+at the manual-claim store boundary.  The store keeps the row as
+``uk_manual_claim_store_deserialization_error`` evidence and does not pass it to
+the conditional-repeal gate.  This prevents a malformed authored carrier from
+becoming an apparently valid claim that can authorize a PIT repeal.

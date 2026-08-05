@@ -47,6 +47,7 @@ The owned determination is one of two witnessed resolutions:
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -194,27 +195,57 @@ def _is_iso_date(value: str) -> bool:
     return bool(_ISO_DATE_RE.match(str(value or "")))
 
 
-def claim_from_dict(row: Any) -> ContingentCommencementClaim:
+def _claim_string_field(
+    row: Mapping[str, object],
+    field_name: str,
+    *,
+    default: str = "",
+) -> str:
+    """Decode one authored scalar without turning malformed input into text.
+
+    Missing fields retain the historical validator-facing defaults.  A present
+    non-string value is a malformed claim carrier and must remain in the manual
+    store's residual lane rather than becoming a potentially valid identifier,
+    source snippet, or resolution through ``str(...)``.
+    """
+
+    if field_name not in row:
+        return default
+    value = row[field_name]
+    if not isinstance(value, str):
+        raise ValueError(
+            f"contingent claim field {field_name!r} must be a string; "
+            f"got {type(value).__name__}"
+        )
+    return value
+
+
+def claim_from_dict(row: Mapping[str, object]) -> ContingentCommencementClaim:
     """Build a claim carrier from a mapping row.
 
     Missing optional fields default to empty/``proposed``. This is a plain
     deserializer; it does not validate — call ``validate_contingent_commencement_claim``.
     """
-    get = row.get
+    if not isinstance(row, Mapping):
+        raise ValueError("contingent commencement claim row must be an object")
     return ContingentCommencementClaim(
-        claim_id=str(get("claim_id") or ""),
-        claim_kind=str(get("claim_kind") or ""),
-        statute_id=str(get("statute_id") or ""),
-        effect_id=str(get("effect_id") or ""),
-        trigger_id=str(get("trigger_id") or ""),
-        deadline_date=str(get("deadline_date") or ""),
-        source_snippet=str(get("source_snippet") or ""),
-        resolution=str(get("resolution") or ""),
-        repeal_fires_on=str(get("repeal_fires_on") or REPEAL_FIRES_ON_DID_NOT_COMMENCE),
-        witness_si_id=str(get("witness_si_id") or ""),
-        commenced_by_date=str(get("commenced_by_date") or ""),
-        claimant=str(get("claimant") or ""),
-        claim_status=str(get("claim_status") or "proposed"),
+        claim_id=_claim_string_field(row, "claim_id"),
+        claim_kind=_claim_string_field(row, "claim_kind"),
+        statute_id=_claim_string_field(row, "statute_id"),
+        effect_id=_claim_string_field(row, "effect_id"),
+        trigger_id=_claim_string_field(row, "trigger_id"),
+        deadline_date=_claim_string_field(row, "deadline_date"),
+        source_snippet=_claim_string_field(row, "source_snippet"),
+        resolution=_claim_string_field(row, "resolution"),
+        repeal_fires_on=_claim_string_field(
+            row,
+            "repeal_fires_on",
+            default=REPEAL_FIRES_ON_DID_NOT_COMMENCE,
+        ),
+        witness_si_id=_claim_string_field(row, "witness_si_id"),
+        commenced_by_date=_claim_string_field(row, "commenced_by_date"),
+        claimant=_claim_string_field(row, "claimant"),
+        claim_status=_claim_string_field(row, "claim_status", default="proposed"),
     )
 
 

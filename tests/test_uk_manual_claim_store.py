@@ -131,6 +131,28 @@ def test_loader_buckets_by_kind(tmp_path: Path) -> None:
     assert kwargs["contingent_commencement_claims"] is None
 
 
+def test_loader_accounts_coercive_contingent_claim_scalar_as_residual() -> None:
+    row = {
+        "claim_kind": "contingent_commencement",
+        "claim_id": "bad-contingent",
+        "statute_id": _STATUTE,
+        "effect_id": "e-contingent",
+        "trigger_id": 12,
+        "deadline_date": "2026-12-31",
+        "source_snippet": "Section 12 is repealed at the end of 2026 if it has not been brought into force.",
+        "resolution": "did_not_commence",
+    }
+
+    loaded = buckets_from_rows(_STATUTE, [row])
+
+    assert loaded.contingent_commencement_claims == []
+    assert len(loaded.store_residuals) == 1
+    residual = loaded.store_residuals[0]
+    assert residual.reason_code == MANUAL_CLAIM_STORE_DESERIALIZATION_ERROR
+    assert residual.row_index == 0
+    assert "trigger_id" in residual.detail
+
+
 def test_unknown_kind_is_parked_not_dropped() -> None:
     loaded = buckets_from_rows(
         "ukpga/1988/1",

@@ -9,6 +9,8 @@ Covers (per AGENTS.md §15):
 """
 from __future__ import annotations
 
+import pytest
+
 from lawvm.tools.uk_semantic_claims import UK_OPERATION_FAMILY_PROOF_SEMANTICS
 from lawvm.uk_legislation.contingent_commencement_claim import (
     CLAIM_REJECTED_SCHEMA_RULE_ID,
@@ -96,6 +98,25 @@ def test_proof_semantic_registered():
 def test_claim_round_trips_through_dict():
     claim = _commenced_claim()
     assert claim_from_dict(claim.to_dict()) == claim
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    [
+        ("trigger_id", 12),
+        ("resolution", True),
+        ("source_snippet", ["Section 12 is repealed."]),
+        ("repeal_fires_on", None),
+    ],
+)
+def test_claim_from_dict_rejects_coercive_scalar_carriers(
+    field_name: str, value: object
+) -> None:
+    row = _did_not_commence_claim().to_dict()
+    row[field_name] = value
+
+    with pytest.raises(ValueError, match=field_name):
+        claim_from_dict(row)
 
 
 # ── Validator: accept ────────────────────────────────────────────────────────
