@@ -2172,3 +2172,13 @@ can no longer cross Python's ``bool``/``int`` boundary and select one member of
 an otherwise ambiguous duplicate-anchor set; the existing blocking
 ``uk_replay_malformed_provenance_selector`` adjudication retains the field and
 bounded witness. Valid source-emitted ordinal disambiguation remains unchanged.
+
+### v167 table recovery rule IDs retain string provenance (2026-08-05)
+
+Table-row selectors now require the optional live-column recovery and
+entry-group-column rule IDs to remain strings at the provenance boundary. A
+false or numeric marker can no longer disappear through ``or \"\"`` and widen
+the ordinary table-row lane or suppress a source-column gate; the existing
+blocking ``uk_replay_malformed_provenance_selector`` adjudication retains the
+offending field and bounded witness. Valid source-owned recovery markers remain
+unchanged.
