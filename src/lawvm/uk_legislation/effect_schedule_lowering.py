@@ -751,6 +751,50 @@ def try_lower_schedule_list_entry_mutation(
             )
         return None
 
+    def _validate_repeal_selector(
+        selector: object,
+    ) -> Optional[UKScheduleBatchLoweringResult]:
+        if not isinstance(selector, Mapping):
+            return _reject_selector_shape(
+                selector,
+                reason_code="malformed_repeal_selector_shape",
+                detail={"selector_type": type(selector).__name__},
+            )
+        selector_map = cast(Mapping[str, Any], selector)
+        for field_name in ("target_ref", "target"):
+            field_value = selector_map.get(field_name)
+            if not isinstance(field_value, str) or not field_value.strip():
+                return _reject_selector_shape(
+                    selector,
+                    reason_code="malformed_repeal_selector_field",
+                    detail={
+                        "selector_field": field_name,
+                        "selector_field_type": type(field_value).__name__,
+                        "selector_field_witness": str(field_value)[:400],
+                    },
+                )
+        anchors = selector_map.get("anchors")
+        if not isinstance(anchors, (list, tuple)) or not anchors:
+            return _reject_selector_shape(
+                selector,
+                reason_code="malformed_repeal_selector_anchors",
+                detail={
+                    "selector_field": "anchors",
+                    "selector_field_type": type(anchors).__name__,
+                    "selector_field_witness": str(anchors)[:400],
+                },
+            )
+        if any(not isinstance(anchor, str) or not anchor.strip() for anchor in anchors):
+            return _reject_selector_shape(
+                selector,
+                reason_code="malformed_repeal_selector_anchor",
+                detail={
+                    "selector_field": "anchors",
+                    "selector_field_witness": str(anchors)[:400],
+                },
+            )
+        return None
+
     words_before_table_result = _try_lower_schedule_words_before_table_substitution(
         effect=effect,
         action=action,
@@ -1176,6 +1220,9 @@ def try_lower_schedule_list_entry_mutation(
         else None
     )
     if schedule_list_entry_repeal_selector is not None:
+        selector_rejection = _validate_repeal_selector(schedule_list_entry_repeal_selector)
+        if selector_rejection is not None:
+            return selector_rejection
         _append_uk_effect_lowering_observation(
             lowering_rejections_out,
             rule_id=_UK_SCHEDULE_LIST_ENTRY_REPEAL_RULE_ID,

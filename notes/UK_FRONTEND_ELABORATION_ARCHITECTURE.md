@@ -2643,3 +2643,13 @@ residual with a bounded witness; the former unknown-kind default to a generic
 schedule entry is gone.  Valid paragraph, subparagraph, and subsection forms
 remain byte-stable, while malformed selectors cannot emit a partial pair of
 operations.
+
+### v209 schedule-entry repeal selectors fail closed (2026-08-05)
+
+The schedule-list repeal lowerer now validates the selector before recording
+the repeal observation or constructing an entry-level deletion.  A
+non-mapping carrier, malformed target reference, missing/empty anchor sequence,
+or non-string anchor produces the existing blocking
+``uk_effect_schedule_list_entry_selector_shape_rejected`` residual with a
+bounded witness.  Valid single and plural entry repeals remain unchanged;
+malformed selectors cannot crash or broaden a deletion to the schedule carrier.
