@@ -236,6 +236,73 @@ class UKTableCellContext:
 
 _UK_TABLE_CELL_CHILD_LIST_INSERT_RULE_ID = "uk_effect_table_cell_child_list_insert"
 
+# Selector dictionaries are a local parser carrier, but their numeric fields
+# cross into payload construction and therefore must be validated before any
+# ``int(...)`` conversion.  A malformed witness is a blocking lowering
+# residual, not an exception or a zero-column fallback.
+_UK_TABLE_SELECTOR_NUMERIC_WITNESS_RULE_ID = (
+    "uk_effect_table_entry_row_selector_numeric_witness_rejected"
+)
+
+
+def _uk_positive_table_selector_index(raw: Any) -> int | None:
+    """Return a positive selector index, or ``None`` for a malformed witness."""
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        value = raw
+    elif isinstance(raw, str):
+        text = raw.strip()
+        if not text:
+            return None
+        try:
+            value = int(text)
+        except ValueError:
+            return None
+    else:
+        return None
+    return value if value >= 1 else None
+
+
+def _uk_table_selector_raw_detail(raw: Any) -> str:
+    """Bound a malformed selector witness for the evidence ledger."""
+    return str(raw)[:400]
+
+
+def _reject_table_selector_numeric_witness(
+    *,
+    effect: UKEffectRecord,
+    extracted_el: Optional[ET._Element],
+    extracted_text: Optional[str],
+    selector: dict[str, Any],
+    field: str,
+    raw: Any,
+    lowering_rejections_out: Optional[list[dict[str, Any]]],
+) -> UKTableLoweringResult:
+    """Own malformed row-selector geometry before payload construction."""
+    _append_uk_effect_lowering_rejection(
+        lowering_rejections_out,
+        rule_id=_UK_TABLE_SELECTOR_NUMERIC_WITNESS_RULE_ID,
+        family="source_table_elaboration",
+        reason_code="invalid_table_selector_numeric_witness",
+        reason=(
+            "UK table-row lowering received a malformed numeric selector "
+            "witness; the source-owned row operation is blocked instead of "
+            "coercing the value or constructing an unsafe payload."
+        ),
+        effect=effect,
+        extracted_el=extracted_el,
+        extracted_text=extracted_text,
+        detail={
+            "selector_numeric_field": field,
+            "selector_numeric_witness_raw": _uk_table_selector_raw_detail(raw),
+            "selector_mode": str(selector.get("selector_mode") or ""),
+            "source_payload_mode": str(selector.get("source_payload_mode") or ""),
+            "source_payload_shape": str(selector.get("source_payload_shape") or ""),
+        },
+    )
+    return UKTableLoweringResult(handled=True)
+
 
 def try_lower_table_note_after_final_paragraph_insert(
     *,
@@ -634,6 +701,9 @@ def try_lower_table_row_insert(
                         "source_parent_instruction"
                     ],
                 }
+    validated_source_group_column: int | None = None
+    validated_column_index: int | None = None
+    validated_selected_column_indices: tuple[int, ...] = ()
     if table_row_insert_selector is not None:
         table_row_insert_selector = bind_uk_table_row_selector_source_witness(
             table_row_insert_selector,
@@ -650,6 +720,104 @@ def try_lower_table_row_insert(
                 rule_id=effect.source_table_column_recovery_rule_id,
                 recovery=effect.source_table_column_recovery,
             )
+        source_group_rule_id = str(
+            table_row_insert_selector.get(
+                "source_table_entry_group_column_rule_id"
+            )
+            or ""
+        )
+        if source_group_rule_id == _UK_TABLE_ENTRY_GROUP_SOURCE_COLUMN_RULE_ID:
+            source_group_column_raw = table_row_insert_selector.get(
+                "source_table_entry_group_column_index"
+            )
+            source_group_column = _uk_positive_table_selector_index(
+                source_group_column_raw
+            )
+            if source_group_column is None:
+                return _reject_table_selector_numeric_witness(
+                    effect=effect,
+                    extracted_el=extracted_el,
+                    extracted_text=selector_text,
+                    selector=table_row_insert_selector,
+                    field="source_table_entry_group_column_index",
+                    raw=source_group_column_raw,
+                    lowering_rejections_out=lowering_rejections_out,
+                )
+            validated_source_group_column = source_group_column
+            table_row_insert_selector = {
+                **table_row_insert_selector,
+                "source_table_entry_group_column_index": source_group_column,
+            }
+        source_payload_mode = str(
+            table_row_insert_selector.get("source_payload_mode") or ""
+        )
+        if source_payload_mode in {
+            "column_entry_text",
+            "column_entry_list_rows",
+        }:
+            column_index_raw = table_row_insert_selector.get("column_index")
+            column_index = _uk_positive_table_selector_index(column_index_raw)
+            if column_index is None:
+                return _reject_table_selector_numeric_witness(
+                    effect=effect,
+                    extracted_el=extracted_el,
+                    extracted_text=selector_text,
+                    selector=table_row_insert_selector,
+                    field="column_index",
+                    raw=column_index_raw,
+                    lowering_rejections_out=lowering_rejections_out,
+                )
+            validated_column_index = column_index
+            table_row_insert_selector = {
+                **table_row_insert_selector,
+                "column_index": column_index,
+            }
+        if source_payload_mode == "selected_columns_entry_list_rows":
+            selected_columns_raw = table_row_insert_selector.get("column_indices")
+            if not isinstance(selected_columns_raw, (list, tuple)) or not selected_columns_raw:
+                return _reject_table_selector_numeric_witness(
+                    effect=effect,
+                    extracted_el=extracted_el,
+                    extracted_text=selector_text,
+                    selector=table_row_insert_selector,
+                    field="column_indices",
+                    raw=selected_columns_raw,
+                    lowering_rejections_out=lowering_rejections_out,
+                )
+            selected_columns: list[int] = []
+            for raw_column in selected_columns_raw:
+                parsed_column_index = _uk_positive_table_selector_index(raw_column)
+                if parsed_column_index is None:
+                    return _reject_table_selector_numeric_witness(
+                        effect=effect,
+                        extracted_el=extracted_el,
+                        extracted_text=selector_text,
+                        selector=table_row_insert_selector,
+                        field="column_indices",
+                        raw=selected_columns_raw,
+                        lowering_rejections_out=lowering_rejections_out,
+                    )
+                selected_columns.append(parsed_column_index)
+            normalized_selected_columns = tuple(selected_columns)
+            if (
+                str(table_row_insert_selector.get("source_payload_shape") or "")
+                == "coordinated_first_second_columns_direct_text"
+                and normalized_selected_columns != (1, 2)
+            ):
+                return _reject_table_selector_numeric_witness(
+                    effect=effect,
+                    extracted_el=extracted_el,
+                    extracted_text=selector_text,
+                    selector=table_row_insert_selector,
+                    field="column_indices",
+                    raw=selected_columns_raw,
+                    lowering_rejections_out=lowering_rejections_out,
+                )
+            validated_selected_column_indices = normalized_selected_columns
+            table_row_insert_selector = {
+                **table_row_insert_selector,
+                "column_indices": normalized_selected_columns,
+            }
         if (
             str(table_row_insert_selector.get("source_table_context_rule_id") or "")
             == _UK_TABLE_SOURCE_PARENT_CONTEXT_RULE_ID
@@ -717,11 +885,8 @@ def try_lower_table_row_insert(
                     "selector_mode": str(
                         table_row_insert_selector.get("selector_mode") or ""
                     ),
-                    "source_table_entry_group_column_index": int(
-                        table_row_insert_selector.get(
-                            "source_table_entry_group_column_index"
-                        )
-                        or 0
+                    "source_table_entry_group_column_index": (
+                        validated_source_group_column or 0
                     ),
                     "source_table_entry_group_column_instruction": str(
                         table_row_insert_selector.get(
@@ -942,18 +1107,13 @@ def try_lower_table_row_insert(
         _uk_column_entry_list_row_payload(
             extracted_el,
             source_root=source_root,
-            column_index=int(table_row_insert_selector.get("column_index") or 0),
+            column_index=validated_column_index or 0,
         )
         if str(table_row_insert_selector.get("source_payload_mode") or "")
         == "column_entry_list_rows"
         else None
     )
-    raw_selected_columns = table_row_insert_selector.get("column_indices")
-    selected_column_indices = (
-        tuple(int(index) for index in raw_selected_columns)
-        if isinstance(raw_selected_columns, (list, tuple))
-        else ()
-    )
+    selected_column_indices = validated_selected_column_indices
     source_selected_columns_entry_list_payload = (
         _uk_column_entry_list_row_payload(
             extracted_el,

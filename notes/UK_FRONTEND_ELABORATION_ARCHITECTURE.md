@@ -1842,3 +1842,15 @@ A malformed or non-positive ``source_table_entry_group_column_index`` emits
 the blocking ``uk_replay_table_entry_row_insert_unresolved`` adjudication with
 the bounded raw field and leaves the table unchanged; valid witnesses retain
 the existing non-blocking resolution observation.
+
+### v136 table-row lowering validates numeric selector witnesses (2026-08-05)
+
+The lowering waist now validates source-group column, single-column, and
+selected-column geometry before payload extraction or provenance construction.
+Malformed, empty, non-positive, or non-integral selector values emit the
+blocking ``uk_effect_table_entry_row_selector_numeric_witness_rejected``
+residual with a bounded raw witness; the lowering path carries normalized
+integers forward and cannot fall through to an unsafe ``int(...)`` conversion.
+The full schedule compiler and adjacent effect/replay shards cover the
+production-path rejection and a valid source-column list as the negative
+control.
