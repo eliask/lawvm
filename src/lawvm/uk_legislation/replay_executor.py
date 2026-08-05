@@ -77,6 +77,7 @@ from lawvm.uk_legislation.replay_target_lookup import (
 )
 from lawvm.uk_legislation.replay_text_action_apply import UKReplayTextActionApplyMixin
 from lawvm.uk_legislation.replay_text_apply import UKReplayTextApplyMixin
+from lawvm.uk_legislation.phase_discipline import uk_phase_owner_for_diagnostic
 from lawvm.uk_legislation.totalization_table import UK_TOTALIZATION_TABLE
 from lawvm.uk_legislation.effects import UKEffectRecord
 
@@ -1323,6 +1324,9 @@ def _run_uk_fold_exit_guard_liveness(
                 blocking=False,
                 phase="replay",
                 detail={
+                    "owner_phase": uk_phase_owner_for_diagnostic(
+                        {"rule_id": "uk_replay_guard_liveness_executed", "phase": "replay"}
+                    ),
                     "guard_lane": "uk_conserved_replay_fold_exit",
                     "probe_count": 12,
                     "probe_mode": "observation_only",

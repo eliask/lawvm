@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import MutableSequence
 
 from lawvm.replay_adjudication import CompileAdjudication
+from lawvm.uk_legislation.phase_discipline import uk_phase_owner_for_diagnostic
 
 
 UK_STRICT_DOSSIER_ACCEPTED_KIND = "uk_replay_strict_dossier_accepted"
@@ -174,7 +175,7 @@ def _trigger_detail(assessment: UKStrictDossierAssessment) -> dict[str, object]:
         }
         for trigger in assessment.triggers[:sample_limit]
     )
-    return {
+    detail: dict[str, object] = {
         "rule_id": UK_STRICT_FOLD_EXIT_GATE_RULE_ID,
         "family": "strict_dossier_admission",
         "profile_name": assessment.profile_name,
@@ -188,6 +189,12 @@ def _trigger_detail(assessment: UKStrictDossierAssessment) -> dict[str, object]:
         "authority": "dossier_admission_only",
         "replayed_state_preserved": True,
     }
+    # The gate emits a replay-products admission record, but the invariant
+    # evidence it classifies is owned by replay_invariants.  Keep that owner
+    # explicit for downstream residual grouping; this never authorizes or
+    # rewrites the already-materialized state.
+    detail.setdefault("owner_phase", uk_phase_owner_for_diagnostic(detail))
+    return detail
 
 
 def enforce_uk_strict_dossier(
