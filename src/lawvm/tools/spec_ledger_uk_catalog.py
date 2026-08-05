@@ -1101,6 +1101,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A repeal-table column-words instruction deletes only the source-named words in the proved table column and preserves other cells.",
     "uk_effect_source_carried_structured_tail_payload_kind_rejected":
         "A source-carried structured-tail substitution with an unknown payload kind is rejected instead of being coerced to a paragraph replacement.",
+    "uk_effect_source_carried_structured_tail_payload_shape_rejected":
+        "A source-carried structured-tail substitution with a malformed carrier, payload sequence, or payload field is retained as a blocking residual rather than coercing a child replacement.",
     "uk_effect_source_parent_flattened_child_range_replacement":
         "A bounded flattened-parent child-range substitution rewrites only the uniquely anchored host text and materializes the source-labelled child range.",
     "uk_effect_table_coordinated_first_second_columns_direct_row_insert":

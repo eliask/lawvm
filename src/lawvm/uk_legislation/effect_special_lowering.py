@@ -50,6 +50,7 @@ from lawvm.uk_legislation.source_parent_payloads import (
     UK_SOURCE_CARRIED_INSERTED_SUBSECTION_CHILD_RANGE_SUBSTITUTION_RULE_ID,
     UK_SOURCE_CARRIED_STRUCTURED_TAIL_SUBSTITUTION_RULE_ID,
     UK_SOURCE_CARRIED_STRUCTURED_TAIL_PAYLOAD_KIND_REJECTED_RULE_ID,
+    UK_SOURCE_CARRIED_STRUCTURED_TAIL_PAYLOAD_SHAPE_REJECTED_RULE_ID,
 )
 from lawvm.uk_legislation.target_anchors import _target_anchor_eid
 from lawvm.uk_legislation.target_parser import _parse_affected_target
@@ -1513,12 +1514,39 @@ def lower_uk_source_carried_structured_tail_substitution(
     extracted_el: Optional[ET._Element],
     extracted_text: Optional[str],
     sequence: int,
-    structured_tail_substitution: dict[str, Any],
+    structured_tail_substitution: Mapping[str, Any],
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     lowering_rejections_out: Optional[list[dict[str, Any]]],
 ) -> list[LegalOperation]:
     """Lower `from X to the end` substitutions carrying labelled children."""
+    def _reject_payload_shape(
+        reason_code: str,
+        reason: str,
+        detail: dict[str, Any],
+    ) -> list[LegalOperation]:
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_SOURCE_CARRIED_STRUCTURED_TAIL_PAYLOAD_SHAPE_REJECTED_RULE_ID,
+            family="source_context_elaboration",
+            reason_code=reason_code,
+            reason=reason,
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={"carrier_witness": str(structured_tail_substitution)[:400], **detail},
+        )
+        return []
+
+    if not isinstance(structured_tail_substitution, Mapping):
+        return _reject_payload_shape(
+            "malformed_carrier_shape",
+            (
+                "The source-carried structured-tail carrier was not a mapping; "
+                "the lowerer cannot derive a payload kind or child sequence."
+            ),
+            {"carrier_type": type(structured_tail_substitution).__name__},
+        )
     _append_uk_effect_lowering_observation(
         lowering_rejections_out,
         rule_id=UK_SOURCE_CARRIED_STRUCTURED_TAIL_SUBSTITUTION_RULE_ID,
@@ -1569,6 +1597,68 @@ def lower_uk_source_carried_structured_tail_substitution(
             },
         )
         return []
+    payloads_raw = structured_tail_substitution.get("payloads")
+    if not isinstance(payloads_raw, (list, tuple)) or not payloads_raw:
+        return _reject_payload_shape(
+            "malformed_payload_sequence",
+            (
+                "The source-carried structured-tail carrier lacked a non-empty "
+                "ordered payload sequence; no child replacement may be invented."
+            ),
+            {
+                "payloads_type": type(payloads_raw).__name__,
+                "payloads_witness": str(payloads_raw)[:400],
+            },
+        )
+    payload_targets: list[LegalAddress] = []
+    for payload_index, payload in enumerate(payloads_raw):
+        if not isinstance(payload, Mapping):
+            return _reject_payload_shape(
+                "malformed_payload_shape",
+                (
+                    "A source-carried structured-tail payload was not a mapping; "
+                    "the lowerer cannot create a typed child replacement."
+                ),
+                {
+                    "payload_index": payload_index,
+                    "payload_type": type(payload).__name__,
+                    "payload_witness": str(payload)[:400],
+                },
+            )
+        for field_name in ("label", "text", "target_ref"):
+            field_value = payload.get(field_name)
+            if not isinstance(field_value, str) or not field_value.strip():
+                return _reject_payload_shape(
+                    "malformed_payload_field",
+                    (
+                        "A source-carried structured-tail payload carried a missing "
+                        f"or non-string {field_name!r} field; replay authority "
+                        "must remain withheld from the malformed carrier."
+                    ),
+                    {
+                        "payload_index": payload_index,
+                        "payload_field": field_name,
+                        "payload_field_type": type(field_value).__name__,
+                        "payload_field_witness": str(field_value)[:400],
+                        "payload_witness": str(payload)[:400],
+                    },
+                )
+        try:
+            payload_targets.append(_parse_affected_target(payload["target_ref"]))
+        except (TypeError, ValueError) as exc:
+            return _reject_payload_shape(
+                "malformed_payload_target",
+                (
+                    "A source-carried structured-tail payload carried a target "
+                    "reference that could not be converted to a LegalAddress."
+                ),
+                {
+                    "payload_index": payload_index,
+                    "payload_target_witness": str(payload["target_ref"])[:400],
+                    "exception_type": type(exc).__name__,
+                    "exception": str(exc),
+                },
+            )
     src = OperationSource(
         statute_id=effect.affecting_act_id,
         title=effect.affecting_title,
@@ -1576,8 +1666,9 @@ def lower_uk_source_carried_structured_tail_substitution(
         raw_text=extraction_witness.extracted_text,
     )
     ops: list[LegalOperation] = []
-    for payload_index, payload in enumerate(structured_tail_substitution["payloads"]):
-        payload_target = _parse_affected_target(str(payload["target_ref"]))
+    for payload_index, (payload, payload_target) in enumerate(
+        zip(payloads_raw, payload_targets, strict=True)
+    ):
         payload_kind = IRNodeKind.ITEM if payload_kind_raw == "item" else IRNodeKind.PARAGRAPH
         payload_node = IRNode(
             kind=payload_kind,

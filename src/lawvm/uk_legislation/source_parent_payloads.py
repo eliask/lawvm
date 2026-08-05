@@ -71,6 +71,9 @@ UK_SOURCE_CARRIED_STRUCTURED_TAIL_SUBSTITUTION_RULE_ID = (
 UK_SOURCE_CARRIED_STRUCTURED_TAIL_PAYLOAD_KIND_REJECTED_RULE_ID = (
     "uk_effect_source_carried_structured_tail_payload_kind_rejected"
 )
+UK_SOURCE_CARRIED_STRUCTURED_TAIL_PAYLOAD_SHAPE_REJECTED_RULE_ID = (
+    "uk_effect_source_carried_structured_tail_payload_shape_rejected"
+)
 UK_SOURCE_CARRIED_PARENT_QUOTED_CHILD_SUBSTITUTION_RULE_ID = (
     "uk_effect_source_carried_parent_quoted_child_substitution_lowered"
 )
