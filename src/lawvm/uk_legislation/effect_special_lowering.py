@@ -45,6 +45,7 @@ from lawvm.uk_legislation.source_parent_payloads import (
     UK_SOURCE_CARRIED_PARENT_QUOTED_CHILD_SUBSTITUTION_RULE_ID,
     UK_SOURCE_CARRIED_INSERTED_SUBSECTION_CHILD_RANGE_SUBSTITUTION_RULE_ID,
     UK_SOURCE_CARRIED_STRUCTURED_TAIL_SUBSTITUTION_RULE_ID,
+    UK_SOURCE_CARRIED_STRUCTURED_TAIL_PAYLOAD_KIND_REJECTED_RULE_ID,
 )
 from lawvm.uk_legislation.target_anchors import _target_anchor_eid
 from lawvm.uk_legislation.target_parser import _parse_affected_target
@@ -1212,6 +1213,36 @@ def lower_uk_source_carried_structured_tail_substitution(
             if key != "rule_id"
         },
     )
+    payload_kind_raw = structured_tail_substitution.get("payload_kind")
+    if not isinstance(payload_kind_raw, str) or payload_kind_raw not in {
+        "paragraph",
+        "item",
+    }:
+        payloads_raw = structured_tail_substitution.get("payloads")
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_SOURCE_CARRIED_STRUCTURED_TAIL_PAYLOAD_KIND_REJECTED_RULE_ID,
+            family="source_context_elaboration",
+            reason_code="unknown_payload_kind",
+            reason=(
+                "The source-carried structured-tail payload kind was absent or "
+                "outside the proved paragraph/item vocabulary; the lowerer "
+                "cannot default it to paragraph."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "payload_kind_type": type(payload_kind_raw).__name__,
+                "payload_kind_witness": str(payload_kind_raw)[:400],
+                "payload_count": (
+                    len(payloads_raw)
+                    if isinstance(payloads_raw, (list, tuple))
+                    else 0
+                ),
+            },
+        )
+        return []
     src = OperationSource(
         statute_id=effect.affecting_act_id,
         title=effect.affecting_title,
@@ -1221,11 +1252,7 @@ def lower_uk_source_carried_structured_tail_substitution(
     ops: list[LegalOperation] = []
     for payload_index, payload in enumerate(structured_tail_substitution["payloads"]):
         payload_target = _parse_affected_target(str(payload["target_ref"]))
-        payload_kind = (
-            IRNodeKind.ITEM
-            if str(structured_tail_substitution.get("payload_kind") or "") == "item"
-            else IRNodeKind.PARAGRAPH
-        )
+        payload_kind = IRNodeKind.ITEM if payload_kind_raw == "item" else IRNodeKind.PARAGRAPH
         payload_node = IRNode(
             kind=payload_kind,
             label=str(payload["label"]),

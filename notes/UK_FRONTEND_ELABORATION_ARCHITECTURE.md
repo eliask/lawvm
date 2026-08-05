@@ -2451,3 +2451,13 @@ missing fields, unknown IR kinds, and non-mapping carriers remain a blocking
 with the bounded carrier witness.  Valid paragraph/item/schedule sibling
 inserts are byte-stable, while malformed carriers cannot invent a structural
 payload or replay target.
+
+### v192 structured-tail payload kinds fail closed (2026-08-05)
+
+The source-carried structured-tail lowerer now validates its proved
+``paragraph``/``item`` payload-kind carrier before constructing child replace
+operations.  A missing or unknown kind remains a blocking
+``uk_effect_source_carried_structured_tail_payload_kind_rejected`` residual
+with the bounded value witness; it can no longer be coerced into a paragraph
+and thereby cross a parent/child granularity boundary.  Existing subsection
+paragraph and schedule item source forms retain their prior operations.
