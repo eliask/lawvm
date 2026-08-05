@@ -1133,6 +1133,57 @@ def test_replay_blocks_coercive_table_routing_witnesses(
     assert detail["strict_disposition"] == "block"
 
 
+@pytest.mark.parametrize(
+    ("field_name", "bad_value"),
+    (
+        ("match_text", 1),
+        ("relating_text", False),
+        ("source_deictic_antecedent_id", 2),
+        ("source_table_witness_text", 3),
+    ),
+)
+def test_replay_blocks_coercive_table_preimage_text_witnesses(
+    field_name: str, bad_value: object
+) -> None:
+    """Preimage/context text must remain typed before table resolution."""
+
+    selector: dict[str, object] = {
+        "selector_mode": "unique_column_text",
+        "match_scope": "full_cell",
+        "match_text": "old",
+        "relating_text": "old",
+        "source_deictic_antecedent_id": "source-antecedent",
+        "source_table_witness_text": "source witness",
+        "source_names_containing_target": True,
+        "allow_unique_descendant_table": True,
+    }
+    selector[field_name] = bad_value
+    op = LegalOperation(
+        op_id=f"uk-test-coercive-table-preimage-text-{field_name}",
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("section", "159"), ("subsection", "5"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="old", occurrence=0),
+            replacement="updated",
+        ),
+        source=_source(),
+        sequence=1,
+        provenance_tags=(f"table_cell_selector:{json.dumps(selector)}",),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(_table_cell_statute(), [op], adjudications_out=adjudications)
+
+    assert replayed == _table_cell_statute()
+    assert len(adjudications) == 1
+    detail = adjudications[0].detail
+    assert adjudications[0].kind == "uk_replay_malformed_provenance_selector"
+    assert detail["reason"] == f"invalid_typed_shape:{field_name}_not_string"
+    assert detail["selector_field"] == field_name
+    assert detail["strict_disposition"] == "block"
+
+
 def test_replay_blocks_malformed_fragment_substitution_note() -> None:
     """A corrupt fragment carrier cannot disappear into the primary text path."""
 
