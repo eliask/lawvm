@@ -9,6 +9,7 @@ from typing import Any, cast
 import pytest
 
 import lawvm.uk_legislation.commencement as commencement_mod
+import lawvm.uk_legislation.effect_table_lowering as effect_table_lowering_mod
 import lawvm.uk_legislation.replay_target_lookup as replay_target_lookup_mod
 import lawvm.uk_legislation.table_selectors as table_selectors_mod
 import lawvm.uk_legislation.uk_amendment_replay as uk_replay_mod
@@ -45095,6 +45096,116 @@ def test_compile_source_parent_column_at_end_list_rows_insert() -> None:
         and record["blocking"] is False
         for record in lowering_records
     )
+    assert not any(
+        record["rule_id"]
+        == "uk_effect_table_entry_row_selector_numeric_witness_rejected"
+        for record in lowering_records
+    )
+
+
+@pytest.mark.parametrize(
+    ("selector", "invalid_field", "invalid_raw"),
+    [
+        (
+            {
+                "rule_id": "uk_effect_table_entry_row_insert",
+                "selector_mode": "column_entry",
+                "direction": "after",
+                "column_index": 1,
+                "entry_index": 1,
+                "relating_text": "anchor",
+                "source_payload_mode": "table_rows",
+                "source_table_entry_group_column_rule_id": (
+                    "uk_effect_table_entry_group_source_column_witness_recovered"
+                ),
+                "source_table_entry_group_column_index": "not-an-integer",
+            },
+            "source_table_entry_group_column_index",
+            "not-an-integer",
+        ),
+        (
+            {
+                "rule_id": "uk_effect_table_entry_row_insert",
+                "selector_mode": "column_entry",
+                "direction": "after",
+                "column_index": "0",
+                "entry_index": 1,
+                "relating_text": "anchor",
+                "source_payload_mode": "column_entry_list_rows",
+            },
+            "column_index",
+            "0",
+        ),
+        (
+            {
+                "rule_id": "uk_effect_table_entry_row_insert",
+                "selector_mode": "selected_columns_entry",
+                "direction": "after",
+                "column_index": 1,
+                "column_indices": (1, "not-an-integer"),
+                "entry_index": 1,
+                "relating_text": "anchor",
+                "source_payload_mode": "selected_columns_entry_list_rows",
+            },
+            "column_indices",
+            "(1, 'not-an-integer')",
+        ),
+    ],
+)
+def test_compile_table_row_insert_rejects_malformed_numeric_selector_witness(
+    monkeypatch: pytest.MonkeyPatch,
+    selector: dict[str, object],
+    invalid_field: str,
+    invalid_raw: str,
+) -> None:
+    """Malformed selector geometry cannot reach payload construction."""
+    monkeypatch.setattr(
+        effect_table_lowering_mod,
+        "_uk_table_entry_row_insert_selector",
+        lambda **_kwargs: dict(selector),
+    )
+    extracted_el = ET.fromstring("<P3><Text>table insertion</Text></P3>")
+    effect = UKEffectRecord(
+        effect_id="uk_test_malformed_table_row_selector_numeric_witness",
+        effect_type="words inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2024-01-01",
+        affected_uri="/id/ukpga/1970/9/section/98",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="1970",
+        affected_number="9",
+        affected_provisions="s. 98 Table",
+        affecting_uri="/id/ukpga/2024/1",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2024",
+        affecting_number="1",
+        affecting_provisions="Sch. 1 para. 1",
+        affecting_title="Test Amendment Act",
+        in_force_dates=[{"date": "2024-01-01", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+        source_root=extracted_el,
+    )
+
+    assert ops == []
+    matching = [
+        record
+        for record in lowering_records
+        if record.get("rule_id")
+        == "uk_effect_table_entry_row_selector_numeric_witness_rejected"
+    ]
+    assert len(matching) == 1
+    assert matching[0]["blocking"] is True
+    assert matching[0]["reason_code"] == "invalid_table_selector_numeric_witness"
+    assert matching[0]["selector_numeric_field"] == invalid_field
+    assert matching[0]["selector_numeric_witness_raw"] == invalid_raw
 
 
 def test_compile_source_parent_column_at_end_flattened_list_blocks() -> None:
