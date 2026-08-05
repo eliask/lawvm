@@ -111,10 +111,19 @@ _SELECTOR_ANCHOR_PAIR_FIELDS = frozenset(
 # value select a different child or insertion direction.
 _SELECTOR_STRING_FIELDS = frozenset(
     {
+        "source_deictic_antecedent_kind",
+        "source_deictic_reference",
+        "source_entry_instruction_rule_id",
+        "source_parent_id",
+        "source_parent_mode",
+        "source_parent_rule_id",
+        "source_relating_anchor_preimage_rule_id",
         "source_table_alias_match_context",
         "source_table_alias_match_mode",
         "source_table_alias_match_stem",
         "source_table_alias_rule_id",
+        "source_table_mode",
+        "source_table_witness_id",
         "table_child_anchor_kind",
         "table_child_anchor_label",
         "table_child_insert_direction",
