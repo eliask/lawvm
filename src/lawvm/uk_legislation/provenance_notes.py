@@ -99,11 +99,43 @@ _SELECTOR_BOOLEAN_FIELDS = frozenset(
 
 # These source-owned counters gate selector resolution or a physical-table
 # claim. JSON booleans must not cross this waist as integers (``bool`` is an
-# ``int`` subclass in Python). ``expected_table_count`` retains the historical
-# literal ``"1"`` compatibility carrier accepted by its replay comparison;
-# other fields are emitted and consumed as JSON integers.
-_SELECTOR_INTEGER_FIELDS = frozenset({"anchor_ordinal", "expected_table_count"})
-_SELECTOR_INTEGER_STRING_COMPAT_FIELDS = frozenset({"expected_table_count"})
+# ``int`` subclass in Python).  The table/schedule lowerers have emitted
+# unsigned digit strings for a few legacy carriers, so those strings remain
+# admissible here and are still decoded by the phase-local integer helpers.
+# ``expected_table_count`` retains its historical literal ``"1"`` compatibility
+# carrier accepted by its replay comparison.
+_SELECTOR_INTEGER_FIELDS = frozenset(
+    {
+        "after_column_index",
+        "anchor_ordinal",
+        "before_column_index",
+        "beginning_insert_index",
+        "column_index",
+        "entry_index",
+        "expected_table_count",
+        "relation_column_index",
+        "row_index",
+        "row_number",
+        "source_table_column_index",
+        "source_table_entry_group_column_index",
+        "source_table_row_number",
+    }
+)
+_SELECTOR_INTEGER_STRING_COMPAT_FIELDS = frozenset(
+    {
+        "after_column_index",
+        "before_column_index",
+        "beginning_insert_index",
+        "column_index",
+        "entry_index",
+        "relation_column_index",
+        "row_index",
+        "row_number",
+        "source_table_column_index",
+        "source_table_entry_group_column_index",
+        "source_table_row_number",
+    }
+)
 
 # Selected-column table selectors carry a source-owned column scope and, for
 # live-column recovery, a source-column → live-column correspondence.  Both
@@ -268,13 +300,21 @@ def _selector_integer_shape_error(
         if field_name not in payload:
             continue
         value = payload[field_name]
-        if isinstance(value, bool) or (
-            not isinstance(value, int)
-            and not (
-                field_name in _SELECTOR_INTEGER_STRING_COMPAT_FIELDS
-                and value == "1"
-            )
+        if isinstance(value, bool) or isinstance(value, float) or isinstance(
+            value, (list, tuple, dict)
         ):
+            return field_name, _selector_field_raw_witness(value)
+        if isinstance(value, int):
+            continue
+        if field_name in _SELECTOR_INTEGER_STRING_COMPAT_FIELDS and isinstance(
+            value, str
+        ):
+            normalized = value.strip()
+            if normalized and normalized.isascii() and normalized.isdigit():
+                continue
+        if field_name == "expected_table_count" and value == "1":
+            continue
+        if not isinstance(value, int):
             return field_name, _selector_field_raw_witness(value)
     return None
 
