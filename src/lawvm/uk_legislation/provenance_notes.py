@@ -214,6 +214,7 @@ _SELECTOR_STRING_FIELDS = frozenset(
 _SELECTOR_STRING_LIST_FIELDS = frozenset(
     {
         "anchors",
+        "entry_labels",
         "relating_texts",
         "replacement_texts",
         "row_anchor_texts",

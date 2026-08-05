@@ -1183,6 +1183,7 @@ def test_replay_blocks_coercive_table_geometry_string_witnesses(
 @pytest.mark.parametrize(
     ("field_name", "bad_value", "reason"),
     (
+        ("entry_labels", [False], "entry_labels_item_not_string"),
         ("relating_texts", [False], "relating_texts_item_not_string"),
         ("row_anchor_texts", [0], "row_anchor_texts_item_not_string"),
         ("source_payload_entries", [False], "source_payload_entries_item_not_string"),
@@ -1204,6 +1205,7 @@ def test_replay_blocks_coercive_table_geometry_string_lists(
         "source_names_table": True,
         "target": "section:1",
         "row_anchor_texts": ["0"],
+        "entry_labels": ["0"],
         "source_payload_entries": ["payload"],
     }
     selector[field_name] = bad_value
