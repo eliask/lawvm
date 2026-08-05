@@ -436,6 +436,21 @@ process, 3.17 GiB peak RSS) under an 8 GiB/400% cgroup; the exact-head cProfile 
 cross-statute benchmark already completed safely with eight bounded workers, so no
 cross-amendment parallelism or speculative optimization is authorized by this evidence.
 
+### Deferred-commencement scan follow-up (2026-08-05; `796f9d3ca`)
+
+The next current-head profile found a real repeated-work blocker in
+`1734/4-000`: every replay rebuilt the same typed deferred-commencement witness
+scan over the archived source corpus. The batch resolver now reuses the
+source-owned witness index (the index stores only typed witnesses, never XML
+roots) and clears the existing short-lived `id(tree)` metadata caches around
+its scan. A real `lawvm bench --statute 1734/4-000 --mode legal_pit` run measured
+one shared setup warm-up at `19.30s`, followed by an `8.0s` replay row; the hard
+replay gate passed. The materialized-text SHA-256 remained
+`7e992e2a1ca06cce23f0ef6b8b14a73539d629fac797b20d2749fd92f5518a60`, with
+`12,777` findings and `1,197` write receipts, matching the pre-index run. The
+warm-up is reported separately from each row timer and is inherited by bounded
+forked workers; no legal-state or evidence accounting is removed.
+
 ### Dominant fallback witness: chapter-payload ownership (2025/303)
 
 The highest-impact `undecodable insertion continuation` family is not uniformly a
