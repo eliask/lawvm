@@ -116,6 +116,7 @@ _SELECTOR_STRING_FIELDS = frozenset(
         "anchor",
         "anchor_child_kind",
         "anchor_child_label",
+        "anchor_entry_label",
         "anchor_text",
         "connector_text",
         "direction",
@@ -133,6 +134,9 @@ _SELECTOR_STRING_FIELDS = frozenset(
         "relating_text",
         "row_index_mode",
         "source_anchor_form",
+        "source_anchor_normalized_text",
+        "source_anchor_rule_id",
+        "source_anchor_text",
         "source_antecedent_id",
         "source_antecedent_text",
         "source_deictic_antecedent_kind",
@@ -155,12 +159,29 @@ _SELECTOR_STRING_FIELDS = frozenset(
         "source_table_mode",
         "source_table_witness_id",
         "source_table_witness_text",
+        "source_context",
+        "source_context_rule_id",
+        "source_construct_rule_id",
+        "source_column_preservation_rule_id",
         "source_payload_mode",
+        "source_payload_element_id",
+        "source_payload_shape",
         "source_inserted_text",
         "source_parent_instruction",
+        "source_reference_group_act",
+        "source_reference_group_text",
         "source_selector_mode",
         "source_row_id",
         "source_row_text",
+        "source_sibling_id",
+        "source_sibling_label",
+        "source_table_section",
+        "table_carrier_rule_id",
+        "table_carrier_source",
+        "table_column_text_action",
+        "table_label",
+        "original_target",
+        "preimage_mode",
         "selector_mode",
         "table_column_entry_action",
         "table_child_anchor_kind",
@@ -169,12 +190,20 @@ _SELECTOR_STRING_FIELDS = frozenset(
     }
 )
 
-# Schedule-list repeal/replacement selectors carry several source-named
-# entries as arrays.  Replay used to stringify each member before resolving
-# it, so a numeric/boolean member could silently become a live anchor.  Keep
-# the list container and every member typed before the selector reaches the
-# schedule replay mixin.
-_SELECTOR_STRING_LIST_FIELDS = frozenset({"anchors", "replacement_texts"})
+# Table and schedule selectors carry several source-named entries as arrays.
+# Replay used to stringify each member before resolving it, so a
+# numeric/boolean member could silently become a live row or schedule anchor.
+# Keep the list container and every member typed before the selector reaches a
+# replay resolver.
+_SELECTOR_STRING_LIST_FIELDS = frozenset(
+    {
+        "anchors",
+        "relating_texts",
+        "replacement_texts",
+        "row_anchor_texts",
+        "source_payload_entries",
+    }
+)
 
 
 def _selector_field_raw_witness(value: object) -> str:
