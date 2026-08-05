@@ -2621,3 +2621,14 @@ residual with a bounded witness.  The existing payload-shape residual remains
 distinct for malformed source geometry or ordered labels; valid range and
 at-end insertions are unchanged, while malformed compatibility carriers cannot
 crash or synthesize a sibling range anchor through coercion.
+
+### v207 schedule-list selectors fail closed (2026-08-05)
+
+The schedule-list insertion lowerer now validates each source-owned selector
+before merging parent context or constructing schedule-entry operations.  A
+non-mapping selector, missing/non-string required placement field, or unknown
+direction produces a blocking
+``uk_effect_schedule_list_entry_selector_shape_rejected`` residual with a
+bounded witness.  Valid schedule and local-list insertions remain unchanged;
+malformed selector carriers cannot crash, default a direction, or turn a
+coerced anchor into replay authority.

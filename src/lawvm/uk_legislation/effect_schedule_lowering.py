@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace as dc_replace
 import json
 from lxml import etree as ET
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource, TextPatchSpec, TextSelector
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
@@ -76,6 +77,9 @@ from lawvm.core.quirks_disposition import QuirksDisposition
 
 
 _UK_SCHEDULE_LIST_ENTRY_TABLE_ROWS_RULE_ID = "uk_effect_schedule_list_entry_table_rows_lowered"
+_UK_SCHEDULE_LIST_ENTRY_SELECTOR_SHAPE_REJECTED_RULE_ID = (
+    "uk_effect_schedule_list_entry_selector_shape_rejected"
+)
 _UK_SCHEDULE_WORDS_BEFORE_TABLE_SIBLING_DEFERRED_RULE_ID = (
     "uk_effect_schedule_words_before_table_substitution_sibling_deferred_to_base"
 )
@@ -675,6 +679,78 @@ def try_lower_schedule_list_entry_mutation(
     original_targets_str: list[str],
     lowering_rejections_out: Optional[list[dict[str, Any]]],
 ) -> UKScheduleBatchLoweringResult:
+    def _reject_selector_shape(
+        selector: object,
+        *,
+        reason_code: str,
+        detail: dict[str, Any],
+    ) -> UKScheduleBatchLoweringResult:
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=_UK_SCHEDULE_LIST_ENTRY_SELECTOR_SHAPE_REJECTED_RULE_ID,
+            family="source_schedule_list_entry_elaboration",
+            reason_code=reason_code,
+            reason=(
+                "The source-proved schedule-list selector did not carry the "
+                "typed placement fields required for a bounded sibling "
+                "mutation; no default direction or anchor may be invented."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "selector_witness": str(selector)[:400],
+                **detail,
+            },
+        )
+        return UKScheduleBatchLoweringResult(handled=True)
+
+    def _validate_selector(
+        selector: object,
+    ) -> Optional[UKScheduleBatchLoweringResult]:
+        if not isinstance(selector, Mapping):
+            return _reject_selector_shape(
+                selector,
+                reason_code="malformed_selector_shape",
+                detail={"selector_type": type(selector).__name__},
+            )
+        selector_map = cast(Mapping[str, Any], selector)
+        for field_name in (
+            "direction",
+            "anchor_text",
+            "inserted_text",
+            "target_ref",
+            "target",
+        ):
+            field_value = selector_map.get(field_name)
+            if not isinstance(field_value, str) or not field_value.strip():
+                if field_name == "anchor_text" and isinstance(field_value, str):
+                    continue
+                return _reject_selector_shape(
+                    selector,
+                    reason_code="malformed_selector_field",
+                    detail={
+                        "selector_field": field_name,
+                        "selector_field_type": type(field_value).__name__,
+                        "selector_field_witness": str(field_value)[:400],
+                    },
+                )
+        if selector_map["direction"] not in {
+            "before",
+            "after",
+            "alphabetical",
+            "beginning",
+        }:
+            return _reject_selector_shape(
+                selector,
+                reason_code="unknown_selector_direction",
+                detail={
+                    "selector_field": "direction",
+                    "selector_field_witness": str(selector_map["direction"])[:400],
+                },
+            )
+        return None
+
     words_before_table_result = _try_lower_schedule_words_before_table_substitution(
         effect=effect,
         action=action,
@@ -701,6 +777,13 @@ def try_lower_schedule_list_entry_mutation(
         if action == "insert" and not heading_facet_target
         else None
     )
+    selector_rejection = (
+        _validate_selector(schedule_list_entry_selector)
+        if schedule_list_entry_selector is not None
+        else None
+    )
+    if selector_rejection is not None:
+        return selector_rejection
     source_parent_schedule_entry_insert = (
         _source_parent_instruction_with_payload(
             extracted_el=extracted_el,
@@ -717,6 +800,13 @@ def try_lower_schedule_list_entry_mutation(
             target=target,
             extracted_text=source_parent_schedule_entry_insert["combined_text"],
         )
+        selector_rejection = (
+            _validate_selector(schedule_list_entry_selector)
+            if schedule_list_entry_selector is not None
+            else None
+        )
+        if selector_rejection is not None:
+            return selector_rejection
         if schedule_list_entry_selector is not None:
             schedule_list_entry_selector = {
                 **schedule_list_entry_selector,
@@ -738,6 +828,13 @@ def try_lower_schedule_list_entry_mutation(
             extracted_text=source_previous_that_entry_insert["combined_text"],
             allow_local_paragraph_carrier=True,
         )
+        selector_rejection = (
+            _validate_selector(schedule_list_entry_selector)
+            if schedule_list_entry_selector is not None
+            else None
+        )
+        if selector_rejection is not None:
+            return selector_rejection
         if schedule_list_entry_selector is not None:
             schedule_list_entry_selector = {
                 **schedule_list_entry_selector,
