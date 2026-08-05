@@ -84,6 +84,8 @@ from lawvm.uk_legislation.oracle_suspect_claim import (
     claim_from_dict as _oracle_suspect_claim_from_dict,
     validated_oracle_suspect_eids as _validated_oracle_suspect_eids,
     ORACLE_SUSPECT_CLAIM_KIND as _ORACLE_SUSPECT_CLAIM_KIND,
+    ORACLE_SUSPECT_CLAIM_STORE_RESIDUAL_RULE_ID as _ORACLE_SUSPECT_CLAIM_STORE_RESIDUAL_RULE_ID,
+    OracleSuspectClaim as _OracleSuspectClaim,
 )
 from lawvm.core.semantic_types import StructuralAction as _StructuralAction
 from lawvm.uk_legislation.source_state import (
@@ -136,6 +138,43 @@ def _oracle_suspect_claim_path(statute_id: str) -> Path:
     return _ORACLE_SUSPECT_CLAIMS_DIR / f"{stem}.json"
 
 
+def _oracle_suspect_claim_store_residual(
+    *,
+    statute_id: str,
+    source_path: Path,
+    reason_code: str,
+    reason: str,
+    raw_preview: object,
+    row_index: Optional[int] = None,
+    exception: Optional[BaseException] = None,
+) -> dict[str, Any]:
+    """Project one malformed compare-only claim-store unit as evidence.
+
+    Oracle-suspect claims never authorize replay, but their persistence lane is
+    still an input boundary.  Keep malformed roots/rows visible in the bench
+    diagnostic sidecar instead of treating them as an empty claim set.
+    """
+    detail: dict[str, Any] = {
+        "statute_id": statute_id,
+        "source_path": str(source_path),
+        "reason_code": reason_code,
+        "raw_preview": repr(raw_preview)[:400],
+    }
+    if row_index is not None:
+        detail["row_index"] = row_index
+    if exception is not None:
+        detail["exception_type"] = type(exception).__name__
+        detail["exception_message"] = str(exception)[:300]
+    return diagnostic_detail(
+        rule_id=_ORACLE_SUSPECT_CLAIM_STORE_RESIDUAL_RULE_ID,
+        family="oracle_suspect_claim_store",
+        phase="benchmark_compare",
+        reason=reason,
+        blocking=False,
+        **detail,
+    )
+
+
 def _resolve_oracle_suspect_eids(
     statute_id: str,
     ops: Sequence[Any],
@@ -157,18 +196,140 @@ def _resolve_oracle_suspect_eids(
     if not path.exists():
         return set()
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
+        raw_text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        if validations_out is not None:
+            validations_out.append(
+                _oracle_suspect_claim_store_residual(
+                    statute_id=statute_id,
+                    source_path=path,
+                    reason_code="uk_oracle_suspect_claim_store_read_error",
+                    reason=(
+                        "oracle_suspect claim store could not be read; no claim "
+                        "was admitted to the comparison surface"
+                    ),
+                    raw_preview="",
+                    exception=exc,
+                )
+            )
         return set()
-    rows = payload.get("claims") if isinstance(payload, dict) else None
+    try:
+        payload = json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        if validations_out is not None:
+            validations_out.append(
+                _oracle_suspect_claim_store_residual(
+                    statute_id=statute_id,
+                    source_path=path,
+                    reason_code="uk_oracle_suspect_claim_store_json_decode",
+                    reason=(
+                        "oracle_suspect claim store is not valid JSON; no claim "
+                        "was admitted to the comparison surface"
+                    ),
+                    raw_preview=raw_text,
+                    exception=exc,
+                )
+            )
+        return set()
+    if not isinstance(payload, dict):
+        if validations_out is not None:
+            validations_out.append(
+                _oracle_suspect_claim_store_residual(
+                    statute_id=statute_id,
+                    source_path=path,
+                    reason_code="uk_oracle_suspect_claim_store_root_not_object",
+                    reason=(
+                        "oracle_suspect claim store root is not an object; no "
+                        "claim was admitted to the comparison surface"
+                    ),
+                    raw_preview=payload,
+                )
+            )
+        return set()
+    if "claims" not in payload:
+        if validations_out is not None:
+            validations_out.append(
+                _oracle_suspect_claim_store_residual(
+                    statute_id=statute_id,
+                    source_path=path,
+                    reason_code="uk_oracle_suspect_claim_store_claims_field_missing",
+                    reason=(
+                        "oracle_suspect claim store has no claims field; no claim "
+                        "was admitted to the comparison surface"
+                    ),
+                    raw_preview=payload,
+                )
+            )
+        return set()
+    rows = payload["claims"]
     if not isinstance(rows, list):
+        if validations_out is not None:
+            validations_out.append(
+                _oracle_suspect_claim_store_residual(
+                    statute_id=statute_id,
+                    source_path=path,
+                    reason_code="uk_oracle_suspect_claim_store_claims_field_not_list",
+                    reason=(
+                        "oracle_suspect claim store claims field is not a list; "
+                        "no claim was admitted to the comparison surface"
+                    ),
+                    raw_preview=rows,
+                )
+            )
         return set()
-    claims = [
-        _oracle_suspect_claim_from_dict(row)
-        for row in rows
-        if isinstance(row, dict)
-        and str(row.get("claim_kind") or "") == _ORACLE_SUSPECT_CLAIM_KIND
-    ]
+    claims: list[_OracleSuspectClaim] = []
+    for row_index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            if validations_out is not None:
+                validations_out.append(
+                    _oracle_suspect_claim_store_residual(
+                        statute_id=statute_id,
+                        source_path=path,
+                        reason_code="uk_oracle_suspect_claim_store_row_not_object",
+                        reason=(
+                            "oracle_suspect claim row is not an object; the row "
+                            "was retained as a residual and not admitted"
+                        ),
+                        raw_preview=row,
+                        row_index=row_index,
+                    )
+                )
+            continue
+        row_mapping = cast(dict[str, object], row)
+        if str(row_mapping.get("claim_kind") or "") != _ORACLE_SUSPECT_CLAIM_KIND:
+            if validations_out is not None:
+                validations_out.append(
+                    _oracle_suspect_claim_store_residual(
+                        statute_id=statute_id,
+                        source_path=path,
+                        reason_code="uk_oracle_suspect_claim_store_unknown_claim_kind",
+                        reason=(
+                            "oracle_suspect claim store row names an unknown or "
+                            "different claim kind; the row was not admitted"
+                        ),
+                        raw_preview=row,
+                        row_index=row_index,
+                    )
+                )
+            continue
+        try:
+            claims.append(_oracle_suspect_claim_from_dict(row_mapping))
+        except (KeyError, TypeError, ValueError) as exc:
+            if validations_out is not None:
+                validations_out.append(
+                    _oracle_suspect_claim_store_residual(
+                        statute_id=statute_id,
+                        source_path=path,
+                        reason_code="uk_oracle_suspect_claim_store_deserialization_error",
+                        reason=(
+                            "oracle_suspect claim row failed typed deserialization; "
+                            "the row was retained as a residual and not admitted"
+                        ),
+                        raw_preview=row,
+                        row_index=row_index,
+                        exception=exc,
+                    )
+                )
     if not claims:
         return set()
     repeal_op_target_eids = {
@@ -2713,6 +2874,7 @@ def _score_statute(
                     ops,
                     parsed_effects_for_statute or (),
                     oracle_eids,
+                    validations_out=effect_diagnostics,
                 )
                 replay_compare_eids, oracle_compare_eids = normalize_uk_replay_compare_eids(
                     replayed_eids,

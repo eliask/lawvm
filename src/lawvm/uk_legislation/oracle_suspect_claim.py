@@ -37,6 +37,7 @@ Contract (mirrors the house style — ``source_feed_reconciliation_claim`` /
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from collections.abc import Mapping
 from typing import Any, Iterable, Optional
 
 from lawvm.uk_legislation.phase_discipline import UK_PHASE_EFFECT_METADATA_FRONTEND
@@ -52,6 +53,12 @@ CLAIM_REJECTED_FEED_NOT_APPLIED_RULE_ID = (
 )
 CLAIM_REJECTED_ORACLE_ABSENT_RULE_ID = (
     "uk_oracle_suspect_claim_rejected_oracle_absent"
+)
+# Persisted oracle-suspect rows live on the compare/evidence plane.  A malformed
+# row is therefore retained as a store residual rather than being allowed to
+# abort the benchmark or silently disappear from the claim accounting.
+ORACLE_SUSPECT_CLAIM_STORE_RESIDUAL_RULE_ID = (
+    "uk_oracle_suspect_claim_store_residual"
 )
 
 
@@ -125,21 +132,68 @@ class OracleSuspectClaimValidation:
         return row
 
 
-def claim_from_dict(row: Any) -> OracleSuspectClaim:
-    """Build a claim carrier from a mapping row (plain deserializer, no validation)."""
-    get = row.get
-    raw_eids = get("suspect_eids") or ()
-    suspect_eids = tuple(str(e) for e in raw_eids if str(e or "").strip())
+def _claim_text(
+    row: Mapping[str, object],
+    key: str,
+    *,
+    default: str = "",
+) -> str:
+    """Read a persisted claim text field without changing its value by coercion."""
+    value = row.get(key)
+    if value is None:
+        return default
+    if not isinstance(value, str):
+        raise ValueError(
+            f"{key} must be a string when present; got {type(value).__name__}"
+        )
+    return value
+
+
+def claim_from_dict(row: Mapping[str, object]) -> OracleSuspectClaim:
+    """Build a claim carrier from a mapping row (plain deserializer, no validation).
+
+    ``suspect_eids`` is a semantic collection, not a stringly-typed list.  Keep
+    malformed carriers rejectable at the persistence boundary so a mapping,
+    scalar, boolean, or numeric member cannot become a different oracle claim
+    through ``str(...)`` coercion.
+    """
+    if not isinstance(row, Mapping):
+        raise TypeError(
+            "oracle_suspect claim row must be a mapping; "
+            f"got {type(row).__name__}"
+        )
+    raw_eids = row.get("suspect_eids")
+    if raw_eids is None:
+        suspect_eids = ()
+    elif isinstance(raw_eids, (list, tuple)):
+        parsed_eids: list[str] = []
+        for index, eid in enumerate(raw_eids):
+            if not isinstance(eid, str):
+                raise ValueError(
+                    "suspect_eids entries must be strings; "
+                    f"index {index} has {type(eid).__name__}"
+                )
+            if not eid.strip():
+                raise ValueError(
+                    f"suspect_eids entry at index {index} must be non-blank"
+                )
+            parsed_eids.append(eid)
+        suspect_eids = tuple(parsed_eids)
+    else:
+        raise ValueError(
+            "suspect_eids must be a list or tuple of strings; "
+            f"got {type(raw_eids).__name__}"
+        )
     return OracleSuspectClaim(
-        claim_id=str(get("claim_id") or ""),
-        claim_kind=str(get("claim_kind") or ""),
-        statute_id=str(get("statute_id") or ""),
-        effect_id=str(get("effect_id") or ""),
+        claim_id=_claim_text(row, "claim_id"),
+        claim_kind=_claim_text(row, "claim_kind"),
+        statute_id=_claim_text(row, "statute_id"),
+        effect_id=_claim_text(row, "effect_id"),
         suspect_eids=suspect_eids,
-        affected_target=str(get("affected_target") or ""),
-        rationale=str(get("rationale") or ""),
-        claimant=str(get("claimant") or ""),
-        claim_status=str(get("claim_status") or "proposed"),
+        affected_target=_claim_text(row, "affected_target"),
+        rationale=_claim_text(row, "rationale"),
+        claimant=_claim_text(row, "claimant"),
+        claim_status=_claim_text(row, "claim_status", default="proposed"),
     )
 
 
