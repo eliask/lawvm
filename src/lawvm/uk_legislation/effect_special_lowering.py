@@ -48,6 +48,7 @@ from lawvm.uk_legislation.source_parent_payloads import (
     UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_RULE_ID,
     UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_PAYLOAD_SHAPE_REJECTED_RULE_ID,
     UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_SIBLING_RULE_ID,
+    UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_CARRIER_SHAPE_REJECTED_RULE_ID,
     UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_PAYLOAD_SHAPE_REJECTED_RULE_ID,
     UK_SOURCE_CARRIED_PARENT_QUOTED_CHILD_SUBSTITUTION_RULE_ID,
     UK_SOURCE_CARRIED_PARENT_QUOTED_CHILD_SUBSTITUTION_PAYLOAD_SHAPE_REJECTED_RULE_ID,
@@ -1081,13 +1082,107 @@ def lower_uk_after_paragraph_insert_connector_sibling(
     extracted_el: Optional[ET._Element],
     extracted_text: Optional[str],
     sequence: int,
-    after_paragraph_connector: dict[str, Any],
+    after_paragraph_connector: Mapping[str, Any],
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     lowering_rejections_out: Optional[list[dict[str, Any]]],
 ) -> list[LegalOperation]:
     """Lower a connector-tail append plus one labelled paragraph insert."""
     rule_id = UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_SIBLING_RULE_ID
+    if not isinstance(after_paragraph_connector, Mapping):
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_CARRIER_SHAPE_REJECTED_RULE_ID,
+            family="source_context_elaboration",
+            reason_code="malformed_carrier_shape",
+            reason=(
+                "The source-proved connector-sibling carrier was not a mapping; "
+                "the lowerer cannot derive an anchor patch or sibling payload "
+                "without coercing an untyped value."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "carrier_type": type(after_paragraph_connector).__name__,
+                "carrier_witness": str(after_paragraph_connector)[:400],
+            },
+        )
+        return []
+    for field_name in ("anchor_target", "anchor_patch"):
+        field_value = after_paragraph_connector.get(field_name)
+        if not isinstance(field_value, str) or not field_value.strip():
+            _append_uk_effect_lowering_rejection(
+                lowering_rejections_out,
+                rule_id=UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_CARRIER_SHAPE_REJECTED_RULE_ID,
+                family="source_context_elaboration",
+                reason_code="malformed_carrier_field",
+                reason=(
+                    "The source-proved connector-sibling carrier carried a "
+                    f"missing or non-string {field_name!r} field; no anchor "
+                    "address or text patch may be synthesized from it."
+                ),
+                effect=effect,
+                extracted_el=extracted_el,
+                extracted_text=extracted_text,
+                detail={
+                    "carrier_field": field_name,
+                    "carrier_field_type": type(field_value).__name__,
+                    "carrier_field_witness": str(field_value)[:400],
+                    "carrier_witness": str(after_paragraph_connector)[:400],
+                },
+            )
+            return []
+    try:
+        anchor_target = _address_from_serialized_path(
+            after_paragraph_connector["anchor_target"]
+        )
+    except (TypeError, ValueError) as exc:
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_CARRIER_SHAPE_REJECTED_RULE_ID,
+            family="source_context_elaboration",
+            reason_code="malformed_anchor_target",
+            reason=(
+                "The source-proved connector-sibling carrier carried an anchor "
+                "target that could not be converted to a LegalAddress."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "anchor_target_witness": str(
+                    after_paragraph_connector["anchor_target"]
+                )[:400],
+                "exception_type": type(exc).__name__,
+                "exception": str(exc),
+                "carrier_witness": str(after_paragraph_connector)[:400],
+            },
+        )
+        return []
+    if not anchor_target.path or any(
+        not kind.strip() or not label.strip() for kind, label in anchor_target.path
+    ):
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_CARRIER_SHAPE_REJECTED_RULE_ID,
+            family="source_context_elaboration",
+            reason_code="malformed_anchor_target",
+            reason=(
+                "The source-proved connector-sibling carrier carried an anchor "
+                "target with no complete kind/label path."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "anchor_target_witness": str(
+                    after_paragraph_connector["anchor_target"]
+                )[:400],
+                "carrier_witness": str(after_paragraph_connector)[:400],
+            },
+        )
+        return []
     _append_uk_effect_lowering_observation(
         lowering_rejections_out,
         rule_id=rule_id,
@@ -1113,8 +1208,7 @@ def lower_uk_after_paragraph_insert_connector_sibling(
         effective=effect_witness.applicability.effective_date or "",
         raw_text=extraction_witness.extracted_text,
     )
-    anchor_target = _address_from_serialized_path(str(after_paragraph_connector["anchor_target"]))
-    anchor_patch_text = str(after_paragraph_connector["anchor_patch"])
+    anchor_patch_text = after_paragraph_connector["anchor_patch"]
     anchor_patch = TextPatchSpec(
         kind=TextPatchKindEnum.APPEND,
         selector=TextSelector(match_text="TEXT_END", occurrence=0),
