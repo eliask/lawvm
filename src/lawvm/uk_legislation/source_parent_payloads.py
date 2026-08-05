@@ -41,6 +41,9 @@ UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_ANCHOR_PATCH_KIND_REJECTED_RULE_ID = (
 UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_RULE_ID = (
     "uk_effect_after_paragraph_insert_single_label_lowered"
 )
+UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_PAYLOAD_SHAPE_REJECTED_RULE_ID = (
+    "uk_effect_after_paragraph_insert_single_label_payload_shape_rejected"
+)
 UK_AFTER_PARAGRAPH_INSERT_BLOCK_AMENDMENT_RULE_ID = (
     "uk_effect_after_paragraph_insert_block_amendment_lowered"
 )
@@ -1185,6 +1188,7 @@ def _source_after_paragraph_insert_single_label(
         "anchor_target": str(anchor_target),
         "source_row_label": row_label,
         "payload": {
+            "kind": IRNodeKind.PARAGRAPH.value,
             "label": target_label,
             "text": payload_text,
             "target_ref": target_ref,
