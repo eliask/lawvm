@@ -35,6 +35,7 @@ from lawvm.uk_legislation.manual_claim_store import (
     BUCKET_SAME_MOMENT,
     MANUAL_CLAIM_STORE_CLAIMS_FIELD_MISSING,
     MANUAL_CLAIM_STORE_CLAIMS_FIELD_NOT_LIST,
+    MANUAL_CLAIM_STORE_DESERIALIZATION_ERROR,
     MANUAL_CLAIM_STORE_JSON_DECODE,
     MANUAL_CLAIM_STORE_ROOT_NOT_OBJECT,
     MANUAL_CLAIM_STORE_ROW_NOT_OBJECT,
@@ -140,6 +141,31 @@ def test_unknown_kind_is_parked_not_dropped() -> None:
     assert len(loaded.store_residuals) == 1
     assert loaded.store_residuals[0].reason_code == MANUAL_CLAIM_STORE_UNKNOWN_CLAIM_KIND
     assert loaded.store_residuals[0].row_index == 0
+
+
+def test_loader_parks_malformed_typed_claim_and_keeps_valid_neighbour() -> None:
+    malformed = {
+        "claim_kind": "historical_table_effect",
+        "source_table_column_recovery_rule_id": (
+            "uk_effect_table_source_live_column_recovery"
+        ),
+        "source_table_column_recovery": [
+            {"source_column": "1", "live_column": 2},
+            {"source_column": 2, "live_column": 2},
+        ],
+    }
+    loaded = buckets_from_rows(
+        "ukpga/1988/1",
+        [_same_moment_dict(), malformed],
+    )
+
+    assert loaded.total_claims() == 1
+    assert len(loaded.same_moment_precedence_claims) == 1
+    assert len(loaded.store_residuals) == 1
+    residual = loaded.store_residuals[0]
+    assert residual.reason_code == MANUAL_CLAIM_STORE_DESERIALIZATION_ERROR
+    assert residual.row_index == 1
+    assert "source_table_column_recovery.source_column" in residual.detail
 
 
 def test_loader_accounts_malformed_rows_without_filtering_valid_claims(

@@ -1986,3 +1986,16 @@ together. This is evidence-only; it does not widen a mutation boundary,
 authorize replay, or suppress the existing conservative finding. The synthetic
 core and UK seam tests assert the full production path and keep the default-off
 replay output unchanged.
+
+### v149 authored manual-claim rows retain typed deserialization residuals (2026-08-05)
+
+The opt-in manual-claim store now treats recognized-but-malformed claim rows as
+evidence-plane residuals instead of allowing a deserializer exception to abort
+the whole statute load. A bad row remains parked with its row index, bounded
+raw preview, exception type, and field-specific reason; valid neighbouring rows
+still reach their ordinary claim validators. Historical table source/live
+column correspondences also require JSON integers at deserialization: numeric
+strings, booleans, floats, and nulls no longer become columns through
+``int(...)`` coercion. No residual row is placed in a compile bucket, so this
+change grants no replay authority and preserves the existing opt-in/default-off
+semantics.

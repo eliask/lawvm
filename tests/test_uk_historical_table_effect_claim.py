@@ -6,6 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from farchive import Farchive
+import pytest
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.uk_legislation.effects import UKSourceTableColumnRecovery
@@ -640,6 +641,23 @@ def test_source_live_column_recovery_is_fail_closed_for_unowned_shape() -> None:
     )
     assert not validation.validated
     assert validation.rule_id == CLAIM_REJECTED_SCHEMA_RULE_ID
+
+
+@pytest.mark.parametrize("bad_value", [True, "1", 1.0, None])
+def test_claim_deserializer_rejects_coercive_recovery_columns(bad_value: object) -> None:
+    row = _claim().to_dict()
+    row["source_table_column_recovery_rule_id"] = (
+        UK_TABLE_SOURCE_LIVE_COLUMN_RECOVERY_RULE_ID
+    )
+    row["source_table_column_recovery"] = [
+        {"source_column": bad_value, "live_column": 2},
+        {"source_column": 2, "live_column": 2},
+    ]
+
+    with pytest.raises(
+        ValueError, match=r"source_table_column_recovery\.source_column"
+    ):
+        claim_from_dict(row)
 
 
 class _Archive:
