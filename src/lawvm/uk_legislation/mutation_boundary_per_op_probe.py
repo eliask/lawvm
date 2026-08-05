@@ -155,6 +155,23 @@ def project_boundary_observation(
             "changed_paths": list(core_detail.get("changed_paths", ())),
             "out_of_boundary_paths": list(core_detail.get("out_of_boundary_paths", ())),
             "boundary_status": core_detail.get("boundary_status", "out_of_boundary"),
+            "action": str(core_detail.get("action") or ""),
+            "target": str(core_detail.get("target") or ""),
+            "operation_source_statute": str(
+                core_detail.get("operation_source_statute") or ""
+            ),
+            "allowed_mutation_regions": list(
+                core_detail.get("allowed_mutation_regions", ())
+            ),
+            "declared_migration_paths": list(
+                core_detail.get("declared_migration_paths", ())
+            ),
+            "declared_recovery_paths": list(
+                core_detail.get("declared_recovery_paths", ())
+            ),
+            "declared_editorial_projection_paths": list(
+                core_detail.get("declared_editorial_projection_paths", ())
+            ),
             "core_finding_kind": finding.kind,
         },
     )

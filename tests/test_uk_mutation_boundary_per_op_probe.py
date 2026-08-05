@@ -157,6 +157,14 @@ def test_projector_drains_seam_observation_for_out_of_boundary_diff() -> None:
     assert detail["quirks_disposition"] == "record"
     assert detail["boundary_status"] == "out_of_boundary"
     assert detail["op_id"] == op.op_id
+    assert detail["action"] == "text_patch"
+    assert detail["target"] == "chapter:1/section:1"
+    assert detail["allowed_mutation_regions"] == (
+        "chapter:1/section:1",
+    )
+    assert detail["declared_migration_paths"] == ()
+    assert detail["declared_recovery_paths"] == ()
+    assert detail["declared_editorial_projection_paths"] == ()
     assert adjudication.blocking is False
     assert adjudication.phase == "replay"
     assert adjudication.source_statute == "boundary/1"
