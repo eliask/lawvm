@@ -622,6 +622,37 @@ def test_separate_commencement_index_uses_bulk_internal_scan_when_available(monk
     assert witness.effective_date == dt.date(2021, 1, 1)
 
 
+def test_batched_separate_commencement_uses_typed_witness_index(monkeypatch) -> None:
+    class IndexOnlyCorpus:
+        def iter_source_bytes_for_internal_scan(self, *, min_year: int | None = None):
+            assert min_year is None
+            yield (
+                "2020/1",
+                _xml(
+                    "<body><section><num>1 §</num><content>"
+                    "Seuraavat lait tulevat voimaan 1 päivänä tammikuuta 2021: "
+                    "laki testistä (947/2018)."
+                    "</content></section></body>"
+                ),
+            )
+
+    metadata._separate_commencement_witness_index.cache_clear()
+    metadata._separate_commencement_witnesses_for_target.cache_clear()
+    monkeypatch.setattr("lawvm.finland.corpus.get_corpus", lambda: IndexOnlyCorpus())
+    try:
+        resolved = metadata.separate_commencement_law_witnesses_for_targets(
+            ("2018/947",)
+        )
+    finally:
+        metadata._separate_commencement_witness_index.cache_clear()
+        metadata._separate_commencement_witnesses_for_target.cache_clear()
+
+    rows = resolved["2018/947"]
+    assert len(rows) == 1
+    assert rows[0].commencement_statute_id == "2020/1"
+    assert rows[0].effective_date == dt.date(2021, 1, 1)
+
+
 def test_separate_commencement_target_scan_skips_unrelated_candidate_bytes(monkeypatch) -> None:
     class BulkScanCorpus(CorpusStore):
         def read_source(self, sid: str) -> bytes | None:
