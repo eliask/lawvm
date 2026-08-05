@@ -38,6 +38,9 @@ UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_RULE_ID = (
 UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_ANCHOR_PATCH_KIND_REJECTED_RULE_ID = (
     "uk_effect_after_paragraph_insert_labelled_series_anchor_patch_kind_rejected"
 )
+UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_PAYLOAD_SHAPE_REJECTED_RULE_ID = (
+    "uk_effect_after_paragraph_insert_labelled_series_payload_shape_rejected"
+)
 UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_RULE_ID = (
     "uk_effect_after_paragraph_insert_single_label_lowered"
 )

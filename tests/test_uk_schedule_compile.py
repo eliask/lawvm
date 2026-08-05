@@ -66511,6 +66511,113 @@ def test_compile_after_paragraph_labelled_series_rejects_unknown_anchor_patch_ki
     assert rejection["anchor_patch_kind_witness"] == str(anchor_patch_kind)
 
 
+@pytest.mark.parametrize(
+    ("carrier", "reason_code"),
+    [
+        ([], "malformed_carrier_shape"),
+        (
+            {
+                "anchor_patch_kind": "append_text_end",
+                "subsection": "6",
+                "anchor_label": "b",
+                "semicolon_target": "section:16/subsection:6/paragraph:b",
+                "payloads": (
+                    {"label": "c", "text": "text", "target_ref": "s. 16(6)(c)"},
+                ),
+            },
+            "malformed_carrier_field",
+        ),
+        (
+            {
+                "anchor_patch_kind": "append_text_end",
+                "section": "16",
+                "subsection": "6",
+                "anchor_label": "b",
+                "semicolon_target": "section:16/subsection:6/paragraph:b",
+                "payloads": None,
+            },
+            "malformed_payload_sequence",
+        ),
+        (
+            {
+                "anchor_patch_kind": "append_text_end",
+                "section": "16",
+                "subsection": "6",
+                "anchor_label": "b",
+                "semicolon_target": "section:16/subsection:6/paragraph:b",
+                "payloads": ("not-a-payload",),
+            },
+            "malformed_payload_shape",
+        ),
+        (
+            {
+                "anchor_patch_kind": "append_text_end",
+                "section": "16",
+                "subsection": "6",
+                "anchor_label": "b",
+                "semicolon_target": "section:16/subsection:6/paragraph:b",
+                "payloads": ({"label": "c", "text": "text", "target_ref": None},),
+            },
+            "malformed_payload_field",
+        ),
+        (
+            {
+                "anchor_patch_kind": "append_text_end",
+                "section": "16",
+                "subsection": "6",
+                "anchor_label": "b",
+                "semicolon_target": "section:16/subsection:6/paragraph:b",
+                "payloads": ({"label": "c", "text": "text", "target_ref": ""},),
+            },
+            "malformed_payload_field",
+        ),
+    ],
+)
+def test_compile_after_paragraph_labelled_series_rejects_malformed_carrier(
+    monkeypatch: pytest.MonkeyPatch,
+    carrier: object,
+    reason_code: str,
+) -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P3 xmlns="{_LEG_NS}" id="section-57-2-b-malformed-series-carrier">
+          <Pnumber>b</Pnumber>
+          <P3para><Text>b after paragraph (b), insert ; c text.</Text></P3para>
+        </P3>
+        """
+    )
+    effect = _minimal_uk_effect(
+        "uk_test_after_paragraph_labelled_series_malformed_carrier",
+        affecting_provisions="s. 57(2)(b)",
+        affected_provisions="s. 16(6)(c)-(c) and semicolon",
+    )
+    monkeypatch.setattr(
+        effect_compiler_mod,
+        "_source_after_paragraph_insert_labelled_series",
+        lambda **_kwargs: carrier,
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert ops == []
+    rejection = next(
+        row
+        for row in lowering_records
+        if row["rule_id"]
+        == "uk_effect_after_paragraph_insert_labelled_series_payload_shape_rejected"
+    )
+    assert rejection["blocking"] is True
+    assert rejection["phase"] == "lowering"
+    assert rejection["reason_code"] == reason_code
+    assert rejection["owner_phase"] == "typed_elaboration"
+
+
 def test_compile_after_paragraph_insert_full_stop_tail_replays_patch_and_siblings() -> None:
     extracted_el = ET.fromstring(
         f"""

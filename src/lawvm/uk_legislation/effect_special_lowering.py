@@ -40,6 +40,7 @@ from lawvm.uk_legislation.source_parent_payloads import (
     UK_AFTER_SECTION_SUBSECTION_RANGE_INSERT_PAYLOAD_SHAPE_REJECTED_RULE_ID,
     UK_AT_END_SECTION_SUBSECTION_INSERT_BLOCK_AMENDMENT_RULE_ID,
     UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_ANCHOR_PATCH_KIND_REJECTED_RULE_ID,
+    UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_PAYLOAD_SHAPE_REJECTED_RULE_ID,
     UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_RULE_ID,
     UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_RULE_ID,
     UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_PAYLOAD_SHAPE_REJECTED_RULE_ID,
@@ -261,12 +262,39 @@ def lower_uk_after_paragraph_insert_labelled_series(
     extracted_el: Optional[ET._Element],
     extracted_text: Optional[str],
     sequence: int,
-    after_paragraph_series: dict[str, Any],
+    after_paragraph_series: Mapping[str, Any],
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     lowering_rejections_out: Optional[list[dict[str, Any]]],
 ) -> list[LegalOperation]:
     """Lower a source-owned semicolon patch plus labelled paragraph inserts."""
+    def _reject_payload_shape(
+        reason_code: str,
+        reason: str,
+        detail: dict[str, Any],
+    ) -> list[LegalOperation]:
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_PAYLOAD_SHAPE_REJECTED_RULE_ID,
+            family="source_context_elaboration",
+            reason_code=reason_code,
+            reason=reason,
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={"carrier_witness": str(after_paragraph_series)[:400], **detail},
+        )
+        return []
+
+    if not isinstance(after_paragraph_series, Mapping):
+        return _reject_payload_shape(
+            "malformed_carrier_shape",
+            (
+                "The source-proved labelled-series carrier was not a mapping; "
+                "the lowerer cannot derive an anchor or payload sequence from it."
+            ),
+            {"carrier_type": type(after_paragraph_series).__name__},
+        )
     _append_uk_effect_lowering_observation(
         lowering_rejections_out,
         rule_id=UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_RULE_ID,
@@ -314,6 +342,84 @@ def lower_uk_after_paragraph_insert_labelled_series(
             },
         )
         return []
+    for field_name in ("section", "subsection", "anchor_label", "semicolon_target"):
+        field_value = after_paragraph_series.get(field_name)
+        if not isinstance(field_value, str) or not field_value.strip():
+            return _reject_payload_shape(
+                "malformed_carrier_field",
+                (
+                    "The source-proved labelled-series carrier carried a missing "
+                    f"or non-string {field_name!r} field; no legal address may "
+                    "be synthesized from a coerced value."
+                ),
+                {
+                    "carrier_field": field_name,
+                    "carrier_field_type": type(field_value).__name__,
+                    "carrier_field_witness": str(field_value)[:400],
+                },
+            )
+    payloads_raw = after_paragraph_series.get("payloads")
+    if not isinstance(payloads_raw, (list, tuple)) or not payloads_raw:
+        return _reject_payload_shape(
+            "malformed_payload_sequence",
+            (
+                "The source-proved labelled-series carrier lacked a non-empty "
+                "ordered payload sequence; no sibling insert may be invented."
+            ),
+            {
+                "payloads_type": type(payloads_raw).__name__,
+                "payloads_witness": str(payloads_raw)[:400],
+            },
+        )
+    payload_targets: list[LegalAddress] = []
+    for payload_index, payload in enumerate(payloads_raw):
+        if not isinstance(payload, Mapping):
+            return _reject_payload_shape(
+                "malformed_payload_shape",
+                (
+                    "A source-proved labelled-series payload was not a mapping; "
+                    "the lowerer cannot create a typed sibling node."
+                ),
+                {
+                    "payload_index": payload_index,
+                    "payload_type": type(payload).__name__,
+                    "payload_witness": str(payload)[:400],
+                },
+            )
+        for field_name in ("label", "text", "target_ref"):
+            field_value = payload.get(field_name)
+            if not isinstance(field_value, str) or not field_value.strip():
+                return _reject_payload_shape(
+                    "malformed_payload_field",
+                    (
+                        "A source-proved labelled-series payload carried a missing "
+                        f"or non-string {field_name!r} field; replay authority "
+                        "must remain withheld from the malformed carrier."
+                    ),
+                    {
+                        "payload_index": payload_index,
+                        "payload_field": field_name,
+                        "payload_field_type": type(field_value).__name__,
+                        "payload_field_witness": str(field_value)[:400],
+                        "payload_witness": str(payload)[:400],
+                    },
+                )
+        try:
+            payload_targets.append(_parse_affected_target(payload["target_ref"]))
+        except (TypeError, ValueError) as exc:
+            return _reject_payload_shape(
+                "malformed_payload_target",
+                (
+                    "A source-proved labelled-series payload carried a target "
+                    "reference that could not be converted to a LegalAddress."
+                ),
+                {
+                    "payload_index": payload_index,
+                    "payload_target_witness": str(payload["target_ref"])[:400],
+                    "exception_type": type(exc).__name__,
+                    "exception": str(exc),
+                },
+            )
     src = OperationSource(
         statute_id=effect.affecting_act_id,
         title=effect.affecting_title,
@@ -390,8 +496,9 @@ def lower_uk_after_paragraph_insert_labelled_series(
         )
     ]
     preceding_target = semicolon_target
-    for payload_index, payload in enumerate(after_paragraph_series["payloads"]):
-        payload_target = _parse_affected_target(str(payload["target_ref"]))
+    for payload_index, (payload, payload_target) in enumerate(
+        zip(payloads_raw, payload_targets, strict=True)
+    ):
         payload_node = IRNode(
             kind=IRNodeKind.PARAGRAPH,
             label=str(payload["label"]),

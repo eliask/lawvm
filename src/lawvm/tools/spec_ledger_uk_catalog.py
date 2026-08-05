@@ -1099,6 +1099,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "An after-paragraph connector insert with a malformed payload carrier is rejected instead of defaulting its structural kind or target.",
     "uk_effect_after_paragraph_insert_labelled_series_anchor_patch_kind_rejected":
         "A labelled after-paragraph series whose source-owned punctuation patch kind is absent or unknown is rejected rather than choosing append semantics.",
+    "uk_effect_after_paragraph_insert_labelled_series_payload_shape_rejected":
+        "A labelled after-paragraph series with a malformed carrier, payload sequence, or payload field is retained as a blocking residual rather than coercing an address or sibling node.",
     "uk_effect_after_paragraph_insert_single_label_payload_shape_rejected":
         "A single-label after-paragraph insert with a malformed payload mapping or granularity is rejected before a sibling operation is emitted.",
     "uk_effect_after_section_subsection_range_insert_payload_shape_rejected":
