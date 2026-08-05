@@ -2244,3 +2244,14 @@ collection, and other malformed values can no longer reach a phase-local
 bounded witness. Legacy unsigned digit-string carriers remain accepted and
 are still interpreted only by the owning resolver; valid selectors and their
 replay outcomes remain unchanged.
+
+### v174 provision-search caches obey source-root eviction (2026-08-05)
+
+The optimized first-component provision number index and its filtered match
+sets now use root-scoped caches and participate in ``evict_source_root_caches``.
+They retain source ``_Element`` descendants, so leaving them on process-wide
+``lru_cache`` keys could keep completed affecting-act trees alive after the
+compile loop had evicted every other source context. The cache values and
+document-order matching are unchanged; lifecycle tests now prove that evicting
+one root leaves an unrelated root warm while releasing both provision-search
+entries for the completed root.

@@ -65,6 +65,13 @@ class UKExtractionContext(NamedTuple):
 # so eviction is O(keys-for-this-root) via evict_source_root_caches() (§2.7).
 _EXTRACTION_CONTEXT_CACHE: _RootScopedCache = _RootScopedCache()
 
+# The optimized first-component lookup is also root-scoped: both the number
+# index and the filtered match sets retain descendant ``_Element`` objects.
+# Keep them on the same explicit-eviction waist as the extraction context so a
+# completed affecting-act root is not retained by a hidden ``lru_cache`` key.
+_FIRST_COMPONENT_NUMBER_INDEX_CACHE: _RootScopedCache = _RootScopedCache()
+_FIRST_COMPONENT_MATCHES_CACHE: _RootScopedCache = _RootScopedCache()
+
 
 def _instruction_text_before_amendment_container(el: ET._Element) -> str:
     """Collect lead-in text before the first amendment payload container."""
@@ -385,9 +392,11 @@ def _find_provision_greedy(
     return best_node, best_depth
 
 
-@lru_cache(maxsize=1024)
 def _first_component_number_index(search_root: ET._Element) -> dict[str, tuple[ET._Element, ...]]:
     """Index provision-like elements by normalized visible number in document order."""
+    cached = _FIRST_COMPONENT_NUMBER_INDEX_CACHE.get(search_root)
+    if cached is not None:
+        return cached
     by_num: dict[str, list[ET._Element]] = {}
     for el in search_root.iter():
         if el is search_root:
@@ -399,19 +408,28 @@ def _first_component_number_index(search_root: ET._Element) -> dict[str, tuple[E
                 continue
             seen_nums.add(normalized)
             by_num.setdefault(normalized, []).append(el)
-    return {num: tuple(elements) for num, elements in by_num.items()}
+    result = {num: tuple(elements) for num, elements in by_num.items()}
+    _FIRST_COMPONENT_NUMBER_INDEX_CACHE[search_root] = result
+    return result
 
 
-@lru_cache(maxsize=32768)
 def _first_component_matches(
     search_root: ET._Element,
     target_kind: str,
     target_num: str,
 ) -> tuple[ET._Element, ...]:
     """Return source nodes matching the first parsed provision component."""
+    cached_by_query = _FIRST_COMPONENT_MATCHES_CACHE.get(search_root)
+    if cached_by_query is None:
+        cached_by_query = {}
+        _FIRST_COMPONENT_MATCHES_CACHE[search_root] = cached_by_query
+    query = (target_kind, target_num)
+    cached = cached_by_query.get(query)
+    if cached is not None:
+        return cached
     kind_synonyms = _PROVISION_KIND_SYNONYMS.get(target_kind, (target_kind,))
     normalized_target_num = _normalized_provision_num(target_num)
-    return tuple(
+    result = tuple(
         el
         for el in _first_component_number_index(search_root).get(normalized_target_num, ())
         if _match_node_prepared(
@@ -420,6 +438,8 @@ def _first_component_matches(
             target_num=normalized_target_num,
         )
     )
+    cached_by_query[query] = result
+    return result
 
 
 def _find_provision_from_search_root(

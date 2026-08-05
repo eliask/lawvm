@@ -53,8 +53,12 @@ from typing import Optional
 
 from lawvm.uk_legislation.provision_extractor import (
     _EXTRACTION_CONTEXT_CACHE,
+    _FIRST_COMPONENT_MATCHES_CACHE,
+    _FIRST_COMPONENT_NUMBER_INDEX_CACHE,
     _INSTRUCTION_TEXT_CACHE,
     _build_extraction_context,
+    _first_component_matches,
+    _first_component_number_index,
     _instruction_text_before_amendment_container,
 )
 from lawvm.uk_legislation.source_context import (
@@ -124,6 +128,8 @@ _EVICTED_CACHE_NAMES: frozenset[str] = frozenset(
         "_source_broad_repeal_extent_part_cache",
         # provision_extractor.py — imported by source_context.evict_*
         "_EXTRACTION_CONTEXT_CACHE",
+        "_FIRST_COMPONENT_NUMBER_INDEX_CACHE",
+        "_FIRST_COMPONENT_MATCHES_CACHE",
         "_INSTRUCTION_TEXT_CACHE",
         # source_fragment_context.py — evicted by evict_source_fragment_context_caches
         "_SOURCE_LEAD_TEXT_CACHE",
@@ -537,6 +543,52 @@ def test_instruction_text_cache_evicts_with_source_root() -> None:
 
     evict_source_root_caches(other_root)
     assert other_descendant not in _INSTRUCTION_TEXT_CACHE
+
+
+def test_first_component_number_index_cache_evicts_with_source_root() -> None:
+    """The provision number index must not retain completed XML roots."""
+    root = _make_root(
+        """<Legislation><P1><Pnumber>1</Pnumber><Text>one</Text></P1></Legislation>"""
+    )
+    other_root = _make_root(
+        """<Legislation><P1><Pnumber>2</Pnumber><Text>two</Text></P1></Legislation>"""
+    )
+
+    assert _first_component_number_index(root)["1"]
+    assert _first_component_number_index(other_root)["2"]
+    assert root in _FIRST_COMPONENT_NUMBER_INDEX_CACHE
+    assert other_root in _FIRST_COMPONENT_NUMBER_INDEX_CACHE
+
+    evict_source_root_caches(root)
+
+    assert root not in _FIRST_COMPONENT_NUMBER_INDEX_CACHE
+    assert other_root in _FIRST_COMPONENT_NUMBER_INDEX_CACHE
+
+    evict_source_root_caches(other_root)
+    assert other_root not in _FIRST_COMPONENT_NUMBER_INDEX_CACHE
+
+
+def test_first_component_matches_cache_evicts_with_source_root() -> None:
+    """Filtered provision matches must follow the number-index eviction."""
+    root = _make_root(
+        """<Legislation><P1><Pnumber>1</Pnumber><Text>one</Text></P1></Legislation>"""
+    )
+    other_root = _make_root(
+        """<Legislation><P1><Pnumber>1</Pnumber><Text>other</Text></P1></Legislation>"""
+    )
+
+    assert _first_component_matches(root, "section", "1")
+    assert _first_component_matches(other_root, "section", "1")
+    assert root in _FIRST_COMPONENT_MATCHES_CACHE
+    assert other_root in _FIRST_COMPONENT_MATCHES_CACHE
+
+    evict_source_root_caches(root)
+
+    assert root not in _FIRST_COMPONENT_MATCHES_CACHE
+    assert other_root in _FIRST_COMPONENT_MATCHES_CACHE
+
+    evict_source_root_caches(other_root)
+    assert other_root not in _FIRST_COMPONENT_MATCHES_CACHE
 
 
 def test_source_lead_text_cache_evicts_with_source_root() -> None:
