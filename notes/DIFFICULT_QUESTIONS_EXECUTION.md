@@ -451,6 +451,21 @@ replay gate passed. The materialized-text SHA-256 remained
 warm-up is reported separately from each row timer and is inherited by bounded
 forked workers; no legal-state or evidence accounting is removed.
 
+### Raw body-scope lookup follow-up (2026-08-05; `99dcfac73`)
+
+The next profile isolated the remaining near-budget cost in `2017/320`: the
+raw-tree fallback for `_body_scope_for_section_label` was rescanning the same
+amendment body 7,568 times (`2.43s` cumulative) during scope recovery. A
+bounded cache now keys that lookup by the live amendment-root identity and
+normalized section label for one normalization call only; source-model lookups
+remain on their indexed owner path, and no XML root survives the phase. The
+real legal-PIT replay fell from `10.07s` to `8.05s`. Disabled-cache versus
+enabled-cache compile facades are identical (`594` structural ops, `84`
+temporal events, `280` migration events, `11,370` findings; aggregate SHA-256
+`eda1c065edeac254031b680cfea784e3e432c969b1765697725ccbc0c488fee2`).
+Synthetic root-sensitivity and the full FI compile shard pass; this is a
+performance-only repair with no new replay authority.
+
 ### Dominant fallback witness: chapter-payload ownership (2025/303)
 
 The highest-impact `undecodable insertion continuation` family is not uniformly a
