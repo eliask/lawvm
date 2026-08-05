@@ -2664,3 +2664,17 @@ replacement sequence produces the existing blocking
 bounded witness.  Valid singular and indexed multi-entry replacements remain
 unchanged; malformed selectors cannot coerce an anchor or emit a replacement
 with an invented payload sequence.
+
+### v211 table-cell child-list payloads fail closed (2026-08-05)
+
+The table-cell child-list insertion lowerer now owns every source-recognized
+``table_child_structural_insert`` shape.  A missing or non-tuple ordered-list
+payload, unsupported item cardinality, non-mapping item, missing/non-string
+label or text, malformed list-type/decoration field, or missing containing
+target produces the blocking
+``uk_effect_table_cell_child_list_insert_payload_shape_rejected`` residual
+with a bounded payload witness.  The lowerer returns ``handled=True`` without
+an operation, so the claim cannot fall through to a generic table/text lane or
+be silently dropped.  A valid one-item ``OrderedList`` remains byte-stable and
+continues to use the existing source-owned selector and replay path; the
+production-path regression covers the empty-payload negative shape.

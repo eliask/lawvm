@@ -486,6 +486,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
     # -- Table-cell / table-entry text patches and inserts ----------------------
     "uk_effect_table_cell_child_list_insert":
         "A table-cell child-list insert adds the list item into the addressed table cell.",
+    "uk_effect_table_cell_child_list_insert_payload_shape_rejected":
+        "A recognized table-cell child-list insertion with a missing, malformed, or unsupported ordered-list payload is retained as a blocking residual instead of falling through to a generic table/text lane.",
     "uk_effect_table_column_entry_omission_text_patch":
         "A table-column entry omission deletes the text of the addressed column entry.",
     "uk_effect_table_column_entry_text_patch":

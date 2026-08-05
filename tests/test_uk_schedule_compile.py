@@ -44234,6 +44234,72 @@ def test_compile_table_child_anchor_insert_lowers_with_row_column_claim() -> Non
     )
 
 
+def test_compile_table_child_anchor_insert_missing_payload_fails_closed() -> None:
+    source_root = ET.fromstring(
+        f"""
+        <P1 xmlns="{_LEG_NS}" id="section-13">
+          <Pnumber>13</Pnumber>
+          <P1para>
+            <Text>In subsection (1), in row 1 of the table, in the third column—</Text>
+            <P3 id="section-13-2-a">
+              <Pnumber>a</Pnumber>
+              <Text>after paragraph (a) insert—</Text>
+              <BlockAmendment/>
+            </P3>
+          </P1para>
+        </P1>
+        """
+    )
+    extracted_el = source_root.find(f".//{{{_LEG_NS}}}P3")
+    assert extracted_el is not None
+    effect = UKEffectRecord(
+        effect_id="uk_test_table_child_anchor_insert_missing_payload",
+        effect_type="words inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2022-05-01",
+        affected_uri="/id/ukpga/2006/52/section/132",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2006",
+        affected_number="52",
+        affected_provisions="s. 132(1) Table",
+        affecting_uri="/id/ukpga/2021/35",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2021",
+        affecting_number="35",
+        affecting_provisions="s. 13(2)(a)",
+        affecting_title="Test Amendment Act",
+        in_force_dates=[{"date": "2022-05-01", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+        source_root=source_root,
+    )
+
+    assert ops == []
+    assert len(lowering_records) == 1
+    rejection = lowering_records[0]
+    assert rejection["rule_id"] == (
+        "uk_effect_table_cell_child_list_insert_payload_shape_rejected"
+    )
+    assert rejection["family"] == "source_table_elaboration"
+    assert rejection["reason_code"] == (
+        "table_child_structural_insert_ordered_list_payload_missing"
+    )
+    assert rejection["target_ref"] == "s. 132(1) Table"
+    assert rejection["entry_shape"] == "table_child_structural_insert"
+    assert rejection["payload_field"] == "inserted_ordered_list_units"
+    assert rejection["blocking"] is True
+    assert rejection["strict_disposition"] == "block"
+    assert rejection["payload_witness"] == "None"
+    assert "table_child_structural_insert" in rejection["table_entry_instruction_witness"]
+
+
 def test_parse_table_cell_ordered_list_units_preserves_evidence_without_text_duplication() -> None:
     xml = f"""
     <Legislation xmlns="{_LEG_NS}">
