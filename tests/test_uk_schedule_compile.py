@@ -49957,23 +49957,32 @@ def test_replay_schedule_list_entry_table_rows_insert_mutates_table_only() -> No
         "inserted_text": "flattened fallback must not be used",
         "target": "schedule:5",
     }
+    payload = IRNode(
+        kind=IRNodeKind.TABLE,
+        children=(
+            IRNode(
+                kind=IRNodeKind.ROW,
+                attrs={
+                    "eId": "source-schedule-row",
+                    "id": "source-schedule-row-id",
+                },
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CELL,
+                        text="The Patient Safety Commissioner for Scotland",
+                        attrs={"eId": "source-schedule-cell", "id": "source-schedule-cell-id"},
+                    ),
+                    IRNode(kind=IRNodeKind.CELL, text="A matter of relevance to the Commissioner."),
+                ),
+            ),
+        ),
+    )
     op = LegalOperation(
         op_id="uk_test_schedule_table_entry_insert",
         sequence=1,
         action=StructuralAction.INSERT,
         target=LegalAddress(path=(("schedule", "5"),)),
-        payload=IRNode(
-            kind=IRNodeKind.TABLE,
-            children=(
-                IRNode(
-                    kind=IRNodeKind.ROW,
-                    children=(
-                        IRNode(kind=IRNodeKind.CELL, text="The Patient Safety Commissioner for Scotland"),
-                        IRNode(kind=IRNodeKind.CELL, text="A matter of relevance to the Commissioner."),
-                    ),
-                ),
-            ),
-        ),
+        payload=payload,
         provenance_tags=(
             f"{_NOTE_SCHEDULE_LIST_ENTRY_TABLE_ROWS_SELECTOR}{json.dumps(selector)}",
         ),
@@ -50029,6 +50038,10 @@ def test_replay_schedule_list_entry_table_rows_insert_mutates_table_only() -> No
     ]
     assert rows[1].children[0].text == "NHS Education for Scotland"
     assert rows[3].children[0].text == "The Mental Welfare Commission for Scotland"
+    assert rows[2].attrs == {}
+    assert rows[2].children[0].attrs == {}
+    assert payload.children[0].attrs["eId"] == "source-schedule-row"
+    assert payload.children[0].children[0].attrs["id"] == "source-schedule-cell-id"
     assert [adjudication.kind for adjudication in adjudications] == [
         "uk_replay_schedule_list_entry_table_rows_insert_resolved"
     ]

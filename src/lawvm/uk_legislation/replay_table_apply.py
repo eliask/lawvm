@@ -1398,8 +1398,9 @@ class UKReplayTableApplyMixin:
                 for _insert_index, group_rows in expanded_selected_rows_by_group
                 for row in group_rows
             ]
-        for row in inserted_rows:
-            strip_uk_identity_attrs_recursive(row)
+        # ``IRNode`` is copy-on-write: keep the sanitized clones in the
+        # authorized payload rather than discarding the helper's return value.
+        inserted_rows = [strip_uk_identity_attrs_recursive(row) for row in inserted_rows]
         children = list(row_insert.table.children)
         if selected_column_insertions:
             offset = 0
@@ -1703,8 +1704,9 @@ class UKReplayTableApplyMixin:
                 ),
             )
             return True
-        for row in replacement_rows:
-            strip_uk_identity_attrs_recursive(row)
+        replacement_rows = [
+            strip_uk_identity_attrs_recursive(row) for row in replacement_rows
+        ]
         children = list(row_span.table.children)
         replaced_row_count = row_span.end_index - row_span.start_index
         children[row_span.start_index:row_span.end_index] = replacement_rows
