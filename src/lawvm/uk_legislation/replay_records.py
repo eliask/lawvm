@@ -357,6 +357,11 @@ def _uk_adjudication_from_finding(finding: Finding) -> CompileAdjudication:
             f"UK replay-lint finding kind={finding.kind!r} carries no phase; "
             "the finding emitter must set detail['phase']."
         )
+    # Replay-lint findings enter the same residual/evidence waist as direct
+    # replay adjudications.  Stamp the owner here too so projection through
+    # this adapter cannot lose phase ownership (classification only; no
+    # replay authority or legal-state effect).
+    detail.setdefault("owner_phase", uk_phase_owner_for_diagnostic(detail))
     detail.setdefault("blocking", blocking)
     detail.setdefault("strict_disposition", "block" if blocking else "record")
     detail.setdefault("quirks_disposition", "record")
