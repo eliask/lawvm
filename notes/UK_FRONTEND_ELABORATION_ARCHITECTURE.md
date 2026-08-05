@@ -2401,3 +2401,13 @@ string list.  Malformed present carriers remain blocking
 ``uk_replay_malformed_provenance_selector`` residuals instead of being
 stringified into a different preimage or source-owned recovery lane; valid
 selectors are unchanged.
+
+### v187 replay adjudications retain their owning phase (2026-08-05)
+
+The shared UK replay-adjudication constructor now stamps every replay residual
+with the owning frontend phase using the existing phase-discipline classifier.
+Replay findings can therefore be grouped alongside lowering and manual-frontier
+records without each executor call site inventing (or omitting) an owner.  This
+is evidence-only: the field does not filter operations, grant authority, or
+change materialized legal state.  The prepare-filter production path and the
+non-real replay/schedule shards retain their prior replay outcomes.
