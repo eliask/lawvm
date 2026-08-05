@@ -3986,6 +3986,59 @@ def test_executor_rejects_boolean_inline_table_column_geometry_witness() -> None
     assert adjudications[0].detail["strict_disposition"] == "block"
 
 
+def test_executor_rejects_empty_selected_column_anchor_carrier() -> None:
+    """An explicit empty anchor list must not fall back to one shared anchor."""
+
+    selector = {
+        "selector_mode": "selected_columns_entry",
+        "source_payload_mode": "selected_columns_entry_list_rows",
+        "relating_text": "unused shared anchor",
+        "direction": "after",
+        "column_indices": [1, 2],
+        "selected_column_anchor_match_texts": [
+            [1, "The Welsh Ministers"],
+            [2, "Functions under Chapter 1 of Part 6"],
+        ],
+        # This field is a present source carrier, not an omitted legacy field.
+        # Before the guard, its empty list was falsey and the valid match-text
+        # list above authorized the insertion anyway.
+        "selected_column_anchor_texts": [],
+        "source_names_table": True,
+        "allow_unique_descendant_table": True,
+    }
+    op = LegalOperation(
+        op_id="uk-test-empty-selected-column-anchor-carrier",
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "159"), ("subsection", "5"))),
+        payload=IRNode(
+            kind=IRNodeKind.TABLE,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.ROW,
+                    children=(
+                        IRNode(kind=IRNodeKind.CELL, text="Inserted first"),
+                        IRNode(kind=IRNodeKind.CELL, text="Inserted second"),
+                    ),
+                ),
+            ),
+        ),
+        source=_source(),
+        sequence=1,
+        provenance_tags=(f"table_row_insert_selector:{json.dumps(selector)}",),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(
+        _table_cell_statute(), [op], adjudications_out=adjudications
+    )
+
+    assert replayed == _table_cell_statute()
+    assert len(adjudications) == 1
+    assert adjudications[0].kind == "uk_replay_table_entry_row_insert_unresolved"
+    assert adjudications[0].detail["reason_code"] == "invalid_selector"
+    assert adjudications[0].detail["strict_disposition"] == "block"
+
+
 def test_executor_records_text_match_missing() -> None:
     adjudications: list[CompileAdjudication] = []
     executor = UKReplayExecutor(_base_statute(), adjudications_out=adjudications)

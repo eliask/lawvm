@@ -353,7 +353,7 @@ def _selected_column_anchor_plans(
             },
         )
     live_column_by_source = dict(live_anchor_indices)
-    if bool(selector.get("selected_column_anchor_match_texts")) and (
+    if "selected_column_anchor_match_texts" in selector and (
         not explicit_anchor_texts
         or tuple(index for index, _anchor in explicit_anchor_texts) != selected_columns
     ):
@@ -365,7 +365,7 @@ def _selected_column_anchor_plans(
                 "selected_column_anchor_match_texts": explicit_anchor_texts,
             },
         )
-    if bool(selector.get("selected_column_anchor_texts")) and (
+    if "selected_column_anchor_texts" in selector and (
         not explicit_source_anchor_texts
         or tuple(index for index, _anchor in explicit_source_anchor_texts) != selected_columns
     ):

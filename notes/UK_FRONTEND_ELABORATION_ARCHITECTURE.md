@@ -1928,3 +1928,13 @@ through downstream ``bool(...)`` coercion. Replay emits the blocking
 ``uk_replay_malformed_provenance_selector`` residual with the field name and
 bounded raw witness, and the conserved lane records no write; valid boolean
 selectors retain their existing table resolution and alias behavior.
+
+### v144 selected-column anchor carriers do not silently fall back (2026-08-05)
+
+Selected-column table replay now treats a present ``selected_column_anchor_texts``
+or ``selected_column_anchor_match_texts`` carrier as authoritative evidence,
+including when its list is empty. An explicit empty list therefore reaches the
+existing blocking ``invalid_selector`` residual instead of becoming falsey and
+silently falling back to a shared ``relating_text`` anchor. Omitted legacy
+fields retain the existing fallback; valid per-column anchor lists remain
+unchanged.
