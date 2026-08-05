@@ -637,21 +637,25 @@ conservative implementation accounts, never replay authority.
 
 ## Current-head evidence and finite-selection disposition (2026-08-05)
 
-The measured Finland/core semantic base is `22669c5b5`.  The measured checkout is
-`cab21e050` (with this evidence note applied immediately afterward); it contains the Finland
-scope-accounting commits `581e32eb8` and `cab21e050` plus UK-only merges and catalog repairs
-through that tree.  These Finland commits change only the LS-05 evidence classification
-described below, not replay authority or legal-state semantics.  The corpus manifest is
-`data/finland/bench_corpus.csv`
-(`sha256:1e42b9c1b2c30c7abe1af2cdb29c695fb5bfb2b450f0831bd85941e1563ca8c8`).
+The latest full Finland legal-PIT measurement was run at checkout `fc4cab56c` (the branch
+advanced afterward only through UK-only merges, now at `af5f941bf`).  It used four bounded
+workers, `--selection-as-of 2026-08-04`, one-thread native libraries, and no saved benchmark
+artifacts.  The command log digest is
+`31c771b04ce27ecd965a28b223bdf6cdd581654c925777714c17569772981414`.  The frozen corpus
+manifest is `data/finland/bench_corpus.csv`
+(`sha256:1e42b9c1b2c30c7abe1af2cdb29c695fb5bfb2b450f0831bd85941e1563ca8c8`).  The earlier
+semantic-base checkout `22669c5b5`/`cab21e050` remains the binding point for the parser and
+scope census artifacts below; those Finland scope commits changed only LS-05 evidence
+classification, not replay authority or legal-state semantics.
 
-The four-worker legal-PIT benchmark at semantic base `22669c5b5` scored `3,544` statutes,
+The current-head legal-PIT benchmark scored `3,544` statutes,
 with one `NO_TRUTH` exclusion (`2017/368`) and one blocking crash (`1998/238`,
 `fi_cross_act_commencement_target_unqualified`).  Mean structural error was `2.67%`;
 `2,459` rows were perfect and `2,901` were at least `95%`.  The replay-only hard `10s`
-gate passed for every scored row after the bounded commencement-index warm-up (`19.23s`
-setup, outside row timing).  The no-save log digest is
-`9b74718ec2908788b5bea24eb949041c629afd639636a823341d5a4704022c5b`.
+gate passed for every scored row after the bounded commencement-index warm-up (`19.33s`
+setup, outside row timing).  Levenshtein accuracy was `99.44%`; the no-save run had
+`2,459` perfect rows, `2,485` at least `99%`, `2,901` at least `95%`, and `328` below
+`90%`.
 
 The crash is source-frontier evidence, not a replay repair candidate: `2000/588` names annex 3 §1
 of `1998/238` (with `1999/1195` as the intervening amendment), while those source XML documents
