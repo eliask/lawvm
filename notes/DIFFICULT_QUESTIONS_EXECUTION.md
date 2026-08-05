@@ -637,10 +637,10 @@ conservative implementation accounts, never replay authority.
 
 ## Current-head evidence and finite-selection disposition (2026-08-05)
 
-The exact checkout is now `4cb767e3f`.  Since the measured Finland/core semantic base
-`22669c5b5`, the intervening commits are UK-only merges; `git diff 22669c5b5..4cb767e3f`
-touches no Finland or core path.  The current-head evidence below is therefore explicitly
-bound to that path-limited proof rather than presented as an unqualified rerun.  The corpus
+The measured Finland/core semantic base is `22669c5b5`.  The current checkout also contains
+the UK merge `0b5fdbfd4`, the Finland scope-accounting commit `581e32eb8`, and the follow-up UK
+catalog-ratchet repair `3a4245eb9`; the Finland commit changes only the LS-05 evidence
+classification described below, not replay authority or legal-state semantics.  The corpus
 manifest is `data/finland/bench_corpus.csv`
 (`sha256:1e42b9c1b2c30c7abe1af2cdb29c695fb5bfb2b450f0831bd85941e1563ca8c8`).
 
@@ -662,9 +662,14 @@ an empty statute or a guessed replay.
 The read-only census refresh is bound by artifact digests: parser
 `05da3a8aca810780a6e118737a4ef9fa12af377ac39fa70476afee3f3a7a60c0` (48,022 scanned, 32,358
 amendments, 31,035 clean, 1,323 dropped); scope
-`4a18bf2a7c9b6711a5275eeaef9a11173fc12faabebe9b77255b7a6c4e51445c` (31,557 pre-fix rows,
-31,425 evidence, 132 residual over 3,545 succeeded statutes), with scope log
-`112b20806cc4f92b484d359d3f7991a79066f7b3eb62fe096cd781eaab2358a7`; fallback replay/PIT
+`e815d3d9ccef6f578405ac7e951d2713ec45626f78b01070d4b871d9789bd02b` (31,557 pre-fix rows,
+31,490 evidence, 67 residual over 3,545 succeeded statutes), with scope log
+`332ad5225d479e5a80976140007169a769d0b2c987affe2ef5c49045507cf386`.  The payload recovery
+family accounts for all 65 of its rows through the typed canonical-target proof; the remaining
+residuals are `recovered:scope`/`producer_family_not_selected` (44) and
+`recovered:body`/`canonical_legal_operation_missing` (23).  This is an evidence-accounting
+promotion only: recovered operations remain non-authorizing and target mismatches remain typed
+residuals.  Fallback replay/PIT
 `67d4c81ae3f46327208b3f7b5e3d9d9e0968a2ae5c7dd7f3629edfa8d7973163` (488 load-bearing rows,
 383 PIT versions, 58 source-unavailable, 30 no canonical operation, 12 landed-without-PIT,
 1 operation failure, 4 not indexed, zero replay failures), with fallback log
