@@ -219,7 +219,15 @@ def claim_from_dict(row: Mapping[str, object]) -> SameMomentPrecedenceClaim:
     if isinstance(acts_raw, str):
         acts = (acts_raw,)
     elif isinstance(acts_raw, (list, tuple)):
-        acts = tuple(str(act) for act in acts_raw)
+        parsed_acts: list[str] = []
+        for index, act in enumerate(acts_raw):
+            if not isinstance(act, str):
+                raise ValueError(
+                    "conflicting_affecting_acts entries must be strings; "
+                    f"index {index} has {type(act).__name__}"
+                )
+            parsed_acts.append(act)
+        acts = tuple(parsed_acts)
     else:
         acts = ()
     return SameMomentPrecedenceClaim(
