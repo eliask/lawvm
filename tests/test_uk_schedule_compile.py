@@ -49451,6 +49451,78 @@ def test_compile_connector_preceding_child_rejects_malformed_selector(
     assert len(rejection["selector_witness"]) <= 400
 
 
+@pytest.mark.parametrize(
+    ("repeal_selector", "reason_code"),
+    [
+        ([], "malformed_repeal_selector_shape"),
+        (
+            {
+                "target_ref": "s. 23(1)",
+                "target": "section:23/subsection:1",
+                "anchors": ["action", 17],
+            },
+            "malformed_repeal_selector_anchor",
+        ),
+    ],
+)
+def test_compile_schedule_list_entry_repeal_rejects_malformed_selector(
+    monkeypatch: pytest.MonkeyPatch,
+    repeal_selector: object,
+    reason_code: str,
+) -> None:
+    """Malformed repeal selectors cannot broaden an entry deletion."""
+
+    extracted_el = ET.fromstring(
+        f"""
+        <P3 xmlns="{_LEG_NS}" id="schedule-entry-repeal-malformed-selector">
+          <Text>omit the entry relating to “action”</Text>
+        </P3>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_schedule_list_entry_repeal_malformed_selector",
+        effect_type="words repealed",
+        applied=True,
+        requires_applied=True,
+        modified="2018-08-11",
+        affected_uri="/id/asp/2002/11/section/23/subsection/1",
+        affected_class="ScottishAct",
+        affected_year="2002",
+        affected_number="11",
+        affected_provisions="s. 23(1)",
+        affecting_uri="/id/asp/2015/5",
+        affecting_class="ScottishAct",
+        affecting_year="2015",
+        affecting_number="5",
+        affecting_provisions="Sch. 2 para. 4",
+        affecting_title="Test Act",
+        in_force_dates=[{"date": "2016-04-01", "prospective": "false"}],
+    )
+    monkeypatch.setattr(
+        effect_schedule_lowering_mod,
+        "_uk_schedule_list_entry_repeal_selector",
+        lambda **_kwargs: repeal_selector,
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert ops == []
+    rejection = next(
+        row
+        for row in lowering_records
+        if row["rule_id"] == "uk_effect_schedule_list_entry_selector_shape_rejected"
+    )
+    assert rejection["blocking"] is True
+    assert rejection["reason_code"] == reason_code
+    assert len(rejection["selector_witness"]) <= 400
+
+
 def test_replay_connector_preceding_child_substitution_requires_unique_heading_child_boundary() -> None:
     extracted_el = ET.fromstring(
         f"""
