@@ -1064,10 +1064,9 @@ class UKReplayTableApplyMixin:
             raw_source_group_column_index = selector.get(
                 "source_table_entry_group_column_index"
             )
-            try:
-                source_group_column_index = int(raw_source_group_column_index or 0)
-            except (TypeError, ValueError):
-                source_group_column_index = None
+            source_group_column_index = _uk_selector_integer(
+                raw_source_group_column_index
+            )
             if source_group_column_index is None or source_group_column_index < 1:
                 _append_uk_replay_adjudication(
                     self.adjudications_out,
@@ -1082,9 +1081,9 @@ class UKReplayTableApplyMixin:
                         target,
                         selector=dict(selector),
                         reason_code="invalid_source_table_entry_group_column_index",
-                        source_table_entry_group_column_index_raw=str(
+                        source_table_entry_group_column_index_raw=_uk_selector_raw_witness(
                             raw_source_group_column_index
-                        )[:120],
+                        ),
                         family="source_table_elaboration",
                     ),
                 )

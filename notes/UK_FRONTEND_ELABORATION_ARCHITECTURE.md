@@ -1897,3 +1897,12 @@ values emit ``uk_replay_table_cell_child_list_insert_unresolved`` with bounded
 raw selector fields and the ``invalid_numeric_selector_witness`` reason; the
 ordered-list text is left unchanged. Valid legacy digit strings retain the
 existing source-owned child insertion path.
+
+### v141 table-row group column rejects boolean coercion (2026-08-05)
+
+The source-group column witness on table-row insertion now uses the same
+strict selector integer decoder as the adjacent table lanes. A JSON boolean no
+longer becomes column 1 through Python's ``int(bool)`` behavior; replay emits
+the existing ``invalid_source_table_entry_group_column_index`` residual with a
+bounded raw witness and leaves the operation unapplied. Digit strings and
+ordinary positive integers retain the existing valid path.
