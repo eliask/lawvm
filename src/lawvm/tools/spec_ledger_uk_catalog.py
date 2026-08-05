@@ -350,6 +350,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A parent-carried quoted child substitution is lowered to rewrite that child's text.",
     "uk_effect_source_carried_structured_tail_substitution_lowered":
         "A source-carried structured tail substitution is lowered to rewrite the parent's structured tail.",
+    "uk_effect_source_carried_structured_tail_payload_kind_rejected":
+        "A source-carried structured-tail payload with a missing or unknown kind is rejected before lowering.",
     "uk_effect_source_parent_after_anchor_to_end_substitution_text_patch":
         "A parent-scoped after-anchor-to-end substitution rewrites from the anchor to the parent's end.",
     "uk_effect_source_parent_at_end_added_payload_lowered":
@@ -390,12 +392,20 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "An after-paragraph block amendment is lowered to insert the block after the named paragraph.",
     "uk_effect_after_paragraph_insert_connector_sibling_lowered":
         "An after-paragraph insert carrying a connector is lowered to a connector-joined sibling insert.",
+    "uk_effect_after_paragraph_insert_connector_payload_shape_rejected":
+        "An after-paragraph connector insert with a missing or malformed payload is rejected before lowering.",
     "uk_effect_after_paragraph_insert_labelled_series_lowered":
         "An after-paragraph insert of a labelled series is lowered to inserts of each labelled sibling.",
+    "uk_effect_after_paragraph_insert_labelled_series_anchor_patch_kind_rejected":
+        "A labelled-series insert with a missing or unknown anchor-patch kind is rejected before lowering.",
     "uk_effect_after_paragraph_insert_single_label_lowered":
         "An after-paragraph insert of a single labelled provision is lowered to one sibling insert.",
+    "uk_effect_after_paragraph_insert_single_label_payload_shape_rejected":
+        "A single-label insert with a missing or malformed payload shape is rejected before lowering.",
     "uk_effect_after_section_subsection_range_insert_block_amendment_lowered":
         "An after-section/subsection range block amendment is lowered to insert the block over the range.",
+    "uk_effect_after_section_subsection_range_insert_payload_shape_rejected":
+        "An after-section/subsection range insert with a missing or malformed payload is rejected before lowering.",
     "uk_effect_at_end_section_subsection_insert_block_amendment_lowered":
         "An at-end section/subsection block amendment is lowered to append the block at the provision end.",
     "uk_effect_definition_child_structural_insert_before_tail_connector_lowered":
