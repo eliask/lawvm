@@ -65,5 +65,5 @@ def test_source_column_payload_rejects_string_index_after_normalization() -> Non
     with pytest.raises(ValueError, match="positive typed integers"):
         _uk_column_entry_list_row_payload(
             None,
-            column_indices=("1",),  # type: ignore[arg-type]
+            column_indices=("1",),  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
         )
