@@ -43964,6 +43964,89 @@ def test_compile_direct_table_after_that_entry_insert_preserves_logical_row_grou
     )
 
 
+def test_compile_table_row_insert_blocks_malformed_source_geometry_before_payload() -> None:
+    source_root = ET.fromstring(
+        f"""
+        <P2para xmlns="{_LEG_NS}" xmlns:html="http://www.w3.org/1999/xhtml">
+          <P3 id="schedule-17-paragraph-7-a">
+            <Pnumber>a</Pnumber>
+            <P3para>
+              <Text>in the entry relating to an electronic monitoring requirement, in the first column,
+              for “An electronic monitoring requirement” substitute
+              “An electronic compliance monitoring requirement”, and</Text>
+            </P3para>
+          </P3>
+          <P3 id="schedule-17-paragraph-7-b">
+            <Pnumber>b</Pnumber>
+            <P3para>
+              <Text>after that entry insert—</Text>
+              <BlockAmendment>
+                <Tabular>
+                  <html:table cols="2">
+                    <html:tbody>
+                      <html:tr>
+                        <html:td rowspan="not-a-number">An electronic whereabouts monitoring requirement</html:td>
+                        <html:td>Any person responsible for the electronic monitoring</html:td>
+                      </html:tr>
+                      <html:tr>
+                        <html:td>Any person whose consent is required</html:td>
+                      </html:tr>
+                    </html:tbody>
+                  </html:table>
+                </Tabular>
+              </BlockAmendment>
+            </P3para>
+          </P3>
+        </P2para>
+        """
+    )
+    extracted_el = source_root.find(f".//{{{_LEG_NS}}}P3[@id='schedule-17-paragraph-7-b']")
+    assert extracted_el is not None
+    effect = UKEffectRecord(
+        effect_id="uk_test_malformed_source_table_geometry",
+        effect_type="words inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2025-01-01",
+        affected_uri="/id/ukpga/2020/17/section/190",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2020",
+        affected_number="17",
+        affected_provisions="s. 190(3) Table",
+        affecting_uri="/id/ukpga/2022/32",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2022",
+        affecting_number="32",
+        affecting_provisions="Sch. 17 para. 7(b)",
+        affecting_title="Police, Crime, Sentencing and Courts Act 2022",
+        in_force_dates=[{"date": "2025-01-01", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+        source_root=source_root,
+    )
+
+    assert ops == []
+    geometry_rows = [
+        row
+        for row in lowering_records
+        if row.get("rule_id") == "uk_effect_malformed_table_geometry"
+    ]
+    assert len(geometry_rows) == 1
+    row = geometry_rows[0]
+    assert row["blocking"] is True
+    assert row["reason_code"] == "malformed_table_geometry_attribute"
+    assert row["geometry_scope"] == "source_payload"
+    assert row["geometry_issue_count"] == 1
+    assert row["geometry_witnesses"][0]["attribute"] == "rowspan"
+    assert row["geometry_witnesses"][0]["raw_value"] == "not-a-number"
+
+
 def test_compile_table_entry_ordinal_column_row_insert_uses_owned_selector() -> None:
     extracted_el = ET.fromstring(
         f"""

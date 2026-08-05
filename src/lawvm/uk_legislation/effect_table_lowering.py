@@ -25,6 +25,9 @@ from lawvm.uk_legislation.provenance_notes import (
 from lawvm.uk_legislation.source_table_entry_paragraph import (
     _source_carried_table_entry_paragraph_substitution,
 )
+from lawvm.uk_legislation.source_table_geometry import (
+    uk_source_table_geometry_issues,
+)
 from lawvm.uk_legislation.source_parent_payloads import (
     SOURCE_PARENT_TABLE_ENTRY_INSERT_RE as _SOURCE_PARENT_TABLE_ENTRY_INSERT_RE,
     SOURCE_PARENT_TABLE_FIRST_SECOND_COLUMNS_INSERT_RE as _SOURCE_PARENT_TABLE_FIRST_SECOND_COLUMNS_INSERT_RE,
@@ -243,6 +246,7 @@ _UK_TABLE_CELL_CHILD_LIST_INSERT_RULE_ID = "uk_effect_table_cell_child_list_inse
 _UK_TABLE_SELECTOR_NUMERIC_WITNESS_RULE_ID = (
     "uk_effect_table_entry_row_selector_numeric_witness_rejected"
 )
+_UK_SOURCE_TABLE_GEOMETRY_RULE_ID = "uk_effect_malformed_table_geometry"
 
 
 def _uk_positive_table_selector_index(raw: Any) -> int | None:
@@ -302,6 +306,51 @@ def _reject_table_selector_numeric_witness(
         },
     )
     return UKTableLoweringResult(handled=True)
+
+
+def _reject_malformed_source_table_geometry(
+    *,
+    effect: UKEffectRecord,
+    extracted_el: Optional[ET._Element],
+    extracted_text: Optional[str],
+    selector: dict[str, Any],
+    lowering_rejections_out: Optional[list[dict[str, Any]]],
+) -> bool:
+    """Block table lowering before malformed source geometry becomes payload.
+
+    Source table helpers historically treated malformed span attributes as
+    unit spans while building a selector or payload.  A source-owned table
+    operation must retain that witness and stop at the lowering waist; replay
+    remains the second, independent guard for malformed geometry already
+    present in an IR operation.
+    """
+
+    issues = uk_source_table_geometry_issues(extracted_el)
+    if not issues:
+        return False
+    _append_uk_effect_lowering_rejection(
+        lowering_rejections_out,
+        rule_id=_UK_SOURCE_TABLE_GEOMETRY_RULE_ID,
+        family="source_table_elaboration",
+        reason_code="malformed_table_geometry_attribute",
+        reason=(
+            "UK source table carries an explicit malformed rowspan, morerows, "
+            "or colspan attribute; lowering blocks instead of coercing it to "
+            "a unit span or constructing a misleading table payload."
+        ),
+        effect=effect,
+        extracted_el=extracted_el,
+        extracted_text=extracted_text,
+        detail={
+            "geometry_scope": "source_payload",
+            "geometry_issue_count": len(issues),
+            "geometry_witnesses": [issue.to_detail() for issue in issues[:8]],
+            "selector_rule_id": str(selector.get("rule_id") or ""),
+            "selector_mode": str(selector.get("selector_mode") or ""),
+            "source_payload_mode": str(selector.get("source_payload_mode") or ""),
+        },
+    )
+    return True
 
 
 def try_lower_table_note_after_final_paragraph_insert(
@@ -453,6 +502,14 @@ def try_lower_table_column_insert(
     )
     if table_column_insert_selector is None:
         return UKTableLoweringResult(handled=False)
+    if _reject_malformed_source_table_geometry(
+        effect=effect,
+        extracted_el=extracted_el,
+        extracted_text=extracted_text,
+        selector=table_column_insert_selector,
+        lowering_rejections_out=lowering_rejections_out,
+    ):
+        return UKTableLoweringResult(handled=True)
 
     table_marker_parent = _uk_parent_target_before_table_marker(target)
     parent_target = table_marker_parent
@@ -701,6 +758,14 @@ def try_lower_table_row_insert(
                         "source_parent_instruction"
                     ],
                 }
+    if table_row_insert_selector is not None and _reject_malformed_source_table_geometry(
+        effect=effect,
+        extracted_el=extracted_el,
+        extracted_text=selector_text,
+        selector=table_row_insert_selector,
+        lowering_rejections_out=lowering_rejections_out,
+    ):
+        return UKTableLoweringResult(handled=True)
     validated_source_group_column: int | None = None
     validated_column_index: int | None = None
     validated_selected_column_indices: tuple[int, ...] = ()
@@ -1434,6 +1499,14 @@ def try_lower_table_row_replace(
     )
     if table_row_replace_selector is None:
         return UKTableLoweringResult(handled=False)
+    if _reject_malformed_source_table_geometry(
+        effect=effect,
+        extracted_el=extracted_el,
+        extracted_text=extracted_text,
+        selector=table_row_replace_selector,
+        lowering_rejections_out=lowering_rejections_out,
+    ):
+        return UKTableLoweringResult(handled=True)
 
     table_marker_parent = _uk_parent_target_before_table_marker(target)
     parent_target = table_marker_parent

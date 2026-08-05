@@ -1961,3 +1961,15 @@ path, attribute name, bounded raw value, scope (target or payload), and all
 observed issues. Valid table operations remain unchanged, and ordinary
 non-table text edits are not widened into a geometry check merely because an
 unrelated descendant table is malformed.
+
+### v147 source table geometry is fail-closed before payload construction (2026-08-05)
+
+The source-table lowering seam now validates explicit ``rowspan``,
+``morerows``, and ``colspan`` attributes on the extracted XML before building
+row, column, or row-replacement payloads. A malformed value is retained as a
+typed source path (and publisher id when present) in the blocking
+``uk_effect_malformed_table_geometry`` rejection; the lowering lane emits no
+operation and does not let the historical unit-span defaults decide selector
+or payload shape. Replay keeps its independent IR-side
+``uk_replay_malformed_table_geometry`` guard for already-materialized
+operations, while valid source table payloads retain their existing path.
