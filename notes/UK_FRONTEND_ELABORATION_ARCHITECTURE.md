@@ -1948,3 +1948,16 @@ non-EUR or EUR target grammar through truthiness; replay emits the blocking
 raw witness, and performs no operation. Missing legacy metadata remains the
 non-EUR shape, while the grafter's valid boolean marker and all ordinary UK
 target/replay paths are unchanged.
+
+### v146 table geometry attributes are fail-closed at replay (2026-08-05)
+
+The replay boundary now scans every explicitly present ``rowspan``,
+``morerows``, and ``colspan`` attribute in a typed table operation's target and
+payload before dispatch. Empty, boolean, fractional, negative, and otherwise
+non-numeric values no longer reach the historical unit-span defaults and
+silently influence row/column placement. The blocking
+``uk_replay_malformed_table_geometry`` adjudication carries the relative cell
+path, attribute name, bounded raw value, scope (target or payload), and all
+observed issues. Valid table operations remain unchanged, and ordinary
+non-table text edits are not widened into a geometry check merely because an
+unrelated descendant table is malformed.

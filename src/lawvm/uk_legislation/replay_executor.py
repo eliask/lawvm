@@ -63,7 +63,11 @@ from lawvm.uk_legislation.replay_replace_apply import UKReplayReplaceApplyMixin
 from lawvm.uk_legislation.replay_schedule_list_apply import UKReplayScheduleListApplyMixin
 from lawvm.uk_legislation.replay_state import UKReplayStateMixin
 from lawvm.uk_legislation.replay_table_apply import UKReplayTableApplyMixin
-from lawvm.uk_legislation.replay_table_geometry import uk_table_selector_tables
+from lawvm.uk_legislation.replay_table_geometry import (
+    UKTableGeometryIssue,
+    uk_table_geometry_issues,
+    uk_table_selector_tables,
+)
 from lawvm.uk_legislation.replay_target_diagnostics import UKReplayTargetDiagnosticsMixin
 from lawvm.uk_legislation.replay_target_lookup import (
     UKReplayTargetLookupMixin,
@@ -86,6 +90,53 @@ _UK_REPLAY_MALFORMED_FRAGMENT_NOTE_RULE_ID = (
 _UK_REPLAY_MALFORMED_REWRITE_WITNESS_NOTE_RULE_ID = (
     "uk_replay_malformed_rewrite_witness_provenance"
 )
+_UK_REPLAY_MALFORMED_TABLE_GEOMETRY_RULE_ID = (
+    "uk_replay_malformed_table_geometry"
+)
+
+
+def _uk_node_contains_table_shape(node: IRNode) -> bool:
+    kind = str(node.kind.value).casefold()
+    if kind in {"table", "row", "cell", "header_cell"}:
+        return True
+    return any(_uk_node_contains_table_shape(child) for child in node.children)
+
+
+def _uk_operation_uses_table_geometry(op: LegalOperation) -> bool:
+    """Route only typed table lanes into the geometry preflight.
+
+    Provenance tags and witness ids are prefilters only.  They never authorize
+    a write; the typed geometry scanner below decides whether replay must block.
+    """
+
+    if op.target.path and str(op.target.path[-1][0]).casefold() in {
+        "table",
+        "row",
+        "cell",
+        "header_cell",
+    }:
+        return True
+    if op.witness_rule_id and "table" in op.witness_rule_id.casefold():
+        return True
+    if any("table" in str(tag).casefold() for tag in op.provenance_tags):
+        return True
+    return op.payload is not None and _uk_node_contains_table_shape(op.payload)
+
+
+def _uk_geometry_issue_detail(
+    issue: UKTableGeometryIssue,
+    *,
+    scope: str,
+) -> dict[str, Any]:
+    return {
+        "geometry_scope": scope,
+        "geometry_attribute": issue.attribute,
+        "geometry_raw_value": issue.raw_value,
+        "geometry_path": "/".join(
+            f"{kind}:{label}" for kind, label in issue.path
+        ),
+        "reason_code": issue.reason_code,
+    }
 
 
 class UKReplayExecutor(
@@ -471,6 +522,64 @@ class UKReplayExecutor(
             ),
         )
 
+    def _block_malformed_uk_table_geometry(
+        self,
+        op: LegalOperation,
+        node: IRNode | None,
+    ) -> bool:
+        """Reject malformed table geometry before a table lane can write.
+
+        ``uk_table_cell_span`` retains legacy unit-span defaults for callers
+        that are only inspecting source shape.  The replay boundary is
+        stricter: a typed table operation must first prove that every explicit
+        geometry attribute it may consume is well-formed.  The blocker carries
+        the cell path and raw attribute, so no source re-fetch is needed to
+        diagnose the residual.
+        """
+
+        if not _uk_operation_uses_table_geometry(op):
+            return False
+        scoped_issues: list[tuple[str, UKTableGeometryIssue]] = []
+        if node is not None:
+            scoped_issues.extend(
+                ("target", issue) for issue in uk_table_geometry_issues(node)
+            )
+        if op.payload is not None:
+            scoped_issues.extend(
+                ("payload", issue)
+                for issue in uk_table_geometry_issues(op.payload)
+            )
+        if not scoped_issues:
+            return False
+        first_scope, first_issue = scoped_issues[0]
+        witnesses = tuple(
+            {
+                **_uk_geometry_issue_detail(issue, scope=scope),
+            }
+            for scope, issue in scoped_issues[:8]
+        )
+        _append_uk_replay_adjudication(
+            self.adjudications_out,
+            kind=_UK_REPLAY_MALFORMED_TABLE_GEOMETRY_RULE_ID,
+            message=(
+                "UK replay blocked a typed table operation because an explicit "
+                "row/column span attribute was malformed; unit-span defaults "
+                "cannot acquire replay authority."
+            ),
+            op=op,
+            detail=uk_replay_blocking_action_target_detail(
+                op,
+                op.target,
+                family="source_table_elaboration",
+                **_uk_geometry_issue_detail(first_issue, scope=first_scope),
+                geometry_issue_count=len(scoped_issues),
+                geometry_issue_witnesses=witnesses,
+                strict_disposition="block",
+                quirks_disposition="record",
+            ),
+        )
+        return True
+
     # ── UK materializer (Wave 5, design §3.1/§3.5). ──────────────────────────
     # The per-op tree dispatch — UK's executor ``apply_op`` (the whole
     # ``_apply_op_with_context`` dispatch over the action mixins, the warm-EID
@@ -773,6 +882,8 @@ class UKReplayExecutor(
                 op,
             )
         target_found = node is not None
+        if self._block_malformed_uk_table_geometry(op, node):
+            return
         self._declare_uk_resolved_target_boundary(op, node, parent)
         if not target_found and self._empty_schedule_root_shape_gap(target):
             _append_uk_replay_adjudication(

@@ -7,6 +7,7 @@ import re
 from typing import Any, NamedTuple
 
 from lawvm.core.ir import IRNode
+from lawvm.core.mutation_boundary import TreePath
 from lawvm.uk_legislation.addressing import _uk_kind_value
 from lawvm.uk_legislation.replay_text import _compact_normalized_text
 from lawvm.uk_legislation.table_selectors import (
@@ -40,6 +41,77 @@ UK_REPLAY_TABLE_RELATING_ANCHOR_PREIMAGE_RULE_ID = (
 )
 
 _UNSIGNED_INT_RE = re.compile(r"[0-9]+")
+
+
+@dataclass(frozen=True, slots=True)
+class UKTableGeometryIssue:
+    """One malformed source-owned table geometry attribute.
+
+    The issue is an evidence carrier, not a geometry repair.  Replay must not
+    let an invalid source value acquire the unit-span defaults used by the
+    historical helper, so the offending cell path and bounded raw value stay
+    available to the blocking adjudication.
+    """
+
+    path: TreePath
+    attribute: str
+    raw_value: str
+    reason_code: str = "malformed_table_geometry_attribute"
+
+
+_TABLE_GEOMETRY_ATTRIBUTES = ("rowspan", "morerows", "colspan")
+
+
+def _table_geometry_attribute_issue(
+    *,
+    path: TreePath,
+    attribute: str,
+    raw_value: object,
+) -> UKTableGeometryIssue | None:
+    """Validate one explicit table geometry attribute without coercion."""
+
+    if type(raw_value) is str:
+        value = raw_value.strip()
+        if _UNSIGNED_INT_RE.fullmatch(value) is not None:
+            if attribute == "morerows" or value.lstrip("0"):
+                return None
+    return UKTableGeometryIssue(
+        path=path,
+        attribute=attribute,
+        raw_value=("<null>" if raw_value is None else str(raw_value)[:120]),
+    )
+
+
+def uk_table_geometry_issues(node: IRNode) -> tuple[UKTableGeometryIssue, ...]:
+    """Return explicit malformed cell-span attributes in an IR subtree.
+
+    Missing attributes retain the publisher's established defaults.  An
+    attribute that is present but empty, boolean, fractional, negative, or
+    otherwise non-numeric is a source-pathology witness and is never silently
+    normalized here.  The caller decides whether the operation's typed table
+    lane must block on the issue.
+    """
+
+    issues: list[UKTableGeometryIssue] = []
+
+    def walk(current: IRNode, parent_path: TreePath) -> None:
+        path = (*parent_path, (_uk_kind_value(current.kind), str(current.label or "")))
+        if _uk_kind_value(current.kind).lower() in {"cell", "header_cell"}:
+            for attribute in _TABLE_GEOMETRY_ATTRIBUTES:
+                if attribute not in current.attrs:
+                    continue
+                issue = _table_geometry_attribute_issue(
+                    path=path,
+                    attribute=attribute,
+                    raw_value=current.attrs[attribute],
+                )
+                if issue is not None:
+                    issues.append(issue)
+        for child in current.children:
+            walk(child, path)
+
+    walk(node, ())
+    return tuple(issues)
 
 
 def _uk_selector_integer(raw: object) -> int | None:

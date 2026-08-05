@@ -698,6 +698,140 @@ def test_replay_uk_ops_emit_mutation_event_for_table_row_insert() -> None:
     assert event.reason_code == "source_owned_table_entry_selector"
 
 
+def _malformed_table_geometry_statute() -> IRStatute:
+    table = IRNode(
+        kind=IRNodeKind.TABLE,
+        children=(
+            IRNode(
+                kind=IRNodeKind.ROW,
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CELL,
+                        text="The Welsh Ministers",
+                        attrs={"rowspan": "not-a-number"},
+                    ),
+                    IRNode(kind=IRNodeKind.CELL, text="Keep this cell."),
+                ),
+            ),
+        ),
+    )
+    return IRStatute(
+        statute_id="asc/2021/1",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="159",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="5",
+                            text="The following table has effect.",
+                            children=(table,),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+
+
+def _table_row_insert_op(*, payload: IRNode | None = None) -> LegalOperation:
+    selector = {"selector_mode": "row_number", "direction": "after", "row_number": 1}
+    return LegalOperation(
+        op_id="uk-test-malformed-table-geometry",
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "159"), ("subsection", "5"))),
+        payload=payload
+        or IRNode(
+            kind=IRNodeKind.ROW,
+            children=(
+                IRNode(kind=IRNodeKind.CELL, text="Inserted first column."),
+                IRNode(kind=IRNodeKind.CELL, text="Inserted second column."),
+            ),
+        ),
+        source=_source(),
+        sequence=1,
+        provenance_tags=(f"table_row_insert_selector:{json.dumps(selector)}",),
+    )
+
+
+def test_replay_blocks_malformed_table_geometry_before_table_write() -> None:
+    statute = _malformed_table_geometry_statute()
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(
+        statute,
+        [_table_row_insert_op()],
+        adjudications_out=adjudications,
+    )
+
+    assert replayed == statute
+    assert [row.kind for row in adjudications] == [
+        "uk_replay_malformed_table_geometry",
+    ]
+    detail = adjudications[0].detail
+    assert detail["reason_code"] == "malformed_table_geometry_attribute"
+    assert detail["geometry_scope"] == "target"
+    assert detail["geometry_attribute"] == "rowspan"
+    assert detail["geometry_raw_value"] == "not-a-number"
+    assert detail["geometry_path"] == "subsection:5/table:/row:/cell:"
+    assert detail["geometry_issue_count"] == 1
+    assert detail["strict_disposition"] == "block"
+
+
+def test_replay_blocks_malformed_payload_geometry_and_preserves_witness() -> None:
+    statute = _table_cell_statute()
+    payload = IRNode(
+        kind=IRNodeKind.ROW,
+        children=(
+            IRNode(
+                kind=IRNodeKind.CELL,
+                text="Bad payload",
+                attrs={"colspan": "0"},
+            ),
+        ),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(
+        statute,
+        [_table_row_insert_op(payload=payload)],
+        adjudications_out=adjudications,
+    )
+
+    assert replayed == statute
+    assert len(adjudications) == 1
+    detail = adjudications[0].detail
+    assert adjudications[0].kind == "uk_replay_malformed_table_geometry"
+    assert detail["geometry_scope"] == "payload"
+    assert detail["geometry_attribute"] == "colspan"
+    assert detail["geometry_raw_value"] == "0"
+
+
+def test_non_table_text_patch_is_not_blocked_by_unrelated_bad_table_geometry() -> None:
+    statute = _malformed_table_geometry_statute()
+    op = LegalOperation(
+        op_id="uk-test-non-table-text-with-bad-table",
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("section", "159"), ("subsection", "5"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="The following table has effect."),
+            replacement="The table is in force.",
+        ),
+        source=_source(),
+        sequence=1,
+    )
+
+    replayed = replay_uk_ops(statute, [op])
+
+    assert replayed.body.children[0].children[0].text == "The table is in force."
+
+
 def test_replay_rejects_malformed_source_table_column_witness() -> None:
     selector = {
         "selector_mode": "row_number",
