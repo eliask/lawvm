@@ -2378,3 +2378,14 @@ optional fields and the valid JSON sidecar shape remain compatible; malformed
 carriers are retained as the existing blocking
 ``uk_replay_malformed_rewrite_witness_provenance`` finding with the stable
 field-specific reason.
+
+### v185 source-context selector scalars retain typed shape (2026-08-05)
+
+The selector provenance registry now covers the remaining source-context
+carriers used by table and structural recovery: source anchor child labels,
+source-parent range/section labels and recovery rules, and source-table context
+parent/rule/section witnesses.  A present non-string value in any of these
+fields is rejected at the existing selector waist before a lowerer can
+``str(...)`` it into a different table or structural target.  Valid legacy
+selectors remain unchanged; the full replay path records the blocking
+``uk_replay_malformed_provenance_selector`` receipt with the field witness.
