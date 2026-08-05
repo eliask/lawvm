@@ -399,6 +399,15 @@ _RUNTIME_SECONDS_RE = re.compile(r"^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$")
 _DEFAULT_REPLAY_RUNTIME_LIMIT_SECONDS = 10.0
 
 
+@dataclass(frozen=True, slots=True)
+class ReplayRuntimeViolation:
+    """One scored row that breached the replay-only runtime budget."""
+
+    statute_id: str
+    elapsed_seconds: float
+    limit_seconds: float
+
+
 def _load_runtime_estimates(
     *, mode: Literal["official_consolidation", "legal_pit"]
 ) -> Dict[str, float]:
@@ -547,23 +556,44 @@ def _replay_runtime_budget_violations(
     results: List[Tuple[int, str, float, str, float]],
     *,
     replay_elapsed: Mapping[str, float],
-) -> List[Tuple[str, float, float]]:
+) -> List[ReplayRuntimeViolation]:
     """Return rows over the hard runtime budget, including unapproved slow rows."""
 
-    violations: List[Tuple[str, float, float]] = []
+    violations: List[ReplayRuntimeViolation] = []
     for _count, sid, _similarity, status, _elapsed in results:
         measured = replay_elapsed.get(sid)
         if measured is None:
             if status in _NONSCORED_STATUSES:
                 continue
-            violations.append((sid, float("inf"), _DEFAULT_REPLAY_RUNTIME_LIMIT_SECONDS))
+            violations.append(
+                ReplayRuntimeViolation(
+                    statute_id=sid,
+                    elapsed_seconds=float("inf"),
+                    limit_seconds=_DEFAULT_REPLAY_RUNTIME_LIMIT_SECONDS,
+                )
+            )
             continue
         if not math.isfinite(measured) or measured < 0:
-            violations.append((sid, float("inf"), _DEFAULT_REPLAY_RUNTIME_LIMIT_SECONDS))
+            violations.append(
+                ReplayRuntimeViolation(
+                    statute_id=sid,
+                    elapsed_seconds=float("inf"),
+                    limit_seconds=_DEFAULT_REPLAY_RUNTIME_LIMIT_SECONDS,
+                )
+            )
             continue
         if measured > _DEFAULT_REPLAY_RUNTIME_LIMIT_SECONDS:
-            violations.append((sid, measured, _DEFAULT_REPLAY_RUNTIME_LIMIT_SECONDS))
-    return sorted(violations, key=lambda row: (-row[1], row[0]))
+            violations.append(
+                ReplayRuntimeViolation(
+                    statute_id=sid,
+                    elapsed_seconds=measured,
+                    limit_seconds=_DEFAULT_REPLAY_RUNTIME_LIMIT_SECONDS,
+                )
+            )
+    return sorted(
+        violations,
+        key=lambda row: (-row.elapsed_seconds, row.statute_id),
+    )
 
 
 def _enforce_replay_runtime_budget(
@@ -589,8 +619,12 @@ def _enforce_replay_runtime_budget(
         "Profile and fix each row before recording an exception.",
         file=sys.stderr,
     )
-    for sid, elapsed, limit in violations:
-        print(f"  {sid}: {elapsed:.2f}s > {limit:.2f}s", file=sys.stderr)
+    for violation in violations:
+        print(
+            f"  {violation.statute_id}: {violation.elapsed_seconds:.2f}s "
+            f"> {violation.limit_seconds:.2f}s",
+            file=sys.stderr,
+        )
     raise SystemExit(2)
 
 
@@ -2400,7 +2434,7 @@ def _write_bench_evidence_surface(
     selection_as_of: Optional[str] = None,
     replay_elapsed: Optional[Mapping[str, float]] = None,
     performance_gate_status: str = "pass",
-    performance_violations: Optional[List[Tuple[str, float, float]]] = None,
+    performance_violations: Optional[List[ReplayRuntimeViolation]] = None,
     performance_override_justification: str = "",
 ) -> Path:
     diagnostic_summary_counts: Counter[str] = Counter(
@@ -2431,8 +2465,12 @@ def _write_bench_evidence_surface(
                 "default_replay_limit_seconds": _DEFAULT_REPLAY_RUNTIME_LIMIT_SECONDS,
                 "replay_elapsed_seconds": dict(sorted((replay_elapsed or {}).items())),
                 "violations": [
-                    {"statute_id": sid, "elapsed_seconds": elapsed, "limit_seconds": limit}
-                    for sid, elapsed, limit in (performance_violations or [])
+                    {
+                        "statute_id": violation.statute_id,
+                        "elapsed_seconds": violation.elapsed_seconds,
+                        "limit_seconds": violation.limit_seconds,
+                    }
+                    for violation in (performance_violations or [])
                 ],
                 "override_justification": performance_override_justification,
             },
