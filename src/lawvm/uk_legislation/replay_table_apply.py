@@ -1034,6 +1034,34 @@ class UKReplayTableApplyMixin:
                 ),
             )
             return False
+
+        def typed_table_column_count() -> int | None:
+            """Consume resolver-owned table width without re-decoding detail."""
+
+            value = row_insert.table_column_count
+            if type(value) is int:
+                return value
+            _append_uk_replay_adjudication(
+                self.adjudications_out,
+                kind=_UK_REPLAY_TABLE_ENTRY_ROW_INSERT_UNRESOLVED_RULE_ID,
+                message=(
+                    "UK replay rejected a table-row expansion without the "
+                    "typed table-column count produced by geometry resolution."
+                ),
+                op=op,
+                detail=uk_replay_blocking_action_target_detail(
+                    op,
+                    target,
+                    selector=dict(selector),
+                    reason_code="missing_typed_table_column_count",
+                    table_column_count_raw=_uk_selector_raw_witness(
+                        row_insert.detail.get("table_column_count")
+                    ),
+                    family="source_table_elaboration",
+                ),
+            )
+            return None
+
         source_group_rule_id = str(
             selector.get("source_table_entry_group_column_rule_id") or ""
         ).strip()
@@ -1069,7 +1097,9 @@ class UKReplayTableApplyMixin:
         selected_column_insertions: tuple[tuple[int, tuple[int, ...]], ...] = ()
         expanded_selected_rows_by_group: list[tuple[int, tuple[IRNode, ...]]] = []
         if str(selector.get("source_payload_mode") or "") == "each_column_entry_text":
-            table_column_count = int(row_insert.detail.get("table_column_count") or 0)
+            table_column_count = typed_table_column_count()
+            if table_column_count is None:
+                return False
             if table_column_count < 1 or len(inserted_rows) != 1 or len(inserted_rows[0].children) != 1:
                 _append_uk_replay_adjudication(
                     self.adjudications_out,
@@ -1218,7 +1248,9 @@ class UKReplayTableApplyMixin:
             == "selected_columns_entry_list_rows"
         ):
             selected_columns = _selected_table_column_indices(selector)
-            table_column_count = int(row_insert.detail.get("table_column_count") or 0)
+            table_column_count = typed_table_column_count()
+            if table_column_count is None:
+                return False
             max_selected_column = max(selected_columns, default=0)
             if (
                 not selected_columns
