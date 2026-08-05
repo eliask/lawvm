@@ -126,6 +126,7 @@ def test_make_probe_skip_adjudication_uses_uniform_envelope() -> None:
     assert skip.source_statute == "ukpga/test/1"
     assert skip.blocking is False
     assert skip.phase == "replay_products"
+    assert skip.detail["owner_phase"] == "replay_invariants"
     assert skip.detail["rule_id"] == "uk_replay_test_probe_skipped"
     assert skip.detail["family"] == "test_family"
     assert skip.detail["reason_code"] == "probe_skipped"
@@ -155,6 +156,7 @@ def test_make_probe_observed_adjudication_carries_uniform_envelope() -> None:
     assert obs.op_id == "op-1"
     assert obs.blocking is False
     assert obs.phase == "replay_products"
+    assert obs.detail["owner_phase"] == "replay_invariants"
     # Harness-describing envelope fields (uniform):
     assert obs.detail["rule_id"] == "uk_replay_test_observed"
     assert obs.detail["family"] == "test_family"

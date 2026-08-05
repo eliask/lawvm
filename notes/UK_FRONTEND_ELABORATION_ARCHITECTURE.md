@@ -2430,3 +2430,13 @@ downstream residual reports can attribute the evidence to the invariant owner
 without re-deriving it from a kind or phase string.  This remains
 classification-only: strict admission and liveness receipts do not authorize
 or rewrite materialized legal state.
+
+### v190 UK fold-exit probes retain their invariant owner (2026-08-05)
+
+The UK ``probe_base`` shim now wraps the shared core probe envelopes and stamps
+``owner_phase=replay_invariants`` on both observed and skipped probe records.
+The core factory remains jurisdiction-neutral and keeps its emission phase;
+the UK-owned shim is the phase boundary for the UK fold-exit probes and
+per-operation invariant observations.  This makes every UK probe residual
+explicitly groupable without kind/phase re-derivation, while preserving the
+observation-only authority firewall.
