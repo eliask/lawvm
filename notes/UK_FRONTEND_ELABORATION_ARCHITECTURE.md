@@ -2389,3 +2389,15 @@ fields is rejected at the existing selector waist before a lowerer can
 ``str(...)`` it into a different table or structural target.  Valid legacy
 selectors remain unchanged; the full replay path records the blocking
 ``uk_replay_malformed_provenance_selector`` receipt with the field witness.
+
+### v186 remaining source-deictic selector witnesses retain typed shape (2026-08-05)
+
+The selector registry now also covers the source-deictic and table-context
+strings consumed by table preimage and target recovery: deictic antecedent,
+resolution, sibling/source identifiers and titles, source target-title
+witnesses, principal-act witnesses, and the inherited table-context
+instruction.  The deictic source-id witness collection is validated as a
+string list.  Malformed present carriers remain blocking
+``uk_replay_malformed_provenance_selector`` residuals instead of being
+stringified into a different preimage or source-owned recovery lane; valid
+selectors are unchanged.
