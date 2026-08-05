@@ -9121,6 +9121,38 @@ def test_prepare_replay_uk_ops_canonicalizes_point_address_alias_for_core_ir_bou
     assert op.target.path[-1] == ("point", "i")
 
 
+def test_prepare_point_alias_preserves_address_root_and_ordinals() -> None:
+    target = LegalAddress(
+        path=(
+            ("schedule", "1"),
+            ("paragraph", "1"),
+            ("point", "i"),
+        ),
+        ordinals=((2, 2),),
+        root="supplements",
+    )
+    op = LegalOperation(
+        op_id="uk_test_point_address_alias_identity",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        payload=IRNode(kind=IRNodeKind.ITEM, label="i", text="replacement"),
+        source=_source(),
+    )
+
+    prepared = _prepare_replay_uk_ops([op])
+
+    prepared_target = prepared.accepted_ops[0].target
+    assert prepared_target.path == (
+        ("schedule", "1"),
+        ("paragraph", "1"),
+        ("item", "i"),
+    )
+    assert prepared_target.ordinals == ((2, 2),)
+    assert prepared_target.root == "supplements"
+    assert "uk_address_alias:point_to_item" in prepared.accepted_ops[0].provenance_tags
+
+
 def test_prepare_replay_uk_ops_canonicalizes_point_alias_before_overlap_classification() -> None:
     statute = IRStatute(
         statute_id="ukpga/2000/1",
