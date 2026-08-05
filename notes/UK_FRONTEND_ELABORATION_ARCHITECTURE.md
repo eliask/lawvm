@@ -2255,3 +2255,13 @@ compile loop had evicted every other source context. The cache values and
 document-order matching are unchanged; lifecycle tests now prove that evicting
 one root leaves an unrelated root warm while releasing both provision-search
 entries for the completed root.
+
+### v175 table payloads consume normalized integer carriers (2026-08-05)
+
+The post-validation table-row payload builders no longer re-coerce selector
+indices with ``int(...)``. They now require the exact positive integer carriers
+emitted by the table-selector lowering boundary and raise a typed local error
+if a future or direct caller bypasses that boundary. Legacy digit-string
+selectors remain accepted and normalized at their owning lowering gate; the
+payload seam cannot turn a boolean, float, or arbitrary string into a column
+coordinate after authorization.
