@@ -535,6 +535,7 @@ def _split_metadata_provisions(prov_str: str) -> list[str]:
                 # paragraph siblings (b) and (c) under subsection (8), not
                 # nested ``(8)(b)(c)``. Likewise ``Sch. 1 para. 1(1)(b)(c)``
                 # means item siblings under ``(1)(1)``.
+                expanded_fixed_prefix_siblings = False
                 for split_at in range(1, len(all_groups) - 1):
                     fixed_groups = all_groups[:split_at]
                     sibling_groups = all_groups[split_at:]
@@ -549,8 +550,9 @@ def _split_metadata_provisions(prov_str: str) -> list[str]:
                     fixed_prefix = prefix + "".join(f"({group})" for group in fixed_groups)
                     for group in sibling_groups:
                         all_parts.append(f"{fixed_prefix}({group})")
+                    expanded_fixed_prefix_siblings = True
                     break
-                if all_parts and all_parts[-1].startswith(prefix):
+                if expanded_fixed_prefix_siblings:
                     continue
 
         # Whitespace-compressed sibling refs: "s. 62(7) (8)" means sibling

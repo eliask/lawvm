@@ -3276,6 +3276,56 @@ def test_split_metadata_provisions_carries_active_subsection_context() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    (
+        (
+            "s. 1(1), s. 1(a)(i)",
+            ["s. 1(1)", "s. 1(a)(i)"],
+        ),
+        (
+            "s. 1(a)(i), s. 1(1)",
+            ["s. 1(a)(i)", "s. 1(1)"],
+        ),
+    ),
+)
+def test_split_metadata_provisions_preserves_same_prefix_nested_targets(
+    raw: str,
+    expected: list[str],
+) -> None:
+    assert _split_metadata_provisions(raw) == expected
+
+
+def test_compile_effect_preserves_same_prefix_nested_target_population() -> None:
+    effect = UKEffectRecord(
+        effect_id="uk_test_same_prefix_nested_target_population",
+        effect_type="repealed",
+        applied=True,
+        requires_applied=False,
+        modified="2026-01-01",
+        affected_uri="/id/ukpga/2000/1",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2000",
+        affected_number="1",
+        affected_provisions="s. 1(1), s. 1(a)(i)",
+        affecting_uri="/id/ukpga/2026/1",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2026",
+        affecting_number="1",
+        affecting_provisions="s. 1",
+        affecting_title="Test Amendment Act",
+        in_force_dates=[{"date": "2026-01-01", "prospective": "false"}],
+    )
+
+    ops = compile_effect_to_ir_ops(effect, extracted_el=None, sequence=0)
+
+    assert [op.target.path for op in ops] == [
+        (("section", "1"), ("subsection", "1")),
+        (("section", "1"), ("paragraph", "a"), ("subparagraph", "i")),
+    ]
+    assert all(op.action is StructuralAction.REPEAL for op in ops)
+
+
 def test_same_effect_nested_sibling_insertions_chain_prior_insert_anchor() -> None:
     extracted_el = ET.fromstring(
         f"""

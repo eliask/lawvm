@@ -2714,3 +2714,17 @@ scope evidence before replay/core processing.  The existing
 ``uk_address_alias:point_to_item`` provenance witness remains the owner; the
 production prepare-path regression proves the normalized path and all other
 address fields together.
+
+### v215 metadata target splitting is input-order independent (2026-08-05)
+
+The UK metadata target splitter no longer uses the previously accumulated
+output list to decide whether the current adjacent-parenthesis reference was
+expanded.  The old prefix check could discard an explicit later target such as
+``s. 1(a)(i)`` after ``s. 1(1)`` merely because both strings began with
+``s. 1``; reversing the comma units retained both.  The fixed-prefix sibling
+production now records whether that production itself emitted output and only
+then consumes the input unit.  Fully qualified nested references otherwise
+pass through unchanged.  Order-paired parser regressions and the production
+effect compiler prove that both explicit source targets lower to two typed
+operations, closing the silent-drop/conservation defect without adding a new
+target inference.
