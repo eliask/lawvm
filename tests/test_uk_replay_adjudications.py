@@ -2133,7 +2133,18 @@ def test_replay_blocks_coercive_rewrite_witness_fields() -> None:
     """Typed witness fields cannot silently become defaults or coerced values."""
 
     cases: tuple[tuple[str, object, str], ...] = (
+        ("op_id", 1, "invalid_typed_shape:op_id_not_string"),
         ("sequence", True, "invalid_typed_shape:sequence_not_integer"),
+        (
+            "source_statute_id",
+            1,
+            "invalid_typed_shape:statute_id_not_string",
+        ),
+        (
+            "effect_id",
+            1,
+            "invalid_typed_shape:effect_id_not_string",
+        ),
         (
             "text_rewrite_witness",
             {"occurrence": "1"},
@@ -2155,14 +2166,34 @@ def test_replay_blocks_coercive_rewrite_witness_fields() -> None:
             "invalid_typed_shape:in_force_dates_entry_not_string",
         ),
         (
+            "effect_effective_date",
+            1,
+            "invalid_typed_shape:effective_date_not_string",
+        ),
+        (
             "target_expanded_refs",
             [2],
             "invalid_typed_shape:expanded_refs_entry_not_string",
         ),
         (
+            "target_original_ref",
+            1,
+            "invalid_typed_shape:original_ref_not_string",
+        ),
+        (
+            "extraction_tag",
+            1,
+            "invalid_typed_shape:extracted_tag_not_string",
+        ),
+        (
             "text_primary_match",
             1,
             "invalid_typed_shape:primary_match_not_string",
+        ),
+        (
+            "text_rewrite_source",
+            1,
+            "invalid_typed_shape:rewrite_source_not_string",
         ),
         (
             "target_path",
@@ -2173,6 +2204,11 @@ def test_replay_blocks_coercive_rewrite_witness_fields() -> None:
             "anchor_preceding_eid",
             2,
             "invalid_typed_shape:preceding_eid_not_string",
+        ),
+        (
+            "anchor_source",
+            1,
+            "invalid_typed_shape:anchor_source_not_string",
         ),
         (
             "action",
@@ -2198,6 +2234,10 @@ def test_replay_blocks_coercive_rewrite_witness_fields() -> None:
             effect_data = cast(dict[str, Any], witness_data["effect_witness"])
             applicability = cast(dict[str, Any], effect_data["applicability"])
             applicability["applied"] = value
+        elif field_name == "effect_effective_date":
+            effect_data = cast(dict[str, Any], witness_data["effect_witness"])
+            applicability = cast(dict[str, Any], effect_data["applicability"])
+            applicability["effective_date"] = value
         elif field_name == "effect_in_force_dates":
             effect_data = cast(dict[str, Any], witness_data["effect_witness"])
             applicability = cast(dict[str, Any], effect_data["applicability"])
@@ -2207,8 +2247,26 @@ def test_replay_blocks_coercive_rewrite_witness_fields() -> None:
                 dict[str, Any], witness_data["target_expansion_witness"]
             )
             expansion["expanded_refs"] = value
+        elif field_name == "target_original_ref":
+            expansion = cast(
+                dict[str, Any], witness_data["target_expansion_witness"]
+            )
+            expansion["original_ref"] = value
+        elif field_name == "source_statute_id":
+            source = cast(dict[str, Any], witness_data["source"])
+            source["statute_id"] = value
+        elif field_name == "effect_id":
+            effect_data = cast(dict[str, Any], witness_data["effect_witness"])
+            effect_data["effect_id"] = value
+        elif field_name == "extraction_tag":
+            extraction = cast(
+                dict[str, Any], witness_data["extraction_witness"]
+            )
+            extraction["extracted_tag"] = value
         elif field_name == "text_primary_match":
             witness_data["text_rewrite_witness"] = {"primary_match": value}
+        elif field_name == "text_rewrite_source":
+            witness_data["text_rewrite_witness"] = {"rewrite_source": value}
         elif field_name == "target_path":
             target = cast(dict[str, Any], witness_data["target"])
             target["path"] = value
@@ -2217,6 +2275,11 @@ def test_replay_blocks_coercive_rewrite_witness_fields() -> None:
                 dict[str, Any], witness_data["insertion_anchor_witness"]
             )
             anchor["preceding_eid"] = value
+        elif field_name == "anchor_source":
+            anchor = cast(
+                dict[str, Any], witness_data["insertion_anchor_witness"]
+            )
+            anchor["anchor_source"] = value
         elif field_name == "target_special":
             target = cast(dict[str, Any], witness_data["target"])
             target["special"] = value

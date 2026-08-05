@@ -2365,3 +2365,16 @@ preparation; the manual store records each malformed row as a typed
 deserialization residual.  Valid claim round-trips, non-string collection and
 numeric witness handling owned by their local validators, and replayable
 physical preparation remain unchanged.
+
+### v184 lowered witness sidecars retain nested typed shape (2026-08-05)
+
+The replay provenance guard now validates the nested source, effect,
+applicability, extraction, expansion, rewrite, and insertion-anchor scalar
+fields before ``witness_sidecars`` rehydrates them.  Present non-string or
+non-optional values can no longer be collapsed by ``str(...)`` (or by a
+defaulting ``None`` path) into a different witness that influences replay
+adjudication, source-anchored placement, or lifecycle evidence.  Legacy omitted
+optional fields and the valid JSON sidecar shape remain compatible; malformed
+carriers are retained as the existing blocking
+``uk_replay_malformed_rewrite_witness_provenance`` finding with the stable
+field-specific reason.

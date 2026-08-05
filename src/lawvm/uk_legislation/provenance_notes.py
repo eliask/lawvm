@@ -571,9 +571,25 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
     shape would otherwise be coerced.
     """
 
+    def _string_field_error(
+        container: dict[str, Any], field_name: str, *, allow_none: bool = False
+    ) -> str | None:
+        if field_name not in container:
+            return None
+        value = container[field_name]
+        if allow_none and value is None:
+            return None
+        if not isinstance(value, str):
+            return f"invalid_typed_shape:{field_name}_not_string"
+        return None
+
     for field_name in sorted(_REWRITE_WITNESS_REQUIRED_KEYS):
         if not isinstance(data.get(field_name), dict):
             return f"invalid_typed_shape:{field_name}_not_object"
+
+    error = _string_field_error(data, "op_id")
+    if error is not None:
+        return error
 
     for field_name in ("target", "source"):
         if field_name in data and not isinstance(data[field_name], dict):
@@ -610,23 +626,45 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
             except ValueError:
                 return "invalid_typed_shape:target_special_unknown"
 
+    source_data = data.get("source")
+    if isinstance(source_data, dict):
+        for field_name in ("statute_id", "title", "effective", "raw_text"):
+            error = _string_field_error(source_data, field_name)
+            if error is not None:
+                return error
+
+    effect_data = cast(dict[str, Any], data["effect_witness"])
+    for field_name in (
+        "effect_id",
+        "affected_provisions_raw",
+        "affecting_provisions_raw",
+        "effect_type_raw",
+        "comments_raw",
+        "authority_layer",
+    ):
+        error = _string_field_error(effect_data, field_name)
+        if error is not None:
+            return error
+
     text_rewrite_data = data.get("text_rewrite_witness")
     if isinstance(text_rewrite_data, dict):
-        for field_name in (
-            "primary_match",
-            "primary_replacement",
-            "rewrite_source",
-        ):
-            if field_name in text_rewrite_data and text_rewrite_data[field_name] is not None:
-                if not isinstance(text_rewrite_data[field_name], str):
-                    return f"invalid_typed_shape:{field_name}_not_string"
+        for field_name in ("primary_match", "primary_replacement"):
+            error = _string_field_error(text_rewrite_data, field_name, allow_none=True)
+            if error is not None:
+                return error
+        error = _string_field_error(text_rewrite_data, "rewrite_source")
+        if error is not None:
+            return error
 
     insertion_anchor_data = data.get("insertion_anchor_witness")
     if isinstance(insertion_anchor_data, dict):
-        for field_name in ("preceding_eid", "following_eid", "anchor_source"):
-            if field_name in insertion_anchor_data and insertion_anchor_data[field_name] is not None:
-                if not isinstance(insertion_anchor_data[field_name], str):
-                    return f"invalid_typed_shape:{field_name}_not_string"
+        for field_name in ("preceding_eid", "following_eid"):
+            error = _string_field_error(insertion_anchor_data, field_name, allow_none=True)
+            if error is not None:
+                return error
+        error = _string_field_error(insertion_anchor_data, "anchor_source")
+        if error is not None:
+            return error
 
     sequence = data.get("sequence")
     if "sequence" in data and (
@@ -634,11 +672,16 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
     ):
         return "invalid_typed_shape:sequence_not_integer"
 
-    effect_data = cast(dict[str, Any], data["effect_witness"])
     applicability = effect_data.get("applicability")
     if "applicability" in effect_data and not isinstance(applicability, dict):
         return "invalid_typed_shape:applicability_not_object"
     if isinstance(applicability, dict):
+        error = _string_field_error(applicability, "effective_date", allow_none=True)
+        if error is not None:
+            return error
+        error = _string_field_error(applicability, "effect_type_raw")
+        if error is not None:
+            return error
         for field_name in ("requires_applied", "applied"):
             if field_name not in applicability:
                 continue
@@ -655,6 +698,10 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
             return "invalid_typed_shape:in_force_dates_entry_not_string"
 
     expansion_data = cast(dict[str, Any], data["target_expansion_witness"])
+    for field_name in ("original_ref", "expansion_source"):
+        error = _string_field_error(expansion_data, field_name)
+        if error is not None:
+            return error
     if "expanded_refs" in expansion_data and not isinstance(
         expansion_data["expanded_refs"], (list, tuple)
     ):
@@ -666,6 +713,14 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
         return "invalid_typed_shape:expanded_refs_entry_not_string"
 
     extraction_data = cast(dict[str, Any], data["extraction_witness"])
+    for field_name in ("effect_id", "authority_layer", "extracted_text"):
+        error = _string_field_error(extraction_data, field_name)
+        if error is not None:
+            return error
+    for field_name in ("extracted_tag", "extraction_failure_kind"):
+        error = _string_field_error(extraction_data, field_name, allow_none=True)
+        if error is not None:
+            return error
     for field_name in ("extracted_source_present", "metadata_fallback_used"):
         if field_name not in extraction_data:
             continue
