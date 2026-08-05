@@ -1936,29 +1936,6 @@ def _configure_fi_bench_worker(selection_as_of: str) -> None:
     pin_selection_as_of(datetime.strptime(selection_as_of, "%Y-%m-%d").date())
 
 
-def _warm_fi_replay_indexes(*, enabled: bool, verbose: bool) -> None:
-    """Build read-only FI indexes before per-statute replay timing starts.
-
-    The deferred-commencement witness index scans the archive once and is
-    reused by every statute in this process (and inherited by forked workers).
-    Its construction is setup, not one statute's replay work; keeping it
-    outside the row timer makes the hard budget measure the replay fold rather
-    than repeatedly charging the same corpus scan to each row.
-    """
-
-    if not enabled:
-        return
-    from lawvm.finland.metadata import _separate_commencement_witness_index
-
-    started = time.perf_counter()
-    _separate_commencement_witness_index()
-    if verbose:
-        print(
-            "Shared FI replay index warm-up: "
-            f"{time.perf_counter() - started:.2f}s"
-        )
-
-
 def _run_benchmark_section(
     corpus: List[Tuple[int, str]],
     verbose: bool = True,
@@ -1969,13 +1946,11 @@ def _run_benchmark_section(
     diagnostic_summaries_out: Optional[Dict[str, str]] = None,
     diagnostic_counts_out: Optional[Dict[str, Dict[str, int]]] = None,
     replay_elapsed_out: Optional[Dict[str, float]] = None,
-    prewarm_replay_indexes: bool = False,
 ) -> List[Tuple[int, str, float, float, str, float]]:
     """Run benchmark with section-level scoring.
 
     Returns list of (count, sid, text_sim, section_sim, status, elapsed).
     """
-    _warm_fi_replay_indexes(enabled=prewarm_replay_indexes, verbose=verbose)
     corpus_indexed = _benchmark_execution_order(corpus, mode=mode)
     total = len(corpus)
 
@@ -2007,7 +1982,6 @@ def _run_benchmark_section(
             diagnostic_summaries_out=diagnostic_summaries_out,
             diagnostic_counts_out=diagnostic_counts_out,
             replay_elapsed_out=replay_elapsed_out,
-            prewarm_replay_indexes=False,
         )
         if not parallel_indexed:
             return serialized_results
@@ -2027,7 +2001,6 @@ def _run_benchmark_section(
             diagnostic_summaries_out=diagnostic_summaries_out,
             diagnostic_counts_out=diagnostic_counts_out,
             replay_elapsed_out=replay_elapsed_out,
-            prewarm_replay_indexes=False,
         )
         rows_by_sid: Dict[str, List[Tuple[int, str, float, float, str, float]]] = {}
         for row in (*serialized_results, *parallel_results):
@@ -2126,7 +2099,6 @@ def _run_benchmark(
     diagnostic_summaries_out: Optional[Dict[str, str]] = None,
     diagnostic_counts_out: Optional[Dict[str, Dict[str, int]]] = None,
     replay_elapsed_out: Optional[Dict[str, float]] = None,
-    prewarm_replay_indexes: bool = False,
 ) -> Tuple[List[Tuple[int, str, float, str, float]], Optional[Dict[str, float]]]:
     """Run benchmark, optionally parallel with ProcessPoolExecutor.
 
@@ -2134,7 +2106,6 @@ def _run_benchmark(
     - results is a list of (count, sid, struct_sim, status, elapsed)
     - lev_sims is a dict of {sid: lev_sim} for secondary display
     """
-    _warm_fi_replay_indexes(enabled=prewarm_replay_indexes, verbose=verbose)
     # Schedule historically longest rows first so parallel workers spend their
     # tail budget on known expensive replays before the short residue.
     corpus_indexed = _benchmark_execution_order(corpus, mode=mode)
@@ -2170,7 +2141,6 @@ def _run_benchmark(
             diagnostic_summaries_out=diagnostic_summaries_out,
             diagnostic_counts_out=diagnostic_counts_out,
             replay_elapsed_out=replay_elapsed_out,
-            prewarm_replay_indexes=False,
         )
         if not parallel_indexed:
             return serialized_results, serialized_lev_sims
@@ -2192,7 +2162,6 @@ def _run_benchmark(
             diagnostic_summaries_out=diagnostic_summaries_out,
             diagnostic_counts_out=diagnostic_counts_out,
             replay_elapsed_out=replay_elapsed_out,
-            prewarm_replay_indexes=False,
         )
         rows_by_sid: Dict[str, List[Tuple[int, str, float, str, float]]] = {}
         for row in (*serialized_results, *parallel_results):
@@ -4177,7 +4146,6 @@ def main(args) -> None:
             diagnostic_summaries_out=diagnostic_summaries,
             diagnostic_counts_out=diagnostic_counts,
             replay_elapsed_out=replay_elapsed,
-            prewarm_replay_indexes=True,
         )
         # Extract standard (text) results from section_results for summary/history
         results = [
@@ -4197,7 +4165,6 @@ def main(args) -> None:
             diagnostic_summaries_out=diagnostic_summaries,
             diagnostic_counts_out=diagnostic_counts,
             replay_elapsed_out=replay_elapsed,
-            prewarm_replay_indexes=True,
         )
 
     runtime_violations = _replay_runtime_budget_violations(results, replay_elapsed=replay_elapsed)

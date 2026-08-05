@@ -1583,6 +1583,94 @@ def _separate_commencement_witness_index() -> dict[str, tuple[SeparateCommenceme
     }
 
 
+def _separate_commencement_witness_index_for_targets(
+    target_statute_ids: tuple[str, ...],
+) -> dict[str, tuple[SeparateCommencementLawWitness, ...]]:
+    """Build a typed commencement index only for the requested target IDs.
+
+    The historical all-target index parsed every source XML root before the
+    typed extractor could discard unrelated statutes.  Replay selection already
+    owns the finite pending target set, so use that set as a byte-level
+    prefilter and parse only source artifacts that can mention one of those
+    targets.  The byte check is routing evidence only; the same structural
+    extractor below remains the sole witness producer and the caller retains the
+    source-year admission filter.
+    """
+
+    valid_targets = tuple(
+        dict.fromkeys(
+            normalized
+            for raw in target_statute_ids
+            if (normalized := _normalize_statute_id_for_separate_commencement_target(raw))
+        )
+    )
+    if not valid_targets:
+        return {}
+    target_citations: set[bytes] = set()
+    for target in valid_targets:
+        year, number = target.split("/", 1)
+        # Both forms are accepted by the typed source extractor's identifier
+        # normalization (published corpus clauses use either ordering).
+        target_citations.add(f"{int(number)}/{int(year)}".encode("ascii"))
+        target_citations.add(f"{int(year)}/{int(number)}".encode("ascii"))
+
+    from lawvm.finland.corpus import get_corpus
+
+    corpus = get_corpus()
+    min_source_year = min(
+        _statute_id_year_for_separate_commencement_scan(target)
+        for target in valid_targets
+        if _statute_id_year_for_separate_commencement_scan(target) is not None
+    )
+    iter_source_bytes = getattr(corpus, "iter_source_bytes_for_internal_scan", None)
+    if callable(iter_source_bytes):
+        source_rows = iter_source_bytes(min_year=min_source_year)
+    else:
+        source_rows = (
+            (source_id, _read_source_for_separate_commencement_scan(corpus, source_id))
+            for source_id in tuple(sorted(corpus.list_statute_ids()))
+            if _source_id_is_at_or_after_separate_commencement_target_year(
+                source_id, min_source_year
+            )
+        )
+    index: dict[str, list[SeparateCommencementLawWitness]] = {}
+    wanted = frozenset(valid_targets)
+    for source_id, xml_bytes in source_rows:
+        if (
+            xml_bytes is None
+            or (
+                b"tulevat voimaan" not in xml_bytes
+                and b"tulee voimaan" not in xml_bytes
+            )
+            or not any(citation in xml_bytes for citation in target_citations)
+        ):
+            continue
+        tree = parse_corpus_xml(xml_bytes)
+        # See the all-target index for why these caches are cleared around each
+        # short-lived root.  This function stores typed witnesses only.
+        _normalized_tree_text_cache.clear()
+        _temporary_provision_expiry_cache.clear()
+        _temporary_section_expiry_cache.clear()
+        try:
+            for witness in _separate_commencement_witnesses_from_tree(
+                commencement_statute_id=source_id,
+                tree=tree,
+                source_bytes=xml_bytes,
+            ):
+                if witness.target_statute_id in wanted:
+                    index.setdefault(witness.target_statute_id, []).append(witness)
+        finally:
+            _normalized_tree_text_cache.clear()
+            _temporary_provision_expiry_cache.clear()
+            _temporary_section_expiry_cache.clear()
+    return {
+        target_id: tuple(
+            sorted(rows, key=lambda row: (row.effective_date, row.commencement_statute_id))
+        )
+        for target_id, rows in index.items()
+    }
+
+
 def separate_commencement_law_witness(
     target_statute_id: str,
 ) -> SeparateCommencementLawWitness | None:
@@ -1654,7 +1742,7 @@ def separate_commencement_law_witnesses_for_targets(
     # target-local scan.  Filter its rows by the target/source-year relation
     # that the batch scan enforced; this keeps the optimization observational
     # and prevents an earlier commencement witness from becoming admissible.
-    index = _separate_commencement_witness_index()
+    index = _separate_commencement_witness_index_for_targets(valid_targets)
     resolved: dict[str, tuple[SeparateCommencementLawWitness, ...]] = {}
     for target in normalized_targets:
         target_year = valid_target_years.get(target)

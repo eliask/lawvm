@@ -624,8 +624,18 @@ def test_separate_commencement_index_uses_bulk_internal_scan_when_available(monk
 
 def test_batched_separate_commencement_uses_typed_witness_index(monkeypatch) -> None:
     class IndexOnlyCorpus:
-        def iter_source_bytes_for_internal_scan(self, *, min_year: int | None = None):
-            assert min_year is None
+        def iter_source_bytes_for_internal_scan(
+            self, *, min_year: int | None = None
+        ):
+            assert min_year == 2018
+            # A malformed unrelated source still carries a statute-id-shaped
+            # citation.  The batched target index must route it out before XML
+            # parsing; only the requested target reaches the typed extractor.
+            yield (
+                "2020/2",
+                b"<not-xml>Seuraavat lait tulevat voimaan 1 paivana tammikuuta 2021: "
+                b"laki muu (999/2018).</not-xml>",
+            )
             yield (
                 "2020/1",
                 _xml(
