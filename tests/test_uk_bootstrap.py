@@ -79,6 +79,131 @@ def test_fetch_manifest_writes_sha256_metadata(monkeypatch, tmp_path: Path) -> N
     }
 
 
+def test_fetch_manifest_accounts_malformed_rows_and_keeps_valid_artifacts(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "sources": [
+                    "not-an-object",
+                    {"label": "bad-artifacts", "artifacts": "not-a-list"},
+                    {"label": "missing-artifacts"},
+                    {
+                        "label": "mixed",
+                        "artifacts": [
+                            17,
+                            {"path": "uk/missing-url.xml"},
+                            {"url": "https://example.test/missing-path.xml"},
+                            {"url": "https://example.test/escape.xml", "path": "../escape.xml"},
+                            {
+                                "url": "https://example.test/valid.xml",
+                                "path": "uk/valid.xml",
+                            },
+                        ],
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(bootstrap, "_repo_root", lambda: repo)
+    monkeypatch.setattr(
+        bootstrap,
+        "_download",
+        lambda url: bootstrap._UKDownloadResult(b"<xml>valid</xml>", url),
+    )
+    diagnostics: list[dict[str, object]] = []
+
+    assert fetch_manifest(manifest, diagnostics_out=diagnostics) == 7
+
+    assert (repo / "uk/valid.xml").read_bytes() == b"<xml>valid</xml>"
+    assert [row["rule_id"] for row in diagnostics] == [
+        "uk_manifest_source_rejected",
+        "uk_manifest_artifacts_rejected",
+        "uk_manifest_artifacts_missing",
+        "uk_manifest_artifact_rejected",
+        "uk_manifest_artifact_url_rejected",
+        "uk_manifest_artifact_path_rejected",
+        "uk_manifest_artifact_path_rejected",
+    ]
+    assert diagnostics[-1]["detail"] == {
+        "source_index": 3,
+        "artifact_index": 3,
+        "raw_value": "../escape.xml",
+        "error": "Manifest path escapes repo root: ../escape.xml",
+    }
+
+
+@pytest.mark.parametrize(
+    ("manifest_payload", "message"),
+    [
+        ([], "uk_manifest_root_rejected"),
+        ({}, "uk_manifest_sources_missing"),
+        ({"sources": {}}, "uk_manifest_sources_rejected"),
+    ],
+)
+def test_fetch_manifest_rejects_malformed_root_shapes(
+    manifest_payload: object,
+    message: str,
+    tmp_path: Path,
+) -> None:
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps(manifest_payload), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=message):
+        fetch_manifest(manifest)
+
+
+def test_fetch_manifest_records_download_failure(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "sources": [
+                    {
+                        "label": "network-failure",
+                        "artifacts": [
+                            {
+                                "url": "https://example.test/fails.xml",
+                                "path": "uk/fails.xml",
+                            }
+                        ],
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(bootstrap, "_repo_root", lambda: repo)
+
+    def fail_download(_url: str) -> bootstrap._UKDownloadResult:
+        raise bootstrap.URLError("offline")
+
+    monkeypatch.setattr(bootstrap, "_download", fail_download)
+    diagnostics: list[dict[str, object]] = []
+
+    assert fetch_manifest(manifest, diagnostics_out=diagnostics) == 1
+    assert diagnostics[0]["rule_id"] == "uk_manifest_download_failed"
+    assert diagnostics[0]["detail"] == {
+        "source_index": 0,
+        "artifact_index": 0,
+        "url": "https://example.test/fails.xml",
+        "exception_type": "URLError",
+        "error": "<urlopen error offline>",
+    }
+    assert not (repo / "uk/fails.xml").exists()
+
+
 def test_fetch_effects_pages_writes_sha256_metadata(monkeypatch, tmp_path: Path) -> None:
     feed = tmp_path / "seed.feed"
     feed.write_text(
