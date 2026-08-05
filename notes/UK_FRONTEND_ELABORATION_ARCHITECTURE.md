@@ -1878,3 +1878,13 @@ malformed sidecar emits the existing blocking
 field-specific reason, so the generic operation path cannot acquire authority
 from a shape that lost its typed evidence. Omitted legacy optional fields retain
 their established defaults; valid serialized witnesses remain unchanged.
+
+### v139 table-column boundary indices retain malformed witnesses (2026-08-05)
+
+Replay table-column insertion no longer converts malformed or boolean
+``after_column_index``/``before_column_index`` selector fields to zero and
+loses the source witness. The selector decoder accepts only explicit integer
+values (or digit strings from the legacy JSON carrier), emits the existing
+``uk_replay_table_column_insert_unresolved`` residual with bounded raw fields,
+and leaves the table unchanged. A valid between-columns insertion remains on
+the existing source-owned mutation path.
