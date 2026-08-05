@@ -2110,3 +2110,12 @@ context marker can no longer cross through ``str(...)`` and alter a
 source-owned table gate; the existing blocking
 ``uk_replay_malformed_provenance_selector`` adjudication retains the field and
 bounded note. Valid source-context witnesses remain unchanged.
+
+### v161 table selector routing retains typed provenance (2026-08-05)
+
+Table selector routing fields now require their present mode, payload-mode,
+direction, scope, and action carriers to remain strings before replay. A
+numeric or boolean routing value can no longer cross through ``str(...)`` and
+fall into a different table lane; the existing blocking
+``uk_replay_malformed_provenance_selector`` adjudication retains the field and
+bounded note. Valid selector routing remains unchanged.
