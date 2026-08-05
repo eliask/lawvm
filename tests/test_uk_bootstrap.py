@@ -137,6 +137,163 @@ def test_fetch_effects_pages_rejects_non_feed_download_without_writing(
     assert not (out_dir / "page-2.feed.meta.json").exists()
 
 
+@pytest.mark.parametrize(
+    ("field", "value", "summary_key", "minimum", "reason_code", "rule_id"),
+    [
+        ("page", "not-a-number", "page", 1, "not_integer", "uk_effect_feed_numeric_metadata_rejected"),
+        ("totalPages", "", "total_pages", 0, "missing_or_empty", "uk_effect_feed_numeric_metadata_missing"),
+        ("totalPages", "-1", "total_pages", 0, "below_minimum", "uk_effect_feed_numeric_metadata_rejected"),
+        ("totalResults", "NaN", "total_results", 0, "not_integer", "uk_effect_feed_numeric_metadata_rejected"),
+    ],
+)
+def test_parse_effect_entries_retains_numeric_metadata_residual(
+    field: str,
+    value: str,
+    summary_key: str,
+    minimum: int,
+    reason_code: str,
+    rule_id: str,
+    tmp_path: Path,
+) -> None:
+    values = {"page": "1", "totalPages": "1", "totalResults": "0"}
+    values[field] = value
+    feed = tmp_path / "effects.feed"
+    feed.write_text(
+        f"""<feed xmlns="http://www.w3.org/2005/Atom"
+                  xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation"
+                  xmlns:openSearch="http://a9.com/-/spec/opensearch/1.1/">
+          <leg:page>{values['page']}</leg:page>
+          <leg:totalPages>{values['totalPages']}</leg:totalPages>
+          <openSearch:totalResults>{values['totalResults']}</openSearch:totalResults>
+        </feed>""",
+        encoding="utf-8",
+    )
+    diagnostics: list[dict[str, object]] = []
+
+    summary = _parse_effect_entries(feed, diagnostics_out=diagnostics)
+
+    assert summary[summary_key] is None
+    assert summary["metadata_diagnostics"] == diagnostics
+    assert len(diagnostics) == 1
+    diagnostic = diagnostics[0]
+    assert diagnostic["rule_id"] == rule_id
+    assert diagnostic["blocking"] is True
+    assert diagnostic["detail"] == {
+        "field": field,
+        "raw_value": value,
+        "reason_code": reason_code,
+        "minimum": minimum,
+    }
+
+
+def test_build_effects_graph_marks_invalid_metadata_partial(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    current_xml = tmp_path / "current.xml"
+    current_xml.write_text(
+        """<feed xmlns="http://www.w3.org/2005/Atom">
+          <link rel="http://purl.org/dc/terms/hasVersion" title="2024-01-01"/>
+        </feed>""",
+        encoding="utf-8",
+    )
+    feed = tmp_path / "effects.feed"
+    feed.write_text(
+        """<feed xmlns="http://www.w3.org/2005/Atom"
+                  xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation"
+                  xmlns:openSearch="http://a9.com/-/spec/opensearch/1.1/">
+          <leg:page>1</leg:page>
+          <leg:totalPages>not-a-number</leg:totalPages>
+          <openSearch:totalResults>0</openSearch:totalResults>
+        </feed>""",
+        encoding="utf-8",
+    )
+
+    assert build_effects_graph(current_xml, [feed]) == 0
+
+    graph = json.loads(capsys.readouterr().out)
+    assert graph["coverage"]["metadata_error_count"] == 1
+    assert graph["coverage"]["partial_feed"] is True
+    assert graph["source_diagnostics"][0]["rule_id"] == (
+        "uk_effect_feed_numeric_metadata_rejected"
+    )
+
+
+def test_fetch_effects_pages_rejects_invalid_total_pages_without_fetching(
+    monkeypatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    feed = tmp_path / "seed.feed"
+    feed.write_text(
+        """<feed xmlns="http://www.w3.org/2005/Atom"
+                  xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation">
+          <leg:totalPages>not-a-number</leg:totalPages>
+          <link rel="self" href="https://example.test/effects?page=1"/>
+        </feed>""",
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "pages"
+
+    def unexpected_download(_url: str) -> bootstrap._UKDownloadResult:
+        raise AssertionError("invalid metadata must be rejected before fetching")
+
+    monkeypatch.setattr(bootstrap, "_download", unexpected_download)
+
+    assert fetch_effects_pages(feed, out_dir) == 1
+    assert not out_dir.exists()
+    assert "uk_effect_feed_numeric_metadata_rejected" in capsys.readouterr().err
+
+
+def test_fetch_effects_pages_rejects_missing_total_pages_without_fetching(
+    monkeypatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    feed = tmp_path / "seed.feed"
+    feed.write_text(
+        """<feed xmlns="http://www.w3.org/2005/Atom">
+          <link rel="self" href="https://example.test/effects?page=1"/>
+        </feed>""",
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "pages"
+
+    def unexpected_download(_url: str) -> bootstrap._UKDownloadResult:
+        raise AssertionError("missing metadata must be rejected before fetching")
+
+    monkeypatch.setattr(bootstrap, "_download", unexpected_download)
+
+    assert fetch_effects_pages(feed, out_dir) == 1
+    assert not out_dir.exists()
+    assert "uk_effect_feed_numeric_metadata_missing" in capsys.readouterr().err
+
+
+def test_fetch_effects_pages_accepts_zero_total_pages(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    feed = tmp_path / "seed.feed"
+    feed.write_text(
+        """<feed xmlns="http://www.w3.org/2005/Atom"
+                  xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation">
+          <leg:totalPages>0</leg:totalPages>
+          <link rel="self" href="https://example.test/effects?page=1"/>
+        </feed>""",
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "pages"
+
+    def unexpected_download(_url: str) -> bootstrap._UKDownloadResult:
+        raise AssertionError("an empty feed has no remaining pages")
+
+    monkeypatch.setattr(bootstrap, "_download", unexpected_download)
+
+    assert fetch_effects_pages(feed, out_dir) == 0
+    assert out_dir.is_dir()
+    assert list(out_dir.iterdir()) == []
+
+
 def test_parse_effect_entries_records_entry_without_effect(tmp_path: Path) -> None:
     feed = tmp_path / "effects.feed"
     feed.write_text(

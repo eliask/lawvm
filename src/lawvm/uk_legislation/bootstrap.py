@@ -256,7 +256,23 @@ def fetch_effects_pages(seed_feed: Path, out_dir: Path, dry_run: bool = False) -
     }
     root = _load_xml_root(seed_feed)
     total_pages_text = root.findtext("leg:totalPages", default="", namespaces=ns)
-    total_pages = int(total_pages_text) if total_pages_text else 1
+    metadata_diagnostics: list[dict[str, Any]] = []
+    parsed_total_pages = _parse_effect_feed_integer(
+        total_pages_text,
+        field="totalPages",
+        minimum=0,
+        path=seed_feed,
+        diagnostics_out=metadata_diagnostics,
+        required=True,
+    )
+    if parsed_total_pages is None:
+        for diagnostic in metadata_diagnostics:
+            print(
+                f"ERROR: {seed_feed}: {diagnostic['rule_id']}: {diagnostic['reason']}",
+                file=sys.stderr,
+            )
+        return 1
+    total_pages = parsed_total_pages
     self_url = ""
     for link in root.findall("atom:link", ns):
         if link.get("rel") == "self":
@@ -383,6 +399,75 @@ def _append_uk_effect_feed_diagnostic(
     diagnostics_out.append(diagnostic)
 
 
+def _parse_effect_feed_integer(
+    raw_value: str | None,
+    *,
+    field: str,
+    minimum: int,
+    path: Path,
+    diagnostics_out: list[dict[str, Any]],
+    required: bool = False,
+) -> int | None:
+    """Parse a feed count while retaining malformed metadata as a finding."""
+
+    value_text = raw_value.strip() if raw_value is not None else ""
+    if not value_text:
+        if required:
+            _append_uk_effect_feed_diagnostic(
+                diagnostics_out,
+                path=path,
+                rule_id="uk_effect_feed_numeric_metadata_missing",
+                reason=(
+                    f"UK effect feed {field} metadata was missing or empty; "
+                    "feed completeness cannot be established"
+                ),
+                detail={
+                    "field": field,
+                    "raw_value": "",
+                    "reason_code": "missing_or_empty",
+                    "minimum": minimum,
+                },
+            )
+        return None
+    try:
+        value = int(value_text)
+    except (TypeError, ValueError):
+        _append_uk_effect_feed_diagnostic(
+            diagnostics_out,
+            path=path,
+            rule_id="uk_effect_feed_numeric_metadata_rejected",
+            reason=(
+                f"UK effect feed {field} metadata was not an integer; "
+                "feed completeness cannot be established"
+            ),
+            detail={
+                "field": field,
+                "raw_value": value_text[:400],
+                "reason_code": "not_integer",
+                "minimum": minimum,
+            },
+        )
+        return None
+    if value < minimum:
+        _append_uk_effect_feed_diagnostic(
+            diagnostics_out,
+            path=path,
+            rule_id="uk_effect_feed_numeric_metadata_rejected",
+            reason=(
+                f"UK effect feed {field} metadata was below the allowed minimum; "
+                "feed completeness cannot be established"
+            ),
+            detail={
+                "field": field,
+                "raw_value": value_text[:400],
+                "reason_code": "below_minimum",
+                "minimum": minimum,
+            },
+        )
+        return None
+    return value
+
+
 def _parse_effect_entries(path: Path, diagnostics_out: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     ns = {
         "atom": "http://www.w3.org/2005/Atom",
@@ -394,6 +479,29 @@ def _parse_effect_entries(path: Path, diagnostics_out: list[dict[str, Any]] | No
     page = root.findtext("leg:page", default="", namespaces=ns)
     total_pages = root.findtext("leg:totalPages", default="", namespaces=ns)
     total_results = root.findtext("openSearch:totalResults", default="", namespaces=ns)
+    metadata_diagnostics: list[dict[str, Any]] = []
+    parsed_page = _parse_effect_feed_integer(
+        page,
+        field="page",
+        minimum=1,
+        path=path,
+        diagnostics_out=metadata_diagnostics,
+    )
+    parsed_total_pages = _parse_effect_feed_integer(
+        total_pages,
+        field="totalPages",
+        minimum=0,
+        path=path,
+        diagnostics_out=metadata_diagnostics,
+        required=True,
+    )
+    parsed_total_results = _parse_effect_feed_integer(
+        total_results,
+        field="totalResults",
+        minimum=0,
+        path=path,
+        diagnostics_out=metadata_diagnostics,
+    )
 
     effects: list[dict[str, Any]] = []
     for entry_index, entry in enumerate(root.findall("atom:entry", ns)):
@@ -441,11 +549,14 @@ def _parse_effect_entries(path: Path, diagnostics_out: list[dict[str, Any]] | No
                 "in_force_dates": _parse_in_force_dates(effect, ns),
             }
         )
+    if diagnostics_out is not None:
+        diagnostics_out.extend(metadata_diagnostics)
     return {
         "path": str(path),
-        "page": int(page) if page else None,
-        "total_pages": int(total_pages) if total_pages else None,
-        "total_results": int(total_results) if total_results else None,
+        "page": parsed_page,
+        "total_pages": parsed_total_pages,
+        "total_results": parsed_total_results,
+        "metadata_diagnostics": metadata_diagnostics,
         "effects": effects,
     }
 
@@ -567,8 +678,10 @@ def build_effects_graph(current_xml: Path, effect_feeds: list[Path], out: Path |
     fetched_pages: list[int] = []
     total_pages = None
     total_results = None
+    metadata_error_count = 0
     for feed in feed_summaries:
         all_effects.extend(feed["effects"])
+        metadata_error_count += len(feed["metadata_diagnostics"])
         if feed["page"] is not None:
             fetched_pages.append(feed["page"])
         if feed["total_pages"] is not None:
@@ -634,7 +747,11 @@ def build_effects_graph(current_xml: Path, effect_feeds: list[Path], out: Path |
             "total_pages": total_pages,
             "fetched_effect_count": len(all_effects),
             "reported_total_results": total_results,
-            "partial_feed": bool(total_pages and len(set(fetched_pages)) < total_pages),
+            "metadata_error_count": metadata_error_count,
+            "partial_feed": bool(
+                metadata_error_count
+                or (total_pages is not None and len(set(fetched_pages)) < total_pages)
+            ),
         },
         "versions": version_data["versions"],
         "version_count": len(version_data["versions"]),
