@@ -19,6 +19,8 @@ from lawvm.uk_legislation.effects import (
 )
 from lawvm.uk_legislation.provision_extractor import (
     _EXTRACTION_CONTEXT_CACHE,
+    _FIRST_COMPONENT_MATCHES_CACHE,
+    _FIRST_COMPONENT_NUMBER_INDEX_CACHE,
     _INSTRUCTION_TEXT_CACHE,
     _build_extraction_context,
     _get_id_sequence,
@@ -260,6 +262,8 @@ def evict_source_root_caches(root: Optional[ET._Element]) -> None:
       - _source_parent_map_cache: values contain root as a parent element
       - _source_ancestor_chain_cache: inner tuples contain root as terminal ancestor
       - _EXTRACTION_CONTEXT_CACHE: UKExtractionContext.parent_map contains root
+      - _FIRST_COMPONENT_NUMBER_INDEX_CACHE: values contain root descendants
+      - _FIRST_COMPONENT_MATCHES_CACHE: values contain root descendants
       - _INSTRUCTION_TEXT_CACHE: keys are root descendant elements
       - _unique_unnumbered_root_schedule_cache: values may be root descendants
       - source-lane predicate caches: keys are root descendant elements
@@ -276,6 +280,8 @@ def evict_source_root_caches(root: Optional[ET._Element]) -> None:
     _source_parent_map_cache.evict_root(root)
     _source_ancestor_chain_cache.evict_root(root)
     _EXTRACTION_CONTEXT_CACHE.evict_root(root)
+    _FIRST_COMPONENT_NUMBER_INDEX_CACHE.evict_root(root)
+    _FIRST_COMPONENT_MATCHES_CACHE.evict_root(root)
     _unique_unnumbered_root_schedule_cache.evict_root(root)
     # _INSTRUCTION_TEXT_CACHE is keyed on arbitrary descendant elements, each
     # of which pins the whole parsed tree; without this eviction it grows
