@@ -2341,3 +2341,14 @@ pass through ``str(...)`` coercion; omitted optional fields retain their existin
 defaults.  The manual-claim loader accounts a malformed row as a typed
 deserialization residual, so a boolean/list/number/null cannot become a
 replayable source-named child target.
+
+### v182 shared manual-claim scalar decoder covers historical table-chain replay (2026-08-05)
+
+The repeated authored-claim scalar guard is now a frontend-local typed helper,
+used by contingent-commencement, source/feed reconciliation, and the
+source-pinned historical table-chain claim.  The latter can prepare a physical
+table replacement for replay, so its source identities, hashes, dates, and
+payload witnesses now reject present non-string carriers before validation or
+operation preparation.  The manual store retains malformed rows as
+deserialization residuals; valid claim round-trips and the source-pinned table
+replay path are unchanged.
