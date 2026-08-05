@@ -21,6 +21,8 @@ from lawvm.uk_legislation.replay_table_geometry import (
     UK_TABLE_ENTRY_ROW_PREFIX_ANCHOR_RULE_ID,
     UK_TABLE_SOURCE_LIVE_COLUMN_RECOVERY_REPLAY_RULE_ID,
     UKExpandedTableRow,
+    _uk_selector_integer,
+    _uk_selector_raw_witness,
     expanded_uk_table_rows_with_physical_index,
     resolve_uk_table_entry_row_replace_span,
     resolve_uk_table_entry_row_insert_index,
@@ -65,30 +67,6 @@ _TABLE_CELL_FIRST_SUBPARAGRAPH_RE = re.compile(
     re.S,
 )
 _TABLE_CELL_SUBPARAGRAPH_SPLIT_RE = re.compile(r"(\n{4,})")
-
-
-def _uk_selector_integer(raw: object) -> int | None:
-    """Decode a source selector integer without coercive truthy defaults."""
-
-    if isinstance(raw, bool):
-        return None
-    if isinstance(raw, int):
-        return raw
-    if not isinstance(raw, str):
-        return None
-    normalized = raw.strip()
-    if not normalized or _UNSIGNED_INT_RE.fullmatch(normalized) is None:
-        return None
-    try:
-        return int(normalized)
-    except ValueError:
-        return None
-
-
-def _uk_selector_raw_witness(raw: object) -> str:
-    """Return a bounded selector witness for a missing or malformed value."""
-
-    return "<missing>" if raw is None else str(raw)[:120]
 
 
 class _TableCellParagraphSubstitutionResult(NamedTuple):

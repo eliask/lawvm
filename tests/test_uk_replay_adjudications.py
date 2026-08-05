@@ -3893,6 +3893,49 @@ def test_executor_blocks_table_entry_inline_text_insertion_when_table_not_unique
     assert adjudications[0].detail["strict_disposition"] == "block"
 
 
+def test_executor_rejects_boolean_inline_table_column_geometry_witness() -> None:
+    """A JSON boolean must not become column 1 through ``int(True)``."""
+
+    selector = {
+        "rule_id": "uk_effect_table_entry_relating_column_text_patch",
+        "selector_mode": "unique_relating_cell",
+        "relating_text": "The Welsh Ministers",
+        "column_index": True,
+        "allow_unique_descendant_table": True,
+    }
+    op = LegalOperation(
+        op_id="uk-test-boolean-inline-table-column-witness",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("section", "159"), ("subsection", "5"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(
+                match_text="Functions under Chapter 1 of Part 6.",
+                occurrence=0,
+            ),
+            replacement="updated",
+        ),
+        source=_source(),
+        provenance_tags=(f"table_cell_selector:{json.dumps(selector)}",),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(
+        _table_cell_statute(),
+        [op],
+        adjudications_out=adjudications,
+    )
+
+    assert replayed == _table_cell_statute()
+    assert len(adjudications) == 1
+    assert adjudications[0].kind == "uk_replay_table_entry_inline_text_insertion_unresolved"
+    assert adjudications[0].detail["reason_code"] == "invalid_selector"
+    assert adjudications[0].detail["column_index_raw"] == "True"
+    assert adjudications[0].detail["blocking"] is True
+    assert adjudications[0].detail["strict_disposition"] == "block"
+
+
 def test_executor_records_text_match_missing() -> None:
     adjudications: list[CompileAdjudication] = []
     executor = UKReplayExecutor(_base_statute(), adjudications_out=adjudications)
