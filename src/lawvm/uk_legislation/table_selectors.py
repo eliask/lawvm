@@ -216,19 +216,38 @@ def bind_uk_table_source_live_column_recovery(
     """
 
     raw_columns = selector.get("column_indices")
-    try:
-        if isinstance(raw_columns, str):
-            selected_columns = tuple(
-                int(part.strip())
-                for part in raw_columns.split(",")
-                if part.strip()
-            )
-        elif isinstance(raw_columns, (list, tuple)):
-            selected_columns = tuple(int(value) for value in raw_columns)
-        else:
-            selected_columns = ()
-    except (TypeError, ValueError):
-        selected_columns = ()
+
+    def source_column_index(raw: object) -> int | None:
+        """Decode one source column without bool/float coercion."""
+
+        if isinstance(raw, bool):
+            return None
+        if isinstance(raw, int):
+            return raw
+        if not isinstance(raw, str):
+            return None
+        text = raw.strip()
+        if not text:
+            return None
+        try:
+            return int(text)
+        except ValueError:
+            return None
+
+    if isinstance(raw_columns, str):
+        raw_column_items: tuple[object, ...] = tuple(
+            part.strip() for part in raw_columns.split(",") if part.strip()
+        )
+    elif isinstance(raw_columns, (list, tuple)):
+        raw_column_items = tuple(raw_columns)
+    else:
+        raw_column_items = ()
+    parsed_columns = tuple(source_column_index(value) for value in raw_column_items)
+    selected_columns = (
+        tuple(value for value in parsed_columns if value is not None)
+        if all(value is not None for value in parsed_columns)
+        else ()
+    )
     pairs = tuple((item.source_column, item.live_column) for item in recovery)
     if (
         rule_id != UK_TABLE_SOURCE_LIVE_COLUMN_RECOVERY_RULE_ID

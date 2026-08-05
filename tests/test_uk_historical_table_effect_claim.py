@@ -25,6 +25,7 @@ from lawvm.uk_legislation.manual_claim_store import (
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
 from lawvm.uk_legislation.table_selectors import (
     UK_TABLE_SOURCE_LIVE_COLUMN_RECOVERY_RULE_ID,
+    bind_uk_table_source_live_column_recovery,
 )
 from lawvm.uk_legislation.provenance_notes import NOTE_TABLE_CELL_SELECTOR
 from lawvm.uk_legislation.uk_grafter import parse_uk_statute_ir_bytes
@@ -641,6 +642,50 @@ def test_source_live_column_recovery_is_fail_closed_for_unowned_shape() -> None:
     )
     assert not validation.validated
     assert validation.rule_id == CLAIM_REJECTED_SCHEMA_RULE_ID
+
+
+@pytest.mark.parametrize("bad_columns", ([True, 2], [1.0, 2], [None, 2]))
+def test_source_live_column_recovery_rejects_coercive_selector_columns(
+    bad_columns: list[object],
+) -> None:
+    selector = {
+        "selector_mode": "selected_columns_entry",
+        "column_indices": bad_columns,
+    }
+    recovery = (
+        UKSourceTableColumnRecovery(source_column=1, live_column=2),
+        UKSourceTableColumnRecovery(source_column=2, live_column=2),
+    )
+
+    bound = bind_uk_table_source_live_column_recovery(
+        selector,
+        rule_id=UK_TABLE_SOURCE_LIVE_COLUMN_RECOVERY_RULE_ID,
+        recovery=recovery,
+    )
+
+    assert bound["source_live_column_recovery_invalid"] is True
+    assert "selected_column_live_anchor_indices" not in bound
+
+
+def test_source_live_column_recovery_accepts_legacy_digit_string_columns() -> None:
+    selector = {
+        "selector_mode": "selected_columns_entry",
+        "column_indices": "1,2",
+    }
+    recovery = (
+        UKSourceTableColumnRecovery(source_column=1, live_column=2),
+        UKSourceTableColumnRecovery(source_column=2, live_column=2),
+    )
+
+    bound = bind_uk_table_source_live_column_recovery(
+        selector,
+        rule_id=UK_TABLE_SOURCE_LIVE_COLUMN_RECOVERY_RULE_ID,
+        recovery=recovery,
+    )
+
+    assert bound["selected_column_live_anchor_indices"] == tuple(
+        (item.source_column, item.live_column) for item in recovery
+    )
 
 
 @pytest.mark.parametrize("bad_value", [True, "1", 1.0, None])
