@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace as dc_replace
 import json
 from lxml import etree as ET
@@ -238,6 +239,9 @@ class UKTableCellContext:
 
 
 _UK_TABLE_CELL_CHILD_LIST_INSERT_RULE_ID = "uk_effect_table_cell_child_list_insert"
+_UK_TABLE_CELL_CHILD_LIST_INSERT_PAYLOAD_SHAPE_RULE_ID = (
+    "uk_effect_table_cell_child_list_insert_payload_shape_rejected"
+)
 
 # Selector dictionaries are a local parser carrier, but their numeric fields
 # cross into payload construction and therefore must be validated before any
@@ -1682,21 +1686,98 @@ def try_lower_table_cell_child_list_insert(
         or table_entry_instruction.get("entry_shape") != "table_child_structural_insert"
     ):
         return UKTableLoweringResult(handled=False)
+
+    def reject_payload_shape(
+        *,
+        reason_code: str,
+        payload_field: str,
+        payload_value: Any,
+    ) -> UKTableLoweringResult:
+        """Own a recognized table-child claim whose payload is not executable."""
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=_UK_TABLE_CELL_CHILD_LIST_INSERT_PAYLOAD_SHAPE_RULE_ID,
+            family="source_table_elaboration",
+            reason_code=reason_code,
+            reason=(
+                "UK table-cell child-list insertion was recognized from the source, "
+                "but its source-owned structural payload is malformed; lowering "
+                "blocks the claim instead of falling through to a generic "
+                "table/text lane."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "target_ref": t_str,
+                "target": str(target),
+                "entry_shape": "table_child_structural_insert",
+                "payload_field": payload_field,
+                "payload_witness": _uk_table_selector_raw_detail(payload_value),
+                "table_entry_instruction_witness": _uk_table_selector_raw_detail(
+                    table_entry_instruction
+                ),
+            },
+        )
+        return UKTableLoweringResult(handled=True)
+
     parent_target = _uk_parent_target_before_table_marker(target)
     inserted_units = table_entry_instruction.get("inserted_ordered_list_units")
-    if (
-        parent_target is None
-        or not isinstance(inserted_units, tuple)
-        or len(inserted_units) != 1
-    ):
-        return UKTableLoweringResult(handled=False)
+    if parent_target is None:
+        return reject_payload_shape(
+            reason_code="table_child_structural_insert_parent_target_missing",
+            payload_field="parent_target",
+            payload_value=parent_target,
+        )
+    if not isinstance(inserted_units, tuple):
+        return reject_payload_shape(
+            reason_code="table_child_structural_insert_ordered_list_payload_missing",
+            payload_field="inserted_ordered_list_units",
+            payload_value=inserted_units,
+        )
+    if len(inserted_units) != 1:
+        return reject_payload_shape(
+            reason_code="table_child_structural_insert_ordered_list_payload_cardinality",
+            payload_field="inserted_ordered_list_units",
+            payload_value=inserted_units,
+        )
     inserted_unit = inserted_units[0]
-    if not isinstance(inserted_unit, dict):
-        return UKTableLoweringResult(handled=False)
-    label = str(inserted_unit.get("label") or "").strip()
-    text = str(inserted_unit.get("text") or "").strip()
-    if not label or not text:
-        return UKTableLoweringResult(handled=False)
+    if not isinstance(inserted_unit, Mapping):
+        return reject_payload_shape(
+            reason_code="table_child_structural_insert_ordered_list_item_shape",
+            payload_field="inserted_ordered_list_units[0]",
+            payload_value=inserted_unit,
+        )
+    label_raw = inserted_unit.get("label")
+    text_raw = inserted_unit.get("text")
+    if not isinstance(label_raw, str) or not label_raw.strip():
+        return reject_payload_shape(
+            reason_code="table_child_structural_insert_ordered_list_item_label",
+            payload_field="inserted_ordered_list_units[0].label",
+            payload_value=label_raw,
+        )
+    if not isinstance(text_raw, str) or not text_raw.strip():
+        return reject_payload_shape(
+            reason_code="table_child_structural_insert_ordered_list_item_text",
+            payload_field="inserted_ordered_list_units[0].text",
+            payload_value=text_raw,
+        )
+    source_list_type_raw = inserted_unit.get("source_list_type", "")
+    if not isinstance(source_list_type_raw, str):
+        return reject_payload_shape(
+            reason_code="table_child_structural_insert_ordered_list_item_type",
+            payload_field="inserted_ordered_list_units[0].source_list_type",
+            payload_value=source_list_type_raw,
+        )
+    source_list_decoration_raw = inserted_unit.get("source_list_decoration", "")
+    if not isinstance(source_list_decoration_raw, str):
+        return reject_payload_shape(
+            reason_code="table_child_structural_insert_ordered_list_item_decoration",
+            payload_field="inserted_ordered_list_units[0].source_list_decoration",
+            payload_value=source_list_decoration_raw,
+        )
+    label = label_raw.strip()
+    text = text_raw.strip()
     selector = {
         "rule_id": _UK_TABLE_CELL_CHILD_LIST_INSERT_RULE_ID,
         "selector_mode": "row_column_ordered_list_child",
@@ -1725,8 +1806,8 @@ def try_lower_table_cell_child_list_insert(
         text=text,
         attrs={
             "source_rule_id": "uk_table_cell_child_list_insert_payload",
-            "source_list_type": str(inserted_unit.get("source_list_type") or ""),
-            "source_list_decoration": str(inserted_unit.get("source_list_decoration") or ""),
+            "source_list_type": source_list_type_raw,
+            "source_list_decoration": source_list_decoration_raw,
         },
     )
     return UKTableLoweringResult(
