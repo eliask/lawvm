@@ -1354,6 +1354,8 @@ def test_replay_blocks_coercive_historical_table_selector_strings(
         ("source_payload_mode", False),
         ("direction", 2),
         ("match_scope", 3),
+        ("source_live_column_recovery_rule_id", 5),
+        ("source_table_entry_group_column_rule_id", 6),
         ("table_column_entry_action", 4),
     ),
 )
@@ -1371,6 +1373,8 @@ def test_replay_blocks_coercive_table_routing_witnesses(
         "row_number": 1,
         "source_names_table": True,
         "allow_unique_descendant_table": True,
+        "source_live_column_recovery_rule_id": "uk_table_source_live_column_recovery",
+        "source_table_entry_group_column_rule_id": "uk_table_entry_group_column",
     }
     selector[field_name] = bad_value
     op = LegalOperation(
