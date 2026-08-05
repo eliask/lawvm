@@ -41,6 +41,7 @@ from lawvm.uk_legislation.source_parent_payloads import (
     UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_ANCHOR_PATCH_KIND_REJECTED_RULE_ID,
     UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_RULE_ID,
     UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_RULE_ID,
+    UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_PAYLOAD_SHAPE_REJECTED_RULE_ID,
     UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_SIBLING_RULE_ID,
     UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_PAYLOAD_SHAPE_REJECTED_RULE_ID,
     UK_SOURCE_CARRIED_PARENT_QUOTED_CHILD_SUBSTITUTION_RULE_ID,
@@ -1037,16 +1038,121 @@ def lower_uk_after_paragraph_insert_single_label(
         effective=effect_witness.applicability.effective_date or "",
         raw_text=extraction_witness.extracted_text,
     )
-    payload = dict(after_paragraph_insert["payload"])
-    payload_target = _parse_affected_target(str(payload["target_ref"]))
-    if "kind" in payload:
-        payload_node = irnode_from_dict(payload)
-    else:
-        payload_node = IRNode(
-            kind=IRNodeKind.PARAGRAPH,
-            label=str(payload["label"]),
-            text=str(payload["text"]),
+    payload = after_paragraph_insert.get("payload")
+    payload_witness = str(payload)[:400]
+    if not isinstance(payload, Mapping):
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_PAYLOAD_SHAPE_REJECTED_RULE_ID,
+            family="source_context_elaboration",
+            reason_code="malformed_payload_shape",
+            reason=(
+                "The source-proved single-label paragraph payload was not a "
+                "mapping; the lowerer cannot invent a paragraph payload."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "payload_type": type(payload).__name__,
+                "payload_witness": payload_witness,
+            },
         )
+        return []
+    for field_name in ("kind", "label", "text", "target_ref"):
+        field_value = payload.get(field_name)
+        if not isinstance(field_value, str) or not field_value.strip():
+            _append_uk_effect_lowering_rejection(
+                lowering_rejections_out,
+                rule_id=UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_PAYLOAD_SHAPE_REJECTED_RULE_ID,
+                family="source_context_elaboration",
+                reason_code="malformed_payload_field",
+                reason=(
+                    "The source-proved single-label paragraph payload carried a "
+                    f"missing or non-string {field_name!r} field; replay authority "
+                    "must remain withheld from the malformed carrier."
+                ),
+                effect=effect,
+                extracted_el=extracted_el,
+                extracted_text=extracted_text,
+                detail={
+                    "payload_field": field_name,
+                    "payload_field_type": type(field_value).__name__,
+                    "payload_field_witness": str(field_value)[:400],
+                    "payload_witness": payload_witness,
+                },
+            )
+            return []
+    payload_kind_text = payload["kind"]
+    try:
+        payload_kind = IRNodeKind(payload_kind_text)
+    except (TypeError, ValueError) as exc:
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_PAYLOAD_SHAPE_REJECTED_RULE_ID,
+            family="source_context_elaboration",
+            reason_code="unknown_payload_kind",
+            reason=(
+                "The source-proved single-label paragraph payload carried an "
+                "unknown IR node kind; no fallback kind may acquire replay "
+                "authority."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "payload_field": "kind",
+                "payload_field_type": type(payload_kind_text).__name__,
+                "payload_field_witness": str(payload_kind_text)[:400],
+                "payload_witness": payload_witness,
+                "exception": str(exc),
+            },
+        )
+        return []
+    if payload_kind is not IRNodeKind.PARAGRAPH:
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_PAYLOAD_SHAPE_REJECTED_RULE_ID,
+            family="source_context_elaboration",
+            reason_code="payload_kind_granularity_mismatch",
+            reason=(
+                "The single-label source family proves a paragraph payload; a "
+                f"{payload_kind.value} carrier cannot be lowered at paragraph "
+                "granularity."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "payload_field": "kind",
+                "payload_field_witness": payload_kind.value,
+                "payload_witness": payload_witness,
+            },
+        )
+        return []
+    try:
+        payload_target = _parse_affected_target(payload["target_ref"])
+        payload_node = irnode_from_dict(dict(payload))
+    except (KeyError, TypeError, ValueError) as exc:
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_PAYLOAD_SHAPE_REJECTED_RULE_ID,
+            family="source_context_elaboration",
+            reason_code="malformed_payload_tree",
+            reason=(
+                "The source-proved single-label paragraph payload could not be "
+                "converted into a typed paragraph node or target."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "payload_witness": payload_witness,
+                "exception_type": type(exc).__name__,
+                "exception": str(exc),
+            },
+        )
+        return []
     anchor_target = _parse_affected_target(
         f"s. {after_paragraph_insert['section']}({after_paragraph_insert['subsection']})"
         f"({after_paragraph_insert['anchor_label']})"

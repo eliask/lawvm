@@ -2470,3 +2470,13 @@ lowerer rejects a missing or unknown kind as a blocking
 ``uk_effect_after_paragraph_insert_labelled_series_anchor_patch_kind_rejected``
 residual before emitting either the punctuation patch or structural siblings;
 it no longer silently selects append semantics for a malformed carrier.
+
+### v194 single-label paragraph payloads fail closed (2026-08-05)
+
+The source parser now states the single-label inserter's root payload kind as
+``paragraph``.  Its lowerer validates the payload mapping, required string
+fields, target conversion, recursive node shape, and paragraph granularity;
+missing/unknown/wrong-granularity carriers remain blocking
+``uk_effect_after_paragraph_insert_single_label_payload_shape_rejected``
+residuals instead of inheriting a paragraph default or raising after partial
+lowering.

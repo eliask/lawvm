@@ -3083,6 +3083,97 @@ def test_compile_after_paragraph_single_label_insert_lowers_structural_sibling()
     )
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [
+        None,
+        {
+            "label": "ab",
+            "text": "payload without a proved kind",
+            "target_ref": "s. 103(4)(ab)",
+        },
+        {
+            "kind": "item",
+            "label": "ab",
+            "text": "wrong granularity",
+            "target_ref": "s. 103(4)(ab)",
+        },
+        {
+            "kind": "unknown",
+            "label": "ab",
+            "text": "unknown kind",
+            "target_ref": "s. 103(4)(ab)",
+        },
+    ],
+)
+def test_compile_after_paragraph_single_label_rejects_malformed_payload(
+    monkeypatch: pytest.MonkeyPatch,
+    payload: object,
+) -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P3 xmlns="{_LEG_NS}" id="schedule-4-paragraph-3-malformed-payload">
+          <Pnumber>b</Pnumber>
+          <Text>b after paragraph (aa) insert— ab malformed payload.</Text>
+        </P3>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_after_paragraph_single_label_malformed_payload",
+        effect_type="inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2014-08-01",
+        affected_uri="/id/ukpga/1992/8/section/103/subsection/4/paragraph/ab",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="1992",
+        affected_number="8",
+        affected_provisions="s. 103(4)(ab)",
+        affecting_uri="/id/nisr/2012/413",
+        affecting_class="NorthernIrelandStatutoryRule",
+        affecting_year="2012",
+        affecting_number="413",
+        affecting_provisions="Sch. 4 para. 3(b)",
+        affecting_title="Test Amendment Rules",
+        affected_title="Social Security Administration (Northern Ireland) Act 1992",
+    )
+    monkeypatch.setattr(
+        effect_compiler_mod,
+        "_source_after_paragraph_insert_single_label",
+        lambda **_kwargs: {
+            "rule_id": "uk_effect_after_paragraph_insert_single_label_lowered",
+            "section": "103",
+            "subsection": "4",
+            "anchor_label": "aa",
+            "payload": payload,
+        },
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert ops == []
+    rejection = next(
+        row
+        for row in lowering_records
+        if row["rule_id"]
+        == "uk_effect_after_paragraph_insert_single_label_payload_shape_rejected"
+    )
+    assert rejection["blocking"] is True
+    assert rejection["payload_witness"] == str(payload)[:400]
+    assert rejection["reason_code"] in {
+        "malformed_payload_shape",
+        "malformed_payload_field",
+        "unknown_payload_kind",
+        "payload_kind_granularity_mismatch",
+    }
+
+
 def test_split_metadata_provisions_carries_active_subsection_context() -> None:
     assert _split_metadata_provisions("s. 90(2), paragraph (b) is repealed") == [
         "s. 90(2)",
