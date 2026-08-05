@@ -35,6 +35,9 @@ UK_SOURCE_PARENT_WHOLE_SCHEDULE_INSERT_RULE_ID = (
 UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_RULE_ID = (
     "uk_effect_after_paragraph_insert_labelled_series_lowered"
 )
+UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_ANCHOR_PATCH_KIND_REJECTED_RULE_ID = (
+    "uk_effect_after_paragraph_insert_labelled_series_anchor_patch_kind_rejected"
+)
 UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_RULE_ID = (
     "uk_effect_after_paragraph_insert_single_label_lowered"
 )
@@ -1064,6 +1067,7 @@ def _source_after_paragraph_insert_labelled_series(
         "start_label": start_label,
         "end_label": end_label,
         "semicolon_target": str(anchor_target),
+        "anchor_patch_kind": "append_text_end",
         "payloads": tuple(payloads),
     }
 

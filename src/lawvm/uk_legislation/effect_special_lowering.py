@@ -38,6 +38,7 @@ from lawvm.uk_legislation.nlp_parser import US
 from lawvm.uk_legislation.source_parent_payloads import (
     UK_AFTER_SECTION_SUBSECTION_RANGE_INSERT_BLOCK_AMENDMENT_RULE_ID,
     UK_AT_END_SECTION_SUBSECTION_INSERT_BLOCK_AMENDMENT_RULE_ID,
+    UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_ANCHOR_PATCH_KIND_REJECTED_RULE_ID,
     UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_RULE_ID,
     UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_RULE_ID,
     UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_SIBLING_RULE_ID,
@@ -285,6 +286,32 @@ def lower_uk_after_paragraph_insert_labelled_series(
             if key != "rule_id"
         },
     )
+    anchor_patch_kind_raw = after_paragraph_series.get("anchor_patch_kind")
+    if anchor_patch_kind_raw not in {"append_text_end", "replace_final_full_stop"}:
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_ANCHOR_PATCH_KIND_REJECTED_RULE_ID,
+            family="source_context_elaboration",
+            reason_code="unknown_anchor_patch_kind",
+            reason=(
+                "The source-proved labelled-series anchor patch kind was absent "
+                "or outside the append_text_end/replace_final_full_stop vocabulary; "
+                "the lowerer cannot silently choose an append patch."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "anchor_patch_kind_type": type(anchor_patch_kind_raw).__name__,
+                "anchor_patch_kind_witness": str(anchor_patch_kind_raw)[:400],
+                "payload_count": (
+                    len(after_paragraph_series.get("payloads", ()))
+                    if isinstance(after_paragraph_series.get("payloads"), (list, tuple))
+                    else 0
+                ),
+            },
+        )
+        return []
     src = OperationSource(
         statute_id=effect.affecting_act_id,
         title=effect.affecting_title,
@@ -298,7 +325,7 @@ def lower_uk_after_paragraph_insert_labelled_series(
             ("paragraph", str(after_paragraph_series["anchor_label"])),
         )
     )
-    anchor_patch_kind = str(after_paragraph_series.get("anchor_patch_kind") or "")
+    anchor_patch_kind = anchor_patch_kind_raw
     if anchor_patch_kind == "replace_final_full_stop":
         semicolon_patch = TextPatchSpec(
             kind=TextPatchKindEnum.REPLACE,
