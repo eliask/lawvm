@@ -33,6 +33,7 @@ from lawvm.uk_legislation.source_definition_structural_insert import (
     UK_DEFINITION_CHILD_STRUCTURAL_INSERT_BEFORE_TAIL_CONNECTOR_RULE_ID,
     UK_DEFINITION_CHILD_STRUCTURAL_SIBLING_INSERT_RULE_ID,
     UK_DEFINITION_CHILD_STRUCTURAL_SUBSTITUTION_RULE_ID,
+    UK_DEFINITION_CHILD_STRUCTURAL_SUBSTITUTION_PAYLOAD_SHAPE_REJECTED_RULE_ID,
 )
 from lawvm.uk_legislation.nlp_parser import US
 from lawvm.uk_legislation.source_parent_payloads import (
@@ -726,13 +727,139 @@ def lower_uk_definition_child_structural_substitution(
     extracted_el: Optional[ET._Element],
     extracted_text: Optional[str],
     sequence: int,
-    definition_child_substitution: dict[str, Any],
+    definition_child_substitution: Mapping[str, Any],
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     lowering_rejections_out: Optional[list[dict[str, Any]]],
 ) -> list[LegalOperation]:
     """Lower a source-owned definition child structural substitution."""
     rule_id = UK_DEFINITION_CHILD_STRUCTURAL_SUBSTITUTION_RULE_ID
+    def _reject_payload_shape(
+        reason_code: str,
+        reason: str,
+        detail: dict[str, Any],
+    ) -> list[LegalOperation]:
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_DEFINITION_CHILD_STRUCTURAL_SUBSTITUTION_PAYLOAD_SHAPE_REJECTED_RULE_ID,
+            family="source_context_elaboration",
+            reason_code=reason_code,
+            reason=reason,
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={"carrier_witness": str(definition_child_substitution)[:400], **detail},
+        )
+        return []
+
+    if not isinstance(definition_child_substitution, Mapping):
+        return _reject_payload_shape(
+            "malformed_carrier_shape",
+            (
+                "The source-proved definition-child substitution carrier was not "
+                "a mapping; no child replacement may be synthesized."
+            ),
+            {"carrier_type": type(definition_child_substitution).__name__},
+        )
+    for field_name in (
+        "section",
+        "subsection",
+        "definition_term",
+        "child_label",
+        "tail_connector",
+        "target_ref",
+    ):
+        field_value = definition_child_substitution.get(field_name)
+        if not isinstance(field_value, str) or not field_value.strip():
+            return _reject_payload_shape(
+                "malformed_carrier_field",
+                (
+                    "The source-proved definition-child substitution carrier carried "
+                    f"a missing or non-string {field_name!r} field; no target or "
+                    "definition identity may be coerced."
+                ),
+                {
+                    "carrier_field": field_name,
+                    "carrier_field_type": type(field_value).__name__,
+                    "carrier_field_witness": str(field_value)[:400],
+                },
+            )
+    payload_raw = definition_child_substitution.get("payload")
+    if not isinstance(payload_raw, Mapping):
+        return _reject_payload_shape(
+            "malformed_payload_shape",
+            (
+                "The source-proved definition-child substitution payload was not "
+                "a mapping; the lowerer cannot create a typed child node."
+            ),
+            {
+                "payload_type": type(payload_raw).__name__,
+                "payload_witness": str(payload_raw)[:400],
+            },
+        )
+    payload_text = payload_raw.get("text")
+    if not isinstance(payload_text, str) or not payload_text.strip():
+        return _reject_payload_shape(
+            "malformed_payload_field",
+            (
+                "The source-proved definition-child substitution payload carried a "
+                "missing or non-string 'text' field; no replacement body may be "
+                "coerced from an arbitrary value."
+            ),
+            {
+                "payload_field": "text",
+                "payload_field_type": type(payload_text).__name__,
+                "payload_field_witness": str(payload_text)[:400],
+                "payload_witness": str(payload_raw)[:400],
+            },
+        )
+    children_raw = payload_raw.get("children")
+    if not isinstance(children_raw, (list, tuple)):
+        return _reject_payload_shape(
+            "malformed_child_sequence",
+            (
+                "The source-proved definition-child substitution payload lacked an "
+                "ordered child sequence; no child granularity may be guessed."
+            ),
+            {
+                "children_type": type(children_raw).__name__,
+                "children_witness": str(children_raw)[:400],
+            },
+        )
+    for child_index, child in enumerate(children_raw):
+        if not isinstance(child, Mapping):
+            return _reject_payload_shape(
+                "malformed_child_shape",
+                (
+                    "A source-proved definition-child substitution child was not a "
+                    "mapping; the lowerer cannot create a typed subparagraph."
+                ),
+                {
+                    "child_index": child_index,
+                    "child_type": type(child).__name__,
+                    "child_witness": str(child)[:400],
+                },
+            )
+        for field_name in ("label", "text"):
+            field_value = child.get(field_name)
+            if not isinstance(field_value, str) or not field_value.strip():
+                return _reject_payload_shape(
+                    "malformed_child_field",
+                    (
+                        "A source-proved definition-child substitution child carried "
+                        f"a missing or non-string {field_name!r} field; replay "
+                        "authority must remain withheld from the malformed carrier."
+                    ),
+                    {
+                        "child_index": child_index,
+                        "child_field": field_name,
+                        "child_field_type": type(field_value).__name__,
+                        "child_field_witness": str(field_value)[:400],
+                        "child_witness": str(child)[:400],
+                    },
+                )
+    payload = dict(payload_raw)
+    child_label = definition_child_substitution["child_label"]
     _append_uk_effect_lowering_observation(
         lowering_rejections_out,
         rule_id=rule_id,
@@ -759,15 +886,14 @@ def lower_uk_definition_child_structural_substitution(
         effective=effect_witness.applicability.effective_date or "",
         raw_text=extraction_witness.extracted_text,
     )
-    payload = dict(definition_child_substitution["payload"])
-    child_label = str(definition_child_substitution["child_label"])
+    child_label = str(child_label)
     child_nodes = tuple(
         IRNode(
             kind=IRNodeKind.SUBPARAGRAPH,
             label=str(child["label"]),
             text=str(child["text"]),
         )
-        for child in payload.get("children", ())
+        for child in children_raw
     )
     payload_node = IRNode(
         kind=IRNodeKind.ITEM,

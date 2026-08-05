@@ -414,6 +414,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A definition child structural insert is lowered to a sibling insert within the definition.",
     "uk_effect_definition_child_structural_substitution_lowered":
         "A definition child structural substitution is lowered to replace that child node.",
+    "uk_effect_definition_child_structural_substitution_payload_shape_rejected":
+        "A definition child structural substitution with a malformed carrier, child payload, or nested child is retained as a blocking residual rather than coercing a replacement node.",
     "uk_effect_flat_p1para_schedule_paragraph_insert_payload_lowered":
         "A flat P1para schedule paragraph payload is lowered to a structural schedule-paragraph insert.",
     "uk_effect_quoted_structural_payload_label_normalized":
