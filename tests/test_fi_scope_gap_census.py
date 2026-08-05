@@ -58,11 +58,24 @@ from lawvm.tools.fi_scope_confidence_gap_census import (
     ScopeGapCensus,
     ScopeGapRow,
     StatuteCompileFailure,
+    _scope_census_worker_context,
     build_census,
     build_producer_map,
     main,
     producer_map_for_statutes,
 )
+
+
+def test_scope_census_uses_runnable_posix_worker_context() -> None:
+    """The bounded corpus census avoids forkserver socket setup when possible."""
+    import multiprocessing as mp
+
+    context = _scope_census_worker_context()
+    if "fork" in mp.get_all_start_methods():
+        assert context is not None
+        assert context.get_start_method() == "fork"
+    else:
+        assert context is None
 
 _GOLDEN = Path(__file__).parent / "data" / "fi_scope_gap_census_golden.json"
 _PRODUCER_MAP_GOLDEN = (

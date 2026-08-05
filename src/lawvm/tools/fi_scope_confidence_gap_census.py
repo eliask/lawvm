@@ -58,10 +58,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import multiprocessing as mp
 from concurrent.futures import ProcessPoolExecutor
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from multiprocessing.context import BaseContext
 from pathlib import Path
 from typing import Any, Literal, get_args
 
@@ -85,6 +87,20 @@ DEFAULT_SAMPLE_STATUTES: tuple[str, ...] = ("1990/1295", "2009/953", "2015/1480"
 # How many recurrence shapes the census surfaces (sol §C: "top-20 recurrence
 # shapes").
 TOP_SHAPE_LIMIT = 20
+
+
+def _scope_census_worker_context() -> BaseContext | None:
+    """Use inherited workers where available instead of Python 3.14 forkserver.
+
+    The census workers only read the archive and compile independent statutes.
+    On constrained runners forkserver cannot bind its helper socket, while fork
+    gives the same bounded, deterministic worker semantics without that extra
+    resource.  Platforms without fork retain the executor's portable default.
+    """
+
+    if "fork" not in mp.get_all_start_methods():
+        return None
+    return mp.get_context("fork")
 
 
 @dataclass(frozen=True, slots=True)
@@ -817,7 +833,9 @@ def collect_scope_confidence_producer_rows(
     else:
         # executor.map preserves request order, making the resulting account
         # deterministic while the caller bounds process count externally.
-        with ProcessPoolExecutor(max_workers=workers) as executor:
+        with ProcessPoolExecutor(
+            max_workers=workers, mp_context=_scope_census_worker_context()
+        ) as executor:
             results = tuple(
                 executor.map(
                     _collect_scope_confidence_for_one,
