@@ -78,7 +78,7 @@ class _TableCellParagraphSubstitutionResult(NamedTuple):
 
 class _TableCellOrderedListUnitsResult(NamedTuple):
     units: tuple[dict[str, str], ...]
-    status: str
+    metadata_status: str
     source_preview: str
 
 
@@ -597,7 +597,7 @@ class UKReplayTableApplyMixin:
         assert isinstance(source_list_decoration, str)
         old_units_result = _table_cell_ordered_list_units(cell)
         old_units = list(old_units_result.units)
-        if old_units_result.status != "valid":
+        if old_units_result.metadata_status != "valid":
             _append_uk_replay_adjudication(
                 self.adjudications_out,
                 kind=_UK_REPLAY_TABLE_CELL_CHILD_LIST_INSERT_UNRESOLVED_RULE_ID,
@@ -609,9 +609,9 @@ class UKReplayTableApplyMixin:
                     selector=dict(selector),
                     reason_code=(
                         "ordered_list_metadata_"
-                        f"{old_units_result.status}"
+                        f"{old_units_result.metadata_status}"
                     ),
-                    metadata_status=old_units_result.status,
+                    metadata_status=old_units_result.metadata_status,
                     metadata_source_preview=old_units_result.source_preview,
                     physical_row_index=physical_row_index,
                     **table_selection.detail,
