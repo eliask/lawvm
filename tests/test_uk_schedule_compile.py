@@ -49371,6 +49371,86 @@ def test_compile_connector_preceding_child_substitution_splits_connector_and_chi
     )
 
 
+@pytest.mark.parametrize(
+    ("connector_selector", "reason_code"),
+    [
+        ([], "malformed_selector_shape"),
+        (
+            {
+                "direction": "before",
+                "anchor_text": "",
+                "inserted_text": "section 96",
+                "inserted_label": "bb",
+                "target_ref": "s. 558",
+                "target": "section:558",
+                "heading_text": "Type 2",
+                "connector_text": "or",
+                "anchor_child_kind": "invented-child-kind",
+                "anchor_child_label": "c",
+            },
+            "unknown_connector_child_kind",
+        ),
+    ],
+)
+def test_compile_connector_preceding_child_rejects_malformed_selector(
+    monkeypatch: pytest.MonkeyPatch,
+    connector_selector: object,
+    reason_code: str,
+) -> None:
+    """Malformed connector selectors cannot emit a partial patch/insert pair."""
+
+    extracted_el = ET.fromstring(
+        f"""
+        <P3 xmlns="{_LEG_NS}" id="connector-preceding-child-malformed-selector">
+          <Text>2 Under the heading “Type 2”, for “or” preceding paragraph (c)
+          substitute— bb section 96 of the Charities Act 2011, or .</Text>
+        </P3>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_connector_preceding_child_malformed_selector",
+        effect_type="words substituted",
+        applied=True,
+        requires_applied=True,
+        modified="2012-03-14",
+        affected_uri="/id/ukpga/2007/3/section/558",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2007",
+        affected_number="3",
+        affected_provisions="s. 558",
+        affecting_uri="/id/ukpga/2011/25",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2011",
+        affecting_number="25",
+        affecting_provisions="Sch. 9 para. 2",
+        affecting_title="Charities Act 2011",
+        in_force_dates=[{"date": "2012-03-14", "prospective": "false"}],
+    )
+    monkeypatch.setattr(
+        effect_schedule_lowering_mod,
+        "_uk_connector_preceding_child_list_entry_substitution_selector",
+        lambda **_kwargs: connector_selector,
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert ops == []
+    rejection = next(
+        row
+        for row in lowering_records
+        if row["rule_id"] == "uk_effect_schedule_list_entry_selector_shape_rejected"
+    )
+    assert rejection["blocking"] is True
+    assert rejection["reason_code"] == reason_code
+    assert len(rejection["selector_witness"]) <= 400
+
+
 def test_replay_connector_preceding_child_substitution_requires_unique_heading_child_boundary() -> None:
     extracted_el = ET.fromstring(
         f"""
