@@ -348,6 +348,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A source-carried range within a freshly-inserted subsection's children is lowered to a substitution.",
     "uk_effect_source_carried_parent_quoted_child_substitution_lowered":
         "A parent-carried quoted child substitution is lowered to rewrite that child's text.",
+    "uk_effect_source_carried_parent_quoted_child_substitution_payload_shape_rejected":
+        "A source-carried parent quoted-child substitution with a malformed carrier, target, replacement, or anchor is retained as a blocking residual rather than coercing a text patch.",
     "uk_effect_source_carried_structured_tail_substitution_lowered":
         "A source-carried structured tail substitution is lowered to rewrite the parent's structured tail.",
     "uk_effect_source_parent_after_anchor_to_end_substitution_text_patch":

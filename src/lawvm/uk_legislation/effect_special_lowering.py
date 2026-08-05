@@ -49,6 +49,7 @@ from lawvm.uk_legislation.source_parent_payloads import (
     UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_SIBLING_RULE_ID,
     UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_PAYLOAD_SHAPE_REJECTED_RULE_ID,
     UK_SOURCE_CARRIED_PARENT_QUOTED_CHILD_SUBSTITUTION_RULE_ID,
+    UK_SOURCE_CARRIED_PARENT_QUOTED_CHILD_SUBSTITUTION_PAYLOAD_SHAPE_REJECTED_RULE_ID,
     UK_SOURCE_CARRIED_INSERTED_SUBSECTION_CHILD_RANGE_SUBSTITUTION_RULE_ID,
     UK_SOURCE_CARRIED_STRUCTURED_TAIL_SUBSTITUTION_RULE_ID,
     UK_SOURCE_CARRIED_STRUCTURED_TAIL_PAYLOAD_KIND_REJECTED_RULE_ID,
@@ -1966,12 +1967,70 @@ def lower_uk_source_carried_parent_quoted_child_substitution(
     extracted_el: Optional[ET._Element],
     extracted_text: Optional[str],
     sequence: int,
-    parent_child_substitution: dict[str, Any],
+    parent_child_substitution: Mapping[str, Any],
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     lowering_rejections_out: Optional[list[dict[str, Any]]],
 ) -> list[LegalOperation]:
     """Lower parent quoted substitutions carrying visible child paragraphs."""
+    def _reject_payload_shape(
+        reason_code: str,
+        reason: str,
+        detail: dict[str, Any],
+    ) -> list[LegalOperation]:
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_SOURCE_CARRIED_PARENT_QUOTED_CHILD_SUBSTITUTION_PAYLOAD_SHAPE_REJECTED_RULE_ID,
+            family="source_context_elaboration",
+            reason_code=reason_code,
+            reason=reason,
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={"carrier_witness": str(parent_child_substitution)[:400], **detail},
+        )
+        return []
+
+    if not isinstance(parent_child_substitution, Mapping):
+        return _reject_payload_shape(
+            "malformed_carrier_shape",
+            (
+                "The source-carried parent quoted-child carrier was not a mapping; "
+                "no parent text patch may be synthesized."
+            ),
+            {"carrier_type": type(parent_child_substitution).__name__},
+        )
+    for field_name in ("target_ref", "replacement", "source_anchor"):
+        field_value = parent_child_substitution.get(field_name)
+        if not isinstance(field_value, str) or not field_value.strip():
+            return _reject_payload_shape(
+                "malformed_carrier_field",
+                (
+                    "The source-carried parent quoted-child carrier carried a "
+                    f"missing or non-string {field_name!r} field; no text patch "
+                    "may be authorized by coercion."
+                ),
+                {
+                    "carrier_field": field_name,
+                    "carrier_field_type": type(field_value).__name__,
+                    "carrier_field_witness": str(field_value)[:400],
+                },
+            )
+    try:
+        target = _parse_affected_target(parent_child_substitution["target_ref"])
+    except (TypeError, ValueError) as exc:
+        return _reject_payload_shape(
+            "malformed_target_reference",
+            (
+                "The source-carried parent quoted-child target reference could not "
+                "be converted to a LegalAddress."
+            ),
+            {
+                "target_ref_witness": str(parent_child_substitution["target_ref"])[:400],
+                "exception_type": type(exc).__name__,
+                "exception": str(exc),
+            },
+        )
     _append_uk_effect_lowering_observation(
         lowering_rejections_out,
         rule_id=UK_SOURCE_CARRIED_PARENT_QUOTED_CHILD_SUBSTITUTION_RULE_ID,
@@ -1997,9 +2056,8 @@ def lower_uk_source_carried_parent_quoted_child_substitution(
         effective=effect_witness.applicability.effective_date or "",
         raw_text=extraction_witness.extracted_text,
     )
-    target = _parse_affected_target(str(parent_child_substitution["target_ref"]))
-    replacement = str(parent_child_substitution["replacement"])
-    match_text = str(parent_child_substitution["source_anchor"])
+    replacement = parent_child_substitution["replacement"]
+    match_text = parent_child_substitution["source_anchor"]
     text_patch = TextPatchSpec(
         kind=TextPatchKindEnum.REPLACE,
         selector=TextSelector(match_text=match_text, occurrence=0),

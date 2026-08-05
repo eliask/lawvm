@@ -20545,6 +20545,83 @@ def test_compile_source_carried_parent_quoted_child_substitution_to_parent_patch
     assert lowering_records[0]["blocking"] is False
 
 
+@pytest.mark.parametrize(
+    ("carrier", "reason_code"),
+    [
+        ([], "malformed_carrier_shape"),
+        (
+            {
+                "target_ref": "s. 130(3)",
+                "replacement": "replacement",
+            },
+            "malformed_carrier_field",
+        ),
+        (
+            {
+                "target_ref": "s. 130(3)",
+                "source_anchor": "old words",
+                "replacement": None,
+            },
+            "malformed_carrier_field",
+        ),
+        (
+            {
+                "target_ref": None,
+                "source_anchor": "old words",
+                "replacement": "replacement",
+            },
+            "malformed_carrier_field",
+        ),
+    ],
+)
+def test_compile_source_carried_parent_quoted_child_substitution_rejects_malformed_carrier(
+    monkeypatch: pytest.MonkeyPatch,
+    carrier: object,
+    reason_code: str,
+) -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P1 xmlns="{_LEG_NS}" id="parent-quoted-child-malformed-carrier">
+          <Pnumber>8</Pnumber>
+          <P1para><Text>8 for old words substitute— a replacement; b replacement.</Text></P1para>
+        </P1>
+        """
+    )
+    effect = dc_replace(
+        _minimal_uk_effect(
+            "uk_test_parent_quoted_child_malformed_carrier",
+            affecting_provisions="Sch. 3 para. 8",
+            affected_provisions="s. 130(3)(a)-(b)",
+        ),
+        effect_type="substituted for words",
+    )
+    monkeypatch.setattr(
+        effect_compiler_mod,
+        "_source_carried_parent_quoted_child_substitution",
+        lambda **_kwargs: carrier,
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert ops == []
+    rejection = next(
+        row
+        for row in lowering_records
+        if row["rule_id"]
+        == "uk_effect_source_carried_parent_quoted_child_substitution_payload_shape_rejected"
+    )
+    assert rejection["blocking"] is True
+    assert rejection["phase"] == "lowering"
+    assert rejection["reason_code"] == reason_code
+    assert rejection["owner_phase"] == "affecting_source_extraction"
+
+
 def test_compile_source_carried_parent_quoted_child_substitution_rejects_label_mismatch() -> None:
     extracted_el = ET.fromstring(
         f"""
