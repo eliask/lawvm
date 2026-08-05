@@ -268,6 +268,37 @@ def _uk_positive_table_selector_index(raw: Any) -> int | None:
     return value if value >= 1 else None
 
 
+def _uk_require_typed_positive_selector_index(raw: object, *, field: str) -> int:
+    """Consume one selector index after the lowering boundary normalized it.
+
+    The source selector validator accepts legacy digit strings and returns an
+    integer carrier before payload construction.  Re-coercing here would let a
+    direct or future bypass silently smuggle a boolean, float, or arbitrary
+    string into the payload.  Keep this post-waist handoff exact and fail loud.
+    """
+    if type(raw) is not int or raw < 1:
+        raise ValueError(
+            f"{field} must be a positive typed integer after selector validation"
+        )
+    return raw
+
+
+def _uk_require_typed_positive_selector_indices(
+    raw: object,
+    *,
+    field: str,
+) -> tuple[int, ...]:
+    """Consume a non-empty normalized selector-index collection."""
+    if not isinstance(raw, (list, tuple)) or not raw:
+        raise ValueError(
+            f"{field} must be a non-empty typed integer collection after selector validation"
+        )
+    return tuple(
+        _uk_require_typed_positive_selector_index(index, field=field)
+        for index in raw
+    )
+
+
 def _uk_table_selector_raw_detail(raw: Any) -> str:
     """Bound a malformed selector witness for the evidence ledger."""
     return str(raw)[:400]
@@ -2827,10 +2858,9 @@ def _coordinated_first_second_columns_direct_text_payload(
     general flat-text fallback.
     """
     raw_columns = selector.get("column_indices")
-    selected_columns = (
-        tuple(int(index) for index in raw_columns)
-        if isinstance(raw_columns, (list, tuple))
-        else ()
+    selected_columns = _uk_require_typed_positive_selector_indices(
+        raw_columns,
+        field="column_indices",
     )
     if selected_columns != (1, 2):
         raise ValueError(
@@ -2936,10 +2966,9 @@ def _table_row_insert_payload(
         == "selected_columns_entry_list_rows"
     ):
         raw_selected_columns = selector.get("column_indices")
-        selected_columns = (
-            tuple(int(index) for index in raw_selected_columns)
-            if isinstance(raw_selected_columns, (list, tuple))
-            else ()
+        selected_columns = _uk_require_typed_positive_selector_indices(
+            raw_selected_columns,
+            field="column_indices",
         )
         if (
             source_selected_columns_entry_list_payload is None
@@ -3016,7 +3045,10 @@ def _table_row_insert_payload(
             ),
         )
 
-    column_index = int(selector["column_index"])
+    column_index = _uk_require_typed_positive_selector_index(
+        selector.get("column_index"),
+        field="column_index",
+    )
     return IRNode(
         kind=IRNodeKind.ROW,
         label=None,
