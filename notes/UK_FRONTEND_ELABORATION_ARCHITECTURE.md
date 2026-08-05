@@ -1917,3 +1917,14 @@ fields return ``invalid_selector`` with bounded raw witnesses, so the replay
 adjudication preserves the malformed source carrier and performs no table
 mutation. The existing apply lanes reuse the same decoder, while valid
 source-owned table-cell, row, and column paths remain unchanged.
+
+### v143 table selector booleans retain typed witnesses (2026-08-05)
+
+The replay provenance boundary now validates selector fields that are emitted
+as JSON booleans, including source-table ownership, unique-descendant recovery,
+implicit-subsection recovery, source-target alias, and source-reference flags.
+Present strings/numbers such as ``"false"`` no longer become legal authority
+through downstream ``bool(...)`` coercion. Replay emits the blocking
+``uk_replay_malformed_provenance_selector`` residual with the field name and
+bounded raw witness, and the conserved lane records no write; valid boolean
+selectors retain their existing table resolution and alias behavior.

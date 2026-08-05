@@ -44,6 +44,8 @@ class UKMalformedSelectorNote:
     prefix: str
     reason: str
     raw_preview: str
+    field_name: str = ""
+    field_raw: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +79,50 @@ _SELECTOR_NOTE_PREFIXES: tuple[str, ...] = (
     NOTE_SCHEDULE_LIST_ENTRY_REPEAL_SELECTOR,
     NOTE_SCHEDULE_LIST_ENTRY_REPLACE_SELECTOR,
 )
+
+# These fields are emitted as JSON booleans by the table-selector lowering
+# waist.  They are not optional truthy hints: several authorize a recovery
+# carrier or a source-witnessed alias.  Keep the list here, at the provenance
+# boundary, so a string such as ``"false"`` cannot become authority through
+# Python's generic ``bool(...)`` coercion after the typed carrier is decoded.
+_SELECTOR_BOOLEAN_FIELDS = frozenset(
+    {
+        "allow_implicit_subsection_one_table",
+        "allow_unique_descendant_table",
+        "source_column_only",
+        "source_live_column_recovery_invalid",
+        "source_names_containing_target",
+        "source_names_table",
+        "source_reference_group",
+    }
+)
+
+
+def _selector_field_raw_witness(value: object) -> str:
+    """Return a bounded witness for a malformed selector field."""
+
+    return str(value)[:120]
+
+
+def _selector_boolean_shape_error(
+    payload: dict[str, Any],
+) -> tuple[str, str] | None:
+    """Return the first present selector flag that is not a JSON boolean.
+
+    Selector JSON is a persisted phase-boundary carrier.  A present value must
+    retain its source type; accepting ``"false"`` or ``0`` and later applying
+    ``bool(value)`` would silently widen a target-resolution or alias lane.
+    Unknown fields remain forward-compatible and are validated by their owning
+    selector family when that family gains a typed schema.
+    """
+
+    for field_name in sorted(_SELECTOR_BOOLEAN_FIELDS):
+        if field_name not in payload:
+            continue
+        value = payload[field_name]
+        if not isinstance(value, bool):
+            return field_name, _selector_field_raw_witness(value)
+    return None
 
 
 def _json_dict_note(op: LegalOperation, prefix: str) -> dict[str, Any] | None:
@@ -122,6 +168,16 @@ def _malformed_selector_note(op: LegalOperation) -> UKMalformedSelectorNote | No
                     prefix=prefix,
                     reason="non_object_payload",
                     raw_preview=note_text[:400],
+                )
+            boolean_shape_error = _selector_boolean_shape_error(payload)
+            if boolean_shape_error is not None:
+                field_name, field_raw = boolean_shape_error
+                return UKMalformedSelectorNote(
+                    prefix=prefix,
+                    reason=f"invalid_typed_shape:{field_name}_not_boolean",
+                    raw_preview=note_text[:400],
+                    field_name=field_name,
+                    field_raw=field_raw,
                 )
             break
     return None

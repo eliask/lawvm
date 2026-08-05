@@ -238,6 +238,8 @@ class UKReplayExecutor(
                         family="selector_provenance_decode",
                         reason=malformed_selector.reason,
                         selector_prefix=malformed_selector.prefix,
+                        selector_field=malformed_selector.field_name,
+                        selector_field_raw=malformed_selector.field_raw,
                         raw_note_preview=malformed_selector.raw_preview,
                         strict_disposition="block",
                         quirks_disposition="record",
