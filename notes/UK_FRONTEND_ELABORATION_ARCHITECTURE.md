@@ -1822,3 +1822,14 @@ page fetcher refuses to fetch or publish a generation when ``totalPages`` is
 not a valid non-negative integer; graph coverage carries the metadata residual
 and marks the feed partial instead of presenting an apparently complete count.
 Valid ``totalPages=0`` remains accepted as the publisher's empty-feed shape.
+
+### v134 bootstrap manifest rows are conserved (2026-08-05)
+
+The legacy manifest fetcher now accounts for malformed source and artifact
+rows instead of raising on dynamic ``.get``/index access. Non-object sources,
+non-list artifact collections, missing or non-string URLs/paths, unsafe
+repository-relative paths, and transport failures emit named blocking
+acquisition diagnostics; valid sibling artifacts still download, and dry-run
+validation performs no writes. Top-level manifest/root-shape errors remain
+explicitly rejected rather than defaulted, including a missing ``sources``
+field or source-level ``artifacts`` field.

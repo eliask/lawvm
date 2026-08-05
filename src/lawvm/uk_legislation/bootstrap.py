@@ -7,7 +7,7 @@ import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast
 import xml.etree.ElementTree as ET
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -182,21 +182,175 @@ def _download_metadata(*, requested_url: str, final_url: str, data: bytes) -> di
     }
 
 
-def fetch_manifest(manifest_path: Path, dry_run: bool = False) -> int:
+def _append_uk_manifest_diagnostic(
+    diagnostics_out: list[dict[str, Any]] | None,
+    *,
+    manifest_path: Path,
+    rule_id: str,
+    reason: str,
+    detail: dict[str, Any],
+) -> None:
+    if diagnostics_out is None:
+        return
+    diagnostic = diagnostic_detail(
+        rule_id=rule_id,
+        family="source_pathology",
+        phase="acquisition",
+        reason=reason,
+        blocking=True,
+        source=str(manifest_path),
+    )
+    diagnostic["kind"] = rule_id
+    diagnostic["detail"] = detail
+    diagnostics_out.append(diagnostic)
+
+
+def _manifest_failure(
+    diagnostics_out: list[dict[str, Any]] | None,
+    *,
+    manifest_path: Path,
+    rule_id: str,
+    reason: str,
+    detail: dict[str, Any],
+) -> None:
+    _append_uk_manifest_diagnostic(
+        diagnostics_out,
+        manifest_path=manifest_path,
+        rule_id=rule_id,
+        reason=reason,
+        detail=detail,
+    )
+    print(f"    ERROR: {rule_id}: {reason}", file=sys.stderr)
+
+
+def fetch_manifest(
+    manifest_path: Path,
+    dry_run: bool = False,
+    diagnostics_out: list[dict[str, Any]] | None = None,
+) -> int:
     repo = _repo_root()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    downloads = manifest.get("sources", [])
+    if not isinstance(manifest, dict):
+        raise ValueError("uk_manifest_root_rejected: manifest root must be an object")
+    manifest_record = cast(dict[str, Any], manifest)
+    if "sources" not in manifest_record:
+        raise ValueError("uk_manifest_sources_missing: manifest must contain 'sources'")
+    downloads = manifest_record["sources"]
     if not isinstance(downloads, list):
-        raise ValueError("Manifest 'sources' must be a list")
+        raise ValueError("uk_manifest_sources_rejected: manifest 'sources' must be a list")
 
     failures = 0
-    for source in downloads:
-        label = source.get("label", source.get("id", "unknown"))
-        artifacts = source.get("artifacts", [])
+    for source_index, source in enumerate(downloads):
+        if not isinstance(source, dict):
+            failures += 1
+            _manifest_failure(
+                diagnostics_out,
+                manifest_path=manifest_path,
+                rule_id="uk_manifest_source_rejected",
+                reason="manifest source entry was not an object",
+                detail={
+                    "source_index": source_index,
+                    "value_type": type(source).__name__,
+                },
+            )
+            continue
+        source_record = cast(dict[str, Any], source)
+        label = source_record.get("label", source_record.get("id", "unknown"))
+        if "artifacts" not in source_record:
+            failures += 1
+            _manifest_failure(
+                diagnostics_out,
+                manifest_path=manifest_path,
+                rule_id="uk_manifest_artifacts_missing",
+                reason="manifest source did not contain an artifacts field",
+                detail={
+                    "source_index": source_index,
+                    "source_label": str(label),
+                },
+            )
+            continue
+        artifacts = source_record["artifacts"]
+        if not isinstance(artifacts, list):
+            failures += 1
+            _manifest_failure(
+                diagnostics_out,
+                manifest_path=manifest_path,
+                rule_id="uk_manifest_artifacts_rejected",
+                reason="manifest source artifacts field was not a list",
+                detail={
+                    "source_index": source_index,
+                    "source_label": str(label),
+                    "value_type": type(artifacts).__name__,
+                },
+            )
+            continue
         print(f"[source] {label}")
-        for artifact in artifacts:
-            url = artifact["url"]
-            rel_path = _safe_relative_path(artifact["path"])
+        for artifact_index, artifact in enumerate(artifacts):
+            if not isinstance(artifact, dict):
+                failures += 1
+                _manifest_failure(
+                    diagnostics_out,
+                    manifest_path=manifest_path,
+                    rule_id="uk_manifest_artifact_rejected",
+                    reason="manifest artifact entry was not an object",
+                    detail={
+                        "source_index": source_index,
+                        "artifact_index": artifact_index,
+                        "value_type": type(artifact).__name__,
+                    },
+                )
+                continue
+            artifact_record = cast(dict[str, Any], artifact)
+            url_value = artifact_record.get("url")
+            path_value = artifact_record.get("path")
+            if not isinstance(url_value, str) or not url_value.strip():
+                failures += 1
+                _manifest_failure(
+                    diagnostics_out,
+                    manifest_path=manifest_path,
+                    rule_id="uk_manifest_artifact_url_rejected",
+                    reason="manifest artifact URL was missing or not a non-empty string",
+                    detail={
+                        "source_index": source_index,
+                        "artifact_index": artifact_index,
+                        "value_type": type(url_value).__name__,
+                        "raw_value": str(url_value)[:400],
+                    },
+                )
+                continue
+            if not isinstance(path_value, str) or not path_value.strip():
+                failures += 1
+                _manifest_failure(
+                    diagnostics_out,
+                    manifest_path=manifest_path,
+                    rule_id="uk_manifest_artifact_path_rejected",
+                    reason="manifest artifact path was missing or not a non-empty string",
+                    detail={
+                        "source_index": source_index,
+                        "artifact_index": artifact_index,
+                        "value_type": type(path_value).__name__,
+                        "raw_value": str(path_value)[:400],
+                    },
+                )
+                continue
+            url = url_value.strip()
+            try:
+                rel_path = _safe_relative_path(path_value)
+            except ValueError as exc:
+                failures += 1
+                _manifest_failure(
+                    diagnostics_out,
+                    manifest_path=manifest_path,
+                    rule_id="uk_manifest_artifact_path_rejected",
+                    reason="manifest artifact path was not a safe repository-relative path",
+                    detail={
+                        "source_index": source_index,
+                        "artifact_index": artifact_index,
+                        "raw_value": path_value[:400],
+                        "error": str(exc)[:400],
+                    },
+                )
+                continue
             dest = repo / rel_path
             print(f"  - {url} -> {rel_path}")
             if dry_run:
@@ -206,7 +360,19 @@ def fetch_manifest(manifest_path: Path, dry_run: bool = False) -> int:
                 download_result = _download(url)
             except (HTTPError, URLError) as exc:
                 failures += 1
-                print(f"    ERROR: {exc}", file=sys.stderr)
+                _manifest_failure(
+                    diagnostics_out,
+                    manifest_path=manifest_path,
+                    rule_id="uk_manifest_download_failed",
+                    reason="manifest artifact download failed",
+                    detail={
+                        "source_index": source_index,
+                        "artifact_index": artifact_index,
+                        "url": url,
+                        "exception_type": type(exc).__name__,
+                        "error": str(exc)[:400],
+                    },
+                )
                 continue
             dest.write_bytes(download_result.data)
             meta = _download_metadata(
