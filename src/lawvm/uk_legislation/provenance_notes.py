@@ -6,6 +6,10 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from lawvm.core.ir import LegalOperation
+from lawvm.core.semantic_types import (
+    FacetKind,
+    structural_action_from_str,
+)
 
 
 NOTE_FRAGMENT_SUB = "fragment_substitution:"
@@ -575,6 +579,17 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
         if field_name in data and not isinstance(data[field_name], dict):
             return f"invalid_typed_shape:{field_name}_not_object"
 
+    if "action" in data:
+        action = data["action"]
+        if not isinstance(action, str):
+            return "invalid_typed_shape:action_not_string"
+        try:
+            # Keep the codec's legacy text-patch aliases admissible while
+            # rejecting an unknown action before the witness is rehydrated.
+            structural_action_from_str(action)
+        except ValueError:
+            return "invalid_typed_shape:action_unknown"
+
     target_data = data.get("target")
     if isinstance(target_data, dict) and "path" in target_data:
         raw_path = target_data["path"]
@@ -585,6 +600,15 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
                 return "invalid_typed_shape:target_path_entry_not_pair"
             if any(not isinstance(value, str) for value in item):
                 return "invalid_typed_shape:target_path_entry_not_string"
+    if isinstance(target_data, dict) and "special" in target_data:
+        special = target_data["special"]
+        if special is not None:
+            if not isinstance(special, str):
+                return "invalid_typed_shape:target_special_not_string"
+            try:
+                FacetKind(special)
+            except ValueError:
+                return "invalid_typed_shape:target_special_unknown"
 
     text_rewrite_data = data.get("text_rewrite_witness")
     if isinstance(text_rewrite_data, dict):
@@ -640,6 +664,13 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
         not isinstance(value, str) for value in expanded_refs
     ):
         return "invalid_typed_shape:expanded_refs_entry_not_string"
+
+    extraction_data = cast(dict[str, Any], data["extraction_witness"])
+    for field_name in ("extracted_source_present", "metadata_fallback_used"):
+        if field_name not in extraction_data:
+            continue
+        if not isinstance(extraction_data[field_name], bool):
+            return f"invalid_typed_shape:{field_name}_not_boolean"
 
     if text_rewrite_data is not None:
         if not isinstance(text_rewrite_data, dict):

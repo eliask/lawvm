@@ -2308,3 +2308,15 @@ number.  The established comma-separated digit-string carrier remains
 accepted for compatibility.  Direct binder regressions cover the malformed and
 legacy forms; the existing historical table recovery pipeline continues to
 exercise the valid production path.
+
+### v179 rewrite-witness enums and extraction flags retain typed shape (2026-08-05)
+
+The rewrite-witness provenance decoder now validates the closed-world action and
+target-facet vocabularies before rehydration, while retaining the shared legacy
+``text_replace``/``text_repeal`` action aliases.  It also rejects present
+extraction boolean fields whose JSON shape would otherwise be collapsed by
+``bool(...)``.  Unknown action/facet values and coercive flags remain visible as
+the blocking ``uk_replay_malformed_rewrite_witness_provenance`` finding with a
+stable field-specific reason; no primary text or structural path can consume a
+partially rehydrated witness.  The decoder now uses the common action codec so
+valid legacy aliases continue to round-trip.

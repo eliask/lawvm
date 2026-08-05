@@ -380,6 +380,39 @@ def test_replay_uk_ops_classifies_witnessed_sort_order_as_source_anchored_observ
     ]
 
 
+def test_replay_accepts_legacy_text_patch_action_in_rewrite_witness() -> None:
+    """Persisted pre-collapse witness actions remain decodable at replay."""
+
+    attrs = _insertion_anchor_witness_attrs(preceding_eid="section-2")
+    witness_data = cast(dict[str, Any], attrs["rewrite_witness"])
+    witness_data["action"] = "text_replace"
+    adjudications: list[CompileAdjudication] = []
+    op = LegalOperation(
+        op_id="uk-test-legacy-rewrite-witness-action",
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "3"),)),
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="3",
+            text="Section three.",
+            attrs=attrs,
+        ),
+        source=_source(),
+        sequence=1,
+    )
+
+    replay_uk_ops(_sort_order_statute(), [op], adjudications_out=adjudications)
+
+    assert any(
+        adjudication.kind == "uk_replay_source_anchored_order_observed"
+        for adjudication in adjudications
+    )
+    assert not any(
+        adjudication.kind == "uk_replay_malformed_rewrite_witness_provenance"
+        for adjudication in adjudications
+    )
+
+
 def test_replay_uk_ops_classifies_unwitnessed_sort_order_as_bug() -> None:
     """Without a source insertion-anchor witness for the affected siblings the order
     claim is unprovable; the sort-order violation must stay classified as a bug."""
@@ -2141,6 +2174,21 @@ def test_replay_blocks_coercive_rewrite_witness_fields() -> None:
             2,
             "invalid_typed_shape:preceding_eid_not_string",
         ),
+        (
+            "action",
+            "not-a-structural-action",
+            "invalid_typed_shape:action_unknown",
+        ),
+        (
+            "target_special",
+            "not-a-facet",
+            "invalid_typed_shape:target_special_unknown",
+        ),
+        (
+            "extraction_source_present",
+            "false",
+            "invalid_typed_shape:extracted_source_present_not_boolean",
+        ),
     )
 
     for index, (field_name, value, expected_reason) in enumerate(cases):
@@ -2169,6 +2217,14 @@ def test_replay_blocks_coercive_rewrite_witness_fields() -> None:
                 dict[str, Any], witness_data["insertion_anchor_witness"]
             )
             anchor["preceding_eid"] = value
+        elif field_name == "target_special":
+            target = cast(dict[str, Any], witness_data["target"])
+            target["special"] = value
+        elif field_name == "extraction_source_present":
+            extraction = cast(
+                dict[str, Any], witness_data["extraction_witness"]
+            )
+            extraction["extracted_source_present"] = value
         else:
             witness_data[field_name] = value
         op = LegalOperation(
