@@ -428,6 +428,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
     # -- Schedule list-entry insert/repeal/replace ------------------------------
     "uk_effect_schedule_list_entry_insert":
         "A schedule list-entry insert adds the entry into the addressed schedule list at its anchor.",
+    "uk_effect_schedule_list_entry_selector_shape_rejected":
+        "A malformed schedule-list selector mapping, required placement field, or direction is retained as a blocking residual before any schedule sibling operation is emitted.",
     "uk_effect_schedule_list_entry_repeal":
         "A schedule list-entry repeal removes the addressed entry from the schedule list.",
     "uk_effect_schedule_list_entry_replace":
