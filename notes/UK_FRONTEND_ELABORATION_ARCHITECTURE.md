@@ -2192,3 +2192,12 @@ Python's ``True == 1`` behavior from treating a malformed claim witness as an
 authorized count, while the existing blocking
 ``uk_replay_malformed_provenance_selector`` adjudication retains the field and
 bounded witness. Valid source-emitted count claims remain unchanged.
+
+### v169 table entry-label collections retain string provenance (2026-08-05)
+
+Table geometry selectors now require present ``entry_labels`` collections to
+be lists of strings before replay. A numeric or boolean member can no longer
+cross through ``str(...)`` and match a different live table cell; the existing
+blocking ``uk_replay_malformed_provenance_selector`` adjudication retains the
+field and bounded shape witness. Valid source-owned entry-label collections
+remain unchanged.
