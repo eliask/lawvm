@@ -577,6 +577,7 @@ UK_REPLAY_SOURCE_SHAPE_ADJUDICATION_KINDS = frozenset(
         "uk_replay_malformed_rewrite_witness_provenance",
         "uk_replay_malformed_statute_metadata",
         "uk_replay_malformed_table_geometry",
+        "uk_effect_malformed_table_geometry",
     }
 )
 
@@ -999,6 +1000,7 @@ _UK_REPLAY_SOURCE_SHAPE_RESIDUAL_DEFAULT_ADJUDICATION_KINDS = frozenset(
         "uk_replay_untyped_whole_container_structural_blocked",
         "uk_replay_historical_table_chain_substitution_unresolved",
         "uk_replay_malformed_table_geometry",
+        "uk_effect_malformed_table_geometry",
     }
 )
 
