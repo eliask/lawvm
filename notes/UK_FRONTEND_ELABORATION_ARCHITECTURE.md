@@ -2331,3 +2331,13 @@ at the manual-claim store boundary.  The store keeps the row as
 ``uk_manual_claim_store_deserialization_error`` evidence and does not pass it to
 the conditional-repeal gate.  This prevents a malformed authored carrier from
 becoming an apparently valid claim that can authorize a PIT repeal.
+
+### v181 source/feed reconciliation scalars remain typed (2026-08-05)
+
+The replayable source/feed reconciliation claim now rejects present non-string
+authored scalars before its validator and child-target resolution gate run.
+Identifiers, source/effect surfaces, basis names, and lifecycle fields no longer
+pass through ``str(...)`` coercion; omitted optional fields retain their existing
+defaults.  The manual-claim loader accounts a malformed row as a typed
+deserialization residual, so a boolean/list/number/null cannot become a
+replayable source-named child target.

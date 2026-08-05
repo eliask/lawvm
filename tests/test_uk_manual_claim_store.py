@@ -153,6 +153,30 @@ def test_loader_accounts_coercive_contingent_claim_scalar_as_residual() -> None:
     assert "trigger_id" in residual.detail
 
 
+def test_loader_accounts_coercive_replayable_source_feed_claim_as_residual() -> None:
+    row = {
+        "claim_kind": "source_feed_target_reconciliation",
+        "claim_id": "bad-source-feed",
+        "statute_id": _STATUTE,
+        "effect_id": "e-source-feed",
+        "effect_type": True,
+        "source_named_target": "child",
+        "feed_named_target": "parent",
+        "resolved_target_eid": "child",
+        "reconciliation_basis": "source_child_locatable_in_live_target",
+        "source_snippet": "omit the and at the end of sub-paragraph (i)",
+    }
+
+    loaded = buckets_from_rows(_STATUTE, [row])
+
+    assert loaded.source_feed_reconciliation_claims == []
+    assert len(loaded.store_residuals) == 1
+    residual = loaded.store_residuals[0]
+    assert residual.reason_code == MANUAL_CLAIM_STORE_DESERIALIZATION_ERROR
+    assert residual.row_index == 0
+    assert "effect_type" in residual.detail
+
+
 def test_unknown_kind_is_parked_not_dropped() -> None:
     loaded = buckets_from_rows(
         "ukpga/1988/1",

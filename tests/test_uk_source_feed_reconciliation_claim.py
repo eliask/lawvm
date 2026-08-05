@@ -19,6 +19,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any
 
+import pytest
+
 from lawvm.tools.uk_semantic_claims import UK_OPERATION_FAMILY_PROOF_SEMANTICS
 from lawvm.uk_legislation.manual_claim_templates import (
     UK_MANUAL_CLAIM_TEMPLATE_RULE_IDS,
@@ -111,6 +113,25 @@ def test_claim_from_dict_defaults() -> None:
     assert claim.rationale == ""
     assert claim.claimant == ""
     assert claim.claim_status == "proposed"
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    [
+        ("resolved_target_eid", 12),
+        ("effect_type", True),
+        ("source_snippet", ["omit the and"]),
+        ("claim_status", None),
+    ],
+)
+def test_claim_from_dict_rejects_coercive_scalar_carriers(
+    field_name: str, value: object
+) -> None:
+    row = _claim().to_dict()
+    row[field_name] = value
+
+    with pytest.raises(ValueError, match=field_name):
+        claim_from_dict(row)
 
 
 # ── validator: accept each basis ─────────────────────────────────────────────
