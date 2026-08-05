@@ -543,6 +543,48 @@ def test_alias_replay_blocks_coercive_witness_strings(
     assert detail["strict_disposition"] == "block"
 
 
+@pytest.mark.parametrize(
+    ("field_name", "bad_value"),
+    (
+        ("source_parent_mode", 1),
+        ("source_parent_id", False),
+        ("source_deictic_antecedent_kind", 2),
+        ("source_deictic_reference", 3),
+        ("source_relating_anchor_preimage_rule_id", 4),
+    ),
+)
+def test_table_source_context_blocks_coercive_marker_strings(
+    field_name: str, bad_value: object
+) -> None:
+    selector_overrides: dict[str, object] = {
+        "source_table_alias_rule_id": _RULE_ID,
+        "source_table_alias_match_mode": "statutory_citation_prefix",
+        "source_table_alias_match_stem": "section 234",
+    }
+    selector_overrides[field_name] = bad_value
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = UKReplayPipeline(Path(".")).apply_ops(
+        _base("section 234(7)(b), (8) and (9);"),
+        [
+            _op(
+                "section 234 of the Taxes Management Act 1970",
+                selector_overrides=selector_overrides,
+            )
+        ],
+        allow_oracle_alignment=False,
+        adjudications_out=adjudications,
+    )
+
+    assert replayed == _base("section 234(7)(b), (8) and (9);")
+    assert len(adjudications) == 1
+    detail = adjudications[0].detail
+    assert adjudications[0].kind == "uk_replay_malformed_provenance_selector"
+    assert detail["reason"] == f"invalid_typed_shape:{field_name}_not_string"
+    assert detail["selector_field"] == field_name
+    assert detail["strict_disposition"] == "block"
+
+
 def test_source_citation_prefix_alias_rejects_a_different_schedule() -> None:
     adjudications: list[CompileAdjudication] = []
     replayed = UKReplayPipeline(Path(".")).apply_ops(

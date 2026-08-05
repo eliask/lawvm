@@ -2101,3 +2101,12 @@ numeric or boolean alias witness can no longer cross through ``str(...)`` and
 authorize a different qualified live preimage; the existing blocking
 ``uk_replay_malformed_provenance_selector`` adjudication retains the offending
 field and bounded note. Valid source-pinned statutory aliases remain unchanged.
+
+### v160 table source-context markers retain typed provenance (2026-08-05)
+
+Table selectors now also require present parent, deictic, and exact-preimage
+marker fields to remain strings before replay. A numeric or boolean source
+context marker can no longer cross through ``str(...)`` and alter a
+source-owned table gate; the existing blocking
+``uk_replay_malformed_provenance_selector`` adjudication retains the field and
+bounded note. Valid source-context witnesses remain unchanged.
