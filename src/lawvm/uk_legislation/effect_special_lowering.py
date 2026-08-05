@@ -51,6 +51,7 @@ from lawvm.uk_legislation.source_parent_payloads import (
     UK_SOURCE_CARRIED_PARENT_QUOTED_CHILD_SUBSTITUTION_RULE_ID,
     UK_SOURCE_CARRIED_PARENT_QUOTED_CHILD_SUBSTITUTION_PAYLOAD_SHAPE_REJECTED_RULE_ID,
     UK_SOURCE_CARRIED_INSERTED_SUBSECTION_CHILD_RANGE_SUBSTITUTION_RULE_ID,
+    UK_SOURCE_CARRIED_INSERTED_SUBSECTION_CHILD_RANGE_SUBSTITUTION_PAYLOAD_SHAPE_REJECTED_RULE_ID,
     UK_SOURCE_CARRIED_STRUCTURED_TAIL_SUBSTITUTION_RULE_ID,
     UK_SOURCE_CARRIED_STRUCTURED_TAIL_PAYLOAD_KIND_REJECTED_RULE_ID,
     UK_SOURCE_CARRIED_STRUCTURED_TAIL_PAYLOAD_SHAPE_REJECTED_RULE_ID,
@@ -2115,12 +2116,152 @@ def lower_uk_source_carried_inserted_subsection_child_range_substitution(
     extracted_el: Optional[ET._Element],
     extracted_text: Optional[str],
     sequence: int,
-    inserted_subsection_child_range_substitution: dict[str, Any],
+    inserted_subsection_child_range_substitution: Mapping[str, Any],
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     lowering_rejections_out: Optional[list[dict[str, Any]]],
 ) -> list[LegalOperation]:
     """Lower flattened inserted-subsection child-range substitutions."""
+    def _reject_payload_shape(
+        reason_code: str,
+        reason: str,
+        detail: dict[str, Any],
+    ) -> list[LegalOperation]:
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_SOURCE_CARRIED_INSERTED_SUBSECTION_CHILD_RANGE_SUBSTITUTION_PAYLOAD_SHAPE_REJECTED_RULE_ID,
+            family="source_context_elaboration",
+            reason_code=reason_code,
+            reason=reason,
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "carrier_witness": str(inserted_subsection_child_range_substitution)[:400],
+                **detail,
+            },
+        )
+        return []
+
+    if not isinstance(inserted_subsection_child_range_substitution, Mapping):
+        return _reject_payload_shape(
+            "malformed_carrier_shape",
+            (
+                "The source-carried inserted-subsection child-range carrier was "
+                "not a mapping; no replacement or repeal range may be synthesized."
+            ),
+            {"carrier_type": type(inserted_subsection_child_range_substitution).__name__},
+        )
+    payloads_raw = inserted_subsection_child_range_substitution.get("payloads")
+    if not isinstance(payloads_raw, (list, tuple)) or not payloads_raw:
+        return _reject_payload_shape(
+            "malformed_payload_sequence",
+            (
+                "The source-carried inserted-subsection child-range carrier lacked "
+                "a non-empty ordered replacement payload sequence."
+            ),
+            {
+                "payloads_type": type(payloads_raw).__name__,
+                "payloads_witness": str(payloads_raw)[:400],
+            },
+        )
+    trailing_targets_raw = inserted_subsection_child_range_substitution.get(
+        "trailing_targets"
+    )
+    if not isinstance(trailing_targets_raw, (list, tuple)):
+        return _reject_payload_shape(
+            "malformed_trailing_target_sequence",
+            (
+                "The source-carried inserted-subsection child-range carrier lacked an "
+                "ordered trailing-target sequence; repeal scope cannot be guessed."
+            ),
+            {
+                "trailing_targets_type": type(trailing_targets_raw).__name__,
+                "trailing_targets_witness": str(trailing_targets_raw)[:400],
+            },
+        )
+    payload_targets: list[LegalAddress] = []
+    for payload_index, payload in enumerate(payloads_raw):
+        if not isinstance(payload, Mapping):
+            return _reject_payload_shape(
+                "malformed_payload_shape",
+                (
+                    "A source-carried inserted-subsection child-range payload was "
+                    "not a mapping; no replacement paragraph may be synthesized."
+                ),
+                {
+                    "payload_index": payload_index,
+                    "payload_type": type(payload).__name__,
+                    "payload_witness": str(payload)[:400],
+                },
+            )
+        for field_name in ("label", "text", "target"):
+            field_value = payload.get(field_name)
+            if not isinstance(field_value, str) or not field_value.strip():
+                return _reject_payload_shape(
+                    "malformed_payload_field",
+                    (
+                        "A source-carried inserted-subsection child-range payload "
+                        f"carried a missing or non-string {field_name!r} field; "
+                        "replay authority must remain withheld."
+                    ),
+                    {
+                        "payload_index": payload_index,
+                        "payload_field": field_name,
+                        "payload_field_type": type(field_value).__name__,
+                        "payload_field_witness": str(field_value)[:400],
+                        "payload_witness": str(payload)[:400],
+                    },
+                )
+        try:
+            payload_targets.append(_address_from_serialized_path(payload["target"]))
+        except (TypeError, ValueError) as exc:
+            return _reject_payload_shape(
+                "malformed_payload_target",
+                (
+                    "A source-carried inserted-subsection child-range payload target "
+                    "could not be converted to a LegalAddress."
+                ),
+                {
+                    "payload_index": payload_index,
+                    "payload_target_witness": str(payload["target"])[:400],
+                    "exception_type": type(exc).__name__,
+                    "exception": str(exc),
+                },
+            )
+    trailing_target_addresses: list[LegalAddress] = []
+    for target_index, target_text in enumerate(trailing_targets_raw):
+        if not isinstance(target_text, str) or not target_text.strip():
+            return _reject_payload_shape(
+                "malformed_trailing_target",
+                (
+                    "A source-carried inserted-subsection child-range trailing target "
+                    "was missing or non-string; repeal scope cannot be coerced."
+                ),
+                {
+                    "target_index": target_index,
+                    "target_type": type(target_text).__name__,
+                    "target_witness": str(target_text)[:400],
+                },
+            )
+        try:
+            trailing_target_addresses.append(
+                _address_from_serialized_path(target_text)
+            )
+        except (TypeError, ValueError) as exc:
+            return _reject_payload_shape(
+                "malformed_trailing_target",
+                (
+                    "A source-carried inserted-subsection child-range trailing target "
+                    "could not be converted to a LegalAddress."
+                ),
+                {
+                    "target_index": target_index,
+                    "target_witness": target_text[:400],
+                    "exception_type": type(exc).__name__,
+                    "exception": str(exc),
+                },
+            )
     _append_uk_effect_lowering_observation(
         lowering_rejections_out,
         rule_id=UK_SOURCE_CARRIED_INSERTED_SUBSECTION_CHILD_RANGE_SUBSTITUTION_RULE_ID,
@@ -2151,17 +2292,18 @@ def lower_uk_source_carried_inserted_subsection_child_range_substitution(
         effect.affected_provisions,
         [
             str(payload["target"])
-            for payload in inserted_subsection_child_range_substitution["payloads"]
+            for payload in payloads_raw
         ]
         + [
             str(target)
-            for target in inserted_subsection_child_range_substitution["trailing_targets"]
+            for target in trailing_targets_raw
         ],
         original_targets_str=[effect.affected_provisions],
     )
     ops: list[LegalOperation] = []
-    for index, payload in enumerate(inserted_subsection_child_range_substitution["payloads"]):
-        target = _address_from_serialized_path(str(payload["target"]))
+    for index, (payload, target) in enumerate(
+        zip(payloads_raw, payload_targets, strict=True)
+    ):
         payload_node = IRNode(
             kind=IRNodeKind.PARAGRAPH,
             label=str(payload["label"]),
@@ -2193,10 +2335,9 @@ def lower_uk_source_carried_inserted_subsection_child_range_substitution(
                 witness_rule_id=UK_SOURCE_CARRIED_INSERTED_SUBSECTION_CHILD_RANGE_SUBSTITUTION_RULE_ID,
             )
         )
-    for index, target_text in enumerate(
-        inserted_subsection_child_range_substitution["trailing_targets"]
+    for index, (target_text, target) in enumerate(
+        zip(trailing_targets_raw, trailing_target_addresses, strict=True)
     ):
-        target = _address_from_serialized_path(str(target_text))
         witness = UKLoweredOperationWitness(
             op_id=f"{effect.effect_id}_inserted_subsection_child_range_repeal_{index}",
             sequence=sequence,

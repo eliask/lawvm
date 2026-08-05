@@ -83,6 +83,9 @@ UK_SOURCE_CARRIED_PARENT_QUOTED_CHILD_SUBSTITUTION_PAYLOAD_SHAPE_REJECTED_RULE_I
 UK_SOURCE_CARRIED_INSERTED_SUBSECTION_CHILD_RANGE_SUBSTITUTION_RULE_ID = (
     "uk_effect_source_carried_inserted_subsection_child_range_substitution_lowered"
 )
+UK_SOURCE_CARRIED_INSERTED_SUBSECTION_CHILD_RANGE_SUBSTITUTION_PAYLOAD_SHAPE_REJECTED_RULE_ID = (
+    "uk_effect_source_carried_inserted_subsection_child_range_substitution_payload_shape_rejected"
+)
 
 _SOURCE_PREVIOUS_THAT_ENTRY_INSERT_RE = re.compile(
     r"\bafter\s+that\s+entry\s+insert\b",
