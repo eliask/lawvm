@@ -2411,3 +2411,12 @@ records without each executor call site inventing (or omitting) an owner.  This
 is evidence-only: the field does not filter operations, grant authority, or
 change materialized legal state.  The prepare-filter production path and the
 non-real replay/schedule shards retain their prior replay outcomes.
+
+### v188 replay-lint projections retain their owning phase (2026-08-05)
+
+The adapter that projects generic replay-fold lint findings into UK
+adjudications now applies the same owner-phase stamp as direct replay
+adjudications.  Text-duplication and flattened-sublist residuals therefore
+remain attributable to ``replay_invariants`` after crossing the compatibility
+bag, including schedule findings; the adapter still changes neither replay
+authority nor legal state.
