@@ -16,6 +16,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any
 
+import pytest
+
 from lawvm.tools.uk_semantic_claims import UK_OPERATION_FAMILY_PROOF_SEMANTICS
 from lawvm.uk_legislation.manual_claim_templates import (
     UK_MANUAL_CLAIM_TEMPLATE_RULE_IDS,
@@ -109,6 +111,25 @@ def test_claim_from_dict_defaults() -> None:
     assert claim.renumbering_program_id == ""
     assert claim.claim_status == "proposed"
     assert claim.resolved_member_eids == _RESOLVED_SPAN
+
+
+@pytest.mark.parametrize(
+    "bad_members",
+    [
+        "ukpga/2000/1/part:2/section:12",
+        {"member": "ukpga/2000/1/part:2/section:12"},
+        ["ukpga/2000/1/part:2/section:12", 13],
+        [True],
+    ],
+)
+def test_claim_from_dict_rejects_coercive_member_carriers(
+    bad_members: object,
+) -> None:
+    row = _claim().to_dict()
+    row["resolved_member_eids"] = bad_members
+
+    with pytest.raises(ValueError, match="resolved_member_eids"):
+        claim_from_dict(row)
 
 
 # ── validator: accept ────────────────────────────────────────────────────────

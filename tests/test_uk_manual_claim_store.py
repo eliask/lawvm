@@ -168,6 +168,25 @@ def test_loader_parks_malformed_typed_claim_and_keeps_valid_neighbour() -> None:
     assert "source_table_column_recovery.source_column" in residual.detail
 
 
+def test_loader_parks_malformed_range_member_carrier() -> None:
+    malformed = {
+        "claim_kind": "range_to_container_resolution",
+        "resolved_member_eids": "ukpga/2000/1/part:2/section:12",
+    }
+    loaded = buckets_from_rows(
+        "ukpga/1988/1",
+        [_same_moment_dict(), malformed],
+    )
+
+    assert loaded.total_claims() == 1
+    assert len(loaded.same_moment_precedence_claims) == 1
+    assert len(loaded.store_residuals) == 1
+    residual = loaded.store_residuals[0]
+    assert residual.reason_code == MANUAL_CLAIM_STORE_DESERIALIZATION_ERROR
+    assert residual.row_index == 1
+    assert "resolved_member_eids" in residual.detail
+
+
 def test_loader_accounts_malformed_rows_without_filtering_valid_claims(
     tmp_path: Path,
 ) -> None:

@@ -202,7 +202,21 @@ def claim_from_dict(row: Any) -> RangeToContainerClaim:
     ``validate_range_to_container_claim``.
     """
     get = row.get
-    members = get("resolved_member_eids") or ()
+    raw_members = get("resolved_member_eids")
+    if raw_members is None:
+        members: tuple[str, ...] = ()
+    elif not isinstance(raw_members, (list, tuple)):
+        raise ValueError("resolved_member_eids must be a list or tuple of strings")
+    else:
+        parsed_members: list[str] = []
+        for index, member in enumerate(raw_members):
+            if not isinstance(member, str):
+                raise ValueError(
+                    "resolved_member_eids entries must be strings; "
+                    f"index {index} has {type(member).__name__}"
+                )
+            parsed_members.append(member)
+        members = tuple(parsed_members)
     return RangeToContainerClaim(
         claim_id=str(get("claim_id") or ""),
         claim_kind=str(get("claim_kind") or ""),
@@ -212,7 +226,7 @@ def claim_from_dict(row: Any) -> RangeToContainerClaim:
         range_start_label=str(get("range_start_label") or ""),
         range_end_label=str(get("range_end_label") or ""),
         source_snippet=str(get("source_snippet") or ""),
-        resolved_member_eids=tuple(str(eid) for eid in members),
+        resolved_member_eids=members,
         resolution_basis=str(get("resolution_basis") or ""),
         renumbering_program_id=str(get("renumbering_program_id") or ""),
         claimant=str(get("claimant") or ""),
