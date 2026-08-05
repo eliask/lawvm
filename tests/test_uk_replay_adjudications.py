@@ -1082,6 +1082,57 @@ def test_replay_blocks_coercive_selected_column_anchor_witnesses(
     assert detail["strict_disposition"] == "block"
 
 
+@pytest.mark.parametrize(
+    ("field_name", "bad_value"),
+    (
+        ("selector_mode", 1),
+        ("source_payload_mode", False),
+        ("direction", 2),
+        ("match_scope", 3),
+        ("table_column_entry_action", 4),
+    ),
+)
+def test_replay_blocks_coercive_table_routing_witnesses(
+    field_name: str, bad_value: object
+) -> None:
+    """Routing fields must not stringify into a different table replay lane."""
+
+    selector: dict[str, object] = {
+        "selector_mode": "row_number",
+        "source_payload_mode": "row",
+        "direction": "after",
+        "match_scope": "full_cell",
+        "table_column_entry_action": "insert_entry_text",
+        "row_number": 1,
+        "source_names_table": True,
+        "allow_unique_descendant_table": True,
+    }
+    selector[field_name] = bad_value
+    op = LegalOperation(
+        op_id=f"uk-test-coercive-table-routing-{field_name}",
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "159"), ("subsection", "5"))),
+        payload=IRNode(
+            kind=IRNodeKind.ROW,
+            children=(IRNode(kind=IRNodeKind.CELL, text="Must not be inserted."),),
+        ),
+        source=_source(),
+        sequence=1,
+        provenance_tags=(f"table_row_insert_selector:{json.dumps(selector)}",),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(_table_cell_statute(), [op], adjudications_out=adjudications)
+
+    assert replayed == _table_cell_statute()
+    assert len(adjudications) == 1
+    detail = adjudications[0].detail
+    assert adjudications[0].kind == "uk_replay_malformed_provenance_selector"
+    assert detail["reason"] == f"invalid_typed_shape:{field_name}_not_string"
+    assert detail["selector_field"] == field_name
+    assert detail["strict_disposition"] == "block"
+
+
 def test_replay_blocks_malformed_fragment_substitution_note() -> None:
     """A corrupt fragment carrier cannot disappear into the primary text path."""
 
