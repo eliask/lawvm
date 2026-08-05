@@ -16,6 +16,9 @@ from lawvm.uk_legislation.xml_helpers import _direct_structural_num, _tag, _text
 UK_DEFINITION_CHILD_STRUCTURAL_SIBLING_INSERT_RULE_ID = (
     "uk_effect_definition_child_structural_sibling_insert_lowered"
 )
+UK_DEFINITION_CHILD_STRUCTURAL_SIBLING_INSERT_PAYLOAD_SHAPE_REJECTED_RULE_ID = (
+    "uk_effect_definition_child_structural_sibling_insert_payload_shape_rejected"
+)
 UK_DEFINITION_CHILD_STRUCTURAL_INSERT_BEFORE_TAIL_CONNECTOR_RULE_ID = (
     "uk_effect_definition_child_structural_insert_before_tail_connector_lowered"
 )

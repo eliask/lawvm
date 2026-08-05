@@ -32,6 +32,7 @@ from lawvm.uk_legislation.source_definition_fragments import (
 from lawvm.uk_legislation.source_definition_structural_insert import (
     UK_DEFINITION_CHILD_STRUCTURAL_INSERT_BEFORE_TAIL_CONNECTOR_RULE_ID,
     UK_DEFINITION_CHILD_STRUCTURAL_SIBLING_INSERT_RULE_ID,
+    UK_DEFINITION_CHILD_STRUCTURAL_SIBLING_INSERT_PAYLOAD_SHAPE_REJECTED_RULE_ID,
     UK_DEFINITION_CHILD_STRUCTURAL_SUBSTITUTION_RULE_ID,
     UK_DEFINITION_CHILD_STRUCTURAL_SUBSTITUTION_PAYLOAD_SHAPE_REJECTED_RULE_ID,
 )
@@ -549,14 +550,139 @@ def lower_uk_definition_child_structural_sibling_insert(
     extracted_el: Optional[ET._Element],
     extracted_text: Optional[str],
     sequence: int,
-    definition_child_insert: dict[str, Any],
+    definition_child_insert: Mapping[str, Any],
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     lowering_rejections_out: Optional[list[dict[str, Any]]],
 ) -> list[LegalOperation]:
     """Lower source-owned definition child sibling insertions."""
+    def _reject_payload_shape(
+        reason_code: str,
+        reason: str,
+        detail: dict[str, Any],
+    ) -> list[LegalOperation]:
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_DEFINITION_CHILD_STRUCTURAL_SIBLING_INSERT_PAYLOAD_SHAPE_REJECTED_RULE_ID,
+            family="source_context_elaboration",
+            reason_code=reason_code,
+            reason=reason,
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={"carrier_witness": str(definition_child_insert)[:400], **detail},
+        )
+        return []
+
+    if not isinstance(definition_child_insert, Mapping):
+        return _reject_payload_shape(
+            "malformed_carrier_shape",
+            (
+                "The source-proved definition-child sibling carrier was not a "
+                "mapping; no child insertion may be synthesized."
+            ),
+            {"carrier_type": type(definition_child_insert).__name__},
+        )
+    for field_name in ("section", "anchor_label", "definition_term"):
+        field_value = definition_child_insert.get(field_name)
+        if not isinstance(field_value, str) or not field_value.strip():
+            return _reject_payload_shape(
+                "malformed_carrier_field",
+                (
+                    "The source-proved definition-child sibling carrier carried a "
+                    f"missing or non-string {field_name!r} field; no definition "
+                    "target may be synthesized from a coerced value."
+                ),
+                {
+                    "carrier_field": field_name,
+                    "carrier_field_type": type(field_value).__name__,
+                    "carrier_field_witness": str(field_value)[:400],
+                },
+            )
+    subsection_raw = definition_child_insert.get("subsection")
+    if subsection_raw is not None and not isinstance(subsection_raw, str):
+        return _reject_payload_shape(
+            "malformed_carrier_field",
+            (
+                "The source-proved definition-child sibling carrier carried a "
+                "non-string or empty subsection context; no parent path may be "
+                "chosen by coercion."
+            ),
+            {
+                "carrier_field": "subsection",
+                "carrier_field_type": type(subsection_raw).__name__,
+                "carrier_field_witness": str(subsection_raw)[:400],
+            },
+        )
+    tail_connector_raw = definition_child_insert.get("tail_connector")
+    if tail_connector_raw is not None and (
+        not isinstance(tail_connector_raw, str) or not tail_connector_raw.strip()
+    ):
+        return _reject_payload_shape(
+            "malformed_carrier_field",
+            (
+                "The source-proved definition-child sibling carrier carried a "
+                "non-string or empty tail connector; connector removal or "
+                "preservation cannot be guessed."
+            ),
+            {
+                "carrier_field": "tail_connector",
+                "carrier_field_type": type(tail_connector_raw).__name__,
+                "carrier_field_witness": str(tail_connector_raw)[:400],
+            },
+        )
+    payloads_raw = definition_child_insert.get("payloads")
+    if not isinstance(payloads_raw, (list, tuple)) or not payloads_raw:
+        return _reject_payload_shape(
+            "malformed_payload_sequence",
+            (
+                "The source-proved definition-child sibling carrier lacked a "
+                "non-empty ordered payload sequence; no child insertion may be "
+                "invented."
+            ),
+            {
+                "payloads_type": type(payloads_raw).__name__,
+                "payloads_witness": str(payloads_raw)[:400],
+            },
+        )
+    for payload_index, payload in enumerate(payloads_raw):
+        if not isinstance(payload, Mapping):
+            return _reject_payload_shape(
+                "malformed_payload_shape",
+                (
+                    "A source-proved definition-child sibling payload was not a "
+                    "mapping; the lowerer cannot create a typed item."
+                ),
+                {
+                    "payload_index": payload_index,
+                    "payload_type": type(payload).__name__,
+                    "payload_witness": str(payload)[:400],
+                },
+            )
+        for field_name in ("label", "text", "target_ref"):
+            field_value = payload.get(field_name)
+            if not isinstance(field_value, str) or not field_value.strip():
+                return _reject_payload_shape(
+                    "malformed_payload_field",
+                    (
+                        "A source-proved definition-child sibling payload carried a "
+                        f"missing or non-string {field_name!r} field; replay "
+                        "authority must remain withheld from the malformed carrier."
+                    ),
+                    {
+                        "payload_index": payload_index,
+                        "payload_field": field_name,
+                        "payload_field_type": type(field_value).__name__,
+                        "payload_field_witness": str(field_value)[:400],
+                        "payload_witness": str(payload)[:400],
+                    },
+                )
     rule_id = str(definition_child_insert.get("rule_id") or UK_DEFINITION_CHILD_STRUCTURAL_SIBLING_INSERT_RULE_ID)
-    tail_connector = str(definition_child_insert.get("tail_connector") or "").strip().lower()
+    tail_connector = (
+        tail_connector_raw.strip().lower()
+        if isinstance(tail_connector_raw, str)
+        else ""
+    )
     _append_uk_effect_lowering_observation(
         lowering_rejections_out,
         rule_id=rule_id,
@@ -663,12 +789,12 @@ def lower_uk_definition_child_structural_sibling_insert(
                 witness_rule_id=rule_id,
             )
         )
-    for payload_index, payload in enumerate(definition_child_insert["payloads"]):
+    for payload_index, payload in enumerate(payloads_raw):
         payload_target = LegalAddress(
             path=(*parent_path, ("item", str(payload["label"])))
         )
         payload_text = str(payload["text"])
-        if tail_connector and payload_index == len(definition_child_insert["payloads"]) - 1:
+        if tail_connector and payload_index == len(payloads_raw) - 1:
             if not re.search(rf"\b{re.escape(tail_connector)}\b\s*$", payload_text, flags=re.I):
                 payload_text = f"{payload_text.rstrip()} {tail_connector}".strip()
         payload_node = IRNode(
@@ -681,7 +807,7 @@ def lower_uk_definition_child_structural_sibling_insert(
                 "definition_child_label": str(payload["label"]),
                 "source_anchor_child_label": str(definition_child_insert["anchor_label"])
                 if payload_index == 0
-                else str(definition_child_insert["payloads"][payload_index - 1]["label"]),
+                else str(payloads_raw[payload_index - 1]["label"]),
             },
         )
         insert_witness = UKLoweredOperationWitness(
