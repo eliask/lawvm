@@ -637,11 +637,11 @@ conservative implementation accounts, never replay authority.
 
 ## Current-head evidence and finite-selection disposition (2026-08-05)
 
-The measured Finland/core semantic base is `22669c5b5`.  The current checkout also contains
-the UK merge `0b5fdbfd4`, the Finland scope-accounting commit `581e32eb8`, and the follow-up UK
-catalog-ratchet repair `3a4245eb9`; the Finland commit changes only the LS-05 evidence
-classification described below, not replay authority or legal-state semantics.  The corpus
-manifest is `data/finland/bench_corpus.csv`
+The measured Finland/core semantic base is `22669c5b5`.  The current checkout is
+`dae7d3547` (with this evidence note applied immediately afterward); it contains the Finland
+scope-accounting commit `581e32eb8` plus UK-only merges and catalog repairs through that head.
+The Finland commit changes only the LS-05 evidence classification described below, not replay
+authority or legal-state semantics.  The corpus manifest is `data/finland/bench_corpus.csv`
 (`sha256:1e42b9c1b2c30c7abe1af2cdb29c695fb5bfb2b450f0831bd85941e1563ca8c8`).
 
 The four-worker legal-PIT benchmark at semantic base `22669c5b5` scored `3,544` statutes,
