@@ -2232,3 +2232,15 @@ kind can no longer be expanded into character witnesses in replay evidence;
 the existing blocking ``uk_replay_malformed_provenance_selector`` adjudication
 retains the offending field and bounded shape witness. Valid selector rule IDs
 and source-owned alias-kind lists remain unchanged.
+
+### v173 remaining table/schedule index carriers retain integer shape (2026-08-05)
+
+The provenance boundary now validates the remaining scalar table and schedule
+indices: column/row/entry positions, column-insertion boundaries, beginning
+insertion positions, and source-table row/column witnesses. Boolean, float,
+collection, and other malformed values can no longer reach a phase-local
+``int``/range guard as if they were legal coordinates; the existing blocking
+``uk_replay_malformed_provenance_selector`` adjudication retains the field and
+bounded witness. Legacy unsigned digit-string carriers remain accepted and
+are still interpreted only by the owning resolver; valid selectors and their
+replay outcomes remain unchanged.

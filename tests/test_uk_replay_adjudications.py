@@ -862,13 +862,14 @@ def test_replay_rejects_malformed_source_table_column_witness() -> None:
 
     assert replayed == _table_cell_statute()
     assert len(adjudications) == 1
-    assert adjudications[0].kind == "uk_replay_table_entry_row_insert_unresolved"
-    assert adjudications[0].detail["reason_code"] == (
-        "invalid_source_table_entry_group_column_index"
+    assert adjudications[0].kind == "uk_replay_malformed_provenance_selector"
+    assert adjudications[0].detail["reason"] == (
+        "invalid_typed_shape:source_table_entry_group_column_index_not_integer"
     )
-    assert adjudications[0].detail["source_table_entry_group_column_index_raw"] == (
-        "not-an-integer"
+    assert adjudications[0].detail["selector_field"] == (
+        "source_table_entry_group_column_index"
     )
+    assert adjudications[0].detail["selector_field_raw"] == "not-an-integer"
     assert adjudications[0].detail["strict_disposition"] == "block"
 
 
@@ -903,10 +904,12 @@ def test_replay_rejects_boolean_source_table_column_witness() -> None:
     assert replayed == _table_cell_statute()
     assert len(adjudications) == 1
     detail = adjudications[0].detail
-    assert detail["reason_code"] == (
-        "invalid_source_table_entry_group_column_index"
+    assert adjudications[0].kind == "uk_replay_malformed_provenance_selector"
+    assert detail["reason"] == (
+        "invalid_typed_shape:source_table_entry_group_column_index_not_integer"
     )
-    assert detail["source_table_entry_group_column_index_raw"] == "True"
+    assert detail["selector_field"] == "source_table_entry_group_column_index"
+    assert detail["selector_field_raw"] == "True"
     assert detail["strict_disposition"] == "block"
 
 
@@ -2261,9 +2264,12 @@ def test_replay_accounts_malformed_table_row_replace_column_index() -> None:
 
     assert replayed == statute
     assert len(adjudications) == 1
-    assert adjudications[0].kind == "uk_replay_table_entry_row_replace_unresolved"
-    assert adjudications[0].detail["reason_code"] == "invalid_selector"
-    assert adjudications[0].detail["column_index_raw"] == "not-an-integer"
+    assert adjudications[0].kind == "uk_replay_malformed_provenance_selector"
+    assert adjudications[0].detail["reason"] == (
+        "invalid_typed_shape:column_index_not_integer"
+    )
+    assert adjudications[0].detail["selector_field"] == "column_index"
+    assert adjudications[0].detail["selector_field_raw"] == "not-an-integer"
     assert adjudications[0].detail["strict_disposition"] == "block"
 
 
@@ -2302,11 +2308,11 @@ def test_replay_accounts_malformed_table_column_insert_indices() -> None:
 
     assert replayed == _table_cell_statute()
     assert len(adjudications) == 1
-    assert adjudications[0].kind == "uk_replay_table_column_insert_unresolved"
     detail = adjudications[0].detail
-    assert detail["reason_code"] == "invalid_numeric_selector_witness"
-    assert detail["after_column_index_raw"] == "not-an-integer"
-    assert detail["before_column_index_raw"] == "2"
+    assert adjudications[0].kind == "uk_replay_malformed_provenance_selector"
+    assert detail["reason"] == "invalid_typed_shape:after_column_index_not_integer"
+    assert detail["selector_field"] == "after_column_index"
+    assert detail["selector_field_raw"] == "not-an-integer"
     assert detail["strict_disposition"] == "block"
 
 
@@ -2408,11 +2414,13 @@ def test_table_cell_child_list_insert_accounts_malformed_numeric_selector() -> N
         '[{"label":"a","text":"leading rate;"}]'
     )
     assert len(adjudications) == 1
-    assert adjudications[0].kind == "uk_replay_table_cell_child_list_insert_unresolved"
     detail = adjudications[0].detail
-    assert detail["reason_code"] == "invalid_numeric_selector_witness"
-    assert detail["source_table_row_number_raw"] == "not-a-number"
-    assert detail["source_table_column_index_raw"] == "3"
+    assert adjudications[0].kind == "uk_replay_malformed_provenance_selector"
+    assert detail["reason"] == (
+        "invalid_typed_shape:source_table_row_number_not_integer"
+    )
+    assert detail["selector_field"] == "source_table_row_number"
+    assert detail["selector_field_raw"] == "not-a-number"
     assert detail["strict_disposition"] == "block"
 
 
@@ -4956,10 +4964,12 @@ def test_executor_rejects_boolean_inline_table_column_geometry_witness() -> None
 
     assert replayed == _table_cell_statute()
     assert len(adjudications) == 1
-    assert adjudications[0].kind == "uk_replay_table_entry_inline_text_insertion_unresolved"
-    assert adjudications[0].detail["reason_code"] == "invalid_selector"
-    assert adjudications[0].detail["column_index_raw"] == "True"
-    assert adjudications[0].detail["blocking"] is True
+    assert adjudications[0].kind == "uk_replay_malformed_provenance_selector"
+    assert adjudications[0].detail["reason"] == (
+        "invalid_typed_shape:column_index_not_integer"
+    )
+    assert adjudications[0].detail["selector_field"] == "column_index"
+    assert adjudications[0].detail["selector_field_raw"] == "True"
     assert adjudications[0].detail["strict_disposition"] == "block"
 
 
