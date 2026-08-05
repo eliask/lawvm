@@ -2182,3 +2182,13 @@ the ordinary table-row lane or suppress a source-column gate; the existing
 blocking ``uk_replay_malformed_provenance_selector`` adjudication retains the
 offending field and bounded witness. Valid source-owned recovery markers remain
 unchanged.
+
+### v168 historical table counts retain integer provenance (2026-08-05)
+
+Historical-table replacement selectors now reject boolean and other malformed
+``expected_table_count`` carriers before the physical-table uniqueness check;
+the legacy literal ``"1"`` remains accepted for compatibility. This prevents
+Python's ``True == 1`` behavior from treating a malformed claim witness as an
+authorized count, while the existing blocking
+``uk_replay_malformed_provenance_selector`` adjudication retains the field and
+bounded witness. Valid source-emitted count claims remain unchanged.
