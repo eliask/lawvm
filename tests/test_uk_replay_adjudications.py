@@ -849,6 +849,56 @@ def test_replay_blocks_non_object_selector_note() -> None:
     assert adjudications[0].detail["reason"] == "non_object_payload"
 
 
+def test_replay_blocks_coercive_table_boolean_selector_witnesses() -> None:
+    """Recovery flags must remain booleans across the provenance boundary."""
+
+    statute = _table_cell_statute()
+    for malformed_field in ("source_names_table", "allow_unique_descendant_table"):
+        selector: dict[str, object] = {
+            "selector_mode": "row_number",
+            "direction": "after",
+            "row_number": 1,
+            "source_names_table": True,
+            "allow_unique_descendant_table": True,
+        }
+        selector[malformed_field] = "false"
+        op = LegalOperation(
+            op_id=f"uk-test-coercive-table-boolean-{malformed_field}",
+            action=StructuralAction.INSERT,
+            # The missing leaf makes the unique-descendant recovery branch
+            # observable: before this guard, bool("false") admitted the
+            # operation and inserted a row into the table under subsection 5.
+            target=LegalAddress(
+                path=(
+                    ("section", "159"),
+                    ("subsection", "5"),
+                    ("paragraph", "a"),
+                )
+            ),
+            payload=IRNode(
+                kind=IRNodeKind.ROW,
+                children=(
+                    IRNode(kind=IRNodeKind.CELL, text="Must not be inserted."),
+                ),
+            ),
+            source=_source(),
+            sequence=1,
+            provenance_tags=(f"table_row_insert_selector:{json.dumps(selector)}",),
+        )
+        adjudications: list[CompileAdjudication] = []
+
+        replayed = replay_uk_ops(statute, [op], adjudications_out=adjudications)
+
+        assert replayed == statute
+        assert len(adjudications) == 1
+        detail = adjudications[0].detail
+        assert adjudications[0].kind == "uk_replay_malformed_provenance_selector"
+        assert detail["reason"] == f"invalid_typed_shape:{malformed_field}_not_boolean"
+        assert detail["selector_field"] == malformed_field
+        assert detail["selector_field_raw"] == "false"
+        assert detail["strict_disposition"] == "block"
+
+
 def test_replay_blocks_malformed_fragment_substitution_note() -> None:
     """A corrupt fragment carrier cannot disappear into the primary text path."""
 
