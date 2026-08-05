@@ -482,6 +482,20 @@ their prior scores and typed maps; `2017/320` remains the near-budget profile
 target rather than receiving a performance exception. The focused FI compile
 shard remains green (`181` passed, `11` skipped, `1` xfailed).
 
+### Bounded heavy-lane follow-up (2026-08-05; `8a782c0a7`)
+
+The remaining `>10s` rows were parallel-contention failures, not inherent
+single-statute replay cost: serial probes measured `1993/1501` at `9.5s`,
+`1734/4-000` at `8.0s`, and `2017/320` at `9.6s`, while a three-worker cohort
+kept all three below the gate. The benchmark scheduler now sends rows with a
+known replay estimate of at least `8s` through a one-worker lane, preserving
+parallelism for the rest and leaving unknown rows subject to the hard gate.
+The four-worker full current-head run at this commit had zero performance-gate
+violations and preserved the prior headline: `3,544` scored, one `NO_TRUTH`
+exclusion (`2017/368`), and one blocking crash (`1998/238` →
+`fi_cross_act_commencement_target_unqualified`). The no-save log is bound by
+SHA-256 `e47ff63c37ee1c59f9533429f0c71af435eec9b5d8297d2588396b228ff4d42c`.
+
 ### Dominant fallback witness: chapter-payload ownership (2025/303)
 
 The highest-impact `undecodable insertion continuation` family is not uniformly a
