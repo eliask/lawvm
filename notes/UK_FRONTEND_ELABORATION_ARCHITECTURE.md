@@ -2420,3 +2420,13 @@ adjudications.  Text-duplication and flattened-sublist residuals therefore
 remain attributable to ``replay_invariants`` after crossing the compatibility
 bag, including schedule findings; the adapter still changes neither replay
 authority nor legal state.
+
+### v189 replay-product receipts retain invariant ownership (2026-08-05)
+
+The guard-liveness receipt and strict fold-exit dossier admission record now
+carry the existing ``replay_invariants`` owner explicitly.  Their public
+``phase`` values still describe the replay/replay-products emission lane, but
+downstream residual reports can attribute the evidence to the invariant owner
+without re-deriving it from a kind or phase string.  This remains
+classification-only: strict admission and liveness receipts do not authorize
+or rewrite materialized legal state.

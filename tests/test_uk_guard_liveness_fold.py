@@ -30,5 +30,6 @@ def test_guard_liveness_receipt_is_on_the_conserved_replay_fold(monkeypatch) -> 
         if row.kind == "uk_replay_guard_liveness_executed"
     ]
     assert len(receipts) == 1
+    assert receipts[0].detail["owner_phase"] == "replay_invariants"
     assert receipts[0].detail["guard_lane"] == "uk_conserved_replay_fold_exit"
     assert receipts[0].detail["probe_count"] == 12

@@ -66,6 +66,7 @@ def test_strict_gate_rejects_hard_probe_and_preserves_observation() -> None:
     assert rows[0].kind == "uk_replay_materialization_totality_silent_drop_observed"
     assert rows[-1].kind == UK_STRICT_DOSSIER_REJECTED_KIND
     assert rows[-1].blocking is True
+    assert rows[-1].detail["owner_phase"] == "replay_invariants"
     assert rows[-1].detail["authority"] == "dossier_admission_only"
     assert rows[-1].detail["replayed_state_preserved"] is True
     assert exc_info.value.adjudications == tuple(rows)
@@ -93,6 +94,7 @@ def test_strict_gate_keeps_unclassified_wrapper_observation_nonblocking() -> Non
     assert assessment.triggers == ()
     assert rows[-1].kind == UK_STRICT_DOSSIER_ACCEPTED_KIND
     assert rows[-1].blocking is False
+    assert rows[-1].detail["owner_phase"] == "replay_invariants"
 
 
 def test_strict_dossier_records_have_replay_buckets() -> None:
