@@ -51,6 +51,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+from lawvm.uk_legislation.manual_claim_fields import uk_claim_string_field
 from lawvm.uk_legislation.phase_discipline import UK_PHASE_EFFECT_METADATA_FRONTEND
 from lawvm.uk_legislation.source_adjudication import (
     _looks_like_conditional_temporal_repeal_source,
@@ -195,31 +196,6 @@ def _is_iso_date(value: str) -> bool:
     return bool(_ISO_DATE_RE.match(str(value or "")))
 
 
-def _claim_string_field(
-    row: Mapping[str, object],
-    field_name: str,
-    *,
-    default: str = "",
-) -> str:
-    """Decode one authored scalar without turning malformed input into text.
-
-    Missing fields retain the historical validator-facing defaults.  A present
-    non-string value is a malformed claim carrier and must remain in the manual
-    store's residual lane rather than becoming a potentially valid identifier,
-    source snippet, or resolution through ``str(...)``.
-    """
-
-    if field_name not in row:
-        return default
-    value = row[field_name]
-    if not isinstance(value, str):
-        raise ValueError(
-            f"contingent claim field {field_name!r} must be a string; "
-            f"got {type(value).__name__}"
-        )
-    return value
-
-
 def claim_from_dict(row: Mapping[str, object]) -> ContingentCommencementClaim:
     """Build a claim carrier from a mapping row.
 
@@ -229,23 +205,23 @@ def claim_from_dict(row: Mapping[str, object]) -> ContingentCommencementClaim:
     if not isinstance(row, Mapping):
         raise ValueError("contingent commencement claim row must be an object")
     return ContingentCommencementClaim(
-        claim_id=_claim_string_field(row, "claim_id"),
-        claim_kind=_claim_string_field(row, "claim_kind"),
-        statute_id=_claim_string_field(row, "statute_id"),
-        effect_id=_claim_string_field(row, "effect_id"),
-        trigger_id=_claim_string_field(row, "trigger_id"),
-        deadline_date=_claim_string_field(row, "deadline_date"),
-        source_snippet=_claim_string_field(row, "source_snippet"),
-        resolution=_claim_string_field(row, "resolution"),
-        repeal_fires_on=_claim_string_field(
+        claim_id=uk_claim_string_field(row, "claim_id"),
+        claim_kind=uk_claim_string_field(row, "claim_kind"),
+        statute_id=uk_claim_string_field(row, "statute_id"),
+        effect_id=uk_claim_string_field(row, "effect_id"),
+        trigger_id=uk_claim_string_field(row, "trigger_id"),
+        deadline_date=uk_claim_string_field(row, "deadline_date"),
+        source_snippet=uk_claim_string_field(row, "source_snippet"),
+        resolution=uk_claim_string_field(row, "resolution"),
+        repeal_fires_on=uk_claim_string_field(
             row,
             "repeal_fires_on",
             default=REPEAL_FIRES_ON_DID_NOT_COMMENCE,
         ),
-        witness_si_id=_claim_string_field(row, "witness_si_id"),
-        commenced_by_date=_claim_string_field(row, "commenced_by_date"),
-        claimant=_claim_string_field(row, "claimant"),
-        claim_status=_claim_string_field(row, "claim_status", default="proposed"),
+        witness_si_id=uk_claim_string_field(row, "witness_si_id"),
+        commenced_by_date=uk_claim_string_field(row, "commenced_by_date"),
+        claimant=uk_claim_string_field(row, "claimant"),
+        claim_status=uk_claim_string_field(row, "claim_status", default="proposed"),
     )
 
 

@@ -64,6 +64,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Optional
 
+from lawvm.uk_legislation.manual_claim_fields import uk_claim_string_field
 from lawvm.uk_legislation.phase_discipline import UK_PHASE_EFFECT_METADATA_FRONTEND
 from lawvm.uk_legislation.source_text_reclassifications import (
     source_claims_child_qualified_word_omission,
@@ -229,25 +230,6 @@ class SourceFeedReconciliationClaimValidation:
         return row
 
 
-def _claim_string_field(
-    row: Mapping[str, object],
-    field_name: str,
-    *,
-    default: str = "",
-) -> str:
-    """Decode one authored source/feed scalar without string coercion."""
-
-    if field_name not in row:
-        return default
-    value = row[field_name]
-    if not isinstance(value, str):
-        raise ValueError(
-            f"source/feed reconciliation claim field {field_name!r} must be a "
-            f"string; got {type(value).__name__}"
-        )
-    return value
-
-
 def claim_from_dict(row: Mapping[str, object]) -> SourceFeedReconciliationClaim:
     """Build a claim carrier from a mapping row.
 
@@ -257,19 +239,19 @@ def claim_from_dict(row: Mapping[str, object]) -> SourceFeedReconciliationClaim:
     if not isinstance(row, Mapping):
         raise ValueError("source/feed reconciliation claim row must be an object")
     return SourceFeedReconciliationClaim(
-        claim_id=_claim_string_field(row, "claim_id"),
-        claim_kind=_claim_string_field(row, "claim_kind"),
-        statute_id=_claim_string_field(row, "statute_id"),
-        effect_id=_claim_string_field(row, "effect_id"),
-        effect_type=_claim_string_field(row, "effect_type"),
-        source_named_target=_claim_string_field(row, "source_named_target"),
-        feed_named_target=_claim_string_field(row, "feed_named_target"),
-        resolved_target_eid=_claim_string_field(row, "resolved_target_eid"),
-        reconciliation_basis=_claim_string_field(row, "reconciliation_basis"),
-        source_snippet=_claim_string_field(row, "source_snippet"),
-        rationale=_claim_string_field(row, "rationale"),
-        claimant=_claim_string_field(row, "claimant"),
-        claim_status=_claim_string_field(row, "claim_status", default="proposed"),
+        claim_id=uk_claim_string_field(row, "claim_id"),
+        claim_kind=uk_claim_string_field(row, "claim_kind"),
+        statute_id=uk_claim_string_field(row, "statute_id"),
+        effect_id=uk_claim_string_field(row, "effect_id"),
+        effect_type=uk_claim_string_field(row, "effect_type"),
+        source_named_target=uk_claim_string_field(row, "source_named_target"),
+        feed_named_target=uk_claim_string_field(row, "feed_named_target"),
+        resolved_target_eid=uk_claim_string_field(row, "resolved_target_eid"),
+        reconciliation_basis=uk_claim_string_field(row, "reconciliation_basis"),
+        source_snippet=uk_claim_string_field(row, "source_snippet"),
+        rationale=uk_claim_string_field(row, "rationale"),
+        claimant=uk_claim_string_field(row, "claimant"),
+        claim_status=uk_claim_string_field(row, "claim_status", default="proposed"),
     )
 
 

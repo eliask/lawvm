@@ -5,12 +5,15 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
+import pytest
+
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.historical_table_chain_claim import (
     HISTORICAL_TABLE_CHAIN_SUBSTITUTION_CLAIM_KIND,
     HistoricalTableChainSubstitutionClaim,
+    claim_from_dict,
     validate_historical_table_chain_substitution_claim,
 )
 from lawvm.uk_legislation.manual_claim_store import (
@@ -83,6 +86,25 @@ def _claim(**overrides: str) -> HistoricalTableChainSubstitutionClaim:
     }
     values.update(overrides)
     return HistoricalTableChainSubstitutionClaim(**values)
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    [
+        ("source_provision", 9),
+        ("effective_date", True),
+        ("source_snippet", ["The following Table shall be substituted"]),
+        ("source_sha256", None),
+    ],
+)
+def test_claim_from_dict_rejects_coercive_scalar_carriers(
+    field_name: str, value: object
+) -> None:
+    row = _claim().to_dict()
+    row[field_name] = value
+
+    with pytest.raises(ValueError, match=field_name):
+        claim_from_dict(row)
 
 
 def test_table_claim_requires_exact_hash_shape_and_commencement_witness() -> None:

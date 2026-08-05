@@ -177,6 +177,25 @@ def test_loader_accounts_coercive_replayable_source_feed_claim_as_residual() -> 
     assert "effect_type" in residual.detail
 
 
+def test_loader_accounts_coercive_historical_table_claim_as_residual() -> None:
+    loaded = buckets_from_rows(
+        _STATUTE,
+        [
+            {
+                "claim_kind": "historical_table_chain_substitution",
+                "source_provision": 9,
+            }
+        ],
+    )
+
+    assert loaded.historical_table_chain_substitution_claims == []
+    assert len(loaded.store_residuals) == 1
+    residual = loaded.store_residuals[0]
+    assert residual.reason_code == MANUAL_CLAIM_STORE_DESERIALIZATION_ERROR
+    assert residual.row_index == 0
+    assert "source_provision" in residual.detail
+
+
 def test_unknown_kind_is_parked_not_dropped() -> None:
     loaded = buckets_from_rows(
         "ukpga/1988/1",
