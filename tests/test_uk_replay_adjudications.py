@@ -1236,6 +1236,16 @@ def test_replay_blocks_coercive_rewrite_witness_fields() -> None:
             "false",
             "invalid_typed_shape:applied_not_boolean",
         ),
+        (
+            "effect_in_force_dates",
+            [1],
+            "invalid_typed_shape:in_force_dates_entry_not_string",
+        ),
+        (
+            "target_expanded_refs",
+            [2],
+            "invalid_typed_shape:expanded_refs_entry_not_string",
+        ),
     )
 
     for index, (field_name, value, expected_reason) in enumerate(cases):
@@ -1245,6 +1255,15 @@ def test_replay_blocks_coercive_rewrite_witness_fields() -> None:
             effect_data = cast(dict[str, Any], witness_data["effect_witness"])
             applicability = cast(dict[str, Any], effect_data["applicability"])
             applicability["applied"] = value
+        elif field_name == "effect_in_force_dates":
+            effect_data = cast(dict[str, Any], witness_data["effect_witness"])
+            applicability = cast(dict[str, Any], effect_data["applicability"])
+            applicability["in_force_dates"] = value
+        elif field_name == "target_expanded_refs":
+            expansion = cast(
+                dict[str, Any], witness_data["target_expansion_witness"]
+            )
+            expansion["expanded_refs"] = value
         else:
             witness_data[field_name] = value
         op = LegalOperation(
