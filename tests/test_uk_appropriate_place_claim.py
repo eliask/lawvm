@@ -112,6 +112,44 @@ def test_claim_from_dict_defaults() -> None:
     assert claim.claim_status == "proposed"
 
 
+@pytest.mark.parametrize("bad_index", [True, "1", 1.5, []])
+def test_claim_from_dict_preserves_invalid_alphabetical_index_witness(
+    bad_index: object,
+) -> None:
+    row: dict[str, object] = {
+        "claim_id": "bad-index",
+        "claim_kind": APPROPRIATE_PLACE_INSERT_CLAIM_KIND,
+        "statute_id": "s",
+        "effect_id": "e",
+        "target_list_eid": "L",
+        "entry_text": "t",
+        "source_snippet": _GEN_SNIPPET,
+        "position_kind": POSITION_PRECEDING_SIBLING,
+        "preceding_sibling_eid": "existing",
+        "alphabetical_index": bad_index,
+    }
+
+    claim = claim_from_dict(row)
+
+    assert claim.alphabetical_index == -1
+    assert claim.alphabetical_index_raw == str(bad_index)
+    assert claim.to_dict()["alphabetical_index_raw"] == str(bad_index)
+    validation = validate_appropriate_place_claim(claim)
+    assert not validation.validated
+    assert validation.rule_id == CLAIM_REJECTED_NUMERIC_WITNESS_RULE_ID
+    assert validation.detail["alphabetical_index_raw"] == str(bad_index)
+
+
+def test_claim_from_dict_preserves_alphabetical_index_witness_round_trip() -> None:
+    row = _alpha_claim(alphabetical_index=-1, alphabetical_index_raw="NaN").to_dict()
+
+    claim = claim_from_dict(row)
+
+    assert claim.alphabetical_index == -1
+    assert claim.alphabetical_index_raw == "NaN"
+    assert claim_from_dict(claim.to_dict()) == claim
+
+
 @pytest.mark.parametrize(
     ("raw_column", "expected_raw"),
     [

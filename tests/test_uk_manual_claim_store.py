@@ -469,3 +469,44 @@ def test_malformed_table_row_column_witness_is_retained_and_rejected(
     ]
     assert len(rejected) == 1
     assert rejected[0]["relating_column_index_raw"] == "not-an-integer"
+
+
+def test_malformed_alphabetical_index_witness_is_retained_and_rejected(
+    tmp_path: Path, patched_pipeline
+) -> None:
+    """A malformed position field must not disappear on a named-sibling row."""
+    bad = _appropriate_place_dict()
+    bad.update(
+        {
+            "claim_id": "ap-bad-alphabetical-index",
+            "position_kind": "preceding_sibling",
+            "preceding_sibling_eid": "existing entry",
+            "alphabetical_index": True,
+        }
+    )
+    write_manual_claims_for_statute(_STATUTE, [bad], store_dir=tmp_path)
+    loaded = load_manual_claims_for_statute(
+        _STATUTE, store_dir=tmp_path, enabled=True
+    )
+    assert loaded.total_claims() == 1
+    claim = loaded.appropriate_place_claims[0]
+    assert claim.alphabetical_index == -1
+    assert claim.alphabetical_index_raw == "True"
+
+    diags: list[dict] = []
+    ops = patched_pipeline.compile_ops_for_statute(
+        _STATUTE,
+        archive=object(),
+        effect_diagnostics_out=diags,
+        **loaded.compile_kwargs(),
+    )
+
+    assert not _claim_insert_op_ids(ops)
+    rejected = [
+        diagnostic
+        for diagnostic in diags
+        if diagnostic.get("rule_id")
+        == "uk_appropriate_place_claim_rejected_numeric_witness"
+    ]
+    assert len(rejected) == 1
+    assert rejected[0]["alphabetical_index_raw"] == "True"
