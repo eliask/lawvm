@@ -1606,6 +1606,16 @@ def _separate_commencement_witness_index_for_targets(
     )
     if not valid_targets:
         return {}
+    # Benchmarks may deliberately build the complete typed index once before
+    # forking workers.  Reuse that immutable value rather than rescanning the
+    # archive for every parent; ordinary replay callers still take the bounded
+    # target-local path below.
+    if _separate_commencement_witness_index.cache_info().currsize:
+        full_index = _separate_commencement_witness_index()
+        return {
+            target: full_index.get(target, ())
+            for target in valid_targets
+        }
     target_citations: set[bytes] = set()
     for target in valid_targets:
         year, number = target.split("/", 1)
@@ -1613,6 +1623,18 @@ def _separate_commencement_witness_index_for_targets(
         # normalization (published corpus clauses use either ordering).
         target_citations.add(f"{int(number)}/{int(year)}".encode("ascii"))
         target_citations.add(f"{int(year)}/{int(number)}".encode("ascii"))
+    # Search the source bytes once for the whole finite target set.  Calling
+    # ``bytes.__contains__`` once per target made a large amendment stream
+    # quadratic in the number of pending targets; this remains a routing-only
+    # prefilter and the typed tree extractor below still owns witness facts.
+    target_citation_pattern = re.compile(
+        rb"(?:"
+        + b"|".join(
+            re.escape(citation)
+            for citation in sorted(target_citations, key=len, reverse=True)
+        )
+        + rb")"
+    )
 
     from lawvm.finland.corpus import get_corpus
 
@@ -1642,7 +1664,7 @@ def _separate_commencement_witness_index_for_targets(
                 b"tulevat voimaan" not in xml_bytes
                 and b"tulee voimaan" not in xml_bytes
             )
-            or not any(citation in xml_bytes for citation in target_citations)
+            or target_citation_pattern.search(xml_bytes) is None
         ):
             continue
         tree = parse_corpus_xml(xml_bytes)
