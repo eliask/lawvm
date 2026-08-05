@@ -5,6 +5,8 @@ from lxml import etree as ET
 from pathlib import Path
 from typing import Any, cast
 
+import pytest
+
 from lawvm.core.adjudication_evidence import adjudication_finding_evidence_rows
 from lawvm.core.ir import IRStatute, LegalAddress, LegalOperation, OperationSource, TextPatchKindEnum, TextPatchSpec, TextSelector, StructuralAction
 from lawvm.core.mutation_events import MutationEvent
@@ -1031,6 +1033,53 @@ def test_replay_blocks_coercive_table_boolean_selector_witnesses() -> None:
         assert detail["selector_field"] == malformed_field
         assert detail["selector_field_raw"] == "false"
         assert detail["strict_disposition"] == "block"
+
+
+@pytest.mark.parametrize(
+    ("field_name", "bad_anchor"),
+    (
+        ("selected_column_anchor_texts", 42),
+        ("selected_column_anchor_match_texts", False),
+    ),
+)
+def test_replay_blocks_coercive_selected_column_anchor_witnesses(
+    field_name: str, bad_anchor: object
+) -> None:
+    """Anchor carriers must not stringify into a different table preimage."""
+
+    selector: dict[str, object] = {
+        "selector_mode": "selected_columns_entry",
+        "source_payload_mode": "selected_columns_entry_list_rows",
+        "direction": "after",
+        "column_indices": [1],
+        field_name: [[1, bad_anchor]],
+        "source_names_table": True,
+        "allow_unique_descendant_table": True,
+    }
+    op = LegalOperation(
+        op_id=f"uk-test-coercive-selected-column-anchor-{field_name}",
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "159"), ("subsection", "5"))),
+        payload=IRNode(
+            kind=IRNodeKind.ROW,
+            children=(IRNode(kind=IRNodeKind.CELL, text="Must not be inserted."),),
+        ),
+        source=_source(),
+        sequence=1,
+        provenance_tags=(f"table_row_insert_selector:{json.dumps(selector)}",),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(_table_cell_statute(), [op], adjudications_out=adjudications)
+
+    assert replayed == _table_cell_statute()
+    assert len(adjudications) == 1
+    detail = adjudications[0].detail
+    assert adjudications[0].kind == "uk_replay_malformed_provenance_selector"
+    assert detail["reason"] == f"invalid_typed_shape:{field_name}_anchor_not_string"
+    assert detail["selector_field"] == field_name
+    assert detail["selector_field_raw"] == "anchor_not_string"
+    assert detail["strict_disposition"] == "block"
 
 
 def test_replay_blocks_malformed_fragment_substitution_note() -> None:

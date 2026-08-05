@@ -2073,3 +2073,13 @@ before rehydration. Those fields previously crossed the JSON sidecar through
 name a different target or preimage. The existing blocking malformed-witness
 adjudication retains the bounded carrier evidence; valid source witnesses and
 their replay lanes remain byte-identical.
+
+### v157 selected-column table anchors retain typed provenance (2026-08-05)
+
+Selected-column table-row insertion selectors now validate each persisted
+``[column, anchor]`` pair at the provenance boundary. A numeric, boolean, or
+object anchor can no longer cross through ``str(...)`` and name a different
+live table preimage; malformed pairs produce the existing blocking
+``uk_replay_malformed_provenance_selector`` adjudication with the field and
+shape witness. Empty typed lists remain the table resolver's ordinary semantic
+``invalid_selector`` case, and valid source-owned anchors are unchanged.
