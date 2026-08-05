@@ -586,6 +586,40 @@ def test_sequential_scheduler_returns_original_result_order(monkeypatch) -> None
     assert timings == {"long": 0.1, "short": 0.1}
 
 
+def test_heavy_lane_serializes_without_reordering_results(monkeypatch) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(
+        bench,
+        "_load_runtime_estimates",
+        lambda mode: {"first": 9.0, "unseen": 8.5, "second": 12.0},
+    )
+
+    def fake_score(sid, **kwargs):
+        calls.append(sid)
+        elapsed_out = kwargs.get("replay_elapsed_out")
+        if elapsed_out is not None:
+            elapsed_out.append(0.1)
+        return sid, 1.0, "OK", -1.0, {}
+
+    monkeypatch.setattr(bench, "_score_one_with_warning_summary", fake_score)
+    timings: dict[str, float] = {}
+    results, _lev_sims = bench._run_benchmark(
+        [(1, "first"), (1, "unseen"), (1, "second")],
+        verbose=False,
+        workers=3,
+        text_scores=False,
+        replay_elapsed_out=timings,
+    )
+
+    assert calls == ["second", "first", "unseen"]
+    assert [sid for _count, sid, _sim, _status, _elapsed in results] == [
+        "first",
+        "unseen",
+        "second",
+    ]
+    assert timings == {"second": 0.1, "first": 0.1, "unseen": 0.1}
+
+
 def test_replay_runtime_budget_is_hard_by_default() -> None:
     results = [
         (1, "slow", 1.0, "OK", 999.0),

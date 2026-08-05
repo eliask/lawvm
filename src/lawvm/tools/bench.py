@@ -85,6 +85,12 @@ _EMPTY_MAX_SECTIONS = 3  # ≤N sections AND 0 kumottu AND small body → EMPTY
 _EMPTY_MAX_BYTES = 2000  # body text (tag-stripped) shorter than this → EMPTY
 _ORACLE_STALE_DIAGNOSIS = "ORACLE_STALE"
 _FI_BENCH_DEFAULT_MAX_WORKERS = 16
+# Keep rows with a recent/known replay estimate near the hard per-row budget in
+# a single-worker lane.  Four concurrent FI workers can make otherwise-safe
+# 8--10s replays cross the 10s gate through shared archive/CPU contention; this
+# is scheduling, not a performance exception.  Unknown rows remain in the
+# parallel lane and are still measured by the hard gate.
+_FI_REPLAY_SERIALIZATION_THRESHOLD_SECONDS = 8.0
 # Non-scored statuses that are NOT crashes: the statute simply has no oracle to
 # compare against (fully-superseded decree, missing source, oracle redirected to a
 # different successor statute). These are excluded from scoring but must NOT be
@@ -498,6 +504,43 @@ def _benchmark_execution_order(
             item[0],
         ),
     )
+
+
+def _split_benchmark_lanes(
+    corpus_indexed: List[Tuple[int, Tuple[int, str]]],
+    *,
+    mode: Literal["official_consolidation", "legal_pit"],
+    workers: int,
+) -> Tuple[List[Tuple[int, Tuple[int, str]]], List[Tuple[int, Tuple[int, str]]]]:
+    """Separate historically heavy rows from the bounded parallel lane.
+
+    The historical estimate is only a scheduling signal.  It never changes
+    scoring, authority, or the hard replay gate.  Rows at or above the
+    conservative 8s threshold run one-at-a-time in the parent process; all
+    other rows retain the requested worker pool.  Unknown rows stay parallel
+    so a cold benchmark does not become accidentally serial.
+    """
+
+    if workers <= 1:
+        return [], corpus_indexed
+    estimates = _load_runtime_estimates(mode=mode)
+    if not estimates:
+        return [], corpus_indexed
+
+    serialized: List[Tuple[int, Tuple[int, str]]] = []
+    parallel: List[Tuple[int, Tuple[int, str]]] = []
+    for indexed_item in corpus_indexed:
+        _original_index, (_count, sid) = indexed_item
+        estimate = estimates.get(sid)
+        if (
+            estimate is not None
+            and math.isfinite(estimate)
+            and estimate >= _FI_REPLAY_SERIALIZATION_THRESHOLD_SECONDS
+        ):
+            serialized.append(indexed_item)
+        else:
+            parallel.append(indexed_item)
+    return serialized, parallel
 
 
 def _replay_runtime_budget_violations(
@@ -1902,6 +1945,69 @@ def _run_benchmark_section(
     corpus_indexed = _benchmark_execution_order(corpus, mode=mode)
     total = len(corpus)
 
+    serialized_indexed, parallel_indexed = _split_benchmark_lanes(
+        corpus_indexed,
+        mode=mode,
+        workers=workers,
+    )
+    if serialized_indexed:
+        if verbose:
+            print(
+                "Serializing "
+                f"{len(serialized_indexed)} historically heavy FI section replays "
+                f"(estimate >= {_FI_REPLAY_SERIALIZATION_THRESHOLD_SECONDS:g}s)"
+            )
+        serialized_results = _run_benchmark_section(
+            [
+                item
+                for _original_index, item in sorted(
+                    serialized_indexed,
+                    key=lambda indexed_item: indexed_item[0],
+                )
+            ],
+            verbose=verbose,
+            workers=1,
+            diagnostic_replay=diagnostic_replay,
+            mode=mode,
+            selection_as_of=selection_as_of,
+            diagnostic_summaries_out=diagnostic_summaries_out,
+            diagnostic_counts_out=diagnostic_counts_out,
+            replay_elapsed_out=replay_elapsed_out,
+            prewarm_replay_indexes=False,
+        )
+        if not parallel_indexed:
+            return serialized_results
+        parallel_results = _run_benchmark_section(
+            [
+                item
+                for _original_index, item in sorted(
+                    parallel_indexed,
+                    key=lambda indexed_item: indexed_item[0],
+                )
+            ],
+            verbose=verbose,
+            workers=workers,
+            diagnostic_replay=diagnostic_replay,
+            mode=mode,
+            selection_as_of=selection_as_of,
+            diagnostic_summaries_out=diagnostic_summaries_out,
+            diagnostic_counts_out=diagnostic_counts_out,
+            replay_elapsed_out=replay_elapsed_out,
+            prewarm_replay_indexes=False,
+        )
+        rows_by_sid: Dict[str, List[Tuple[int, str, float, float, str, float]]] = {}
+        for row in (*serialized_results, *parallel_results):
+            rows_by_sid.setdefault(row[1], []).append(row)
+        merged: List[Optional[Tuple[int, str, float, float, str, float]]] = [None] * total
+        for original_index, (_count, sid) in enumerate(corpus):
+            candidates = rows_by_sid.get(sid)
+            if not candidates:
+                raise RuntimeError(f"benchmark section execution lost result for {sid}")
+            merged[original_index] = candidates.pop()
+        if any(row is None for row in merged):
+            raise RuntimeError("benchmark section execution lost a result row")
+        return [row for row in merged if row is not None]
+
     if workers > 1:
         from concurrent.futures import ProcessPoolExecutor, as_completed
 
@@ -1999,6 +2105,82 @@ def _run_benchmark(
     # tail budget on known expensive replays before the short residue.
     corpus_indexed = _benchmark_execution_order(corpus, mode=mode)
     total = len(corpus)
+
+    serialized_indexed, parallel_indexed = _split_benchmark_lanes(
+        corpus_indexed,
+        mode=mode,
+        workers=workers,
+    )
+    if serialized_indexed:
+        if verbose:
+            print(
+                "Serializing "
+                f"{len(serialized_indexed)} historically heavy FI replays "
+                f"(estimate >= {_FI_REPLAY_SERIALIZATION_THRESHOLD_SECONDS:g}s)"
+            )
+        serialized_results, serialized_lev_sims = _run_benchmark(
+            [
+                item
+                for _original_index, item in sorted(
+                    serialized_indexed,
+                    key=lambda indexed_item: indexed_item[0],
+                )
+            ],
+            verbose=verbose,
+            workers=1,
+            diagnostic_replay=diagnostic_replay,
+            mode=mode,
+            fast=fast,
+            text_scores=text_scores,
+            selection_as_of=selection_as_of,
+            diagnostic_summaries_out=diagnostic_summaries_out,
+            diagnostic_counts_out=diagnostic_counts_out,
+            replay_elapsed_out=replay_elapsed_out,
+            prewarm_replay_indexes=False,
+        )
+        if not parallel_indexed:
+            return serialized_results, serialized_lev_sims
+        parallel_results, parallel_lev_sims = _run_benchmark(
+            [
+                item
+                for _original_index, item in sorted(
+                    parallel_indexed,
+                    key=lambda indexed_item: indexed_item[0],
+                )
+            ],
+            verbose=verbose,
+            workers=workers,
+            diagnostic_replay=diagnostic_replay,
+            mode=mode,
+            fast=fast,
+            text_scores=text_scores,
+            selection_as_of=selection_as_of,
+            diagnostic_summaries_out=diagnostic_summaries_out,
+            diagnostic_counts_out=diagnostic_counts_out,
+            replay_elapsed_out=replay_elapsed_out,
+            prewarm_replay_indexes=False,
+        )
+        rows_by_sid: Dict[str, List[Tuple[int, str, float, str, float]]] = {}
+        for row in (*serialized_results, *parallel_results):
+            rows_by_sid.setdefault(row[1], []).append(row)
+        merged: List[Optional[Tuple[int, str, float, str, float]]] = [None] * total
+        for original_index, (_count, sid) in enumerate(corpus):
+            candidates = rows_by_sid.get(sid)
+            if not candidates:
+                raise RuntimeError(f"benchmark execution lost result for {sid}")
+            merged[original_index] = candidates.pop()
+        if any(row is None for row in merged):
+            raise RuntimeError("benchmark execution lost a result row")
+        merged_lev_sims: Optional[Dict[str, float]]
+        if serialized_lev_sims is None and parallel_lev_sims is None:
+            merged_lev_sims = None
+        else:
+            merged_lev_sims = {}
+            if serialized_lev_sims is not None:
+                merged_lev_sims.update(serialized_lev_sims)
+            if parallel_lev_sims is not None:
+                merged_lev_sims.update(parallel_lev_sims)
+        return [row for row in merged if row is not None], merged_lev_sims
 
     collect_lev_sims = text_scores or fast
     lev_sims: Optional[Dict[str, float]] = {} if collect_lev_sims else None
