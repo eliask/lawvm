@@ -46,14 +46,31 @@ from __future__ import annotations
 
 import collections
 import json
+import multiprocessing as mp
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
+from multiprocessing.context import BaseContext
 
 from lawvm.finland.johtolause.coverage_audit import classify_uncovered_spans
 
 
 _AMENDMENT_VERB_PREFIXES = ("muute", "kumot", "lisät", "siirre", "korva")
+
+
+def _parse_bench_worker_context() -> BaseContext | None:
+    """Return a runnable worker context for the parse-only pool.
+
+    Python 3.14 defaults ``ProcessPoolExecutor`` to ``forkserver`` on POSIX.
+    That context needs to bind a helper socket, which is unavailable in some
+    constrained runners and is unnecessary for this read-only archive scan.
+    Prefer the inherited ``fork`` context where it exists; on platforms
+    without ``fork`` the executor's normal default remains the portable choice.
+    """
+
+    if "fork" not in mp.get_all_start_methods():
+        return None
+    return mp.get_context("fork")
 
 
 @dataclass(frozen=True)
@@ -135,7 +152,9 @@ def run_fi(args) -> None:
     print(f"parse-bench: scanning {len(ids)} statutes (parse-only)...", file=sys.stderr)
 
     results: list[_StatuteResult] = []
-    with ProcessPoolExecutor(max_workers=workers) as ex:
+    with ProcessPoolExecutor(
+        max_workers=workers, mp_context=_parse_bench_worker_context()
+    ) as ex:
         for i, r in enumerate(ex.map(_scan_one, ids, chunksize=50)):
             if r is not None:
                 results.append(r)
@@ -287,7 +306,9 @@ def run_ee(args) -> None:
     )
 
     results: list[_EeResult] = []
-    with ProcessPoolExecutor(max_workers=workers) as ex:
+    with ProcessPoolExecutor(
+        max_workers=workers, mp_context=_parse_bench_worker_context()
+    ) as ex:
         for i, r in enumerate(ex.map(_ee_scan_one, ids, chunksize=20)):
             if r is not None:
                 results.append(r)
@@ -467,7 +488,9 @@ def run_us(args) -> None:
     )
 
     results: list[_UsResult] = []
-    with ProcessPoolExecutor(max_workers=workers) as ex:
+    with ProcessPoolExecutor(
+        max_workers=workers, mp_context=_parse_bench_worker_context()
+    ) as ex:
         for i, r in enumerate(ex.map(_us_scan_one, locs, chunksize=20)):
             if r is not None:
                 results.append(r)
@@ -616,7 +639,9 @@ def run_nz(args) -> None:
     )
 
     results: list[_NzResult] = []
-    with ProcessPoolExecutor(max_workers=workers) as ex:
+    with ProcessPoolExecutor(
+        max_workers=workers, mp_context=_parse_bench_worker_context()
+    ) as ex:
         for i, r in enumerate(ex.map(_nz_scan_one, work_ids, chunksize=10)):
             if r is not None:
                 results.append(r)
@@ -807,7 +832,9 @@ def run_uk(args) -> None:
     print(cost_note, file=sys.stderr)
 
     results: list[_UkResult] = []
-    with ProcessPoolExecutor(max_workers=workers) as ex:
+    with ProcessPoolExecutor(
+        max_workers=workers, mp_context=_parse_bench_worker_context()
+    ) as ex:
         for i, r in enumerate(ex.map(_uk_scan_one, sids, chunksize=4)):
             if r is not None:
                 results.append(r)

@@ -20,7 +20,22 @@ from lawvm.estonia.coverage_audit import (
     mentioned_labels,
     produced_labels,
 )
-from lawvm.tools.parse_bench import _AMENDMENT_VERB_PREFIXES
+from lawvm.tools.parse_bench import (
+    _AMENDMENT_VERB_PREFIXES,
+    _parse_bench_worker_context,
+)
+
+
+def test_parse_bench_uses_runnable_posix_worker_context() -> None:
+    """The bounded parse pool avoids forkserver socket setup when possible."""
+    import multiprocessing as mp
+
+    context = _parse_bench_worker_context()
+    if "fork" in mp.get_all_start_methods():
+        assert context is not None
+        assert context.get_start_method() == "fork"
+    else:
+        assert context is None
 
 
 def test_amendment_verb_prefixes_classify_real_johtolause_heads() -> None:
