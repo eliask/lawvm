@@ -2678,3 +2678,15 @@ an operation, so the claim cannot fall through to a generic table/text lane or
 be silently dropped.  A valid one-item ``OrderedList`` remains byte-stable and
 continues to use the existing source-owned selector and replay path; the
 production-path regression covers the empty-payload negative shape.
+
+### v212 table-cell child-list replay payloads remain typed (2026-08-05)
+
+The table-cell child-list replay seam now validates the payload label/text and
+optional list-type/decoration fields before constructing the ordered-list
+metadata carrier.  A non-string field produces the existing blocking
+``uk_replay_table_cell_child_list_insert_unresolved`` residual with
+``reason_code=invalid_payload_string_witness`` and a bounded raw witness; replay
+does not stringify boolean, numeric, or object payload attributes.  Empty
+list-type and decoration values remain valid.  Valid lowering/replay output is
+byte-stable, and the production-path regression covers coercion attempts for
+each payload field.

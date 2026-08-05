@@ -486,8 +486,6 @@ class UKReplayTableApplyMixin:
         direction = str(selector.get("table_child_insert_direction") or "")
         if (
             _uk_kind_value(new_node.kind).lower() != "item"
-            or not new_node.label
-            or not new_node.text
             or not anchor_label
             or direction not in {"before", "after"}
         ):
@@ -551,6 +549,52 @@ class UKReplayTableApplyMixin:
                 ),
             )
             return False
+        payload_label = new_node.label
+        payload_text = new_node.text
+        source_list_type = new_node.attrs.get("source_list_type", "")
+        source_list_decoration = new_node.attrs.get("source_list_decoration", "")
+        malformed_payload_field = next(
+            (
+                field
+                for field, value in (
+                    ("label", payload_label),
+                    ("text", payload_text),
+                    ("source_list_type", source_list_type),
+                    ("source_list_decoration", source_list_decoration),
+                )
+                if not isinstance(value, str)
+                or (field in {"label", "text"} and not value.strip())
+            ),
+            None,
+        )
+        if malformed_payload_field is not None:
+            _append_uk_replay_adjudication(
+                self.adjudications_out,
+                kind=_UK_REPLAY_TABLE_CELL_CHILD_LIST_INSERT_UNRESOLVED_RULE_ID,
+                message="UK replay rejected a table-cell child-list insertion with malformed typed payload fields.",
+                op=op,
+                detail=uk_replay_blocking_action_target_detail(
+                    op,
+                    target,
+                    selector=dict(selector),
+                    reason_code="invalid_payload_string_witness",
+                    payload_field=malformed_payload_field,
+                    payload_field_raw=_uk_selector_raw_witness(
+                        {
+                            "label": payload_label,
+                            "text": payload_text,
+                            "source_list_type": source_list_type,
+                            "source_list_decoration": source_list_decoration,
+                        }.get(malformed_payload_field)
+                    ),
+                    family="source_table_elaboration",
+                ),
+            )
+            return False
+        assert isinstance(payload_label, str)
+        assert isinstance(payload_text, str)
+        assert isinstance(source_list_type, str)
+        assert isinstance(source_list_decoration, str)
         old_units_result = _table_cell_ordered_list_units(cell)
         old_units = list(old_units_result.units)
         if old_units_result.status != "valid":
@@ -580,7 +624,7 @@ class UKReplayTableApplyMixin:
             for index, unit in enumerate(old_units)
             if _clean_num(unit["label"]) == anchor_label
         ]
-        if len(anchor_indexes) != 1 or any(_clean_num(unit["label"]) == _clean_num(new_node.label) for unit in old_units):
+        if len(anchor_indexes) != 1 or any(_clean_num(unit["label"]) == _clean_num(payload_label) for unit in old_units):
             _append_uk_replay_adjudication(
                 self.adjudications_out,
                 kind=_UK_REPLAY_TABLE_CELL_CHILD_LIST_INSERT_UNRESOLVED_RULE_ID,
@@ -603,10 +647,10 @@ class UKReplayTableApplyMixin:
         new_units = [
             *old_units[:insert_index],
             {
-                "source_list_type": str(new_node.attrs.get("source_list_type") or ""),
-                "source_list_decoration": str(new_node.attrs.get("source_list_decoration") or ""),
-                "label": str(new_node.label),
-                "text": str(new_node.text),
+                "source_list_type": source_list_type,
+                "source_list_decoration": source_list_decoration,
+                "label": payload_label,
+                "text": payload_text,
             },
             *old_units[insert_index:],
         ]

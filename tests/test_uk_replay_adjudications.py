@@ -1,5 +1,6 @@
 """UK replay adjudication emission tests."""
 from __future__ import annotations
+from dataclasses import replace as dc_replace
 import json
 from lxml import etree as ET
 from pathlib import Path
@@ -2629,6 +2630,7 @@ def _table_child_list_op(
     anchor_kind: object = "paragraph",
     anchor_label: object = "a",
     insert_direction: object = "after",
+    payload_attrs: dict[str, object] | None = None,
 ) -> LegalOperation:
     return LegalOperation(
         op_id="uk-test-table-cell-child-list-metadata-residual",
@@ -2638,7 +2640,11 @@ def _table_child_list_op(
             kind=IRNodeKind.ITEM,
             label="aa",
             text="corporal in the Royal Marines;",
-            attrs={"source_list_type": "alpha", "source_list_decoration": "parens"},
+            attrs=(
+                payload_attrs
+                if payload_attrs is not None
+                else {"source_list_type": "alpha", "source_list_decoration": "parens"}
+            ),
         ),
         source=_source(),
         sequence=1,
@@ -2694,8 +2700,12 @@ def test_table_cell_child_list_insert_accounts_malformed_numeric_selector() -> N
 def test_table_cell_child_list_insert_blocks_coercive_string_witnesses(
     field_name: str, bad_value: object
 ) -> None:
-    op_kwargs = {field_name.removeprefix("table_child_"): bad_value}
-    op = _table_child_list_op(**op_kwargs)
+    if field_name == "table_child_anchor_kind":
+        op = _table_child_list_op(anchor_kind=bad_value)
+    elif field_name == "table_child_anchor_label":
+        op = _table_child_list_op(anchor_label=bad_value)
+    else:
+        op = _table_child_list_op(insert_direction=bad_value)
     adjudications: list[CompileAdjudication] = []
 
     replayed = replay_uk_ops(
@@ -2715,6 +2725,86 @@ def test_table_cell_child_list_insert_blocks_coercive_string_witnesses(
     assert detail["reason"] == f"invalid_typed_shape:{field_name}_not_string"
     assert detail["selector_field"] == field_name
     assert detail["strict_disposition"] == "block"
+
+
+@pytest.mark.parametrize(
+    ("field_name", "bad_value"),
+    (
+        ("label", False),
+        ("text", 7),
+        ("source_list_type", False),
+        ("source_list_decoration", 3.5),
+        ("source_list_type", {"unexpected": "object"}),
+    ),
+)
+def test_table_cell_child_list_insert_blocks_coercive_payload_fields(
+    field_name: str, bad_value: object
+) -> None:
+    payload_attrs: dict[str, object] = {
+        "source_list_type": "alpha",
+        "source_list_decoration": "parens",
+    }
+    op = _table_child_list_op(payload_attrs=payload_attrs)
+    assert op.payload is not None
+    payload = op.payload
+    if field_name in {"label", "text"}:
+        payload = dc_replace(
+            payload,
+            label=cast(str, bad_value)
+            if field_name == "label"
+            else payload.label,
+            text=cast(str, bad_value) if field_name == "text" else payload.text,
+        )
+    else:
+        payload_attrs[field_name] = bad_value
+        payload = dc_replace(payload, attrs=payload_attrs)
+    op = dc_replace(op, payload=payload)
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(
+        _table_child_list_statute('[{"label":"a","text":"leading rate;"}]'),
+        [op],
+        adjudications_out=adjudications,
+    )
+
+    assert replayed == _table_child_list_statute(
+        '[{"label":"a","text":"leading rate;"}]'
+    )
+    residual = next(
+        item
+        for item in adjudications
+        if item.kind == "uk_replay_table_cell_child_list_insert_unresolved"
+    )
+    assert residual.blocking is True
+    assert residual.detail["reason_code"] == "invalid_payload_string_witness"
+    assert residual.detail["payload_field"] == field_name
+    assert residual.detail["strict_disposition"] == "block"
+
+
+def test_table_cell_child_list_insert_accepts_empty_optional_list_metadata() -> None:
+    op = _table_child_list_op(
+        payload_attrs={"source_list_type": "", "source_list_decoration": ""}
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(
+        _table_child_list_statute('[{"label":"a","text":"leading rate;"}]'),
+        [op],
+        adjudications_out=adjudications,
+    )
+
+    cell = replayed.body.children[0].children[0].children[0].children[0].children[2]
+    units = json.loads(cell.attrs["source_ordered_list_units_json"])
+    assert units[1] == {
+        "source_list_type": "",
+        "source_list_decoration": "",
+        "label": "aa",
+        "text": "corporal in the Royal Marines;",
+    }
+    assert any(
+        item.kind == "uk_replay_table_cell_child_list_insert_resolved"
+        for item in adjudications
+    )
 
 
 def test_table_cell_child_list_insert_accounts_ordered_list_metadata_residuals() -> None:
