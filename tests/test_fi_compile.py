@@ -6549,11 +6549,14 @@ def test_cited_scope_preflight_requires_typed_scope_or_body_witness(
     """A typed body chapter keeps the full cited compiler on the positive path."""
     from lawvm.finland import frontend_compile
 
-    parse_result = SimpleNamespace(
-        parse_error=None,
-        used_legacy_fallback=False,
-        residuals=[],
-        parsed_ops=[SimpleNamespace(chapter="", part="")],
+    parse_result = cast(
+        ClauseParseResult,
+        SimpleNamespace(
+            parse_error=None,
+            used_legacy_fallback=False,
+            residuals=[],
+            parsed_ops=[SimpleNamespace(chapter="", part="")],
+        ),
     )
     master = ReplayState(
         ir=IRNode(
@@ -6597,11 +6600,14 @@ def test_cited_scope_preflight_negative_is_typed_and_body_local(
     """A complete unscoped section clause can skip recursive cited compilation."""
     from lawvm.finland import frontend_compile
 
-    parse_result = SimpleNamespace(
-        parse_error=None,
-        used_legacy_fallback=False,
-        residuals=[],
-        parsed_ops=[SimpleNamespace(chapter="", part="")],
+    parse_result = cast(
+        ClauseParseResult,
+        SimpleNamespace(
+            parse_error=None,
+            used_legacy_fallback=False,
+            residuals=[],
+            parsed_ops=[SimpleNamespace(chapter="", part="")],
+        ),
     )
     op = LegalOperation(
         op_id="replace-1",
