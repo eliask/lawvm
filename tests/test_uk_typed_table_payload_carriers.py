@@ -8,6 +8,7 @@ from lawvm.uk_legislation.effect_table_lowering import (
     _coordinated_first_second_columns_direct_text_payload,
     _table_row_insert_payload,
 )
+from lawvm.uk_legislation.table_selectors import _uk_column_entry_list_row_payload
 
 
 def test_coordinated_payload_rejects_legacy_string_after_normalization() -> None:
@@ -58,3 +59,11 @@ def test_table_row_payload_consumes_normalized_integer_column() -> None:
     )
 
     assert [cell.text for cell in payload.children] == ["", "new entry"]
+
+
+def test_source_column_payload_rejects_string_index_after_normalization() -> None:
+    with pytest.raises(ValueError, match="positive typed integers"):
+        _uk_column_entry_list_row_payload(
+            None,
+            column_indices=("1",),  # type: ignore[arg-type]
+        )

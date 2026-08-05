@@ -5112,9 +5112,14 @@ def _uk_column_entry_list_row_payload(
 ) -> IRNode | None:
     extracted_el = _source_root_element_by_id(source_root, extracted_el)
     amendment = _first_amendment_container(extracted_el)
-    selected_columns = tuple(
-        sorted({int(index) for index in column_indices if int(index) >= 1})
-    )
+    selected_column_set: set[int] = set()
+    for index in column_indices:
+        if type(index) is not int or index < 1:
+            raise ValueError(
+                "column_indices must contain positive typed integers after selector validation"
+            )
+        selected_column_set.add(index)
+    selected_columns = tuple(sorted(selected_column_set))
     if not selected_columns and column_index >= 1:
         selected_columns = (column_index,)
     if amendment is None or _tag(amendment) != "BlockAmendment" or not selected_columns:

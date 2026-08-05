@@ -2265,3 +2265,7 @@ if a future or direct caller bypasses that boundary. Legacy digit-string
 selectors remain accepted and normalized at their owning lowering gate; the
 payload seam cannot turn a boolean, float, or arbitrary string into a column
 coordinate after authorization.
+
+The source-column list payload helper now enforces the same exact integer
+carrier when it consumes a validated ``column_indices`` tuple; it no longer
+uses ``int(...)`` to repair a late string witness.
