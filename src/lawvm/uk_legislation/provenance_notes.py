@@ -97,6 +97,13 @@ _SELECTOR_BOOLEAN_FIELDS = frozenset(
     }
 )
 
+# ``anchor_ordinal`` is a source-owned disambiguator: when an anchor matches
+# more than one live schedule entry, this value selects the one that replay may
+# mutate.  JSON booleans must not cross this waist as integers (``bool`` is an
+# ``int`` subclass in Python), and the replay lane emits this field as a JSON
+# integer rather than a digit-string compatibility carrier.
+_SELECTOR_INTEGER_FIELDS = frozenset({"anchor_ordinal"})
+
 # Selected-column table insertion carries one typed ``[column, anchor]`` pair
 # per source-named column. The replay resolver historically called ``str`` on
 # the anchor member, which let a numeric/boolean/object carrier silently name a
@@ -239,6 +246,20 @@ def _selector_boolean_shape_error(
     return None
 
 
+def _selector_integer_shape_error(
+    payload: dict[str, Any],
+) -> tuple[str, str] | None:
+    """Return the first present selector integer with the wrong shape."""
+
+    for field_name in sorted(_SELECTOR_INTEGER_FIELDS):
+        if field_name not in payload:
+            continue
+        value = payload[field_name]
+        if isinstance(value, bool) or not isinstance(value, int):
+            return field_name, _selector_field_raw_witness(value)
+    return None
+
+
 def _selector_anchor_pair_shape_error(
     payload: dict[str, Any],
 ) -> tuple[str, str] | None:
@@ -352,6 +373,16 @@ def _malformed_selector_note(op: LegalOperation) -> UKMalformedSelectorNote | No
                 return UKMalformedSelectorNote(
                     prefix=prefix,
                     reason=f"invalid_typed_shape:{field_name}_not_boolean",
+                    raw_preview=note_text[:400],
+                    field_name=field_name,
+                    field_raw=field_raw,
+                )
+            integer_shape_error = _selector_integer_shape_error(payload)
+            if integer_shape_error is not None:
+                field_name, field_raw = integer_shape_error
+                return UKMalformedSelectorNote(
+                    prefix=prefix,
+                    reason=f"invalid_typed_shape:{field_name}_not_integer",
                     raw_preview=note_text[:400],
                     field_name=field_name,
                     field_raw=field_raw,

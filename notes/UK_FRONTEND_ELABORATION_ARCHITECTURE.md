@@ -2163,3 +2163,12 @@ different physical table replacement; the existing blocking
 ``uk_replay_malformed_provenance_selector`` adjudication retains the offending
 field and bounded witness. Valid historical table-chain claims and their
 unique-descendant replay lane remain unchanged.
+
+### v166 schedule anchor ordinals retain integer provenance (2026-08-05)
+
+Schedule-list selectors now require a present ``anchor_ordinal`` to remain a
+JSON integer at the provenance boundary. A boolean, float, or string carrier
+can no longer cross Python's ``bool``/``int`` boundary and select one member of
+an otherwise ambiguous duplicate-anchor set; the existing blocking
+``uk_replay_malformed_provenance_selector`` adjudication retains the field and
+bounded witness. Valid source-emitted ordinal disambiguation remains unchanged.

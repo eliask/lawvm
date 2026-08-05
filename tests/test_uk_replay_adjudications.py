@@ -1585,6 +1585,63 @@ def test_replay_blocks_coercive_schedule_string_lists(
     assert detail["strict_disposition"] == "block"
 
 
+@pytest.mark.parametrize("bad_value", (True, 1.5, "2"))
+def test_replay_blocks_coercive_schedule_anchor_ordinal(bad_value: object) -> None:
+    """A duplicate-anchor ordinal must remain a JSON integer carrier."""
+
+    selector: dict[str, object] = {
+        "rule_id": "uk_effect_schedule_list_entry_insert",
+        "direction": "after",
+        "anchor_text": "the Act of 2003",
+        "inserted_text": "Inserted entry",
+        "anchor_ordinal": bad_value,
+    }
+    op = LegalOperation(
+        op_id="uk-test-coercive-schedule-anchor-ordinal",
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("schedule", "1"),)),
+        payload=IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text="Inserted entry"),
+        source=_source(),
+        sequence=1,
+        provenance_tags=(
+            f"schedule_list_entry_selector:{json.dumps(selector)}",
+        ),
+    )
+    statute = IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Test Act",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SCHEDULE_ENTRY,
+                        text="the Act of 2003: first entry",
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.SCHEDULE_ENTRY,
+                        text="the Act of 2003: second entry",
+                    ),
+                ),
+            ),
+        ),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(statute, [op], adjudications_out=adjudications)
+
+    assert replayed == statute
+    assert len(adjudications) == 1
+    detail = adjudications[0].detail
+    assert adjudications[0].kind == "uk_replay_malformed_provenance_selector"
+    assert detail["reason"] == "invalid_typed_shape:anchor_ordinal_not_integer"
+    assert detail["selector_field"] == "anchor_ordinal"
+    assert detail["selector_field_raw"] == str(bad_value)
+    assert detail["strict_disposition"] == "block"
+
+
 def test_replay_blocks_malformed_fragment_substitution_note() -> None:
     """A corrupt fragment carrier cannot disappear into the primary text path."""
 
