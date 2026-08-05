@@ -2562,3 +2562,15 @@ produce a blocking
 residual with a bounded witness; target conversion failures remain typed rather
 than being turned into a coerced address.  Valid labelled child source forms
 retain their existing parent-scoped patch and evidence.
+
+### v202 inserted-subsection child-range carriers fail closed (2026-08-05)
+
+The source-carried inserted-subsection child-range lowerer now validates its
+replacement payload sequence and trailing repeal-target sequence before
+emitting any replace or repeal operation.  Non-mapping carriers, malformed
+payload fields/targets, and missing/non-string trailing targets produce a
+blocking
+``uk_effect_source_carried_inserted_subsection_child_range_substitution_payload_shape_rejected``
+residual with a bounded witness.  Valid range payloads remain source-scoped and
+byte-stable; malformed carriers cannot coerce a target or partially widen the
+repeal range.

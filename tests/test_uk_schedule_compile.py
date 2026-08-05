@@ -43290,6 +43290,107 @@ def test_compile_inserted_subsection_child_range_substitution_lowers_replace_and
     )
 
 
+@pytest.mark.parametrize(
+    ("carrier", "reason_code"),
+    [
+        ([], "malformed_carrier_shape"),
+        (
+            {
+                "payloads": None,
+                "trailing_targets": (),
+            },
+            "malformed_payload_sequence",
+        ),
+        (
+            {
+                "payloads": ("not-a-payload",),
+                "trailing_targets": (),
+            },
+            "malformed_payload_shape",
+        ),
+        (
+            {
+                "payloads": ({"label": "a", "text": "replacement"},),
+                "trailing_targets": (),
+            },
+            "malformed_payload_field",
+        ),
+        (
+            {
+                "payloads": (
+                    {
+                        "label": "a",
+                        "text": "replacement",
+                        "target": "section:809zq/subsection:2/subsection:9/paragraph:a",
+                    },
+                ),
+                "trailing_targets": None,
+            },
+            "malformed_trailing_target_sequence",
+        ),
+        (
+            {
+                "payloads": (
+                    {
+                        "label": "a",
+                        "text": "replacement",
+                        "target": "section:809zq/subsection:2/subsection:9/paragraph:a",
+                    },
+                ),
+                "trailing_targets": (None,),
+            },
+            "malformed_trailing_target",
+        ),
+    ],
+)
+def test_compile_inserted_subsection_child_range_substitution_rejects_malformed_carrier(
+    monkeypatch: pytest.MonkeyPatch,
+    carrier: object,
+    reason_code: str,
+) -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P2 xmlns="{_LEG_NS}" id="inserted-subsection-child-range-malformed-carrier">
+          <Pnumber>3</Pnumber>
+          <P2para><Text>3 in the inserted subsection (9), for paragraphs (a) and (b) substitute— a replacement.</Text></P2para>
+        </P2>
+        """
+    )
+    effect = dc_replace(
+        _minimal_uk_effect(
+            "uk_test_inserted_subsection_child_range_malformed_carrier",
+            affecting_provisions="s. 809ZQ(2)",
+            affected_provisions="s. 809ZQ(2)",
+        ),
+        effect_type="words substituted",
+    )
+    monkeypatch.setattr(
+        effect_compiler_mod,
+        "_source_carried_inserted_subsection_child_range_substitution",
+        lambda **_kwargs: carrier,
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert ops == []
+    rejection = next(
+        row
+        for row in lowering_records
+        if row["rule_id"]
+        == "uk_effect_source_carried_inserted_subsection_child_range_substitution_payload_shape_rejected"
+    )
+    assert rejection["blocking"] is True
+    assert rejection["phase"] == "lowering"
+    assert rejection["reason_code"] == reason_code
+    assert rejection["owner_phase"] == "affecting_source_extraction"
+
+
 def test_compile_appropriate_place_definition_entry_records_specific_rejection() -> None:
     extracted_el = ET.fromstring(
         f"""

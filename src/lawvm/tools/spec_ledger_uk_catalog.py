@@ -346,6 +346,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A source-carried substitution rewrites the paragraph text of a table entry.",
     "uk_effect_source_carried_inserted_subsection_child_range_substitution_lowered":
         "A source-carried range within a freshly-inserted subsection's children is lowered to a substitution.",
+    "uk_effect_source_carried_inserted_subsection_child_range_substitution_payload_shape_rejected":
+        "A source-carried inserted-subsection child-range substitution with a malformed carrier, replacement payload, or trailing repeal target is retained as a blocking residual rather than coercing the range.",
     "uk_effect_source_carried_parent_quoted_child_substitution_lowered":
         "A parent-carried quoted child substitution is lowered to rewrite that child's text.",
     "uk_effect_source_carried_parent_quoted_child_substitution_payload_shape_rejected":
