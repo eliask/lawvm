@@ -253,7 +253,7 @@ def _run_chunk(chunk_sids: List[str], *, workers: int) -> List[Any]:
     and reaps all workers before returning, releasing their RSS before the next
     chunk starts. Results come back in ``chunk_sids`` order (deterministic).
     """
-    from lawvm.tools.bench import _all_pit_score_one_statute
+    from lawvm.tools.bench import _all_pit_score_one_statute, _fi_bench_pool_kwargs
 
     total = len(chunk_sids)
     if workers <= 1 or total <= 1:
@@ -263,7 +263,13 @@ def _run_chunk(chunk_sids: List[str], *, workers: int) -> List[Any]:
 
     pool_workers = max(1, min(workers, total))
     results: List[Any] = [None] * total  # type: ignore[list-item]
-    with ProcessPoolExecutor(max_workers=pool_workers) as pool:
+    # Keep the chunked driver on the same explicit inherited-cache context as
+    # the single-shot FI runner; otherwise Python 3.14's forkserver path can
+    # fail in constrained user sessions and defeats the parent prewarm.
+    with ProcessPoolExecutor(
+        max_workers=pool_workers,
+        **_fi_bench_pool_kwargs(None),
+    ) as pool:
         # map preserves input order and bounds the submit set to this chunk.
         for idx, res in enumerate(pool.map(_all_pit_score_one_statute, chunk_sids)):
             results[idx] = res

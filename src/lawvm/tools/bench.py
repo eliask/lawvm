@@ -3741,7 +3741,13 @@ def _run_all_pit(
 
         from concurrent.futures import ProcessPoolExecutor, as_completed
 
-        with ProcessPoolExecutor(max_workers=workers) as pool:
+        # Reuse the FI runner's explicit inherited-cache context.  Python 3.14
+        # defaults to forkserver on Linux; that both discards the warmed COW
+        # indexes and can fail in constrained sessions before a worker starts.
+        with ProcessPoolExecutor(
+            max_workers=workers,
+            **_fi_bench_pool_kwargs(None),
+        ) as pool:
             future_to_idx = {
                 pool.submit(_all_pit_score_one_statute, sid): idx
                 for idx, sid in enumerate(sids)
