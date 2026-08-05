@@ -33,6 +33,34 @@ def _field(row: Mapping[str, object], key: str) -> object:
     return row[key]
 
 
+def _structured_operation(**overrides: object) -> dict[str, object]:
+    operation: dict[str, object] = {
+        "operation_id": "uk-structured-op-1",
+        "source_unit_id": "clause:4",
+        "target_statute_id": "ukpga/1978/30",
+        "target_path": [["section", "4"]],
+        "action": "replace",
+        "proposed_node": {
+            "kind": "section",
+            "label": "4",
+            "text": "Structured proposed section text.",
+        },
+        "current_text": "Current section text.",
+        "proposed_text": "Structured proposed section text.",
+    }
+    operation.update(overrides)
+    return operation
+
+
+def _structured_payload(operation: dict[str, object]) -> dict[str, object]:
+    return {
+        "source_artifact_id": "uk/bill/2026/structured-bill",
+        "title": "Structured Bill",
+        "introduced_date": "2026-02-01",
+        "operations": [operation],
+    }
+
+
 def test_uk_proposed_law_branch_payload_is_graph_only_and_non_enacted() -> None:
     payload = build_uk_proposed_law_branch_payload(
         source_artifact_id="uk/bill/2026/test-bill",
@@ -104,27 +132,7 @@ def test_uk_proposed_law_branch_payload_rejects_empty_spec_list() -> None:
 
 def test_uk_proposed_law_branch_payload_imports_structured_claim_dict() -> None:
     payload = build_uk_proposed_law_branch_payload_from_dict(
-        {
-            "source_artifact_id": "uk/bill/2026/structured-bill",
-            "title": "Structured Bill",
-            "introduced_date": "2026-02-01",
-            "operations": [
-                {
-                    "operation_id": "uk-structured-op-1",
-                    "source_unit_id": "clause:4",
-                    "target_statute_id": "ukpga/1978/30",
-                    "target_path": [["section", "4"]],
-                    "action": "replace",
-                    "proposed_node": {
-                        "kind": "section",
-                        "label": "4",
-                        "text": "Structured proposed section text.",
-                    },
-                    "current_text": "Current section text.",
-                    "proposed_text": "Structured proposed section text.",
-                }
-            ],
-        }
+        _structured_payload(_structured_operation())
     )
 
     exported = payload.to_dict()
@@ -133,6 +141,29 @@ def test_uk_proposed_law_branch_payload_imports_structured_claim_dict() -> None:
     assert _dict_sequence(exported["branch_edges"])[0]["edge_kind"] == "would_replace"
     impact_projection = _object_dict(exported["impact_projection"])
     assert _dict_sequence(impact_projection["rows"])[0]["branch_text"] == "Structured proposed section text."
+
+
+@pytest.mark.parametrize(
+    ("operation", "message"),
+    [
+        ({"target_path": [[1, "4"]]}, "target_path pair members"),
+        ({"target_path": [["section", 4]]}, "target_path pair members"),
+        ({"current_text": {"text": "not a string"}}, "current_text must be a string"),
+        (
+            {"proposed_node": {"kind": "section", "label": 4}},
+            "label must be a string",
+        ),
+        ({"proposed_node": {}}, "kind must be a non-empty string"),
+        ({"proposed_node": False}, "proposed_node must be an object"),
+    ],
+)
+def test_uk_proposed_law_import_rejects_coercive_structured_carriers(
+    operation: dict[str, object], message: str
+) -> None:
+    row = _structured_operation(**operation)
+
+    with pytest.raises(ValueError, match=message):
+        build_uk_proposed_law_branch_payload_from_dict(_structured_payload(row))
 
 
 def test_uk_branch_import_tool_reads_structured_json(tmp_path) -> None:

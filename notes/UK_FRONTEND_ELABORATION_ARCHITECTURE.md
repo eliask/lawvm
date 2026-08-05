@@ -2042,3 +2042,13 @@ through the sidecar rehydrator's ``str(...)`` conversion. The full replay path
 blocks the operation with a typed ``uk_replay_malformed_rewrite_witness_provenance``
 adjudication; valid witness sidecars and their source-anchored recovery lanes
 remain unchanged.
+
+### v154 proposed-law import rejects coercive structured carriers (2026-08-05)
+
+The UK proposed-law branch import boundary now requires target-path pair
+members and present optional text/branch metadata to already be strings. A
+numeric or boolean label can no longer be stringified into a different graph
+target, and an explicitly present malformed ``proposed_node`` can no longer
+vanish through a truthiness default. Omitted optional fields retain their prior
+defaults; present malformed carriers fail closed before any branch graph or
+proposal operation is built.
