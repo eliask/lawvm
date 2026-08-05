@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -30,6 +31,7 @@ from lxml import etree as ET
 
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.uk_legislation.effects import UKEffectRecord
+from lawvm.uk_legislation.manual_claim_fields import uk_claim_string_field
 from lawvm.uk_legislation.phase_discipline import UK_PHASE_EFFECT_METADATA_FRONTEND
 from lawvm.uk_legislation.provision_extractor import extract_provision_element_from_bytes
 from lawvm.uk_legislation.target_parser import (
@@ -238,30 +240,35 @@ class HistoricalSourceChainGateResult:
 def claim_from_dict(row: Any) -> HistoricalSourceChainInsertionClaim:
     """Deserialize one row; validation remains a separate admission step."""
 
-    get = row.get
+    if not isinstance(row, Mapping):
+        raise ValueError("historical source-chain claim row must be an object")
     return HistoricalSourceChainInsertionClaim(
-        claim_id=str(get("claim_id") or ""),
-        claim_kind=str(get("claim_kind") or ""),
-        statute_id=str(get("statute_id") or ""),
-        source_statute_id=str(get("source_statute_id") or ""),
-        source_provision=str(get("source_provision") or ""),
-        effect_type=str(get("effect_type") or ""),
-        affected_provisions=str(get("affected_provisions") or ""),
-        effective_date=str(get("effective_date") or ""),
-        source_snippet=str(get("source_snippet") or ""),
-        commencement_snippet=str(get("commencement_snippet") or ""),
-        source_sha256=str(get("source_sha256") or ""),
-        rationale=str(get("rationale") or ""),
-        claimant=str(get("claimant") or ""),
-        claim_status=str(get("claim_status") or "proposed"),
-        commencement_source_statute_id=str(
-            get("commencement_source_statute_id") or ""
+        claim_id=uk_claim_string_field(row, "claim_id"),
+        claim_kind=uk_claim_string_field(row, "claim_kind"),
+        statute_id=uk_claim_string_field(row, "statute_id"),
+        source_statute_id=uk_claim_string_field(row, "source_statute_id"),
+        source_provision=uk_claim_string_field(row, "source_provision"),
+        effect_type=uk_claim_string_field(row, "effect_type"),
+        affected_provisions=uk_claim_string_field(row, "affected_provisions"),
+        effective_date=uk_claim_string_field(row, "effective_date"),
+        source_snippet=uk_claim_string_field(row, "source_snippet"),
+        commencement_snippet=uk_claim_string_field(row, "commencement_snippet"),
+        source_sha256=uk_claim_string_field(row, "source_sha256"),
+        rationale=uk_claim_string_field(row, "rationale"),
+        claimant=uk_claim_string_field(row, "claimant"),
+        claim_status=uk_claim_string_field(row, "claim_status", default="proposed"),
+        commencement_source_statute_id=uk_claim_string_field(
+            row, "commencement_source_statute_id"
         ),
-        commencement_source_provision=str(
-            get("commencement_source_provision") or ""
+        commencement_source_provision=uk_claim_string_field(
+            row, "commencement_source_provision"
         ),
-        commencement_source_snippet=str(get("commencement_source_snippet") or ""),
-        commencement_source_sha256=str(get("commencement_source_sha256") or ""),
+        commencement_source_snippet=uk_claim_string_field(
+            row, "commencement_source_snippet"
+        ),
+        commencement_source_sha256=uk_claim_string_field(
+            row, "commencement_source_sha256"
+        ),
     )
 
 

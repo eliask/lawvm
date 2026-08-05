@@ -58,6 +58,7 @@ from lawvm.core.cross_act_same_moment import (
     SameMomentPrecedenceClaimRecord,
     validate_same_moment_precedence_claim_record,
 )
+from lawvm.uk_legislation.manual_claim_fields import uk_claim_string_field
 from lawvm.uk_legislation.phase_discipline import UK_PHASE_EFFECT_METADATA_FRONTEND
 
 __all__ = [
@@ -214,8 +215,9 @@ def claim_from_dict(row: Mapping[str, object]) -> SameMomentPrecedenceClaim:
     This is a plain deserializer; it does not validate — call
     ``validate_same_moment_precedence_claim``.
     """
-    get = row.get
-    acts_raw = get("conflicting_affecting_acts")
+    if not isinstance(row, Mapping):
+        raise ValueError("same-moment precedence claim row must be an object")
+    acts_raw = row.get("conflicting_affecting_acts")
     if isinstance(acts_raw, str):
         acts = (acts_raw,)
     elif isinstance(acts_raw, (list, tuple)):
@@ -231,18 +233,20 @@ def claim_from_dict(row: Mapping[str, object]) -> SameMomentPrecedenceClaim:
     else:
         acts = ()
     return SameMomentPrecedenceClaim(
-        claim_id=str(get("claim_id") or ""),
-        claim_kind=str(get("claim_kind") or ""),
-        statute_id=str(get("statute_id") or ""),
-        effective_date=str(get("effective_date") or ""),
-        affected_target=str(get("affected_target") or ""),
+        claim_id=uk_claim_string_field(row, "claim_id"),
+        claim_kind=uk_claim_string_field(row, "claim_kind"),
+        statute_id=uk_claim_string_field(row, "statute_id"),
+        effective_date=uk_claim_string_field(row, "effective_date"),
+        affected_target=uk_claim_string_field(row, "affected_target"),
         conflicting_affecting_acts=acts,
-        winner_affecting_act_id=str(get("winner_affecting_act_id") or ""),
-        winner_effect_id=str(get("winner_effect_id") or ""),
-        basis=str(get("basis") or ""),
-        basis_note=str(get("basis_note") or ""),
-        claimant=str(get("claimant") or ""),
-        claim_status=str(get("claim_status") or "proposed"),
+        winner_affecting_act_id=uk_claim_string_field(
+            row, "winner_affecting_act_id"
+        ),
+        winner_effect_id=uk_claim_string_field(row, "winner_effect_id"),
+        basis=uk_claim_string_field(row, "basis"),
+        basis_note=uk_claim_string_field(row, "basis_note"),
+        claimant=uk_claim_string_field(row, "claimant"),
+        claim_status=uk_claim_string_field(row, "claim_status", default="proposed"),
     )
 
 

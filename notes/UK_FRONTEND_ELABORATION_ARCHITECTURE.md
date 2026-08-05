@@ -2352,3 +2352,16 @@ payload witnesses now reject present non-string carriers before validation or
 operation preparation.  The manual store retains malformed rows as
 deserialization residuals; valid claim round-trips and the source-pinned table
 replay path are unchanged.
+
+### v183 all remaining manual-claim scalars retain typed shape (2026-08-05)
+
+The shared ``uk_claim_string_field`` decoder now covers the remaining manual
+claim deserializers: application overlays, application deixis, savings
+omissions, range-to-container resolutions, same-moment precedence,
+appropriate-place insertions, historical source-chain insertion/substitution,
+and historical table/text effects.  Present non-string identifiers, targets,
+surfaces, bases, and witness fields are rejected before validators and replay
+preparation; the manual store records each malformed row as a typed
+deserialization residual.  Valid claim round-trips, non-string collection and
+numeric witness handling owned by their local validators, and replayable
+physical preparation remain unchanged.
