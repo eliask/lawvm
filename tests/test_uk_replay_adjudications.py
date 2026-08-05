@@ -698,6 +698,44 @@ def test_replay_uk_ops_emit_mutation_event_for_table_row_insert() -> None:
     assert event.reason_code == "source_owned_table_entry_selector"
 
 
+def test_replay_rejects_malformed_source_table_column_witness() -> None:
+    selector = {
+        "selector_mode": "row_number",
+        "direction": "after",
+        "row_number": 1,
+        "source_table_entry_group_column_rule_id": (
+            "uk_effect_table_entry_group_source_column_witness_recovered"
+        ),
+        "source_table_entry_group_column_index": "not-an-integer",
+    }
+    op = LegalOperation(
+        op_id="uk-test-malformed-source-table-column-witness",
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "159"), ("subsection", "5"))),
+        payload=IRNode(
+            kind=IRNodeKind.ROW,
+            children=(IRNode(kind=IRNodeKind.CELL, text="Must not be inserted."),),
+        ),
+        source=_source(),
+        sequence=1,
+        provenance_tags=(f"table_row_insert_selector:{json.dumps(selector)}",),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(_table_cell_statute(), [op], adjudications_out=adjudications)
+
+    assert replayed == _table_cell_statute()
+    assert len(adjudications) == 1
+    assert adjudications[0].kind == "uk_replay_table_entry_row_insert_unresolved"
+    assert adjudications[0].detail["reason_code"] == (
+        "invalid_source_table_entry_group_column_index"
+    )
+    assert adjudications[0].detail["source_table_entry_group_column_index_raw"] == (
+        "not-an-integer"
+    )
+    assert adjudications[0].detail["strict_disposition"] == "block"
+
+
 def test_replay_blocks_malformed_selector_note_without_generic_fallback() -> None:
     """A corrupt typed selector must not silently become an ordinary insert."""
 

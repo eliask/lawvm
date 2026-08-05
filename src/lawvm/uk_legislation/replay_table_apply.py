@@ -991,6 +991,39 @@ class UKReplayTableApplyMixin:
                 ),
             )
             return False
+        source_group_rule_id = str(
+            selector.get("source_table_entry_group_column_rule_id") or ""
+        ).strip()
+        source_group_column_index: int | None = None
+        if source_group_rule_id:
+            raw_source_group_column_index = selector.get(
+                "source_table_entry_group_column_index"
+            )
+            try:
+                source_group_column_index = int(raw_source_group_column_index or 0)
+            except (TypeError, ValueError):
+                source_group_column_index = None
+            if source_group_column_index is None or source_group_column_index < 1:
+                _append_uk_replay_adjudication(
+                    self.adjudications_out,
+                    kind=_UK_REPLAY_TABLE_ENTRY_ROW_INSERT_UNRESOLVED_RULE_ID,
+                    message=(
+                        "UK replay rejected a table-row insertion whose source-named "
+                        "column witness was malformed."
+                    ),
+                    op=op,
+                    detail=uk_replay_blocking_action_target_detail(
+                        op,
+                        target,
+                        selector=dict(selector),
+                        reason_code="invalid_source_table_entry_group_column_index",
+                        source_table_entry_group_column_index_raw=str(
+                            raw_source_group_column_index
+                        )[:120],
+                        family="source_table_elaboration",
+                    ),
+                )
+                return False
         selected_column_insertions: tuple[tuple[int, tuple[int, ...]], ...] = ()
         expanded_selected_rows_by_group: list[tuple[int, tuple[IRNode, ...]]] = []
         if str(selector.get("source_payload_mode") or "") == "each_column_entry_text":
@@ -1409,9 +1442,7 @@ class UKReplayTableApplyMixin:
                     family="source_table_elaboration",
                 ),
             )
-        if str(
-            selector.get("source_table_entry_group_column_rule_id") or ""
-        ).strip():
+        if source_group_rule_id:
             _append_uk_replay_adjudication(
                 self.adjudications_out,
                 kind=UK_TABLE_ENTRY_GROUP_SOURCE_COLUMN_REPLAY_RULE_ID,
@@ -1425,9 +1456,7 @@ class UKReplayTableApplyMixin:
                     target,
                     blocking=False,
                     selector=dict(selector),
-                    source_table_entry_group_column_index=int(
-                        selector.get("source_table_entry_group_column_index") or 0
-                    ),
+                    source_table_entry_group_column_index=source_group_column_index,
                     source_selector_mode=str(
                         selector.get("source_selector_mode") or ""
                     ),

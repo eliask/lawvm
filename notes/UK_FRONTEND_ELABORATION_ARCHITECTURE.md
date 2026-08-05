@@ -1833,3 +1833,12 @@ acquisition diagnostics; valid sibling artifacts still download, and dry-run
 validation performs no writes. Top-level manifest/root-shape errors remain
 explicitly rejected rather than defaulted, including a missing ``sources``
 field or source-level ``artifacts`` field.
+
+### v135 table-group column witnesses fail closed in replay (2026-08-05)
+
+Replay now validates the numeric field carried by the typed
+``source_table_entry_group_column_rule_id`` witness before mutating the table.
+A malformed or non-positive ``source_table_entry_group_column_index`` emits
+the blocking ``uk_replay_table_entry_row_insert_unresolved`` adjudication with
+the bounded raw field and leaves the table unchanged; valid witnesses retain
+the existing non-blocking resolution observation.
