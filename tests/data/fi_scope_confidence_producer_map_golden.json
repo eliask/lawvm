@@ -651,7 +651,8 @@
   ],
   "selected_fix_families": [
     "grammar_no_recovery",
-    "recovered:body"
+    "recovered:body",
+    "recovered:payload"
   ],
   "top_recurrence_shapes_before_fix": [
     {

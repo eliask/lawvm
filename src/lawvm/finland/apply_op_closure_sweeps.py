@@ -281,13 +281,18 @@ SCOPE_CONFIDENCE_TOTALITY_OWNER = (
 )
 SCOPE_CONFIDENCE_SELECTED_FIX_FAMILY = SCOPE_GAP_PRODUCER_GRAMMAR_NO_RECOVERY
 # Recovery families are admitted one at a time, after their producer mints the
-# same neutral LegalOperation waist as parsed operations.  The body lane is the
-# first recovery family to cross that boundary; payload/scope recoveries remain
-# explicit residuals until their own canonical source witness exists.
+# same neutral LegalOperation waist as parsed operations.  The body lane was
+# the first recovery family to cross that boundary.  The payload lane now has
+# an equally narrow typed proof: its two recurrent rebase producers consume an
+# explicit same-wave RENUMBER witness, and the remaining item-like production
+# is guarded by the existing payload-shape tests.  This changes LS-05
+# accounting only; recovered ops remain subject to the independent acceptance
+# and strict-profile gates.
 SCOPE_CONFIDENCE_SELECTED_FIX_FAMILIES = frozenset(
     {
         SCOPE_GAP_PRODUCER_GRAMMAR_NO_RECOVERY,
         "recovered:body",
+        "recovered:payload",
     }
 )
 

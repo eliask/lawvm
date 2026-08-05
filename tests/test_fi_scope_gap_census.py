@@ -486,8 +486,8 @@ def test_detached_typed_facts_use_the_same_canonical_finding_owner() -> None:
     )
 
 
-def test_recovery_residual_keeps_policy_blocker_and_deferred_shape_reason() -> None:
-    """Recovery is not promoted, but its next structural blocker is visible."""
+def test_selected_recovery_missing_canonical_operation_remains_residual() -> None:
+    """A selected recovery family still fails closed without a canonical op."""
 
     facts = ScopeConfidenceTotalityFacts(
         scope_confidence_present=False,
@@ -514,11 +514,11 @@ def test_recovery_residual_keeps_policy_blocker_and_deferred_shape_reason() -> N
     residual = finding.detail["scope_residual"]
     assert (
         residual["reason_code"]
-        == ScopeConfidenceResidualReason.PRODUCER_FAMILY_NOT_SELECTED.value
+        == ScopeConfidenceResidualReason.CANONICAL_LEGAL_OPERATION_MISSING.value
     )
     assert (
         residual["deferred_reason_code"]
-        == ScopeConfidenceResidualReason.CANONICAL_LEGAL_OPERATION_MISSING.value
+        == ""
     )
     assert residual["canonical_target"]["path"] == ()
     assert residual["resolved_target"]["path"] == (
@@ -558,6 +558,69 @@ def test_body_recovery_with_neutral_target_is_evidence_only() -> None:
     assert evidence["producer_family"] == "recovered:body"
     assert evidence["rung_id"] == ""
     assert evidence["authorizes_replay"] is False
+
+
+def test_payload_recovery_with_neutral_target_is_evidence_only() -> None:
+    """The promoted payload lane proves identity without replay authority."""
+
+    target = LegalAddress(path=(("chapter", "24"), ("section", "3")))
+    facts = ScopeConfidenceTotalityFacts(
+        scope_confidence_present=False,
+        provenance=ScopeGapProvenance(
+            producer_family="recovered:payload",
+            frontend_path="rebase_duplicate_target_shifted_replace",
+            scope_source="absent",
+        ),
+        op_id="payload-recovered-op",
+        op_type="REPLACE",
+        target_unit_kind="section",
+        target_norm="3",
+        source_statute="2099/8",
+        legal_operation_present=True,
+        canonical_operation_id="payload-recovered-op",
+        bound_source_statute="2099/8",
+        canonical_target=target,
+        resolved_target=target,
+    )
+
+    finding = scope_confidence_totality_finding_from_facts(facts)
+    assert finding is not None
+    assert finding.kind == SCOPE_CONFIDENCE_EVIDENCE_AT_OP_CODE
+    evidence = finding.detail["scope_evidence"]
+    assert evidence["producer_family"] == "recovered:payload"
+    assert evidence["reason_code"] == ScopeConfidenceEvidenceReason.CANONICAL_TARGET_PASSTHROUGH.value
+    assert evidence["authorizes_replay"] is False
+
+
+def test_payload_recovery_changed_target_remains_typed_residual() -> None:
+    """Selecting payload accounting does not waive a target mismatch."""
+
+    facts = ScopeConfidenceTotalityFacts(
+        scope_confidence_present=False,
+        provenance=ScopeGapProvenance(
+            producer_family="recovered:payload",
+            frontend_path="rebase_replaced_renumber_source",
+            scope_source="absent",
+        ),
+        op_id="payload-recovered-op",
+        op_type="REPLACE",
+        target_unit_kind="section",
+        target_norm="3",
+        source_statute="2099/8",
+        legal_operation_present=True,
+        canonical_operation_id="payload-recovered-op",
+        bound_source_statute="2099/8",
+        canonical_target=LegalAddress(path=(("section", "3"),)),
+        resolved_target=LegalAddress(path=(("chapter", "24"), ("section", "3"))),
+    )
+
+    finding = scope_confidence_totality_finding_from_facts(facts)
+    assert finding is not None
+    assert finding.kind == SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP_CODE
+    assert (
+        finding.detail["scope_residual"]["reason_code"]
+        == ScopeConfidenceResidualReason.RESOLVED_TARGET_CHANGED.value
+    )
 
 
 def test_changed_target_remains_owned_typed_residual() -> None:
@@ -805,7 +868,7 @@ def test_producer_map_is_deterministic_and_top_family_drops() -> None:
     assert report.by_residual_deferred_reason == (("", 43),)
 
 
-def test_producer_row_preserves_deferred_residual_reason() -> None:
+def test_producer_row_preserves_selected_family_residual_reason() -> None:
     finding = scope_confidence_totality_finding_from_facts(
         ScopeConfidenceTotalityFacts(
             scope_confidence_present=False,
@@ -830,11 +893,8 @@ def test_producer_row_preserves_deferred_residual_reason() -> None:
     )
     assert finding is not None
     row = ScopeConfidenceProducerRow.from_finding(finding)
-    assert row.reason_code == ScopeConfidenceResidualReason.PRODUCER_FAMILY_NOT_SELECTED.value
-    assert (
-        row.deferred_reason_code
-        == ScopeConfidenceResidualReason.CANONICAL_LEGAL_OPERATION_MISSING.value
-    )
+    assert row.reason_code == ScopeConfidenceResidualReason.CANONICAL_LEGAL_OPERATION_MISSING.value
+    assert row.deferred_reason_code == ""
 
 
 def test_producer_map_matches_committed_golden() -> None:
