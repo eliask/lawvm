@@ -2011,3 +2011,13 @@ the field; a named-sibling claim can no longer hide an extra malformed ordering
 claim by relying on the sentinel. The witness survives claim-store
 serialization/deserialization, while valid integer positions and the existing
 table-row column witness path remain unchanged.
+
+### v151 range claims reject coercive member carriers (2026-08-05)
+
+The persisted ``range_to_container_resolution`` deserializer now requires
+``resolved_member_eids`` to be an explicit list/tuple whose entries are strings.
+A scalar string, mapping, boolean, or numeric member can no longer be iterated
+or stringified into a different claimed member set. The malformed row is parked
+by the manual-claim store's typed deserialization residual with its row index and
+bounded preview; valid neighbouring claims remain loadable, and the safe
+non-replayable range-resolution gate is unchanged.
