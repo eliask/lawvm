@@ -466,6 +466,22 @@ temporal events, `280` migration events, `11,370` findings; aggregate SHA-256
 Synthetic root-sensitivity and the full FI compile shard pass; this is a
 performance-only repair with no new replay authority.
 
+### Empty cited-scope probe follow-up (2026-08-05; `a6ef66b11`)
+
+The next profile found that the cited-version scope bridge recursively compiled
+many amendments whose typed section operations had no chapter/part scope and
+whose source body supplied no unique chapter. A conservative typed preflight now
+stores an empty scope map for that negative class; parser residuals, fallback
+lanes, non-section output, explicit scopes, and body-owned chapter witnesses stay
+on the full compiler. The real pinned `1961/395` legal-PIT row kept its `20.21%`
+structural error and complete warning ledger, while replay fell from `11.22s` to
+the `7.7s` CLI row time (about `5.6s` in the direct replay timer); materialized text SHA-256 is
+`2eb3e9a82c118a36ba9d3b76c70d5224bd8fbcfe922f1107b587900ab02412cd`.
+The positive `2017/320`, `1734/4-000`, and `1993/1501` scope witnesses retain
+their prior scores and typed maps; `2017/320` remains the near-budget profile
+target rather than receiving a performance exception. The focused FI compile
+shard remains green (`181` passed, `11` skipped, `1` xfailed).
+
 ### Dominant fallback witness: chapter-payload ownership (2025/303)
 
 The highest-impact `undecodable insertion continuation` family is not uniformly a
