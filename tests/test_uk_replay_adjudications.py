@@ -736,6 +736,44 @@ def test_replay_rejects_malformed_source_table_column_witness() -> None:
     assert adjudications[0].detail["strict_disposition"] == "block"
 
 
+def test_replay_rejects_boolean_source_table_column_witness() -> None:
+    selector = {
+        "selector_mode": "row_number",
+        "direction": "after",
+        "row_number": 1,
+        "source_table_entry_group_column_rule_id": (
+            "uk_effect_table_entry_group_source_column_witness_recovered"
+        ),
+        "source_table_entry_group_column_index": True,
+    }
+    op = LegalOperation(
+        op_id="uk-test-boolean-source-table-column-witness",
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "159"), ("subsection", "5"))),
+        payload=IRNode(
+            kind=IRNodeKind.ROW,
+            children=(IRNode(kind=IRNodeKind.CELL, text="Must not be inserted."),),
+        ),
+        source=_source(),
+        sequence=1,
+        provenance_tags=(f"table_row_insert_selector:{json.dumps(selector)}",),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(
+        _table_cell_statute(), [op], adjudications_out=adjudications
+    )
+
+    assert replayed == _table_cell_statute()
+    assert len(adjudications) == 1
+    detail = adjudications[0].detail
+    assert detail["reason_code"] == (
+        "invalid_source_table_entry_group_column_index"
+    )
+    assert detail["source_table_entry_group_column_index_raw"] == "True"
+    assert detail["strict_disposition"] == "block"
+
+
 def test_replay_blocks_malformed_selector_note_without_generic_fallback() -> None:
     """A corrupt typed selector must not silently become an ordinary insert."""
 
