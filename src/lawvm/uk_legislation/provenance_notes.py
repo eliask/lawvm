@@ -106,6 +106,17 @@ _SELECTOR_ANCHOR_PAIR_FIELDS = frozenset(
     {"selected_column_anchor_texts", "selected_column_anchor_match_texts"}
 )
 
+# Table-cell child-list selectors use these strings as target/action carriers;
+# accepting a present scalar through ``str(...)`` would let a malformed JSON
+# value select a different child or insertion direction.
+_SELECTOR_STRING_FIELDS = frozenset(
+    {
+        "table_child_anchor_kind",
+        "table_child_anchor_label",
+        "table_child_insert_direction",
+    }
+)
+
 
 def _selector_field_raw_witness(value: object) -> str:
     """Return a bounded witness for a malformed selector field."""
@@ -163,6 +174,20 @@ def _selector_anchor_pair_shape_error(
                 return field_name, "column_index_not_integer"
             if not isinstance(anchor, str):
                 return field_name, "anchor_not_string"
+    return None
+
+
+def _selector_string_shape_error(
+    payload: dict[str, Any],
+) -> tuple[str, str] | None:
+    """Return the first present table-child string field with wrong shape."""
+
+    for field_name in sorted(_SELECTOR_STRING_FIELDS):
+        if field_name not in payload:
+            continue
+        value = payload[field_name]
+        if not isinstance(value, str):
+            return field_name, _selector_field_raw_witness(value)
     return None
 
 
@@ -229,6 +254,16 @@ def _malformed_selector_note(op: LegalOperation) -> UKMalformedSelectorNote | No
                     raw_preview=note_text[:400],
                     field_name=field_name,
                     field_raw=reason,
+                )
+            string_shape_error = _selector_string_shape_error(payload)
+            if string_shape_error is not None:
+                field_name, field_raw = string_shape_error
+                return UKMalformedSelectorNote(
+                    prefix=prefix,
+                    reason=f"invalid_typed_shape:{field_name}_not_string",
+                    raw_preview=note_text[:400],
+                    field_name=field_name,
+                    field_raw=field_raw,
                 )
             break
     return None

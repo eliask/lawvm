@@ -1647,7 +1647,12 @@ def _table_child_list_statute(metadata: str | None) -> IRStatute:
 
 
 def _table_child_list_op(
-    *, source_row_number: object = "1", source_column_index: object = "3"
+    *,
+    source_row_number: object = "1",
+    source_column_index: object = "3",
+    anchor_kind: object = "paragraph",
+    anchor_label: object = "a",
+    insert_direction: object = "after",
 ) -> LegalOperation:
     return LegalOperation(
         op_id="uk-test-table-cell-child-list-metadata-residual",
@@ -1667,9 +1672,9 @@ def _table_child_list_op(
                 {
                     "source_table_row_number": source_row_number,
                     "source_table_column_index": source_column_index,
-                    "table_child_anchor_kind": "paragraph",
-                    "table_child_anchor_label": "a",
-                    "table_child_insert_direction": "after",
+                    "table_child_anchor_kind": anchor_kind,
+                    "table_child_anchor_label": anchor_label,
+                    "table_child_insert_direction": insert_direction,
                 }
             ),
         ),
@@ -1697,6 +1702,40 @@ def test_table_cell_child_list_insert_accounts_malformed_numeric_selector() -> N
     assert detail["reason_code"] == "invalid_numeric_selector_witness"
     assert detail["source_table_row_number_raw"] == "not-a-number"
     assert detail["source_table_column_index_raw"] == "3"
+    assert detail["strict_disposition"] == "block"
+
+
+@pytest.mark.parametrize(
+    ("field_name", "bad_value"),
+    (
+        ("table_child_anchor_kind", 9),
+        ("table_child_anchor_label", 7),
+        ("table_child_insert_direction", False),
+    ),
+)
+def test_table_cell_child_list_insert_blocks_coercive_string_witnesses(
+    field_name: str, bad_value: object
+) -> None:
+    op_kwargs = {field_name.removeprefix("table_child_"): bad_value}
+    op = _table_child_list_op(**op_kwargs)
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(
+        _table_child_list_statute(
+            '[{"label":"a","text":"leading rate;"}]'
+        ),
+        [op],
+        adjudications_out=adjudications,
+    )
+
+    assert replayed == _table_child_list_statute(
+        '[{"label":"a","text":"leading rate;"}]'
+    )
+    assert len(adjudications) == 1
+    detail = adjudications[0].detail
+    assert adjudications[0].kind == "uk_replay_malformed_provenance_selector"
+    assert detail["reason"] == f"invalid_typed_shape:{field_name}_not_string"
+    assert detail["selector_field"] == field_name
     assert detail["strict_disposition"] == "block"
 
 
