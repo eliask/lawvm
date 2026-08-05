@@ -467,8 +467,9 @@ class UKReplayScheduleListApplyMixin:
             return False
         match = matched_rows[0]
         insert_index = match.row_index if direction == "before" else match.row_index + 1
-        for row in payload_rows:
-            strip_uk_identity_attrs_recursive(row)
+        # ``IRNode`` is copy-on-write: keep the sanitized clones in the
+        # authorized payload rather than discarding the helper's return value.
+        payload_rows = [strip_uk_identity_attrs_recursive(row) for row in payload_rows]
         children = list(table.children)
         children[insert_index:insert_index] = payload_rows
         _replace_schedule_list_children_with_event(

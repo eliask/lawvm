@@ -2285,3 +2285,15 @@ guard-liveness path, and the existing 1,712-test schedule/replay shard cover
 the production and negative paths.  Source-generated operations are
 byte-identical; this closes a representation-regression seam rather than
 changing table placement semantics.
+
+### v177 copy-on-write table payloads retain identity stripping (2026-08-05)
+
+The table-row insertion, table-row replacement, and anchored schedule-table
+insertion lanes now retain the ``IRNode`` returned by
+``strip_uk_identity_attrs_recursive``.  The helper is copy-on-write after the
+mutable-IR migration, so discarding its return value let source ``eId``/``id``
+attributes cross into replayed rows and risk duplicate identity.  Replay now
+inserts/replaces sanitized clones while preserving the operation payload as
+evidence.  Synthetic full-path regressions cover all three lanes and assert
+that non-identity payload metadata and source payload immutability remain
+unchanged; placement and geometry semantics are otherwise byte-identical.

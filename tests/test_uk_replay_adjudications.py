@@ -702,6 +702,75 @@ def test_replay_uk_ops_emit_mutation_event_for_table_row_insert() -> None:
     assert event.reason_code == "source_owned_table_entry_selector"
 
 
+def test_replay_table_row_insert_strips_payload_identity_attrs_copy_on_write() -> None:
+    selector = {"selector_mode": "row_number", "direction": "after", "row_number": 1}
+    payload = IRNode(
+        kind=IRNodeKind.ROW,
+        attrs={"eId": "source-row", "id": "source-row-id", "source_marker": "keep"},
+        children=(
+            IRNode(
+                kind=IRNodeKind.CELL,
+                text="Inserted row.",
+                attrs={"eId": "source-cell", "id": "source-cell-id"},
+            ),
+        ),
+    )
+    op = LegalOperation(
+        op_id="uk-test-table-row-identity-strip",
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "159"), ("subsection", "5"))),
+        payload=payload,
+        source=_source(),
+        sequence=1,
+        provenance_tags=(f"table_row_insert_selector:{json.dumps(selector)}",),
+    )
+
+    replayed = replay_uk_ops(_table_cell_statute(), [op])
+
+    inserted = replayed.body.children[0].children[0].children[0].children[1]
+    assert inserted.attrs == {"source_marker": "keep"}
+    assert inserted.children[0].attrs == {}
+    # The operation payload remains untouched; replay owns sanitized clones.
+    assert payload.attrs["eId"] == "source-row"
+    assert payload.children[0].attrs["id"] == "source-cell-id"
+
+
+def test_replay_table_row_replace_strips_payload_identity_attrs_copy_on_write() -> None:
+    selector = {
+        "selector_mode": "relating_entries",
+        "relating_texts": ("The Welsh Ministers",),
+    }
+    payload = IRNode(
+        kind=IRNodeKind.ROW,
+        attrs={"eId": "replacement-row", "id": "replacement-row-id"},
+        children=(
+            IRNode(
+                kind=IRNodeKind.CELL,
+                text="Replacement row.",
+                attrs={"eId": "replacement-cell", "id": "replacement-cell-id"},
+            ),
+        ),
+    )
+    op = LegalOperation(
+        op_id="uk-test-table-row-replace-identity-strip",
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "159"), ("subsection", "5"))),
+        payload=payload,
+        source=_source(),
+        sequence=1,
+        provenance_tags=(f"table_row_replace_selector:{json.dumps(selector)}",),
+    )
+
+    replayed = replay_uk_ops(_table_cell_statute(), [op])
+
+    replaced = replayed.body.children[0].children[0].children[0].children[0]
+    assert replaced.attrs == {}
+    assert replaced.children[0].attrs.get("eId") is None
+    assert replaced.children[0].attrs.get("id") is None
+    assert payload.attrs["eId"] == "replacement-row"
+    assert payload.children[0].attrs["id"] == "replacement-cell-id"
+
+
 def test_replay_table_row_expansion_requires_typed_resolution_width(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
