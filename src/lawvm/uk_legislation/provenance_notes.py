@@ -106,18 +106,35 @@ _SELECTOR_ANCHOR_PAIR_FIELDS = frozenset(
     {"selected_column_anchor_texts", "selected_column_anchor_match_texts"}
 )
 
-# Table-cell child-list selectors use these strings as target/action carriers;
-# accepting a present scalar through ``str(...)`` would let a malformed JSON
-# value select a different child or insertion direction.
+# Selector carriers use these strings as target/action or source-witness
+# fields; accepting a present scalar through ``str(...)`` would let malformed
+# JSON select a different replay lane (or erase the type of the source claim).
+# The set is deliberately phase-local: these are the fields whose owning
+# selector families currently promise string values at the provenance waist.
 _SELECTOR_STRING_FIELDS = frozenset(
     {
+        "anchor",
+        "anchor_child_kind",
+        "anchor_child_label",
+        "anchor_text",
+        "connector_text",
         "direction",
         "entry_label",
+        "entry_carrier_family",
+        "heading_text",
+        "inserted_label",
+        "inserted_text",
         "match_scope",
         "match_text",
+        "placement_family",
+        "replacement_payload_form",
+        "replacement_text",
         "relation_scope",
         "relating_text",
         "row_index_mode",
+        "source_anchor_form",
+        "source_antecedent_id",
+        "source_antecedent_text",
         "source_deictic_antecedent_kind",
         "source_deictic_antecedent_id",
         "source_deictic_antecedent_text",
@@ -139,7 +156,11 @@ _SELECTOR_STRING_FIELDS = frozenset(
         "source_table_witness_id",
         "source_table_witness_text",
         "source_payload_mode",
+        "source_inserted_text",
+        "source_parent_instruction",
         "source_selector_mode",
+        "source_row_id",
+        "source_row_text",
         "selector_mode",
         "table_column_entry_action",
         "table_child_anchor_kind",
@@ -147,6 +168,13 @@ _SELECTOR_STRING_FIELDS = frozenset(
         "table_child_insert_direction",
     }
 )
+
+# Schedule-list repeal/replacement selectors carry several source-named
+# entries as arrays.  Replay used to stringify each member before resolving
+# it, so a numeric/boolean member could silently become a live anchor.  Keep
+# the list container and every member typed before the selector reaches the
+# schedule replay mixin.
+_SELECTOR_STRING_LIST_FIELDS = frozenset({"anchors", "replacement_texts"})
 
 
 def _selector_field_raw_witness(value: object) -> str:
@@ -211,7 +239,7 @@ def _selector_anchor_pair_shape_error(
 def _selector_string_shape_error(
     payload: dict[str, Any],
 ) -> tuple[str, str] | None:
-    """Return the first present table-child string field with wrong shape."""
+    """Return the first present selector string field with wrong shape."""
 
     for field_name in sorted(_SELECTOR_STRING_FIELDS):
         if field_name not in payload:
@@ -219,6 +247,23 @@ def _selector_string_shape_error(
         value = payload[field_name]
         if not isinstance(value, str):
             return field_name, _selector_field_raw_witness(value)
+    return None
+
+
+def _selector_string_list_shape_error(
+    payload: dict[str, Any],
+) -> tuple[str, str] | None:
+    """Return the first malformed selector list of source-named strings."""
+
+    for field_name in sorted(_SELECTOR_STRING_LIST_FIELDS):
+        if field_name not in payload:
+            continue
+        value = payload[field_name]
+        if not isinstance(value, (list, tuple)):
+            return field_name, "not_list"
+        for item in value:
+            if not isinstance(item, str):
+                return field_name, "item_not_string"
     return None
 
 
@@ -279,6 +324,16 @@ def _malformed_selector_note(op: LegalOperation) -> UKMalformedSelectorNote | No
             anchor_pair_shape_error = _selector_anchor_pair_shape_error(payload)
             if anchor_pair_shape_error is not None:
                 field_name, reason = anchor_pair_shape_error
+                return UKMalformedSelectorNote(
+                    prefix=prefix,
+                    reason=f"invalid_typed_shape:{field_name}_{reason}",
+                    raw_preview=note_text[:400],
+                    field_name=field_name,
+                    field_raw=reason,
+                )
+            string_list_shape_error = _selector_string_list_shape_error(payload)
+            if string_list_shape_error is not None:
+                field_name, reason = string_list_shape_error
                 return UKMalformedSelectorNote(
                     prefix=prefix,
                     reason=f"invalid_typed_shape:{field_name}_{reason}",

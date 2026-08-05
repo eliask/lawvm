@@ -2128,3 +2128,15 @@ boolean preimage witness can no longer cross through ``str(...)`` and name a
 different live cell; the existing blocking
 ``uk_replay_malformed_provenance_selector`` adjudication retains the field and
 bounded note. Valid source-owned preimage text remains unchanged.
+
+### v163 schedule-list selectors retain typed scalar and list provenance (2026-08-05)
+
+Schedule-list insertion, repeal, and replacement selectors now require their
+present action, anchor, placement, source-context, and payload-text carriers to
+remain strings at the provenance boundary. Plural ``anchors`` and
+``replacement_texts`` carriers must also be lists of strings. Numeric, boolean,
+or scalar/list-member values can no longer cross through ``str(...)`` and name
+a different schedule entry, insertion lane, or replacement payload; the
+existing blocking ``uk_replay_malformed_provenance_selector`` adjudication
+retains the field and bounded shape witness. Valid schedule-list and
+table-backed schedule selectors remain unchanged.

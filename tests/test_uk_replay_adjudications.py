@@ -1184,6 +1184,142 @@ def test_replay_blocks_coercive_table_preimage_text_witnesses(
     assert detail["strict_disposition"] == "block"
 
 
+@pytest.mark.parametrize(
+    ("field_name", "bad_value"),
+    (
+        ("anchor", 1),
+        ("anchor_text", 0),
+        ("connector_text", False),
+        ("direction", 2),
+        ("entry_carrier_family", 3),
+        ("heading_text", 4),
+        ("inserted_label", 5),
+        ("inserted_text", 6),
+        ("placement_family", 7),
+        ("replacement_payload_form", 8),
+        ("replacement_text", 9),
+        ("source_anchor_form", 10),
+        ("source_antecedent_id", 11),
+        ("source_antecedent_text", 12),
+        ("source_inserted_text", 13),
+        ("source_parent_id", 14),
+        ("source_parent_instruction", 15),
+        ("source_row_id", 16),
+        ("source_row_text", 17),
+    ),
+)
+def test_replay_blocks_coercive_schedule_string_witnesses(
+    field_name: str, bad_value: object
+) -> None:
+    """Schedule selectors must not stringify source/action string carriers."""
+
+    statute = IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Test Act",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="1",
+                children=(
+                    IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text="0"),
+                    IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text="Beta entry"),
+                ),
+            ),
+        ),
+    )
+    selector: dict[str, object] = {
+        "rule_id": "uk_effect_schedule_list_entry_insert",
+        "direction": "after",
+        "anchor_text": "0",
+        "inserted_text": "Inserted entry",
+        "target": "schedule:1",
+    }
+    selector[field_name] = bad_value
+    op = LegalOperation(
+        op_id=f"uk-test-coercive-schedule-string-{field_name}",
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("schedule", "1"),)),
+        payload=IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text="Inserted entry"),
+        source=_source(),
+        sequence=1,
+        provenance_tags=(f"schedule_list_entry_selector:{json.dumps(selector)}",),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(statute, [op], adjudications_out=adjudications)
+
+    assert replayed == statute
+    assert len(adjudications) == 1
+    detail = adjudications[0].detail
+    assert adjudications[0].kind == "uk_replay_malformed_provenance_selector"
+    assert detail["reason"] == f"invalid_typed_shape:{field_name}_not_string"
+    assert detail["selector_field"] == field_name
+    assert detail["selector_field_raw"] == str(bad_value)
+    assert detail["strict_disposition"] == "block"
+
+
+@pytest.mark.parametrize(
+    ("field_name", "bad_value", "reason"),
+    (
+        ("anchors", 0, "anchors_not_list"),
+        ("anchors", [False], "anchors_item_not_string"),
+        ("replacement_texts", 0, "replacement_texts_not_list"),
+        ("replacement_texts", [False], "replacement_texts_item_not_string"),
+    ),
+)
+def test_replay_blocks_coercive_schedule_string_lists(
+    field_name: str, bad_value: object, reason: str
+) -> None:
+    """Plural schedule anchors/replacements retain list and member types."""
+
+    selector: dict[str, object]
+    if field_name == "anchors":
+        action = StructuralAction.REPEAL
+        payload = None
+        prefix = "schedule_list_entry_repeal_selector:"
+        selector = {
+            "rule_id": "uk_effect_schedule_list_entry_repeal",
+            "anchors": ["0"],
+            "target": "schedule:1",
+        }
+    else:
+        action = StructuralAction.REPLACE
+        payload = IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text="Replacement entry")
+        prefix = "schedule_list_entry_replace_selector:"
+        selector = {
+            "rule_id": "uk_effect_schedule_list_entry_replace",
+            "anchor": "0",
+            "anchors": ["0"],
+            "replacement_text": "Replacement entry",
+            "replacement_texts": ["Replacement entry"],
+            "target": "schedule:1",
+        }
+    selector[field_name] = bad_value
+    op = LegalOperation(
+        op_id=f"uk-test-coercive-schedule-list-{field_name}-{reason}",
+        action=action,
+        target=LegalAddress(path=(("schedule", "1"),)),
+        payload=payload,
+        source=_source(),
+        sequence=1,
+        provenance_tags=(f"{prefix}{json.dumps(selector)}",),
+    )
+    statute = _schedule_entry_statute()
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(statute, [op], adjudications_out=adjudications)
+
+    assert replayed == statute
+    assert len(adjudications) == 1
+    detail = adjudications[0].detail
+    assert adjudications[0].kind == "uk_replay_malformed_provenance_selector"
+    assert detail["reason"] == f"invalid_typed_shape:{reason}"
+    assert detail["selector_field"] == field_name
+    assert detail["selector_field_raw"] == reason.removeprefix(f"{field_name}_")
+    assert detail["strict_disposition"] == "block"
+
+
 def test_replay_blocks_malformed_fragment_substitution_note() -> None:
     """A corrupt fragment carrier cannot disappear into the primary text path."""
 
