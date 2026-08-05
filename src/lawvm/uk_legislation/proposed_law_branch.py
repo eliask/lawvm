@@ -209,14 +209,18 @@ def build_uk_proposed_law_branch_payload_from_dict(
     specs = tuple(_spec_from_dict(item) for item in operations_data)
     return build_uk_proposed_law_branch_payload(
         source_artifact_id=_required_str(data, "source_artifact_id"),
-        title=str(data.get("title") or ""),
+        title=_optional_str(data, "title"),
         specs=specs,
-        branch_id=str(data.get("branch_id") or ""),
-        scenario_id=str(data.get("scenario_id") or "if_enacted_as_introduced"),
-        introduced_date=str(data.get("introduced_date") or ""),
-        legal_status=cast(LegalStatus, str(data.get("legal_status") or UNKNOWN_STATUS)),
-        failed_event_id=str(data.get("failed_event_id") or ""),
-        failed_date=str(data.get("failed_date") or ""),
+        branch_id=_optional_str(data, "branch_id"),
+        scenario_id=_optional_str(
+            data, "scenario_id", default="if_enacted_as_introduced"
+        ),
+        introduced_date=_optional_str(data, "introduced_date"),
+        legal_status=cast(
+            LegalStatus, _optional_str(data, "legal_status", default=UNKNOWN_STATUS)
+        ),
+        failed_event_id=_optional_str(data, "failed_event_id"),
+        failed_date=_optional_str(data, "failed_date"),
     )
 
 
@@ -299,9 +303,13 @@ def _spec_from_dict(data: Any) -> UKProposedLawOperationSpec:
         target_statute_id=_required_str(data, "target_statute_id"),
         target=_address_from_data(data.get("target_path")),
         action=StructuralAction(_required_str(data, "action")),
-        proposed_node=_node_from_dict(proposed_node_data) if proposed_node_data else None,
-        current_text=str(data.get("current_text") or ""),
-        proposed_text=str(data.get("proposed_text") or ""),
+        proposed_node=(
+            None
+            if proposed_node_data is None
+            else _node_from_dict(proposed_node_data)
+        ),
+        current_text=_optional_str(data, "current_text"),
+        proposed_text=_optional_str(data, "proposed_text"),
     )
 
 
@@ -313,7 +321,9 @@ def _address_from_data(data: Any) -> LegalAddress:
         if not isinstance(item, Sequence) or isinstance(item, str) or len(item) != 2:
             raise ValueError("target_path entries must be [kind, label] pairs")
         kind, label = item
-        parts.append((str(kind), str(label)))
+        if not isinstance(kind, str) or not isinstance(label, str):
+            raise ValueError("target_path pair members must be strings")
+        parts.append((kind, label))
     if not parts:
         raise ValueError("target_path must be non-empty")
     return LegalAddress(path=tuple(parts))
@@ -324,8 +334,8 @@ def _node_from_dict(data: Any) -> IRNode:
         raise ValueError("proposed_node must be an object")
     return IRNode(
         kind=IRNodeKind(_required_str(data, "kind")),
-        label=str(data.get("label") or ""),
-        text=str(data.get("text") or ""),
+        label=_optional_str(data, "label"),
+        text=_optional_str(data, "text"),
     )
 
 
@@ -333,6 +343,19 @@ def _required_str(data: Mapping[str, Any], key: str) -> str:
     value = data.get(key)
     if not isinstance(value, str) or not value:
         raise ValueError(f"{key} must be a non-empty string")
+    return value
+
+
+def _optional_str(
+    data: Mapping[str, Any], key: str, *, default: str = ""
+) -> str:
+    """Read an optional JSON string without changing a present value's type."""
+
+    value = data.get(key)
+    if value is None:
+        return default
+    if not isinstance(value, str):
+        raise ValueError(f"{key} must be a string")
     return value
 
 
