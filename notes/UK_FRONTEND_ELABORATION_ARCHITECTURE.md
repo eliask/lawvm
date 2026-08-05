@@ -2597,3 +2597,15 @@ residual with a bounded witness.  The existing payload-shape residual remains
 distinct for malformed sibling payloads; valid connector-tail patches and
 inserts are unchanged, while malformed compatibility carriers cannot crash,
 coerce an address, or emit a partial patch-and-insert pair.
+
+### v205 single-label carriers fail closed (2026-08-05)
+
+The single-label after-paragraph lowerer now validates its carrier before
+recording the lowering observation or constructing a sibling insert.  A
+non-mapping carrier or missing/non-string ``section``, ``subsection``, or
+``anchor_label`` produces a blocking
+``uk_effect_after_paragraph_insert_single_label_carrier_shape_rejected``
+residual with a bounded witness.  The existing payload-shape residual remains
+distinct for malformed paragraph payloads; valid source rows are unchanged,
+while malformed compatibility carriers cannot crash or synthesize a sibling
+anchor through string coercion.

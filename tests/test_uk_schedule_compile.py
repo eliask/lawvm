@@ -3145,6 +3145,7 @@ def test_compile_after_paragraph_single_label_rejects_malformed_payload(
             "section": "103",
             "subsection": "4",
             "anchor_label": "aa",
+            "anchor_target": "section:103/subsection:4/paragraph:aa",
             "payload": payload,
         },
     )
@@ -3172,6 +3173,99 @@ def test_compile_after_paragraph_single_label_rejects_malformed_payload(
         "unknown_payload_kind",
         "payload_kind_granularity_mismatch",
     }
+
+
+@pytest.mark.parametrize(
+    ("single_label_carrier", "reason_code"),
+    [
+        ([], "malformed_carrier_shape"),
+        (
+            {
+                "section": "103",
+                "subsection": "4",
+                "payload": {
+                    "kind": "paragraph",
+                    "label": "ab",
+                    "text": "payload",
+                    "target_ref": "s. 103(4)(ab)",
+                },
+            },
+            "malformed_carrier_field",
+        ),
+        (
+            {
+                "section": "103",
+                "subsection": 4,
+                "anchor_label": "aa",
+                "payload": {
+                    "kind": "paragraph",
+                    "label": "ab",
+                    "text": "payload",
+                    "target_ref": "s. 103(4)(ab)",
+                },
+            },
+            "malformed_carrier_field",
+        ),
+    ],
+)
+def test_compile_after_paragraph_single_label_rejects_malformed_carrier(
+    monkeypatch: pytest.MonkeyPatch,
+    single_label_carrier: object,
+    reason_code: str,
+) -> None:
+    """Malformed single-label carriers cannot mint a sibling operation."""
+
+    extracted_el = ET.fromstring(
+        f"""
+        <P3 xmlns="{_LEG_NS}" id="schedule-4-paragraph-3-malformed-carrier">
+          <Pnumber>b</Pnumber>
+          <Text>b after paragraph (aa) insert— ab malformed carrier.</Text>
+        </P3>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_after_paragraph_single_label_malformed_carrier",
+        effect_type="inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2014-08-01",
+        affected_uri="/id/ukpga/1992/8/section/103/subsection/4/paragraph/ab",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="1992",
+        affected_number="8",
+        affected_provisions="s. 103(4)(ab)",
+        affecting_uri="/id/nisr/2012/413",
+        affecting_class="NorthernIrelandStatutoryRule",
+        affecting_year="2012",
+        affecting_number="413",
+        affecting_provisions="Sch. 4 para. 3(b)",
+        affecting_title="Test Amendment Rules",
+        affected_title="Social Security Administration (Northern Ireland) Act 1992",
+    )
+    monkeypatch.setattr(
+        effect_compiler_mod,
+        "_source_after_paragraph_insert_single_label",
+        lambda **_kwargs: single_label_carrier,
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert ops == []
+    rejection = next(
+        row
+        for row in lowering_records
+        if row["rule_id"]
+        == "uk_effect_after_paragraph_insert_single_label_carrier_shape_rejected"
+    )
+    assert rejection["blocking"] is True
+    assert rejection["reason_code"] == reason_code
+    assert len(rejection["carrier_witness"]) <= 400
 
 
 def test_split_metadata_provisions_carries_active_subsection_context() -> None:

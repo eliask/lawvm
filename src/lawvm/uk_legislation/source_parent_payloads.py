@@ -44,6 +44,9 @@ UK_AFTER_PARAGRAPH_INSERT_LABELLED_SERIES_PAYLOAD_SHAPE_REJECTED_RULE_ID = (
 UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_RULE_ID = (
     "uk_effect_after_paragraph_insert_single_label_lowered"
 )
+UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_CARRIER_SHAPE_REJECTED_RULE_ID = (
+    "uk_effect_after_paragraph_insert_single_label_carrier_shape_rejected"
+)
 UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_PAYLOAD_SHAPE_REJECTED_RULE_ID = (
     "uk_effect_after_paragraph_insert_single_label_payload_shape_rejected"
 )
