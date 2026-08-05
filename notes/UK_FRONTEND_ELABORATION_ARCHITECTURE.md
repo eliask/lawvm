@@ -2083,3 +2083,12 @@ live table preimage; malformed pairs produce the existing blocking
 ``uk_replay_malformed_provenance_selector`` adjudication with the field and
 shape witness. Empty typed lists remain the table resolver's ordinary semantic
 ``invalid_selector`` case, and valid source-owned anchors are unchanged.
+
+### v158 table-child selector strings retain typed provenance (2026-08-05)
+
+Table-cell child-list insertion selectors now require their present anchor kind,
+anchor label, and insertion direction fields to remain strings at the
+provenance boundary. Numeric or boolean carriers can no longer cross through
+``str(...)`` and select a different child or action direction; the existing
+blocking ``uk_replay_malformed_provenance_selector`` adjudication retains the
+field witness. Valid ordered-list child insertions remain unchanged.
