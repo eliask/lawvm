@@ -2526,3 +2526,15 @@ replacement is emitted, so malformed compatibility carriers cannot crash, turn
 non-string values into legal addresses, or leave a partially emitted replace
 set.  Existing paragraph/item source forms and the distinct unknown-kind
 residual remain unchanged.
+
+### v199 definition-child substitution carriers fail closed (2026-08-05)
+
+The source-owned definition-child structural substitution lowerer now validates
+its carrier, replacement payload, and nested roman-child sequence before
+constructing the replacement item.  Missing/non-string identity fields,
+non-mapping or missing payloads, malformed child sequences, and malformed child
+labels/texts produce a blocking
+``uk_effect_definition_child_structural_substitution_payload_shape_rejected``
+residual with a bounded witness.  The valid source grammar remains byte-stable;
+malformed compatibility carriers can no longer become a guessed item or
+subparagraph tree through ``str`` coercion or tuple iteration.

@@ -22,6 +22,9 @@ UK_DEFINITION_CHILD_STRUCTURAL_INSERT_BEFORE_TAIL_CONNECTOR_RULE_ID = (
 UK_DEFINITION_CHILD_STRUCTURAL_SUBSTITUTION_RULE_ID = (
     "uk_effect_definition_child_structural_substitution_lowered"
 )
+UK_DEFINITION_CHILD_STRUCTURAL_SUBSTITUTION_PAYLOAD_SHAPE_REJECTED_RULE_ID = (
+    "uk_effect_definition_child_structural_substitution_payload_shape_rejected"
+)
 
 _AFTER_PARAGRAPH_DEFINITION_CHILD_INSERT_RE = re.compile(
     r"^\s*after\s+(?:sub-?paragraph|paragraph)\s+\((?P<anchor>[a-z][a-z0-9]*)\),?\s+"

@@ -17634,6 +17634,111 @@ def test_compile_definition_child_structural_substitution_replaces_scoped_child(
     ]
 
 
+@pytest.mark.parametrize(
+    ("carrier", "reason_code"),
+    [
+        ([], "malformed_carrier_shape"),
+        (
+            {
+                "section": "177",
+                "subsection": "6",
+                "definition_term": "foreign satellite service",
+                "child_label": "a",
+                "tail_connector": "or",
+                "target_ref": "s. 177(6)",
+                "payload": None,
+            },
+            "malformed_payload_shape",
+        ),
+        (
+            {
+                "section": "177",
+                "subsection": "6",
+                "definition_term": "foreign satellite service",
+                "child_label": "a",
+                "tail_connector": "or",
+                "target_ref": "s. 177(6)",
+                "payload": {"text": "replacement", "children": None},
+            },
+            "malformed_child_sequence",
+        ),
+        (
+            {
+                "section": "177",
+                "subsection": "6",
+                "definition_term": "foreign satellite service",
+                "child_label": "a",
+                "tail_connector": "or",
+                "target_ref": "s. 177(6)",
+                "payload": {"text": "replacement", "children": ("not-a-child",)},
+            },
+            "malformed_child_shape",
+        ),
+        (
+            {
+                "section": "177",
+                "subsection": "6",
+                "definition_term": "foreign satellite service",
+                "child_label": "a",
+                "tail_connector": "or",
+                "target_ref": "s. 177(6)",
+                "payload": {
+                    "text": "replacement",
+                    "children": ({"label": "i"},),
+                },
+            },
+            "malformed_child_field",
+        ),
+    ],
+)
+def test_compile_definition_child_structural_substitution_rejects_malformed_carrier(
+    monkeypatch: pytest.MonkeyPatch,
+    carrier: object,
+    reason_code: str,
+) -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P1 xmlns="{_LEG_NS}" id="definition-child-malformed-carrier">
+          <Pnumber>1</Pnumber>
+          <Text>1 In section 177 of the Broadcasting Act 1990, in subsection (6), in the definition of “foreign satellite service”, for paragraph (a) (including the “or” at the end) substitute— a a replacement, or .</Text>
+        </P1>
+        """
+    )
+    effect = dc_replace(
+        _minimal_uk_effect(
+            "uk_test_definition_child_structural_substitution_malformed_carrier",
+            affecting_provisions="Sch. 1 para. 1",
+            affected_provisions="s. 177(6)",
+        ),
+        effect_type="words substituted",
+    )
+    monkeypatch.setattr(
+        effect_compiler_mod,
+        "source_definition_child_structural_substitution",
+        lambda **_kwargs: carrier,
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert ops == []
+    rejection = next(
+        row
+        for row in lowering_records
+        if row["rule_id"]
+        == "uk_effect_definition_child_structural_substitution_payload_shape_rejected"
+    )
+    assert rejection["blocking"] is True
+    assert rejection["phase"] == "lowering"
+    assert rejection["reason_code"] == reason_code
+    assert rejection["owner_phase"] == "typed_elaboration"
+
+
 def test_compile_postpositive_definition_child_repeal_uses_bounded_selector() -> None:
     extracted_el = ET.fromstring(
         f"""
