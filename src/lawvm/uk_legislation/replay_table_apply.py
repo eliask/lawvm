@@ -67,6 +67,30 @@ _TABLE_CELL_FIRST_SUBPARAGRAPH_RE = re.compile(
 _TABLE_CELL_SUBPARAGRAPH_SPLIT_RE = re.compile(r"(\n{4,})")
 
 
+def _uk_selector_integer(raw: object) -> int | None:
+    """Decode a source selector integer without coercive truthy defaults."""
+
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return raw
+    if not isinstance(raw, str):
+        return None
+    normalized = raw.strip()
+    if not normalized or _UNSIGNED_INT_RE.fullmatch(normalized) is None:
+        return None
+    try:
+        return int(normalized)
+    except ValueError:
+        return None
+
+
+def _uk_selector_raw_witness(raw: object) -> str:
+    """Return a bounded selector witness for a missing or malformed value."""
+
+    return "<missing>" if raw is None else str(raw)[:120]
+
+
 class _TableCellParagraphSubstitutionResult(NamedTuple):
     cell: IRNode
     applied: bool
@@ -649,12 +673,31 @@ class UKReplayTableApplyMixin:
                 ),
             )
             return False
-        try:
-            after_column_index = int(selector.get("after_column_index") or 0)
-            before_column_index = int(selector.get("before_column_index") or 0)
-        except (TypeError, ValueError):
-            after_column_index = 0
-            before_column_index = 0
+        raw_after_column_index = selector.get("after_column_index")
+        raw_before_column_index = selector.get("before_column_index")
+        after_column_index = _uk_selector_integer(raw_after_column_index)
+        before_column_index = _uk_selector_integer(raw_before_column_index)
+        if after_column_index is None or before_column_index is None:
+            _append_uk_replay_adjudication(
+                self.adjudications_out,
+                kind=_UK_REPLAY_TABLE_COLUMN_INSERT_UNRESOLVED_RULE_ID,
+                message="UK replay rejected a table-column insertion with malformed numeric boundary witnesses.",
+                op=op,
+                detail=uk_replay_blocking_action_target_detail(
+                    op,
+                    target,
+                    selector=dict(selector),
+                    reason_code="invalid_numeric_selector_witness",
+                    after_column_index_raw=_uk_selector_raw_witness(
+                        raw_after_column_index
+                    ),
+                    before_column_index_raw=_uk_selector_raw_witness(
+                        raw_before_column_index
+                    ),
+                    family="source_table_elaboration",
+                ),
+            )
+            return False
         if after_column_index < 1 or before_column_index != after_column_index + 1:
             reason = "invalid_selector"
             detail: dict[str, Any] = {}

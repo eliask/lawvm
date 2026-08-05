@@ -1241,6 +1241,49 @@ def test_replay_accounts_malformed_table_row_replace_column_index() -> None:
     assert adjudications[0].detail["strict_disposition"] == "block"
 
 
+def test_replay_accounts_malformed_table_column_insert_indices() -> None:
+    """Column-boundary witnesses remain visible instead of defaulting to zero."""
+
+    selector = {
+        "rule_id": "uk_effect_table_column_insert",
+        "selector_mode": "between_columns",
+        "after_column_index": "not-an-integer",
+        "before_column_index": 2,
+        "source_payload_mode": "single_column_table",
+        "payload_row_count": 1,
+        "allow_implicit_subsection_one_table": True,
+    }
+    op = LegalOperation(
+        op_id="uk-test-malformed-table-column-insert-indices",
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "159"), ("subsection", "5"))),
+        payload=IRNode(
+            kind=IRNodeKind.TABLE,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.ROW,
+                    children=(IRNode(kind=IRNodeKind.CELL, text="Inserted"),),
+                ),
+            ),
+        ),
+        source=_source(),
+        sequence=1,
+        provenance_tags=(f"table_column_insert_selector:{json.dumps(selector)}",),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(_table_cell_statute(), [op], adjudications_out=adjudications)
+
+    assert replayed == _table_cell_statute()
+    assert len(adjudications) == 1
+    assert adjudications[0].kind == "uk_replay_table_column_insert_unresolved"
+    detail = adjudications[0].detail
+    assert detail["reason_code"] == "invalid_numeric_selector_witness"
+    assert detail["after_column_index_raw"] == "not-an-integer"
+    assert detail["before_column_index_raw"] == "2"
+    assert detail["strict_disposition"] == "block"
+
+
 def _table_child_list_statute(metadata: str | None) -> IRStatute:
     cell_attrs = (
         {"source_ordered_list_units_json": metadata}
