@@ -72478,8 +72478,31 @@ def test_compile_after_section_subsection_range_insert_requires_contiguous_paylo
     )
 
 
-def test_compile_after_section_subsection_range_rejects_missing_payload_source(
+@pytest.mark.parametrize(
+    ("range_carrier", "expected_rule", "reason_code"),
+    [
+        (
+            {
+                "rule_id": "uk_effect_after_section_subsection_range_insert_block_amendment_lowered",
+                "section": "14",
+                "anchor_label": "4",
+                "payload_labels": ("4A", "4B"),
+            },
+            "uk_effect_after_section_subsection_range_insert_payload_shape_rejected",
+            "missing_extracted_source",
+        ),
+        (
+            [],
+            "uk_effect_after_section_subsection_range_insert_carrier_shape_rejected",
+            "malformed_carrier_shape",
+        ),
+    ],
+)
+def test_compile_after_section_subsection_range_rejects_malformed_carrier_or_source(
     monkeypatch: pytest.MonkeyPatch,
+    range_carrier: object,
+    expected_rule: str,
+    reason_code: str,
 ) -> None:
     effect = UKEffectRecord(
         effect_id="uk_test_after_section_subsection_range_missing_payload_source",
@@ -72502,12 +72525,7 @@ def test_compile_after_section_subsection_range_rejects_missing_payload_source(
     monkeypatch.setattr(
         effect_compiler_mod,
         "_source_after_section_subsection_range_insert_block_amendment",
-        lambda **_kwargs: {
-            "rule_id": "uk_effect_after_section_subsection_range_insert_block_amendment_lowered",
-            "section": "14",
-            "anchor_label": "4",
-            "payload_labels": ("4A", "4B"),
-        },
+        lambda **_kwargs: range_carrier,
     )
     lowering_records: list[dict[str, Any]] = []
 
@@ -72522,12 +72540,14 @@ def test_compile_after_section_subsection_range_rejects_missing_payload_source(
     rejection = next(
         row
         for row in lowering_records
-        if row["rule_id"]
-        == "uk_effect_after_section_subsection_range_insert_payload_shape_rejected"
+        if row["rule_id"] == expected_rule
     )
     assert rejection["blocking"] is True
-    assert rejection["reason_code"] == "missing_extracted_source"
-    assert rejection["at_end_single"] is False
+    assert rejection["reason_code"] == reason_code
+    if expected_rule.endswith("payload_shape_rejected"):
+        assert rejection["at_end_single"] is False
+    else:
+        assert len(rejection["carrier_witness"]) <= 400
 
 
 def test_compile_at_end_section_subsection_insert_block_amendment() -> None:
