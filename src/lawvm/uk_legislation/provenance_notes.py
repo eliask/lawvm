@@ -97,6 +97,15 @@ _SELECTOR_BOOLEAN_FIELDS = frozenset(
     }
 )
 
+# Selected-column table insertion carries one typed ``[column, anchor]`` pair
+# per source-named column. The replay resolver historically called ``str`` on
+# the anchor member, which let a numeric/boolean/object carrier silently name a
+# different live preimage. Keep this shape check at the provenance waist so a
+# malformed pair cannot acquire replay authority downstream.
+_SELECTOR_ANCHOR_PAIR_FIELDS = frozenset(
+    {"selected_column_anchor_texts", "selected_column_anchor_match_texts"}
+)
+
 
 def _selector_field_raw_witness(value: object) -> str:
     """Return a bounded witness for a malformed selector field."""
@@ -122,6 +131,38 @@ def _selector_boolean_shape_error(
         value = payload[field_name]
         if not isinstance(value, bool):
             return field_name, _selector_field_raw_witness(value)
+    return None
+
+
+def _selector_anchor_pair_shape_error(
+    payload: dict[str, Any],
+) -> tuple[str, str] | None:
+    """Return the first malformed selected-column anchor pair.
+
+    Column indices retain the legacy integer/digit-string carrier accepted by
+    the table resolver; anchor text itself must already be a string. Empty
+    lists remain a typed-but-semantic error owned by the table selector, while
+    malformed members are blocked here before any ``str(...)`` normalization.
+    """
+
+    for field_name in sorted(_SELECTOR_ANCHOR_PAIR_FIELDS):
+        if field_name not in payload:
+            continue
+        value = payload[field_name]
+        if not isinstance(value, (list, tuple)):
+            return field_name, "not_list"
+        for item in value:
+            if not isinstance(item, (list, tuple)) or len(item) != 2:
+                return field_name, "item_not_pair"
+            column_index, anchor = item
+            if isinstance(column_index, bool) or not isinstance(
+                column_index, (int, str)
+            ):
+                return field_name, "column_index_not_integer"
+            if isinstance(column_index, str) and not column_index.strip().isdigit():
+                return field_name, "column_index_not_integer"
+            if not isinstance(anchor, str):
+                return field_name, "anchor_not_string"
     return None
 
 
@@ -178,6 +219,16 @@ def _malformed_selector_note(op: LegalOperation) -> UKMalformedSelectorNote | No
                     raw_preview=note_text[:400],
                     field_name=field_name,
                     field_raw=field_raw,
+                )
+            anchor_pair_shape_error = _selector_anchor_pair_shape_error(payload)
+            if anchor_pair_shape_error is not None:
+                field_name, reason = anchor_pair_shape_error
+                return UKMalformedSelectorNote(
+                    prefix=prefix,
+                    reason=f"invalid_typed_shape:{field_name}_{reason}",
+                    raw_preview=note_text[:400],
+                    field_name=field_name,
+                    field_raw=reason,
                 )
             break
     return None
