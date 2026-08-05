@@ -2574,3 +2574,14 @@ blocking
 residual with a bounded witness.  Valid range payloads remain source-scoped and
 byte-stable; malformed carriers cannot coerce a target or partially widen the
 repeal range.
+
+### v203 definition-child range fragments fail closed (2026-08-05)
+
+The same-label definition-child range lowerer now validates its target reference,
+ordered fragment sequence, and every source/replacement witness field before
+emitting child text patches.  Non-mapping carriers, malformed fragment
+sequences, and missing/non-string fragment fields produce a blocking
+``uk_effect_definition_child_range_substitution_payload_shape_rejected``
+residual with a bounded witness.  Valid range substitutions remain bounded to
+their source-named definition children; malformed carriers cannot coerce a
+preimage or replacement into replay authority.

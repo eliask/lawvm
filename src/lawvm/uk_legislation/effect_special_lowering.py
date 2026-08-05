@@ -28,6 +28,7 @@ from lawvm.uk_legislation.source_nested_renumber import (
 )
 from lawvm.uk_legislation.source_definition_fragments import (
     UK_DEFINITION_CHILD_RANGE_SUBSTITUTION_RULE_ID,
+    UK_DEFINITION_CHILD_RANGE_SUBSTITUTION_PAYLOAD_SHAPE_REJECTED_RULE_ID,
 )
 from lawvm.uk_legislation.source_definition_structural_insert import (
     UK_DEFINITION_CHILD_STRUCTURAL_INSERT_BEFORE_TAIL_CONNECTOR_RULE_ID,
@@ -1277,14 +1278,121 @@ def lower_uk_definition_child_range_substitution(
     extracted_el: Optional[ET._Element],
     extracted_text: Optional[str],
     sequence: int,
-    definition_child_range: dict[str, Any],
+    definition_child_range: Mapping[str, Any],
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     lowering_rejections_out: Optional[list[dict[str, Any]]],
 ) -> list[LegalOperation]:
     """Lower same-label definition-child range substitutions into child rewrites."""
     rule_id = UK_DEFINITION_CHILD_RANGE_SUBSTITUTION_RULE_ID
-    fragments = tuple(definition_child_range["fragments"])
+    def _reject_payload_shape(
+        reason_code: str,
+        reason: str,
+        detail: dict[str, Any],
+    ) -> list[LegalOperation]:
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_DEFINITION_CHILD_RANGE_SUBSTITUTION_PAYLOAD_SHAPE_REJECTED_RULE_ID,
+            family="definition_entry_elaboration",
+            reason_code=reason_code,
+            reason=reason,
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={"carrier_witness": str(definition_child_range)[:400], **detail},
+        )
+        return []
+
+    if not isinstance(definition_child_range, Mapping):
+        return _reject_payload_shape(
+            "malformed_carrier_shape",
+            (
+                "The source-proved definition-child range carrier was not a mapping; "
+                "no child text patches may be synthesized."
+            ),
+            {"carrier_type": type(definition_child_range).__name__},
+        )
+    target_ref = definition_child_range.get("target_ref")
+    if not isinstance(target_ref, str) or not target_ref.strip():
+        return _reject_payload_shape(
+            "malformed_carrier_field",
+            (
+                "The source-proved definition-child range carrier carried a missing "
+                "or non-string target reference; no parent scope may be coerced."
+            ),
+            {
+                "carrier_field": "target_ref",
+                "carrier_field_type": type(target_ref).__name__,
+                "carrier_field_witness": str(target_ref)[:400],
+            },
+        )
+    try:
+        target = _parse_affected_target(target_ref)
+    except (TypeError, ValueError) as exc:
+        return _reject_payload_shape(
+            "malformed_target_reference",
+            (
+                "The source-proved definition-child range target reference could not "
+                "be converted to a LegalAddress."
+            ),
+            {
+                "target_ref_witness": target_ref[:400],
+                "exception_type": type(exc).__name__,
+                "exception": str(exc),
+            },
+        )
+    fragments_raw = definition_child_range.get("fragments")
+    if not isinstance(fragments_raw, (list, tuple)) or not fragments_raw:
+        return _reject_payload_shape(
+            "malformed_fragment_sequence",
+            (
+                "The source-proved definition-child range carrier lacked a non-empty "
+                "ordered fragment sequence; no child patch set may be invented."
+            ),
+            {
+                "fragments_type": type(fragments_raw).__name__,
+                "fragments_witness": str(fragments_raw)[:400],
+            },
+        )
+    for fragment_index, fragment in enumerate(fragments_raw):
+        if not isinstance(fragment, Mapping):
+            return _reject_payload_shape(
+                "malformed_fragment_shape",
+                (
+                    "A source-proved definition-child range fragment was not a "
+                    "mapping; no text patch may be synthesized."
+                ),
+                {
+                    "fragment_index": fragment_index,
+                    "fragment_type": type(fragment).__name__,
+                    "fragment_witness": str(fragment)[:400],
+                },
+            )
+        for field_name in (
+            "original",
+            "replacement",
+            "source_definition_term",
+            "source_child_label",
+            "rule_id",
+        ):
+            field_value = fragment.get(field_name)
+            if not isinstance(field_value, str) or not field_value.strip():
+                return _reject_payload_shape(
+                    "malformed_fragment_field",
+                    (
+                        "A source-proved definition-child range fragment carried a "
+                        f"missing or non-string {field_name!r} field; replay "
+                        "authority must remain withheld from the malformed patch."
+                    ),
+                    {
+                        "fragment_index": fragment_index,
+                        "fragment_field": field_name,
+                        "fragment_field_type": type(field_value).__name__,
+                        "fragment_field_witness": str(field_value)[:400],
+                        "fragment_witness": str(fragment)[:400],
+                    },
+                )
+    fragments = tuple(fragments_raw)
     _append_uk_effect_lowering_observation(
         lowering_rejections_out,
         rule_id=rule_id,
@@ -1311,7 +1419,6 @@ def lower_uk_definition_child_range_substitution(
         effective=effect_witness.applicability.effective_date or "",
         raw_text=extraction_witness.extracted_text,
     )
-    target = _parse_affected_target(str(definition_child_range["target_ref"]))
     ops: list[LegalOperation] = []
     for index, fragment in enumerate(fragments):
         text_patch = TextPatchSpec(
