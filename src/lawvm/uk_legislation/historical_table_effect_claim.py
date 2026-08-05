@@ -226,6 +226,21 @@ class HistoricalTableSourceWitness:
         }
 
 
+def _strict_recovery_column(item: dict[str, Any], field_name: str) -> int:
+    """Decode one persisted source/live column index without coercion."""
+
+    value = item.get(field_name)
+    # This JSON carrier crosses the evidence/overlay boundary. A numeric
+    # string or boolean is not the typed source/live correspondence it claims
+    # to be; converting either here would make a malformed authored row look
+    # executable.
+    if type(value) is not int:
+        raise ValueError(
+            f"source_table_column_recovery.{field_name} must be an integer"
+        )
+    return value
+
+
 def claim_from_dict(row: Any) -> HistoricalTableEffectClaim:
     get = row.get
     raw_recovery = get("source_table_column_recovery")
@@ -238,16 +253,18 @@ def claim_from_dict(row: Any) -> HistoricalTableEffectClaim:
                 raise ValueError(
                     "source_table_column_recovery entries must be objects"
                 )
+
             try:
                 parsed_recovery.append(
                     UKSourceTableColumnRecovery(
-                        source_column=int(item["source_column"]),
-                        live_column=int(item["live_column"]),
+                        source_column=_strict_recovery_column(item, "source_column"),
+                        live_column=_strict_recovery_column(item, "live_column"),
                     )
                 )
             except (KeyError, TypeError, ValueError) as exc:
                 raise ValueError(
-                    "source_table_column_recovery entry is malformed"
+                    "source_table_column_recovery entry is malformed: "
+                    f"{exc}"
                 ) from exc
         recovery = tuple(parsed_recovery)
     else:

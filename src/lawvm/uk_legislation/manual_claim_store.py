@@ -138,6 +138,9 @@ MANUAL_CLAIM_STORE_CLAIMS_FIELD_MISSING = "uk_manual_claim_store_claims_field_mi
 MANUAL_CLAIM_STORE_CLAIMS_FIELD_NOT_LIST = "uk_manual_claim_store_claims_field_not_list"
 MANUAL_CLAIM_STORE_ROW_NOT_OBJECT = "uk_manual_claim_store_row_not_object"
 MANUAL_CLAIM_STORE_UNKNOWN_CLAIM_KIND = "uk_manual_claim_store_unknown_claim_kind"
+MANUAL_CLAIM_STORE_DESERIALIZATION_ERROR = (
+    "uk_manual_claim_store_deserialization_error"
+)
 
 
 def uk_manual_claims_enabled() -> bool:
@@ -399,7 +402,25 @@ def buckets_from_rows(
             )
             continue
         deserialize = _BUCKET_DESERIALIZER[bucket]
-        getattr(loaded, bucket).append(deserialize(row_mapping))
+        try:
+            claim = deserialize(row_mapping)
+        except (KeyError, TypeError, ValueError) as exc:
+            # A recognized kind with a malformed typed carrier is still an
+            # input unit. Park it as evidence rather than dropping it or
+            # aborting the entire statute's claim load; valid neighbouring
+            # claims must remain available to their later validation gates.
+            loaded.store_residuals.append(
+                ManualClaimStoreResidual(
+                    statute_id=statute_id,
+                    source_path=source_label,
+                    reason_code=MANUAL_CLAIM_STORE_DESERIALIZATION_ERROR,
+                    raw_preview=repr(row_mapping)[:400],
+                    row_index=row_index,
+                    detail=f"{type(exc).__name__}: {str(exc)[:300]}",
+                )
+            )
+            continue
+        getattr(loaded, bucket).append(claim)
     return loaded
 
 
