@@ -2222,3 +2222,13 @@ existing blocking ``uk_replay_malformed_provenance_selector`` adjudication
 retains the field and bounded shape witness. Legacy comma-separated digit
 strings for ``column_indices`` remain accepted, and valid source/live pairs are
 unchanged.
+
+### v172 selector identity and alias-kind carriers retain string shape (2026-08-05)
+
+The provenance boundary now validates the selector ``rule_id`` and the
+source-table alias-kind collection. A numeric or boolean rule marker can no
+longer be stringified into an unrelated selector identity, and a scalar alias
+kind can no longer be expanded into character witnesses in replay evidence;
+the existing blocking ``uk_replay_malformed_provenance_selector`` adjudication
+retains the offending field and bounded shape witness. Valid selector rule IDs
+and source-owned alias-kind lists remain unchanged.

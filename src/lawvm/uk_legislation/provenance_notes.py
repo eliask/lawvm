@@ -149,6 +149,7 @@ _SELECTOR_STRING_FIELDS = frozenset(
         "replacement_text",
         "relation_scope",
         "relating_text",
+        "rule_id",
         "row_index_mode",
         "source_anchor_form",
         "source_anchor_normalized_text",
@@ -226,6 +227,7 @@ _SELECTOR_STRING_LIST_FIELDS = frozenset(
         "replacement_texts",
         "row_anchor_texts",
         "source_payload_entries",
+        "source_table_alias_kinds",
     }
 )
 
