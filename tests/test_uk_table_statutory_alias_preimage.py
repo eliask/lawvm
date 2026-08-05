@@ -502,16 +502,37 @@ def test_source_citation_prefix_alias_rejects_a_different_label() -> None:
 
 
 @pytest.mark.parametrize(
-    ("field_name", "bad_value"),
+    ("field_name", "bad_value", "reason"),
     (
-        ("source_table_alias_rule_id", 7),
-        ("source_table_alias_match_mode", False),
-        ("source_table_alias_match_stem", 234),
-        ("source_table_alias_match_context", 35),
+        (
+            "source_table_alias_rule_id",
+            7,
+            "invalid_typed_shape:source_table_alias_rule_id_not_string",
+        ),
+        (
+            "source_table_alias_match_mode",
+            False,
+            "invalid_typed_shape:source_table_alias_match_mode_not_string",
+        ),
+        (
+            "source_table_alias_match_stem",
+            234,
+            "invalid_typed_shape:source_table_alias_match_stem_not_string",
+        ),
+        (
+            "source_table_alias_match_context",
+            35,
+            "invalid_typed_shape:source_table_alias_match_context_not_string",
+        ),
+        (
+            "source_table_alias_kinds",
+            42,
+            "invalid_typed_shape:source_table_alias_kinds_not_list",
+        ),
     ),
 )
 def test_alias_replay_blocks_coercive_witness_strings(
-    field_name: str, bad_value: object
+    field_name: str, bad_value: object, reason: str
 ) -> None:
     selector_overrides: dict[str, object] = {
         "source_table_alias_rule_id": _RULE_ID,
@@ -538,7 +559,7 @@ def test_alias_replay_blocks_coercive_witness_strings(
     assert len(adjudications) == 1
     detail = adjudications[0].detail
     assert adjudications[0].kind == "uk_replay_malformed_provenance_selector"
-    assert detail["reason"] == f"invalid_typed_shape:{field_name}_not_string"
+    assert detail["reason"] == reason
     assert detail["selector_field"] == field_name
     assert detail["strict_disposition"] == "block"
 

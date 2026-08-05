@@ -1426,6 +1426,7 @@ def test_replay_blocks_coercive_historical_table_selector_carriers(
         ("source_live_column_recovery_rule_id", 5),
         ("source_table_entry_group_column_rule_id", 6),
         ("table_column_entry_action", 4),
+        ("rule_id", 7),
     ),
 )
 def test_replay_blocks_coercive_table_routing_witnesses(
