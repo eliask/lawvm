@@ -2461,3 +2461,12 @@ operations.  A missing or unknown kind remains a blocking
 with the bounded value witness; it can no longer be coerced into a paragraph
 and thereby cross a parent/child granularity boundary.  Existing subsection
 paragraph and schedule item source forms retain their prior operations.
+
+### v193 labelled-series anchor patch kinds fail closed (2026-08-05)
+
+The labelled-series source parser now carries an explicit
+``append_text_end`` or ``replace_final_full_stop`` anchor-patch kind.  The
+lowerer rejects a missing or unknown kind as a blocking
+``uk_effect_after_paragraph_insert_labelled_series_anchor_patch_kind_rejected``
+residual before emitting either the punctuation patch or structural siblings;
+it no longer silently selects append semantics for a malformed carrier.
