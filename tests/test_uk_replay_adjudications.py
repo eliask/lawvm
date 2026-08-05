@@ -1264,6 +1264,91 @@ def test_replay_blocks_coercive_table_geometry_string_lists(
 
 @pytest.mark.parametrize(
     ("field_name", "bad_value"),
+    (("claim_id", 0), ("section_label", 1), ("source_sha256", False)),
+)
+def test_replay_blocks_coercive_historical_table_selector_strings(
+    field_name: str, bad_value: object
+) -> None:
+    """Historical table claims must retain their source-pinned string keys."""
+
+    selector: dict[str, object] = {
+        "rule_id": "uk_historical_table_chain_substitution_replay",
+        "claim_id": "historical-claim",
+        "section_label": "1",
+        "source_sha256": "a" * 64,
+        "expected_table_count": 1,
+    }
+    selector[field_name] = bad_value
+    op = LegalOperation(
+        op_id=f"uk-test-coercive-historical-table-{field_name}",
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(("section", "1"), ("subsection", "table"))
+        ),
+        payload=IRNode(
+            kind=IRNodeKind.TABLE,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.ROW,
+                    children=(IRNode(kind=IRNodeKind.CELL, text="Replacement"),),
+                ),
+            ),
+        ),
+        source=_source(),
+        sequence=1,
+        provenance_tags=(
+            f"historical_table_replace_selector:{json.dumps(selector)}",
+        ),
+    )
+    statute = IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="table",
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.TABLE,
+                                    children=(
+                                        IRNode(
+                                            kind=IRNodeKind.ROW,
+                                            children=(
+                                                IRNode(kind=IRNodeKind.CELL, text="Existing"),
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(statute, [op], adjudications_out=adjudications)
+
+    assert replayed == statute
+    assert len(adjudications) == 1
+    detail = adjudications[0].detail
+    assert adjudications[0].kind == "uk_replay_malformed_provenance_selector"
+    assert detail["reason"] == f"invalid_typed_shape:{field_name}_not_string"
+    assert detail["selector_field"] == field_name
+    assert detail["selector_field_raw"] == str(bad_value)
+    assert detail["strict_disposition"] == "block"
+
+
+@pytest.mark.parametrize(
+    ("field_name", "bad_value"),
     (
         ("selector_mode", 1),
         ("source_payload_mode", False),
