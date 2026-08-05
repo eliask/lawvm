@@ -60,6 +60,7 @@ both paths emit nothing.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Optional
 
@@ -228,27 +229,47 @@ class SourceFeedReconciliationClaimValidation:
         return row
 
 
-def claim_from_dict(row: Any) -> SourceFeedReconciliationClaim:
+def _claim_string_field(
+    row: Mapping[str, object],
+    field_name: str,
+    *,
+    default: str = "",
+) -> str:
+    """Decode one authored source/feed scalar without string coercion."""
+
+    if field_name not in row:
+        return default
+    value = row[field_name]
+    if not isinstance(value, str):
+        raise ValueError(
+            f"source/feed reconciliation claim field {field_name!r} must be a "
+            f"string; got {type(value).__name__}"
+        )
+    return value
+
+
+def claim_from_dict(row: Mapping[str, object]) -> SourceFeedReconciliationClaim:
     """Build a claim carrier from a mapping row.
 
     This is a plain deserializer; it does not validate — call
     ``validate_source_feed_reconciliation_claim``.
     """
-    get = row.get
+    if not isinstance(row, Mapping):
+        raise ValueError("source/feed reconciliation claim row must be an object")
     return SourceFeedReconciliationClaim(
-        claim_id=str(get("claim_id") or ""),
-        claim_kind=str(get("claim_kind") or ""),
-        statute_id=str(get("statute_id") or ""),
-        effect_id=str(get("effect_id") or ""),
-        effect_type=str(get("effect_type") or ""),
-        source_named_target=str(get("source_named_target") or ""),
-        feed_named_target=str(get("feed_named_target") or ""),
-        resolved_target_eid=str(get("resolved_target_eid") or ""),
-        reconciliation_basis=str(get("reconciliation_basis") or ""),
-        source_snippet=str(get("source_snippet") or ""),
-        rationale=str(get("rationale") or ""),
-        claimant=str(get("claimant") or ""),
-        claim_status=str(get("claim_status") or "proposed"),
+        claim_id=_claim_string_field(row, "claim_id"),
+        claim_kind=_claim_string_field(row, "claim_kind"),
+        statute_id=_claim_string_field(row, "statute_id"),
+        effect_id=_claim_string_field(row, "effect_id"),
+        effect_type=_claim_string_field(row, "effect_type"),
+        source_named_target=_claim_string_field(row, "source_named_target"),
+        feed_named_target=_claim_string_field(row, "feed_named_target"),
+        resolved_target_eid=_claim_string_field(row, "resolved_target_eid"),
+        reconciliation_basis=_claim_string_field(row, "reconciliation_basis"),
+        source_snippet=_claim_string_field(row, "source_snippet"),
+        rationale=_claim_string_field(row, "rationale"),
+        claimant=_claim_string_field(row, "claimant"),
+        claim_status=_claim_string_field(row, "claim_status", default="proposed"),
     )
 
 
