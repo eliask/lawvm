@@ -2140,3 +2140,15 @@ a different schedule entry, insertion lane, or replacement payload; the
 existing blocking ``uk_replay_malformed_provenance_selector`` adjudication
 retains the field and bounded shape witness. Valid schedule-list and
 table-backed schedule selectors remain unchanged.
+
+### v164 table geometry selectors retain typed anchor and context collections (2026-08-05)
+
+Table-row geometry selectors now require present entry labels, source-anchor and
+source-context markers, carrier metadata, and payload-shape witnesses to remain
+strings at the provenance boundary. ``relating_texts``, ``row_anchor_texts``,
+and ``source_payload_entries`` must also be lists of strings. Numeric, boolean,
+or malformed collection members can no longer cross through ``str(...)`` and
+select a different live row/table; the existing blocking
+``uk_replay_malformed_provenance_selector`` adjudication retains the field and
+bounded shape witness. Valid table-row insert/replace and source-context lanes
+remain unchanged.

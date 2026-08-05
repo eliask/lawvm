@@ -1085,6 +1085,186 @@ def test_replay_blocks_coercive_selected_column_anchor_witnesses(
 @pytest.mark.parametrize(
     ("field_name", "bad_value"),
     (
+        ("anchor_entry_label", 0),
+        ("source_anchor_normalized_text", 1),
+        ("source_anchor_rule_id", False),
+        ("source_anchor_text", 2),
+        ("source_context", 3),
+        ("source_context_rule_id", 4),
+        ("source_construct_rule_id", 5),
+        ("source_column_preservation_rule_id", 6),
+        ("source_payload_element_id", 7),
+        ("source_payload_shape", 8),
+        ("source_reference_group_act", 9),
+        ("source_reference_group_text", 10),
+        ("source_sibling_id", 11),
+        ("source_sibling_label", 12),
+        ("source_table_section", 13),
+        ("table_carrier_rule_id", 14),
+        ("table_carrier_source", 15),
+        ("table_column_text_action", 16),
+        ("table_label", 17),
+        ("original_target", 18),
+        ("preimage_mode", 19),
+    ),
+)
+def test_replay_blocks_coercive_table_geometry_string_witnesses(
+    field_name: str, bad_value: object
+) -> None:
+    """Table geometry/source-context strings must retain their typed shape."""
+
+    selector: dict[str, object] = {
+        "rule_id": "uk_effect_table_entry_row_insert",
+        "selector_mode": "relating_entry",
+        "direction": "after",
+        "column_index": 1,
+        "entry_index": 1,
+        "relating_text": "0",
+        "source_payload_mode": "single_table_row",
+        "source_names_table": True,
+        "target": "section:1",
+    }
+    selector[field_name] = bad_value
+    op = LegalOperation(
+        op_id=f"uk-test-coercive-table-geometry-{field_name}",
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "1"),)),
+        payload=IRNode(
+            kind=IRNodeKind.ROW,
+            children=(IRNode(kind=IRNodeKind.CELL, text="Inserted row"),),
+        ),
+        source=_source(),
+        sequence=1,
+        provenance_tags=(f"table_row_insert_selector:{json.dumps(selector)}",),
+    )
+    statute = IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.TABLE,
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.ROW,
+                                    children=(IRNode(kind=IRNodeKind.CELL, text="0"),),
+                                ),
+                                IRNode(
+                                    kind=IRNodeKind.ROW,
+                                    children=(IRNode(kind=IRNodeKind.CELL, text="Beta"),),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(statute, [op], adjudications_out=adjudications)
+
+    assert replayed == statute
+    assert len(adjudications) == 1
+    detail = adjudications[0].detail
+    assert adjudications[0].kind == "uk_replay_malformed_provenance_selector"
+    assert detail["reason"] == f"invalid_typed_shape:{field_name}_not_string"
+    assert detail["selector_field"] == field_name
+    assert detail["selector_field_raw"] == str(bad_value)
+    assert detail["strict_disposition"] == "block"
+
+
+@pytest.mark.parametrize(
+    ("field_name", "bad_value", "reason"),
+    (
+        ("relating_texts", [False], "relating_texts_item_not_string"),
+        ("row_anchor_texts", [0], "row_anchor_texts_item_not_string"),
+        ("source_payload_entries", [False], "source_payload_entries_item_not_string"),
+    ),
+)
+def test_replay_blocks_coercive_table_geometry_string_lists(
+    field_name: str, bad_value: object, reason: str
+) -> None:
+    """Table row-anchor/source-payload collections retain string members."""
+
+    selector: dict[str, object] = {
+        "rule_id": "uk_effect_table_entry_row_insert",
+        "selector_mode": "relating_entry",
+        "direction": "after",
+        "column_index": 1,
+        "entry_index": 1,
+        "relating_text": "0",
+        "source_payload_mode": "single_table_row",
+        "source_names_table": True,
+        "target": "section:1",
+        "row_anchor_texts": ["0"],
+        "source_payload_entries": ["payload"],
+    }
+    selector[field_name] = bad_value
+    op = LegalOperation(
+        op_id=f"uk-test-coercive-table-geometry-list-{field_name}",
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "1"),)),
+        payload=IRNode(
+            kind=IRNodeKind.ROW,
+            children=(IRNode(kind=IRNodeKind.CELL, text="Inserted row"),),
+        ),
+        source=_source(),
+        sequence=1,
+        provenance_tags=(f"table_row_insert_selector:{json.dumps(selector)}",),
+    )
+    statute = IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.TABLE,
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.ROW,
+                                    children=(IRNode(kind=IRNodeKind.CELL, text="0"),),
+                                ),
+                                IRNode(
+                                    kind=IRNodeKind.ROW,
+                                    children=(IRNode(kind=IRNodeKind.CELL, text="Beta"),),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(statute, [op], adjudications_out=adjudications)
+
+    assert replayed == statute
+    assert len(adjudications) == 1
+    detail = adjudications[0].detail
+    assert adjudications[0].kind == "uk_replay_malformed_provenance_selector"
+    assert detail["reason"] == f"invalid_typed_shape:{reason}"
+    assert detail["selector_field"] == field_name
+    assert detail["selector_field_raw"] == "item_not_string"
+    assert detail["strict_disposition"] == "block"
+
+
+@pytest.mark.parametrize(
+    ("field_name", "bad_value"),
+    (
         ("selector_mode", 1),
         ("source_payload_mode", False),
         ("direction", 2),
