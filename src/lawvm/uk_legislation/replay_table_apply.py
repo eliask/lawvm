@@ -1591,12 +1591,34 @@ class UKReplayTableApplyMixin:
             )
             return False
         if str(selector.get("selector_mode") or "") == "relating_entry_column":
+            source_column_index = row_span.source_column_index
+            if source_column_index is None:
+                _append_uk_replay_adjudication(
+                    self.adjudications_out,
+                    kind=_UK_REPLAY_TABLE_ENTRY_ROW_REPLACE_UNRESOLVED_RULE_ID,
+                    message=(
+                        "UK replay could not carry the authorized source table "
+                        "column through the row-replacement resolver."
+                    ),
+                    op=op,
+                    detail=uk_replay_blocking_action_target_detail(
+                        op,
+                        target,
+                        selector=dict(selector),
+                        reason_code="missing_typed_source_column",
+                        column_index_raw=_uk_selector_raw_witness(
+                            selector.get("column_index")
+                        ),
+                        family="source_table_elaboration",
+                    ),
+                )
+                return False
             column_result = _source_column_row_replacement_rows(
                 table=row_span.table,
                 start_index=row_span.start_index,
                 end_index=row_span.end_index,
                 replacement_rows=replacement_rows,
-                column_index=int(selector.get("column_index") or 0),
+                column_index=source_column_index,
             )
             if column_result.reason_code or not column_result.rows:
                 _append_uk_replay_adjudication(
