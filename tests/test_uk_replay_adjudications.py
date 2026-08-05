@@ -1263,13 +1263,22 @@ def test_replay_blocks_coercive_table_geometry_string_lists(
 
 
 @pytest.mark.parametrize(
-    ("field_name", "bad_value"),
-    (("claim_id", 0), ("section_label", 1), ("source_sha256", False)),
+    ("field_name", "bad_value", "reason"),
+    (
+        ("claim_id", 0, "invalid_typed_shape:claim_id_not_string"),
+        ("section_label", 1, "invalid_typed_shape:section_label_not_string"),
+        ("source_sha256", False, "invalid_typed_shape:source_sha256_not_string"),
+        (
+            "expected_table_count",
+            True,
+            "invalid_typed_shape:expected_table_count_not_integer",
+        ),
+    ),
 )
-def test_replay_blocks_coercive_historical_table_selector_strings(
-    field_name: str, bad_value: object
+def test_replay_blocks_coercive_historical_table_selector_carriers(
+    field_name: str, bad_value: object, reason: str
 ) -> None:
-    """Historical table claims must retain their source-pinned string keys."""
+    """Historical table claims must retain typed source-pinned selector keys."""
 
     selector: dict[str, object] = {
         "rule_id": "uk_historical_table_chain_substitution_replay",
@@ -1341,7 +1350,7 @@ def test_replay_blocks_coercive_historical_table_selector_strings(
     assert len(adjudications) == 1
     detail = adjudications[0].detail
     assert adjudications[0].kind == "uk_replay_malformed_provenance_selector"
-    assert detail["reason"] == f"invalid_typed_shape:{field_name}_not_string"
+    assert detail["reason"] == reason
     assert detail["selector_field"] == field_name
     assert detail["selector_field_raw"] == str(bad_value)
     assert detail["strict_disposition"] == "block"
@@ -1644,6 +1653,83 @@ def test_replay_blocks_coercive_schedule_anchor_ordinal(bad_value: object) -> No
     assert detail["selector_field"] == "anchor_ordinal"
     assert detail["selector_field_raw"] == str(bad_value)
     assert detail["strict_disposition"] == "block"
+
+
+def test_replay_accepts_legacy_historical_table_count_string() -> None:
+    """The historical ``"1"`` count compatibility carrier remains valid."""
+
+    selector = {
+        "rule_id": "uk_historical_table_chain_substitution_replay",
+        "claim_id": "historical-claim",
+        "section_label": "1",
+        "expected_table_count": "1",
+    }
+    op = LegalOperation(
+        op_id="uk-test-legacy-historical-table-count",
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(("section", "1"), ("subsection", "table"))
+        ),
+        payload=IRNode(
+            kind=IRNodeKind.TABLE,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.ROW,
+                    children=(IRNode(kind=IRNodeKind.CELL, text="Replacement"),),
+                ),
+            ),
+        ),
+        source=_source(),
+        sequence=1,
+        provenance_tags=(
+            f"historical_table_replace_selector:{json.dumps(selector)}",
+        ),
+    )
+    statute = IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="table",
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.TABLE,
+                                    children=(
+                                        IRNode(
+                                            kind=IRNodeKind.ROW,
+                                            children=(
+                                                IRNode(
+                                                    kind=IRNodeKind.CELL,
+                                                    text="Existing",
+                                                ),
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(statute, [op], adjudications_out=adjudications)
+
+    table = replayed.body.children[0].children[0].children[0]
+    assert table.children[0].children[0].text == "Replacement"
+    assert [adj.kind for adj in adjudications] == [
+        "uk_replay_historical_table_chain_substitution_applied"
+    ]
+    assert adjudications[0].detail["claim_id"] == "historical-claim"
 
 
 def test_replay_blocks_malformed_fragment_substitution_note() -> None:

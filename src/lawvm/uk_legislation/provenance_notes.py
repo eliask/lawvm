@@ -97,12 +97,13 @@ _SELECTOR_BOOLEAN_FIELDS = frozenset(
     }
 )
 
-# ``anchor_ordinal`` is a source-owned disambiguator: when an anchor matches
-# more than one live schedule entry, this value selects the one that replay may
-# mutate.  JSON booleans must not cross this waist as integers (``bool`` is an
-# ``int`` subclass in Python), and the replay lane emits this field as a JSON
-# integer rather than a digit-string compatibility carrier.
-_SELECTOR_INTEGER_FIELDS = frozenset({"anchor_ordinal"})
+# These source-owned counters gate selector resolution or a physical-table
+# claim. JSON booleans must not cross this waist as integers (``bool`` is an
+# ``int`` subclass in Python). ``expected_table_count`` retains the historical
+# literal ``"1"`` compatibility carrier accepted by its replay comparison;
+# other fields are emitted and consumed as JSON integers.
+_SELECTOR_INTEGER_FIELDS = frozenset({"anchor_ordinal", "expected_table_count"})
+_SELECTOR_INTEGER_STRING_COMPAT_FIELDS = frozenset({"expected_table_count"})
 
 # Selected-column table insertion carries one typed ``[column, anchor]`` pair
 # per source-named column. The replay resolver historically called ``str`` on
@@ -257,7 +258,13 @@ def _selector_integer_shape_error(
         if field_name not in payload:
             continue
         value = payload[field_name]
-        if isinstance(value, bool) or not isinstance(value, int):
+        if isinstance(value, bool) or (
+            not isinstance(value, int)
+            and not (
+                field_name in _SELECTOR_INTEGER_STRING_COMPAT_FIELDS
+                and value == "1"
+            )
+        ):
             return field_name, _selector_field_raw_witness(value)
     return None
 
