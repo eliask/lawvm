@@ -22,6 +22,7 @@ import ast
 import csv
 import concurrent.futures
 import json
+import multiprocessing as mp
 import os
 import sys
 from collections import defaultdict
@@ -66,6 +67,21 @@ def _frontier_reports_dir() -> Path:
     d = _data_dir() / "frontier_reports"
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def _frontier_pool_kwargs() -> Dict[str, Any]:
+    """Use inherited fork workers when available in constrained Unix runs.
+
+    Python 3.14's default forkserver needs a broker Unix socket.  Sandboxed
+    benchmark/frontier invocations can deny that socket even though ordinary
+    fork workers are available.  FI's benchmark runner uses the same explicit
+    context; keeping this choice local preserves the default on platforms
+    without fork while making the production frontier lane runnable here.
+    """
+
+    if "fork" in mp.get_all_start_methods():
+        return {"mp_context": mp.get_context("fork")}
+    return {}
 
 
 # ---------------------------------------------------------------------------
@@ -274,7 +290,10 @@ def _run_oracle_checks_parallel(
     total = len(sids)
     done = 0
 
-    with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as executor:
+    with concurrent.futures.ProcessPoolExecutor(
+        max_workers=workers,
+        **_frontier_pool_kwargs(),
+    ) as executor:
         futs = {executor.submit(_classify_one_sync, sid, mode): sid for sid in sids}
         for fut in concurrent.futures.as_completed(futs):
             sid = futs[fut]
@@ -393,7 +412,10 @@ def _run_score_refresh_parallel(
     total = len(sids)
     done = 0
 
-    with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as executor:
+    with concurrent.futures.ProcessPoolExecutor(
+        max_workers=workers,
+        **_frontier_pool_kwargs(),
+    ) as executor:
         futs = {executor.submit(_score_one_sync, sid, mode): sid for sid in sids}
         for fut in concurrent.futures.as_completed(futs):
             sid = futs[fut]
