@@ -1866,3 +1866,15 @@ and the claim remains visible to the loader/compile evidence path without
 reaching the table-row gate. Existing non-table claims retain their historical
 column default because that field is not semantically consumed for their
 container shape.
+
+### v138 rewrite-witness shape coercion is rejected (2026-08-05)
+
+The rewrite-witness decoder now checks present typed fields before rehydration:
+numeric sequence/occurrence values must remain integers, applicability flags
+must remain booleans, nested witness objects must remain objects, and list/pair
+carriers may not collapse into defaults or character-wise coercions. A
+malformed sidecar emits the existing blocking
+``uk_replay_malformed_rewrite_witness_provenance`` adjudication with a stable
+field-specific reason, so the generic operation path cannot acquire authority
+from a shape that lost its typed evidence. Omitted legacy optional fields retain
+their established defaults; valid serialized witnesses remain unchanged.
