@@ -401,3 +401,45 @@ def test_invalid_stored_claim_rejected_by_validator(
         )
     ]
     assert rejected, "invalid claim must be recorded as rejected, not applied"
+
+
+def test_malformed_table_row_column_witness_is_retained_and_rejected(
+    tmp_path: Path, patched_pipeline
+) -> None:
+    """The loader must not turn a malformed table claim into column one."""
+    bad = _appropriate_place_dict()
+    bad.update(
+        {
+            "claim_id": "ap-bad-table-column",
+            "container_kind": "table_row",
+            "position_kind": "preceding_sibling",
+            "preceding_sibling_eid": "existing row",
+            "relating_column_index": "not-an-integer",
+        }
+    )
+    write_manual_claims_for_statute(_STATUTE, [bad], store_dir=tmp_path)
+    loaded = load_manual_claims_for_statute(
+        _STATUTE, store_dir=tmp_path, enabled=True
+    )
+    assert loaded.total_claims() == 1
+    claim = loaded.appropriate_place_claims[0]
+    assert claim.relating_column_index == 0
+    assert claim.relating_column_index_raw == "not-an-integer"
+
+    diags: list[dict] = []
+    ops = patched_pipeline.compile_ops_for_statute(
+        _STATUTE,
+        archive=object(),
+        effect_diagnostics_out=diags,
+        **loaded.compile_kwargs(),
+    )
+
+    assert not _claim_insert_op_ids(ops)
+    rejected = [
+        diagnostic
+        for diagnostic in diags
+        if diagnostic.get("rule_id")
+        == "uk_appropriate_place_claim_rejected_numeric_witness"
+    ]
+    assert len(rejected) == 1
+    assert rejected[0]["relating_column_index_raw"] == "not-an-integer"

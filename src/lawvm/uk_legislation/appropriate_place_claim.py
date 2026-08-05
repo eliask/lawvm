@@ -117,6 +117,9 @@ CLAIM_REJECTED_SOURCE_MISMATCH_RULE_ID = (
     "uk_appropriate_place_claim_rejected_source_mismatch"
 )
 CLAIM_REJECTED_POSITION_RULE_ID = "uk_appropriate_place_claim_rejected_position"
+CLAIM_REJECTED_NUMERIC_WITNESS_RULE_ID = (
+    "uk_appropriate_place_claim_rejected_numeric_witness"
+)
 
 # Gate rule ids.
 APPROPRIATE_PLACE_INSERT_EMITTED_RULE_ID = (
@@ -241,6 +244,9 @@ class AppropriatePlaceInsertClaim:
     - ``alphabetical_index``: the explicit 0-based slot index into the target list
       (set when ``position_kind == alphabetical_index``).
     - ``claimant`` / ``claim_status``: provenance and lifecycle.
+    - ``relating_column_index_raw``: bounded source witness retained when a
+      persisted table-row claim carries a malformed or missing column index;
+      the validator rejects it before it can reach the table-row gate.
     """
 
     claim_id: str
@@ -259,9 +265,10 @@ class AppropriatePlaceInsertClaim:
     relating_column_index: int = 1
     claimant: str = ""
     claim_status: str = "proposed"
+    relating_column_index_raw: str = ""
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        row: dict[str, Any] = {
             "claim_id": self.claim_id,
             "claim_kind": self.claim_kind,
             "statute_id": self.statute_id,
@@ -279,6 +286,9 @@ class AppropriatePlaceInsertClaim:
             "claimant": self.claimant,
             "claim_status": self.claim_status,
         }
+        if self.relating_column_index_raw:
+            row["relating_column_index_raw"] = self.relating_column_index_raw
+        return row
 
 
 @dataclass(frozen=True, slots=True)
@@ -322,11 +332,37 @@ def claim_from_dict(row: Any) -> AppropriatePlaceInsertClaim:
         alphabetical_index = int(raw_index) if raw_index is not None else -1
     except (TypeError, ValueError):
         alphabetical_index = -1
+    container_kind = str(get("container_kind") or CONTAINER_LIST_ENTRY)
     raw_column = get("relating_column_index")
-    try:
-        relating_column_index = int(raw_column) if raw_column is not None else 1
-    except (TypeError, ValueError):
-        relating_column_index = 1
+    relating_column_index_raw = ""
+    if container_kind == CONTAINER_TABLE_ROW:
+        if raw_column is None:
+            relating_column_index = 0
+            relating_column_index_raw = "<missing>"
+        elif isinstance(raw_column, bool):
+            relating_column_index = 0
+            relating_column_index_raw = str(raw_column)[:400]
+        elif isinstance(raw_column, int):
+            relating_column_index = raw_column
+            if relating_column_index < 1:
+                relating_column_index_raw = str(raw_column)[:400]
+        elif isinstance(raw_column, str):
+            try:
+                relating_column_index = int(raw_column.strip())
+            except ValueError:
+                relating_column_index = 0
+                relating_column_index_raw = raw_column[:400]
+            else:
+                if relating_column_index < 1:
+                    relating_column_index_raw = raw_column[:400]
+        else:
+            relating_column_index = 0
+            relating_column_index_raw = str(raw_column)[:400]
+    else:
+        try:
+            relating_column_index = int(raw_column) if raw_column is not None else 1
+        except (TypeError, ValueError):
+            relating_column_index = 1
     return AppropriatePlaceInsertClaim(
         claim_id=str(get("claim_id") or ""),
         claim_kind=str(get("claim_kind") or ""),
@@ -340,8 +376,9 @@ def claim_from_dict(row: Any) -> AppropriatePlaceInsertClaim:
         preceding_sibling_eid=str(get("preceding_sibling_eid") or ""),
         following_sibling_eid=str(get("following_sibling_eid") or ""),
         alphabetical_index=alphabetical_index,
-        container_kind=str(get("container_kind") or CONTAINER_LIST_ENTRY),
+        container_kind=container_kind,
         relating_column_index=relating_column_index,
+        relating_column_index_raw=relating_column_index_raw,
         claimant=str(get("claimant") or ""),
         claim_status=str(get("claim_status") or "proposed"),
     )
@@ -409,6 +446,22 @@ def validate_appropriate_place_claim(
     }
 
     # 1. Schema.
+    if claim.relating_column_index_raw:
+        return AppropriatePlaceClaimValidation(
+            validated=False,
+            rule_id=CLAIM_REJECTED_NUMERIC_WITNESS_RULE_ID,
+            reason=(
+                "table_row claim carries a malformed or missing "
+                "relating_column_index witness; the claim cannot authorize "
+                "a table-row insertion"
+            ),
+            detail={
+                "claim_kind": claim.claim_kind,
+                "position_kind": claim.position_kind,
+                "relating_column_index_raw": claim.relating_column_index_raw,
+            },
+            **base,
+        )
     schema_error = _schema_error(claim)
     if schema_error:
         return AppropriatePlaceClaimValidation(

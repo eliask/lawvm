@@ -1854,3 +1854,15 @@ integers forward and cannot fall through to an unsafe ``int(...)`` conversion.
 The full schedule compiler and adjacent effect/replay shards cover the
 production-path rejection and a valid source-column list as the negative
 control.
+
+### v137 appropriate-place table claims retain malformed column witnesses (2026-08-05)
+
+Manual ``table_row`` appropriate-place claims no longer coerce a missing,
+non-integral, boolean, or non-positive ``relating_column_index`` to column 1.
+The deserializer carries a bounded ``relating_column_index_raw`` witness and
+sets the executable index to a non-authorizing sentinel; validation emits the
+distinct ``uk_appropriate_place_claim_rejected_numeric_witness`` diagnostic,
+and the claim remains visible to the loader/compile evidence path without
+reaching the table-row gate. Existing non-table claims retain their historical
+column default because that field is not semantically consumed for their
+container shape.
