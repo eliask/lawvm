@@ -197,9 +197,14 @@ _SEPARATE_COMMENCEMENT_CLAUSE_RE = compile_classifier_regex(
     classifier_id="fi.metadata.separate_commencement_clause",
 )
 # Parse-avoidance prefilter for the corpus-wide separate-commencement witness
-# scan. The typed extractor below can only emit witnesses from parenthesized
-# statute IDs, so sources without this byte shape cannot contribute rows.
+# scan. The list-witness branch of the typed extractor below emits
+# parenthesized statute IDs; the target-instrument branch has its own exact
+# ``lailla N/YYYY`` locator in the batched path.
 _PAREN_STATUTE_ID_BYTES_RE = re.compile(rb'\(\d{1,4}/\d{4}\)')
+# Bounded source-byte locator for the exact target-instrument-version form,
+# which cites a law as ``1184/2000`` without parentheses.  This is still only
+# a prefilter; the typed clause extractor owns the witness and its authority.
+_STATUTE_ID_BYTES_RE = re.compile(rb'(?<!\d)\d{1,4}/\d{4}(?!\d)')
 
 
 def _normalize_fi_parse_text(text: str) -> str:
@@ -1624,14 +1629,18 @@ def separate_commencement_law_witnesses_for_targets(
     )
     if not valid_targets:
         return {target: () for target in normalized_targets}
+    valid_target_years: dict[str, int] = {}
+    for target in valid_targets:
+        target_year = target_years[target]
+        if target_year is not None:
+            valid_target_years[target] = target_year
 
     from lawvm.finland.corpus import get_corpus
 
     corpus = get_corpus()
     min_source_year = min(
-        target_years[target]
+        valid_target_years[target]
         for target in valid_targets
-        if target_years[target] is not None
     )
     if isinstance(corpus, _BulkInternalScanSourceReader):
         source_rows = corpus.iter_source_bytes_for_internal_scan(
@@ -1650,6 +1659,25 @@ def separate_commencement_law_witnesses_for_targets(
     witnesses_by_target: dict[str, list[SeparateCommencementLawWitness]] = {
         target: [] for target in normalized_targets
     }
+    # The owning witness extractor below only accepts parenthesized statute
+    # identifiers.  Index the normalized identifier once so each source row
+    # is scanned for its actual cited IDs rather than compared against every
+    # pending target (the old loop was O(sources * targets)).
+    citation_to_targets: dict[str, tuple[str, ...]] = {}
+    citation_targets_mutable: dict[str, list[str]] = {}
+    for target in valid_targets:
+        citation = target_citations[target]
+        if citation is None:
+            continue
+        normalized_citation = _normalize_textual_statute_id(
+            citation.decode("ascii")
+        )
+        if normalized_citation is not None:
+            citation_targets_mutable.setdefault(normalized_citation, []).append(target)
+    citation_to_targets = {
+        citation: tuple(targets)
+        for citation, targets in citation_targets_mutable.items()
+    }
     for source_id, xml_bytes in source_rows:
         if (
             xml_bytes is None
@@ -1659,20 +1687,25 @@ def separate_commencement_law_witnesses_for_targets(
             )
         ):
             continue
-        matching_targets_list: list[str] = []
-        for target in valid_targets:
-            citation = target_citations[target]
-            if citation is None:
-                continue
-            if citation not in xml_bytes:
-                continue
-            if not _source_id_is_at_or_after_separate_commencement_target_year(
-                source_id,
-                target_years[target],
-            ):
-                continue
-            matching_targets_list.append(target)
-        matching_targets = tuple(matching_targets_list)
+        source_year = _statute_id_year_for_separate_commencement_scan(source_id)
+        if source_year is None:
+            continue
+        cited_targets: set[str] = set()
+        # lawvm-regex: bounded bytes locator only; the typed tree extractor
+        # below remains the owner of every separate-commencement witness.
+        # The locator covers both parenthesized list citations and the
+        # unparenthesized target-instrument-version citation form.
+        for match in _STATUTE_ID_BYTES_RE.finditer(xml_bytes):
+            raw_citation = match.group(0).decode("ascii")
+            normalized_citation = _normalize_textual_statute_id(raw_citation)
+            if normalized_citation is not None:
+                cited_targets.update(citation_to_targets.get(normalized_citation, ()))
+        matching_targets = tuple(
+            target
+            for target in valid_targets
+            if target in cited_targets
+            and source_year >= valid_target_years[target]
+        )
         if not matching_targets:
             continue
         tree = parse_corpus_xml(xml_bytes)
