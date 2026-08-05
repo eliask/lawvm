@@ -2021,3 +2021,14 @@ or stringified into a different claimed member set. The malformed row is parked
 by the manual-claim store's typed deserialization residual with its row index and
 bounded preview; valid neighbouring claims remain loadable, and the safe
 non-replayable range-resolution gate is unchanged.
+
+### v152 same-moment claims reject coercive act carriers (2026-08-05)
+
+Persisted ``same_moment_precedence`` claims now require every member of a
+list/tuple ``conflicting_affecting_acts`` carrier to already be a string. A
+numeric, boolean, or mapping member can no longer be stringified into a
+different conflict set before the exact-conflict validator runs. The documented
+single-act string compatibility shape remains normalized to a one-element
+tuple so the validator can issue its ordinary insufficient-conflict finding;
+malformed collection rows are instead parked as typed manual-store residuals,
+with valid neighbouring claims still available and no replay authority granted.

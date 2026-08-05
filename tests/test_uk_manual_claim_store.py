@@ -187,6 +187,23 @@ def test_loader_parks_malformed_range_member_carrier() -> None:
     assert "resolved_member_eids" in residual.detail
 
 
+def test_loader_parks_malformed_same_moment_act_carrier() -> None:
+    malformed = _same_moment_dict()
+    malformed["conflicting_affecting_acts"] = ["ukpga/2010/4", 8]
+    loaded = buckets_from_rows(
+        "ukpga/1988/1",
+        [_same_moment_dict(), malformed],
+    )
+
+    assert loaded.total_claims() == 1
+    assert len(loaded.same_moment_precedence_claims) == 1
+    assert len(loaded.store_residuals) == 1
+    residual = loaded.store_residuals[0]
+    assert residual.reason_code == MANUAL_CLAIM_STORE_DESERIALIZATION_ERROR
+    assert residual.row_index == 1
+    assert "conflicting_affecting_acts" in residual.detail
+
+
 def test_loader_accounts_malformed_rows_without_filtering_valid_claims(
     tmp_path: Path,
 ) -> None:

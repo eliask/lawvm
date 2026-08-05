@@ -154,6 +154,22 @@ def test_claim_from_dict_accepts_single_act_string() -> None:
     assert rebuilt.conflicting_affecting_acts == ("uksi/2005/894",)
 
 
+@pytest.mark.parametrize(
+    "bad_acts",
+    [
+        ["uksi/2005/894", 1806],
+        ["uksi/2005/894", True],
+        [{"act": "uksi/2005/894"}, "wsi/2005/1806"],
+    ],
+)
+def test_claim_from_dict_rejects_coercive_act_carriers(bad_acts: object) -> None:
+    row = _valid_claim(_welsh_si().affecting_act_id).to_dict()
+    row["conflicting_affecting_acts"] = bad_acts
+
+    with pytest.raises(ValueError, match="conflicting_affecting_acts"):
+        claim_from_dict(row)
+
+
 # ── Validator: detection surface ─────────────────────────────────────────────
 def test_conflicts_from_effects_surfaces_the_real_conflict() -> None:
     detected = conflicts_from_effects([_uk_si(), _welsh_si()])
