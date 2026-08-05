@@ -227,12 +227,22 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
             applicability["in_force_dates"], (list, tuple)
         ):
             return "invalid_typed_shape:in_force_dates_not_list"
+        in_force_dates = applicability.get("in_force_dates")
+        if isinstance(in_force_dates, (list, tuple)) and any(
+            not isinstance(value, str) for value in in_force_dates
+        ):
+            return "invalid_typed_shape:in_force_dates_entry_not_string"
 
     expansion_data = cast(dict[str, Any], data["target_expansion_witness"])
     if "expanded_refs" in expansion_data and not isinstance(
         expansion_data["expanded_refs"], (list, tuple)
     ):
         return "invalid_typed_shape:expanded_refs_not_list"
+    expanded_refs = expansion_data.get("expanded_refs")
+    if isinstance(expanded_refs, (list, tuple)) and any(
+        not isinstance(value, str) for value in expanded_refs
+    ):
+        return "invalid_typed_shape:expanded_refs_entry_not_string"
 
     text_rewrite_data = data.get("text_rewrite_witness")
     if text_rewrite_data is not None:

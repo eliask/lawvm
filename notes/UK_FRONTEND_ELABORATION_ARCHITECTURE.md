@@ -2032,3 +2032,13 @@ single-act string compatibility shape remains normalized to a one-element
 tuple so the validator can issue its ordinary insufficient-conflict finding;
 malformed collection rows are instead parked as typed manual-store residuals,
 with valid neighbouring claims still available and no replay authority granted.
+
+### v153 rewrite-witness collections reject coercive members (2026-08-05)
+
+The replay rewrite-witness shape gate now requires each persisted
+``in_force_dates`` and ``expanded_refs`` member to already be a string. A
+numeric, boolean, or mapping member can no longer become a different witness
+through the sidecar rehydrator's ``str(...)`` conversion. The full replay path
+blocks the operation with a typed ``uk_replay_malformed_rewrite_witness_provenance``
+adjudication; valid witness sidecars and their source-anchored recovery lanes
+remain unchanged.
