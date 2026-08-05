@@ -65,6 +65,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Optional, Sequence
 
@@ -73,6 +74,7 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.uk_legislation.effect_lowering_tail import (
     _looks_like_appropriate_place_insert_text,
 )
+from lawvm.uk_legislation.manual_claim_fields import uk_claim_string_field
 from lawvm.uk_legislation.phase_discipline import UK_PHASE_EFFECT_METADATA_FRONTEND
 from lawvm.uk_legislation.source_adjudication import (
     _looks_like_appropriate_place_definition_entry_insert_instruction,
@@ -332,8 +334,9 @@ def claim_from_dict(row: Any) -> AppropriatePlaceInsertClaim:
     This is a plain deserializer; it does not validate — call
     ``validate_appropriate_place_claim``.
     """
-    get = row.get
-    raw_index = get("alphabetical_index")
+    if not isinstance(row, Mapping):
+        raise ValueError("appropriate-place claim row must be an object")
+    raw_index = row.get("alphabetical_index")
     if raw_index is None:
         alphabetical_index = -1
         alphabetical_index_raw = ""
@@ -347,13 +350,15 @@ def claim_from_dict(row: Any) -> AppropriatePlaceInsertClaim:
         # production diagnostic path can account for the row.
         alphabetical_index = -1
         alphabetical_index_raw = str(raw_index)[:400]
-    persisted_index_raw = get("alphabetical_index_raw")
+    persisted_index_raw = row.get("alphabetical_index_raw")
     if persisted_index_raw not in (None, ""):
         # Preserve an already-witnessed malformed value across a store
         # round-trip (the executable index is the non-authorizing sentinel).
         alphabetical_index_raw = str(persisted_index_raw)[:400]
-    container_kind = str(get("container_kind") or CONTAINER_LIST_ENTRY)
-    raw_column = get("relating_column_index")
+    container_kind = uk_claim_string_field(
+        row, "container_kind", default=CONTAINER_LIST_ENTRY
+    )
+    raw_column = row.get("relating_column_index")
     relating_column_index_raw = ""
     if container_kind == CONTAINER_TABLE_ROW:
         if raw_column is None:
@@ -384,24 +389,24 @@ def claim_from_dict(row: Any) -> AppropriatePlaceInsertClaim:
         except (TypeError, ValueError):
             relating_column_index = 1
     return AppropriatePlaceInsertClaim(
-        claim_id=str(get("claim_id") or ""),
-        claim_kind=str(get("claim_kind") or ""),
-        statute_id=str(get("statute_id") or ""),
-        effect_id=str(get("effect_id") or ""),
-        target_list_eid=str(get("target_list_eid") or ""),
-        entry_label=str(get("entry_label") or ""),
-        entry_text=str(get("entry_text") or ""),
-        source_snippet=str(get("source_snippet") or ""),
-        position_kind=str(get("position_kind") or ""),
-        preceding_sibling_eid=str(get("preceding_sibling_eid") or ""),
-        following_sibling_eid=str(get("following_sibling_eid") or ""),
+        claim_id=uk_claim_string_field(row, "claim_id"),
+        claim_kind=uk_claim_string_field(row, "claim_kind"),
+        statute_id=uk_claim_string_field(row, "statute_id"),
+        effect_id=uk_claim_string_field(row, "effect_id"),
+        target_list_eid=uk_claim_string_field(row, "target_list_eid"),
+        entry_label=uk_claim_string_field(row, "entry_label"),
+        entry_text=uk_claim_string_field(row, "entry_text"),
+        source_snippet=uk_claim_string_field(row, "source_snippet"),
+        position_kind=uk_claim_string_field(row, "position_kind"),
+        preceding_sibling_eid=uk_claim_string_field(row, "preceding_sibling_eid"),
+        following_sibling_eid=uk_claim_string_field(row, "following_sibling_eid"),
         alphabetical_index=alphabetical_index,
         alphabetical_index_raw=alphabetical_index_raw,
         container_kind=container_kind,
         relating_column_index=relating_column_index,
         relating_column_index_raw=relating_column_index_raw,
-        claimant=str(get("claimant") or ""),
-        claim_status=str(get("claim_status") or "proposed"),
+        claimant=uk_claim_string_field(row, "claimant"),
+        claim_status=uk_claim_string_field(row, "claim_status", default="proposed"),
     )
 
 

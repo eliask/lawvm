@@ -46,9 +46,11 @@ would consume. M6 deliberately emits no overlay and mutates no base text.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+from lawvm.uk_legislation.manual_claim_fields import uk_claim_string_field
 from lawvm.uk_legislation.phase_discipline import UK_PHASE_EFFECT_METADATA_FRONTEND
 from lawvm.uk_legislation.source_adjudication import (
     _looks_like_amendment_program_inserted_anchor_instruction,
@@ -222,24 +224,31 @@ def claim_from_dict(row: Any) -> DeixisInApplicationClaim:
     This is a plain deserializer; it does not validate — call
     ``validate_deixis_in_application_claim``.
     """
-    get = row.get
+    if not isinstance(row, Mapping):
+        raise ValueError("deixis-in-application claim row must be an object")
     return DeixisInApplicationClaim(
-        claim_id=str(get("claim_id") or ""),
-        claim_kind=str(get("claim_kind") or ""),
-        statute_id=str(get("statute_id") or ""),
-        effect_id=str(get("effect_id") or ""),
-        affected_target=str(get("affected_target") or ""),
-        applying_instrument_id=str(get("applying_instrument_id") or ""),
-        deictic_provision_ref=str(get("deictic_provision_ref") or ""),
-        deictic_surface=str(get("deictic_surface") or ""),
-        source_snippet=str(get("source_snippet") or ""),
-        resolved_provision_eid=str(get("resolved_provision_eid") or ""),
-        resolution_basis=str(get("resolution_basis") or ""),
-        inserting_instrument_id=str(get("inserting_instrument_id") or ""),
-        inserting_amendment_ref=str(get("inserting_amendment_ref") or ""),
-        inserting_program_snippet=str(get("inserting_program_snippet") or ""),
-        claimant=str(get("claimant") or ""),
-        claim_status=str(get("claim_status") or "proposed"),
+        claim_id=uk_claim_string_field(row, "claim_id"),
+        claim_kind=uk_claim_string_field(row, "claim_kind"),
+        statute_id=uk_claim_string_field(row, "statute_id"),
+        effect_id=uk_claim_string_field(row, "effect_id"),
+        affected_target=uk_claim_string_field(row, "affected_target"),
+        applying_instrument_id=uk_claim_string_field(row, "applying_instrument_id"),
+        deictic_provision_ref=uk_claim_string_field(row, "deictic_provision_ref"),
+        deictic_surface=uk_claim_string_field(row, "deictic_surface"),
+        source_snippet=uk_claim_string_field(row, "source_snippet"),
+        resolved_provision_eid=uk_claim_string_field(row, "resolved_provision_eid"),
+        resolution_basis=uk_claim_string_field(row, "resolution_basis"),
+        inserting_instrument_id=uk_claim_string_field(
+            row, "inserting_instrument_id"
+        ),
+        inserting_amendment_ref=uk_claim_string_field(
+            row, "inserting_amendment_ref"
+        ),
+        inserting_program_snippet=uk_claim_string_field(
+            row, "inserting_program_snippet"
+        ),
+        claimant=uk_claim_string_field(row, "claimant"),
+        claim_status=uk_claim_string_field(row, "claim_status", default="proposed"),
     )
 
 

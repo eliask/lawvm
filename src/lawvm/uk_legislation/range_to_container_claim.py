@@ -44,9 +44,11 @@ mutates no base text.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Optional, Sequence
 
+from lawvm.uk_legislation.manual_claim_fields import uk_claim_string_field
 from lawvm.uk_legislation.phase_discipline import UK_PHASE_EFFECT_METADATA_FRONTEND
 from lawvm.uk_legislation.source_adjudication import (
     _looks_like_range_to_container_source,
@@ -201,8 +203,9 @@ def claim_from_dict(row: Any) -> RangeToContainerClaim:
     This is a plain deserializer; it does not validate — call
     ``validate_range_to_container_claim``.
     """
-    get = row.get
-    raw_members = get("resolved_member_eids")
+    if not isinstance(row, Mapping):
+        raise ValueError("range-to-container claim row must be an object")
+    raw_members = row.get("resolved_member_eids")
     if raw_members is None:
         members: tuple[str, ...] = ()
     elif not isinstance(raw_members, (list, tuple)):
@@ -218,19 +221,19 @@ def claim_from_dict(row: Any) -> RangeToContainerClaim:
             parsed_members.append(member)
         members = tuple(parsed_members)
     return RangeToContainerClaim(
-        claim_id=str(get("claim_id") or ""),
-        claim_kind=str(get("claim_kind") or ""),
-        statute_id=str(get("statute_id") or ""),
-        effect_id=str(get("effect_id") or ""),
-        container_eid=str(get("container_eid") or ""),
-        range_start_label=str(get("range_start_label") or ""),
-        range_end_label=str(get("range_end_label") or ""),
-        source_snippet=str(get("source_snippet") or ""),
+        claim_id=uk_claim_string_field(row, "claim_id"),
+        claim_kind=uk_claim_string_field(row, "claim_kind"),
+        statute_id=uk_claim_string_field(row, "statute_id"),
+        effect_id=uk_claim_string_field(row, "effect_id"),
+        container_eid=uk_claim_string_field(row, "container_eid"),
+        range_start_label=uk_claim_string_field(row, "range_start_label"),
+        range_end_label=uk_claim_string_field(row, "range_end_label"),
+        source_snippet=uk_claim_string_field(row, "source_snippet"),
         resolved_member_eids=members,
-        resolution_basis=str(get("resolution_basis") or ""),
-        renumbering_program_id=str(get("renumbering_program_id") or ""),
-        claimant=str(get("claimant") or ""),
-        claim_status=str(get("claim_status") or "proposed"),
+        resolution_basis=uk_claim_string_field(row, "resolution_basis"),
+        renumbering_program_id=uk_claim_string_field(row, "renumbering_program_id"),
+        claimant=uk_claim_string_field(row, "claimant"),
+        claim_status=uk_claim_string_field(row, "claim_status", default="proposed"),
     )
 
 

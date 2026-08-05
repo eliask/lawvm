@@ -27,7 +27,7 @@ Contract (mirrors ``range_to_container_claim`` / ``deixis_application_claim`` /
 
 - A claim PROPOSES legal meaning (the scoped reading the overlay records). It does
   NOT mutate base text. The application dimension is a relation/edge, not a
-  coordinate (``notes_internal/LEGAL_DIMENSION_KINDS.md``), so the safe default is
+  coordinate, so the safe default is
   leaving the base text INTACT and emitting a NON-replayable typed overlay finding
   (under-application, AGENTS.md §2.1) — NEVER a silent text mutation.
 - A deterministic validator binds the claim to a REAL out-of-scope
@@ -55,9 +55,11 @@ overlay finding is the typed input such work would consume.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+from lawvm.uk_legislation.manual_claim_fields import uk_claim_string_field
 from lawvm.uk_legislation.phase_discipline import UK_PHASE_EFFECT_METADATA_FRONTEND
 from lawvm.uk_legislation.source_adjudication import (
     _looks_like_application_by_reference_deixis_source,
@@ -254,23 +256,26 @@ def claim_from_dict(row: Any) -> ApplicationOverlayClaim:
     This is a plain deserializer; it does not validate — call
     ``validate_application_overlay_claim``.
     """
-    get = row.get
+    if not isinstance(row, Mapping):
+        raise ValueError("application-overlay claim row must be an object")
     return ApplicationOverlayClaim(
-        claim_id=str(get("claim_id") or ""),
-        claim_kind=str(get("claim_kind") or ""),
-        statute_id=str(get("statute_id") or ""),
-        effect_id=str(get("effect_id") or ""),
-        affected_target=str(get("affected_target") or ""),
-        overlay_kind=str(get("overlay_kind") or ""),
-        scope_kind=str(get("scope_kind") or ""),
-        applying_instrument_id=str(get("applying_instrument_id") or ""),
-        source_snippet=str(get("source_snippet") or ""),
-        scope_predicate=str(get("scope_predicate") or ""),
-        applying_provision_ref=str(get("applying_provision_ref") or ""),
-        temporal_window=str(get("temporal_window") or ""),
-        deictic_applying_provision=str(get("deictic_applying_provision") or ""),
-        claimant=str(get("claimant") or ""),
-        claim_status=str(get("claim_status") or "proposed"),
+        claim_id=uk_claim_string_field(row, "claim_id"),
+        claim_kind=uk_claim_string_field(row, "claim_kind"),
+        statute_id=uk_claim_string_field(row, "statute_id"),
+        effect_id=uk_claim_string_field(row, "effect_id"),
+        affected_target=uk_claim_string_field(row, "affected_target"),
+        overlay_kind=uk_claim_string_field(row, "overlay_kind"),
+        scope_kind=uk_claim_string_field(row, "scope_kind"),
+        applying_instrument_id=uk_claim_string_field(row, "applying_instrument_id"),
+        source_snippet=uk_claim_string_field(row, "source_snippet"),
+        scope_predicate=uk_claim_string_field(row, "scope_predicate"),
+        applying_provision_ref=uk_claim_string_field(row, "applying_provision_ref"),
+        temporal_window=uk_claim_string_field(row, "temporal_window"),
+        deictic_applying_provision=uk_claim_string_field(
+            row, "deictic_applying_provision"
+        ),
+        claimant=uk_claim_string_field(row, "claimant"),
+        claim_status=uk_claim_string_field(row, "claim_status", default="proposed"),
     )
 
 

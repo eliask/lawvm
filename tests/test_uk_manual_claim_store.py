@@ -196,6 +196,37 @@ def test_loader_accounts_coercive_historical_table_claim_as_residual() -> None:
     assert "source_provision" in residual.detail
 
 
+@pytest.mark.parametrize(
+    ("claim_kind", "field_name"),
+    [
+        ("same_moment_precedence", "basis"),
+        ("appropriate_place_insert", "container_kind"),
+        ("deixis_in_application", "deictic_surface"),
+        ("savings_scoped_omission", "affected_target"),
+        ("range_to_container_resolution", "container_eid"),
+        ("application_overlay", "scope_kind"),
+        ("historical_source_chain_insertion", "source_provision"),
+        ("historical_source_chain_substitution", "source_provision"),
+        ("historical_table_effect", "source_provision"),
+        ("historical_text_effect", "source_provision"),
+    ],
+)
+def test_loader_accounts_coercive_claim_scalars_as_residual(
+    claim_kind: str, field_name: str
+) -> None:
+    loaded = buckets_from_rows(
+        _STATUTE,
+        [{"claim_kind": claim_kind, field_name: 1}],
+    )
+
+    assert loaded.total_claims() == 0
+    assert len(loaded.store_residuals) == 1
+    residual = loaded.store_residuals[0]
+    assert residual.reason_code == MANUAL_CLAIM_STORE_DESERIALIZATION_ERROR
+    assert residual.row_index == 0
+    assert field_name in residual.detail
+
+
 def test_unknown_kind_is_parked_not_dropped() -> None:
     loaded = buckets_from_rows(
         "ukpga/1988/1",
