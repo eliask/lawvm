@@ -2702,3 +2702,15 @@ therefore neither stringify a boolean/number/object into a legal address nor
 crash part-way through dispatch.  The production-path regression drives each
 malformed carrier through ``replay_uk_ops`` and proves the statute is unchanged;
 a valid typed address remains replay-authorized and byte-compatible.
+
+### v214 point-alias normalization preserves address identity (2026-08-05)
+
+The UK replay prepare waist's named ``point`` → ``item`` address-alias
+normalization now changes only the source-kind alias it owns.  It preserves the
+typed facet, duplicate-label ordinal selectors, and compartment root carried by
+the original ``LegalAddress``.  Previously, taking the alias branch rebuilt an
+address without ``ordinals`` or ``root`` and could therefore erase identity or
+scope evidence before replay/core processing.  The existing
+``uk_address_alias:point_to_item`` provenance witness remains the owner; the
+production prepare-path regression proves the normalized path and all other
+address fields together.

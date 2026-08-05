@@ -52,7 +52,12 @@ def _canonicalize_uk_address_aliases(address: Optional[LegalAddress]) -> Optiona
             path.append((kind, label))
     if not changed:
         return address
-    return LegalAddress(path=tuple(path), special=address.special)
+    return LegalAddress(
+        path=tuple(path),
+        special=address.special,
+        ordinals=address.ordinals,
+        root=address.root,
+    )
 
 
 def _canonicalize_uk_operation_address_aliases(op: LegalOperation) -> LegalOperation:
