@@ -155,6 +155,16 @@ def test_fi_bench_banner_reports_worker_count() -> None:
     assert "[quiet-replay]" in banner
 
 
+def test_fi_bench_pool_prefers_inherited_fork_context_when_available() -> None:
+    import multiprocessing as mp
+    from datetime import date
+
+    kwargs = bench._fi_bench_pool_kwargs(date(2026, 8, 4))
+    if "fork" in mp.get_all_start_methods():
+        assert kwargs["mp_context"].get_start_method() == "fork"
+    assert kwargs["initargs"] == ("2026-08-04",)
+
+
 def test_save_run_preserves_non_scored_status_labels(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(bench, "_runs_dir", lambda: tmp_path)
 

@@ -28,6 +28,7 @@ import hashlib
 import io
 import math
 import json
+import multiprocessing as mp
 import os
 import re
 import sys
@@ -1905,12 +1906,7 @@ def _run_benchmark_section(
         from concurrent.futures import ProcessPoolExecutor, as_completed
 
         results: List[Tuple[int, str, float, float, str, float]] = cast(List[Tuple[int, str, float, float, str, float]], [None] * total)
-        pool_kwargs: Dict[str, Any] = {}
-        if selection_as_of is not None:
-            pool_kwargs = {
-                "initializer": _configure_fi_bench_worker,
-                "initargs": (selection_as_of.isoformat(),),
-            }
+        pool_kwargs = _fi_bench_pool_kwargs(selection_as_of)
         with ProcessPoolExecutor(max_workers=workers, **pool_kwargs) as pool:
             future_to_idx = {
                 pool.submit(_score_one_with_meta_section, (count, sid, diagnostic_replay, mode)): orig_idx
@@ -2028,12 +2024,7 @@ def _run_benchmark(
         from concurrent.futures import ProcessPoolExecutor, as_completed
 
         results: List[Tuple[int, str, float, str, float]] = cast(List[Tuple[int, str, float, str, float]], [None] * total)
-        pool_kwargs: Dict[str, Any] = {}
-        if selection_as_of is not None:
-            pool_kwargs = {
-                "initializer": _configure_fi_bench_worker,
-                "initargs": (selection_as_of.isoformat(),),
-            }
+        pool_kwargs = _fi_bench_pool_kwargs(selection_as_of)
         with ProcessPoolExecutor(max_workers=workers, **pool_kwargs) as pool:
             future_to_idx = {
                 pool.submit(_score_one_with_meta, (count, sid, diagnostic_replay, mode, fast, text_scores)): orig_idx
@@ -3351,6 +3342,25 @@ def _fi_bench_worker_count(args: Any) -> int:
         print("ERROR: --parallel must be a positive integer", file=sys.stderr)
         raise SystemExit(2)
     return explicit
+
+
+def _fi_bench_pool_kwargs(selection_as_of: Optional[date]) -> Dict[str, Any]:
+    """Build bounded FI worker-pool options with an explicit inherited-cache context.
+
+    The FI runner deliberately warms read-only corpus indexes in the parent so
+    workers can inherit them copy-on-write. Python 3.14's default forkserver
+    context both defeats that design and requires a Unix-socket broker, which
+    is unavailable in some constrained user sessions. Use ``fork`` where the
+    host exposes it; other platforms retain their default context.
+    """
+
+    pool_kwargs: Dict[str, Any] = {}
+    if "fork" in mp.get_all_start_methods():
+        pool_kwargs["mp_context"] = mp.get_context("fork")
+    if selection_as_of is not None:
+        pool_kwargs["initializer"] = _configure_fi_bench_worker
+        pool_kwargs["initargs"] = (selection_as_of.isoformat(),)
+    return pool_kwargs
 
 
 def _fi_bench_selection_as_of(args: Any) -> date:
