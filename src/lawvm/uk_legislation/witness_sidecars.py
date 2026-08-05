@@ -7,7 +7,11 @@ from dataclasses import replace as dc_replace
 from typing import Any, Optional
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
-from lawvm.core.semantic_types import FacetKind, StructuralAction
+from lawvm.core.semantic_types import (
+    FacetKind,
+    StructuralAction,
+    structural_action_from_str,
+)
 from lawvm.uk_legislation.provenance_notes import (
     _malformed_rewrite_witness_note,
     NOTE_EFFECT_TYPE,
@@ -121,7 +125,9 @@ def _lowered_witness_from_payload_data(data: dict[str, Any]) -> UKLoweredOperati
     return UKLoweredOperationWitness(
         op_id=str(data.get("op_id", "") or ""),
         sequence=int(data.get("sequence", 0) or 0),
-        action=StructuralAction(str(data.get("action", StructuralAction.REPLACE.value) or StructuralAction.REPLACE.value)),
+        action=structural_action_from_str(
+            data.get("action", StructuralAction.REPLACE.value)
+        ),
         target=LegalAddress(
             path=target_path,
             special=FacetKind(special) if special else None,
