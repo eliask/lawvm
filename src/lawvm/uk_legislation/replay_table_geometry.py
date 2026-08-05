@@ -200,6 +200,10 @@ class UKTableRowReplaceSpanResolution:
     end_index: int | None
     reason_code: str
     detail: dict[str, Any]
+    # ``relating_entry_column`` carries the source-owned column through the
+    # resolver waist.  Replay must consume this typed result rather than
+    # decoding the raw selector a second time after the span is authorized.
+    source_column_index: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1711,6 +1715,8 @@ def resolve_uk_table_entry_row_replace_span(
         end_index: int | None,
         reason_code: str,
         detail: dict[str, Any],
+        *,
+        source_column_index: int | None = None,
     ) -> UKTableRowReplaceSpanResolution:
         return UKTableRowReplaceSpanResolution(
             table=table,
@@ -1718,6 +1724,7 @@ def resolve_uk_table_entry_row_replace_span(
             end_index=end_index,
             reason_code=reason_code,
             detail=detail,
+            source_column_index=source_column_index,
         )
 
     selector_mode = str(selector.get("selector_mode") or "")
@@ -1864,6 +1871,9 @@ def resolve_uk_table_entry_row_replace_span(
             "replace_end_index": end_exclusive,
             **carrier_detail,
         },
+        source_column_index=(
+            source_column_index if selector_mode == "relating_entry_column" else None
+        ),
     )
 
 

@@ -2201,3 +2201,13 @@ cross through ``str(...)`` and match a different live table cell; the existing
 blocking ``uk_replay_malformed_provenance_selector`` adjudication retains the
 field and bounded shape witness. Valid source-owned entry-label collections
 remain unchanged.
+
+### v170 table row replacement consumes the typed source column (2026-08-05)
+
+The source-column table-row replacement lane now carries its resolved column
+index on ``UKTableRowReplaceSpanResolution`` and replay consumes that typed
+carrier. The executor no longer re-decodes ``selector["column_index"]`` with a
+coercive ``int(...)`` after the source-owned row span has been authorized. A
+missing typed column is a blocking ``missing_typed_source_column`` residual
+with the raw selector witness; valid legacy digit-string columns still resolve
+once in the table geometry resolver and preserve non-target cells unchanged.
