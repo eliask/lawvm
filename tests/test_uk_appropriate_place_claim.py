@@ -14,18 +14,22 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any
 
+import pytest
+
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.tools.uk_semantic_claims import UK_OPERATION_FAMILY_PROOF_SEMANTICS
 from lawvm.uk_legislation.appropriate_place_claim import (
     APPROPRIATE_PLACE_CANDIDATE_RULE_ID,
     APPROPRIATE_PLACE_DEFINITION_ENTRY_CANDIDATE_RULE_ID,
     APPROPRIATE_PLACE_DEFINITION_ENTRY_CLAIM_KIND,
+    APPROPRIATE_PLACE_INDEX_ENTRY_CLAIM_KIND,
     APPROPRIATE_PLACE_INDEX_ENTRY_CANDIDATE_RULE_ID,
     APPROPRIATE_PLACE_INSERT_CLAIM_KIND,
     APPROPRIATE_PLACE_INSERT_EMITTED_RULE_ID,
     APPROPRIATE_PLACE_INSERT_WITHHELD_RULE_ID,
     APPROPRIATE_PLACE_POSITION_PROOF_SEMANTIC,
     CLAIM_REJECTED_POSITION_RULE_ID,
+    CLAIM_REJECTED_NUMERIC_WITNESS_RULE_ID,
     CLAIM_REJECTED_SCHEMA_RULE_ID,
     CLAIM_REJECTED_SOURCE_MISMATCH_RULE_ID,
     CLAIM_VALIDATED_RULE_ID,
@@ -106,6 +110,45 @@ def test_claim_from_dict_defaults() -> None:
     assert claim.alphabetical_index == 0
     assert claim.preceding_sibling_eid == ""
     assert claim.claim_status == "proposed"
+
+
+@pytest.mark.parametrize(
+    ("raw_column", "expected_raw"),
+    [
+        (None, "<missing>"),
+        ("not-an-integer", "not-an-integer"),
+        (0, "0"),
+    ],
+)
+def test_table_row_claim_preserves_invalid_column_witness_and_withholds(
+    raw_column: object,
+    expected_raw: str,
+) -> None:
+    row: dict[str, object] = {
+        "claim_id": "table-claim",
+        "claim_kind": APPROPRIATE_PLACE_INDEX_ENTRY_CLAIM_KIND,
+        "statute_id": "ukpga/2008/17",
+        "effect_id": "e-table",
+        "target_list_eid": "section-276",
+        "entry_label": "Registered society",
+        "entry_text": "Section 275",
+        "source_snippet": _GEN_SNIPPET,
+        "position_kind": POSITION_PRECEDING_SIBLING,
+        "preceding_sibling_eid": "Registered provider (of social housing)",
+        "container_kind": "table_row",
+    }
+    if raw_column is not None:
+        row["relating_column_index"] = raw_column
+
+    claim = claim_from_dict(row)
+
+    assert claim.relating_column_index == 0
+    assert claim.relating_column_index_raw == expected_raw
+    assert claim.to_dict()["relating_column_index_raw"] == expected_raw
+    validation = validate_appropriate_place_claim(claim)
+    assert validation.validated is False
+    assert validation.rule_id == CLAIM_REJECTED_NUMERIC_WITNESS_RULE_ID
+    assert validation.detail["relating_column_index_raw"] == expected_raw
 
 
 # ── validator: accept ────────────────────────────────────────────────────────
