@@ -601,7 +601,7 @@ a current-head certification.
 | 11 | Are temporal semantics complete? | **Architecture resolved; implementation open.** The same algebra defines lifecycle states, valid/recorded time, contingent facts, same-moment composition/conflict, repeal/reinsert, and value-plus-residual materialization. Materialized-text patching remains forbidden. | Generated temporal algebra/property tests plus real statutes; ambiguous same-date rows remain competing histories; migration/PIT expectations. |
 | 12 | Is the certificate checker independent of the compiler? | **L0/L1/L3 plus structural envelope, declared coverage attribution, and pinned-policy residue honesty are partially closed.** The substrate checker independently verifies L0 integrity and L1 finite selection; `lawvm.substrate.trace_checker.check_certified_trace` independently folds L3 transitions, payload blobs, checkpoints, byte-anchor/residual obligations, and source-unit → transition / potential-operation → transition links; and `lawvm.substrate.certificate_checker.check_certificate_bundle` composes those with source-byte, projection, residue, bundle-pinned diagnostic-code/kind/disposition checks, policy-root, and certificate-identity checks. Full source→operation/L2 entailment and public envelope admission remain open; do not infer them from these structural passes. | Real 482/2024 producer→checker path is green, including projection-universe and coverage-root reconciliation; tampered source and row-authored policy effects must be rejected. Every claimed state node still needs source/op/receipt/admission evidence. |
 | 13 | Are projections safe to use as authority? | **Architecture resolved; implementation audit ongoing.** [PUBLIC_SCHEMA_PLANE_REGISTRY.md](PUBLIC_SCHEMA_PLANE_REGISTRY.md) requires one plane and explicit authority/root/coverage/rebuild/import semantics per public schema. Projections are pure re-derivable views; overlays and evidence assessments cannot impersonate process-local admission or legal state. | Machine descriptor registry, emitter/consumer gates, static boundary ratchet, and round-trip deletion/rebuild with unchanged legal state. |
-| 14 | Are regexes deciding law past the typed waist? | **Open census/migration program.** Keep bounded predicates; replace phrase families with one structured recognizer. No later-stage raw-text semantic reach-back. The current exact-head fallback-impact ranking says to prioritize source-witnessed subfamilies by replay/PIT effect, not to chase zero fallback: `undecodable insertion continuation` has 125 `PIT_VERSION_EMITTED` rows and 24 `PARENT_SOURCE_UNAVAILABLE` impacts; `out-of-scope insertion shape (uusi anchor present)` has 87 `PIT_VERSION_EMITTED` rows and 13 `PARENT_SOURCE_UNAVAILABLE` impacts. There were no genuine `REPLAY_FAILED` impacts in this pass. These are heterogeneous families, not a promotion target by count alone. | Registered classifier inventory, adversarial performance tests, one-parser parity/deletion gate, typed residue for every unmatched construction; each promoted subfamily must carry a real source witness and downstream replay comparison. |
+| 14 | Are regexes deciding law past the typed waist? | **Open census/migration program.** Keep bounded predicates; replace phrase families with one structured recognizer. No later-stage raw-text semantic reach-back. The current fallback-impact ranking says to prioritize source-witnessed subfamilies by replay/PIT effect, not to chase zero fallback: `undecodable insertion continuation` has 143 rows, of which 120 emitted PIT versions and 23 hit a source-unavailable parent; `out-of-scope insertion shape (uusi anchor present)` has 114 rows, of which 83 emitted PIT versions and 13 hit a source-unavailable parent. There were no genuine `REPLAY_FAILED` impacts in this pass. These are heterogeneous families, not a promotion target by count alone. | Registered classifier inventory, adversarial performance tests, one-parser parity/deletion gate, typed residue for every unmatched construction; each promoted subfamily must carry a real source witness and downstream replay comparison. |
 | 15 | Is Finland’s latest oracle score a reliable objective? | **No.** It is a regression surface. Preserve over-retention, classify deterministic gaps/manual frontier/oracle-suspect, and publish authority-aware metrics beside raw similarity. | Fresh saved full-corpus run, source-faithful node investigations, explicit oracle-suspect journal, no score-driven deletion. |
 | 16 | Is UK replay ready to claim consolidated legal state? | **No.** The saved UK evidence line explicitly makes no replay/canonical-effect/dry-run claim and carries 12,556 unresolved residual tiers. Prioritize source closure, effect lowering, commencement/extent, and conserved apply before text score. | Source-complete curated strata; every effect accepted/rejected with receipt; no oracle alignment in source-first claims; PIT examples. |
 | 17 | What blocks US federal coverage? | **Target grammar and operation composition.** The observed wall (23/231 exact; 22,050 unresolved targets; 23,546 unlowered effects) is not an apply-tuning problem. | Canonical target parser families, typed unresolved reduction, multi-op composition tests, no broad target search. |
@@ -635,35 +635,44 @@ Cross-jurisdiction sequencing is tracked by typed boundary rather than a jurisdi
 [FRONTEND_MATURITY_BY_WAIST.md](FRONTEND_MATURITY_BY_WAIST.md). Its classifications are
 conservative implementation accounts, never replay authority.
 
-## Current-head evidence and finite-selection disposition (2026-08-04)
+## Current-head evidence and finite-selection disposition (2026-08-05)
 
-The code head advanced during this measurement window to `788c5e0b47889cc14eee22bfc079a30e95a681fc`
-through a UK-only merge: the exact `688f9f064..788c5e0b4` diff touches seven UK files and no
-Finland/core path. The Finland benchmark, parser, and scope artifacts below are therefore bound to
-their exact semantic base `688f9f064689a73bffb1a4984c2f4eac87659dda`, not mislabelled as a fresh
-all-head benchmark; the UK-only delta cannot change those FI results. The benchmark is bound to LawVM
-`688f9f064689a73bffb1a4984c2f4eac87659dda`,
-corpus manifest `data/finland/bench_corpus.csv` (`sha256:1e42b9c1b2c30c7abe1af2cdb29c695fb5bfb2b450f0831bd85941e1563ca8c8`), and log
-`/tmp/lawvm_bench_current_HEAD_688f9f064.log` (`sha256:57a4476950e5a462c096a74c2185f70fabadab5f7ce1aec35f3543aba8410968`). It scored 3,544 statutes (structural 97.33%, Levenshtein 99.44%), with one `NO_TRUTH` exclusion (`2017/368`) and one crash (`1998/238`, `fi_cross_act_commencement_target_unqualified`). The run is evidence only; the crash remains an investigation item.
+The exact checkout is now `4cb767e3f`.  Since the measured Finland/core semantic base
+`22669c5b5`, the intervening commits are UK-only merges; `git diff 22669c5b5..4cb767e3f`
+touches no Finland or core path.  The current-head evidence below is therefore explicitly
+bound to that path-limited proof rather than presented as an unqualified rerun.  The corpus
+manifest is `data/finland/bench_corpus.csv`
+(`sha256:1e42b9c1b2c30c7abe1af2cdb29c695fb5bfb2b450f0831bd85941e1563ca8c8`).
 
-The crash is source-frontier evidence, not a replay repair candidate: `2000/588` names annex 3 §1 of
-`1998/238` (with `1999/1195` as the intervening amendment), while those source XML documents expose
-only attachment links to PDFs and no addressable annex tree. Until an authoritative attachment lane
-supplies the target and replacement, the blocking residual is the source-faithful result.
+The four-worker legal-PIT benchmark at semantic base `22669c5b5` scored `3,544` statutes,
+with one `NO_TRUTH` exclusion (`2017/368`) and one blocking crash (`1998/238`,
+`fi_cross_act_commencement_target_unqualified`).  Mean structural error was `2.67%`;
+`2,459` rows were perfect and `2,901` were at least `95%`.  The replay-only hard `10s`
+gate passed for every scored row after the bounded commencement-index warm-up (`19.23s`
+setup, outside row timing).  The no-save log digest is
+`9b74718ec2908788b5bea24eb949041c629afd639636a823341d5a4704022c5b`.
+
+The crash is source-frontier evidence, not a replay repair candidate: `2000/588` names annex 3 §1
+of `1998/238` (with `1999/1195` as the intervening amendment), while those source XML documents
+expose only attachment links to PDFs and no addressable annex tree.  Until an authoritative
+attachment lane supplies the target and replacement, the blocking residual is the source-faithful
+result.  The `2017/368` exclusion remains a localized `NO_TRUTH` item and is not converted into
+an empty statute or a guessed replay.
 
 The read-only census refresh is bound by artifact digests: parser
-`db133d60574740066c74002729d550059b21f5539b2c540f076cab5b2a4bf589` (48,022 scanned, 32,358
+`05da3a8aca810780a6e118737a4ef9fa12af377ac39fa70476afee3f3a7a60c0` (48,022 scanned, 32,358
 amendments, 31,035 clean, 1,323 dropped); scope
-`4a18bf2a7c9b6711a5275eeaef9a11173fc12faabebe9b77255b7a6c4e51445c` (same 688-bound FI run;
-31,557 pre-fix rows, 31,425 evidence, 132 residual over 3,545 succeeded statutes); the fallback
-and CTSF measurements ran after the UK-only merge at `788c5e0b4`: fallback no-replay
-`67a2cce8190378d01c64248027acbd43d5d52d50c57ca28db2e2374978958c9f`; and fallback replay/PIT
-`46531ce55e413401610f6df7c2c8d43a413a43c7bec840b6a24f3dffbb47401c` (495 load-bearing rows,
-388 PIT versions, 59 source-unavailable, 31 no canonical operation, 12 landed-without-PIT,
-1 operation failure, 4 not indexed, zero replay failures). The top impact families are undecodable
-insertion continuation/tail and out-of-scope insertion/target-position shapes; they remain typed
-residual work, not authority candidates. The FI CTSF gate is `PASS` with no billable or typed moves
-(`846b9da61925315d527a05b49be58f7be5f1c8781a0142731d66bd16c7d4ce6a`).
+`4a18bf2a7c9b6711a5275eeaef9a11173fc12faabebe9b77255b7a6c4e51445c` (31,557 pre-fix rows,
+31,425 evidence, 132 residual over 3,545 succeeded statutes), with scope log
+`112b20806cc4f92b484d359d3f7991a79066f7b3eb62fe096cd781eaab2358a7`; fallback replay/PIT
+`67d4c81ae3f46327208b3f7b5e3d9d9e0968a2ae5c7dd7f3629edfa8d7973163` (488 load-bearing rows,
+383 PIT versions, 58 source-unavailable, 30 no canonical operation, 12 landed-without-PIT,
+1 operation failure, 4 not indexed, zero replay failures), with fallback log
+`e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`; and CTSF
+`846b9da61925315d527a05b49be58f7be5f1c8781a0142731d66bd16c7d4ce6a` (`PASS`, no billable or
+typed moves).  The top impact families remain undecodable insertion continuation/tail and
+out-of-scope insertion/target-position shapes; they remain typed residual work, not authority
+candidates.
 
 The `.tmp/finite_selection_algebra/` bundle remains a non-normative discovery artifact. An adversarial
 review rejected normative or production landing: unresolved event references can appear resolved;

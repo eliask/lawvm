@@ -32,6 +32,7 @@ from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.tree_ops import normalized_label_key
 from lawvm.finland.attachment_ir import (
+    AttachmentPDFLink,
     _ITEM_ALPHA_RE,
     _KOHTA_NUM_RE,
     _LIITE_RE,
@@ -44,6 +45,7 @@ from lawvm.finland.attachment_ir import (
     _TABLE_SEP_RE,
     _TAULUKKO_RE,
     iter_tree,
+    build_attachment_ir_supplements,
     pdf_text_to_ir_node,
 )
 
@@ -217,6 +219,65 @@ def test_liite_without_osa_auto_creates_appendix() -> None:
     schedule = appendix.children[0]
     assert schedule.kind == IRNodeKind.SCHEDULE
     assert schedule.label == "liite_1"
+
+
+def test_attachment_builder_prefers_checked_in_ir_without_media_read(monkeypatch) -> None:
+    """A qualified attachment projection must not reparse its PDF on load."""
+    canonical = IRNode(kind=IRNodeKind.HCONTAINER, text="canonical attachment")
+    monkeypatch.setattr(
+        "lawvm.finland.ir_serialize.load_attachment_ir",
+        lambda sid, pdf_name: canonical
+        if (sid, pdf_name) == ("2002/1248", "4484.pdf")
+        else None,
+    )
+
+    class Corpus:
+        def read_attachment_media(self, _sid: str, _pdf_name: str) -> bytes:
+            pytest.fail("canonical attachment IR should bypass PDF media reads")
+
+    result = build_attachment_ir_supplements(
+        cs=Corpus(),
+        sid="2002/1248",
+        links=[AttachmentPDFLink("4484.pdf", "media/4484.pdf", "Liite")],
+    )
+
+    assert len(result) == 1
+    assert result[0].ir is canonical
+    assert result[0].source_ref == "4484.pdf"
+
+
+def test_attachment_builder_uses_content_addressed_runtime_ir(monkeypatch) -> None:
+    """A cached typed IR bypasses the expensive PDF layout producer."""
+    parsed = IRNode(kind=IRNodeKind.HCONTAINER, text="cached attachment")
+    pdf_bytes = b"synthetic-pdf"
+    calls = {"layout": 0, "store": 0}
+    monkeypatch.setattr("lawvm.finland.ir_serialize.load_attachment_ir", lambda *_: None)
+    monkeypatch.setattr(
+        "lawvm.finland.ir_serialize.load_cached_ir",
+        lambda value: (parsed, {"pdf_text_length": 16}) if value == pdf_bytes else None,
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.ir_serialize.store_cached_ir",
+        lambda *_args, **_kwargs: calls.__setitem__("store", calls["store"] + 1),
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.pdf_layout.extract_pdf_layout",
+        lambda _bytes: calls.__setitem__("layout", calls["layout"] + 1),
+    )
+
+    class Corpus:
+        def read_attachment_media(self, _sid: str, _pdf_name: str) -> bytes:
+            return pdf_bytes
+
+    result = build_attachment_ir_supplements(
+        cs=Corpus(),
+        sid="2002/1248",
+        links=[AttachmentPDFLink("4484.pdf", "media/4484.pdf", "Liite")],
+    )
+
+    assert result[0].ir is parsed
+    assert result[0].pdf_text_length == 16
+    assert calls == {"layout": 0, "store": 0}
 
 
 # ---------------------------------------------------------------------------

@@ -218,6 +218,7 @@ def store_cached_ir(
     pdf_name: str,
     source_ref: str,
     extraction_method: str,
+    pdf_text_length: int | None = None,
 ) -> None:
     """Persist to the runtime content-addressed cache."""
     import hashlib
@@ -226,15 +227,18 @@ def store_cached_ir(
     key = hashlib.sha256(pdf_bytes).hexdigest()
     _CACHE_DIR.mkdir(parents=True, exist_ok=True)
     path = _CACHE_DIR / f"{key}.json"
+    meta: dict[str, Any] = {
+        "pdf_name": pdf_name,
+        "source_ref": source_ref,
+        "extraction_method": extraction_method,
+        "cached_at": date.today().isoformat(),
+        "sha256": key,
+    }
+    if pdf_text_length is not None:
+        meta["pdf_text_length"] = pdf_text_length
     data = {
         "ir": ir_to_json(ir),
-        "meta": {
-            "pdf_name": pdf_name,
-            "source_ref": source_ref,
-            "extraction_method": extraction_method,
-            "cached_at": date.today().isoformat(),
-            "sha256": key,
-        },
+        "meta": meta,
     }
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")

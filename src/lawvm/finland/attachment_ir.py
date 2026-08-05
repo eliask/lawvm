@@ -952,14 +952,68 @@ def build_attachment_ir_supplements(
     doesn't produce TABLE/ROW/CELL structure but still builds a typed IR
     tree (§1.8 honest accounting: no invented sourcery).
     """
+    from lawvm.finland.ir_serialize import (
+        load_attachment_ir,
+        load_cached_ir,
+        store_cached_ir,
+    )
     from lawvm.finland.pdf_layout import extract_pdf_layout, layout_to_ir_node
     from lawvm.finland.pdf_text import pdf_to_text
+
+    def _text_length(node: IRNode) -> int:
+        return len(node.text) + sum(_text_length(child) for child in node.children)
+
+    def _supplement(
+        *,
+        pdf_name: str,
+        ir: IRNode,
+        source_ref: str,
+        text_length: int | None = None,
+    ) -> AttachmentIRSupplement:
+        return AttachmentIRSupplement(
+            pdf_name=pdf_name,
+            ir=ir,
+            pdf_text_length=_text_length(ir) if text_length is None else text_length,
+            source_ref=source_ref,
+        )
+
     supplements: list[AttachmentIRSupplement] = []
     for link in links:
+        source_ref = f"{source_ref_prefix}/{link.pdf_name}" if source_ref_prefix else link.pdf_name
+
+        # The checked-in canonical IR is the authoritative projection artifact.
+        # Consult it before fetching the PDF so a normal replay/show path never
+        # re-extracts a source that has already been qualified (§2.7, SDOC-11).
+        canonical_ir = load_attachment_ir(sid, link.pdf_name)
+        if canonical_ir is not None:
+            supplements.append(
+                _supplement(pdf_name=link.pdf_name, ir=canonical_ir, source_ref=source_ref)
+            )
+            continue
+
         pdf_bytes = cs.read_attachment_media(sid, link.pdf_name)
         if not pdf_bytes:
             continue
-        source_ref = f"{source_ref_prefix}/{link.pdf_name}" if source_ref_prefix else link.pdf_name
+
+        # A non-git, content-addressed cache makes repeated projection/profile
+        # runs byte-stable without retaining a parsed PDF root in a process-wide
+        # cache.  The PDF digest is the key; source_ref remains the current
+        # caller-owned evidence locator.
+        cached = load_cached_ir(pdf_bytes)
+        if cached is not None:
+            cached_ir, cached_meta = cached
+            cached_length = cached_meta.get("pdf_text_length")
+            text_length = cached_length if isinstance(cached_length, int) else None
+            supplements.append(
+                _supplement(
+                    pdf_name=link.pdf_name,
+                    ir=cached_ir,
+                    source_ref=source_ref,
+                    text_length=text_length,
+                )
+            )
+            continue
+
         # Prefer deterministic pdfplumber extraction (tables/footnotes
         # separated as structured IR). Fall back to pdftotext when
         # pdfplumber fails (encrypted/scanned/corrupted PDFs).
@@ -967,19 +1021,43 @@ def build_attachment_ir_supplements(
         if layout is not None and (layout.body_blocks or layout.tables):
             ir = layout_to_ir_node(layout, source_ref=source_ref)
             text_len = sum(len(b.text) for b in layout.body_blocks)
-            supplements.append(AttachmentIRSupplement(
-                pdf_name=link.pdf_name, ir=ir,
-                pdf_text_length=text_len, source_ref=source_ref,
-            ))
+            store_cached_ir(
+                pdf_bytes,
+                ir,
+                pdf_name=link.pdf_name,
+                source_ref=source_ref,
+                extraction_method=layout.extraction_method,
+                pdf_text_length=text_len,
+            )
+            supplements.append(
+                _supplement(
+                    pdf_name=link.pdf_name,
+                    ir=ir,
+                    text_length=text_len,
+                    source_ref=source_ref,
+                )
+            )
         else:
             text = pdf_to_text(pdf_bytes)
             if not text:
                 continue
             ir = pdf_text_to_ir_node(text, source_ref=source_ref, attachment_label=link.label)
-            supplements.append(AttachmentIRSupplement(
-                pdf_name=link.pdf_name, ir=ir,
-                pdf_text_length=len(text), source_ref=source_ref,
-            ))
+            store_cached_ir(
+                pdf_bytes,
+                ir,
+                pdf_name=link.pdf_name,
+                source_ref=source_ref,
+                extraction_method="pdftotext",
+                pdf_text_length=len(text),
+            )
+            supplements.append(
+                _supplement(
+                    pdf_name=link.pdf_name,
+                    ir=ir,
+                    text_length=len(text),
+                    source_ref=source_ref,
+                )
+            )
     return supplements
 
 
