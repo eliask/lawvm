@@ -207,6 +207,35 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
         if field_name in data and not isinstance(data[field_name], dict):
             return f"invalid_typed_shape:{field_name}_not_object"
 
+    target_data = data.get("target")
+    if isinstance(target_data, dict) and "path" in target_data:
+        raw_path = target_data["path"]
+        if not isinstance(raw_path, (list, tuple)):
+            return "invalid_typed_shape:target_path_not_list"
+        for item in raw_path:
+            if not isinstance(item, (list, tuple)) or len(item) != 2:
+                return "invalid_typed_shape:target_path_entry_not_pair"
+            if any(not isinstance(value, str) for value in item):
+                return "invalid_typed_shape:target_path_entry_not_string"
+
+    text_rewrite_data = data.get("text_rewrite_witness")
+    if isinstance(text_rewrite_data, dict):
+        for field_name in (
+            "primary_match",
+            "primary_replacement",
+            "rewrite_source",
+        ):
+            if field_name in text_rewrite_data and text_rewrite_data[field_name] is not None:
+                if not isinstance(text_rewrite_data[field_name], str):
+                    return f"invalid_typed_shape:{field_name}_not_string"
+
+    insertion_anchor_data = data.get("insertion_anchor_witness")
+    if isinstance(insertion_anchor_data, dict):
+        for field_name in ("preceding_eid", "following_eid", "anchor_source"):
+            if field_name in insertion_anchor_data and insertion_anchor_data[field_name] is not None:
+                if not isinstance(insertion_anchor_data[field_name], str):
+                    return f"invalid_typed_shape:{field_name}_not_string"
+
     sequence = data.get("sequence")
     if "sequence" in data and (
         isinstance(sequence, bool) or not isinstance(sequence, int)
@@ -244,7 +273,6 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
     ):
         return "invalid_typed_shape:expanded_refs_entry_not_string"
 
-    text_rewrite_data = data.get("text_rewrite_witness")
     if text_rewrite_data is not None:
         if not isinstance(text_rewrite_data, dict):
             return "invalid_typed_shape:text_rewrite_witness_not_object"
@@ -268,7 +296,6 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
                 ):
                     return "invalid_typed_shape:alternatives_item_not_pair"
 
-    insertion_anchor_data = data.get("insertion_anchor_witness")
     if insertion_anchor_data is not None and not isinstance(
         insertion_anchor_data, dict
     ):

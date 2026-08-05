@@ -2063,3 +2063,13 @@ produce its comparison-only presence drop; a malformed row cannot become a
 different claim through scalar/list/member ``str(...)`` coercion. Store
 residuals never enter replay or authorize legal state, and the default
 comparison result is unchanged when no valid authored claim is admitted.
+
+### v156 replay witness scalar carriers retain typed shape (2026-08-05)
+
+The rewrite-witness boundary now rejects present non-string target-path labels,
+text preimages/replacements, rewrite-source labels, and insertion-anchor eIds
+before rehydration. Those fields previously crossed the JSON sidecar through
+``str(...)`` (or remained as an untyped value), allowing a malformed witness to
+name a different target or preimage. The existing blocking malformed-witness
+adjudication retains the bounded carrier evidence; valid source witnesses and
+their replay lanes remain byte-identical.

@@ -1246,6 +1246,21 @@ def test_replay_blocks_coercive_rewrite_witness_fields() -> None:
             [2],
             "invalid_typed_shape:expanded_refs_entry_not_string",
         ),
+        (
+            "text_primary_match",
+            1,
+            "invalid_typed_shape:primary_match_not_string",
+        ),
+        (
+            "target_path",
+            [["section", 3]],
+            "invalid_typed_shape:target_path_entry_not_string",
+        ),
+        (
+            "anchor_preceding_eid",
+            2,
+            "invalid_typed_shape:preceding_eid_not_string",
+        ),
     )
 
     for index, (field_name, value, expected_reason) in enumerate(cases):
@@ -1264,6 +1279,16 @@ def test_replay_blocks_coercive_rewrite_witness_fields() -> None:
                 dict[str, Any], witness_data["target_expansion_witness"]
             )
             expansion["expanded_refs"] = value
+        elif field_name == "text_primary_match":
+            witness_data["text_rewrite_witness"] = {"primary_match": value}
+        elif field_name == "target_path":
+            target = cast(dict[str, Any], witness_data["target"])
+            target["path"] = value
+        elif field_name == "anchor_preceding_eid":
+            anchor = cast(
+                dict[str, Any], witness_data["insertion_anchor_witness"]
+            )
+            anchor["preceding_eid"] = value
         else:
             witness_data[field_name] = value
         op = LegalOperation(
