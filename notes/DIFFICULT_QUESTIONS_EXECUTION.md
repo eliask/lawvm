@@ -637,11 +637,12 @@ conservative implementation accounts, never replay authority.
 
 ## Current-head evidence and finite-selection disposition (2026-08-05)
 
-The measured Finland/core semantic base is `22669c5b5`.  The current checkout is
-`dae7d3547` (with this evidence note applied immediately afterward); it contains the Finland
-scope-accounting commit `581e32eb8` plus UK-only merges and catalog repairs through that head.
-The Finland commit changes only the LS-05 evidence classification described below, not replay
-authority or legal-state semantics.  The corpus manifest is `data/finland/bench_corpus.csv`
+The measured Finland/core semantic base is `22669c5b5`.  The measured checkout is
+`cab21e050` (with this evidence note applied immediately afterward); it contains the Finland
+scope-accounting commits `581e32eb8` and `cab21e050` plus UK-only merges and catalog repairs
+through that tree.  These Finland commits change only the LS-05 evidence classification
+described below, not replay authority or legal-state semantics.  The corpus manifest is
+`data/finland/bench_corpus.csv`
 (`sha256:1e42b9c1b2c30c7abe1af2cdb29c695fb5bfb2b450f0831bd85941e1563ca8c8`).
 
 The four-worker legal-PIT benchmark at semantic base `22669c5b5` scored `3,544` statutes,
@@ -662,11 +663,14 @@ an empty statute or a guessed replay.
 The read-only census refresh is bound by artifact digests: parser
 `05da3a8aca810780a6e118737a4ef9fa12af377ac39fa70476afee3f3a7a60c0` (48,022 scanned, 32,358
 amendments, 31,035 clean, 1,323 dropped); scope
-`e815d3d9ccef6f578405ac7e951d2713ec45626f78b01070d4b871d9789bd02b` (31,557 pre-fix rows,
-31,490 evidence, 67 residual over 3,545 succeeded statutes), with scope log
-`332ad5225d479e5a80976140007169a769d0b2c987affe2ef5c49045507cf386`.  The payload recovery
-family accounts for all 65 of its rows through the typed canonical-target proof; the remaining
-residuals are `recovered:scope`/`producer_family_not_selected` (44) and
+`7033069b1f81904c21955b4f0764bfe087413d5434f82746d68a299aa7671b68` (31,557 pre-fix rows,
+31,498 evidence, 59 residual over 3,545 succeeded statutes), with scope log
+`0bd44a761d15016d8358e921c8a16ddc7f95a963f6b37ea172742bfb49d888e8`.  The payload recovery
+family accounts for all 65 of its rows, and three independently named recovered-scope paths
+(`fi.historical_top_level_kohta_as_subsection`, `item_and_moment_target_supplement`, and
+`repeal_reenact_normalized`) account for eight more through the typed canonical-target proof.
+The remaining residuals are `recovered:scope`/`producer_family_not_selected` (36), chiefly
+ceremonial/act-wide recoveries with empty canonical targets, and
 `recovered:body`/`canonical_legal_operation_missing` (23).  This is an evidence-accounting
 promotion only: recovered operations remain non-authorizing and target mismatches remain typed
 residuals.  Fallback replay/PIT
