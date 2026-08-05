@@ -41,6 +41,7 @@ from lawvm.uk_legislation.replay_target_gaps import (
     uk_existing_target_insert_conflict_detail,
     uk_existing_target_insert_gap,
 )
+from lawvm.uk_legislation.replay_target_lookup import _uk_statute_is_eur_metadata
 from lawvm.uk_legislation.target_anchors import _body_target_eid_suffixes, uk_match_kind_label
 from lawvm.uk_legislation.source_definition_structural_insert import (
     UK_DEFINITION_CHILD_STRUCTURAL_INSERT_BEFORE_TAIL_CONNECTOR_RULE_ID,
@@ -1528,7 +1529,7 @@ class UKReplayInsertApplyMixin:
         return uk_match_kind_label(node, str(leaf_kind), _addr_leaf_label(target))
 
     def _derive_target_eid(self, addr: LegalAddress) -> str:
-        is_eur = self.statute.metadata.get("is_eur", False)
+        is_eur = _uk_statute_is_eur_metadata(self.statute)
         container = _addr_container(addr)
         section = _addr_field(addr, "schedule") or _addr_field(addr, "section")
         part = _addr_field(addr, "part")

@@ -4039,6 +4039,43 @@ def test_executor_rejects_empty_selected_column_anchor_carrier() -> None:
     assert adjudications[0].detail["strict_disposition"] == "block"
 
 
+def test_executor_blocks_malformed_is_eur_statute_metadata() -> None:
+    """A string EUR marker must not silently choose the non-EUR target grammar."""
+
+    base = _base_statute()
+    statute = IRStatute(
+        statute_id=base.statute_id,
+        title=base.title,
+        body=base.body,
+        supplements=base.supplements,
+        metadata={"is_eur": "false"},
+    )
+    op = LegalOperation(
+        op_id="uk-test-malformed-is-eur-metadata",
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("section", "1"),)),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="Section one.", occurrence=0),
+            replacement="Must not be applied.",
+        ),
+        source=_source(),
+        sequence=1,
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(statute, [op], adjudications_out=adjudications)
+
+    assert replayed == statute
+    assert len(adjudications) == 1
+    assert adjudications[0].kind == "uk_replay_malformed_statute_metadata"
+    detail = adjudications[0].detail
+    assert detail["reason"] == "invalid_typed_shape:is_eur_not_boolean"
+    assert detail["metadata_field"] == "is_eur"
+    assert detail["metadata_field_raw"] == "false"
+    assert detail["strict_disposition"] == "block"
+
+
 def test_executor_records_text_match_missing() -> None:
     adjudications: list[CompileAdjudication] = []
     executor = UKReplayExecutor(_base_statute(), adjudications_out=adjudications)
