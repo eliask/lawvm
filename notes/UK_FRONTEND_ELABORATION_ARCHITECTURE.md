@@ -2297,3 +2297,14 @@ inserts/replaces sanitized clones while preserving the operation payload as
 evidence.  Synthetic full-path regressions cover all three lanes and assert
 that non-identity payload metadata and source payload immutability remain
 unchanged; placement and geometry semantics are otherwise byte-identical.
+
+### v178 source/live table-column recovery rejects coercive list members (2026-08-05)
+
+The source/live table-column recovery binder now validates each
+``column_indices`` member before constructing its typed source→live mapping.
+Boolean, float, null, and other malformed list members remain an invalid
+selector instead of being converted by ``int(...)`` into an executable column
+number.  The established comma-separated digit-string carrier remains
+accepted for compatibility.  Direct binder regressions cover the malformed and
+legacy forms; the existing historical table recovery pipeline continues to
+exercise the valid production path.
