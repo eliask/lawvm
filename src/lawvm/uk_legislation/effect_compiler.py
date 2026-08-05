@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from lxml import etree as ET
 import time
 from dataclasses import dataclass, replace as dc_replace
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.semantic_types import StructuralAction, legacy_text_action_value
@@ -886,6 +887,21 @@ def _compile_effect_to_ir_ops_impl(
         affected_provisions=effect.affected_provisions,
     )
     if action == "insert" and definition_child_structural_insert is not None:
+        if not isinstance(definition_child_structural_insert, Mapping):
+            ops = lower_uk_definition_child_structural_sibling_insert(
+                effect=effect,
+                extracted_el=extracted_el,
+                extracted_text=extracted_text,
+                sequence=sequence,
+                definition_child_insert=cast(
+                    Mapping[str, Any], definition_child_structural_insert
+                ),
+                effect_witness=effect_witness,
+                extraction_witness=extraction_witness,
+                lowering_rejections_out=lowering_rejections_out,
+            )
+            _mark_lower_phase("compile_lower_special")
+            return ops
         if definition_child_structural_insert.get("blocking"):
             _uk_sp = active_uk_strict_profile()
             if (

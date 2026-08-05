@@ -2538,3 +2538,16 @@ labels/texts produce a blocking
 residual with a bounded witness.  The valid source grammar remains byte-stable;
 malformed compatibility carriers can no longer become a guessed item or
 subparagraph tree through ``str`` coercion or tuple iteration.
+
+### v200 definition-child sibling carriers fail closed (2026-08-05)
+
+The source-owned definition-child sibling inserter now validates its carrier,
+optional subsection/connector context, and ordered payload sequence before
+constructing connector patches or item inserts.  Missing/non-string identity
+fields, malformed optional context, an empty/non-sequence payload list, a
+non-mapping payload, or missing/non-string label/text/target reference produces
+a blocking
+``uk_effect_definition_child_structural_sibling_insert_payload_shape_rejected``
+residual with a bounded witness.  Valid parent-context and block-amendment
+forms remain unchanged; malformed carriers can no longer synthesize a
+definition path or partially emit sibling operations.

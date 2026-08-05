@@ -6586,6 +6586,108 @@ def test_compile_source_parent_definition_child_structural_sibling_insert() -> N
     assert adjudications[0].detail["strict_disposition"] == "record"
 
 
+@pytest.mark.parametrize(
+    ("carrier", "reason_code"),
+    [
+        ([], "malformed_carrier_shape"),
+        (
+            {
+                "section": "374",
+                "anchor_label": "f",
+                "payloads": (
+                    {"label": "g", "text": "new item", "target_ref": "s. 374(g)"},
+                ),
+            },
+            "malformed_carrier_field",
+        ),
+        (
+            {
+                "section": "374",
+                "definition_term": "custodial sentence",
+                "anchor_label": "f",
+                "payloads": None,
+            },
+            "malformed_payload_sequence",
+        ),
+        (
+            {
+                "section": "374",
+                "definition_term": "custodial sentence",
+                "anchor_label": "f",
+                "payloads": ("not-a-payload",),
+            },
+            "malformed_payload_shape",
+        ),
+        (
+            {
+                "section": "374",
+                "definition_term": "custodial sentence",
+                "anchor_label": "f",
+                "payloads": (
+                    {"label": "g", "text": "new item", "target_ref": None},
+                ),
+            },
+            "malformed_payload_field",
+        ),
+        (
+            {
+                "section": "374",
+                "definition_term": "custodial sentence",
+                "anchor_label": "f",
+                "tail_connector": 7,
+                "payloads": (
+                    {"label": "g", "text": "new item", "target_ref": "s. 374(g)"},
+                ),
+            },
+            "malformed_carrier_field",
+        ),
+    ],
+)
+def test_compile_definition_child_structural_sibling_insert_rejects_malformed_carrier(
+    monkeypatch: pytest.MonkeyPatch,
+    carrier: object,
+    reason_code: str,
+) -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P3 xmlns="{_LEG_NS}" id="definition-child-sibling-malformed-carrier">
+          <Pnumber>c</Pnumber>
+          <P3para><Text>c after paragraph (f) insert— g a new item.</Text></P3para>
+        </P3>
+        """
+    )
+    effect = _minimal_uk_effect(
+        "uk_test_definition_child_structural_sibling_malformed_carrier",
+        affecting_provisions="Sch. 25 para. 78(3)(c)",
+        affected_provisions="s. 374",
+    )
+    monkeypatch.setattr(
+        effect_compiler_mod,
+        "source_definition_child_structural_sibling_insert",
+        lambda **_kwargs: carrier,
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert ops == []
+    rejection = next(
+        row
+        for row in lowering_records
+        if row["rule_id"]
+        == "uk_effect_definition_child_structural_sibling_insert_payload_shape_rejected"
+    )
+    assert rejection["blocking"] is True
+    assert rejection["phase"] == "lowering"
+    assert rejection["reason_code"] == reason_code
+    assert rejection["owner_phase"] == "typed_elaboration"
+
+
 def test_compile_source_parent_definition_child_structural_sibling_insert_for_regulation_target() -> None:
     source_root = ET.fromstring(
         f"""

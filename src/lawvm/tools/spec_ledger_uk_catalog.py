@@ -412,6 +412,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A definition child structural insert is placed before the tail connector of the definition.",
     "uk_effect_definition_child_structural_sibling_insert_lowered":
         "A definition child structural insert is lowered to a sibling insert within the definition.",
+    "uk_effect_definition_child_structural_sibling_insert_payload_shape_rejected":
+        "A definition child structural sibling insert with a malformed carrier, payload sequence, or payload field is retained as a blocking residual rather than coercing a definition item.",
     "uk_effect_definition_child_structural_substitution_lowered":
         "A definition child structural substitution is lowered to replace that child node.",
     "uk_effect_definition_child_structural_substitution_payload_shape_rejected":
