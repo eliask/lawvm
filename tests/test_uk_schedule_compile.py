@@ -67463,6 +67463,113 @@ def test_compile_after_paragraph_connector_rejects_malformed_payload_kind(
     assert rejections[0]["payload_field_witness"] == str(payload_kind)
 
 
+@pytest.mark.parametrize(
+    ("connector_carrier", "reason_code"),
+    [
+        ([], "malformed_carrier_shape"),
+        (
+            {
+                "anchor_target": "section:127/subsection:7/paragraph:b",
+                "payload": {
+                    "kind": "paragraph",
+                    "label": "c",
+                    "text": "inserted condition",
+                    "target": "section:127/subsection:7/paragraph:c",
+                },
+            },
+            "malformed_carrier_field",
+        ),
+        (
+            {
+                "anchor_target": 17,
+                "anchor_patch": ", or",
+                "payload": {
+                    "kind": "paragraph",
+                    "label": "c",
+                    "text": "inserted condition",
+                    "target": "section:127/subsection:7/paragraph:c",
+                },
+            },
+            "malformed_carrier_field",
+        ),
+        (
+            {
+                "anchor_target": "not-a-serialized-address",
+                "anchor_patch": ", or",
+                "payload": {
+                    "kind": "paragraph",
+                    "label": "c",
+                    "text": "inserted condition",
+                    "target": "section:127/subsection:7/paragraph:c",
+                },
+            },
+            "malformed_anchor_target",
+        ),
+    ],
+)
+def test_compile_after_paragraph_connector_rejects_malformed_carrier(
+    monkeypatch: pytest.MonkeyPatch,
+    connector_carrier: object,
+    reason_code: str,
+) -> None:
+    """Malformed connector carriers cannot emit a partial patch-and-insert pair."""
+
+    extracted_el = ET.fromstring(
+        f"""
+        <P3 xmlns="{_LEG_NS}" id="section-127-7-source-malformed-carrier">
+          <Pnumber>b</Pnumber>
+          <P3para>
+            <Text>b after paragraph (b) insert , or c inserted condition; .</Text>
+          </P3para>
+        </P3>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_after_paragraph_connector_malformed_carrier",
+        effect_type="words inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2017-04-06",
+        affected_uri="/id/ukpga/2012/5/section/127/subsection/7",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2012",
+        affected_number="5",
+        affected_provisions="s. 127(7)",
+        affecting_uri="/id/ukpga/2017/2",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2017",
+        affecting_number="2",
+        affecting_provisions="Sch. 2 para. 17(8)(b)",
+        affecting_title="Savings (Government Contributions) Act 2017",
+        in_force_dates=[],
+    )
+    monkeypatch.setattr(
+        effect_compiler_mod,
+        "_source_after_paragraph_insert_connector_sibling",
+        lambda **_kwargs: connector_carrier,
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert ops == []
+    rejections = [
+        row
+        for row in lowering_records
+        if row["rule_id"]
+        == "uk_effect_after_paragraph_insert_connector_carrier_shape_rejected"
+    ]
+    assert len(rejections) == 1
+    assert rejections[0]["blocking"] is True
+    assert rejections[0]["reason_code"] == reason_code
+    assert len(rejections[0]["carrier_witness"]) <= 400
+
+
 def test_compile_after_paragraph_insert_connector_sibling_lowers_roman_and_connector() -> None:
     extracted_el = ET.fromstring(
         f"""

@@ -1097,6 +1097,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "An appropriate-place claim carrying a malformed numeric position witness is rejected before it can name an executable insertion slot.",
     "uk_effect_after_paragraph_insert_connector_payload_shape_rejected":
         "An after-paragraph connector insert with a malformed payload carrier is rejected instead of defaulting its structural kind or target.",
+    "uk_effect_after_paragraph_insert_connector_carrier_shape_rejected":
+        "An after-paragraph connector carrier with a malformed mapping, anchor target, or anchor patch is retained as a blocking residual before any text patch or sibling insert is emitted.",
     "uk_effect_after_paragraph_insert_labelled_series_anchor_patch_kind_rejected":
         "A labelled after-paragraph series whose source-owned punctuation patch kind is absent or unknown is rejected rather than choosing append semantics.",
     "uk_effect_after_paragraph_insert_labelled_series_payload_shape_rejected":

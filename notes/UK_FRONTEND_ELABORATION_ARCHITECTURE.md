@@ -2585,3 +2585,15 @@ sequences, and missing/non-string fragment fields produce a blocking
 residual with a bounded witness.  Valid range substitutions remain bounded to
 their source-named definition children; malformed carriers cannot coerce a
 preimage or replacement into replay authority.
+
+### v204 connector-sibling carriers fail closed (2026-08-05)
+
+The after-paragraph connector-sibling lowerer now validates the carrier before
+recording its lowering observation or constructing either operation.  A
+non-mapping carrier, missing/non-string ``anchor_target`` or ``anchor_patch``,
+or an anchor target that cannot be converted to a ``LegalAddress`` produces a
+blocking ``uk_effect_after_paragraph_insert_connector_carrier_shape_rejected``
+residual with a bounded witness.  The existing payload-shape residual remains
+distinct for malformed sibling payloads; valid connector-tail patches and
+inserts are unchanged, while malformed compatibility carriers cannot crash,
+coerce an address, or emit a partial patch-and-insert pair.
