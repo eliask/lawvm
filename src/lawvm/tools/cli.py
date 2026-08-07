@@ -10018,6 +10018,38 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--json", action="store_true", help="emit the aggregate summary as JSON instead of the headline"
     )
 
+    # --- fi-parallel-observed-pits ---
+    fi_parallel_observed_pits_p = sub.add_parser(
+        "fi-parallel-observed-pits",
+        help="FI↔SV observed PIT state inventory (Rail A, versioned_observed, offline)",
+        description=(
+            "Read-only, offline Rail A ingestion: emit a source-hashed observed state per "
+            "(work, language, consolidated PIT version) — locator, full source sha256, "
+            "dateConsolidated, neutral address-universe size/hash, topology hash, version-class "
+            "(shared / fin_only / swe_only keeper-skew), latest-for-language, and the shared-version "
+            "FI↔SV alignment verdict. history_status is versioned_observed: 'this is the Swedish "
+            "expression published in the selected Finlex consolidated manifestation' — NOT a "
+            "claim that LawVM reconstructed it from Swedish amending instructions. Includes an "
+            "ObservedStateDelta precursor (works whose SV structure changes across versions). "
+            "Source-plane measurement only; no replay authority (pro_on_fin_swe_dual_support_2026-08-07_qa1.md Rail A)."
+        ),
+    )
+    fi_parallel_observed_pits_p.add_argument(
+        "--archive", default=None,
+        help="finlex farchive name/path (default: data/finlex.farchive)",
+    )
+    fi_parallel_observed_pits_p.add_argument(
+        "--out-dir", default=None,
+        help="evidence output directory (default: data/fi/evidence)",
+    )
+    fi_parallel_observed_pits_p.add_argument(
+        "--limit", type=int, default=None,
+        help="cap the number of works (smoke / dev)",
+    )
+    fi_parallel_observed_pits_p.add_argument(
+        "--json", action="store_true", help="emit the aggregate summary as JSON instead of the headline"
+    )
+
 
     # --- fi-statute-pdf-acquire ---
     statute_acquire_p = sub.add_parser(
@@ -15566,6 +15598,11 @@ def _main_impl() -> None:
         from lawvm.tools.fi_parallel_amendment_chain import main as fi_parallel_amendment_chain_main
 
         fi_parallel_amendment_chain_main(args)
+
+    elif args.command == "fi-parallel-observed-pits":
+        from lawvm.tools.fi_parallel_observed_pits import main as fi_parallel_observed_pits_main
+
+        fi_parallel_observed_pits_main(args)
 
 
     elif args.command == "fi-statute-pdf-acquire":

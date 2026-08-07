@@ -416,6 +416,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Amendment-chain binding census (QA1 4B): amendment-act detection via the docTitle
         # 'muuttamisesta' signal + per-amender SV availability and payload-alignment verdicts.
         "test_fi_parallel_amendment_chain.py",
+        # Rail A observed PIT state inventory: per-(work, language, version) source-hashed
+        # versioned_observed states, version classification, shared alignment verdicts.
+        "test_fi_parallel_observed_pits.py",
         # #51 statute-PDF ACQUISITION tool: pure-logic (seed-frozen reproducible sampling over the
         # full universe, %PDF guard, retry-only-on-transient, total manifest counting) + the
         # replay-firewall hygiene (no module top-level-imports the network acquisition tool).
@@ -1912,6 +1915,9 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         # Amendment-chain binding census (offline, read-only): amendment-act detection + per-amender
         # SV availability and payload-alignment verdicts. Source-plane measurement only.
         "src/lawvm/tools/fi_parallel_amendment_chain.py",
+        # Rail A observed PIT state inventory (offline, read-only): per-(work, language, version)
+        # source-hashed versioned_observed states + version classification. Source-plane only.
+        "src/lawvm/tools/fi_parallel_observed_pits.py",
         # Sequence-A (#48) UNIVERSAL cross-repo STATUTE census publish gate: rerun the frozen statute
         
         # (read-only subprocess, no lawvm import), and publish the disposition census artifact.
