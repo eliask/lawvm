@@ -410,6 +410,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # label normalizer + per-work exact/divergent/structural_divergent/unreadable verdicts
         # + the global fin=matched+fi_only / swe=matched+swe_only partition, over a fake farchive.
         "test_fi_parallel_address_align.py",
+        # PIT-pair alignment census (Q16): shared consolidated version pairs aligned with the
+        # same neutral machinery, per-work all-exact aggregation + date-consolidation skew.
+        "test_fi_parallel_pit_align.py",
         # #51 statute-PDF ACQUISITION tool: pure-logic (seed-frozen reproducible sampling over the
         # full universe, %PDF guard, retry-only-on-transient, total manifest counting) + the
         # replay-firewall hygiene (no module top-level-imports the network acquisition tool).
@@ -1900,6 +1903,9 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         # per-work fin/swe address-universe verdicts after a Finnish/Swedish label normalizer +
         # the global partition check. Source-plane measurement only; no replay authority.
         "src/lawvm/tools/fi_parallel_address_align.py",
+        # PIT-pair alignment census (offline, read-only): shared consolidated version pairs,
+        # per-work all-exact aggregation + date-consolidation skew. Source-plane measurement only.
+        "src/lawvm/tools/fi_parallel_pit_align.py",
         # Sequence-A (#48) UNIVERSAL cross-repo STATUTE census publish gate: rerun the frozen statute
         
         # (read-only subprocess, no lawvm import), and publish the disposition census artifact.

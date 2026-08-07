@@ -9955,6 +9955,38 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--json", action="store_true", help="emit the aggregate summary as JSON instead of the headline"
     )
 
+    # --- fi-parallel-pit-align ---
+    fi_parallel_pit_align_p = sub.add_parser(
+        "fi-parallel-pit-align",
+        help="FI↔SV consolidated-PIT-pair alignment census (Q16, offline)",
+        description=(
+            "Read-only, offline PIT-pair alignment census: for every shared consolidated "
+            "version tag of a work, compare the fin/swe consolidated PIT address universes "
+            "via the same neutral core load + normalizer as fi-parallel-address-align. "
+            "Answers whether the ORIGINALS-based alignment (v0: 90.07% exact) holds over "
+            "PIT history — amendments are precisely where the two authentic expressions "
+            "can diverge. Emits one typed terminal-status row per (work, shared version) "
+            "plus per-work all-exact aggregation and date-consolidation skew. Source-plane "
+            "measurement only; a divergent pair is an observed paired-expression divergence "
+            "to journal, never a replay mutation (pro_on_fin_swe_dual_support_2026-08-07_qa1.md Q16)."
+        ),
+    )
+    fi_parallel_pit_align_p.add_argument(
+        "--archive", default=None,
+        help="finlex farchive name/path (default: data/finlex.farchive)",
+    )
+    fi_parallel_pit_align_p.add_argument(
+        "--out-dir", default=None,
+        help="evidence output directory (default: data/fi/evidence)",
+    )
+    fi_parallel_pit_align_p.add_argument(
+        "--limit", type=int, default=None,
+        help="cap the number of works (smoke / dev)",
+    )
+    fi_parallel_pit_align_p.add_argument(
+        "--json", action="store_true", help="emit the aggregate summary as JSON instead of the headline"
+    )
+
 
     # --- fi-statute-pdf-acquire ---
     statute_acquire_p = sub.add_parser(
@@ -15493,6 +15525,11 @@ def _main_impl() -> None:
         from lawvm.tools.fi_parallel_address_align import main as fi_parallel_address_align_main
 
         fi_parallel_address_align_main(args)
+
+    elif args.command == "fi-parallel-pit-align":
+        from lawvm.tools.fi_parallel_pit_align import main as fi_parallel_pit_align_main
+
+        fi_parallel_pit_align_main(args)
 
 
     elif args.command == "fi-statute-pdf-acquire":
