@@ -281,6 +281,191 @@ def test_main_emits_evidence(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
 
 
 # ---------------------------------------------------------------------------
+# Hardening (consultant QA rulings): one-sided/idempotent normalizer, fail-closed
+# collisions, reparenting detection, symmetry, FRBR commensurability, bijection.
+# ---------------------------------------------------------------------------
+
+
+def _akn_xml(inner: str) -> bytes:
+    return f"<akomaNtoso><act><body>{inner}</body></act></akomaNtoso>".encode()
+
+
+def _akn_sections(sections: list[str], chapter_label: str = "1") -> bytes:
+    secs = "".join(f"<section><num>{n}</num><p>x</p></section>" for n in sections)
+    return _akn_xml(f"<chapter><num>{chapter_label}</num>{secs}</chapter>")
+
+
+def _akn_with_frbr(sections: list[str], lang: str) -> bytes:
+    secs = "".join(f"<section><num>{n}</num><p>x</p></section>" for n in sections)
+    return (
+        f"<akomaNtoso><act><meta><identification><FRBRExpression>"
+        f'<FRBRlanguage language="{lang}"/>'
+        f"</FRBRExpression></identification></meta>"
+        f"<body><chapter><num>1</num>{secs}</chapter></body></act></akomaNtoso>"
+    ).encode()
+
+
+def test_normalizer_one_sided_and_idempotent() -> None:
+    labels = [
+        "1", "1.", "1 kap.", "23luku", "23kap.", "10akap.", "1 osa", "1osa.",
+        "1 osasto", "1 avdelningen", "1avdelningen", "iv", "IV", "i", "iiiosasto.",
+        "iiiavdelningen.", "viiosa.", "103a.", "103a", "1 §", "1#2", "1#chp_1__sec_2",
+    ]
+    for raw in labels:
+        once = fpa._normalize_label(raw)
+        twice = fpa._normalize_label(once)
+        assert once == twice, f"{raw!r}: normalize({once!r}) = {twice!r} (not idempotent)"
+
+
+def test_normalizer_is_pure_one_sided() -> None:
+    # The normalizer must never inspect the sibling expression: it is a pure
+    # function of the raw label alone, so the same raw label always yields the
+    # same normalized label regardless of what the other expression contains.
+    assert fpa._normalize_label("1 kap.") == fpa._normalize_label("1 kap.") == "1"
+
+
+def test_distinct_raw_labels_colliding_fails_closed() -> None:
+    # fin carries sections "1" and "1." — distinct raw labels that both normalize
+    # to "1". This must NOT produce exact; it is a typed normalization collision.
+    store = {
+        "finlex://sd/2098/1/fin/main.xml": _akn_sections(["1", "1."]),
+        "finlex://sd/2098/1/swe/main.xml": _akn_sections(["1", "2"]),
+    }
+    row = {r.work_id: r for r in fpa.assess(_FakeArchive(store)).rows}["2098/1"]
+    assert row.align_status == "normalization_collision"
+    assert row.collision_fin == 1
+
+
+def test_duplicate_label_is_not_exact() -> None:
+    # fin carries two identical section "1" labels (disambiguated by #eId by the
+    # address enumerator); after stripping the enumeration artifact the universe
+    # is not a bijection -> normalization_collision, never exact.
+    store = {
+        "finlex://sd/2098/2/fin/main.xml": _akn_sections(["1", "1"]),
+        "finlex://sd/2098/2/swe/main.xml": _akn_sections(["1", "2"]),
+    }
+    row = {r.work_id: r for r in fpa.assess(_FakeArchive(store)).rows}["2098/2"]
+    assert row.align_status == "normalization_collision"
+    assert row.collision_fin == 1
+    assert row.matched + row.fi_only + row.swe_only > 0  # still accounted, not dropped
+
+
+def test_reparenting_section_to_subsection_is_structural() -> None:
+    store = {
+        "finlex://sd/2098/3/fin/main.xml": _akn_xml("<chapter><num>1</num><section><num>1</num><p>x</p></section></chapter>"),
+        "finlex://sd/2098/3/swe/main.xml": _akn_xml("<chapter><num>1</num><subsection><num>1</num><p>x</p></subsection></chapter>"),
+    }
+    row = {r.work_id: r for r in fpa.assess(_FakeArchive(store)).rows}["2098/3"]
+    assert row.align_status == "structural_divergent"
+    assert row.topology_match is False
+
+
+def test_reparenting_child_moved_between_chapters_is_structural() -> None:
+    store = {
+        "finlex://sd/2098/4/fin/main.xml": _akn_xml(
+            "<chapter><num>1</num><section><num>1</num><p>x</p></section></chapter>"
+            "<chapter><num>2</num><section><num>2</num><p>x</p></section></chapter>"
+        ),
+        "finlex://sd/2098/4/swe/main.xml": _akn_xml(
+            "<chapter><num>1</num><section><num>1</num><p>x</p></section>"
+            "<section><num>2</num><p>x</p></section></chapter>"
+        ),
+    }
+    row = {r.work_id: r for r in fpa.assess(_FakeArchive(store)).rows}["2098/4"]
+    assert row.align_status == "structural_divergent"
+
+
+def test_reparenting_same_multiset_different_hierarchy_is_structural() -> None:
+    # Both sides have {chapter:1, section:2, subsection:2}; only the hierarchy
+    # differs (fin: one section holds both subsections; swe: one per section).
+    store = {
+        "finlex://sd/2098/5/fin/main.xml": _akn_xml(
+            "<chapter><num>1</num>"
+            "<section><num>1</num><p>x</p></section>"
+            "<section><num>2</num><subsection><num>1</num><p>x</p></subsection>"
+            "<subsection><num>2</num><p>x</p></subsection></section>"
+            "</chapter>"
+        ),
+        "finlex://sd/2098/5/swe/main.xml": _akn_xml(
+            "<chapter><num>1</num>"
+            "<section><num>1</num><subsection><num>1</num><p>x</p></subsection></section>"
+            "<section><num>2</num><subsection><num>2</num><p>x</p></subsection></section>"
+            "</chapter>"
+        ),
+    }
+    row = {r.work_id: r for r in fpa.assess(_FakeArchive(store)).rows}["2098/5"]
+    assert row.align_status == "structural_divergent"
+
+
+def test_sibling_swap_of_identical_structure_is_address_exact() -> None:
+    # Two structurally identical siblings swapped between the expressions do not
+    # change the address UNIVERSE (a set): each fi address still has exactly one
+    # sv counterpart. Document-order is not part of a set-based universe, so this
+    # is genuinely `exact` at address level — NOT a structural divergence.
+    store = {
+        "finlex://sd/2098/6/fin/main.xml": _akn_xml(
+            "<chapter><num>1</num>"
+            "<section><num>1</num><subsection><num>1</num><p>x</p></subsection></section>"
+            "<section><num>2</num><subsection><num>1</num><p>x</p></subsection></section>"
+            "</chapter>"
+        ),
+        "finlex://sd/2098/6/swe/main.xml": _akn_xml(
+            "<chapter><num>1</num>"
+            "<section><num>2</num><subsection><num>1</num><p>x</p></subsection></section>"
+            "<section><num>1</num><subsection><num>1</num><p>x</p></subsection></section>"
+            "</chapter>"
+        ),
+    }
+    row = {r.work_id: r for r in fpa.assess(_FakeArchive(store)).rows}["2098/6"]
+    assert row.align_status == "exact"
+
+
+def test_supplement_moved_into_body_is_structural() -> None:
+    # fin keeps the section in the body; swe moves it into an <attachment> root
+    # outside the compared body -> body skeleton differs AND the gap is quantified.
+    store = {
+        "finlex://sd/2098/7/fin/main.xml": _akn_sections(["1"]),
+        "finlex://sd/2098/7/swe/main.xml": _akn_xml(
+            "<attachment><akomaNtoso><act><body><section><num>1</num><p>x</p></section></body></act></akomaNtoso></attachment>"
+        ),
+    }
+    row = {r.work_id: r for r in fpa.assess(_FakeArchive(store)).rows}["2098/7"]
+    assert row.align_status == "structural_divergent"
+    assert row.has_supplement_root is True
+
+
+def test_compare_pair_symmetry() -> None:
+    # BL-SYM-01: compare(fi, sv) == swap(compare(sv, fi)) — fi_only <-> swe_only swap.
+    fin = ["chapter:1", "chapter:1/section:1", "chapter:1/section:2"]
+    swe = ["chapter:1", "chapter:1/section:1", "chapter:1/section:3"]
+    a = fpa._compare_pair(fin, "topo", swe, "topo")
+    b = fpa._compare_pair(swe, "topo", fin, "topo")
+    assert a[0] == b[0] == "divergent"
+    assert a[2] == b[2]  # matched unchanged
+    assert a[3] == b[4] and a[4] == b[3]  # fi_only <-> swe_only
+    assert a[5] == b[6] and a[6] == b[5]  # collision sets swap
+
+
+def test_frbr_language_mismatch_is_commensurability_anomaly() -> None:
+    store = {
+        "finlex://sd/2098/8/fin/main.xml": _akn_with_frbr(["1"], "swe"),  # wrong embedded lang
+        "finlex://sd/2098/8/swe/main.xml": _akn_with_frbr(["1"], "swe"),
+    }
+    row = {r.work_id: r for r in fpa.assess(_FakeArchive(store)).rows}["2098/8"]
+    assert row.source_commensurate is False
+
+
+def test_frbr_missing_is_unverifiable_not_mismatch() -> None:
+    store = {
+        "finlex://sd/2098/9/fin/main.xml": _akn_sections(["1"]),  # no FRBR meta
+        "finlex://sd/2098/9/swe/main.xml": _akn_sections(["1"]),
+    }
+    row = {r.work_id: r for r in fpa.assess(_FakeArchive(store)).rows}["2098/9"]
+    assert row.source_commensurate is None
+    assert row.align_status == "exact"  # commensurability is orthogonal to the verdict
+
+
+# ---------------------------------------------------------------------------
 # Corpus-gated real-archive smoke
 # ---------------------------------------------------------------------------
 
@@ -310,7 +495,9 @@ def test_real_archive_smoke() -> None:
         archive.close()
     st = account.summary["statuses"]
     assert account.summary["work_count"] == 400
-    analyzable = st["exact"] + st["divergent"] + st["structural_divergent"]
+    analyzable = (
+        st["exact"] + st["divergent"] + st["structural_divergent"] + st["normalization_collision"]
+    )
     assert analyzable == 400  # every both-originals work here is analyzable
     # Label binding is the norm: the majority of topology-matching works have
     # exact normalized universes (full corpus: 90.4%).

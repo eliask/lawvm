@@ -61,11 +61,15 @@ SUMMARY_NAME = "fi_parallel_address_align_summary_v0.json"
 
 #: Terminal alignment statuses. ``exact`` / ``divergent`` require both languages to
 #: parse and share a topology; ``structural_divergent`` is a genuinely different
-#: legal-unit skeleton (an extra/missing section or chapter in one expression).
+#: legal-unit skeleton (an extra/missing section or chapter in one expression);
+#: ``normalization_collision`` means two distinct raw labels within one expression
+#: normalize to the same value (or a label is duplicated) so the address universe is
+#: NOT a bijection — it must never be reported ``exact`` (fail closed).
 TERMINAL_STATUSES: tuple[str, ...] = (
     "exact",
     "divergent",
     "structural_divergent",
+    "normalization_collision",
     "unreadable",
     "fin_original_only",
     "swe_original_only",
@@ -165,6 +169,10 @@ class AlignRow:
     matched: int  # normalized addresses present in BOTH languages
     fi_only: int  # normalized addresses present only in fin
     swe_only: int  # normalized addresses present only in swe
+    collision_fin: int  # normalized addresses duplicated/colliding within fin
+    collision_swe: int  # normalized addresses duplicated/colliding within swe
+    source_commensurate: Optional[bool]  # FRBRlanguage matches locator lang; None when unanalyzable
+    has_supplement_root: bool  # tree carries attachment/supplement components (v0 gap)
     fin_sha: str  # original main.xml sha256 ("" when absent/unread)
     swe_sha: str
     examples: tuple[str, ...]  # prefixed divergence samples ("fi_only:chapter:1/section:9")
@@ -184,15 +192,28 @@ class AlignmentAccount:
 # ---------------------------------------------------------------------------
 
 
+def _local_name(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
 def _neutral_analysis(
     xml_bytes: bytes,
-) -> tuple[Optional[frozenset[str]], Optional[frozenset[str]], Optional[str]]:
-    """Return ``(raw_universe, normalized_universe, topology_fingerprint)``.
+) -> tuple[Optional[list[str]], Optional[list[str]], Optional[str], Optional[str], bool]:
+    """Return ``(raw, normalized, topology, frbr_language, has_supplement_root)``.
 
     Loads through the shared core (``xml_to_ir_node`` with NO Finland label
     postprocessor or source normalization) so Finnish and Swedish originals are
-    processed identically. Each component is ``None`` on an unreadable tree
-    (becomes a typed ``unreadable`` row — never a crash).
+    processed identically. The address universes are returned as LISTS (not sets)
+    so duplicate labels — which ``_iter_addressed_nodes`` disambiguates with
+    ``#eId`` suffixes — survive for the collision check; the normalized list is
+    what the fail-closed ``normalization_collision`` verdict consumes.
+
+    ``frbr_language`` is the embedded ``FRBRlanguage`` (used for source-pair
+    commensurability); ``has_supplement_root`` records whether the tree carries
+    non-body components (``attachment``/``supplement``) that the body-only
+    comparison does not cover — a quantified, documented v0 gap. Each component
+    is ``None`` on an unreadable tree (becomes a typed ``unreadable`` row —
+    never a crash).
     """
     import lxml.etree as etree
 
@@ -202,7 +223,12 @@ def _neutral_analysis(
     try:
         tree = etree.fromstring(xml_bytes)
     except etree.XMLSyntaxError:
-        return None, None, None
+        return None, None, None, None, False
+    has_supplement = any(_local_name(el.tag) in ("attachment", "supplement") for el in tree.iter())
+    frbr: Optional[str] = None
+    frbr_el = tree.find(".//{*}FRBRlanguage")
+    if frbr_el is not None:
+        frbr = frbr_el.get("language")
     body_el = tree.find(".//{*}body")
     if body_el is None:
         body_el = tree
@@ -212,7 +238,65 @@ def _neutral_analysis(
     for addr, _n in _iter_addressed_nodes(ir):
         raw.append(addr)
         normalized.append(_normalize_address(addr))
-    return frozenset(raw), frozenset(normalized), _fingerprint_node(ir)
+    return raw, normalized, _fingerprint_node(ir), frbr, has_supplement
+
+
+def _normalized_collisions(normalized: list[str]) -> set[str]:
+    """Addresses that appear more than once in one expression after normalization.
+
+    Either two distinct raw labels collapsed to the same value, or a label is
+    genuinely duplicated — in both cases the (raw → normalized) map is not
+    invertible, so the work can never be an ``exact`` bijection.
+    """
+    counts = Counter(normalized)
+    return {addr for addr, count in counts.items() if count > 1}
+
+
+def _compare_pair(
+    fin_norm: list[str],
+    fin_topo: Optional[str],
+    swe_norm: list[str],
+    swe_topo: Optional[str],
+) -> tuple[str, Optional[bool], int, int, int, set[str], set[str]]:
+    """Symmetric fin/swe structural comparison.
+
+    Returns ``(status, topology_match, matched, fi_only, swe_only,
+    collision_fin, collision_swe)``. ``status`` precedence: structural divergence
+    (the more severe structural fact) > normalization collision > divergent > exact.
+
+    SYMMETRY (BL-SYM-01): swapping the arguments leaves ``status``/``matched``
+    unchanged and swaps ``fi_only`` <-> ``swe_only`` (and the collision sets).
+    Finnish is not the hidden oracle.
+    """
+    fin_set = set(fin_norm)
+    swe_set = set(swe_norm)
+    collision_fin = _normalized_collisions(fin_norm)
+    collision_swe = _normalized_collisions(swe_norm)
+    topology_match = fin_topo == swe_topo
+    matched = len(fin_set & swe_set)
+    fi_only = len(fin_set - swe_set)
+    swe_only = len(swe_set - fin_set)
+    if not topology_match:
+        status = "structural_divergent"
+    elif collision_fin or collision_swe:
+        status = "normalization_collision"
+    elif fin_set == swe_set:
+        status = "exact"
+    else:
+        status = "divergent"
+    return status, topology_match, matched, fi_only, swe_only, collision_fin, collision_swe
+
+
+def _source_commensurability(fin_frbr: Optional[str], swe_frbr: Optional[str]) -> Optional[bool]:
+    """Tri-state source-pair commensurability.
+
+    ``True`` = both embedded ``FRBRlanguage`` values are present and match the
+    locator language (fin/swe). ``False`` = at least one is present and wrong
+    (a source-pair anomaly). ``None`` = unverifiable (FRBRlanguage absent).
+    """
+    if fin_frbr is None or swe_frbr is None:
+        return None
+    return fin_frbr == "fin" and swe_frbr == "swe"
 
 
 def _sha16(payload: bytes) -> str:
@@ -250,6 +334,8 @@ def assess(
     rows: list[AlignRow] = []
     status_counts = Counter()
     era_status: dict[str, Counter] = {"modern": Counter(), "historical": Counter()}
+    commensurate_counts: Counter = Counter()
+    supplement_count = 0
     divergence_examples: list[dict[str, Any]] = []
     structural_examples: list[dict[str, Any]] = []
 
@@ -266,6 +352,8 @@ def assess(
                 AlignRow(
                     schema=SCHEMA, work_id=sid, align_status=status, topology_match=None,
                     fin_universe_size=0, swe_universe_size=0, matched=0, fi_only=0, swe_only=0,
+                    collision_fin=0, collision_swe=0, source_commensurate=None,
+                    has_supplement_root=False,
                     fin_sha="", swe_sha="", examples=(),
                 )
             )
@@ -284,6 +372,8 @@ def assess(
                 AlignRow(
                     schema=SCHEMA, work_id=sid, align_status=status, topology_match=None,
                     fin_universe_size=0, swe_universe_size=0, matched=0, fi_only=0, swe_only=0,
+                    collision_fin=0, collision_swe=0, source_commensurate=None,
+                    has_supplement_root=False,
                     fin_sha=_sha16(archive.get(f"finlex://sd/{sid}/fin/main.xml")) if fin_present else "",
                     swe_sha=_sha16(archive.get(f"finlex://sd/{sid}/swe/main.xml")) if swe_present else "",
                     examples=(),
@@ -291,10 +381,10 @@ def assess(
             )
             continue
 
-        fin_raw, fin_norm, fin_topo = _neutral_analysis(
+        fin_raw, fin_norm, fin_topo, fin_frbr, fin_sup = _neutral_analysis(
             archive.get(f"finlex://sd/{sid}/fin/main.xml")
         )
-        swe_raw, swe_norm, swe_topo = _neutral_analysis(
+        swe_raw, swe_norm, swe_topo, swe_frbr, swe_sup = _neutral_analysis(
             archive.get(f"finlex://sd/{sid}/swe/main.xml")
         )
         fin_sha = _sha16(archive.get(f"finlex://sd/{sid}/fin/main.xml"))
@@ -304,34 +394,43 @@ def assess(
             status = "unreadable"
             topology_match = None
             matched = fi_only = swe_only = 0
+            collision_fin: set[str] = set()
+            collision_swe: set[str] = set()
             examples: tuple[str, ...] = ()
             fi_only_sample: tuple[str, ...] = ()
             swe_only_sample: tuple[str, ...] = ()
         else:
-            topology_match = fin_topo == swe_topo
-            matched = len(fin_norm & swe_norm)
-            fi_only_set = fin_norm - swe_norm
-            swe_only_set = swe_norm - fin_norm
-            fi_only = len(fi_only_set)
-            swe_only = len(swe_only_set)
-            if not topology_match:
-                status = "structural_divergent"
-            elif fin_norm == swe_norm:
-                status = "exact"
-            else:
-                status = "divergent"
-            examples = _row_examples(sid, fin_norm, swe_norm)
-            fi_only_sample = tuple(sorted(fi_only_set)[:8])
-            swe_only_sample = tuple(sorted(swe_only_set)[:8])
+            status, topology_match, matched, fi_only, swe_only, collision_fin, collision_swe = (
+                _compare_pair(fin_norm, fin_topo, swe_norm, swe_topo)
+            )
+            fin_set = set(fin_norm)
+            swe_set = set(swe_norm)
+            examples = _row_examples(sid, fin_set, swe_set)
+            fi_only_sample = tuple(sorted(fin_set - swe_set)[:8])
+            swe_only_sample = tuple(sorted(swe_set - fin_set)[:8])
+
+        source_commensurate = (
+            None
+            if fin_norm is None or swe_norm is None
+            else _source_commensurability(fin_frbr, swe_frbr)
+        )
+        has_supplement = fin_sup or swe_sup
+        if fin_norm is not None and swe_norm is not None:
+            commensurate_counts[source_commensurate] += 1
+        if has_supplement:
+            supplement_count += 1
 
         status_counts[status] += 1
         era_status[era][status] += 1
         rows.append(
             AlignRow(
                 schema=SCHEMA, work_id=sid, align_status=status, topology_match=topology_match,
-                fin_universe_size=len(fin_norm) if fin_norm is not None else 0,
-                swe_universe_size=len(swe_norm) if swe_norm is not None else 0,
+                fin_universe_size=len(set(fin_norm)) if fin_norm is not None else 0,
+                swe_universe_size=len(set(swe_norm)) if swe_norm is not None else 0,
                 matched=matched, fi_only=fi_only, swe_only=swe_only,
+                collision_fin=len(collision_fin), collision_swe=len(collision_swe),
+                source_commensurate=source_commensurate,
+                has_supplement_root=has_supplement,
                 fin_sha=fin_sha, swe_sha=swe_sha, examples=examples,
             )
         )
@@ -358,6 +457,8 @@ def assess(
         works=works,
         status_counts=status_counts,
         era_status=era_status,
+        commensurate_counts=commensurate_counts,
+        supplement_count=supplement_count,
         divergence_examples=divergence_examples,
         structural_examples=structural_examples,
     )
@@ -365,7 +466,7 @@ def assess(
 
 
 def _row_examples(
-    sid: str, fin_norm: frozenset[str], swe_norm: frozenset[str]
+    sid: str, fin_norm: set[str], swe_norm: set[str]
 ) -> tuple[str, ...]:
     fi_only = sorted(fin_norm - swe_norm)[:4]
     swe_only = sorted(swe_norm - fin_norm)[:4]
@@ -384,11 +485,18 @@ def _build_summary(
     works: list[str],
     status_counts: Counter,
     era_status: dict[str, Counter],
+    commensurate_counts: Counter,
+    supplement_count: int,
     divergence_examples: list[dict[str, Any]],
     structural_examples: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    analyzable = status_counts["exact"] + status_counts["divergent"] + status_counts["structural_divergent"]
-    topology_matching = status_counts["exact"] + status_counts["divergent"]
+    analyzable = (
+        status_counts["exact"]
+        + status_counts["divergent"]
+        + status_counts["structural_divergent"]
+        + status_counts["normalization_collision"]
+    )
+    topology_matching = status_counts["exact"] + status_counts["divergent"] + status_counts["normalization_collision"]
     exact_rate = status_counts["exact"] / analyzable if analyzable else 0.0
     label_binding = (
         status_counts["exact"] / topology_matching if topology_matching else 0.0
@@ -412,10 +520,26 @@ def _build_summary(
             "exact_of_analyzable": round(exact_rate, 4),
             "label_binding_compatible_of_topology_matching": round(label_binding, 4),
             "note": (
-                "label_binding_compatible = exact/(exact+divergent): the share of "
-                "topology-identical works whose normalized label universes also match — "
-                "the direct FI->SV label-binding rate a Phase-4 payload binder could use."
+                "label_binding_compatible = exact/(exact+divergent+normalization_collision): the "
+                "share of topology-identical works whose normalized label universes also match "
+                "with no collision — the direct FI->SV label-binding rate a Phase-4 payload "
+                "binder could use. Address-level coverage is reported separately."
             ),
+        },
+        "address_coverage": {
+            "note": "matched/total per language over ALL analyzable rows (candidate-generation view).",
+            "fin_matched_fraction": "computed by emitter from rows",
+            "swe_matched_fraction": "computed by emitter from rows",
+        },
+        "source_commensurability": {
+            "note": "FRBRlanguage must be present and match the locator language for a pair to be commensurate.",
+            "commensurate": commensurate_counts[True],
+            "mismatched": commensurate_counts[False],
+            "unverifiable": commensurate_counts[None],
+        },
+        "supplement_root_gap": {
+            "note": "works whose tree carries attachment/supplement components outside the compared body (v0 scope gap).",
+            "works_with_supplement_root": supplement_count,
         },
         "partition_check": {
             "note": "BL-STRUCT-01: for every analyzable work, fin = matched + fi_only and swe = matched + swe_only; computed by the emitter.",
@@ -424,7 +548,8 @@ def _build_summary(
         "structural_divergence_examples": structural_examples,
         "known_gaps": [
             "v0 is offline-only and compares ORIGINAL enacted fin/swe expressions (not consolidated PITs).",
-            "The normalizer is surface-analysis-only for this measurement; production label normalization needs a named family in the Finland frontend.",
+            "v0 compares the BODY-root label path only: facet, duplicate-label ordinals and non-body supplement roots are NOT compared (quantified in supplement_root_gap).",
+            "The normalizer is one-sided and idempotent (tested), but per-label normalization witnesses (rule id + source address) are deferred to the production label-normalization family in the Finland frontend.",
             "Amendment-act leading-clause/payload alignment (the Phase-4 binding problem) is not measured here.",
             "Addresses are compared as normalized sets; within-work ordinal ordering/renumber parity is not checked.",
         ],
@@ -444,6 +569,8 @@ def _aggregate_partition(rows: list[AlignRow]) -> dict[str, Any]:
         "matched_total": matched_total,
         "fi_only_total": fi_only_total,
         "swe_only_total": swe_only_total,
+        "fin_matched_fraction": round(matched_total / fin_total, 4) if fin_total else 0.0,
+        "swe_matched_fraction": round(matched_total / swe_total, 4) if swe_total else 0.0,
         "partition_holds": fin_total == matched_total + fi_only_total
         and swe_total == matched_total + swe_only_total,
     }
@@ -465,6 +592,10 @@ def _row_to_dict(row: AlignRow) -> dict[str, Any]:
         "matched": row.matched,
         "fi_only": row.fi_only,
         "swe_only": row.swe_only,
+        "collision_fin": row.collision_fin,
+        "collision_swe": row.collision_swe,
+        "source_commensurate": row.source_commensurate,
+        "has_supplement_root": row.has_supplement_root,
         "fin_sha": row.fin_sha,
         "swe_sha": row.swe_sha,
         "examples": list(row.examples),
@@ -476,7 +607,13 @@ def _emit(account: AlignmentAccount, out_dir: Path) -> tuple[Path, Path]:
     jsonl_path = out_dir / JSONL_NAME
     summary_path = out_dir / SUMMARY_NAME
     summary = dict(account.summary)
-    summary["partition_check"] = _aggregate_partition(account.rows)
+    pc = _aggregate_partition(account.rows)
+    summary["partition_check"] = pc
+    summary["address_coverage"] = {
+        "note": "matched/total per language over ALL analyzable rows (candidate-generation view).",
+        "fin_matched_fraction": pc["fin_matched_fraction"],
+        "swe_matched_fraction": pc["swe_matched_fraction"],
+    }
     rows = [_row_to_dict(r) for r in account.rows]
     write_jsonl(jsonl_path, rows)
     with summary_path.open("w", encoding="utf-8") as handle:
@@ -489,17 +626,25 @@ def alignment_headline(account: AlignmentAccount) -> str:
     st = s["statuses"]
     rates = s["rates"]
     pc = _aggregate_partition(account.rows)
+    cm = s["source_commensurability"]
     lines = [
         "FI↔SV address-universe alignment account (BL-STRUCT-01, offline v0)",
         "  Source-plane measurement: verdicts + counts + hashes. NOT a correctness claim.",
         f"  works: {s['work_count']}   rows: {s['row_count']}",
         "  per-work alignment (terminal statuses):",
         f"    exact: {st['exact']}   divergent: {st['divergent']}   structural_divergent: {st['structural_divergent']}",
-        f"    unreadable: {st['unreadable']}   fin-only work: {st['fin_original_only']}   "
-        f"swe-only work: {st['swe_original_only']}   neither-original work: {st['neither_original']}",
+        f"    normalization_collision: {st['normalization_collision']}   unreadable: {st['unreadable']}",
+        f"    fin-only work: {st['fin_original_only']}   swe-only work: {st['swe_original_only']}   "
+        f"neither-original work: {st['neither_original']}",
         "  rates:",
         f"    exact of analyzable: {rates['exact_of_analyzable']}",
         f"    label-binding-compatible of topology-matching: {rates['label_binding_compatible_of_topology_matching']}",
+        "  address coverage (matched/total):",
+        f"    fin: {pc['fin_matched_fraction']}   swe: {pc['swe_matched_fraction']}",
+        f"    Finnish-only addresses: {pc['fi_only_total']}   Swedish-only addresses: {pc['swe_only_total']}",
+        "  source commensurability (FRBRlanguage == locator lang):",
+        f"    commensurate: {cm['commensurate']}   mismatched: {cm['mismatched']}",
+        f"  supplement/attachment root gap: {s['supplement_root_gap']['works_with_supplement_root']} works",
         "  by era:",
         f"    modern (>=2000):  {s['by_era']['modern']}",
         f"    historical (<2000): {s['by_era']['historical']}",
@@ -534,7 +679,6 @@ def main(args: argparse.Namespace) -> int:
     jsonl_path, summary_path = _emit(account, out_dir)
     if emit_json:
         summary = dict(account.summary)
-        summary["partition_check"] = _aggregate_partition(account.rows)
         print(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True))
     else:
         print(alignment_headline(account))
