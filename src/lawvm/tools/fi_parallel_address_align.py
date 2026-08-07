@@ -104,7 +104,8 @@ _ORDINAL_SUFFIX_WORDS = (
     "§",
 )
 _LABEL_SUFFIX_RE = re.compile(
-    r"^(.*?)(?:\s*(?:" + "|".join(_ORDINAL_SUFFIX_WORDS) + r"))?$"
+    r"^(.*?)(?:\s*(?:" + "|".join(_ORDINAL_SUFFIX_WORDS) + r"))?$",
+    re.IGNORECASE,
 )
 #: Roman ordinals used by part labels in both languages (``i`` / ``IV`` / ``iiiosasto``).
 _ROMAN_RE = re.compile(r"^[ivxlcdm]+$")
@@ -120,15 +121,25 @@ def _normalize_label(label: str) -> str:
     * ``chapter:23luku`` / ``chapter:23kap.`` -> ``chapter:23`` — language suffix
       words (with or without a separating space) stripped;
     * ``part:1osa.`` / ``part:1avdelningen`` -> ``part:1`` — ditto;
+    * ``part:iosa(16.4.1987/411)`` -> ``part:I`` — a trailing parenthetical
+      citation (``(day.month.year/actnum)``) that some consolidated part labels
+      carry is stripped before the suffix word, then the Roman ordinal is folded;
     * ``part:iv`` / ``part:IV`` -> ``part:IV`` — Roman ordinals case-folded;
     * ``section:1#chp_1__sec_2`` -> ``section:1`` — the ``#eId`` disambiguation
       artifact appended by ``_iter_addressed_nodes`` for colliding siblings is an
       enumeration artifact, not a legal label, and is stripped for comparison.
 
+    ONE-SIDED + IDEMPOTENT: a pure function of the raw label alone (never the
+    sibling expression) with ``normalize(normalize(x)) == normalize(x)``.
+
     The result is used ONLY for the alignment measurement; it is not a legal label
     and grants no replay authority.
     """
     s = label.strip().split("#", 1)[0].rstrip(".,:;§").strip()
+    # Trailing parenthetical citation carried by some consolidated part labels:
+    # "I osa (16.4.1987/411)" -> "I osa" -> "I". Anchored on a leading digit so a
+    # genuine parenthetical (e.g. an appendix title) is not silently elided.
+    s = re.sub(r"\([0-9][0-9./-]*\)$", "", s).rstrip(".,:;§").strip()
     if not s:
         return s
     m = _LABEL_SUFFIX_RE.match(s)
@@ -141,14 +152,48 @@ def _normalize_label(label: str) -> str:
     return s
 
 
-def _normalize_address(addr: str) -> str:
-    """Normalize every ``kind:label`` segment of an address string."""
+def _normalize_path(path: tuple[tuple[str, str], ...]) -> str:
+    """Render a ``(kind, label)`` path with each label normalized.
+
+    Normalization runs on the label directly (never by re-parsing a slash-joined
+    address string), so labels that legitimately contain ``/`` or ``:`` — e.g. the
+    citation-bearing part labels ``I osa (16.4.1987/411)`` seen in consolidated
+    PITs — cannot corrupt the segment split.
+    """
     out: list[str] = []
-    for seg in addr.split("/"):
-        kind, label = seg.split(":", 1)
+    for kind, label in path:
         norm = _normalize_label(label)
-        out.append(f"{kind}:{norm}" if norm else seg)
+        out.append(f"{kind}:{norm}" if norm else f"{kind}:{label}")
     return "/".join(out)
+
+
+def _iter_addressed_paths(ir_root: Any) -> list[tuple[tuple[str, str], ...]]:
+    """Walk ``(kind, label)`` paths exactly like ``export_transition_graph._iter_addressed_nodes``.
+
+    The tuple form is load-bearing: it lets normalization operate on labels without
+    parsing the slash-joined address string, which is ambiguous when a label itself
+    contains ``/`` (consolidated part labels carry ``(day.month.year/actnum)``).
+    Replicates the same ``#eId`` collision disambiguation via ``_unique_child_label``.
+    """
+    from lawvm.tools.export_transition_graph import _unique_child_label
+
+    paths: list[tuple[tuple[str, str], ...]] = []
+    used: dict[tuple[str, str], int] = {}
+
+    def _walk(node: Any, prefix: tuple[tuple[str, str], ...]) -> None:
+        for child in node.children:
+            kind = str(child.kind)
+            label = child.label or ""
+            if label:
+                display = _unique_child_label(child, kind, label, used)
+                path = prefix + ((kind, display),)
+                paths.append(path)
+                _walk(child, path)
+            else:
+                _walk(child, prefix)
+
+    _walk(ir_root, ())
+    return paths
 
 
 # ---------------------------------------------------------------------------
@@ -217,7 +262,6 @@ def _neutral_analysis(
     """
     import lxml.etree as etree
 
-    from lawvm.tools.export_transition_graph import _iter_addressed_nodes
     from lawvm.xml_ingest import xml_to_ir_node
 
     try:
@@ -235,9 +279,9 @@ def _neutral_analysis(
     ir = xml_to_ir_node(body_el, label_postprocessor=None)
     raw: list[str] = []
     normalized: list[str] = []
-    for addr, _n in _iter_addressed_nodes(ir):
-        raw.append(addr)
-        normalized.append(_normalize_address(addr))
+    for path in _iter_addressed_paths(ir):
+        raw.append("/".join(f"{kind}:{label}" for kind, label in path))
+        normalized.append(_normalize_path(path))
     return raw, normalized, _fingerprint_node(ir), frbr, has_supplement
 
 

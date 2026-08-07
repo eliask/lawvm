@@ -129,6 +129,12 @@ def test_parser_wiring() -> None:
         # Address-enumeration collision artifacts are not legal labels.
         ("1#2", "1"),
         ("1#chp_1__sec_2__subsec_2__para_4", "1"),
+        # Citation-bearing consolidated part labels: "I OSA (16.4.1987/411)" -> "I"
+        # (uppercase suffix + trailing parenthetical citation, any case).
+        ("I OSA (16.4.1987/411)", "I"),
+        ("I osa (16.4.1987/411)", "I"),
+        ("I avdelningen (16.4.1987/411)", "I"),
+        ("I AVDELNINGEN (16.4.1987/411)", "I"),
     ],
 )
 def test_normalize_label(raw: str, expected: str) -> None:
