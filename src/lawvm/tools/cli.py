@@ -9987,6 +9987,37 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--json", action="store_true", help="emit the aggregate summary as JSON instead of the headline"
     )
 
+    # --- fi-parallel-amendment-chain ---
+    fi_parallel_amendment_chain_p = sub.add_parser(
+        "fi-parallel-amendment-chain",
+        help="FI↔SV amendment-chain binding census (QA1 4B, P4-feasibility predictor, offline)",
+        description=(
+            "Read-only, offline amendment-chain census: scan every work with a Finnish original "
+            "for the amendment-act title signal (docTitle 'muuttamisesta'), and for each detected "
+            "amender measure whether the Swedish original exists and whether its payload structure "
+            "binds to the Finnish one by normalized label (the same neutral machinery as "
+            "fi-parallel-address-align). This is the SOURCE-level P4-feasibility predictor: does a "
+            "bounded FI-derived Swedish replay have Swedish amending sources and uniquely bindable "
+            "payloads? Emits one typed terminal-status row per amender. Source-plane measurement "
+            "only; no replay authority (pro_on_fin_swe_dual_support_2026-08-07_qa1.md 4B)."
+        ),
+    )
+    fi_parallel_amendment_chain_p.add_argument(
+        "--archive", default=None,
+        help="finlex farchive name/path (default: data/finlex.farchive)",
+    )
+    fi_parallel_amendment_chain_p.add_argument(
+        "--out-dir", default=None,
+        help="evidence output directory (default: data/fi/evidence)",
+    )
+    fi_parallel_amendment_chain_p.add_argument(
+        "--limit", type=int, default=None,
+        help="cap the number of works (smoke / dev)",
+    )
+    fi_parallel_amendment_chain_p.add_argument(
+        "--json", action="store_true", help="emit the aggregate summary as JSON instead of the headline"
+    )
+
 
     # --- fi-statute-pdf-acquire ---
     statute_acquire_p = sub.add_parser(
@@ -15530,6 +15561,11 @@ def _main_impl() -> None:
         from lawvm.tools.fi_parallel_pit_align import main as fi_parallel_pit_align_main
 
         fi_parallel_pit_align_main(args)
+
+    elif args.command == "fi-parallel-amendment-chain":
+        from lawvm.tools.fi_parallel_amendment_chain import main as fi_parallel_amendment_chain_main
+
+        fi_parallel_amendment_chain_main(args)
 
 
     elif args.command == "fi-statute-pdf-acquire":
