@@ -178,15 +178,20 @@ def _canonical_corpus_available() -> bool:
 @pytest.mark.slow
 def test_real_archive_smoke() -> None:
     from lawvm.corpus_store import open_corpus_archive
+    from lawvm.tools.fi_parallel_source_census import _bucket_sources
 
     archive, _path, _rule = open_corpus_archive("finlex.farchive")
     try:
-        account = fac.assess(archive, limit=3000)
+        # Target a deterministic subset of works WITH a Finnish original (amendment
+        # acts are detected from the fin title); a lexicographic prefix is dominated
+        # by ancient works that lack a fin original and would report near-zero.
+        buckets = _bucket_sources(archive)
+        fin_orig = sorted(s for s in buckets.work_universe() if s in buckets.originals["fin"])
+        account = fac.assess(archive, works=fin_orig[:3000])
     finally:
         archive.close()
     s = account.summary
-    assert s["work_count"] == 3000
-    assert s["fin_originals_scanned"] > 1000
-    # Amendment acts exist in the slice and most have a Swedish original.
-    assert s["amendment_acts_detected"] > 50
+    assert s["fin_originals_scanned"] == 3000
+    # Amendment acts exist among modern fin-original works and most have SV originals.
+    assert s["amendment_acts_detected"] > 200
     assert s["rates"]["sv_source_availability"] > 0.5

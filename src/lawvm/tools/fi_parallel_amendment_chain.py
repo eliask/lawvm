@@ -116,12 +116,20 @@ def assess(
     archive: Any,
     *,
     limit: Optional[int] = None,
+    works: Optional[list[str]] = None,
 ) -> AmendmentChainAccount:
-    """Run the amendment-chain binding census over a read-only archive."""
+    """Run the amendment-chain binding census over a read-only archive.
+
+    ``works`` (optional) restricts the account to a caller-selected work subset
+    (used by the corpus-gated smoke test to target fin-original works without
+    paying for the full 92k-work enumeration); ``limit`` additionally truncates
+    whichever universe is in effect.
+    """
     buckets = _bucket_sources(archive)
-    works = sorted(buckets.work_universe())
+    if works is None:
+        works = sorted(buckets.work_universe())
     if limit is not None:
-        works = works[:limit]
+        works = list(works)[:limit]
 
     rows: list[AmendmentChainRow] = []
     status_counts = Counter()
