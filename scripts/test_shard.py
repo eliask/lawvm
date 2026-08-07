@@ -402,6 +402,14 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # assert all-validate / DF-census-equality / exactly-the-discovered-RX certified (RX=0 for the
         
         "test_seqA_statute_cross_repo_universal.py",
+        # Phase 0 FI↔SV parallel authentic-expression SOURCE census: offline per-(work,language)
+        # cell availability + PIT version-set arithmetic + sampled neutral structural-topology
+        # alignment over a fake farchive; corpus-gated @slow smoke for the real archive.
+        "test_fi_parallel_source_census.py",
+        # Phase 2-precursor BL-STRUCT-01 address-universe alignment account: Swedish/Finnish
+        # label normalizer + per-work exact/divergent/structural_divergent/unreadable verdicts
+        # + the global fin=matched+fi_only / swe=matched+swe_only partition, over a fake farchive.
+        "test_fi_parallel_address_align.py",
         # #51 statute-PDF ACQUISITION tool: pure-logic (seed-frozen reproducible sampling over the
         # full universe, %PDF guard, retry-only-on-transient, total manifest counting) + the
         # replay-firewall hygiene (no module top-level-imports the network acquisition tool).
@@ -1884,6 +1892,14 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         # statute slice manifest (lawvm.finland.statute_seqA_slice), assess EVERY statute's sections
         # over the INDEPENDENT PDF↔XML lane, aggregate the full census, re-prove every RX cell.
         "src/lawvm/tools/fi_statute_ir_census.py",
+        # Phase 0 FI↔SV parallel authentic-expression SOURCE census (offline, read-only):
+        # enumerate every (work, language) source cell, measure original/PIT/attachment/corrigenda
+        # pairing + a sampled neutral structural-topology alignment. Source-plane measurement only.
+        "src/lawvm/tools/fi_parallel_source_census.py",
+        # Phase 2-precursor BL-STRUCT-01 address-universe alignment account (offline, read-only):
+        # per-work fin/swe address-universe verdicts after a Finnish/Swedish label normalizer +
+        # the global partition check. Source-plane measurement only; no replay authority.
+        "src/lawvm/tools/fi_parallel_address_align.py",
         # Sequence-A (#48) UNIVERSAL cross-repo STATUTE census publish gate: rerun the frozen statute
         
         # (read-only subprocess, no lawvm import), and publish the disposition census artifact.

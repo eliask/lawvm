@@ -9885,6 +9885,76 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--json", action="store_true", help="emit the aggregate census as JSON instead of the headline"
     )
 
+    # --- fi-parallel-source-census ---
+    fi_parallel_source_census_p = sub.add_parser(
+        "fi-parallel-source-census",
+        help="FI↔SV parallel authentic-expression SOURCE census (Phase 0, offline)",
+        description=(
+            "Read-only, offline measurement of Finnish/Swedish source pairing across the "
+            "cached finlex farchive: per (work, language) cell availability of original AKN, "
+            "consolidated PIT version sets, attachments and corrigenda, plus a sampled "
+            "neutral address-universe alignment and consolidation-date skew. Source-plane "
+            "measurement only — NOT a correctness/%-bilingual claim and NOT parallel-expression "
+            "authority. Run before any dual-language schema is frozen (pro_on_fin_swe_dual_support §10)."
+        ),
+    )
+    fi_parallel_source_census_p.add_argument(
+        "--archive", default=None,
+        help="finlex farchive name/path (default: data/finlex.farchive)",
+    )
+    fi_parallel_source_census_p.add_argument(
+        "--out-dir", default=None,
+        help="evidence output directory (default: data/fi/evidence)",
+    )
+    fi_parallel_source_census_p.add_argument(
+        "--limit", type=int, default=None,
+        help="cap the number of works (smoke / dev)",
+    )
+    fi_parallel_source_census_p.add_argument(
+        "--addr-sample", type=int, default=200,
+        help="cap on works that get the heavier address-universe + date-skew byte pass (0 with --no-addr)",
+    )
+    fi_parallel_source_census_p.add_argument(
+        "--no-addr", action="store_true",
+        help="skip the sampled address-universe + date-skew pass for a fast source-only census",
+    )
+    fi_parallel_source_census_p.add_argument(
+        "--json", action="store_true", help="emit the aggregate summary as JSON instead of the headline"
+    )
+
+    # --- fi-parallel-address-align ---
+    fi_parallel_address_align_p = sub.add_parser(
+        "fi-parallel-address-align",
+        help="FI↔SV address-universe alignment account (BL-STRUCT-01, offline)",
+        description=(
+            "Read-only, offline BL-STRUCT-01 address-universe accounting: for every work "
+            "with both authentic-language originals, compare fin/swe canonical address "
+            "universes via a neutral core load at topology (label-agnostic skeleton) and "
+            "normalized-label levels, after a Finnish/Swedish label normalizer strips "
+            "surface conventions (Swedish trailing '.', 'kap.'/'luku', 'avdelningen'/'osa', "
+            "Roman case, '#eId' artifacts). Emits one typed terminal-status row per work "
+            "(exact/divergent/structural_divergent/unreadable/…) and the global partition "
+            "check (fin = matched + fi_only, swe = matched + swe_only). The output is the "
+            "parallel-expression discrepancy ledger; a divergence is a journaled finding, "
+            "NOT a replay mutation. Source-plane measurement only (pro_on_fin_swe_dual_support §3.5/§5)."
+        ),
+    )
+    fi_parallel_address_align_p.add_argument(
+        "--archive", default=None,
+        help="finlex farchive name/path (default: data/finlex.farchive)",
+    )
+    fi_parallel_address_align_p.add_argument(
+        "--out-dir", default=None,
+        help="evidence output directory (default: data/fi/evidence)",
+    )
+    fi_parallel_address_align_p.add_argument(
+        "--limit", type=int, default=None,
+        help="cap the number of works (smoke / dev)",
+    )
+    fi_parallel_address_align_p.add_argument(
+        "--json", action="store_true", help="emit the aggregate summary as JSON instead of the headline"
+    )
+
 
     # --- fi-statute-pdf-acquire ---
     statute_acquire_p = sub.add_parser(
@@ -15413,6 +15483,16 @@ def _main_impl() -> None:
         from lawvm.tools.fi_statute_ir_census import main as fi_statute_ir_census_main
 
         fi_statute_ir_census_main(args)
+
+    elif args.command == "fi-parallel-source-census":
+        from lawvm.tools.fi_parallel_source_census import main as fi_parallel_source_census_main
+
+        fi_parallel_source_census_main(args)
+
+    elif args.command == "fi-parallel-address-align":
+        from lawvm.tools.fi_parallel_address_align import main as fi_parallel_address_align_main
+
+        fi_parallel_address_align_main(args)
 
 
     elif args.command == "fi-statute-pdf-acquire":
