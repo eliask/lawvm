@@ -74,6 +74,12 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     "boundary": (
         "test_fi_conformance.py",
     ),
+    # LawVM Semantic HTTP API package (src/lawvm/api/) and its tests.
+    "api": (
+        "test_api_domain.py",
+        "test_api_service.py",
+        "test_api_http.py",
+    ),
     # Distributable-substrate tests (tests/substrate/).
     # These live under the tests/substrate/ subdirectory; their shard patterns
     # use the "substrate/" prefix so _all_test_files() + run_shard resolve them
@@ -1728,6 +1734,7 @@ SOURCE_SHARD_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("src/lawvm/sweden/", ("sweden",)),
     ("src/lawvm/uk_legislation/", ("uk",)),
     ("src/lawvm/us_federal/", ("us_federal",)),
+    ("src/lawvm/api/", ("api",)),
     ("src/lawvm/core/", ("all",)),
     ("src/lawvm/jurisdiction_starter/", ("starter",)),
     ("src/lawvm/substrate/", ("substrate",)),
@@ -1737,6 +1744,9 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     ".gitignore": ("tools_audit_release",),
     "scripts/ci.sh": ("tools_audit_release",),
     "scripts/ci_sharded.sh": ("tools_audit_release",),
+    # Non-test support module shared by the LawVM API test suite (not collected
+    # as a test file itself); an edit must exercise the API shard.
+    "tests/api_support.py": ("api",),
     # The parser-smell inventory is imported by the regex, frozen-residue,
     # classifier-wrap, and inventory tests.  Keep all of those direct owners
     # in the bounded closure; otherwise editing the sensor itself would pass

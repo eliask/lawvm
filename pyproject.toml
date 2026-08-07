@@ -51,6 +51,16 @@ pdf = [
   "pypdfium2==5.10.1",
   "pillow==12.2.0",
 ]
+# Optional HTTP Semantic API server (src/lawvm/api/). FastAPI + uvicorn are a
+# swappable transport adapter over the LawVM service protocol, NOT part of the
+# deterministic compile core (AGENTS.md §2.10 determinism firewall). The domain
+# DTOs and service protocol carry zero extra deps; only the HTTP layer imports
+# fastapi, lazily, inside the app factory. The dev dependency group adds the
+# same deps so the gate can test the adapter.
+api = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+]
 # Optional Docling learned-layout + TableFormer structural witness (D4). Pulls a
 # heavy ML stack (torch/transformers), so it is an EXTRA, never a base dep: the
 # producer's docling import is lazy and `is_available()`-gated, so the pipeline
@@ -71,6 +81,7 @@ lawvm-uk-bootstrap = "lawvm.uk_legislation.bootstrap:main"
 lawvm-eu-cellar = "lawvm.eu.cellar:main"
 lawvm-us-bootstrap = "lawvm.us_federal.bootstrap:main"
 lawvm-fi-amendments = "lawvm.finland.amendment_index:main"
+lawvm-api = "lawvm.api.app:main"
 
 [build-system]
 requires = ["setuptools>=77"]
@@ -161,6 +172,8 @@ check_untyped_defs = true
 dev = [
     "cryptography==49.0.0",
     "crosshair-tool>=0.0.102",
+    "fastapi>=0.115",
+    "httpx>=0.27",
     "hypothesis>=6.151.9",
     "lxml-stubs>=0.5",
     "mutmut>=3.5.0",
@@ -168,6 +181,7 @@ dev = [
     "pytest-xdist>=3.8.0",
     "ruff>=0.16.0",
     "ty>=0.0.28",
+    "uvicorn[standard]>=0.30",
     "z3-solver>=4.16.0.0",
 ]
 
