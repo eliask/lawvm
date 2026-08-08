@@ -2349,6 +2349,15 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
     # difference; the structural chain itself now agrees under the projection.
     assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
 
+    # The same window carries an occupied-destination chain in §619: source
+    # paragraphs (4) and (5) are mapped to (5) and (6), respectively. The live
+    # crosswalk must not overwrite the original paragraph (5), and the complete
+    # chain remains source-faithful against the 2022 edition.
+    occupied_row = {item.section_key: item for item in report.rows}["10:619"]
+    assert occupied_row.row_status == USDryRunRowStatus.AGREE
+    assert "/us/pl/117/81/dA/tV/stA/s502/2#p0" in occupied_row.op_id
+    assert "/us/pl/117/81/dA/tV/stA/s502/2#p1" in occupied_row.op_id
+
 
 @pytest.mark.skipif(
     not _usc_editions_present((2022, 2023), 7),
@@ -4292,6 +4301,70 @@ def test_sequential_renumberings_compose_on_the_running_node_index() -> None:
     assert signal == ""
     assert disposition == ""
     assert "(12) original paragraph— (A) patched child text." in running
+
+
+def test_renumber_chain_preserves_an_occupied_source_destination() -> None:
+    # A redesignation span can map existing source siblings simultaneously:
+    # (4)->(5), then (5)->(6). The first destination is occupied in the before
+    # tree, so the second operation must act on the original paragraph (5), not
+    # the paragraph just relabelled from (4).
+    section = synthetic_usc_section(
+        title=11,
+        section="9998",
+        text="(a) Duties. (4) original four. (5) original five.",
+    )
+    node_overrides = {
+        _subsection_segments(node.address): node.text
+        for node in split_statutory_subsections(section)[0]
+    }
+
+    def paragraph_address(label: str) -> LegalAddress:
+        return LegalAddress(
+            path=(
+                ("title", "11"),
+                ("section", "9998"),
+                ("subsection", "a"),
+                ("paragraph", label),
+            )
+        )
+
+    first = LegalOperation(
+        op_id="renumber-4-to-5",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=paragraph_address("4"),
+        destination=paragraph_address("5"),
+    )
+    outcome = _materialize_one(
+        first,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    running, signal, disposition = outcome
+    assert signal == ""
+    assert disposition == ""
+
+    second = LegalOperation(
+        op_id="renumber-5-to-6",
+        sequence=2,
+        action=StructuralAction.RENUMBER,
+        target=paragraph_address("5"),
+        destination=paragraph_address("6"),
+    )
+    outcome = _materialize_one(
+        second,
+        running,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    running, signal, disposition = outcome
+    assert signal == ""
+    assert disposition == ""
+    assert "(5) original four." in running
+    assert "(6) original five." in running
 
 
 def test_index_node_text_indexes_run_in_heads() -> None:
