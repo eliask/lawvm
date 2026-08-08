@@ -745,6 +745,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "resolved. When multiple nodes match the suffix, the existing §1.1 refusal "
         "fires (no silent target hijacking)."
     ),
+    "us_dry_run_recovered_subsection_target_via_case_normalized_label": (
+        "A sub-section-scoped op whose typed label differs from the source marker only"
+        " by canonical case/label normalization may resolve to that source node when"
+        " the complete structural path is unique; duplicate normalized paths remain"
+        " unresolved rather than selecting a source node by iteration order."
+    ),
     "us_dry_run_recovered_text_anchor_article_variant": (
         "A text op whose exact quoted match_text is absent from the located target node "
         "may recover only the witnessed 'a State'/'the State' article variant when the "
@@ -1212,6 +1218,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_dry_run_residual_olrc_grammar_cleanup": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_retained_title_scope_strike": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_recovered_bare_leaf_target_via_unique_suffix_match": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_recovered_subsection_target_via_case_normalized_label": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_recovered_text_anchor_article_variant": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_deferred_amend_to_read": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_unrecognized_redesignate_shape": US_CONFIDENCE_HEURISTIC,

@@ -67,6 +67,7 @@ from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.mutation_boundary import TreePath, tree_path_from_legal_address
 from lawvm.core.mutation_boundary_proof import MutationBoundaryProof
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
+from lawvm.core.tree_ops import normalized_label_key as _normalized_label_key
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.us_federal.amendatory import (
     DEFERRED_AMEND_TO_READ_FINDING_RULE_ID,
@@ -372,6 +373,14 @@ US_DRY_RUN_SECTION_PARTITION_OVERLAP_RULE_ID = "us_dry_run_section_partition_ove
 # (parsed amendment prose naming a leaf sub-unit without its parent subsection).
 US_DRY_RUN_RECOVERED_BARE_LEAF_TARGET_VIA_UNIQUE_SUFFIX_RULE_ID = (
     "us_dry_run_recovered_bare_leaf_target_via_unique_suffix_match"
+)
+# A typed source-tree node can carry the same USC structural label with a
+# different case from the lowerer's canonical LegalAddress (e.g. ``(J)`` in the
+# annual edition versus ``subparagraph:j`` in a lowered operation).  Case-only
+# identity normalization is safe only when the normalized path is unique; it is
+# observable and never authorizes replay by itself.
+US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_CASE_NORMALIZED_LABEL_RULE_ID = (
+    "us_dry_run_recovered_subsection_target_via_case_normalized_label"
 )
 US_DRY_RUN_RECOVERED_TEXT_ANCHOR_ARTICLE_VARIANT_RULE_ID = (
     "us_dry_run_recovered_text_anchor_article_variant"
@@ -732,6 +741,73 @@ def _subsection_segments(address: LegalAddress) -> tuple[tuple[str, str], ...]:
     return tuple(out)
 
 
+def _normalized_subsection_segments(
+    segments: tuple[tuple[str, str], ...],
+) -> tuple[tuple[str, str], ...]:
+    """Return the canonical identity path for sub-section segments.
+
+    USC structural marker spelling is presentation-level: the source tree may
+    preserve ``(J)`` while the typed lowerer carries ``subparagraph:j``.  The
+    shared label algebra's normalizer is deliberately used here so identity
+    comparisons have the same case/punctuation contract as core tree lookups.
+    Kind remains part of the identity; a paragraph and a subparagraph with the
+    same label never collide.
+    """
+    return tuple((kind, _normalized_label_key(label)) for kind, label in segments)
+
+
+def _subsection_segments_equal(
+    left: tuple[tuple[str, str], ...], right: tuple[tuple[str, str], ...]
+) -> bool:
+    return _normalized_subsection_segments(left) == _normalized_subsection_segments(
+        right
+    )
+
+
+def _subsection_segments_prefix(
+    value: tuple[tuple[str, str], ...],
+    prefix: tuple[tuple[str, str], ...],
+) -> bool:
+    return len(value) >= len(prefix) and _subsection_segments_equal(
+        value[: len(prefix)], prefix
+    )
+
+
+def _address_path_prefix(
+    value: tuple[tuple[str, str], ...],
+    prefix: tuple[tuple[str, str], ...],
+) -> bool:
+    """Compare a full LegalAddress path by kind plus normalized labels."""
+    return len(value) >= len(prefix) and all(
+        value_kind == prefix_kind
+        and _normalized_label_key(value_label)
+        == _normalized_label_key(prefix_label)
+        for (value_kind, value_label), (prefix_kind, prefix_label) in zip(
+            value[: len(prefix)], prefix, strict=True
+        )
+    )
+
+
+def _node_override_key(
+    node_overrides: NodeOverrides,
+    segments: tuple[tuple[str, str], ...],
+) -> tuple[tuple[str, str], ...] | None:
+    """Resolve one live node override by exact or unique normalized identity.
+
+    Exact keys retain precedence.  A case-normalized lookup is admitted only for
+    one candidate; duplicate normalized keys remain unresolved rather than
+    selecting whichever dictionary entry happened to be visited first.
+    """
+    if segments in node_overrides:
+        return segments
+    candidates = tuple(
+        key
+        for key in node_overrides
+        if _subsection_segments_equal(key, segments)
+    )
+    return candidates[0] if len(candidates) == 1 else None
+
+
 def _source_tree_resolution_state(
     section: UscSection, address: LegalAddress
 ) -> tuple[bool, bool, bool]:
@@ -750,7 +826,11 @@ def _source_tree_resolution_state(
         return False, False, False
     target_level = target_segments[-1][0]
     nodes, findings = split_statutory_subsections(section)
-    node_segment_sets = {_subsection_segments(node.address) for node in nodes}
+    node_segment_sets = {
+        _normalized_subsection_segments(_subsection_segments(node.address))
+        for node in nodes
+    }
+    normalized_target_segments = _normalized_subsection_segments(target_segments)
     has_target_level = any(
         _subsection_segments(node.address)[-1][0] == target_level
         for node in nodes
@@ -759,7 +839,7 @@ def _source_tree_resolution_state(
     # target level exists elsewhere, the specific address anchor is absent.
     target_ancestor_absent = False
     for i in range(1, len(target_segments)):
-        prefix = target_segments[:i]
+        prefix = normalized_target_segments[:i]
         if prefix not in node_segment_sets:
             target_ancestor_absent = True
             break
@@ -867,14 +947,18 @@ class _ResolvedSubsectionNode:
     """Located sub-section node text plus the segments it actually resolved to.
 
     ``resolved_segments`` equals ``_subsection_segments(address)`` on a strict-
-    equality match. When the suffix-match recovery fired, it carries the full
-    segments of the resolved source-tree node (the recovered ancestor included),
-    so callers can detect the recovery (``resolved_segments != target_segments``)
-    and surface a witness (:class:`USDryRunTargetRecovery`).
+    equality match. When a normalized-label or suffix-match recovery fired, it
+    carries the source-tree segments actually resolved (the recovered ancestor
+    included for suffix matches), so callers can surface a witness
+    (:class:`USDryRunTargetRecovery`).
     """
 
     text: str
     resolved_segments: tuple[tuple[str, str], ...]
+    # Empty for an exact path match.  Non-empty values name the owned recovery
+    # rule that made a normalized/suffix match possible and are copied onto the
+    # public target-recovery observation by the materializer.
+    recovery_rule_id: str = ""
 
 
 def _locate_subsection_text_resolved(
@@ -897,6 +981,25 @@ def _locate_subsection_text_resolved(
         node_segments = _subsection_segments(node.address)
         if node_segments == target_segments:
             return _ResolvedSubsectionNode(text=node.text, resolved_segments=node_segments)
+    # The lowerer canonicalizes labels, while the source tree preserves the
+    # publisher's marker case.  Admit one exact structural path whose labels
+    # differ only under the shared identity normalizer; duplicate normalized
+    # paths remain unresolved (§1.1, no silent target hijacking).
+    normalized_target_segments = _normalized_subsection_segments(target_segments)
+    normalized_matches = [
+        _ResolvedSubsectionNode(
+            text=node.text,
+            resolved_segments=_subsection_segments(node.address),
+            recovery_rule_id=(
+                US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_CASE_NORMALIZED_LABEL_RULE_ID
+            ),
+        )
+        for node in nodes
+        if _normalized_subsection_segments(_subsection_segments(node.address))
+        == normalized_target_segments
+    ]
+    if len(normalized_matches) == 1:
+        return normalized_matches[0]
     # Suffix-match fallback (AGENTS.md §0 owned heuristic, family
     # ``target_resolution_recovery``). When the lowerer emitted a bare-leaf
     # address (no parent subsection prefix) and exactly one source-tree node ends
@@ -908,10 +1011,18 @@ def _locate_subsection_text_resolved(
         node_segments = _subsection_segments(node.address)
         if (
             len(node_segments) >= len(target_segments)
-            and node_segments[-len(target_segments) :] == target_segments
+            and _subsection_segments_equal(
+                node_segments[-len(target_segments) :], target_segments
+            )
         ):
             suffix_matches.append(
-                _ResolvedSubsectionNode(text=node.text, resolved_segments=node_segments)
+                _ResolvedSubsectionNode(
+                    text=node.text,
+                    resolved_segments=node_segments,
+                    recovery_rule_id=(
+                        US_DRY_RUN_RECOVERED_BARE_LEAF_TARGET_VIA_UNIQUE_SUFFIX_RULE_ID
+                    ),
+                )
             )
     if len(suffix_matches) == 1:
         return suffix_matches[0]
@@ -1211,32 +1322,31 @@ class USDryRunRefusal:
 class USDryRunTargetRecovery:
     """One target-resolution recovery observation (AGENTS.md §0 typed emission).
 
-    Witness-anchored audit row for the suffix-match fallback in
-    :func:`_locate_subsection_text_resolved`/``_locate_subsection_text``: when the
-    amendatory lowerer emitted a bare-leaf sub-section target (e.g.
-    ``title:10/section:2432/paragraph:1`` WITHOUT the parent ``subsection:b``
-    segment) and exactly one source-tree node ended with the target's segments,
-    the materializer resolved to that node. The recovery is non-blocking
-    (materialization proceeds) and non-authoritative (the dry-run is
-    ``effect_execution_authorization=False`` always); this row only makes the heuristic visible
-    so a reviewer can audit any agreement that depended on a recovery.
+    Witness-anchored audit row for a target-resolution recovery in
+    :func:`_locate_subsection_text_resolved`: either a bare-leaf target resolved
+    by a unique suffix, or a unique source path matched after label identity
+    normalization (for example source ``(J)`` vs typed ``subparagraph:j``).
+    The recovery is non-blocking (materialization proceeds) and non-authoritative
+    (the dry-run is ``effect_execution_authorization=False`` always); this row
+    only makes the heuristic visible so a reviewer can audit any agreement that
+    depended on a recovery.
 
-    ``target_segments`` is what the lowerer emitted (carries the family witness:
-    a sub-section segment with no parent subsection prefix). ``resolved_node_segments``
-    is the source-tree node the materializer resolved to (carries the recovered
-    ancestor).
+    ``target_segments`` is what the lowerer emitted. ``resolved_node_segments``
+    is the source-tree node the materializer resolved to (including any recovered
+    ancestor or source marker spelling).
     """
 
     op_id: str
     target_address: str
     target_segments: tuple[tuple[str, str], ...]
     resolved_node_segments: tuple[tuple[str, str], ...]
+    rule_id: str = US_DRY_RUN_RECOVERED_BARE_LEAF_TARGET_VIA_UNIQUE_SUFFIX_RULE_ID
     family: str = "target_resolution_recovery"
 
     def to_jsonable(self) -> dict[str, Any]:
         return {
             "op_id": self.op_id,
-            "rule_id": US_DRY_RUN_RECOVERED_BARE_LEAF_TARGET_VIA_UNIQUE_SUFFIX_RULE_ID,
+            "rule_id": self.rule_id,
             "target_address": self.target_address,
             "target_segments": [[k, v] for k, v in self.target_segments],
             "resolved_node_segments": [[k, v] for k, v in self.resolved_node_segments],
@@ -1885,6 +1995,27 @@ def _refuse_absent_text_target(
     )
 
 
+_LEADING_STRUCTURAL_MARKER_RE = re.compile(
+    r"^\s*\((?P<label>[0-9A-Za-z]+)\)"
+)
+
+
+def _leading_structural_marker_label(text: str) -> str | None:
+    """Return the source-spelled leading marker of one typed node."""
+    match = _LEADING_STRUCTURAL_MARKER_RE.match(text)
+    return match.group("label") if match is not None else None
+
+
+def _preserve_marker_label_case(source_label: str, destination_label: str) -> str:
+    """Render a destination label in the source marker's alpha-case style."""
+    source_alpha = "".join(char for char in source_label if char.isalpha())
+    if source_alpha and source_alpha.isupper():
+        return destination_label.upper()
+    if source_alpha and source_alpha.islower():
+        return destination_label.lower()
+    return destination_label
+
+
 def _index_node_text(
     node_text: str,
     base_segments: tuple[tuple[str, str], ...],
@@ -2082,8 +2213,11 @@ def _refresh_ancestor_overrides(
     current_old = old_text
     current_new = new_text
     for ancestor_len in range(len(changed_key) - 1, 0, -1):
-        ancestor_key = changed_key[:ancestor_len]
-        ancestor_text = node_overrides.get(ancestor_key)
+        ancestor_prefix = changed_key[:ancestor_len]
+        ancestor_key = _node_override_key(node_overrides, ancestor_prefix)
+        if ancestor_key is None:
+            continue
+        ancestor_text = node_overrides[ancestor_key]
         if ancestor_text is None:
             continue
         if current_old not in ancestor_text:
@@ -2133,16 +2267,19 @@ def _refresh_sibling_overrides(
     """
     if not changed_key:
         return
-    parent_prefix = changed_key[:-1]
+    changed_override_key = _node_override_key(node_overrides, changed_key)
+    if changed_override_key is None:
+        return
+    parent_prefix = changed_override_key[:-1]
     parent_len = len(parent_prefix)
     for key in list(node_overrides):
         # Skip ancestors (shorter keys), descendants (longer keys with changed_key
         # as prefix), and the patched node itself.
         if len(key) <= parent_len:
             continue
-        if key[:parent_len] != parent_prefix:
+        if not _subsection_segments_prefix(key, parent_prefix):
             continue
-        if key == changed_key:
+        if _subsection_segments_equal(key, changed_override_key):
             continue
         # Same parent prefix, different leaf → SIBLING or COUSIN.
         # Only refresh direct siblings (same key length as changed_key).
@@ -2206,8 +2343,26 @@ def _running_node_text(
     emission, family ``target_resolution_recovery``).
     """
     segments = _subsection_segments(address)
-    if node_overrides is not None and segments in node_overrides:
-        current = node_overrides[segments]
+    case_recovery_emitted = False
+    if node_overrides is not None:
+        override_key = _node_override_key(node_overrides, segments)
+    else:
+        override_key = None
+    if node_overrides is not None and override_key is not None:
+        current = node_overrides[override_key]
+        if override_key != segments and recoveries is not None:
+            recoveries.append(
+                USDryRunTargetRecovery(
+                    op_id=op_id,
+                    target_address=str(address),
+                    target_segments=segments,
+                    resolved_node_segments=override_key,
+                    rule_id=(
+                        US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_CASE_NORMALIZED_LABEL_RULE_ID
+                    ),
+                )
+            )
+            case_recovery_emitted = True
         if current in running:
             return current
         # Stale override: the stored text isn't an exact substring of the
@@ -2230,8 +2385,7 @@ def _running_node_text(
     resolved = _locate_subsection_text_resolved(before_section, address)
     if resolved is None:
         return None
-    recovered = resolved.resolved_segments != segments
-    if recovered:
+    if resolved.recovery_rule_id and not case_recovery_emitted:
         if recoveries is not None:
             recoveries.append(
                 USDryRunTargetRecovery(
@@ -2239,6 +2393,7 @@ def _running_node_text(
                     target_address=str(address),
                     target_segments=segments,
                     resolved_node_segments=resolved.resolved_segments,
+                    rule_id=resolved.recovery_rule_id,
                 )
             )
         # An earlier op against the same resolved node from a different address
@@ -2247,10 +2402,14 @@ def _running_node_text(
         # would be stale in the running composition).
         if (
             node_overrides is not None
-            and resolved.resolved_segments in node_overrides
         ):
-            candidate = node_overrides[resolved.resolved_segments]
-            if candidate in running:
+            resolved_key = _node_override_key(
+                node_overrides, resolved.resolved_segments
+            )
+            candidate = (
+                node_overrides[resolved_key] if resolved_key is not None else None
+            )
+            if candidate is not None and candidate in running:
                 return candidate
     return resolved.text if resolved.text in running else None
 
@@ -2284,13 +2443,29 @@ def _running_subtree_text(
             recoveries=recoveries,
         )
     own: str | None = None
-    if node_overrides is not None and segments in node_overrides:
-        own = node_overrides[segments]
+    case_recovery_emitted = False
+    if node_overrides is not None:
+        own_key = _node_override_key(node_overrides, segments)
+        if own_key is not None:
+            own = node_overrides[own_key]
+            if own_key != segments and recoveries is not None:
+                recoveries.append(
+                    USDryRunTargetRecovery(
+                        op_id=op_id,
+                        target_address=str(address),
+                        target_segments=segments,
+                        resolved_node_segments=own_key,
+                        rule_id=(
+                            US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_CASE_NORMALIZED_LABEL_RULE_ID
+                        ),
+                    )
+                )
+                case_recovery_emitted = True
     if own is None:
         resolved = _locate_subsection_text_resolved(before_section, address)
         if resolved is not None:
             own = resolved.text
-            if resolved.resolved_segments != segments:
+            if resolved.recovery_rule_id and not case_recovery_emitted:
                 # Suffix-match recovery fired for the anchor. An earlier op may have
                 # seeded the override under the resolved (full) segments key; use
                 # that live text when present, and emit the recovery observation.
@@ -2301,14 +2476,21 @@ def _running_subtree_text(
                             target_address=str(address),
                             target_segments=segments,
                             resolved_node_segments=resolved.resolved_segments,
+                            rule_id=resolved.recovery_rule_id,
                         )
                     )
                 if (
                     node_overrides is not None
-                    and resolved.resolved_segments in node_overrides
                 ):
-                    candidate = node_overrides[resolved.resolved_segments]
-                    if candidate in running:
+                    resolved_key = _node_override_key(
+                        node_overrides, resolved.resolved_segments
+                    )
+                    candidate = (
+                        node_overrides[resolved_key]
+                        if resolved_key is not None
+                        else None
+                    )
+                    if candidate is not None and candidate in running:
                         own = candidate
     if own is None or own not in running:
         # Prefix-match fallback for stale parent text (composition drift):
@@ -2330,7 +2512,9 @@ def _running_subtree_text(
     descendant_texts: set[str] = set()
     if node_overrides is not None:
         for key, text in node_overrides.items():
-            if key == segments or key[: len(segments)] != segments:
+            if _subsection_segments_equal(key, segments) or not _subsection_segments_prefix(
+                key, segments
+            ):
                 continue
             # Synthetic flush-block nodes have an empty label; they are structural
             # siblings, not descendants of the anchor node, so they must not be
@@ -2348,7 +2532,7 @@ def _running_subtree_text(
             node_segments = _subsection_segments(node.address)
             if (
                 len(node_segments) > len(segments)
-                and node_segments[: len(segments)] == segments
+                and _subsection_segments_prefix(node_segments, segments)
                 and (
                     not any(
                         label == "" for _kind, label in node_segments[len(segments):]
@@ -2403,7 +2587,7 @@ def _renumber_destination_used_later(
         for address in (later.target, later.anchor):
             if address is None:
                 continue
-            if address.path[: len(destination_path)] != destination_path:
+            if not _address_path_prefix(address.path, destination_path):
                 continue
             if _locate_subsection_text_resolved(before_section, address) is None:
                 return True
@@ -2812,7 +2996,8 @@ def _subtree_overrides(
     return {
         key: text
         for key, text in node_overrides.items()
-        if len(key) > len(target_segments) and key[: len(target_segments)] == target_segments
+        if len(key) > len(target_segments)
+        and _subsection_segments_prefix(key, target_segments)
     }
 
 
@@ -2917,7 +3102,7 @@ def _apply_text_patch_to_target_subtree(
             for k in list(node_overrides):
                 if (
                     len(k) > len(target_segments)
-                    and k[: len(target_segments)] == target_segments
+                    and _subsection_segments_prefix(k, target_segments)
                     and node_overrides[k] == node_text
                 ):
                     node_overrides[k] = new_node_text
@@ -2937,7 +3122,7 @@ def _apply_text_patch_to_target_subtree(
             for k in list(node_overrides):
                 if (
                     len(k) > len(target_segments)
-                    and k[: len(target_segments)] == target_segments
+                    and _subsection_segments_prefix(k, target_segments)
                     and node_overrides[k] == node_text
                 ):
                     node_overrides[k] = new_node_text
@@ -2964,7 +3149,7 @@ def _apply_text_patch_to_target_subtree(
         for k in list(node_overrides):
             if (
                 len(k) > len(target_segments)
-                and k[: len(target_segments)] == target_segments
+                and _subsection_segments_prefix(k, target_segments)
                 and node_overrides[k] == node_text
             ):
                 node_overrides[k] = new_node_text
@@ -3309,10 +3494,8 @@ def _materialize_one(
                                         operation.target
                                     )
                                     for key in list(node_overrides):
-                                        if (
-                                            key == target_segments
-                                            or key[: len(target_segments)]
-                                            == target_segments
+                                        if _subsection_segments_prefix(
+                                            key, target_segments
                                         ):
                                             del node_overrides[key]
                                     _index_node_text(
@@ -3339,22 +3522,27 @@ def _materialize_one(
                     # Re-index the patched node and any children it carries so later
                     # ops can still locate descendants of the mutated node.
                     target_segments = _subsection_segments(operation.target)
-                    _index_node_text(
+                    target_index_segments = (
+                        _node_override_key(node_overrides, target_segments)
+                        or target_segments
+                    )
+                    indexed_root = _index_node_text(
                         new_node_text,
-                        target_segments,
+                        target_index_segments,
                         node_overrides,
                         as_root=True,
                     )
+                    refreshed_key = indexed_root or target_index_segments
                     _refresh_ancestor_overrides(
                         node_overrides,
-                        target_segments,
+                        refreshed_key,
                         old_text=node_text,
-                        new_text=node_overrides[target_segments],
+                        new_text=node_overrides[refreshed_key],
                         running=materialized,
                     )
                     _refresh_sibling_overrides(
                         node_overrides,
-                        target_segments,
+                        refreshed_key,
                         running=materialized,
                     )
                 return (materialized, "", "")
@@ -3546,7 +3734,9 @@ def _materialize_one(
                     for node in split_statutory_subsections(before_section)[0]
                 )
             occupied_payload_keys = sorted(
-                key for key in payload_sibling_overrides if key in occupied_keys
+                key
+                for key in payload_sibling_overrides
+                if any(_subsection_segments_equal(key, occupied) for occupied in occupied_keys)
             )
             if occupied_payload_keys:
                 return USDryRunRefusal(
@@ -3567,12 +3757,16 @@ def _materialize_one(
         materialized = before_text.replace(anchor_text, new_anchor_text, 1)
         if node_overrides is not None:
             anchor_segments = _subsection_segments(operation.anchor)
+            anchor_index_segments = (
+                _node_override_key(node_overrides, anchor_segments)
+                or anchor_segments
+            )
             # For BEFORE, retain the anchor's own span as its live node text: the
             # payload is a sibling before it, not part of the anchor. AFTER retains
             # the historical combined span so later append-after operations remain
             # after the payload already inserted.
             if not is_before:
-                node_overrides[anchor_segments] = new_anchor_text
+                node_overrides[anchor_index_segments] = new_anchor_text
             # When the inserted payload opens with a structural marker it is a new
             # structural unit. If the source adds the payload AT THE END of the
             # anchor node itself (target == anchor), the payload's markers are
@@ -3585,20 +3779,20 @@ def _materialize_one(
                 elif str(operation.target) == str(operation.anchor):
                     _index_node_text(
                         new_anchor_text,
-                        anchor_segments,
+                        anchor_index_segments,
                         node_overrides,
                         as_root=True,
                     )
                 else:
                     _index_node_text(
                         payload_text,
-                        anchor_segments[:-1],
+                        anchor_index_segments[:-1],
                         node_overrides,
                         as_root=False,
                     )
             _refresh_ancestor_overrides(
                 node_overrides,
-                anchor_segments,
+                anchor_index_segments,
                 old_text=anchor_text,
                 new_text=new_anchor_text,
                 running=materialized,
@@ -3606,7 +3800,7 @@ def _materialize_one(
             if is_before:
                 _refresh_sibling_overrides(
                     node_overrides,
-                    anchor_segments,
+                    anchor_index_segments,
                     running=materialized,
                 )
         return (materialized, "", "")
@@ -3648,7 +3842,7 @@ def _materialize_one(
             # Remove the repealed node and any indexed descendants from the live state.
             target_segments = _subsection_segments(operation.target)
             for key in list(node_overrides.keys()):
-                if key[: len(target_segments)] == target_segments:
+                if _subsection_segments_prefix(key, target_segments):
                     del node_overrides[key]
         return (materialized, "", "")
 
@@ -3722,21 +3916,26 @@ def _materialize_one(
                 # (e.g. a replaced paragraph with subparagraphs) so follow-on ops
                 # targeting children or later inserted siblings can locate them.
                 target_segments = _subsection_segments(operation.target)
+                target_index_segments = (
+                    _node_override_key(node_overrides, target_segments)
+                    or target_segments
+                )
                 if action is StructuralAction.REPLACE:
                     for key in list(node_overrides):
-                        if key[: len(target_segments)] == target_segments:
+                        if _subsection_segments_prefix(key, target_index_segments):
                             del node_overrides[key]
-                _index_node_text(
+                indexed_root = _index_node_text(
                     new_node_text,
-                    target_segments,
+                    target_index_segments,
                     node_overrides,
                     as_root=True,
                 )
+                refreshed_key = indexed_root or target_index_segments
                 _refresh_ancestor_overrides(
                     node_overrides,
-                    target_segments,
+                    refreshed_key,
                     old_text=node_text,
-                    new_text=node_overrides[target_segments],
+                    new_text=node_overrides[refreshed_key],
                     running=materialized,
                 )
             return (materialized, "", "")
@@ -3904,18 +4103,24 @@ def _materialize_one(
         # same window).
         resolved = _locate_subsection_text_resolved(before_section, operation.target)
         if resolved is not None:
-            if resolved.resolved_segments != target_segments and recoveries is not None:
+            if resolved.recovery_rule_id and recoveries is not None:
                 recoveries.append(
                     USDryRunTargetRecovery(
                         op_id=op_id,
                         target_address=str(operation.target),
                         target_segments=target_segments,
                         resolved_node_segments=resolved.resolved_segments,
+                        rule_id=resolved.recovery_rule_id,
                     )
                 )
-            node_text = (
-                node_overrides.get(resolved.resolved_segments)
+            resolved_override_key = (
+                _node_override_key(node_overrides, resolved.resolved_segments)
                 if node_overrides is not None
+                else None
+            )
+            node_text = (
+                node_overrides[resolved_override_key]
+                if node_overrides is not None and resolved_override_key is not None
                 else None
             )
             if node_text is None:
@@ -3938,8 +4143,10 @@ def _materialize_one(
             return _refuse_absent_text_target(
                 operation, absent_kind="redesignate-from node", absent_text=f"({from_label})"
             )
-        lead = f"({from_label})"
-        if not node_text.lstrip().startswith(lead):
+        source_label = _leading_structural_marker_label(node_text)
+        if source_label is None or _normalized_label_key(source_label) != _normalized_label_key(
+            from_label
+        ):
             # The located node does not begin with the expected enumerator: refuse
             # to relabel rather than rewrite the wrong token.
             return (
@@ -3947,7 +4154,9 @@ def _materialize_one(
                 US_DRY_RUN_RESIDUAL_SUBSECTION_NODE_NOT_LOCATED_RULE_ID,
                 DISPOSITION_LAWVM_WRONG,
             )
-        new_node_text = node_text.replace(lead, f"({to_label})", 1)
+        lead = f"({source_label})"
+        destination_marker = _preserve_marker_label_case(source_label, to_label)
+        new_node_text = node_text.replace(lead, f"({destination_marker})", 1)
         materialized = before_text.replace(node_text, new_node_text, 1)
         if node_overrides is not None:
             # Keep the live source-tree index in step with the relabelled text.
@@ -3956,23 +4165,28 @@ def _materialize_one(
             # without reaching back to the pre-amendment representation. Ancestors
             # retain their physical span; refresh their text before removing the
             # old key, then index the new root under the destination address.
+            target_index_segments = (
+                resolved.resolved_segments
+                if resolved is not None
+                else (_node_override_key(node_overrides, target_segments) or target_segments)
+            )
             _refresh_ancestor_overrides(
                 node_overrides,
-                target_segments,
+                target_index_segments,
                 old_text=node_text,
                 new_text=new_node_text,
                 running=materialized,
             )
             destination_occupied = any(
-                key[: len(destination_segments)] == destination_segments
-                and key[: len(target_segments)] != target_segments
+                _subsection_segments_prefix(key, destination_segments)
+                and not _subsection_segments_prefix(key, target_index_segments)
                 for key in node_overrides
             )
             # An occupied destination remains indexed under its original source
             # address so a simultaneous mapping's next operation resolves that
             # source sibling rather than the node just relabelled into its slot.
             for key in tuple(node_overrides):
-                if key[: len(target_segments)] == target_segments:
+                if _subsection_segments_prefix(key, target_index_segments):
                     del node_overrides[key]
             if rekey_destination and not destination_occupied:
                 _index_node_text(

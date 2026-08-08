@@ -70,6 +70,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID,
     US_DRY_RUN_SECTION_AGREES_RULE_ID,
     US_DRY_RUN_RECOVERED_BARE_LEAF_TARGET_VIA_UNIQUE_SUFFIX_RULE_ID,
+    US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_CASE_NORMALIZED_LABEL_RULE_ID,
     US_DRY_RUN_RECOVERED_TEXT_ANCHOR_APOSTROPHE_VARIANT_RULE_ID,
     US_DRY_RUN_RECOVERED_TEXT_ANCHOR_ARTICLE_VARIANT_RULE_ID,
     USDryRunConservedAccount,
@@ -1079,6 +1080,103 @@ def test_locate_subsection_text_resolved_refuses_when_suffix_match_is_ambiguous(
     )
     resolved = _locate_subsection_text_resolved(section, bare_leaf)
     assert resolved is None
+
+
+def test_renumber_resolves_case_normalized_source_marker_and_preserves_style() -> None:
+    """A typed lowerer address may lowercase a source tree's uppercase marker.
+
+    The source path is unique, so the case-only identity recovery is admissible;
+    an ambiguity would stay unresolved.  The relabel keeps the source marker's
+    uppercase presentation instead of emitting a lowercase statutory token.
+    """
+    section = synthetic_usc_section(
+        title=10,
+        section="2036-case",
+        text=(
+            "(g) Definitions. (2) Covered subjects means— "
+            "(J) quantum information sciences; (K) cybersecurity."
+        ),
+    )
+    target = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2036-case"),
+            ("subsection", "g"),
+            ("paragraph", "2"),
+            ("subparagraph", "j"),
+        )
+    )
+    destination = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2036-case"),
+            ("subsection", "g"),
+            ("paragraph", "2"),
+            ("subparagraph", "q"),
+        )
+    )
+    op = LegalOperation(
+        op_id="case-normalized-renumber",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=target,
+        destination=destination,
+    )
+    nodes, findings = split_statutory_subsections(section)
+    assert findings == []
+    overrides = {_subsection_segments(node.address): node.text for node in nodes}
+    recoveries: list[USDryRunTargetRecovery] = []
+    outcome = _materialize_one(
+        op,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=overrides,
+        recoveries=recoveries,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, rule_id, disposition = outcome
+    assert rule_id == ""
+    assert disposition == ""
+    assert "(Q) quantum information sciences" in materialized
+    assert "(J) quantum information sciences" not in materialized
+    assert recoveries == [
+        USDryRunTargetRecovery(
+            op_id="case-normalized-renumber",
+            target_address=str(target),
+            target_segments=_subsection_segments(target),
+            resolved_node_segments=(
+                ("subsection", "g"),
+                ("paragraph", "2"),
+                ("subparagraph", "J"),
+            ),
+            rule_id=US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_CASE_NORMALIZED_LABEL_RULE_ID,
+        )
+    ]
+    assert recoveries[0].to_jsonable()["rule_id"] == (
+        US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_CASE_NORMALIZED_LABEL_RULE_ID
+    )
+
+
+def test_case_normalized_target_refuses_duplicate_identity_paths() -> None:
+    """Case normalization must not choose between duplicate source identities."""
+    section = synthetic_usc_section(
+        title=10,
+        section="2036-case-amb",
+        text=(
+            "(g) Definitions. (2) Covered subjects means— "
+            "(J) first spelling; (J) duplicate spelling."
+        ),
+    )
+    target = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2036-case-amb"),
+            ("subsection", "g"),
+            ("paragraph", "2"),
+            ("subparagraph", "j"),
+        )
+    )
+    assert _locate_subsection_text_resolved(section, target) is None
 
 
 def test_locate_subsection_text_backwards_compatible_wrapper_still_returns_text() -> None:
@@ -2509,6 +2607,26 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
     # The remaining residual is the source/oracle curly-apostrophe editorial
     # difference; the structural chain itself now agrees under the projection.
     assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+
+    # PL 117-81 §511 is the real case-normalization witness: the lowerer emits
+    # lowercase subparagraph labels (j-m), while the 2020 source tree renders
+    # uppercase markers (J-M).  The four redesignations must land, retain the
+    # source marker style, and expose one typed recovery each rather than being
+    # refused as absent targets.
+    case_row = {item.section_key: item for item in report.rows}["10:2036"]
+    assert case_row.row_status == USDryRunRowStatus.AGREE
+    assert "(J) quantum information sciences" in case_row.materialized_text
+    assert "(N) other subjects" in case_row.materialized_text
+    assert "/us/pl/117/81/dA/tV/stB/s511/1#r0" in case_row.op_id
+    case_recoveries = [
+        recovery
+        for recovery in report.target_recoveries
+        if "/us/pl/117/81/dA/tV/stB/s511/1" in recovery.op_id
+    ]
+    assert len(case_recoveries) == 4
+    assert {
+        recovery.rule_id for recovery in case_recoveries
+    } == {US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_CASE_NORMALIZED_LABEL_RULE_ID}
 
     # The same window carries an occupied-destination chain in §619: source
     # paragraphs (4) and (5) are mapped to (5) and (6), respectively. The live
