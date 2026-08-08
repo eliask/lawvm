@@ -10053,16 +10053,18 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     # --- fi-parallel-collision-classify ---
     fi_parallel_collision_classify_p = sub.add_parser(
         "fi-parallel-collision-classify",
-        help="FI↔SV source-occurrence collision classifier (QA2 §5 / D4, offline)",
+        help="FI↔SV source-occurrence collision SHAPE classifier (QA3 §6, offline)",
         description=(
             "Read-only, offline D4 classifier for the version-stacked PIT collisions: re-derives "
             "the colliding normalized addresses with the SAME neutral machinery as the aligner and "
-            "classifies each by its raw #eId/#ordinal disambiguator into the determinable portion "
-            "of QA2's taxonomy (revision_suffix_only / one_bare_one_versioned / "
-            "version_stacked_structural / duplicate_label / normalizer_collision / unclassified). "
-            "unclassified blocks a clean observed legal-state claim. LegalAddress is NOT changed; "
-            "the collision is between source-node occurrences, not legal addresses. "
-            "Source-plane measurement only (pro_on_fin_swe_dual_support_2026-08-07_qa2.md §5)."
+            "classifies each by its raw #eId/#ordinal disambiguator into the collision-SHAPE "
+            "(revision_suffix_only / one_bare_one_versioned / version_stacked_structural / "
+            "duplicate_label / normalizer_collision). Operative-ROLE resolution (which occurrence "
+            "is operative) is a separate axis that v0 does NOT compute — every row is "
+            "not_computed, so legal-state admission is qualified, never clean-admitted. "
+            "LegalAddress is NOT changed; the collision is between source-node occurrences, "
+            "not legal addresses. Source-plane measurement only "
+            "(pro_on_fin_swe_dual_support_2026-08-07_qa3.md §6)."
         ),
     )
     fi_parallel_collision_classify_p.add_argument(

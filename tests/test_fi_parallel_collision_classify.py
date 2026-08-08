@@ -51,7 +51,7 @@ def test_classify_revision_suffix_only() -> None:
         "2#chp_17v19480571__sec_18v19970690__subsec_2v19970690__para_2v20100758",
         "2#chp_17v19480571__sec_18v19970690__subsec_2v19970690__para_2v19970690",
     ]
-    assert fcc.classify_collision(raws) == "revision_suffix_only"
+    assert fcc.classify_collision_shape(raws) == "revision_suffix_only"
 
 
 def test_classify_one_bare_one_versioned() -> None:
@@ -59,7 +59,7 @@ def test_classify_one_bare_one_versioned() -> None:
         "2",
         "2#chp_17v19480571__sec_18v19970690__para_2v20100758",
     ]
-    assert fcc.classify_collision(raws) == "one_bare_one_versioned"
+    assert fcc.classify_collision_shape(raws) == "one_bare_one_versioned"
 
 
 def test_classify_version_stacked_structural() -> None:
@@ -67,40 +67,49 @@ def test_classify_version_stacked_structural() -> None:
         "2#chp_17v19480571__sec_18v19970690__para_2v20100758",
         "2#chp_17v19480571__sec_19v19970690__para_2v19970690",  # different structural skeleton
     ]
-    assert fcc.classify_collision(raws) == "version_stacked_structural"
+    assert fcc.classify_collision_shape(raws) == "version_stacked_structural"
 
 
 def test_classify_duplicate_label() -> None:
     raws = ["1#2", "1#3"]
-    assert fcc.classify_collision(raws) == "duplicate_label"
+    assert fcc.classify_collision_shape(raws) == "duplicate_label"
 
 
 def test_classify_normalizer_collision() -> None:
     # Distinct printed labels with no version token collapsing to the same value.
-    assert fcc.classify_collision(["1", "1."]) == "normalizer_collision"
+    assert fcc.classify_collision_shape(["1", "1."]) == "normalizer_collision"
 
 
-def test_classify_unclassified() -> None:
-    # Empty/pathological inputs land in the blocking safety net.
-    assert fcc.classify_collision([]) == "unclassified"
+def test_classify_shape_has_no_unclassified_bucket() -> None:
+    # QA3 §6: there is deliberately no unclassified SHAPE bucket — every non-empty
+    # input maps to a shape, so "unclassified=0" is NOT evidence a state is clean
+    # (operative role is the separate blocking axis, and it is never computed in v0).
+    with pytest.raises(ValueError):
+        fcc.classify_collision_shape([])  # defensive: production never passes empty
 
 
 # ---------------------------------------------------------------------------
-# Archive-level inventory (blocking + determinism + emit)
+# Archive-level inventory (two-axis role/admission + determinism + emit)
 # ---------------------------------------------------------------------------
 
 
-def test_inventory_blocks_on_unclassified(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_inventory_two_axis_role_and_admission(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     store: dict[str, bytes] = {
-        # a shared PIT pair whose fin side carries a duplicate section label -> duplicate_label
+        # a shared PIT pair whose fin side carries a duplicate section label -> duplicate_label shape
         "finlex://sd-cons/2300/1/fin@20210101/main.xml": _pit("20210101", ["1", "1"]),
         "finlex://sd-cons/2300/1/swe@20210101/main.xml": _pit("20210101", ["1", "2"]),
     }
     inventory = fcc.assess(_FakeArchive(store))
     assert inventory.summary["collision_count"] == 1
-    assert inventory.summary["classifications"]["duplicate_label"] == 1
-    assert inventory.summary["classifications"]["unclassified"] == 0
-    assert inventory.summary["blocking"]["blocking_works"] == 0
+    assert inventory.summary["collision_shapes"]["duplicate_label"] == 1
+    # QA3 §6: operative-role is NOT computed in v0, so nothing is admitted to a clean claim.
+    assert inventory.summary["operative_role_resolution"]["not_computed"] == 1
+    assert inventory.summary["legal_state_admission"]["admitted"] == 0
+    assert inventory.summary["legal_state_admission"]["qualified"] == 1
+    row = inventory.rows[0]
+    assert row.collision_shape == "duplicate_label"
+    assert row.operative_role_resolution == "not_computed"
+    assert row.legal_state_admission == "qualified"
 
     # main emit path
     monkeypatch.setattr(
@@ -158,6 +167,7 @@ def test_real_archive_smoke() -> None:
         archive.close()
     s = inventory.summary
     assert s["collision_count"] >= 0
-    # Every classified row uses the closed classification vocabulary.
-    assert set(s["classifications"]) == set(fcc.CLASSIFICATIONS)
-    assert sum(s["classifications"].values()) == s["collision_count"]
+    # Every row uses the closed collision-shape vocabulary + the two-axis model.
+    assert set(s["collision_shapes"]) == set(fcc.COLLISION_SHAPES)
+    assert sum(s["collision_shapes"].values()) == s["collision_count"]
+    assert s["operative_role_resolution"]["not_computed"] == s["collision_count"]

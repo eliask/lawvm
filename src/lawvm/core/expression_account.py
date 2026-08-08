@@ -1,32 +1,45 @@
-"""``core.expression_account`` — QA2 expression/effect/state-claim constitution.
+"""``core.expression_account`` — QA3-amended RC0 expression/effect/state-claim constitution.
 
-The small, additive core module that ``pro_on_fin_swe_dual_support_2026-08-07_qa2.md``
-requires to precede the first P4 vertical. It carries the identity and claim types
-for the bilingual (FI↔SV) program as **frozen, slots dataclasses** — nothing here
-mutates or reinterprets existing core; it is the type layer new production paths
-(P4, observed/replayed rails, the collision classifier) consume.
+The small, additive core module the bilingual (FI↔SV) program consumes. RC0 status
+is retained (QA2 §4 / QA3): a canonical deterministic representation is landed, with
+the right to replace it after independent Swedish parsing, multi-member groups,
+move/renumber, temporary rails and scope effects reserved.
 
-Three ideas are load-bearing and must stay distinct (QA2 §1 / §19):
+QA3 amendments (pro_on_fin_swe_dual_support_2026-08-07_qa3.md Tranche 0) applied:
 
-* **Expression identity excludes build provenance.** ``LegalExpressionRef`` is
-  ``(work_id, language)`` only. Parser version, grammar profile, source bundle,
-  normalization profile and certificate status belong in ``ExpressionBuildContext``
-  — the Swedish expression is the same legal expression when LawVM improves its
-  parser or Finlex republishes XML.
-* **Address equality is proved, not constructed.** ``LegalAddress`` stays
-  unchanged and language-neutral; cross-expression correspondence is asserted
-  through ``ParallelAddressBinding``, never assumed by shared node identity.
-* **Observed and replayed states are separate immutable claims over possibly
-  shared state values.** ``ObservedStateClaim`` (``versioned_observed``) and
-  ``ReplayedStateClaim`` never collapse into one row whose status flips; the
-  bridge is ``ExpressionStateAgreement``.
+* **Language is an open value, not a closed enum.** ``LanguageTag`` carries any
+  BCP-47/ISO-shaped value; the Finland ``fi|sv`` vocabulary and Finlex adapters live
+  in ``lawvm.finland.language`` (jurisdiction-specific vocabularies do not belong in
+  core).
+* **Work identity is unified.** ``LegalWorkRef`` separates jurisdiction / work kind /
+  local ID / canonical ID; expressions bind to a work ref, never to a bare SID
+  string. ``lawvm.finland.language.finland_sid_to_work_ref`` is the archive-SID
+  adapter.
+* **``ParallelEffectProjectionRC0`` is a comparison projection, not an operation.**
+  It derives from an existing typed canonical intent; its supported universe is
+  REPLACEs of exactly one whole node with EXACT coverage — anything else raises
+  ``unsupported_parallel_effect_profile``. It is never executable.
+* **Temporal derivation lives on the realization, not the shared occurrence.** The
+  occurrence carries only the resolved ``effect_date``; the language/evidence basis
+  (``temporal_derivation``) is a per-expression fact.
+* **Coordinates are split.** ``LegalStateCoordinate`` (legal effect time / branch /
+  profile) is separate from ``KeeperSnapshotCoordinate`` (keeper tag / date) and
+  ``SourceObservationCoordinate`` (manifestation / account head / observed-at),
+  bridged by ``SnapshotLegalTimeBinding`` — a snapshot may have a known keeper tag
+  and an unresolved legal-as-of binding.
+* **Agreements carry closed, checker-derived result types.** No free ``raw_relation``
+  strings: ``StateComparisonRelation`` / ``CnfRelation`` plus the state roots and a
+  difference root.
+* **``ParallelAddressBinding`` enforces cardinality/work/language invariants and
+  carries a temporal ``binding_scope``.**
+* **No strong defaults on load-bearing fields.** Policy rules and evaluated results
+  are separate types living in the Finland policy registry (``lawvm.finland.
+  expected_expression``), not in core.
 
-Status: **experimental/RC** (QA2 §4) — a canonical deterministic representation is
-landed, but the right to replace it after independent Swedish parsing, multi-member
-groups, move/renumber, temporary rails and scope effects is reserved. Fields whose
-QA2 type does not yet exist in the codebase (``source_span``, ``source_anchor``,
-``lineage_effect``) are carried as opaque ``str`` tokens and MUST be treated as
-experimental.
+Three load-bearing distinctions remain (QA2 §1): expression identity excludes build
+provenance; address equality is proved (``ParallelAddressBinding``), never a
+constructor invariant; observed and replayed state claims are separate immutable
+claims over possibly shared state values.
 """
 from __future__ import annotations
 
@@ -40,48 +53,76 @@ from lawvm.core.ir import LegalAddress, ScopePredicate
 from lawvm.core.semantic_types import FacetKind, StructuralAction
 
 
+class _UnsupportedParallelEffectProfile(ValueError):
+    """Raised when a ``ParallelEffectProjectionRC0`` falls outside its supported universe."""
+
+
 # ---------------------------------------------------------------------------
-# Expression identity (QA2 §2 / D1)
+# Identity: open language + unified work ref + expression ref (QA3 §2)
 # ---------------------------------------------------------------------------
 
 
-class LanguageTag(StrEnum):
-    """Internal language tag. External Finlex codes are adapter values, not core identity."""
+@dataclass(frozen=True, slots=True)
+class LanguageTag:
+    """An open, validated language value (BCP-47/ISO-shaped).
 
-    FI = "fi"
-    SV = "sv"
-
-
-def finlex_language_to_tag(code: str) -> LanguageTag:
-    """Map the Finlex archive code (``fin``/``swe``) to the core language tag.
-
-    Raises ``ValueError`` on an unmapped code — a core language is never guessed.
+    Core is deliberately NOT restricted to Finnish/Swedish — it must be able to
+    represent English, Welsh, Estonian, Norwegian, Sámi, EU co-authentic
+    languages, etc. The Finland ``fi|sv`` convenience enum and Finlex adapter live
+    in ``lawvm.finland.language``.
     """
-    mapped = {"fin": LanguageTag.FI, "swe": LanguageTag.SV}.get(code)
-    if mapped is None:
-        raise ValueError(f"unmapped Finlex language code {code!r}")
-    return mapped
+
+    value: str
+
+    def __post_init__(self) -> None:
+        if not self.value:
+            raise ValueError("LanguageTag.value must be non-empty")
+        primary, _, _rest = self.value.partition("-")
+        if not (2 <= len(primary) <= 3 and primary.isalpha()):
+            raise ValueError(
+                f"LanguageTag {self.value!r} must start with a 2-3 letter ISO-639 code"
+            )
+        for part in self.value.split("-")[1:]:
+            if not part or not all(ch.isalnum() for ch in part):
+                raise ValueError(f"LanguageTag {self.value!r} has an invalid subtag")
 
 
-def language_tag_to_finlex(tag: LanguageTag) -> str:
-    return {"fi": "fin", "sv": "swe"}[tag.value]
+@dataclass(frozen=True, slots=True)
+class LegalWorkRef:
+    """Unified work identity — jurisdiction, kind, local ID and canonical ID.
+
+    The canonical ID is the jurisdiction-prefixed work (``fi:act:301/2004``); the
+    local ID is the jurisdiction-local form (``301/2004``). Archive SIDs
+    (``2004/301``) are LOCATOR/STORAGE keys and must be adapted via the frontend
+    (``lawvm.finland.language.finland_sid_to_work_ref``), never stored as identity.
+    """
+
+    jurisdiction: str
+    work_kind: str
+    local_id: str
+    canonical_id: str
+
+    def __post_init__(self) -> None:
+        for name in ("jurisdiction", "work_kind", "local_id", "canonical_id"):
+            if not getattr(self, name):
+                raise ValueError(f"LegalWorkRef.{name} must be non-empty")
 
 
 @dataclass(frozen=True, slots=True)
 class LegalExpressionRef:
     """Expression identity = work + language. Nothing else.
 
-    ``work_id`` is the jurisdiction-prefixed work (``fi:act:301/2004``) shared by
-    both expressions; there is NO ``sv:act:`` work. Parser/profile/bundle/cert
-    provenance lives in ``ExpressionBuildContext``, never here.
+    Parser/profile/bundle/cert provenance lives in ``ExpressionBuildContext``, never
+    here — the Swedish expression is the same legal expression when LawVM improves
+    its parser or Finlex republishes XML.
     """
 
-    work_id: str
+    work: LegalWorkRef
     language: LanguageTag
 
     def derived_id(self) -> str:
         """Canonical derived expression identifier (projection, not identity)."""
-        return f"{self.work_id}@{self.language.value}"
+        return f"{self.work.canonical_id}@{self.language.value}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,9 +140,9 @@ class ExpressionBuildContext:
 class ExpressionAddressRef:
     """One observed source fact: an address within one expression.
 
-    ``LegalAddress`` itself stays language-neutral and unchanged; the same path
-    may occur in both expressions, but their correspondence is asserted through
-    a ``ParallelAddressBinding``, never a shared constructor invariant.
+    ``LegalAddress`` itself stays language-neutral and unchanged; the same path may
+    occur in both expressions, but their correspondence is asserted through a
+    ``ParallelAddressBinding``, never a shared constructor invariant.
     """
 
     expression: LegalExpressionRef
@@ -111,8 +152,7 @@ class ExpressionAddressRef:
 class ExpressionFallbackPolicy(StrEnum):
     """Named policy for cross-expression source fallback (QA2 §2).
 
-    ``FORBID`` is the strict build/check/replay default: a missing Swedish
-    expression is a typed missing result, never Finnish bytes. ``PERMISSIVE_INSPECTION``
+    ``FORBID`` is the strict build/check/replay default. ``PERMISSIVE_INSPECTION``
     allows a visually-labelled substitution in interactive inspection only.
     """
 
@@ -121,18 +161,12 @@ class ExpressionFallbackPolicy(StrEnum):
 
 
 # ---------------------------------------------------------------------------
-# Source-occurrence identity (QA2 §5 / D4)
+# Source-occurrence identity (QA2 §5 / D4) — collision is between occurrences,
+# not legal addresses; ``LegalAddress`` is NOT given a version suffix.
 # ---------------------------------------------------------------------------
-
-#: The version-stacked collision phenomenon needs three distinct identities:
-#: a source-node occurrence (one concrete node in one manifestation), a legal
-#: address (one structural slot in a materialized state), and the realization
-#: that relates them. ``LegalAddress`` is NOT given a version suffix.
 
 
 class RepresentationRole(StrEnum):
-    """What one source occurrence represents inside its manifestation (QA2 §5)."""
-
     OPERATIVE = "operative"
     HISTORICAL_RETAINED = "historical_retained"
     QUOTED = "quoted"
@@ -143,13 +177,6 @@ class RepresentationRole(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class SourceNodeOccurrenceRef:
-    """One concrete node in one source manifestation.
-
-    ``raw_eid`` is the source ``eId`` verbatim (e.g. ``...para_2v20100758``);
-    ``source_span``/``source_anchor`` are opaque experimental tokens until the
-    QA2 span/anchor types are landed in core.
-    """
-
     expression: LegalExpressionRef
     source_manifestation_id: str
     raw_eid: str
@@ -159,8 +186,6 @@ class SourceNodeOccurrenceRef:
 
 
 class AddressSelectionStatus(StrEnum):
-    """Selection status of an ``AddressRealization`` (QA2 §5)."""
-
     OPERATIVE_SELECTED = "operative_selected"
     AMBIGUOUS = "ambiguous"
     HISTORICAL_ONLY = "historical_only"
@@ -169,15 +194,13 @@ class AddressSelectionStatus(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class AddressRealization:
-    """Candidate mapping from a source occurrence to a legal address slot."""
-
     source_occurrence_id: str
     legal_address: LegalAddress
     selection_status: AddressSelectionStatus
 
 
 # ---------------------------------------------------------------------------
-# Effect-occurrence core (QA2 §4 / D3)
+# Effect-occurrence projection (QA3 §2.3–§2.5): a comparison projection, RC0.
 # ---------------------------------------------------------------------------
 
 
@@ -189,45 +212,74 @@ class EffectDerivationBasis(StrEnum):
 
 
 class TemporalDerivation(StrEnum):
-    """How the effect/state time was derived (QA2 §4 — do not bury in a confidence label)."""
+    """How one expression's effect/state time was derived — a per-expression fact.
 
-    INDEPENDENTLY_PARSED_SV = "independently_parsed_sv"
+    The shared occurrence core carries only the resolved date; the derivation basis
+    is evidence on the realization (QA3 §2.4).
+    """
+
+    INDEPENDENT_LANGUAGE_PARSE = "independent_language_parse"
     SHARED_INSTRUMENT_METADATA = "shared_instrument_metadata"
-    FI_SOURCE_DERIVED = "fi_source_derived"
+    PROJECTED_FROM_OTHER_EXPRESSION = "projected_from_other_expression"
     UNRESOLVED = "unresolved"
-
-
-class AtomicityKind(StrEnum):
-    """Experimental atomicity vocabulary for an effect occurrence (QA2 §4)."""
-
-    SINGLETON = "singleton"
-    GROUP_MEMBER = "group_member"
 
 
 @dataclass(frozen=True, slots=True)
 class ResolvedEffectTime:
-    """Resolved effect time with an explicit derivation basis (experimental)."""
+    """Resolved effect time — the RESULT only. No language/evidence basis here."""
 
     effect_date: Optional[_dt.date] = None
-    basis: TemporalDerivation = TemporalDerivation.UNRESOLVED
+
+
+class AtomicityKind(StrEnum):
+    """P4-0 is explicitly singleton; atomic-group support is deferred (QA3 §2.5)."""
+
+    SINGLETON = "singleton"
 
 
 @dataclass(frozen=True, slots=True)
-class CanonicalEffectCore:
-    """What state transformation is specified — the language-neutral shape.
+class ParallelEffectProjectionRC0:
+    """A COMPARISON projection derived from an existing typed canonical intent.
 
-    ``applicability`` reuses core ``ScopePredicate``; ``lineage_effect`` is an
-    opaque tuple of lineage/migration-event IDs (experimental — QA2's
-    ``LineageEffect`` type is not yet landed).
+    NEVER an executable operation and NEVER the semantic source of truth. Supported
+    universe (QA3 §2.3): ``REPLACE`` of exactly ONE whole-node target with
+    ``EXACT`` coverage, no facet, empty applicability, empty lineage, singleton
+    atomicity. Anything else raises ``_UnsupportedParallelEffectProfile`` — the
+    general carrier is not widened until a second operation family demands it.
     """
 
     action: StructuralAction
-    affected_work_id: str
+    affected_work: LegalWorkRef
     target_addresses: tuple[LegalAddress, ...] = ()
     target_facet: Optional[FacetKind] = None
     coverage_mode: CoverageMode = CoverageMode.EXACT
     applicability: tuple[ScopePredicate, ...] = ()
     lineage_effect: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.action is not StructuralAction.REPLACE:
+            raise _UnsupportedParallelEffectProfile(
+                f"unsupported_parallel_effect_profile: action {self.action}"
+            )
+        if len(self.target_addresses) != 1:
+            raise _UnsupportedParallelEffectProfile(
+                f"unsupported_parallel_effect_profile: expected exactly one target, "
+                f"got {len(self.target_addresses)}"
+            )
+        if self.coverage_mode is not CoverageMode.EXACT:
+            raise _UnsupportedParallelEffectProfile(
+                f"unsupported_parallel_effect_profile: coverage {self.coverage_mode}"
+            )
+        if self.target_facet is not None:
+            raise _UnsupportedParallelEffectProfile("unsupported_parallel_effect_profile: facet present")
+        if self.applicability:
+            raise _UnsupportedParallelEffectProfile(
+                "unsupported_parallel_effect_profile: applicability non-empty"
+            )
+        if self.lineage_effect:
+            raise _UnsupportedParallelEffectProfile(
+                "unsupported_parallel_effect_profile: lineage effect non-empty"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,10 +287,9 @@ class CanonicalEffectOccurrenceCore:
     """That effect in one legislative event, at one time and order (the FI↔SV unit)."""
 
     effect_core_id: str
-    affecting_work_id: str
+    affecting_work: LegalWorkRef
     effect_time: ResolvedEffectTime = field(default_factory=ResolvedEffectTime)
     atomicity: AtomicityKind = AtomicityKind.SINGLETON
-    group_ordinal: Optional[int] = None
     predecessor_occurrence_ids: tuple[str, ...] = ()
 
 
@@ -246,10 +297,9 @@ class CanonicalEffectOccurrenceCore:
 class ExpressionEffectRealization:
     """One language's realization of an effect occurrence (payload + provenance).
 
-    The FI realization carries ``derivation_basis = INDEPENDENT_LANGUAGE_PARSE``;
-    the SV realization carries ``FI_PROJECTED_EFFECT_PLUS_SV_PAYLOAD_BINDING``
-    until the independent ``sv-FI`` compiler exists. Payload text/hash stays here —
-    it never enters ``CanonicalEffectCore``.
+    ``derivation_basis`` and ``temporal_derivation`` are per-expression evidence
+    facts; the shared occurrence core carries only the neutral projection. Payload
+    text/hash stays here — it never enters the projection.
     """
 
     expression: LegalExpressionRef
@@ -261,17 +311,16 @@ class ExpressionEffectRealization:
     payload_hash: Optional[str] = None
     payload_structure_root: Optional[str] = None
     derivation_basis: EffectDerivationBasis = EffectDerivationBasis.INDEPENDENT_LANGUAGE_PARSE
+    temporal_derivation: TemporalDerivation = TemporalDerivation.UNRESOLVED
     parser_witness_ids: tuple[str, ...] = ()
 
 
 # ---------------------------------------------------------------------------
-# State claims: observed vs replayed (QA2 §6 / D5) + minimal bitemporal (D8)
+# State claims (QA2 §6 / QA3 §3): split coordinates, closed agreement results.
 # ---------------------------------------------------------------------------
 
 
 class StateDerivationType(StrEnum):
-    """Derivation type of a state claim — separate assurance propositions, not a ladder."""
-
     OBSERVED_CHECKPOINT = "observed_checkpoint"
     REPLAYED_DERIVATION = "replayed_derivation"
     COUNTERFACTUAL_DERIVATION = "counterfactual_derivation"
@@ -279,19 +328,53 @@ class StateDerivationType(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
-class StateCoordinate:
-    """Minimal bitemporal coordinate (QA2 §12 / D8).
+class LegalStateCoordinate:
+    """Legal effect time + selection context — NOT keeper/source metadata (QA3 §3.2)."""
 
-    ``legal_as_of`` is the claimed legal-state date; ``keeper_version_tag`` and
-    ``keeper_date_consolidated`` are the source-side facts; ``source_account_head``
-    names the immutable source account. ``dateConsolidated`` is NOT automatically
-    an amendment's effect date.
-    """
+    legal_as_of: _dt.date
+    branch_id: str
+    selection_profile_id: str
+    scope_query_id: str
 
-    legal_as_of: Optional[_dt.date] = None
-    keeper_version_tag: Optional[str] = None
+
+@dataclass(frozen=True, slots=True)
+class KeeperSnapshotCoordinate:
+    """Keeper temporal-version identity (opaque tag + republish date)."""
+
+    expression: LegalExpressionRef
+    keeper_version_tag: str
     keeper_date_consolidated: Optional[_dt.date] = None
-    source_account_head: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class SourceObservationCoordinate:
+    """Source-account observation facts for one manifestation."""
+
+    source_manifestation_id: str
+    source_account_head: str
+    observed_at: _dt.datetime
+
+
+class SnapshotLegalTimeStatus(StrEnum):
+    """How a snapshot binds to legal time (QA3 A1)."""
+
+    EXACT_SINGLE_EVENT = "exact_single_event"
+    NO_SEMANTIC_CHANGE_REPUBLICATION = "no_semantic_change_republication"
+    MULTI_EVENT_SNAPSHOT = "multi_event_snapshot"
+    SAME_STATE_AS_PREVIOUS = "same_state_as_previous"
+    UNRESOLVED = "unresolved"
+    CONTRADICTED = "contradicted"
+
+
+@dataclass(frozen=True, slots=True)
+class SnapshotLegalTimeBinding:
+    """Explicit (and possibly unresolved) binding of a snapshot to legal time."""
+
+    snapshot_claim_id: str
+    legal_state_coordinate: LegalStateCoordinate
+    status: SnapshotLegalTimeStatus
+    basis: TemporalDerivation
+    evidence_refs: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -299,22 +382,18 @@ class ExpressionStateValue:
     """A materialized expression state; roots may deduplicate across derivations."""
 
     expression: LegalExpressionRef
-    state_coordinate: StateCoordinate
+    legal_state_coordinate: LegalStateCoordinate
     state_root: str
     address_universe_root: str
 
 
 @dataclass(frozen=True, slots=True)
 class ObservedStateClaim:
-    """versioned_observed provenance — 'the Swedish expression published in the
-    selected Finlex consolidated manifestation'. NOT a replay proof."""
+    """versioned_observed provenance — the keeper-published checkpoint, NOT replay proof."""
 
     state_value_id: str
-    source_manifestation_id: str
-    source_bundle_version_id: str
-    source_account_head: str
-    keeper_version_tag: str
-    keeper_date_consolidated: Optional[_dt.date] = None
+    keeper_snapshot_coordinate: KeeperSnapshotCoordinate
+    source_observation_coordinate: SourceObservationCoordinate
 
 
 @dataclass(frozen=True, slots=True)
@@ -328,26 +407,55 @@ class ReplayedStateClaim:
     replay_profile_id: str = ""
 
 
+class StateComparisonRelation(StrEnum):
+    """Closed semantic relation of a state comparison — CHECKER-DERIVED, never authored."""
+
+    EXACT = "exact"
+    CNF_EQUIVALENT = "cnf_equivalent"
+    DIVERGENT = "divergent"
+    BLOCKED = "blocked"
+    UNCHECKABLE = "uncheckable"
+    NOT_COMPUTED = "not_computed"
+
+
+class CnfRelation(StrEnum):
+    """Closed canonical-normative-form relation (secondary diagnostic, QA3 A3)."""
+
+    EXACT = "exact"
+    DIVERGENT = "divergent"
+    NOT_COMPUTED = "not_computed"
+    BLOCKED = "blocked"
+
+
 @dataclass(frozen=True, slots=True)
 class ExpressionStateAgreement:
-    """The bridge between an observed and a replayed claim (QA2 §6)."""
+    """The bridge between an observed and a replayed claim.
+
+    The relation fields are closed result types produced by a comparison checker
+    over the two state roots — a caller may not author them by hand.
+    """
 
     observed_claim_id: str
     replayed_claim_id: str
     comparison_profile_id: str
-    raw_relation: str
-    normative_relation: str
+    semantic_relation: StateComparisonRelation
+    cnf_relation: CnfRelation
+    address_universe_relation: StateComparisonRelation
+    occupancy_relation: StateComparisonRelation
+    structure_relation: StateComparisonRelation
+    text_relation: StateComparisonRelation
+    observed_state_root: str
+    replayed_state_root: str
+    difference_root: str
     residual_ids: tuple[str, ...] = ()
 
 
 # ---------------------------------------------------------------------------
-# Parallel address alignment (QA1 §3.5 / QA2 §2)
+# Parallel address alignment (QA2 §3.5 / QA3 §4): proved, scoped, invariant-carrying.
 # ---------------------------------------------------------------------------
 
 
 class ParallelAddressBindingRelation(StrEnum):
-    """Relation of an alignment edge between the two expressions."""
-
     EXACT = "exact"
     LABEL_ALIAS = "label_alias"
     SPLIT = "split"
@@ -362,49 +470,51 @@ class ParallelAddressBindingRelation(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class AddressBindingScope:
+    """Temporal scope of a binding: an exact pair of snapshot claims OR a legal interval."""
+
+    kind: str  # "snapshot_pair" | "legal_time_interval"
+    snapshot_claim_ids: tuple[str, ...] = ()
+    legal_interval: Optional[tuple[_dt.date, Optional[_dt.date]]] = None
+
+
+@dataclass(frozen=True, slots=True)
 class ParallelAddressBinding:
     """One or more FI addresses ↔ one or more SV addresses, with a proved relation.
 
-    Per-expression node identity stays separate; this is a relation/coordination
-    object, never a replacement for expression-local nodes (QA2 §13).
+    Invariants (QA3 §4, enforced in ``__post_init__``): all addresses refer to the
+    same work; every FI-side ref is FI and every SV-side ref is SV; and the relation
+    obeys its cardinality contract. Per-expression node identity stays separate —
+    this is a relation/coordination object, never a replacement for expression-local
+    nodes.
     """
 
     fi_addresses: tuple[ExpressionAddressRef, ...]
     sv_addresses: tuple[ExpressionAddressRef, ...]
     relation: ParallelAddressBindingRelation
+    binding_scope: AddressBindingScope
     proof_refs: tuple[str, ...] = ()
 
-
-# ---------------------------------------------------------------------------
-# Expected-expression policy schema (QA1 Q1 / QA2 §8) — the ENGINEERING SCHEMA only.
-# LawVM does not itself decide which work kinds are legally bilingual.
-# ---------------------------------------------------------------------------
-
-
-class ExpectedExpressionStatus(StrEnum):
-    """Terminal status for one (work, source role) × expected-language cell."""
-
-    EXPECTED_AND_PRESENT = "expected_and_present"
-    EXPECTED_KEEPER_MISSING = "expected_keeper_missing"
-    EXPECTED_ARCHIVE_MISSING = "expected_archive_missing"
-    NOT_EXPECTED_UNDER_POLICY = "not_expected_under_policy"
-    REQUIREMENT_UNKNOWN = "requirement_unknown"
-    UNSUPPORTED_WORK_KIND = "unsupported_work_kind"
-
-
-@dataclass(frozen=True, slots=True)
-class ExpectedExpressionPolicy:
-    """A versioned, sourced policy entry: which languages a work kind requires.
-
-    The policy itself is legal research (Constitution §79 + Finlex publication
-    practice); core only hosts the carrier. ``expected_languages`` is the governed
-    set, ``status`` the terminal cell status.
-    """
-
-    jurisdiction: str
-    work_kind: str
-    issuance_period: Optional[tuple[_dt.date, _dt.date]] = None
-    special_legal_regime: Optional[str] = None
-    source_role: Optional[str] = None
-    expected_languages: frozenset[LanguageTag] = frozenset({LanguageTag.FI})
-    status: ExpectedExpressionStatus = ExpectedExpressionStatus.REQUIREMENT_UNKNOWN
+    def __post_init__(self) -> None:
+        if not self.fi_addresses and not self.sv_addresses:
+            raise ValueError("ParallelAddressBinding must not be empty on both sides")
+        fi_langs = {ref.expression.language.value for ref in self.fi_addresses}
+        sv_langs = {ref.expression.language.value for ref in self.sv_addresses}
+        if fi_langs - {"fi"}:
+            raise ValueError(f"ParallelAddressBinding FI side has non-fi expressions: {fi_langs}")
+        if sv_langs - {"sv"}:
+            raise ValueError(f"ParallelAddressBinding SV side has non-sv expressions: {sv_langs}")
+        works = {ref.expression.work.canonical_id for ref in (*self.fi_addresses, *self.sv_addresses)}
+        if len(works) != 1:
+            raise ValueError(f"ParallelAddressBinding spans different works: {works}")
+        n_fi, n_sv = len(self.fi_addresses), len(self.sv_addresses)
+        if self.relation is ParallelAddressBindingRelation.EXACT and (n_fi != 1 or n_sv != 1):
+            raise ValueError(f"EXACT binding requires 1 FI + 1 SV, got {n_fi}+{n_sv}")
+        if self.relation is ParallelAddressBindingRelation.SPLIT and not (n_fi == 1 and n_sv > 1):
+            raise ValueError(f"SPLIT requires 1 FI -> N>1 SV, got {n_fi}+{n_sv}")
+        if self.relation is ParallelAddressBindingRelation.MERGE and not (n_fi > 1 and n_sv == 1):
+            raise ValueError(f"MERGE requires N>1 FI -> 1 SV, got {n_fi}+{n_sv}")
+        if self.relation is ParallelAddressBindingRelation.MISSING_IN_FI and not (n_fi == 0 and n_sv >= 1):
+            raise ValueError(f"MISSING_IN_FI requires 0 FI + >=1 SV, got {n_fi}+{n_sv}")
+        if self.relation is ParallelAddressBindingRelation.MISSING_IN_SV and not (n_fi >= 1 and n_sv == 0):
+            raise ValueError(f"MISSING_IN_SV requires >=1 FI + 0 SV, got {n_fi}+{n_sv}")
