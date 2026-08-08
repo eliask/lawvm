@@ -4326,7 +4326,7 @@ def _explicit_redesignate_context(
     match = matches[0]
     parent_kind = match.group("kind").lower()
     parent_label = match.group("label")
-    if " as " not in folded[match.end() :]:
+    if not folded[match.end() :].lstrip().startswith("as "):
         return None
     if target.path[-1][0] == parent_kind and target.path[-1][1] != parent_label:
         # An explicit target at the same level but with a different label is a

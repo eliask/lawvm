@@ -3577,6 +3577,40 @@ def test_redesignate_range_with_explicit_parent_scope_keeps_roman_children_neste
     )
 
 
+def test_redesignate_pairs_with_in_parent_scope_keeps_subsection_nested():
+    # ``in subsection (a)`` is the location-word variant of the same explicit
+    # singular parent family; the source target remains the enclosing section.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t11/s101">Section 101 of title 11, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'subparagraphs (A) and (B) in subsection (a) as paragraphs (1) and (2), '
+        'respectively.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    assert [
+        (str(op.target), str(op.destination))
+        for op in ops
+    ] == [
+        (
+            "title:11/section:101/subsection:a/subparagraph:A",
+            "title:11/section:101/subsection:a/paragraph:1",
+        ),
+        (
+            "title:11/section:101/subsection:a/subparagraph:B",
+            "title:11/section:101/subsection:a/paragraph:2",
+        ),
+    ]
+    assert all(
+        RULE_REDESIGNATE_EXPLICIT_PARENT_CONTEXT in op.provenance_tags
+        for op in ops
+    )
+
+
 def test_redesignate_multiple_parent_contexts_remains_unresolved():
     # ``of paragraphs (1) and (2)`` denotes a cross-product, not one parent.
     # The contextual lane refuses to choose a container and preserves the
