@@ -2967,3 +2967,14 @@ remain intact in rejection diagnostics and modeled-target projections. The
 direct parser and production `affected_provisions` path are covered, including
 the child-item and multi-child negative forms; the full UK schedule compiler
 (1,437 tests) and targeted ruff/`ty` pass.
+
+### v235 replay preparation preserves move-destination address aliases (2026-08-08)
+
+The UK replay-preparation alias seam normalized `point` to the executable
+`item` kind on operation targets, anchors, and renumber destinations, but left
+the neutral `move_destination` address-bearing rider untouched. Preparation now
+normalizes that carrier through the same typed alias path and retains its root
+and duplicate-label ordinal witnesses. A production prepare-path regression
+drives a rooted schedule move-destination carrier; the full replay/adjudication
+shard (393 tests) and targeted ruff/`ty` pass. No current UK source producer
+emits this rider, so this closes the carrier seam without widening replay.
