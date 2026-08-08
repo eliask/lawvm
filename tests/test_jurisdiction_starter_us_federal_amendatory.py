@@ -90,6 +90,8 @@ from lawvm.us_federal.amendatory import (
     TARGET_TITLE_FROM_PLAW_METADATA,
     PLAW_METADATA_SCOPE_CONFLICT_RULE_ID,
 )
+from lawvm.us_federal.dry_run import USDryRunRefusal, _materialize_one
+from lawvm.us_federal.source_tree import synthetic_usc_section
 
 _USLM_NS = "http://schemas.gpo.gov/xml/uslm"
 
@@ -4354,7 +4356,6 @@ def test_strike_insert_heading_body_duplicate_anchor_selects_body_occurrence():
     assert HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE in op.provenance_tags
 
 
-@pytest.mark.skip(reason="agent feature incomplete")
 def test_insert_quoted_after_term_each_place_lowers_to_phrase_swap():
     # "by inserting '<X>' after the term '<Y>' each place such term appears" —
     # the SECOND operand (the term anchor) is wrapped in a <term> element in
@@ -4362,8 +4363,9 @@ def test_insert_quoted_after_term_each_place_lowers_to_phrase_swap():
     # phrase swap misses it and the instruction silently falls to
     # `us_amendatory_insert_after_missing_operands`. The typed recognizer
     # extracts both operands from raw_text and lowers as a phrase swap with
-    # occurrence mode = All (because "each place" directs all-occurrence
-    # application). Source witness: PL 111-31 §107 ("by inserting 'tobacco
+    # the typed each-occurrence encoding (occurrence = -1, mode = Auto; the
+    # core materializer interprets that pair as ALL). Source witness: PL 111-31
+    # §107 ("by inserting 'tobacco
     # products,' after the term 'devices,' each place such term appears").
     body = (
         '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
@@ -4375,16 +4377,69 @@ def test_insert_quoted_after_term_each_place_lowers_to_phrase_swap():
         '“<term>devices,</term>” each place such term appears.'
         "</content></section>"
     )
-    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body)))
+    # This witness targets Title 21, while the starter shard's default proof
+    # scope is Title 11; pass the explicit title so the scope guard does not
+    # (correctly) classify the instruction as out of scope.
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="21")
+    )
     assert instr.witness_rule_id == RULE_INSERT_AFTER
     patch = _patch(instr)
     assert patch.selector.match_text == "devices,"
-    # Each-place directs all-occurrence application (occurrence = -1, mode = All).
+    # Each-place directs all-occurrence application.  The core carrier keeps
+    # the legacy ``occurrence=-1`` encoding with ``occurrence_mode="Auto"``;
+    # the materializer interprets that pair as ALL (core/ir.py).
     assert patch.selector.occurrence == -1
-    assert patch.selector.occurrence_mode == "All"
+    assert patch.selector.occurrence_mode == "Auto"
     # Replacement is "devices," + " " + "tobacco products," = "devices, tobacco products,"
     # (the comma ends a token, so a separating space is rendered at the junction).
     assert patch.replacement == "devices, tobacco products,"
+
+
+def test_insert_quoted_after_term_each_place_replays_all_occurrences():
+    """The typed each-place selector must reach the section materializer.
+
+    This is the source-witnessed PL 111-31 §107 shape with a synthetic Title 21
+    §373 body containing two occurrences.  It guards against lowering the term
+    form correctly but accidentally applying only the first occurrence at replay.
+    """
+    body = (
+        '<section identifier="/us/pl/111/31/s107" role="instruction"><num>107.</num>'
+        "<content>"
+        '<ref href="/us/usc/t21/s373">Section 373 of title 21, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>tobacco products,</quotedText>” after the term '
+        '“<term>devices,</term>” each place such term appears.'
+        "</content></section>"
+    )
+    report = lower_plaw_amendatory(
+        _synthetic_plaw(body),
+        statute_id="PL 111-31",
+        enacted="2010-06-22",
+        proof_title="21",
+    )
+    instr = _accepted_instr(report)
+    assert instr.operation is not None
+    section = synthetic_usc_section(
+        title=21,
+        section="373",
+        text="The term devices, applies; devices, may also be used.",
+    )
+
+    outcome = _materialize_one(
+        instr.operation,
+        section.statutory_text,
+        before_section=section,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert materialized == (
+        "The term devices, tobacco products, applies; "
+        "devices, tobacco products, may also be used."
+    )
 
 
 def test_insert_quoted_after_designation_lowers_to_typed_finding():
