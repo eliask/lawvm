@@ -177,6 +177,7 @@ reproduction assigns one of these states:
 | UK-TOT-046 | high | closed | source → projection / transition-graph timing | The UK transition-graph adapter derived an enacted date from the statute-id year when XML metadata lacked a date, turning a publication identifier into a false commencement witness. It also filtered undated operations out of every materialization without a residual. The adapter now accepts only one valid XML `ukm:EnactmentDate`, records a typed unavailable-date pathology when absent/ambiguous, and conserves every undated op in the bundle with a typed withheld-operation pathology while keeping it out of date-specific replay. | Closed by the production bundle-runner fakes covering valid, missing, and conflicting date metadata plus dated/undated operations; transition-graph/catalog/tooling set (9 passed), targeted ruff/ty, and commit `17604b0d0`. |
 | UK-TOT-047 | high | closed | evidence / strict replay admission | The conserved UK fold captured its strict-dossier adjudication slice only after the per-op loop, so seam-drained mutation-boundary observations could be present in the ledger yet excluded from strict trigger evaluation. The fold now records its start index before preparation/replay and passes that typed boundary to the fold-exit gate. | Closed by a production-lane sibling-escape materializer through `replay_uk_ops`: the seam emits `uk_replay_mutation_boundary_per_op_violation_observed` and strict admission raises `UKStrictDossierRejected`; all 7 strict-fold tests, targeted ruff/ty, and commit `10b8e746b` passed. |
 | UK-TOT-048 | high | closed | evidence / strict replay admission | The bare UK replay lane allocated its strict adjudication ledger only inside the fold-exit helper. When strict callers omitted the public `adjudications_out` sink, per-op seam observations were drained before that allocation and could not reach strict admission. Strict replay now allocates the internal ledger before preparation and the seam loop, preserving the public-sink-free path while retaining the complete evidence account. | Closed by a production-path sibling-escape materializer with no adjudication sink: strict replay raises `UKStrictDossierRejected`; all 8 strict-fold tests, 420 focused replay/adjudication tests, targeted ruff/ty and ty, and commit `8f88a39c7` passed. |
+| UK-TOT-049 | high | closed | legal-state → evidence / mutation-boundary receipts | A typed table-row INSERT copy-on-writes its containing table, but the UK receipt previously described the containing section/subsection as a created path. The independent observed-write audit therefore reported an unexplained violation even though the mutation event exposed the physical table path. Receipt emission now records the landed table diff in `replaced_paths` and carries the registered `uk_effect_table_entry_row_insert` recovery rule for the provision → table placement. Ordinary structural INSERT receipts remain unchanged. | Closed by the production `replay_uk_ops(..., write_receipts_out=...)` table-row witness, exact landed/hash assertions, independent observed-write audit, and the existing mutation-event family; focused receipt/replay set: 418 passed; full UK shard: 5,470 passed, 16 skipped; targeted ruff/ty and diff checks clean; commit `a54193b6d`. |
 
 ## 7. Completed cohesive checkpoints
 
@@ -230,6 +231,7 @@ reproduction assigns one of these states:
 | `17604b0d0` | Removes the UK transition-graph adapter's guessed statute-id enactment date, emits typed residuals for unavailable enactment dates and undated operations, and keeps those operations conserved but out of date-specific materialization. | Transition-graph runner/catalog/tooling set: 9 passed; exporter/substrate integration batch: 166 passed, 1 skipped; full UK unit shard: 5,467 passed, 16 skipped; targeted ruff/ty clean. |
 | `10b8e746b` | Captures the conserved UK fold's strict-dossier start index before per-op replay, so seam-drained mutation-boundary observations remain inside strict admission rather than being silently excluded by a late slice boundary. | `tests/test_uk_strict_fold_exit_gate.py`: 7 passed; targeted Ruff and Ty clean; production-path sibling-escape witness emits the boundary observation and strict dossier rejection. |
 | `8f88a39c7` | Allocates the strict UK fold ledger before preparation and per-op replay when callers omit `adjudications_out`, so seam observations remain reachable by strict admission on the public-sink-free lane. | `tests/test_uk_strict_fold_exit_gate.py`: 8 passed; focused strict/mutation-boundary/target-physical/replay-adjudication set: 420 passed; targeted Ruff and Ty clean. |
+| `a54193b6d` | Makes UK table-row INSERT receipts describe the physical table copy-on-write and names the source-owned row-insert recovery that explains the logical provision → table landing. | Production replay receipt plus independent observed-write audit regression; focused receipt/replay set: 418 passed; full UK shard: 5,470 passed, 16 skipped; targeted Ruff, Ty, and diff checks clean. |
 
 
 ## 8. Verification and comparison register
@@ -261,11 +263,15 @@ baselines around them. Relevant passing evidence at the base checkpoint:
 - Full `tests/test_uk*.py`: 5,411 passed, 14 skipped after the savings and
   manual-claim binding checkpoints; the archive-drift claim is now an explicit
   typed residual rather than a failing or silently non-emitting claim.
-- The current full UK run reaches 5,469 passed and 16 skipped, with no
+- The current full UK run reaches 5,470 passed and 16 skipped, with no
   failures. The two `ukpga/1961/33` miss assertions are skipped only after the
   report exposes the blocking `uk_effect_feed_generation_incomplete_rejected`
   residual for the certified missing page 33; they are not treated as replay
   evidence until a complete source generation is available.
+- The production UK table-row receipt lane now agrees with its physical
+  copy-on-write mutation: the landed table path, pre/post hashes, named
+  row-insert rule, and independent observed-write audit are all asserted. The
+  focused receipt/replay set is 418 passed.
 - The lineage carrier now preserves source/destination sparse ordinal frames
   for duplicate-labelled RENUMBER events; the production witness selects the
   second duplicate section and emits matching ordinal-bearing migration
