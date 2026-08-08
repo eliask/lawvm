@@ -1918,6 +1918,50 @@ def test_pipeline_compile_ops_threads_missing_feed_payload_rejection() -> None:
     assert parse_rejections[0]["feed_locator"] == locator
 
 
+def test_pipeline_compile_ops_bridges_feed_generation_residual_to_effect_diagnostics() -> None:
+    """The ordinary evidence sink must not turn an incomplete feed into a clean no-op."""
+    page_one_locator = (
+        "https://www.legislation.gov.uk/changes/affected/ukpga/2000/12/"
+        "data.feed?results-count=50&sort=modified"
+    )
+    page_two_locator = f"{page_one_locator}&page=2"
+    page_one = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom" '
+        b'xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata" '
+        b'xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation">'
+        b"<leg:totalPages>3</leg:totalPages><entry><ukm:Effect "
+        b'EffectId="page-one" Type="inserted" Applied="true"/>'
+        b"</entry></feed>"
+    )
+    page_two = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom" '
+        b'xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata">'
+        b'<entry><ukm:Effect EffectId="page-two" Type="inserted" '
+        b'Applied="true"/></entry></feed>'
+    )
+    archive = _FakeUKArchive(
+        {page_one_locator: page_one, page_two_locator: page_two},
+        locators=[page_one_locator, page_two_locator],
+    )
+    diagnostics: list[dict[str, Any]] = []
+
+    compiled = UKReplayPipeline(Path(".")).compile_ops_for_statute(
+        "ukpga/2000/12",
+        archive=archive,
+        effect_diagnostics_out=diagnostics,
+    )
+
+    assert compiled == []
+    residuals = [
+        row
+        for row in diagnostics
+        if row["rule_id"] == "uk_effect_feed_generation_incomplete_rejected"
+    ]
+    assert len(residuals) == 1
+    assert residuals[0]["missing_pages"] == (3,)
+    assert residuals[0]["blocking"] is True
+
+
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
 
 

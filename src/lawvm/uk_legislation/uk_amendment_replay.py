@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import contextvars
 import hashlib
+import inspect
 import os
 from dataclasses import dataclass, replace as _dc_replace
 from enum import Enum
@@ -750,14 +751,54 @@ class UKReplayPipeline:
         # ── Load effects ────────────────────────────────────────────────────
         if preloaded_effects is not None:
             effects = list(preloaded_effects)
-        elif effect_feed_parse_rejections_out is None:
-            effects = load_effects_for_statute_from_archive(affected_act_id, archive)
         else:
-            effects = load_effects_for_statute_from_archive(
-                affected_act_id,
-                archive,
-                parse_rejections_out=effect_feed_parse_rejections_out,
-            )
+            # Keep acquisition residuals visible on the ordinary evidence
+            # path even when callers do not request the dedicated feed sink.
+            # Without this bridge, an incomplete or ambiguous archive feed
+            # returned ``[]`` and left ``effect_diagnostics_out`` empty: the
+            # statute then looked like a clean no-op rather than a blocked
+            # source generation. An explicitly supplied feed sink remains
+            # authoritative and is not duplicated into the general diagnostics
+            # stream, preserving the existing split for tooling callers.
+            feed_parse_sink = effect_feed_parse_rejections_out
+            bridge_feed_parse_rejections: Optional[list[dict[str, Any]]] = None
+            if feed_parse_sink is None and effect_diagnostics_out is not None:
+                bridge_feed_parse_rejections = []
+                feed_parse_sink = bridge_feed_parse_rejections
+            if feed_parse_sink is None:
+                # Preserve the narrow legacy call shape for lightweight test
+                # doubles and callers that intentionally request no evidence
+                # sink at all.
+                effects = load_effects_for_statute_from_archive(affected_act_id, archive)
+            else:
+                # A few embedders replace the loader with a two-argument
+                # adapter. Keep that explicit compatibility seam typed and
+                # avoid passing a keyword the adapter does not own; the real
+                # archive loader accepts the sink and therefore receives the
+                # bridge above.
+                loader_parameters = inspect.signature(
+                    load_effects_for_statute_from_archive
+                ).parameters
+                accepts_parse_sink = (
+                    "parse_rejections_out" in loader_parameters
+                    or any(
+                        parameter.kind is inspect.Parameter.VAR_KEYWORD
+                        for parameter in loader_parameters.values()
+                    )
+                )
+                if accepts_parse_sink:
+                    effects = load_effects_for_statute_from_archive(
+                        affected_act_id,
+                        archive,
+                        parse_rejections_out=feed_parse_sink,
+                    )
+                else:
+                    effects = load_effects_for_statute_from_archive(
+                        affected_act_id,
+                        archive,
+                    )
+            if bridge_feed_parse_rejections and effect_diagnostics_out is not None:
+                effect_diagnostics_out.extend(bridge_feed_parse_rejections)
         _mark_compile_phase("compile_load_effects")
 
         # §historical_source_chain: the effects feed can omit the original act
