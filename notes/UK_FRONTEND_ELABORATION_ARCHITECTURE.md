@@ -3065,3 +3065,18 @@ schedule compiler (1,438 tests), replay-conservation/write-receipt set (34
 passed, one expected skip), and targeted ruff/`ty`. `MutationEvent` still has
 no ordinal carrier, so duplicate-label ordinal preservation remains an open
 follow-up rather than an inferred migration fact.
+
+### v242 migration events retain source effective dates (2026-08-08)
+
+UK structural mutation events previously had no typed carrier for the source
+operation's effective date, so the migration projection emitted a blank
+``MigrationEvent.effective`` and lineage consumers could not order a move or
+renumber in its legal-time wave without reaching back to the operation. The
+shared ``MutationEvent`` now carries ``source_effective``; UK replay stamps it
+at the same root-projection seam that owns the mutation paths, and the
+migration emitter forwards it as typed evidence. Synthetic legacy events still
+remain valid with an empty date. Effective-date projection, production replay
+wiring, replay/adjudication (427 tests), schedule compiler (1,438 tests),
+conservation/write-receipt (34 passed, one expected skip), and targeted
+ruff/``ty`` regressions pass. Ordinal coordinates remain unavailable on the
+structural event carrier and are not inferred here.
