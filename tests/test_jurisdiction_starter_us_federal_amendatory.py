@@ -74,6 +74,7 @@ from lawvm.us_federal.amendatory import (
     RULE_STRIKE_UNIT,
     RULE_STRIKE_UNIT_ORDINAL_DROPPED,
     RULE_STRIKE_UNIT_LIST,
+    RULE_STRIKE_UNIT_EXPLICIT_PARENT_CONTEXT,
     RULE_STRIKE_UNIT_RANGE,
     RULE_STRIKE_COMPOUND_HELD_OUT,
     SECTION_NUMBER_STRIKE_FINDING_RULE_ID,
@@ -1908,6 +1909,64 @@ def test_structural_strike_range_roman_numeral_refused_not_guessed():
     instr = report.instructions[0]
     assert instr.finding is not None
     assert instr.finding.rule_id == STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID
+
+
+def test_structural_strike_list_with_explicit_parent_chain_lowers_children():
+    # The explicit ``of paragraph (1)(B)`` scope is part of the legal target;
+    # stripping it and applying the clauses directly under the section would
+    # violate the mutation boundary.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t14/s4902">Section 4902 of title 14, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> clauses (i) and '
+        '(ii) of paragraph (1)(B);</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="14")
+    instr = report.instructions[0]
+    assert instr.witness_rule_id == RULE_STRIKE_UNIT_EXPLICIT_PARENT_CONTEXT
+    assert instr.finding is None
+    assert [str(op.target) for op in report.operations()] == [
+        "title:14/section:4902/paragraph:1/subparagraph:B/clause:i",
+        "title:14/section:4902/paragraph:1/subparagraph:B/clause:ii",
+    ]
+    assert all(
+        op.witness_rule_id == RULE_STRIKE_UNIT_EXPLICIT_PARENT_CONTEXT
+        and RULE_STRIKE_UNIT_EXPLICIT_PARENT_CONTEXT in op.provenance_tags
+        for op in report.operations()
+    )
+
+
+def test_structural_strike_plural_parent_scope_stays_unlowered():
+    # A plural parent list has no pairwise/cross-product authority in this
+    # family. It must not be silently attached to the first parent.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t14/s4902">Section 4902 of title 14, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> clauses (i) and '
+        '(ii) of paragraphs (1) and (2);</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="14").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID
+
+
+def test_real_pl116_283_excerpt_lowers_explicit_parent_strike_list():
+    # Exact USLM excerpt from PL 116-283 §8101(4). The source target is the
+    # section, while the operative clause names paragraph (1)(B) explicitly.
+    report = lower_plaw_amendatory(
+        _read("PLAW-116publ283-s8101-4.xml"), proof_title="14"
+    )
+    instr = report.instructions[0]
+    assert instr.instruction_id.endswith("/s8101/4")
+    assert instr.witness_rule_id == RULE_STRIKE_UNIT_EXPLICIT_PARENT_CONTEXT
+    assert instr.finding is None
+    assert [str(op.target) for op in report.operations()] == [
+        "title:14/section:4902/paragraph:1/subparagraph:B/clause:i",
+        "title:14/section:4902/paragraph:1/subparagraph:B/clause:ii",
+    ]
 
 
 def test_compound_strike_and_redesignate_lowers_strike_and_finds_tail():

@@ -389,6 +389,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "member node; each removes its own located span (order-independent), and a "
         "future-effective/sunset strike is refused (owned by the temporal layer)."
     ),
+    "us_amend_strike_structural_unit_explicit_parent_context": (
+        "A 'strike clauses (i) and (ii) of paragraph (1)(B)' instruction resolves the "
+        "singular explicit parent chain before emitting one REPEAL per child; plural "
+        "parent lists and conflicting scope remain unlowered rather than being attached "
+        "to a guessed container."
+    ),
     "us_amend_strike_structural_unit_range": (
         "A 'strike paragraphs (1) through (6)' instruction emits one REPEAL per member "
         "of the contiguous range; numeric and single-letter alpha ranges are enumerable "
@@ -1072,6 +1078,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_structural_unit": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_structural_unit_ordinal_dropped": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_structural_unit_list": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_structural_unit_explicit_parent_context": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_structural_unit_range": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_compound_held_out": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_compound_other_action_held_out": US_CONFIDENCE_HEURISTIC,

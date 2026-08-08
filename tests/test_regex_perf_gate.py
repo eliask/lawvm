@@ -1599,6 +1599,28 @@ class TestAdversarialTimingUSAmendatoryFamily:
                 f"(ceiling {_CEILING_MS} ms)"
             )
 
+    def test_explicit_parent_strike_prefilters_are_fast(self) -> None:
+        from lawvm.us_federal.amendatory import (
+            _STRIKE_UNIT_EXPLICIT_PARENT_HEAD_RE,
+            _STRIKE_UNIT_EXPLICIT_PARENT_OF_RE,
+        )
+
+        cases = (
+            (_STRIKE_UNIT_EXPLICIT_PARENT_HEAD_RE, "by striking " + "x" * 5000),
+            (
+                _STRIKE_UNIT_EXPLICIT_PARENT_OF_RE,
+                " clauses " + "x" * 5000,
+            ),
+        )
+        for regex, text in cases:
+            t0 = time.perf_counter()
+            list(regex.finditer(text))
+            elapsed_ms = (time.perf_counter() - t0) * 1000
+            assert elapsed_ms < _CEILING_MS, (
+                f"US {regex.pattern!r} adversarial: {elapsed_ms:.1f} ms "
+                f"(ceiling {_CEILING_MS} ms)"
+            )
+
 
 class TestAdversarialTimingUSFederalSiblingAndWordBoundary:
     """Covers the three functional-recognizer sites named in the Wave 5 task:

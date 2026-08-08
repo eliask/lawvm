@@ -86,6 +86,12 @@ RULE_REPEAL = "us_amend_repeal"
 RULE_REDESIGNATE = "us_amend_redesignate"
 RULE_STRIKE_UNIT = "us_amend_strike_structural_unit"
 RULE_STRIKE_UNIT_LIST = "us_amend_strike_structural_unit_list"
+# ``clauses (i) and (ii) of paragraph (1)(B)`` carries an explicit parent
+# chain even when the resolved target is only the enclosing section.  The
+# child list is lowered only after that singular parent path is proven.
+RULE_STRIKE_UNIT_EXPLICIT_PARENT_CONTEXT = (
+    "us_amend_strike_structural_unit_explicit_parent_context"
+)
 # A source may qualify a named structural strike with a positional tiebreaker
 # (``striking the first paragraph (1)``).  LegalAddress carries the label but not
 # the duplicate-label occurrence; lowering therefore keeps the typed operation
@@ -3763,6 +3769,21 @@ _STRIKE_UNIT_LIST_RE = re.compile(
     rf"by\s+striking\s+(?P<kind>{_KIND_WORDS})s\s+(?P<labels>{_LABEL_LIST})" + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE | re.UNICODE,
 )
+# ``by striking clauses (i) and (ii) of paragraph (1)(B)`` — a multi-unit
+# structural strike whose child list is scoped by one explicit parent chain.
+# The parent kind is deliberately singular and the chain is bounded: plural
+# parents / cross-products and trailing descriptive parentheticals stay
+# residual rather than being assigned to one guessed container.
+_STRIKE_UNIT_EXPLICIT_PARENT_HEAD_RE = compile_classifier_regex(
+    rf"by\s+striking\s+(?P<child_kind>{_KIND_WORDS})s\s+",
+    re.IGNORECASE | re.UNICODE,
+    classifier_id="us.amendatory.strike_structural_explicit_parent_head",
+)
+_STRIKE_UNIT_EXPLICIT_PARENT_OF_RE = compile_classifier_regex(
+    rf"\s+of\s+(?P<parent_kind>{_KIND_WORDS})\s+",
+    re.IGNORECASE | re.UNICODE,
+    classifier_id="us.amendatory.strike_structural_explicit_parent_of",
+)
 # "striking subparagraph (I) and inserting the following new subparagraphs (I) and
 # (J): <block>" — a structural NODE-RESTRUCTURE: a named sub-unit is struck and one
 # OR MORE new sub-units are spliced in its place. This is NOT a whole-node REPLACE of
@@ -3848,6 +3869,102 @@ def _strip_strike_ordinal_tiebreaker(raw_text: str) -> tuple[str, bool]:
     """
     stripped = _STRIKE_ORDINAL_TIEBREAKER_PREFIX_RE.sub(r"\1", raw_text, count=1)
     return stripped, stripped != raw_text
+
+
+def _strike_structural_unit_list_with_explicit_parent(
+    raw_text: str, target: LegalAddress
+) -> tuple[LegalAddress, ...] | None:
+    """Parse a child strike list carrying one explicit parent chain.
+
+    The source form is ``striking clauses (i) and (ii) of paragraph (1)(B)``.
+    A section-level target is refined to ``paragraph (1)/subparagraph (B)``
+    before the child REPEAL addresses are emitted.  The parent kind and every
+    nested label are taken from the prose; no live-tree search or label-form
+    guess is used.  The parser refuses plural parents, conflicting target
+    scope, non-descending chains, and descriptive tails.
+
+    Source witness: PL 116-283 §8101(4), ``striking clauses (i) and (ii) of
+    paragraph (1)(B)``.  This is a structural sibling list, not a text phrase
+    deletion, so each member receives its own typed REPEAL operation.
+    """
+    if _FUTURE_EFFECTIVE_RE.search(raw_text):
+        return None
+    head = _STRIKE_UNIT_EXPLICIT_PARENT_HEAD_RE.search(raw_text)
+    if head is None:
+        return None
+    of_match = _STRIKE_UNIT_EXPLICIT_PARENT_OF_RE.search(raw_text, head.end())
+    if of_match is None:
+        return None
+    child_labels = _redesignate_label_list(
+        raw_text[head.end() : of_match.start()].strip()
+    )
+    if child_labels is None:
+        return None
+
+    parent_kind = of_match.group("parent_kind").lower()
+    try:
+        parent_level = _USC_LEVELS.index(parent_kind)
+    except ValueError:
+        return None
+    parent_text = raw_text[of_match.end() :].strip()
+    for _ in range(2):
+        if parent_text.casefold().endswith("and"):
+            parent_text = parent_text[:-3].rstrip()
+        if parent_text.endswith((".", ",", ";")):
+            parent_text = parent_text[:-1].rstrip()
+    parent_matches = tuple(_SEGMENT_RE.finditer(parent_text))
+    if not parent_matches or parent_text[: parent_matches[0].start()].strip():
+        return None
+    if parent_text[parent_matches[-1].end() :].strip():
+        return None
+    if any(
+        parent_text[previous.end() : current.start()].strip()
+        for previous, current in zip(parent_matches, parent_matches[1:], strict=False)
+    ):
+        return None
+    parent_labels = tuple(match.group(1) for match in parent_matches)
+
+    # The resolved target may be the enclosing section or a shallower USC
+    # sub-unit. It may not already be below the explicit parent, and a
+    # same-level target must agree exactly rather than being overwritten.
+    if not target.path:
+        return None
+    target_tail = target.path[-1]
+    target_kind = target_tail[0]
+    if target_kind not in ("title", "section", *_USC_LEVELS):
+        return None
+    target_structural_level = (
+        _USC_LEVELS.index(target_kind) if target_kind in _USC_LEVELS else -1
+    )
+    if target_structural_level > parent_level:
+        return None
+
+    first_parent = (parent_kind, parent_labels[0])
+    if target_structural_level == parent_level:
+        if target_tail != first_parent:
+            return None
+        parent_path = target.path
+    else:
+        parent_path = (*target.path, first_parent)
+
+    # Any further parenthetical labels descend strictly below the named parent
+    # through the canonical USC ladder (e.g. paragraph -> subparagraph).
+    parent_path = (*parent_path, *_type_usc_segment_chain(
+        parent_labels[1:], start_frontier=parent_level
+    ))
+    final_parent_level = _USC_LEVELS.index(parent_path[-1][0])
+    child_kind = head.group("child_kind").lower()
+    try:
+        child_level = _USC_LEVELS.index(child_kind)
+    except ValueError:
+        return None
+    if child_level <= final_parent_level:
+        return None
+
+    return tuple(
+        LegalAddress(path=(*parent_path, (child_kind, label)))
+        for label in child_labels
+    )
 
 
 def _strike_unit_range(raw_text: str, target: LegalAddress) -> tuple[LegalAddress, ...] | None:
@@ -6169,12 +6286,25 @@ def _lower_instruction(
                     if finding is None:
                         finding = compound_finding
                 struck = _strike_structural_unit(strike_text, address)
+                struck_explicit_parent = (
+                    None
+                    if struck is not None
+                    else _strike_structural_unit_list_with_explicit_parent(
+                        strike_text, address
+                    )
+                )
                 struck_list = (
-                    None if struck is not None else _strike_structural_unit_list(strike_text, address)
+                    None
+                    if struck is not None or struck_explicit_parent is not None
+                    else _strike_structural_unit_list(strike_text, address)
                 )
                 struck_range = (
                     None
-                    if (struck is not None or struck_list is not None)
+                    if (
+                        struck is not None
+                        or struck_explicit_parent is not None
+                        or struck_list is not None
+                    )
                     else _strike_unit_range(strike_text, address)
                 )
                 if struck is not None:
@@ -6189,6 +6319,33 @@ def _lower_instruction(
                     )
                     address = struck
                     witness_rule_id = RULE_STRIKE_UNIT
+                elif struck_explicit_parent is not None:
+                    # ``by striking clauses (i) and (ii) of paragraph (1)(B)``
+                    # carries a singular explicit parent chain. Emit one typed
+                    # REPEAL per child and preserve the parent-context witness
+                    # on every operation.
+                    for idx, struck_addr in enumerate(struck_explicit_parent):
+                        node_op = LegalOperation(
+                            op_id=f"{instruction_id}#sp{idx}",
+                            sequence=sequence,
+                            action=StructuralAction.REPEAL,
+                            target=struck_addr,
+                            source=source,
+                            witness_rule_id=RULE_STRIKE_UNIT_EXPLICIT_PARENT_CONTEXT,
+                            provenance_tags=(
+                                "us_amendatory",
+                                f"target_resolution:{resolution_status}",
+                                *_metadata_provenance,
+                                RULE_STRIKE_UNIT_EXPLICIT_PARENT_CONTEXT,
+                                *strike_provenance,
+                            ),
+                        )
+                        if op is None:
+                            op = node_op
+                        else:
+                            extra_ops.append(node_op)
+                    address = struck_explicit_parent[0]
+                    witness_rule_id = RULE_STRIKE_UNIT_EXPLICIT_PARENT_CONTEXT
                 elif struck_list is not None:
                     # "by striking subsections (a), (c), and (g)" — one REPEAL per named
                     # member. The struck spans are distinct sibling nodes, so the order
