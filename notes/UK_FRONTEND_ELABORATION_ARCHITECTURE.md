@@ -2955,3 +2955,15 @@ to `root="supplements"` at emission; body-section claims remain rootless body
 addresses. This moves the compartment proof to the claim/lowering waist while
 leaving unvalidated claims withheld. Appropriate-place claim/realization and
 source-adjudication tests (58 combined) plus targeted ruff and `ty` pass.
+
+### v234 schedule Group-note residuals retain their compartment root (2026-08-08)
+
+The typed parser for explicit `Schedule + Group + Note` references already
+preserves the modeled note carrier as a non-executable residual, but returned a
+rootless address while the general schedule parser stamped the supplements
+compartment. The parser now emits the typed `supplements` root without applying
+the executable schedule path canonicalizer, so `subparagraph` note carriers
+remain intact in rejection diagnostics and modeled-target projections. The
+direct parser and production `affected_provisions` path are covered, including
+the child-item and multi-child negative forms; the full UK schedule compiler
+(1,437 tests) and targeted ruff/`ty` pass.
