@@ -501,6 +501,11 @@ def _unique_byte_run_body_records(
             seen.add(text)
             continue
         if clause_haystack and text not in clause_haystack:
+            # Keep non-candidate bodies in the dedup set as well.  Structured
+            # amendment XML often repeats the same wrapper text; rechecking
+            # the long clause haystack for every occurrence is pure work and
+            # does not alter the candidate set.
+            seen.add(text)
             continue
         seen.add(text)
         candidates.append(text)
