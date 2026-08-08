@@ -242,6 +242,8 @@ reproduction assigns one of these states:
 | `50b47be9b` | Updates the manual-claim-store production regression to conserve a loaded, validated generic list/entry claim as evidence-only under the new carrier gate, rather than asserting a phantom replay insert. | Full `tests/test_uk_*.py`: 5,471 passed, 16 skipped; focused claim/store/replay-gate set: 79 passed; targeted Ruff/Ty clean. |
 | `fcf86d7cc` | Bridges archive effect-feed acquisition residuals into the ordinary UK compile evidence sink when no dedicated parse-rejection sink is supplied; explicit parse sinks and two-argument loader adapters retain their prior behavior. | Incomplete-generation production-path witness plus 3 pipeline compatibility tests; full schedule compiler: 1,439 passed; evidence bundle: 18; effect tooling: 264; oracle/tooling: 94 passed, 2 skipped; miss/evidence: 29 passed, 3 skipped; targeted Ruff/Ty clean. |
 | `2e6d29dab` | Normalizes source-owned direct prose entries in whole-schedule payloads from the parser's list-entry carrier to canonical unlabelled paragraphs, with no broad list-entry coercion. | Synthetic shape positive/negative tests; real `ukpga/2018/12` Schedule A1 compile → replay witness with zero `uk_replay_tree_invariant_violation`; schedule payload suite: 12 passed; schedule compiler: 1,439; replay adjudications: 399; full UK shard: 5,475 passed, 16 skipped; catalog, Ruff, and Ty clean. |
+| `ac48d795f` | Keeps repeated non-candidate source-anchor bodies in the UK anchor deduplication set, avoiding repeated long-clause-haystack checks without changing the typed candidate set or replay authority. | Source-anchor and warm-replay-state regression set: 28 passed; targeted Ruff and Ty clean. |
+| `09eb5b8f2` | Bounds UK suffix-EID index rekeying after a CoW ancestor chain to aliases derived from touched nodes, while retaining duplicate-EID ambiguity semantics and warm suffix lookups. | Warm suffix lookup regression plus schedule/replay adjudication set: 1,838 passed; full UK shard: 5,476 passed, 16 skipped; targeted Ruff and Ty clean. |
 
 
 ## 8. Verification and comparison register
@@ -302,6 +304,11 @@ baselines around them. Relevant passing evidence at the base checkpoint:
 - The direct whole-act no-op checkpoint adds an executor-level guard beneath
   that seam; its focused replay/receipt/whole-act set is 21 passed, with exact
   state identity and zero mutation events/receipts on the empty forest.
+- UK warm EID indexing now rekeys only suffix aliases owned by the rebuilt
+  CoW chain, and source-anchor candidate deduplication records repeated
+  non-candidates before the long-clause check. The focused warm/index,
+  schedule, and replay set is 1,838 passed; the serial full UK shard is 5,476
+  passed and 16 skipped.
 - The follow-up equal-diff rollback applies the same conservation contract to
   byte-identical section REPLACE and other direct no-write helpers; 38 focused
   no-op/root/receipt tests and the 428-test replay/migration/lineage set pass.
