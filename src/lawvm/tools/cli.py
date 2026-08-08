@@ -10236,16 +10236,19 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     # --- fi-parallel-fi-only ---
     fi_parallel_fi_only_p = sub.add_parser(
         "fi-parallel-fi-only",
-        help="QA3 A6 technical census: FI-only PIT tags + FI-only amenders (offline)",
+        help="QA3 A6 (repaired) census: FI-only tags + FI-only amenders (offline)",
         description=(
-            "Decomposes the 7,518 FI-only version tags and 599 FI-only amenders so the number "
-            "that matters is answerable: FI legal-state boundaries for which no equivalent "
-            "Swedish state can be found. Per FI-only tag: raw source hash, canonical state root, "
-            "sv-equivalent (none / present_in_sv / republication) and the legal_boundary flag. "
-            "Per FI-only amender: year, source role, archive presence, document language "
-            "metadata, known-missing-source membership. Archive-only and offline; live Finlex "
-            "availability is not measured. No replay authority "
-            "(pro_on_fin_swe_dual_support_2026-08-07_qa3.md §9 A6)."
+            "Records SEPARATE axes per FI-only version tag (packet ruling §1): A. Finnish "
+            "same-expression temporal delta vs the preceding FINNISH snapshot "
+            "(changed_tracked_state / unchanged_tracked_state / source_unavailable); B. keeper "
+            "same-tag SV pairing as a fact; C. PROVISIONAL numeric-window event candidates "
+            "(never an observed binding); D. Swedish-expression expectation (not_computed); "
+            "E. SV realization/source status; F. cross-expression relation (not_computed). NO "
+            "cross-language state-root equality is used (the v0 equivalence test was unsound: "
+            "structural_subtree_hash hashes text, so FI and SV roots of corresponding states "
+            "differ by language). The 599 amenders are labeled title-detected amendment-act "
+            "candidates. Offline, archive-only, deterministic; no replay authority "
+            "(pro_on_fin_swe_packets_2026-08-08.md §1)."
         ),
     )
     fi_parallel_fi_only_p.add_argument(
