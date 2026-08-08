@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace as dc_replace
 import re
 from lxml import etree as ET
 from typing import NamedTuple, Optional
@@ -276,7 +277,11 @@ def _source_definition_child_refined_target(
         return None
     if _clean_num(str(path[1][1] or "")) != _clean_num(str(fragment.get("source_child_label") or "")):
         return None
-    return LegalAddress(path=(path[0],), special=target.special)
+    return dc_replace(
+        target,
+        path=(path[0],),
+        ordinals=tuple((index, ordinal) for index, ordinal in target.ordinals if index == 0),
+    )
 
 
 def _source_definition_child_context_from_ancestors(

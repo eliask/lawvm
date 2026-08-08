@@ -505,7 +505,15 @@ def _uk_definition_pseudo_parent_target(target: LegalAddress) -> Optional[LegalA
         if kind.lower() == "paragraph" and label.strip().lower() == "defn":
             parent_path = target.path[:index]
             if parent_path and any(parent_kind == "section" for parent_kind, _ in parent_path):
-                return LegalAddress(path=parent_path, special=target.special)
+                return dc_replace(
+                    target,
+                    path=parent_path,
+                    ordinals=tuple(
+                        (index, ordinal)
+                        for index, ordinal in target.ordinals
+                        if index < len(parent_path)
+                    ),
+                )
             return None
     return None
 

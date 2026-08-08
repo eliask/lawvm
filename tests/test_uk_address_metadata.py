@@ -1,0 +1,96 @@
+from __future__ import annotations
+
+from lawvm.core.ir import LegalAddress
+from lawvm.uk_legislation.effect_table_lowering import _uk_definition_pseudo_parent_target
+from lawvm.uk_legislation.source_definition_context import _source_definition_child_refined_target
+from lawvm.uk_legislation.source_structural_sibling import _structural_sibling_insert_from_source
+from lawvm.uk_legislation.source_text_reclassifications import _word_level_structural_child_substitution
+from lawvm.uk_legislation.table_selectors import _uk_parent_target_before_table_marker
+
+
+def test_definition_child_refinement_preserves_root_and_parent_ordinal() -> None:
+    target = LegalAddress(
+        path=(("section", "48"), ("paragraph", "a")),
+        ordinals=((0, 2), (1, 3)),
+        root="supplements",
+    )
+
+    refined = _source_definition_child_refined_target(
+        target=target,
+        fragment={
+            "rule_id": "uk_effect_source_parent_definition_child_after_quoted_anchor_insert_text_patch",
+            "source_child_label": "a",
+        },
+    )
+
+    assert refined == LegalAddress(
+        path=(("section", "48"),),
+        ordinals=((0, 2),),
+        root="supplements",
+    )
+
+
+def test_word_level_child_refinement_preserves_root_and_ancestor_ordinals() -> None:
+    target = LegalAddress(
+        path=(("section", "48"), ("subsection", "1")),
+        ordinals=((0, 2), (1, 3)),
+        root="supplements",
+    )
+
+    result = _word_level_structural_child_substitution(
+        effect_type="words substituted",
+        extracted_text="for paragraph (a) substitute— a new operative rule",
+        target=target,
+    )
+
+    assert result is not None
+    _detail, refined = result
+    assert refined == LegalAddress(
+        path=(("section", "48"), ("subsection", "1"), ("paragraph", "a")),
+        ordinals=((0, 2), (1, 3)),
+        root="supplements",
+    )
+
+
+def test_source_sibling_insert_preserves_root_and_ordinal_witness() -> None:
+    target = LegalAddress(
+        path=(("schedule", "1"), ("paragraph", "4")),
+        ordinals=((0, 2), (1, 3)),
+        root="supplements",
+    )
+
+    detail = _structural_sibling_insert_from_source(
+        extracted_text="after paragraph (4), insert— a a new item",
+        target=target,
+    )
+
+    assert detail is not None
+    assert detail["new_target"] == "@supplements schedule:1/paragraph:4/item:a"
+
+
+def test_table_marker_parent_refinement_preserves_root_and_prefix_ordinals() -> None:
+    target = LegalAddress(
+        path=(("section", "98"), ("subsection", "1"), ("table", "1"), ("row", "2")),
+        ordinals=((0, 2), (1, 3), (2, 4), (3, 5)),
+        root="supplements",
+    )
+
+    assert _uk_parent_target_before_table_marker(target) == LegalAddress(
+        path=(("section", "98"), ("subsection", "1")),
+        ordinals=((0, 2), (1, 3)),
+        root="supplements",
+    )
+
+
+def test_definition_pseudo_parent_refinement_preserves_root_and_prefix_ordinals() -> None:
+    target = LegalAddress(
+        path=(("section", "167"), ("paragraph", "defn")),
+        ordinals=((0, 2), (1, 3)),
+        root="supplements",
+    )
+
+    assert _uk_definition_pseudo_parent_target(target) == LegalAddress(
+        path=(("section", "167"),),
+        ordinals=((0, 2),),
+        root="supplements",
+    )
