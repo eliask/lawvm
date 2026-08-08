@@ -2830,6 +2830,17 @@ source-carried child text, and numbered schedule-entry regressions cover the
 rooted/ordinal-preservation boundary; no fallback routing or new replay
 authority is introduced.
 
+### v224 recovery allowances are compartment-bound (2026-08-08)
+
+The UK seam's recovery validator now checks more than a catalogued rule id.  A
+declared recovery allowance must use the registered recovery kind and carry a
+rooted path whose compartment matches the operation target (with whole-act's
+explicit body/supplements union as the only broad case).  A valid rule cannot
+therefore be reused to authorize a supplement write from a body operation, and
+path-only or unregistered carriers remain rejected findings.  The guard-liveness
+test drives a wrong-root allowance through the full `IRStatute` apply seam and
+asserts both allowance rejection and the resulting boundary observation.
+
 ### v223 rootless schedule targets are stamped before replay (2026-08-08)
 
 The UK replay waist now treats a schedule-shaped `LegalAddress` with no
