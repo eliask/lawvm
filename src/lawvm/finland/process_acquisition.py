@@ -573,7 +573,10 @@ class ProcessAcquisitionContext:
                     else "rejected_raw_source_retained"
                 ),
             },
-            role="obligation" if correction.rejected_evidence is not None else "observation",
+            # The registry owns this role: an admitted source correction is
+            # still an obligation-bearing source-pathology event.  It is not
+            # downgraded to an observation merely because the patch applied.
+            role="obligation",
             blocking=False,
         )
 
@@ -692,6 +695,11 @@ class ProcessAcquisitionContext:
                     "corrected_by": correction_lane,
                     **digest_detail,
                 },
+                # The finding registry declares SOURCE_CORRECTED_BY_PATCH as
+                # an obligation even when the correction is admitted.  Keep
+                # the role aligned with that typed contract; an applied
+                # correction is still an owned source-pathology obligation,
+                # not an observation.
                 role="obligation",
                 blocking=False,
             )

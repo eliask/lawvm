@@ -101,6 +101,29 @@ _LATEST_CONSOLIDATED_SELECTOR = ConsolidatedArtifactSelector.latest_cached_edito
 _BENCH_CONSOLIDATED_SELECTOR = ConsolidatedArtifactSelector.bench_comparable()
 
 
+def _expression_lane_source_unavailable(
+    error: Exception,
+) -> tuple[str, Counter[str]]:
+    """Classify an absent FI-SV expression as a typed source ceiling.
+
+    The FI-SV lane is deliberately exact: a missing Swedish expression cannot
+    be repaired by reusing Finnish body text.  It is therefore a legitimate
+    non-scored source-unavailable row, not an exception that should be reported
+    as a benchmark crash.  Keep the exact missing expression as a diagnostic
+    witness so the corpus closure gap remains auditable in the sidecar.
+    """
+
+    from lawvm.finland.expression_lane import ExpressionLaneSourceMissing
+
+    if not isinstance(error, ExpressionLaneSourceMissing):
+        raise TypeError("expected ExpressionLaneSourceMissing")
+    key = (
+        "source_unavailable:expression_lane:"
+        f"{error.language.value}:{error.statute_id}"
+    )
+    return "SOURCE_UNAVAILABLE", Counter({key: 1})
+
+
 def _format_error_for_display(similarity: float, unit_status: str) -> str:
     if similarity >= 0:
         return f"{(1 - similarity) * 100:.2f}%"
@@ -1431,6 +1454,11 @@ def _score_one(
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
     except Exception as e:
+        from lawvm.finland.expression_lane import ExpressionLaneSourceMissing
+
+        if isinstance(e, ExpressionLaneSourceMissing):
+            status, _diagnostics = _expression_lane_source_unavailable(e)
+            return sid, -1.0, status
         return sid, -1.0, str(e)
 
 
@@ -1489,6 +1517,11 @@ def _score_one_with_warning_summary(
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
     except Exception as e:
+        from lawvm.finland.expression_lane import ExpressionLaneSourceMissing
+
+        if isinstance(e, ExpressionLaneSourceMissing):
+            status, diagnostics = _expression_lane_source_unavailable(e)
+            return sid, -1.0, status, -1.0, diagnostics
         return sid, -1.0, str(e), -1.0, Counter()
 
 
@@ -1728,6 +1761,11 @@ def _section_score(
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
     except Exception as e:
+        from lawvm.finland.expression_lane import ExpressionLaneSourceMissing
+
+        if isinstance(e, ExpressionLaneSourceMissing):
+            status, _diagnostics = _expression_lane_source_unavailable(e)
+            return sid, -1.0, -1.0, status
         return sid, -1.0, -1.0, str(e)
 
 
@@ -1812,6 +1850,11 @@ def _section_score_with_warning_summary(
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
     except Exception as e:
+        from lawvm.finland.expression_lane import ExpressionLaneSourceMissing
+
+        if isinstance(e, ExpressionLaneSourceMissing):
+            status, diagnostics = _expression_lane_source_unavailable(e)
+            return sid, -1.0, -1.0, status, diagnostics
         return sid, -1.0, -1.0, str(e), Counter()
 
 

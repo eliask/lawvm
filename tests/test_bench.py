@@ -1032,6 +1032,33 @@ def test_score_one_with_warning_summary_preserves_structural_event_counts(monkey
     assert counts["structural:missing_section"] == 2
 
 
+def test_score_one_with_warning_summary_classifies_missing_sv_expression(monkeypatch) -> None:
+    from lawvm.finland.expression_lane import ExpressionLaneSourceMissing
+    from lawvm.finland.language import FinlandExpressionLanguage
+
+    monkeypatch.setattr(bench, "is_known_missing_source", lambda sid: False)
+
+    def missing_expression(*args, **kwargs):
+        raise ExpressionLaneSourceMissing(
+            statute_id="2026/480",
+            language=FinlandExpressionLanguage.SV,
+        )
+
+    monkeypatch.setattr(bench, "_run_replay_with_bench_warning_capture", missing_expression)
+
+    sid, sim, status, lev_sim, counts = bench._score_one_with_warning_summary(
+        "2004/301", lang="sv"
+    )
+
+    assert (sid, sim, status, lev_sim) == (
+        "2004/301",
+        -1.0,
+        "SOURCE_UNAVAILABLE",
+        -1.0,
+    )
+    assert counts["source_unavailable:expression_lane:sv:2026/480"] == 1
+
+
 def test_score_one_with_warning_summary_can_skip_text_score(monkeypatch) -> None:
     monkeypatch.setattr(bench, "is_known_missing_source", lambda sid: False)
     monkeypatch.setattr(
