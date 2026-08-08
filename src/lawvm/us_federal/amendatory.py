@@ -6181,9 +6181,10 @@ def _shallow_text(
     return text
 
 
-# A unit head "Section X(...) is amended" / "Paragraph (N) of section X(...) is
-# amended" with NO "of title M" names its USC section in prose but inherits the
-# title from the enclosing Act's context. We thread that title ONLY from the
+# A unit head "Section X(...) is amended" / "Section X(...) of such title is
+# amended" / "Paragraph (N) of section X(...) is amended" with NO explicit
+# "of title M" names its USC section in prose but inherits the title from the
+# enclosing Act's context. We thread that title ONLY from the
 # section's OWN govinfo classification refs (``<ref href="/us/usc/tM/sX">``, incl.
 # the editorial ``note`` sidenote refs the OLRC stamps), and ONLY when those refs
 # pin the SAME section number the head names to exactly ONE title. This is the
@@ -6199,6 +6200,7 @@ _USC_CLASSIFY_REF_RE = re.compile(r"^/us/usc/t(?P<title>\d+)/s(?P<section>\d+[A-
 _RELATIVE_HEAD_SECTION_RE = re.compile(
     r"(?:^|\b)(?:in\s+)?[Ss]ection\s+(?P<section>\d+[A-Za-z]*)"
     r"(?:\s*\([0-9A-Za-z]+\))*"
+    r"(?:\s+of\s+such\s+title\b)?"
     r"(?:,[^.]*?)?(?:\s+is\s+amended\b|\s*[—–-])",
 )
 

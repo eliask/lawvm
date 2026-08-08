@@ -2131,6 +2131,44 @@ def test_flat_relative_head_inherits_title_from_section_classification():
     assert instr.finding is None or instr.finding.rule_id != TARGET_UNRESOLVED_FINDING_RULE_ID
 
 
+def test_relative_of_such_title_head_inherits_classified_title_without_sibling_hijack():
+    # PL 116-283 §501(c)(2) uses the nested-list head
+    # ``Section 526(b)(3)(A) of such title is amended``.  A relative head must
+    # inherit only its title; the section/ladder comes from the head itself.  Keep
+    # the only classification ref in a non-amendatory sibling's quoted operand so
+    # the ordinary target-ref scan cannot use it as a section fallback.  The
+    # classification lane may still use that ref as evidence, proving this path is
+    # reachable through the production lowerer rather than only through the regex.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<subsection identifier="/us/pl/116/900/s1/a"><num value="a">(a) </num><content>'
+        '<quotedText><ref href="/us/usc/t26/s100">26 USC 100 classification witness</ref>'
+        '</quotedText></content></subsection>'
+        '<subsection identifier="/us/pl/116/900/s1/b"><num value="b">(b) </num><content>'
+        'Section 100(b) of such title '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new</quotedText>”.'
+        '</content></subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="26")
+    instr = report.instructions[0]
+    assert instr.instruction_status.value == "accepted"
+    assert instr.target_address is not None
+    assert instr.target_address.path == (
+        ("title", "26"),
+        ("section", "100"),
+        ("subsection", "b"),
+    )
+    assert instr.operation is not None
+    assert TARGET_TITLE_FROM_SECTION_CLASSIFICATION in instr.operation.provenance_tags
+    assert instr.operation.text_patch is not None
+    assert instr.operation.text_patch.selector.match_text == "old"
+    assert instr.operation.text_patch.replacement == "new"
+
+
 def test_relative_head_is_not_threaded_when_section_multi_classified():
     # The head names "section 100", but the section's classification refs pin
     # section 100 under TWO different titles (26 and 42). The title is ambiguous, so
