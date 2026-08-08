@@ -3049,3 +3049,19 @@ schedule compiler (1,438 tests), replay-conservation/guard/write-receipt set
 (35 tests, one expected skip), and targeted ruff/`ty` pass. A future MOVE
 implementation must add typed migration/lineage evidence before enabling
 replay.
+
+### v241 migration events retain rooted statute compartments (2026-08-08)
+
+UK replay mutation paths carry an evidence-only `lawvm_root/body` or
+`lawvm_root/supplements` prefix, but migration-event projection previously
+treated that prefix as an ordinary path segment. The resulting
+`LegalAddress` was rootless and made body/supplement lineage events
+compartment-ambiguous; move-versus-renumber classification could also ignore a
+cross-root parent difference. The migration emitter now decodes the rooted
+prefix into `LegalAddress.root` and compares root plus parent path when
+classifying a pair. Synthetic rooted-path and production body-RENUMBER
+regressions pass, along with the replay/migration/lineage set (422 tests), full
+schedule compiler (1,438 tests), replay-conservation/write-receipt set (34
+passed, one expected skip), and targeted ruff/`ty`. `MutationEvent` still has
+no ordinal carrier, so duplicate-label ordinal preservation remains an open
+follow-up rather than an inferred migration fact.
