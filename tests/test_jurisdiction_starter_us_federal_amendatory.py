@@ -3077,6 +3077,53 @@ def test_cross_kind_digit_to_alpha_redesignate_range_lowers_to_renumber():
         assert op.destination.path[-1][0] == "subparagraph"
 
 
+def test_cross_kind_alpha_to_digit_redesignate_range_lowers_to_renumber():
+    # The inverse cross-kind mapping is equally explicit: A=1, B=2, ... .
+    # This source shape also omits the comma before ``respectively``; the word
+    # still owns the source-order pairing and punctuation must not block it.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s4375">Section 4375 of title 10, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        "subparagraphs (A) through (F) as paragraphs (1) through (6) respectively."
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.action == "redesignate"
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 6
+    renumbers = sorted(
+        (
+            str(op.target.leaf_label()),
+            str(op.destination.leaf_label() if op.destination else ""),
+        )
+        for op in ops
+    )
+    assert renumbers == [("A", "1"), ("B", "2"), ("C", "3"), ("D", "4"), ("E", "5"), ("F", "6")]
+    for op in ops:
+        assert op.witness_rule_id == RULE_REDESIGNATE_RANGE_CROSS_KIND
+        assert op.target.path[-1][0] == "subparagraph"
+        assert op.destination is not None
+        assert op.destination.path[-1][0] == "paragraph"
+
+
+def test_cross_kind_alpha_to_digit_range_refuses_mismatched_span():
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s4375">Section 4375 of title 10, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        "subparagraphs (A) through (C) as paragraphs (1) through (4), respectively."
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
+
+
 def test_multi_kind_compound_pairs_lowers_one_renumber_per_pair():
     # 'redesignating clauses (i) and (ii) and subclauses (I) and (II) as
     # subclauses (I) and (II) and items (aa) and (bb), respectively' — a
@@ -3503,6 +3550,33 @@ def test_real_pl116_283_excerpt_lowers_redesignate_with_moving_tail():
         "title:10/section:344/subsection:e/paragraph:3",
         "title:10/section:344/subsection:e/paragraph:4",
     }
+
+
+def test_real_pl116_283_excerpt_lowers_redesignation_without_respectively_comma():
+    # Exact USLM excerpt from PL 116-283 §8502(a)(2)(A). The source omits the
+    # comma before ``respectively`` in an otherwise ordinary alpha range; the
+    # list-order marker remains explicit and lowers to five RENUMBERs.
+    report = lower_plaw_amendatory(
+        _read("PLAW-116publ283-s8502a2A.xml"),
+        proof_title="33",
+    )
+    instr = next(
+        i for i in report.instructions if i.instruction_id.endswith("/s8502/a/2/A")
+    )
+    assert instr.instruction_status == us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 5
+    assert {str(op.target) for op in ops} == {
+        f"title:33/section:1902/subsection:{letter}"
+        for letter in "efghi"
+    }
+    assert {str(op.destination) for op in ops} == {
+        f"title:33/section:1902/subsection:{letter}"
+        for letter in "fghij"
+    }
+    assert all(op.witness_rule_id == RULE_REDESIGNATE_RANGE for op in ops)
 
 
 def test_redesignate_with_as_so_redesignated_by_provenance_lowers_normally():

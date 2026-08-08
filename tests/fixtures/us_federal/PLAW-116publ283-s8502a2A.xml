@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pLaw xmlns="http://schemas.gpo.gov/xml/uslm"
+      xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <meta>
+    <dc:title>National Defense Authorization Act for Fiscal Year 2021</dc:title>
+    <docNumber>283</docNumber>
+    <approvedDate>2021-01-01</approvedDate>
+    <congress>116</congress>
+  </meta>
+  <main>
+    <section identifier="/us/pl/116/283/dG/tLVXXXV/s8502">
+      <num value="8502">SEC. 8502. </num>
+      <subsection identifier="/us/pl/116/283/dG/tLVXXXV/s8502/a">
+        <num value="a">(a) </num>
+        <heading>Section 204 of the Marine Transportation Security Act.—</heading>
+        <paragraph identifier="/us/pl/116/283/dG/tLVXXXV/s8502/a/2" role="instruction">
+          <num value="2">(2) </num>
+          <chapeau>Section 3 of the Act to Prevent Pollution from Ships (<ref href="/us/usc/t33/s1902">33 U.S.C. 1902</ref>)—</chapeau>
+          <subparagraph identifier="/us/pl/116/283/dG/tLVXXXV/s8502/a/2/A">
+            <num value="A">(A) </num>
+            <content><amendingAction type="amend">is amended</amendingAction> by <amendingAction type="redesignate">redesignating</amendingAction> subsections (e) through (i) as subsections (f) through (j) respectively; and</content>
+          </subparagraph>
+        </paragraph>
+      </subsection>
+    </section>
+  </main>
+</pLaw>

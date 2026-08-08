@@ -3466,7 +3466,10 @@ _REDESIGNATE_RANGE_RE = re.compile(
     r"\((?P<from_lo>[0-9A-Za-z]+)\)\s+through\s+\((?P<from_hi>[0-9A-Za-z]+)\)\s+as\s+"
     rf"(?P<to_kind>{_KIND_WORDS})s?\s+"
     r"\((?P<to_lo>[0-9A-Za-z]+)\)\s+through\s+\((?P<to_hi>[0-9A-Za-z]+)\)"
-    r"(?:,\s*respectively)?" + _STRUCTURAL_ACTION_TRAIL,
+    # Some enacted lists omit the comma before ``respectively``. The word is
+    # still an explicit list-order marker; punctuation is not a semantic
+    # operand, so accept either ``..., respectively`` or ``... respectively``.
+    r"(?:,?\s*respectively)?" + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE,
 )
 # "redesignating paragraphs (2) and (4) as paragraphs (4) and (5), respectively" —
@@ -3481,7 +3484,7 @@ _REDESIGNATE_PAIRS_RE = re.compile(
     r"as\s+"
     rf"(?P<to_kind>{_KIND_WORDS})s?\s+"
     r"(?P<to_labels>\((?:[0-9A-Za-z]+)\)(?:\s*(?:,\s*and\s+|,\s*|\s+and\s+)\((?:[0-9A-Za-z]+)\))+)"
-    r"(?:,\s*respectively)?" + _STRUCTURAL_ACTION_TRAIL,
+    r"(?:,?\s*respectively)?" + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE,
 )
 # Single-unit redesignation: "redesignating subsection (a) as subsection (b)".
@@ -3858,6 +3861,9 @@ def _redesignate_range(raw_text: str, target: LegalAddress) -> tuple[tuple[Legal
       - cross-kind digit → single-letter alpha (e.g. paragraphs ``(1) through
         (6)`` → subparagraphs ``(A) through (F)``; the digit maps to its
         alphabet position, 1→A, 2→B, ...). Source witness: PL 109-59 §4141.
+      - cross-kind single-letter alpha → digit (e.g. subparagraphs ``(A) through
+        (F)`` → paragraphs ``(1) through (6)``; the alphabet position maps back
+        to its 1-based digit). Source witness: PL 116-283 §1806(b)(2)(C).
 
     Multi-char roman-numeral ranges (``(i) through (iv)``) and other non-
     contiguous or non-single-letter forms are left as ``None`` so a more
@@ -3918,6 +3924,45 @@ def _redesignate_range(raw_text: str, target: LegalAddress) -> tuple[tuple[Legal
                 (
                     LegalAddress(path=(*target.path, (from_kind, from_label))),
                     LegalAddress(path=(*target.path, (to_kind, to_label))),
+                )
+        )
+        return tuple(pairs)
+
+    # Cross-kind single-letter alpha -> digit range: e.g. subparagraphs
+    # ``(A) through (F)`` as paragraphs ``(1) through (6)``. The enacted
+    # position is an ordinary 1-based alphabet position (A=1, B=2, ...), the
+    # inverse of the digit -> alpha branch below. Source witness: PL 116-283
+    # §§1806(b)(2)(C), 1810(b)(4)(D), and 1850(i)(2)(B).
+    if (
+        len(lo) == 1
+        and lo.isalpha()
+        and len(hi) == 1
+        and hi.isalpha()
+        and to_lo.isdigit()
+        and to_hi.isdigit()
+    ):
+        from_lo_pos = ord(lo.lower()) - ord("a") + 1
+        from_hi_pos = ord(hi.lower()) - ord("a") + 1
+        span = from_hi_pos - from_lo_pos
+        if span < 0 or (int(to_hi) - int(to_lo)) != span:
+            return None
+        offset = int(to_lo) - from_lo_pos
+        preserve_case = lo.isupper()
+        for pos in range(from_hi_pos, from_lo_pos - 1, -1):
+            to_label_int = pos + offset
+            if to_label_int <= 0:
+                return None
+            from_label = chr(ord("a") + pos - 1)
+            if preserve_case:
+                from_label = from_label.upper()
+            pairs.append(
+                (
+                    LegalAddress(
+                        path=(*target.path, (from_kind, from_label))
+                    ),
+                    LegalAddress(
+                        path=(*target.path, (to_kind, str(to_label_int)))
+                    ),
                 )
             )
         return tuple(pairs)
@@ -6185,7 +6230,12 @@ def _lower_instruction(
             # RENUMBER per member (high-end first so relabels never collide). The
             # range handler also covers roman-numeral ranges ``(i) through (iv)``
             # via the bounded roman-numeral enumerator.
-            has_roman = any(
+            # A range may contain one roman-ambiguous letter (for example
+            # subsection ``(i)``) while the enacted kind explicitly makes the
+            # whole sequence alphabetic ``(e)``–``(i)``. Classify the emitted
+            # rule as roman only when EVERY source member is a canonical roman
+            # numeral; one incidental ``i`` must not relabel the whole family.
+            has_roman = all(
                 _roman_to_int(p[0].path[-1][1]) is not None for p in range_pairs
             )
             cross_kind = any(

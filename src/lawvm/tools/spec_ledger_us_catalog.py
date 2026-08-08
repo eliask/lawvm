@@ -261,10 +261,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "only each node's leading enumerator."
     ),
     "us_amend_redesignate_range_cross_kind": (
-        "A 'redesignating <digital-range> as <alpha-range>' instruction (e.g. "
-        "paragraphs (1)-(6) as subparagraphs (A)-(F)) enumerates the cross-kind "
-        "pairs by mapping each digit to its alphabet position and emits one "
-        "RENUMBER per pair with differing from/to kinds."
+        "A 'redesignating <range> as <range>' instruction whose from/to kinds "
+        "differ (e.g. paragraphs (1)-(6) as subparagraphs (A)-(F), or the "
+        "reverse subparagraphs (A)-(F) as paragraphs (1)-(6)) enumerates the "
+        "cross-kind pairs by mapping digit and single-letter alpha positions and "
+        "emits one RENUMBER per pair with differing from/to kinds."
     ),
     "us_amend_redesignate_multi_kind_pairs": (
         "A compound 'redesignating <kind-a> <labels> and <kind-b> <labels> as "
