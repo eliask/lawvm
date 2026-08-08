@@ -739,7 +739,9 @@ def _maybe_retarget_title_scope_each_place(
 # is in force for the requested point-in-time.
 _EFFECTIVE_OR_TAKE_EFFECT_AFTER_RE = re.compile(
     r"(?:effective|take\s+effect)\s+(?:on\s+)?(?:the\s+date\s+that\s+is\s+)?"
-    r"(?P<n>\d+)\s+(?P<unit>year|month|day)s?\s+after\s+"
+    r"(?P<n>\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|"
+    r"eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|"
+    r"eighteen|nineteen|twenty)\s+(?P<unit>year|month|day)s?\s+after\s+"
     r"(?:the\s+date\s+of\s+(?:the\s+)?enactment\s+of\s+this\s+Act|\b(?P<base_month>[A-Z][a-z]+)\s+"
     r"(?P<base_day>\d{1,2}),?\s+(?P<base_year>\d{4}))",
     re.IGNORECASE,
@@ -770,7 +772,9 @@ _EFFECTIVE_ABSOLUTE_RE = re.compile(
 # dry-run temporal guard (#220: the title35 2010→2012 systematic class).
 _EFFECTIVE_UPON_EXPIRATION_RE = re.compile(
     r"(?:effective|take\s+effect)\s+upon\s+the\s+expiration\s+of\s+the\s+"
-    r"(?P<n>\d+)[-\s](?P<unit>year|month|day)\s+period\s+beginning\s+on\s+"
+    r"(?P<n>\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|"
+    r"eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|"
+    r"eighteen|nineteen|twenty)[-\s](?P<unit>year|month|day)\s+period\s+beginning\s+on\s+"
     r"(?:the\s+date\s+of\s+(?:the\s+)?enactment\s+of\s+this\s+Act|(?P<base_month>[A-Z][a-z]+)\s+"
     r"(?P<base_day>\d{1,2}),?\s+(?P<base_year>\d{4}))",
     re.IGNORECASE,
@@ -782,7 +786,9 @@ _EFFECTIVE_UPON_EXPIRATION_RE = re.compile(
 # the *expires* value.
 _SUNSET_AFTER_ENACTMENT_RE = re.compile(
     r"effective\s+on\s+(?:the\s+date\s+that\s+is\s+)?"
-    r"(?P<n>\d+)\s+(?P<unit>year|month|day)s?\s+after\s+"
+    r"(?P<n>\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|"
+    r"eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|"
+    r"eighteen|nineteen|twenty)\s+(?P<unit>year|month|day)s?\s+after\s+"
     r"(?:the\s+date\s+of\s+(?:the\s+)?enactment\s+of\s+this\s+Act)",
     re.IGNORECASE,
 )
@@ -804,6 +810,31 @@ _MONTHS = {
     "october": 10,
     "november": 11,
     "december": 12,
+}
+
+_LEGAL_PERIOD_NUMBER_WORDS = {
+    "a": 1,
+    "an": 1,
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
+    "thirteen": 13,
+    "fourteen": 14,
+    "fifteen": 15,
+    "sixteen": 16,
+    "seventeen": 17,
+    "eighteen": 18,
+    "nineteen": 19,
+    "twenty": 20,
 }
 
 
@@ -851,6 +882,20 @@ def _parse_iso_date_or_none(enacted: str) -> date | None:
         return datetime.strptime(enacted, "%Y-%m-%d").date()
     except ValueError:
         return None
+
+
+def _parse_legal_period_count(raw: str) -> int | None:
+    """Parse a bounded cardinal period count from enacted drafting prose.
+
+    Effective-date clauses use both digits (``2 years``) and ordinary cardinal
+    words (``two years`` / ``a year``).  The closed vocabulary is deliberate:
+    an unrecognised phrase remains an unresolved pending condition instead of
+    being guessed or silently treated as an immediate date.
+    """
+    stripped = raw.strip().lower()
+    if stripped.isdigit():
+        return int(stripped)
+    return _LEGAL_PERIOD_NUMBER_WORDS.get(stripped)
 
 
 # ---------------------------------------------------------------------------
@@ -919,7 +964,9 @@ def _has_effective_date_phrase(text: str) -> bool:
 
 def _parse_after_enactment_match(m: re.Match[str], enacted: str) -> str:
     """Return ISO date for a "N unit(s) after (base/enactment)" regex match."""
-    n = int(m.group("n"))
+    n = _parse_legal_period_count(m.group("n"))
+    if n is None:
+        return ""
     unit = m.group("unit").lower()
     if m.group("base_year") is not None:
         month = _MONTHS.get(m.group("base_month").lower())
@@ -1018,7 +1065,9 @@ def _parse_sunset_expiry(text: str, enacted: str) -> str:
         return ""
     m = _SUNSET_AFTER_ENACTMENT_RE.search(text)
     if m is not None:
-        n = int(m.group("n"))
+        n = _parse_legal_period_count(m.group("n"))
+        if n is None:
+            return ""
         unit = m.group("unit").lower()
         if not enacted:
             return ""

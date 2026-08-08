@@ -5465,3 +5465,25 @@ def test_strike_the_following_negative_pure_strike_with_no_payload_stays_held_ou
     # The recognizers don't fire when there's no payload; falls through to the
     # generic STRIKE_NO_QUOTED_ANCHOR fallback (still held out as a residual).
     assert instr.finding.rule_id == STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID
+
+
+def test_unknown_cardinal_effective_period_stays_pending():
+    """An unregistered period word remains a typed unresolved condition."""
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s801">Section 801 of title 10</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old</quotedText>”.</content>'
+        '<subsection identifier="/us/pl/116/900/s1/a"><num value="a">(a)</num>'
+        '<heading>Effective Date.</heading><content>The amendments made by this '
+        'section shall take effect on the date that is several years after the date '
+        'of the enactment of this Act.</content></subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body))
+    findings = [instruction.finding for instruction in report.instructions]
+    assert any(
+        finding is not None
+        and "several years" in finding.raw_text
+        for finding in findings
+    )
