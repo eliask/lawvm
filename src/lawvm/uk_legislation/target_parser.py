@@ -98,7 +98,23 @@ def _schedule_part_context_removed_target(target: LegalAddress) -> Optional[Lega
     stripped_path = tuple((kind, label) for kind, label in target.path if kind != "part")
     if stripped_path == target.path:
         return None
-    return LegalAddress(path=stripped_path, special=target.special)
+    # Removing a path segment changes the ordinal coordinate frame.  Preserve
+    # every ancestor witness, shift coordinates after the removed Part, and
+    # keep the explicit compartment root.  Rebuilding a bare address here
+    # would silently turn a supplements target into a body target and discard
+    # duplicate-label disambiguation (§1.9, §1.11).
+    part_index = next(index for index, (kind, _label) in enumerate(target.path) if kind == "part")
+    stripped_ordinals = tuple(
+        (index if index < part_index else index - 1, ordinal)
+        for index, ordinal in target.ordinals
+        if index != part_index
+    )
+    return LegalAddress(
+        path=stripped_path,
+        special=target.special,
+        ordinals=stripped_ordinals,
+        root=target.root,
+    )
 
 
 def _normalize_affected_target_ref(ref: str) -> str:

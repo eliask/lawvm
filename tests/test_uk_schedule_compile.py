@@ -110,7 +110,10 @@ from lawvm.uk_legislation.table_selectors import (
     _source_text_names_section_label,
 )
 from lawvm.uk_legislation.target_anchors import uk_match_kind_label
-from lawvm.uk_legislation.target_parser import _parse_schedule_group_note_target
+from lawvm.uk_legislation.target_parser import (
+    _parse_schedule_group_note_target,
+    _schedule_part_context_removed_target,
+)
 from lawvm.uk_legislation.text_rewrite_fragments import (
     UK_NEGATIVE_LEFT_CONTEXT_EXCLUDED_CHILDREN_SUBSTITUTION_RULE_ID,
 )
@@ -56763,6 +56766,20 @@ def test_parse_schedule_part_wrapper_paragraph_target() -> None:
     target = _parse_affected_target("Sch. 1 Pt. 3 para. wrapper1n1")
 
     assert target.path == (("schedule", "1"), ("part", "3"), ("paragraph", "wrapper1n1"))
+
+
+def test_schedule_part_context_removal_preserves_root_and_shifts_ordinals() -> None:
+    target = LegalAddress(
+        path=(("schedule", "1"), ("part", "3"), ("paragraph", "wrapper1n1")),
+        ordinals=((0, 2), (2, 3)),
+        root="supplements",
+    )
+
+    assert _schedule_part_context_removed_target(target) == LegalAddress(
+        path=(("schedule", "1"), ("paragraph", "wrapper1n1")),
+        ordinals=((0, 2), (1, 3)),
+        root="supplements",
+    )
 
 
 def test_parse_schedule_bare_part_abbreviation_target() -> None:
