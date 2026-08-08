@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from typing import Callable, Iterable, Sequence, Tuple, TypeAlias, cast
 
@@ -512,7 +513,7 @@ def _diff_ir_paths(before: IRNode, after: IRNode, path: TreePath) -> list[TreePa
             ):
                 return [path]
             duplicate_keys = {
-                key for key in before_keys if before_keys.count(key) > 1
+                key for key, count in Counter(before_keys).items() if count > 1
             }
             out: list[TreePath] = []
             for before_child, after_child, key in zip(
@@ -563,7 +564,7 @@ def _diff_ir_paths_identity_pruned(before: IRNode, after: IRNode, path: TreePath
             ):
                 return [path]
             duplicate_keys = {
-                key for key in before_keys if before_keys.count(key) > 1
+                key for key, count in Counter(before_keys).items() if count > 1
             }
             out: list[TreePath] = []
             for before_child, after_child, key in zip(
@@ -616,7 +617,7 @@ def _duplicate_path_key_groups_are_unchanged(
     conservative parent-path result remains mandatory.
     """
 
-    duplicate_keys = {key for key in keys if keys.count(key) > 1}
+    duplicate_keys = {key for key, count in Counter(keys).items() if count > 1}
     return all(
         tuple(
             child
