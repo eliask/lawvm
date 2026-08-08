@@ -7800,6 +7800,31 @@ def test_executor_records_unsupported_action() -> None:
     assert adjudications[0].op_id == "uk_test_renumber_unsupported"
 
 
+def test_executor_conserves_unlowered_move_as_typed_unsupported_action() -> None:
+    before = _base_statute()
+    adjudications: list[CompileAdjudication] = []
+    executor = UKReplayExecutor(before, adjudications_out=adjudications)
+
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_move_unlowered",
+            sequence=1,
+            action=StructuralAction.MOVE,
+            target=LegalAddress(path=(("section", "1"),)),
+            destination=LegalAddress(path=(("section", "2"),)),
+            source=_source(),
+        )
+    )
+
+    assert executor.statute == before
+    assert len(adjudications) == 1
+    adjudication = adjudications[0]
+    assert adjudication.kind == "uk_replay_unsupported_action"
+    assert adjudication.detail["action"] == "move"
+    assert adjudication.detail["reason_code"] == "uk_move_relocation_unlowered"
+    assert adjudication.detail["destination"] == "section:2"
+
+
 def test_executor_classifies_missing_source_for_supported_descendant_renumber() -> None:
     adjudications: list[CompileAdjudication] = []
     executor = UKReplayExecutor(_base_statute(), adjudications_out=adjudications)

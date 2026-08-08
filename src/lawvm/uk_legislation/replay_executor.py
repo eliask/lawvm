@@ -1272,6 +1272,37 @@ class UKReplayExecutor(
         elif legacy_text_action_value(op) == "renumber":
             self._apply_renumber_op(op, target)
             return
+        elif legacy_text_action_value(op) == "move":
+            # MOVE is part of the neutral operation vocabulary, but UK has no
+            # typed relocation/migration lowerer yet.  Keep the lane conserved
+            # and fail closed instead of letting an enum member escape through
+            # the programming-error arm below.
+            self._log(f"  EXECUTOR: unsupported MOVE action — skipping {op.op_id}")
+            disposition = UK_TOTALIZATION_TABLE.lookup(
+                StructuralAction.META, FailureClass.UNSUPPORTED_ACTION
+            )
+            assert isinstance(disposition, Reject)
+            _append_uk_replay_adjudication(
+                self.adjudications_out,
+                kind=disposition.code,
+                message=(
+                    "UK replay skipped MOVE: no typed UK relocation/migration "
+                    "lowerer is available."
+                ),
+                op=op,
+                detail={
+                    **uk_replay_blocking_action_target_detail(
+                        op,
+                        target,
+                        family="unsupported_or_unresolved_action",
+                        reason_code="uk_move_relocation_unlowered",
+                    ),
+                    "destination": str(op.destination)
+                    if op.destination is not None
+                    else "",
+                },
+            )
+            return
         elif legacy_text_action_value(op) == "unknown":
             self._log(f"  EXECUTOR: unknown action — skipping {op.op_id}")
             # θ (§2.3): same (META, UNSUPPORTED_ACTION) action-admissibility cell
