@@ -2852,3 +2852,17 @@ re-authorizing a raw path-kind sniff, and rooted recovery helpers carry the same
 compartment through their parent targets.  Production replay regressions prove
 the schedule mutates, body state stays unchanged, and mutation events/receipts
 use the supplements coordinate.
+
+### v225 derived UK targets retain the complete address carrier (2026-08-08)
+
+The secondary UK lowering/replay helpers now derive child, parent, table, and
+pseudo-parent targets with typed `LegalAddress` replacement. Path truncation
+filters ordinal coordinates to the surviving prefix; leaf replacement drops
+only the obsolete leaf witness; path extension carries ancestor witnesses. In
+all cases the explicit compartment root remains attached, so a derived target
+cannot silently fall back to body or lose duplicate-label disambiguation. The
+synthetic metadata suite covers definition-child, word-level child, sibling,
+table-marker, pseudo-parent, schedule-part, and schedule-table transformations,
+while existing schedule/table/definition production cases remain green. This
+is a bounded secondary-carrier closure; the ledger's full inventory remains
+open for constructors not yet audited.
