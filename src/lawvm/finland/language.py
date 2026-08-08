@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-from lawvm.core.expression_account import LanguageTag, LegalWorkRef
+from lawvm.core.expression_account import LanguageTag, LegalExpressionRef, LegalWorkRef
 
 
 class FinlandExpressionLanguage(StrEnum):
@@ -44,7 +44,13 @@ def finlex_language_to_tag(code: str) -> LanguageTag:
 
 
 def language_tag_to_finlex(tag: LanguageTag) -> str:
-    return _TAG_TO_FINLEX_CODE[tag.value]
+    value = _TAG_TO_FINLEX_CODE.get(tag.value)
+    if value is None:
+        raise ValueError(
+            f"no Finlex archive code for language tag {tag.value!r} "
+            "(Finland archive holds fin/swe only)"
+        )
+    return value
 
 
 def finland_sid_to_work_ref(sid: str) -> LegalWorkRef:
@@ -66,3 +72,33 @@ def finland_sid_to_work_ref(sid: str) -> LegalWorkRef:
         local_id=f"{num}/{year}",
         canonical_id=f"fi:act:{num}/{year}",
     )
+
+
+def work_ref_to_finland_sid(work: LegalWorkRef) -> str:
+    """Adapt a unified work ref back to the Finlex archive SID (year/num).
+
+    The archive SID is a locator/storage key, never the work identity; this is
+    the reverse of :func:`finland_sid_to_work_ref` used by the expression-aware
+    store read surface (D1). Only Finnish act works are addressable in the
+    Finlex archive; anything else fails loudly rather than guessing a storage
+    key from an unverified shape.
+    """
+    if work.jurisdiction != "fi":
+        raise ValueError(
+            f"work {work.canonical_id!r} is not a Finland work; "
+            "Finlex archive SIDs are Finland-local locators"
+        )
+    if work.work_kind != "act":
+        raise ValueError(
+            f"work {work.canonical_id!r} is not a Finland act; "
+            "Finlex statute-consolidated access is act-scoped"
+        )
+    num, _, year = work.local_id.rpartition("/")
+    if not (year.isdigit() and num.replace("-", "").isdigit()):
+        raise ValueError(f"unaddressable Finland work local id {work.local_id!r}")
+    return f"{year}/{num}"
+
+
+def expression_ref_to_finlex_locator_key(ref: LegalExpressionRef) -> tuple[str, str]:
+    """Resolve an expression ref to its (archive sid, Finlex language code)."""
+    return work_ref_to_finland_sid(ref.work), language_tag_to_finlex(ref.language)
