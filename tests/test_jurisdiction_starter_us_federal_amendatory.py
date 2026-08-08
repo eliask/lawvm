@@ -22,6 +22,7 @@ from lawvm.core.branch_authority import PENDING_CONDITION_STATUS
 from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
 from lawvm.us_federal.amendatory import (
     CHAPTER_ANALYSIS_STRIKE_FINDING_RULE_ID,
+    CHAPTER_TABLE_INSERT_FINDING_RULE_ID,
     COMPOUND_STRIKE_INSERT_FINDING_RULE_ID,
     CONTEXTUAL_STRIKE_INSERT_UNPARSED_FINDING_RULE_ID,
     RULE_COMPOUND_GROUP_ATOMIC,
@@ -5477,6 +5478,64 @@ def test_chapter_analysis_insert_the_following_after_form_lowers_to_typed_findin
     assert instr.instruction_status != "accepted"
     assert instr.finding is not None
     assert instr.finding.rule_id == "us_amendatory_chapter_analysis_insert"
+
+
+def test_chapter_table_insert_lowers_to_typed_finding():
+    # A title's TABLE OF CHAPTERS is an editorial aggregate, not a statutory
+    # section node. Preserve the unsupported lane as its own finding instead of
+    # treating the quoted chapter-list row as a section-body insertion. Source
+    # witness: PL 116-283 §1081(a)(1) (title 10 table of chapters).
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        # The chapter href is only a resolvable container witness for this
+        # editorial aggregate; it must not become a statutory mutation target.
+        '<ref href="/us/usc/t10/c203">The table of chapters at the beginning of subtitle A '
+        'of title 10, United States Code</ref> is amended by '
+        '<amendingAction type="insert">inserting</amendingAction> before the item '
+        'relating to chapter 20 the following new item: '
+        '“<quotedText>19. Cyber Matters 391.</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.instruction_status != "accepted"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == CHAPTER_TABLE_INSERT_FINDING_RULE_ID
+    assert instr.finding.rule_id != INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+def test_real_pl116_283_excerpt_chapter_table_insert_lowers_to_typed_finding():
+    # Real-style USLM witness from PL 116-283 §1081(a)(1). The chapter-list row
+    # remains a typed residual because no statutory table-of-chapters node exists.
+    report = lower_plaw_amendatory(
+        _read("PLAW-116publ283-s1081a1.xml"), proof_title="10"
+    )
+    instr = next(
+        i for i in report.instructions if i.instruction_id.endswith("/s1081/a/1")
+    )
+    assert instr.instruction_status != "accepted"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == CHAPTER_TABLE_INSERT_FINDING_RULE_ID
+
+
+def test_chapter_table_insert_classifier_does_not_fire_on_section_item_shape():
+    # NEGATIVE: a nearby TABLE OF CHAPTERS phrase whose item anchor names a
+    # section belongs to the existing chapter-analysis family, not this new
+    # chapter-list residual. The surface classifier must not widen its scope.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t10/c203">The table of chapters at the beginning of title 10</ref> '
+        'is amended by <amendingAction type="insert">inserting</amendingAction> before '
+        'the item relating to section 20 the following new item: '
+        '“<quotedText>20A. Nearby row.</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.finding is not None
+    assert instr.finding.rule_id != CHAPTER_TABLE_INSERT_FINDING_RULE_ID
 
 
 def test_insert_punct_word_anchor_lowers_comma_after_quoted_to_phrase_swap():

@@ -485,6 +485,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "not represent); recognized by a named compile_classifier_regex (AGENTS.md "
         "§2.4) and held out as a typed finding rather than lowered."
     ),
+    "us_amendatory_chapter_table_insert": (
+        "An 'inserting before/after the item relating to chapter N' instruction "
+        "against a title/subtitle table of chapters targets the USC editorial "
+        "chapter-list apparatus, not a statutory node; held out as a typed residual "
+        "because the core IR has no table-of-chapters node."
+    ),
     "us_amendatory_insert_after_table_of_sections": (
         "Classifier id for the statutory-section form 'inserting after the table "
         "of sections'; it routes only to the typed catchline-based section INSERT "
@@ -1153,6 +1159,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_tail_strike_insert_missing_operands": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_end_punct_insert_no_quoted_capture": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_chapter_analysis_insert": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_chapter_table_insert": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_insert_after_table_of_sections": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_end_punct_strike_insert_regex_miss": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_punct_word_unrecognized": US_CONFIDENCE_HEURISTIC,
