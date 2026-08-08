@@ -2908,3 +2908,16 @@ paths receive the typed supplements root when the legacy operation was
 rootless. This keeps a `lo_ops_out` projection from becoming a body lookup on a
 duplicate schedule/body label, without changing replay state or inventing a
 new target. A production snapshot witness pins the rooted target.
+
+### v230 source and table target refinements retain complete address metadata (2026-08-08)
+
+The remaining audited source/table refiners now derive letter-suffix anchors,
+pseudo-definition parents and children, mixed repeal-table parents and child
+targets, and fee-table child refinements through typed `LegalAddress`
+replacement. Prefix truncation keeps only ordinal witnesses for surviving
+coordinates; path extension carries the parent's compartment and ancestor
+witnesses. Existing heading/cross-heading expectations now assert the explicit
+supplements root in their emitted target/diagnostic projection. The focused
+schedule/replay family (606 tests) and metadata/write-receipt family (450
+tests) pass with targeted ruff and `ty`; the broader secondary constructor
+inventory remains open under the totality ledger.
