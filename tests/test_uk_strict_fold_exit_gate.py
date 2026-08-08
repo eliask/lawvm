@@ -260,3 +260,52 @@ def test_conserved_strict_fold_includes_per_op_boundary_observation(monkeypatch)
         row.kind == UK_STRICT_DOSSIER_REJECTED_KIND and row.blocking
         for row in adjudications
     )
+
+
+def test_strict_fold_without_public_sink_still_admits_per_op_observation(monkeypatch) -> None:
+    """Strict replay must not drop seam observations when no sink is passed."""
+    monkeypatch.setenv("LAWVM_UK_STRICT_PROFILE", "uk_ingestion_v1_dossier")
+
+    from lawvm.uk_legislation import replay_executor as replay_module
+
+    original_materialize = replay_module.UKReplayExecutor._uk_materialize_one
+
+    def _materialize_with_sibling_escape(self, before_statute, op):
+        result = original_materialize(self, before_statute, op)
+        if not result.applied:
+            return result
+        body = self.statute.body
+        assert len(body.children) == 2
+        escaped_sibling = replace(body.children[1], text="escaped sibling write")
+        self.statute = replace(
+            self.statute,
+            body=replace(body, children=(body.children[0], escaped_sibling)),
+        )
+        return replace(result, new_state=self.statute)
+
+    monkeypatch.setattr(
+        replay_module.UKReplayExecutor,
+        "_uk_materialize_one",
+        _materialize_with_sibling_escape,
+    )
+    base = replace(
+        _statute(),
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="old wording"),
+                IRNode(kind=IRNodeKind.SECTION, label="2", text="untouched"),
+            ),
+        ),
+    )
+    op = LegalOperation(
+        op_id="uk-strict-boundary-no-sink",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new wording"),
+        source=OperationSource(statute_id="ukpga/2026/1", title="Amending Act"),
+    )
+
+    with pytest.raises(UKStrictDossierRejected):
+        replay_uk_ops(base, [op], allow_oracle_alignment=False)
