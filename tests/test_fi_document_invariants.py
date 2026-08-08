@@ -9,6 +9,7 @@ import pytest
 
 from lawvm.api.document_invariants import audit_document_trees
 from lawvm.api.domain import FlatDocumentRow
+from lawvm.api.service import _flat_rows
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools.fi_document_invariant_audit import audit_fi_corpus
@@ -56,11 +57,11 @@ def _flat(*, part_label: str, section_label: str) -> tuple[FlatDocumentRow, ...]
     )
 
 
-def test_language_local_part_spelling_is_observation_not_identity_failure() -> None:
+def test_language_local_source_number_spelling_does_not_change_semantic_address() -> None:
     report = audit_document_trees(
         "synthetic/1",
-        {"fi": _tree(part_label="3", section_label="1"), "sv": _tree(part_label="3kap.", section_label="1.")},
-        flat_rows={"fi": _flat(part_label="3", section_label="1"), "sv": _flat(part_label="3kap.", section_label="1.")},
+        {"fi": _tree(part_label="3", section_label="1"), "sv": _tree(part_label="3", section_label="1")},
+        flat_rows={"fi": _flat(part_label="3", section_label="1"), "sv": _flat(part_label="3", section_label="1")},
         raw_num_labels={
             "fi": {"part_3": "3 luku"},
             "sv": {"part_3": "3 Kap."},
@@ -70,20 +71,51 @@ def test_language_local_part_spelling_is_observation_not_identity_failure() -> N
     assert report.error_count == 0
     assert report.checked_language_pairs == 1
     codes = {finding.code for finding in report.findings}
-    assert "DOC.PRESENTATION.LABEL_VARIANCE" in codes
-    assert "DOC.PRESENTATION.ADDRESS_VARIANCE" in codes
-    assert "DOC.PRESENTATION.RAW_NUM_VARIANCE" in codes
+    assert "DOC.SOURCE.RAW_NUM_VARIANCE" in codes
+    assert "DOC.LANGUAGE.ADDRESS_MISSING" not in codes
+    assert "DOC.LANGUAGE.ADDRESS_EXTRA" not in codes
     assert "DOC.FLAT.MISSING_ROW" not in codes
+    assert report.source_eid_coverage[0].present == 2
+    assert report.source_eid_coverage[0].absent == 0
 
 
-def test_common_eid_kind_and_parent_are_load_bearing() -> None:
+def test_canonical_address_difference_is_a_cross_expression_residual() -> None:
     fi = _tree(part_label="3", section_label="1")
     sv = _tree(part_label="3", section_label="1", section_kind=IRNodeKind.SUBSECTION)
     report = audit_document_trees("synthetic/2", {"fi": fi, "sv": sv})
 
-    assert report.error_count >= 1
+    assert report.error_count == 0
+    assert any(finding.code == "DOC.LANGUAGE.ADDRESS_MISSING" for finding in report.findings)
+    assert any(finding.code == "DOC.LANGUAGE.ADDRESS_EXTRA" for finding in report.findings)
+
+
+def test_source_eid_changes_do_not_rekey_semantic_nodes() -> None:
+    fi = _tree(part_label="3", section_label="1")
+    sv = _tree(part_label="3", section_label="1")
+    sv = IRNode(
+        kind=sv.kind,
+        children=(
+            IRNode(
+                kind=sv.children[0].kind,
+                label=sv.children[0].label,
+                attrs={"eId": "publisher-part"},
+                children=(
+                    IRNode(
+                        kind=sv.children[0].children[0].kind,
+                        label=sv.children[0].children[0].label,
+                        attrs={"eId": "publisher-section"},
+                        children=sv.children[0].children[0].children,
+                    ),
+                ),
+            ),
+        ),
+    )
+    report = audit_document_trees("synthetic/2b", {"fi": fi, "sv": sv})
+
+    assert report.error_count == 0
     assert any(
-        finding.code == "DOC.IDENTITY.KIND_MISMATCH" for finding in report.findings
+        finding.code == "DOC.SOURCE.CROSS_LANGUAGE_EID_NONCORRESPONDENCE"
+        for finding in report.findings
     )
 
 
@@ -109,6 +141,34 @@ def test_flat_projection_cannot_drop_or_rekey_a_source_node() -> None:
         finding.code == "DOC.FLAT.MISSING_ROW" for finding in report.findings
     )
     assert report.error_count >= 1
+
+
+def test_duplicate_source_labels_get_explicit_document_ordinals() -> None:
+    duplicate = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="8",
+        attrs={"eId": "sec_8_a"},
+        children=(IRNode(kind=IRNodeKind.CONTENT, text="first"),),
+    )
+    second = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="8",
+        attrs={"eId": "sec_8_b"},
+        children=(IRNode(kind=IRNodeKind.CONTENT, text="second"),),
+    )
+    tree = IRNode(kind=IRNodeKind.BODY, children=(duplicate, second))
+    rows = tuple(_flat_rows(tree))
+
+    assert [row.address for row in rows] == [
+        "section:8",
+        "section:8[ordinals:0=2]",
+    ]
+    report = audit_document_trees("synthetic/duplicate", {"fi": tree}, flat_rows={"fi": rows})
+    assert report.error_count == 0
+    assert any(
+        finding.code == "DOC.SOURCE.DUPLICATE_LABEL_ORDINALIZED"
+        for finding in report.findings
+    )
 
 
 @pytest.mark.slow

@@ -1,11 +1,11 @@
 """Multilingual document and projection invariants.
 
-This module audits the *identity and shape* of source-document trees without
-pretending that two language editions have the same prose or presentation.
-Finlex is a useful example: a Swedish source may expose ``part:3kap.`` while
-the Finnish source exposes ``part:3``.  Those labels are observations.  The
-language-neutral ``eId``, node kind, nearest identified parent, and relative
-document order are the comparison waist.
+The semantic comparison waist is the canonical document address (kind plus
+normalized label and parent path), not a publisher ``eId``.  A source ``eId``
+identifies one occurrence in one manifestation and is therefore retained only
+as source evidence/coverage.  The same distinction applies to raw ``NUM``
+wording and generated projection identifiers: neither may authorize or define
+legal state.
 
 The auditor is deliberately non-mutating and never chooses a winning tree.
 Every disagreement is a typed finding.  It is suitable for a streaming corpus
@@ -20,31 +20,27 @@ from dataclasses import dataclass
 from itertools import combinations
 from typing import Literal, Mapping, Sequence
 
+from lawvm.api.document_projection import (
+    DOCUMENT_NON_COORDINATE_KINDS,
+    document_address,
+    document_occurrence_ordinal,
+)
 from lawvm.api.domain import FlatDocumentRow
 from lawvm.core.ir import IRNode
 
 InvariantSeverity = Literal["error", "warning", "observation"]
+InvariantPlane = Literal[
+    "semantic",
+    "projection",
+    "source",
+    "cross_expression",
+    "presentation",
+]
 
 # These are presentation/text leaves rather than legal coordinates.  This is
 # intentionally a local projection rule, mirroring the document API's tree
 # projection, not a semantic change to IR replay.
-_NON_COORDINATE_KINDS: frozenset[str] = frozenset(
-    {
-        "content",
-        "formula",
-        "heading",
-        "num",
-        "intro",
-        "wrapUp",
-        "preface",
-        "preamble",
-        "signature",
-        "person",
-        "ref",
-        "i",
-        "crossheading",
-    }
-)
+_NON_COORDINATE_KINDS = DOCUMENT_NON_COORDINATE_KINDS
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +62,25 @@ class DocumentInvariantFinding:
     address: str | None = None
     detail: str = ""
 
+    @property
+    def plane(self) -> InvariantPlane:
+        """Return the truth plane that owns this finding.
+
+        The prefix is deliberately derived from the stable finding code so a
+        caller cannot accidentally claim a source observation is a semantic
+        error by passing an unrelated free-form label.
+        """
+
+        if self.code.startswith("DOC.SOURCE."):
+            return "source"
+        if self.code.startswith("DOC.PRESENTATION."):
+            return "presentation"
+        if self.code.startswith("DOC.FLAT.") or self.code.startswith("DOC.PROJECTION."):
+            return "projection"
+        if self.code.startswith("DOC.LANGUAGE.") or self.code.startswith("DOC.CROSS_EXPRESSION."):
+            return "cross_expression"
+        return "semantic"
+
     def to_jsonable(self) -> dict[str, object]:
         return {
             "code": self.code,
@@ -75,7 +90,32 @@ class DocumentInvariantFinding:
             "other_language": self.other_language,
             "eId": self.e_id,
             "address": self.address,
+            "plane": self.plane,
             "detail": self.detail,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class SourceEidCoverage:
+    """Bounded source-identifier coverage for one expression tree.
+
+    Missing source identifiers are an account of the source manifestation,
+    not one legal-state warning per node.  Consumers can opt into detailed
+    source diagnostics without turning a large archive sweep into an error
+    flood.
+    """
+
+    language: str
+    addressed_node_count: int
+    present: int
+    absent: int
+
+    def to_jsonable(self) -> dict[str, object]:
+        return {
+            "language": self.language,
+            "addressed_node_count": self.addressed_node_count,
+            "present": self.present,
+            "absent": self.absent,
         }
 
 
@@ -90,6 +130,7 @@ class DocumentInvariantReport:
     checked_language_pairs: int
     flat_languages: tuple[str, ...]
     findings: tuple[DocumentInvariantFinding, ...]
+    source_eid_coverage: tuple[SourceEidCoverage, ...] = ()
 
     @property
     def error_count(self) -> int:
@@ -113,6 +154,9 @@ class DocumentInvariantReport:
             },
             "checked_language_pairs": self.checked_language_pairs,
             "flat_languages": list(self.flat_languages),
+            "source_eid_coverage": [
+                coverage.to_jsonable() for coverage in self.source_eid_coverage
+            ],
             "counts": {
                 "errors": self.error_count,
                 "warnings": self.warning_count,
@@ -130,7 +174,7 @@ class _NodeRecord:
     label: str | None
     address: str | None
     kind_path: tuple[str, ...]
-    parent_e_id: str | None
+    parent_address: str | None
     order: int
 
 
@@ -141,7 +185,9 @@ class _TreeIndex:
     records: tuple[_NodeRecord, ...]
     by_e_id: Mapping[str, _NodeRecord]
     by_address: Mapping[str, _NodeRecord]
-    e_id_order: tuple[str, ...]
+    address_order: tuple[str, ...]
+    source_eid_present: int
+    source_eid_absent: int
 
 
 def audit_document_trees(
@@ -153,10 +199,10 @@ def audit_document_trees(
 ) -> DocumentInvariantReport:
     """Audit one or more language trees and optional flat projections.
 
-    The function compares only facts owned by the parsed tree: eId identity,
-    structural kind, identified ancestry, and order.  Labels, addresses,
-    headings, and text may differ by language and are emitted as observations
-    when they do.  No input tree or row is modified.
+    The function compares canonical addresses, structural kind, canonical
+    ancestry, and order.  Source ``eId`` and raw ``NUM`` differences remain
+    source-plane observations; they never align two language trees or define a
+    legal address.  No input tree or row is modified.
     """
 
     languages = tuple(sorted(trees))
@@ -221,6 +267,15 @@ def audit_document_trees(
         checked_language_pairs=len(languages) * (len(languages) - 1) // 2,
         flat_languages=flat_languages,
         findings=tuple(findings),
+        source_eid_coverage=tuple(
+            SourceEidCoverage(
+                language=language,
+                addressed_node_count=indexes[language].addressed_count,
+                present=indexes[language].source_eid_present,
+                absent=indexes[language].source_eid_absent,
+            )
+            for language in languages
+        ),
     )
 
 
@@ -233,25 +288,27 @@ def _index_tree(
     records: list[_NodeRecord] = []
     by_e_id: dict[str, _NodeRecord] = {}
     by_address: dict[str, _NodeRecord] = {}
-    e_id_order: list[str] = []
+    address_order: list[str] = []
     node_count = 0
     addressed_count = 0
+    source_eid_present = 0
+    source_eid_absent = 0
+    seen_occurrences: dict[tuple[str, str, str], int] = {}
 
     def visit(
         node: IRNode,
         *,
         prefix: str,
         kind_path: tuple[str, ...],
-        parent_e_id: str | None,
+        parent_address: str | None,
     ) -> None:
-        nonlocal addressed_count, node_count
+        nonlocal addressed_count, node_count, source_eid_present, source_eid_absent
         node_count += 1
         kind = str(node.kind)
         label = node.label
-        addressed = bool(label) and kind not in _NON_COORDINATE_KINDS
-        address = f"{prefix}/{kind}:{label}" if prefix and addressed else (
-            f"{kind}:{label}" if addressed else None
-        )
+        ordinal = document_occurrence_ordinal(node, prefix, seen_occurrences)
+        address = document_address(node, prefix, ordinal=ordinal)
+        addressed = address is not None
         next_kind_path = kind_path + ((kind,) if addressed else ())
 
         raw_e_id = node.attrs.get("eId")
@@ -264,8 +321,8 @@ def _index_tree(
             e_id = None
             findings.append(
                 _finding(
-                    "DOC.IDENTITY.EID_INVALID",
-                    "error",
+                    "DOC.SOURCE.EID_INVALID",
+                    "warning",
                     work_id,
                     language,
                     address=address,
@@ -279,14 +336,24 @@ def _index_tree(
         if addressed:
             addressed_count += 1
             if e_id is None:
+                source_eid_absent += 1
+            else:
+                source_eid_present += 1
+            address_order.append(address)
+            if ordinal > 1:
                 findings.append(
                     _finding(
-                        "DOC.IDENTITY.EID_MISSING",
+                        "DOC.SOURCE.DUPLICATE_LABEL_ORDINALIZED",
                         "warning",
                         work_id,
                         language,
+                        e_id=e_id,
                         address=address,
-                        detail="addressed source node has no language-neutral eId",
+                        detail=(
+                            f"repeated {kind}:{label!r} occurrence {ordinal} was "
+                            "given an explicit LegalAddress ordinal; source "
+                            "structure remains intact"
+                        ),
                     )
                 )
             if address is not None and address in by_address:
@@ -308,18 +375,17 @@ def _index_tree(
                 label=label,
                 address=address,
                 kind_path=next_kind_path,
-                parent_e_id=parent_e_id,
-                order=len(e_id_order),
+                parent_address=parent_address,
+                order=(len(address_order) - 1 if addressed else -1),
             )
             records.append(record)
             if e_id is not None:
-                e_id_order.append(e_id)
                 previous = by_e_id.get(e_id)
                 if previous is not None:
                     findings.append(
                         _finding(
-                            "DOC.IDENTITY.EID_DUPLICATE",
-                            "error",
+                            "DOC.SOURCE.EID_DUPLICATE",
+                            "warning",
                             work_id,
                             language,
                             e_id=e_id,
@@ -336,23 +402,25 @@ def _index_tree(
                 by_address[address] = record
 
         next_prefix = address if address is not None else prefix
-        next_parent_e_id = e_id if e_id is not None else parent_e_id
+        next_parent_address = address if addressed else parent_address
         for child in node.children:
             visit(
                 child,
                 prefix=next_prefix,
                 kind_path=next_kind_path,
-                parent_e_id=next_parent_e_id,
+                parent_address=next_parent_address,
             )
 
-    visit(root, prefix="", kind_path=(), parent_e_id=None)
+    visit(root, prefix="", kind_path=(), parent_address=None)
     return _TreeIndex(
         node_count=node_count,
         addressed_count=addressed_count,
         records=tuple(records),
         by_e_id=by_e_id,
         by_address=by_address,
-        e_id_order=tuple(e_id_order),
+        address_order=tuple(address_order),
+        source_eid_present=source_eid_present,
+        source_eid_absent=source_eid_absent,
     )
 
 
@@ -364,39 +432,47 @@ def _compare_languages(
     right: _TreeIndex,
     findings: list[DocumentInvariantFinding],
 ) -> None:
-    left_ids = set(left.by_e_id)
-    right_ids = set(right.by_e_id)
-    for e_id in sorted(left_ids - right_ids):
+    left_addresses = set(left.by_address)
+    right_addresses = set(right.by_address)
+    for address in sorted(left_addresses - right_addresses):
+        record = left.by_address[address]
         findings.append(
             _finding(
-                "DOC.LANGUAGE.EID_MISSING",
+                "DOC.LANGUAGE.ADDRESS_MISSING",
                 "warning",
                 work_id,
                 right_language,
                 other_language=left_language,
-                e_id=e_id,
-                address=left.by_e_id[e_id].address,
-                detail=f"eId exists in {left_language} but not in {right_language}",
+                e_id=record.e_id,
+                address=address,
+                detail=(
+                    f"canonical address exists in {left_language} but not in "
+                    f"{right_language}; source eId is evidence only"
+                ),
             )
         )
-    for e_id in sorted(right_ids - left_ids):
+    for address in sorted(right_addresses - left_addresses):
+        record = right.by_address[address]
         findings.append(
             _finding(
-                "DOC.LANGUAGE.EID_EXTRA",
+                "DOC.LANGUAGE.ADDRESS_EXTRA",
                 "warning",
                 work_id,
                 right_language,
                 other_language=left_language,
-                e_id=e_id,
-                address=right.by_e_id[e_id].address,
-                detail=f"eId exists in {right_language} but not in {left_language}",
+                e_id=record.e_id,
+                address=address,
+                detail=(
+                    f"canonical address exists in {right_language} but not in "
+                    f"{left_language}; source eId is evidence only"
+                ),
             )
         )
 
-    common_ids = sorted(left_ids & right_ids)
-    for e_id in common_ids:
-        left_record = left.by_e_id[e_id]
-        right_record = right.by_e_id[e_id]
+    common_addresses = sorted(left_addresses & right_addresses)
+    for address in common_addresses:
+        left_record = left.by_address[address]
+        right_record = right.by_address[address]
         if left_record.kind != right_record.kind:
             findings.append(
                 _finding(
@@ -405,44 +481,44 @@ def _compare_languages(
                     work_id,
                     left_language,
                     other_language=right_language,
-                    e_id=e_id,
+                    e_id=left_record.e_id,
                     address=left_record.address,
                     detail=(
                         f"kind {left_record.kind!r} vs {right_record.kind!r}"
                     ),
                 )
             )
-        if left_record.parent_e_id != right_record.parent_e_id:
+        if left_record.parent_address != right_record.parent_address:
             severity: InvariantSeverity = (
                 "error"
-                if left_record.parent_e_id is not None
-                and right_record.parent_e_id is not None
+                if left_record.parent_address is not None
+                and right_record.parent_address is not None
                 else "warning"
             )
             findings.append(
                 _finding(
-                    "DOC.STRUCTURE.PARENT_MISMATCH",
+                    "DOC.CROSS_EXPRESSION.PARENT_MISMATCH",
                     severity,
                     work_id,
                     left_language,
                     other_language=right_language,
-                    e_id=e_id,
+                    e_id=left_record.e_id,
                     address=left_record.address,
                     detail=(
-                        f"nearest identified parent {left_record.parent_e_id!r} "
-                        f"vs {right_record.parent_e_id!r}"
+                        f"canonical parent {left_record.parent_address!r} "
+                        f"vs {right_record.parent_address!r}"
                     ),
                 )
             )
         if left_record.kind_path != right_record.kind_path:
             findings.append(
                 _finding(
-                    "DOC.STRUCTURE.KIND_PATH_VARIANCE",
+                    "DOC.CROSS_EXPRESSION.KIND_PATH_VARIANCE",
                     "warning",
                     work_id,
                     left_language,
                     other_language=right_language,
-                    e_id=e_id,
+                    e_id=left_record.e_id,
                     address=left_record.address,
                     detail=(
                         f"kind path {left_record.kind_path!r} vs "
@@ -450,41 +526,26 @@ def _compare_languages(
                     ),
                 )
             )
-        if left_record.label != right_record.label:
+        if left_record.e_id != right_record.e_id:
             findings.append(
                 _finding(
-                    "DOC.PRESENTATION.LABEL_VARIANCE",
+                    "DOC.SOURCE.CROSS_LANGUAGE_EID_NONCORRESPONDENCE",
                     "observation",
                     work_id,
                     left_language,
                     other_language=right_language,
-                    e_id=e_id,
+                    e_id=left_record.e_id or right_record.e_id,
                     address=left_record.address,
                     detail=(
-                        f"language-local labels {left_record.label!r} vs "
-                        f"{right_record.label!r}; eId remains the identity"
-                    ),
-                )
-            )
-        if left_record.address != right_record.address:
-            findings.append(
-                _finding(
-                    "DOC.PRESENTATION.ADDRESS_VARIANCE",
-                    "observation",
-                    work_id,
-                    left_language,
-                    other_language=right_language,
-                    e_id=e_id,
-                    address=left_record.address,
-                    detail=(
-                        f"language-local address paths {left_record.address!r} "
-                        f"vs {right_record.address!r}"
+                        f"source eId {left_record.e_id!r} vs "
+                        f"{right_record.e_id!r}; canonical address remains "
+                        "the semantic comparison key"
                     ),
                 )
             )
 
-    left_order = tuple(e_id for e_id in left.e_id_order if e_id in right_ids)
-    right_order = tuple(e_id for e_id in right.e_id_order if e_id in left_ids)
+    left_order = tuple(address for address in left.address_order if address in right_addresses)
+    right_order = tuple(address for address in right.address_order if address in left_addresses)
     if left_order != right_order:
         first_difference = next(
             (
@@ -498,14 +559,15 @@ def _compare_languages(
         )
         findings.append(
             _finding(
-                "DOC.STRUCTURE.ORDER_VARIANCE",
+                "DOC.CROSS_EXPRESSION.ORDER_VARIANCE",
                 "warning",
                 work_id,
                 left_language,
                 other_language=right_language,
                 detail=(
-                    f"common eId order diverges at index {first_difference[0]}: "
-                    f"{first_difference[1]!r} vs {first_difference[2]!r}"
+                    f"common canonical-address order diverges at index "
+                    f"{first_difference[0]}: {first_difference[1]!r} vs "
+                    f"{first_difference[2]!r}"
                 ),
             )
         )
@@ -526,7 +588,7 @@ def _compare_raw_num_labels(
             continue
         findings.append(
             _finding(
-                "DOC.PRESENTATION.RAW_NUM_VARIANCE",
+                "DOC.SOURCE.RAW_NUM_VARIANCE",
                 "observation",
                 work_id,
                 left_language,
@@ -586,9 +648,10 @@ def _compare_flat_rows(
                 )
             else:
                 seen_e_ids[row.eId] = row_index
-            record = index.by_e_id.get(row.eId)
-        else:
-            record = index.by_address.get(row.address)
+        # The canonical address is the semantic key.  A flat row that keeps a
+        # source or generated eId must still resolve by address; eId equality
+        # is never allowed to rekey a row onto a different legal node.
+        record = index.by_address.get(row.address)
 
         if record is None:
             findings.append(
@@ -603,30 +666,6 @@ def _compare_flat_rows(
                 )
             )
             continue
-        if row.eId is None and record.e_id:
-            findings.append(
-                _finding(
-                    "DOC.FLAT.EID_MISSING",
-                    "warning",
-                    work_id,
-                    language,
-                    e_id=record.e_id,
-                    address=row.address,
-                    detail="flat row omitted the source node eId",
-                )
-            )
-        if record.address != row.address:
-            findings.append(
-                _finding(
-                    "DOC.FLAT.ADDRESS_MISMATCH",
-                    "error",
-                    work_id,
-                    language,
-                    e_id=record.e_id,
-                    address=row.address,
-                    detail=f"source address is {record.address!r}",
-                )
-            )
         if record.kind != row.kind:
             findings.append(
                 _finding(
@@ -704,6 +743,8 @@ def _finding(
 __all__ = [
     "DocumentInvariantFinding",
     "DocumentInvariantReport",
+    "InvariantPlane",
     "InvariantSeverity",
+    "SourceEidCoverage",
     "audit_document_trees",
 ]

@@ -169,6 +169,7 @@ def audit_fi_corpus(
                     checked_language_pairs=report.checked_language_pairs,
                     flat_languages=report.flat_languages,
                     findings=report.findings + tuple(parse_findings),
+                    source_eid_coverage=report.source_eid_coverage,
                 )
             for finding in report.findings:
                 finding_counts[finding.code] += 1

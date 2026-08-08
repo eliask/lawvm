@@ -44,6 +44,7 @@ from lawvm.api.service import (
     envelope_etag,
     statute_id_from_path,
 )
+from lawvm.core.akn_projection import AKN_SOURCE_PROFILE, AknDiagnosticMode
 
 
 class MalformedJsonError(ValueError):
@@ -183,8 +184,8 @@ def create_app(service: LawVMService | None = None):
         """
         requested_format = request.query_params.get("format", "").strip().lower()
         if requested_format:
-            if requested_format not in {"json", "tree", "flat", "akn", "xml"}:
-                raise QueryValidationError("format: must be 'json', 'tree', 'flat', 'akn' or 'xml'")
+            if requested_format not in {"json", "tree", "flat", "akn", "xml", "source"}:
+                raise QueryValidationError("format: must be 'json', 'tree', 'flat', 'akn', 'xml' or 'source'")
             if requested_format in {"json", "tree", "flat"}:
                 return False
             if requested_format in {"akn", "xml"}:
@@ -196,15 +197,39 @@ def create_app(service: LawVMService | None = None):
                 return True
         return False
 
+    def _wants_source_projection(request: Request) -> bool:
+        """Return whether the caller explicitly requested ``lawvm.source``."""
+
+        requested_format = request.query_params.get("format", "").strip().lower()
+        if requested_format == "source":
+            return True
+        accept = request.headers.get("accept", "")
+        return any(
+            media_range.split(";", 1)[0].strip()
+            == "application/vnd.lawvm.source+xml"
+            for media_range in accept.lower().split(",")
+        )
+
     def _respond_akn(result: Any, request: Request, request_id: str) -> Response:
         current_release = svc.current_release()
         cache_control = "public, max-age=31536000, immutable" if current_release.immutable else "no-cache"
+        representation = (
+            AKN_SOURCE_PROFILE
+            if result.profile == AKN_SOURCE_PROFILE
+            else "canonical_akn"
+        )
+        media_type = (
+            "application/vnd.lawvm.source+xml"
+            if representation == AKN_SOURCE_PROFILE
+            else "application/xml"
+        )
         return Response(
             content=result.xml,
-            media_type="application/xml",
+            media_type=media_type,
             headers={
                 "X-LawVM-Release-Id": current_release.release_id,
                 "X-LawVM-Request-Id": request_id,
+                "X-LawVM-Representation": representation,
                 "X-LawVM-Projection-Profile": result.profile,
                 "X-LawVM-Projection-Kind": result.kind,
                 "X-LawVM-Projection-Status": result.status,
@@ -381,8 +406,8 @@ def create_app(service: LawVMService | None = None):
         if not language or not language.strip():
             raise QueryValidationError("language: required query parameter")
         fmt = request.query_params.get("format", "").strip().lower()
-        if fmt and fmt not in {"json", "tree", "flat", "akn", "xml"}:
-            raise QueryValidationError("format: must be 'json', 'tree', 'flat', 'akn' or 'xml'")
+        if fmt and fmt not in {"json", "tree", "flat", "akn", "xml", "source"}:
+            raise QueryValidationError("format: must be 'json', 'tree', 'flat', 'akn', 'xml' or 'source'")
         projection = request.query_params.get("projection", "source").strip().lower()
         as_of = request.query_params.get("as_of")
         if as_of is not None:
@@ -400,16 +425,20 @@ def create_app(service: LawVMService | None = None):
         territory = territory.strip() if territory is not None else None
         if territory == "":
             territory = None
-        diagnostic_mode = request.query_params.get("diagnostics")
-        if diagnostic_mode is not None:
-            diagnostic_mode = diagnostic_mode.strip().lower()
-            if diagnostic_mode != "all":
+        diagnostic_mode: AknDiagnosticMode | None = None
+        raw_diagnostic_mode = request.query_params.get("diagnostics")
+        if raw_diagnostic_mode is not None:
+            if raw_diagnostic_mode.strip().lower() != "all":
                 raise QueryValidationError("diagnostics: only 'all' is supported")
+            diagnostic_mode = "all"
+        wants_source_projection = _wants_source_projection(request)
         address = request.query_params.get("address")
         if address is not None:
             address = address.strip()
             if not address:
                 raise QueryValidationError("address: must be non-empty when supplied")
+            if wants_source_projection:
+                raise QueryValidationError("lawvm.source cannot select one address")
             if diagnostic_mode is not None:
                 raise QueryValidationError("address selection is not available with diagnostics")
             node_kwargs: dict[str, Any] = {
@@ -429,6 +458,24 @@ def create_app(service: LawVMService | None = None):
                 **node_kwargs,
             )
             return _respond("lawvm.document_node.v1", to_jsonable(result), _request_id(request))
+        if wants_source_projection:
+            if projection != "source" or as_of is not None:
+                raise QueryValidationError("lawvm.source requires projection=source without as_of")
+            if query_type != "governing" or territory is not None:
+                raise QueryValidationError("lawvm.source cannot select query_type or territory")
+            if fmt not in {"", "source"}:
+                raise QueryValidationError(
+                    "format conflicts with the lawvm.source Accept media type; "
+                    "use format=source or remove that Accept value"
+                )
+            result = await run_in_threadpool(
+                svc.source_akn,
+                canonical,
+                jurisdiction=jurisdiction,
+                language=language.strip(),
+                diagnostic_mode=diagnostic_mode,
+            )
+            return _respond_akn(result, request, _request_id(request))
         if fmt == "flat":
             if diagnostic_mode is not None:
                 raise QueryValidationError("format=flat is not available with diagnostics")

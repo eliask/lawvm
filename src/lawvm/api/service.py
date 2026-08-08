@@ -26,9 +26,14 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Protocol, cast, runtime_checkable
+from typing import Any, Literal, Protocol, cast, runtime_checkable
 
 from lawvm.api import domain
+from lawvm.api.document_projection import (
+    DOCUMENT_NON_COORDINATE_KINDS,
+    document_address,
+    document_occurrence_ordinal,
+)
 from lawvm.api.domain import (
     BatchItem,
     BatchResult,
@@ -92,6 +97,10 @@ from lawvm.api.profiles import (
     supported_jurisdictions,
 )
 from lawvm.core.akn_projection import (
+    AKN_CANONICAL_PROFILE,
+    AKN_CANONICAL_PROFILE_URI,
+    AKN_SOURCE_PROFILE,
+    AKN_SOURCE_PROFILE_URI,
     AknDiagnosticMode,
     AknDocumentMetadata,
     AknLifecycleEvent,
@@ -99,8 +108,9 @@ from lawvm.core.akn_projection import (
     AknProjectionResult,
     project_akn_statute,
 )
-from lawvm.core.ir import IRStatute
+from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.timeline_results import MaterializationResult
+from lawvm.core.xml_parse import parse_corpus_xml
 
 
 class WorkNotFoundError(LookupError):
@@ -192,7 +202,25 @@ class LawVMService(Protocol):
         query_type: str = "governing",
         territory: str | None = None,
         diagnostic_mode: AknDiagnosticMode | None = None,
+        profile: str = AKN_CANONICAL_PROFILE,
+        profile_uri: str = AKN_CANONICAL_PROFILE_URI,
+        format: Literal["akn", "source"] = "akn",
     ) -> AknProjectionResult: ...
+    def source_akn(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        diagnostic_mode: AknDiagnosticMode | None = None,
+    ) -> AknProjectionResult: ...
+    def source_xml(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+    ) -> bytes: ...
     def provision_text(
         self,
         work_id: str,
@@ -1211,28 +1239,13 @@ def _snippet(text: str, needle: str, radius: int = 60) -> str:
 # Jurisdiction-neutral source document reader (best-effort, presentation-only).
 # Reads official statute XML from a jurisdiction's archive through the adapter
 # (profiles.py) and projects it into a hierarchical document tree keyed by the
-# source ``eId`` (language-neutral) plus the jurisdiction-canonical ``address``.
-# Never replay authority.
+# canonical ``address`` plus an optional source-occurrence ``eId`` witness.
+# An eId is local to the selected expression; it is not assumed to align
+# Finnish and Swedish trees and never grants replay authority.
 # ---------------------------------------------------------------------------
 
 # Kinds that are not legal coordinates (no address) in the document tree.
-_NO_ADDRESS_KINDS: frozenset[str] = frozenset(
-    {
-        "content",
-        "formula",
-        "heading",
-        "num",
-        "intro",
-        "wrapUp",
-        "preface",
-        "preamble",
-        "signature",
-        "person",
-        "ref",
-        "i",
-        "crossheading",
-    }
-)
+_NO_ADDRESS_KINDS = DOCUMENT_NON_COORDINATE_KINDS
 
 
 def _scalar_num_heading(node: Any) -> tuple[str, str]:
@@ -1248,38 +1261,42 @@ def _scalar_num_heading(node: Any) -> tuple[str, str]:
     return num, heading
 
 
-def _annotate_tree(node: Any, prefix: str = "") -> dict[str, Any]:
+def _annotate_tree(node: IRNode, prefix: str = "") -> dict[str, Any]:
     """Project an IRNode to a jsonable dict with eId + canonical address attached.
 
     Structural ``num``/``heading`` children are lifted to scalar fields and
     dropped from ``children`` so consumers need no domain knowledge to read a
     node (API_UNIVERSAL_DOCUMENT_SURFACE_PLAN §2.1).
     """
-    kind = str(node.kind)
-    label = node.label
-    address = None
-    if label and kind not in _NO_ADDRESS_KINDS:
-        segment = f"{kind}:{label}"
-        address = f"{prefix}/{segment}" if prefix else segment
-    out: dict[str, Any] = {"kind": kind, "label": label, "text": node.text}
-    eid = node.attrs.get("eId")
-    if eid:
-        out["eId"] = eid
-    if address:
-        out["address"] = address
-    num, heading = _scalar_num_heading(node)
-    if num:
-        out["num"] = num
-    if heading:
-        out["heading"] = heading
-    children = [
-        _annotate_tree(child, address if address is not None else prefix)
-        for child in node.children
-        if str(child.kind) not in ("num", "heading")
-    ]
-    if children:
-        out["children"] = children
-    return out
+    seen: dict[tuple[str, str, str], int] = {}
+
+    def visit(current: IRNode, current_prefix: str) -> dict[str, Any]:
+        kind = str(current.kind)
+        label = current.label
+        ordinal = document_occurrence_ordinal(current, current_prefix, seen)
+        address = document_address(current, current_prefix, ordinal=ordinal)
+        out: dict[str, Any] = {"kind": kind, "label": label, "text": current.text}
+        eid = current.attrs.get("eId")
+        if eid:
+            out["eId"] = eid
+        if address:
+            out["address"] = address
+        num, heading = _scalar_num_heading(current)
+        if num:
+            out["num"] = num
+        if heading:
+            out["heading"] = heading
+        child_prefix = address if address is not None else current_prefix
+        children = [
+            visit(child, child_prefix)
+            for child in current.children
+            if str(child.kind) not in ("num", "heading")
+        ]
+        if children:
+            out["children"] = children
+        return out
+
+    return visit(node, prefix)
 
 
 def _own_text(node: Any) -> str:
@@ -1299,32 +1316,37 @@ def _own_text(node: Any) -> str:
     return " ".join(parts)
 
 
-def _flat_rows(node: Any, prefix: str = "") -> list[FlatDocumentRow]:
+def _flat_rows(node: IRNode, prefix: str = "") -> list[FlatDocumentRow]:
     """Depth-first (document-order) rows of every addressed node."""
     rows: list[FlatDocumentRow] = []
-    kind = str(node.kind)
-    label = node.label
-    address = None
-    if label and kind not in _NO_ADDRESS_KINDS:
-        segment = f"{kind}:{label}"
-        address = f"{prefix}/{segment}" if prefix else segment
-    if address:
-        num, heading = _scalar_num_heading(node)
-        eid = node.attrs.get("eId")
-        rows.append(
-            FlatDocumentRow(
-                address=address,
-                kind=kind,
-                label=label,
-                num=num,
-                heading=heading,
-                eId=str(eid) if eid else None,
-                content=_own_text(node),
+
+    seen: dict[tuple[str, str, str], int] = {}
+
+    def visit(current: IRNode, current_prefix: str) -> None:
+        kind = str(current.kind)
+        label = current.label
+        ordinal = document_occurrence_ordinal(current, current_prefix, seen)
+        address = document_address(current, current_prefix, ordinal=ordinal)
+        if address:
+            assert label is not None
+            num, heading = _scalar_num_heading(current)
+            eid = current.attrs.get("eId")
+            rows.append(
+                FlatDocumentRow(
+                    address=address,
+                    kind=kind,
+                    label=label,
+                    num=num,
+                    heading=heading,
+                    eId=str(eid) if eid else None,
+                    content=_own_text(current),
+                )
             )
-        )
-    child_prefix = address if address is not None else prefix
-    for child in node.children:
-        rows.extend(_flat_rows(child, child_prefix))
+        child_prefix = address if address is not None else current_prefix
+        for child in current.children:
+            visit(child, child_prefix)
+
+    visit(node, prefix)
     return rows
 
 
@@ -1363,31 +1385,34 @@ def _flatten_text(node: Any) -> str:
     return " ".join(parts)
 
 
-def _node_text_map(node: Any, prefix: str = "") -> dict[str, str]:
-    """key -> flattened text for every node, keyed by BOTH canonical address
-    and source eId, so a provision is addressable across languages."""
+def _node_text_map(node: IRNode, prefix: str = "") -> dict[str, str]:
+    """Map canonical addresses and selected-expression eIds to text.
+
+    Canonical addresses are the cross-language lookup waist.  An eId is kept
+    only as a convenience selector within this one expression tree because
+    source eIds are occurrence evidence, not multilingual identity.
+    """
     out: dict[str, str] = {}
-    kind = str(node.kind)
-    label = node.label
-    address = None
-    if label and kind not in _NO_ADDRESS_KINDS:
-        segment = f"{kind}:{label}"
-        address = f"{prefix}/{segment}" if prefix else segment
-    if address:
-        out[address] = _flatten_text(node)
-    eid = node.attrs.get("eId")
-    if eid:
-        out.setdefault(str(eid), _flatten_text(node))
-    child_prefix = address if address is not None else prefix
-    for child in node.children:
-        out.update(_node_text_map(child, child_prefix))
+    seen: dict[tuple[str, str, str], int] = {}
+
+    def visit(current: IRNode, current_prefix: str) -> None:
+        ordinal = document_occurrence_ordinal(current, current_prefix, seen)
+        address = document_address(current, current_prefix, ordinal=ordinal)
+        if address:
+            out[address] = _flatten_text(current)
+        eid = current.attrs.get("eId")
+        if eid:
+            out.setdefault(str(eid), _flatten_text(current))
+        child_prefix = address if address is not None else current_prefix
+        for child in current.children:
+            visit(child, child_prefix)
+
+    visit(node, prefix)
     return out
 
 
 def _creation_dates(xml: bytes) -> tuple[str | None, str | None]:
-    import lxml.etree as ET
-
-    root = ET.fromstring(xml)
+    root = parse_corpus_xml(xml)
 
     def date_for(name: str) -> str | None:
         el = root.find(f".//{{*}}FRBRdate[@name='{name}']")
@@ -1781,6 +1806,7 @@ class LocalService:
                 ("work_versions", domain.MATURITY_PREVIEW),
                 ("akn_source", domain.MATURITY_PREVIEW),
                 ("akn_pit", domain.MATURITY_PREVIEW),
+                ("source", domain.MATURITY_PREVIEW),
                 ("effects", domain.MATURITY_PREVIEW),
                 ("effect_sets", domain.MATURITY_PREVIEW),
                 ("search", domain.MATURITY_PREVIEW),
@@ -2003,11 +2029,12 @@ class LocalService:
         resolved_address: str | None = None
         if not requested_address:
             raise QueryValidationError("address: must be non-empty")
-        # eId is the language-neutral selector exposed by the document tree.
-        # Resolve it once through the source tree, then ask the transition graph
-        # for the canonical address it owns.  A canonical address is retained
-        # as-is so historical/rekeyed nodes that are absent from the original
-        # source remain queryable through the graph.
+        # A source eId is an occurrence selector within the requested
+        # expression.  Resolve it once through that source tree, then ask the
+        # transition graph for the canonical address it owns.  A canonical
+        # address is retained as-is so historical/rekeyed nodes that are
+        # absent from the original source remain queryable through the graph;
+        # no cross-language eId equivalence is inferred.
         engine = adapter.engine_work_id(work_id)
         source_tree = self._source_for(jurisdiction).tree(engine, language)
         if source_tree is not None:
@@ -2169,6 +2196,9 @@ class LocalService:
         query_type: str = "governing",
         territory: str | None = None,
         diagnostic_mode: AknDiagnosticMode | None = None,
+        profile: str = AKN_CANONICAL_PROFILE,
+        profile_uri: str = AKN_CANONICAL_PROFILE_URI,
+        format: Literal["akn", "source"] = "akn",
     ) -> AknProjectionResult:
         """Project either source XML or a replayed PIT state into AKN XML.
 
@@ -2176,6 +2206,15 @@ class LocalService:
         uses the cached replay runtime and core materialization directly; the
         HTTP layer never replays or reparses XML.
         """
+        if format not in {"akn", "source"}:
+            raise QueryValidationError(f"unsupported AKN format: {format!r}")
+        if format == "source" and as_of is not None:
+            raise QueryValidationError("lawvm.source cannot select a PIT date")
+        if profile == AKN_SOURCE_PROFILE and as_of is not None:
+            raise QueryValidationError("lawvm.source profile cannot represent a PIT projection")
+        if format == "source":
+            profile = AKN_SOURCE_PROFILE
+            profile_uri = AKN_SOURCE_PROFILE_URI
         language = normalize_language(language)
         as_of, query_type, territory = self._normalize_pit_selector(as_of, query_type, territory)
         adapter = self._adapter(jurisdiction)
@@ -2201,6 +2240,8 @@ class LocalService:
                 metadata=metadata,
                 kind="source",
                 release_id=self._release.release_id,
+                profile=profile,
+                profile_uri=profile_uri,
                 diagnostic_mode=diagnostic_mode,
                 query_type=query_type,
                 territory=territory,
@@ -2256,12 +2297,88 @@ class LocalService:
             kind="pit",
             as_of=as_of,
             release_id=self._release.release_id,
+            profile=profile,
+            profile_uri=profile_uri,
             diagnostics=materialization_diagnostics + lifecycle_diagnostics,
             lifecycle=lifecycle,
             diagnostic_mode=diagnostic_mode,
             query_type=query_type,
             territory=territory,
         )
+
+    def source_akn(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        diagnostic_mode: AknDiagnosticMode | None = None,
+    ) -> AknProjectionResult:
+        """Return the repaired source-document AKN projection.
+
+        The adapter parses the retained manifestation, then the core emits
+        standards-shaped AKN from the repaired IR. Source quirks that cannot
+        be proven are retained as typed diagnostics; raw bytes remain an
+        acquisition witness and are not this product.
+        """
+
+        return self.akn_document(
+            work_id,
+            jurisdiction=jurisdiction,
+            language=language,
+            diagnostic_mode=diagnostic_mode,
+            profile=AKN_SOURCE_PROFILE,
+            profile_uri=AKN_SOURCE_PROFILE_URI,
+        )
+
+    def source_xml(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+    ) -> bytes:
+        """Return the repaired ``lawvm.source`` projection bytes.
+
+        This convenience method mirrors :meth:`RemoteService.source_xml` and
+        the HTTP ``format=source`` response.  Raw retained manifestation bytes
+        are available only through the explicitly named source-reader seam
+        (and :meth:`raw_source_xml` for local source-plane tooling).
+        """
+
+        return self.source_akn(
+            work_id,
+            jurisdiction=jurisdiction,
+            language=language,
+        ).xml
+
+    def raw_source_xml(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+    ) -> bytes:
+        """Return raw retained manifestation bytes as source evidence.
+
+        This is intentionally not part of the HTTP service protocol.  It is a
+        local acquisition/source-plane escape hatch for provenance and
+        comparison tools; it is never the repaired document product or a PIT
+        materialization.
+        """
+
+        language = normalize_language(language)
+        adapter = self._adapter(jurisdiction)
+        if language not in adapter.language_codes():
+            raise QueryValidationError(
+                f"language {language!r} is not supported for jurisdiction {jurisdiction!r}"
+            )
+        canonical = adapter.canonical_work_id(work_id)
+        engine = adapter.engine_work_id(work_id)
+        xml = self._source_for(jurisdiction).source_xml(engine, language)
+        if xml is None:
+            raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
+        return bytes(xml)
 
     def provision_text(
         self,
@@ -2381,10 +2498,8 @@ class LocalService:
         engine = adapter.engine_work_id(canonical)
         xml = self._source_for(jurisdiction).source_xml(engine, adapter.default_language)
         if xml:
-            import lxml.etree as ET
-
             try:
-                root = ET.fromstring(xml)
+                root = parse_corpus_xml(xml)
                 title = root.find(".//{*}docTitle")
                 if title is not None and title.text:
                     return title.text.strip()

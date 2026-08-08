@@ -406,6 +406,22 @@ class _FakeService:
         # AKN projection tests, not by the canned HTTP routes here.
         raise AssertionError("akn_document is not exercised by the canned HTTP fake")
 
+    def source_akn(self, *args: Any, **kwargs: Any) -> Any:
+        # Canned fake: source AKN is exercised by the LocalService/API
+        # projection tests, not by these generic HTTP route fixtures.
+        raise AssertionError("source_akn is not exercised by the canned HTTP fake")
+
+    def source_xml(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+    ) -> bytes:
+        # Canned fake: exact source XML is exercised by the LocalService/API
+        # projection tests, not by these generic HTTP route fixtures.
+        raise AssertionError("source_xml is not exercised by the canned HTTP fake")
+
 
 @pytest.fixture()
 def client():
