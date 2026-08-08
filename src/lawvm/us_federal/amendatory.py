@@ -567,6 +567,14 @@ TARGET_TITLE_FROM_PLAW_METADATA = "us_amend_target_title_from_plaw_metadata"
 # Public Law to avoid cross-title target hijacking.
 PLAW_METADATA_SCOPE_CONFLICT_RULE_ID = "us_amend_plaw_metadata_scope_conflict"
 
+# A target whose enclosing instruction explicitly names a structural sub-unit in
+# prose (for example, ``Paragraph (5) of subsection (a) is amended``).  The
+# source-language parser carries this witness onto every emitted operation so a
+# target-granularity refinement is auditable and strict consumers can reject it
+# independently of the action-family witness.  Source witness: PL 117-263 §553,
+# which repeats this family for 10 U.S.C. §§7448, 8459, and 9448.
+RULE_EXPLICIT_SUBUNIT_SCOPE = "us_amend_target_explicit_subunit_scope"
+
 # A text-replace instruction whose enacted text says "each place it appears" /
 # "each place appearing" — a statutory instruction to apply the replacement to
 # ALL occurrences, not just the first. This is the typed carrier for what was
@@ -1949,6 +1957,122 @@ _ANY_SUBUNIT_ANCHOR_RE = re.compile(
 )
 
 
+# Explicit structural scope in an amendatory chapeau: ``Subsection (b) is
+# amended`` or ``Paragraph (5) of subsection (a) is amended``.  This is a
+# source-language recognizer, not a replay predicate: it only returns a typed
+# scope carrier after the complete singular chain and the terminating amendatory
+# verb are proven.  Plural forms (``paragraphs (2) and (3)``) deliberately do not
+# match; those are operand lists owned by the redesignation/strike parsers.
+_EXPLICIT_SUBUNIT_KINDS = frozenset(_USC_LEVELS)
+
+
+@dataclass(frozen=True, slots=True)
+class _ExplicitSubunitScope:
+    """Typed singular sub-unit chain carried by an amendatory chapeau."""
+
+    # Stored in canonical shallow-to-deep USC ladder order, regardless of the
+    # source's ``child of parent`` wording.
+    segments: tuple[tuple[str, str], ...]
+
+
+def _parse_explicit_subunit_scope(raw_text: str) -> _ExplicitSubunitScope | None:
+    """Recognize a singular ``<child> of <parent> is amended`` scope chain.
+
+    The recognizer is intentionally anchored to the unit head and accepts only
+    the exact ``of`` separators between typed structural nouns.  This prevents a
+    cross-reference or a quoted payload from supplying a target scope.
+    """
+    if not raw_text:
+        return None
+    normalized = " ".join(raw_text.strip().split())
+    # A unit enumerator is presentation, not scope.  Remove one leading
+    # ``(1)``/``(A)`` only when its contents are a simple alphanumeric label.
+    if normalized.startswith("("):
+        close = normalized.find(")")
+        if close <= 1 or not normalized[1:close].isalnum():
+            return None
+        normalized = normalized[close + 1 :].lstrip()
+    lower = normalized.casefold()
+    marker = lower.find(" is amended")
+    if marker <= 0:
+        return None
+    chain = normalized[:marker].strip()
+    parts = tuple(chain.casefold().split(" of "))
+    if not parts or len(parts) > len(_USC_LEVELS):
+        return None
+    pieces_list: list[tuple[str, str]] = []
+    for part in parts:
+        fields = part.split()
+        if len(fields) != 2:
+            return None
+        kind = fields[0].casefold()
+        label_token = fields[1]
+        if (
+            kind not in _EXPLICIT_SUBUNIT_KINDS
+            or len(label_token) < 3
+            or label_token[0] != "("
+            or label_token[-1] != ")"
+            or not label_token[1:-1].isalnum()
+        ):
+            return None
+        pieces_list.append((kind, label_token[1:-1]))
+    pieces = tuple(pieces_list)
+
+    ordered = tuple(reversed(pieces))
+    levels = tuple(_USC_LEVELS.index(kind) for kind, _ in ordered)
+    if any(
+        previous >= current
+        for previous, current in zip(levels, levels[1:], strict=False)
+    ):
+        # An explicit source chain that re-ascends or repeats a ladder level is
+        # not a safe refinement; leave it for the existing unresolved/residual
+        # accounting instead of inventing an address.
+        return None
+    return _ExplicitSubunitScope(segments=ordered)
+
+
+def _refine_with_explicit_subunit_scope(
+    address: LegalAddress, raw_text: str
+) -> tuple[LegalAddress, bool]:
+    """Apply a typed explicit sub-unit scope below an inherited section target."""
+    scope = _parse_explicit_subunit_scope(raw_text)
+    if scope is None:
+        return address, False
+    if not any(kind == "section" for kind, _ in address.path):
+        # A title/container target does not authorize inventing a section parent.
+        return address, False
+
+    path = list(address.path)
+    frontier = -1
+    for kind, label in path:
+        if kind in _USC_LEVELS:
+            frontier = _USC_LEVELS.index(kind)
+    changed = False
+    for kind, label in scope.segments:
+        level = _USC_LEVELS.index(kind)
+        if path and path[-1] == (kind, label):
+            frontier = level
+            continue
+        if level <= frontier:
+            # A same-level, different-label scope conflicts with the already
+            # resolved target; never overwrite the inherited node.
+            return address, False
+        path.append((kind, label))
+        frontier = level
+        changed = True
+    return LegalAddress(path=tuple(path)), changed
+
+
+def _refine_with_subunit_scope_anchor(
+    address: LegalAddress, raw_text: str
+) -> LegalAddress:
+    """Apply explicit ``X of Y`` scope, then the existing leading ``in X`` form."""
+    refined, applied = _refine_with_explicit_subunit_scope(address, raw_text)
+    if applied:
+        return refined
+    return _refine_with_leading_subunit_anchor(address, raw_text)
+
+
 # A positional tail anchor: "in paragraph (9), in the matter following
 # subparagraph (B), by striking 'or'".  The edit applies to the text after the
 # named sub-unit inside the inherited container.  When that sub-unit is the last
@@ -2802,7 +2926,7 @@ def _resolve_target(
     if raw_prefix and inherited_title:
         rel = parse_relative_usc_target(raw_prefix, inherited_title=inherited_title)
         if rel is not None:
-            return _refine_with_leading_subunit_anchor(rel, raw_prefix), "relative_prose"
+            return _refine_with_subunit_scope_anchor(rel, raw_prefix), "relative_prose"
 
     # A sibling title scope is weaker than a fully resolved enclosing target: it
     # authorizes only a relative section head and never falls through to the pure
@@ -2813,7 +2937,7 @@ def _resolve_target(
         rel = parse_relative_usc_target(raw_prefix, inherited_title=sibling_title)
         if rel is not None:
             return (
-                _refine_with_leading_subunit_anchor(rel, raw_prefix),
+                _refine_with_subunit_scope_anchor(rel, raw_prefix),
                 "sibling_title_relative",
             )
 
@@ -2823,7 +2947,7 @@ def _resolve_target(
     # same address (and double-apply at the section-text surface).
     if inherited_address is not None:
         return (
-            _refine_with_leading_subunit_anchor(inherited_address, raw_prefix),
+            _refine_with_subunit_scope_anchor(inherited_address, raw_prefix),
             "inherited",
         )
 
@@ -2845,7 +2969,7 @@ def _resolve_target(
                 if witness.address is not None:
                     return witness.address, f"nonpositive_{witness.resolve_status}"
                 return None, "unresolved"
-            return _refine_with_leading_subunit_anchor(direct_from_raw, raw_prefix), "prose"
+            return _refine_with_subunit_scope_anchor(direct_from_raw, raw_prefix), "prose"
 
     # (3.75) Named-act target without a converter USC ref/parenthetical. Some
     # USLM conversions flatten a citation such as ``Section 1902(a) of the
@@ -2873,7 +2997,7 @@ def _resolve_target(
     if plaw_title_scope and raw_prefix:
         meta_addr = parse_relative_usc_target(raw_prefix, inherited_title=plaw_title_scope)
         if meta_addr is not None:
-            return _refine_with_leading_subunit_anchor(meta_addr, raw_prefix), "metadata_title"
+            return _refine_with_subunit_scope_anchor(meta_addr, raw_prefix), "metadata_title"
 
     # (5) Classification table fallback: when the PLAW carries no USC citation
     # (no <ref href="/us/usc/...">, no prose "Section X of title N"), consult the
@@ -2891,7 +3015,7 @@ def _resolve_target(
                 # Refine with any leading sub-unit anchor from the raw_text prose
                 # (e.g. "in subsection (b)" → add subsection:b to the resolved
                 # section address).
-                refined = _refine_with_leading_subunit_anchor(cls_addr, raw_prefix)
+                refined = _refine_with_subunit_scope_anchor(cls_addr, raw_prefix)
                 return refined, "classification_table"
 
     return None, "unresolved"
@@ -5509,6 +5633,12 @@ def _lower_instruction(
         instruction_id=instruction_id,
         statute_id=statute_id,
     )
+    explicit_scope_provenance = (
+        (RULE_EXPLICIT_SUBUNIT_SCOPE,)
+        if _parse_explicit_subunit_scope(raw_text) is not None
+        or _parse_explicit_subunit_scope(scope_text) is not None
+        else ()
+    )
     family = _classify_action(actions, raw_text)
 
     def _finding(rule_id: str, message: str) -> USAmendatoryFinding:
@@ -7713,6 +7843,17 @@ def _lower_instruction(
         op = grouped[0]
         extra_ops = list(grouped[1:])
 
+    if explicit_scope_provenance and op is not None:
+        stamped = tuple(
+            _dc_replace(
+                op_obj,
+                provenance_tags=(*op_obj.provenance_tags, *explicit_scope_provenance),
+            )
+            for op_obj in (op, *extra_ops)
+        )
+        op = stamped[0]
+        extra_ops = list(stamped[1:])
+
     return USAmendmentInstruction(  # noqa: B035
         instruction_id=instruction_id,
         instruction_status=status,
@@ -8349,7 +8490,7 @@ def _iter_instruction_units(
                 # Apply outermost intermediate anchor first (it is the shallowest
                 # scope); each refinement descends from the prior frontier.
                 for anchor_text in reversed(intermediate_anchors):
-                    inherited = _refine_with_leading_subunit_anchor(inherited, anchor_text)
+                    inherited = _refine_with_subunit_scope_anchor(inherited, anchor_text)
             scope_text = " ".join(reversed([s for s in intermediate_scope_texts if s]))
             yield (
                 uid,

@@ -2358,6 +2358,18 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
     assert "/us/pl/117/81/dA/tV/stA/s502/2#p0" in occupied_row.op_id
     assert "/us/pl/117/81/dA/tV/stA/s502/2#p1" in occupied_row.op_id
 
+    # PL 117-263 §553 is the real-corpus witness for explicit singular sub-unit
+    # scope.  The edits must remain confined to their named sub-units: the
+    # surrounding subsection/paragraph structure survives even though the rows
+    # retain independent source/oracle residuals (curly-quote and apostrophe
+    # editorial differences are not replay authority).
+    for key, person in (("10:7448", "cadet"), ("10:8459", "midshipman"), ("10:9448", "cadet")):
+        scoped_row = {item.section_key: item for item in report.rows}[key]
+        assert f"with respect to a {person}" in scoped_row.materialized_text
+        assert "(a) Each" in scoped_row.materialized_text
+        assert "(b)(1)" in scoped_row.materialized_text
+        assert "(c)" in scoped_row.materialized_text
+
 
 @pytest.mark.skipif(
     not _usc_editions_present((2022, 2023), 7),

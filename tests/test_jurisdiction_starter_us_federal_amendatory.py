@@ -35,6 +35,7 @@ from lawvm.us_federal.amendatory import (
     NON_TITLE_TARGET_RULE_ID,
     RULE_ADD_AT_END,
     RULE_ADD_AT_END_NEW_SECTIONS,
+    RULE_EXPLICIT_SUBUNIT_SCOPE,
     RULE_FOLLOWING_SECTION_LIST,
     RULE_RELATIVE_SIBLING_TITLE_SCOPE,
     RULE_INSERT_AFTER,
@@ -690,6 +691,58 @@ def test_leaf_anchor_is_case_insensitive_for_title_case_chapeau():
         )
     )
     assert instr.target_address == expected
+
+
+def test_explicit_singular_subunit_scope_refines_inherited_target_and_is_witnessed():
+    # Production-path witness for the PL 117-263 §553 family.  The child unit
+    # inherits the section from its parent ref, while the enacted chapeau names a
+    # paragraph of a subsection.  The scope parser must preserve both levels;
+    # resolving the child at the whole-section surface would replace unrelated
+    # siblings.
+    body = (
+        '<section identifier="/us/pl/117/900/dA/tV/stF/s553">'
+        '<num value="553">SEC. 553. </num>'
+        '<subsection identifier="/us/pl/117/900/dA/tV/stF/s553/a" role="instruction">'
+        '<num value="a">(a) </num>'
+        '<chapeau><ref href="/us/usc/t10/s7448">Section 7448 of title 10, '
+        'United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction>-</chapeau>'
+        '<paragraph identifier="/us/pl/117/900/dA/tV/stF/s553/a/1">'
+        '<num value="1">(1) </num>'
+        '<content>Paragraph (5) of subsection (a) is amended '
+        '<amendingAction type="amend">to read as follows</amendingAction>: '
+        '<quotedContent>(5) replacement.</quotedContent></content>'
+        '</paragraph>'
+        '</subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    assert len(report.instructions) == 1
+    instr = report.instructions[0]
+    assert instr.target_address == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "7448"),
+            ("subsection", "a"),
+            ("paragraph", "5"),
+        )
+    )
+    assert instr.operation is not None
+    assert RULE_EXPLICIT_SUBUNIT_SCOPE in instr.operation.provenance_tags
+
+
+def test_plural_subunit_operand_is_not_promoted_to_explicit_target_scope():
+    # Negative control: plural operands belong to the redesignation/strike
+    # recognizers.  They must not be collapsed to the first paragraph as a target
+    # merely because the words resemble the singular scope family.
+    inherited = LegalAddress(path=(("title", "10"), ("section", "7448")))
+    address, status = _resolve_target(
+        "",
+        "",
+        raw_text="(1) Paragraphs (2) and (3) are amended",
+        inherited_address=inherited,
+    )
+    assert status == "inherited"
+    assert address == inherited
 
 
 def test_plaw_117_177_strike_insert_off_title_11_is_needs_review_with_finding():
@@ -4949,6 +5002,43 @@ def test_real_title28_pl115_141_title_only_inheritance_reaches_agreement() -> No
     assert row.match_text == "$40"
     assert row.replacement == "$50"
     assert report.effect_execution_authorization is False
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl117_263_section553_preserves_explicit_subunit_scope() -> None:
+    # Real-corpus witness: PL 117-263 §553 repeats the same source-language
+    # family for 10 U.S.C. §§7448, 8459, and 9448.  Before this parser, each
+    # singular ``Subsection (X)``/``Paragraph (5) of subsection (a)`` edit was
+    # lowered at whole-section scope, causing payload replacement and sibling
+    # loss during the Title 10 2020→2022 replay.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 117, 263)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(blob, statute_id="PL 117-263", proof_title="10")
+    expected = {
+        "/us/pl/117/263/dA/tV/stF/s553/a/1": "title:10/section:7448/subsection:a/paragraph:5",
+        "/us/pl/117/263/dA/tV/stF/s553/a/2": "title:10/section:7448/subsection:b",
+        "/us/pl/117/263/dA/tV/stF/s553/a/3/A": "title:10/section:7448/subsection:c",
+        "/us/pl/117/263/dA/tV/stF/s553/a/4/A": "title:10/section:7448/subsection:d",
+        "/us/pl/117/263/dA/tV/stF/s553/a/5": "title:10/section:7448/subsection:f",
+        "/us/pl/117/263/dA/tV/stF/s553/b/1": "title:10/section:8459/subsection:a/paragraph:5",
+        "/us/pl/117/263/dA/tV/stF/s553/c/1": "title:10/section:9448/subsection:a/paragraph:5",
+    }
+    by_id = {i.instruction_id: i for i in report.instructions}
+    for instruction_id, target in expected.items():
+        instr = by_id[instruction_id]
+        assert str(instr.target_address) == target
+        ops = ((instr.operation,) if instr.operation is not None else ()) + instr.extra_operations
+        assert ops
+        assert all(RULE_EXPLICIT_SUBUNIT_SCOPE in op.provenance_tags for op in ops)
 
 
 def test_precise_text_strike_with_subsection_letter_d_keeps_full_path():

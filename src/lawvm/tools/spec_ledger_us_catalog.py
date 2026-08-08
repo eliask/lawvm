@@ -227,6 +227,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "instruction text and sidenote classification omitted the title. Used only "
         "when the preamble names exactly one USC title and no explicit title was present."
     ),
+    "us_amend_target_explicit_subunit_scope": (
+        "A singular amendatory chapeau that names a structural child explicitly "
+        "(for example, 'Paragraph (5) of subsection (a) is amended' or "
+        "'Subsection (b) is amended') refines the inherited section target to that "
+        "typed USC sub-unit without overwriting sibling provisions."
+    ),
     "us_amend_plaw_metadata_scope_conflict": (
         "A Public Law's short-title preamble named exactly one USC title, but other "
         "amendatory references in the same law explicitly name a different title. "
@@ -1132,6 +1138,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_insert_after_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_before_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_target_title_from_plaw_metadata": US_CONFIDENCE_HEURISTIC,
+    "us_amend_target_explicit_subunit_scope": US_CONFIDENCE_CERTAIN,
     "us_amend_plaw_metadata_scope_conflict": US_CONFIDENCE_HEURISTIC,
     "us_amend_relative_sibling_title_scope": US_CONFIDENCE_HEURISTIC,
     "us_amend_add_at_end": US_CONFIDENCE_HEURISTIC,
