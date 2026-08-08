@@ -140,6 +140,7 @@ reproduction assigns one of these states:
 | UK-TOT-011 | high | closed | source → evidence / effect normalization | Archived feeds reused non-empty EffectId values for both semantically identical rows and competing variants, with no receipt or precedence boundary. The parser now retains one deterministic row for identical duplicates and withholds only conflicting identities while preserving unrelated rows. | Closed by synthetic identical/conflicting identity witnesses, the real `asp/2002/13` duplicate variants, and an archive-wide read-only census (1,616 identical duplicate groups/rows withheld; 579 conflicting groups across 44 statutes); commit `53e073461`. |
 | UK-TOT-012 | high | closed | source → legal-state / action-family lowering | Letter-suffix structural payloads were blanket-promoted from REPLACE to INSERT, so a literal `For … substitute—` could be replayed as an invented sibling insertion. Lowering now requires the typed scoped `after … insert` source production and an anchor matching the target's numeric stem; substitution rows remain REPLACE and any absent-target recovery stays typed and strict-visible. | Closed by synthetic explicit-insert, mismatched-anchor, and `For … substitute—` negatives; the real-shaped `ukpga/2006/52 s.132(1A)` production compiler witness; the focused lowering/replay/schedule set (1,508 passed); and the cohesive action-family checkpoint recorded in §7. |
 | UK-TOT-013 | high | closed | source / acquisition frontier | The acquisition classifier promoted any non-empty cached page over missing, malformed, or HTTP-error siblings, so a partially covered page set was reported as `feed_present_nonempty` and not as a frontier. A typed `feed_partial` state now preserves the successful page and every hard page defect while retaining the existing empty-terminal-page contract. | Closed by missing-payload and parse-error production-path tests, order-independent reason/diagnostic assertions, and total enum reachability; the current archive census found no mixed page set, so this is a latent false-green closure without a real-corpus witness. |
+| UK-TOT-014 | high | closed | source → legal-state / action inference | Missing-action lowering previously let raw `repeal`/`replace`/`insert` mentions or unrelated `from … to` ranges choose a replay family. A bounded typed source-action recognizer now admits only complete amendment productions; unresolved surface mentions remain blocking residuals, and repeal-table recovery additionally requires an extracted table witness. | Closed by contextual/negated/range negatives, explicit imperative/passive and plural/omitting forms, production compiler guard-liveness, compound text-patch target bridging, and repeal-table schedule regressions (1,447 passed); cataloged residual `uk_effect_source_action_inference_unresolved_rejected`; commit `87793d5af`. |
 
 ## 7. Completed cohesive checkpoints
 
@@ -156,6 +157,7 @@ reproduction assigns one of these states:
 | `f06b394ce` | Promotes three emitted UK replay rule ids to module-level constants so the spec-ledger discovery gate cannot mistake live findings for dead catalog entries. | UK catalog gate: 5 passed; focused replay/source-adjudication rules: 17 passed; targeted ruff and ty: clean. |
 | `9b4c26577` | Restricts letter-suffix REPLACE→INSERT promotion to an explicit, target-consistent `after … insert` source witness; preserves literal `For … substitute—` action families. | `tests/test_uk_schedule_compile.py` (1,435 passed) plus action-family/lowering regressions (1,508 combined passed); targeted ruff and ty: clean. |
 | `bb6177f4b` | Classifies a cached effect-feed set with successful and defective pages as `feed_partial`, preserving all coverage defects in typed reasons instead of reporting a false-green non-empty feed. | Acquisition frontier tests: 25 passed; effects/acquisition integration tests: 88 passed; archive census: 0 mixed page sets in the current cache; targeted ruff and ty: clean. |
+| `87793d5af` | Replaces raw missing-action substring inference with one bounded typed UK source-action recognizer; contextual/negated/range mentions are blocking residuals, while explicit amendment formulas, scoped repeal tables, and compound lettered text patches retain source-owned lowering. | Source-action/catalog/schedule gate: 1,447 passed; full UK shard: 5,422 passed, 14 skipped, with the two known `ukpga/1961/33` page-33 feed-generation miss tests failing against the earlier certificate frontier; targeted ruff and ty: clean. |
 
 
 ## 8. Verification and comparison register
@@ -180,9 +182,18 @@ baselines around them. Relevant passing evidence at the base checkpoint:
 - Explicit after-anchor insert versus substitution-family lowering and replay:
   1,508 combined tests passed, including the real-shaped
   `ukpga/2006/52 s.132(1A)` REPLACE witness and mismatched-anchor negative.
+- Typed source-action inference, contextual/negated/range negatives, repeal-table
+  XML-shape gating, and compound lettered text-patch production: 1,447 passed;
+  the new guard emits `uk_effect_source_action_inference_unresolved_rejected`
+  before replay for unresolved action-like prose.
 - Full `tests/test_uk*.py`: 5,411 passed, 14 skipped after the savings and
   manual-claim binding checkpoints; the archive-drift claim is now an explicit
   typed residual rather than a failing or silently non-emitting claim.
+- The current post-v220 full UK run reached 5,422 passed and 14 skipped; two
+  persisted `ukpga/1961/33` miss assertions fail because the certified loader
+  correctly withholds the incomplete 32/33-page generation (page 33 is absent)
+  under `uk_effect_feed_generation_incomplete_rejected`. They are an existing
+  feed-generation test-frontier mismatch, not an action-parser regression.
 - UK apply-seam, recursive-descent, replay-state, and action-family set: 51 passed.
 - Module-role, shard, naming-hygiene, and UK rule-catalog ratchets: 102 passed;
   the standalone UK catalog gate is now also green after exposing the three
@@ -225,7 +236,10 @@ never marked closed merely because code was written or a local unit test passed.
 The ledger remains monotone: superseded hypotheses keep a short disposition so
 the same question is not rediscovered.
 
-The broad UK shard is green for the current archive generation. One persisted
+The prior broad UK shard was green for its then-current archive generation. The
+post-v220 run records two known page-certificate test-frontier failures for
+`ukpga/1961/33` (missing page 33); the loader correctly emits the blocking
+incomplete-generation residual rather than replaying a valid prefix. One persisted
 overlay claim names an editorial `Commentary` id that is no longer an effect
 feed row; it remains in the authored store as evidence, while production emits
 the cataloged blocking binding residual and withholds promotion. `uv`/full CI

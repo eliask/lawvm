@@ -2784,3 +2784,22 @@ Synthetic production-path regressions cover missing payloads, parse failures,
 order independence, total enum reachability, and nonblocking diagnostic
 emission.  The current archive census has no mixed page set, so this closes a
 latent false-green class without claiming a corpus witness.
+
+### v220 source action inference requires a typed amendment instruction (2026-08-08)
+
+The missing-action lane no longer lets a raw ``repeal``/``replace``/``insert``
+substring or an unrelated ``from … to`` range select a replay action.  A single
+bounded source-action recognizer now owns explicit imperative/passive amendment
+productions (including plural and ``omitting`` forms), preserves the existing
+repeal/replace/insert family precedence for mixed instructions, and emits the
+blocking ``uk_effect_source_action_inference_unresolved_rejected`` residual when
+an action-like surface mention has no complete instruction.  Repeal-table
+inference additionally requires the extracted XML table shape and the existing
+repeal-table source witness; a title or contextual mention alone cannot self-
+declare a table.  Compound lettered text patches use the bounded section /
+subsection target bridge, preserving one typed text patch per source fragment.
+Synthetic contextual/negated/range negatives, explicit-formula witnesses,
+production compiler guard-liveness, and the full UK schedule/action shard
+exercise the boundary.  The full UK shard still exposes the pre-existing
+incomplete ``ukpga/1961/33`` feed-generation miss tests; those are owned by the
+page-certificate frontier, not this parser change.
