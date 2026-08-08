@@ -207,6 +207,66 @@ def test_replay_honors_explicit_sibling_ordinal_through_replace() -> None:
     assert executor.statute.body.children[1].text == "changed second."
 
 
+def test_replay_recovery_adjudications_preserve_duplicate_ordinal_identity() -> None:
+    """Recovery evidence identifies the ordinal-selected node below a Part."""
+
+    statute = IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            label=None,
+            text="",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="I",
+                    children=(
+                        IRNode(kind=IRNodeKind.SECTION, label="1", text="first."),
+                        IRNode(kind=IRNodeKind.SECTION, label="1", text="second."),
+                    ),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+    adjudications: list[CompileAdjudication] = []
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+    target = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 2),),
+    )
+    op = LegalOperation(
+        op_id="uk-test-part-wrapper-ordinal-replace",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="changed."),
+        source=_source(),
+    )
+
+    executor.apply_op(op)
+
+    assert executor.statute.body.children[0].children[0].text == "first."
+    assert executor.statute.body.children[0].children[1].text == "changed."
+    identity = "part:I/section:1[ordinals:1=2]"
+    recursive = [
+        row
+        for row in adjudications
+        if row.kind == "uk_replay_target_resolved_by_recursive_descent"
+    ]
+    assert recursive
+    assert recursive[0].detail["recovered_target"] == identity
+    assert recursive[0].detail["target_resolution"]["selected_target"] == identity
+    physical = [
+        row
+        for row in adjudications
+        if row.kind == "uk_replay_target_physical_path_bound"
+    ]
+    assert physical
+    assert physical[0].detail["target_resolution"]["selected_target"] == identity
+
+
 def test_replay_honors_explicit_schedule_root_ordinal() -> None:
     """Duplicate schedule labels remain addressable in the supplements root."""
 

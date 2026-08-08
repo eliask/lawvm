@@ -316,14 +316,61 @@ class _ScheduleItemTargetCandidate(NamedTuple):
     index: int
 
 
+def _resolved_path_ordinals(
+    resolved_path: TreePath,
+    source_address: LegalAddress | None,
+) -> tuple[tuple[int, int], ...]:
+    """Carry source duplicate selectors onto a recovered physical path.
+
+    Transparent enacted wrappers (for example ``part``) may prefix a path that
+    the source names directly.  A recovered diagnostic must shift the sparse
+    ordinal coordinates with that prefix; otherwise selecting the second
+    duplicate source section is reported as the unqualified first-looking
+    physical section.  Only a proven contiguous suffix/prefix relationship is
+    admitted; an unrelated path stays unqualified rather than inventing a
+    coordinate frame.
+    """
+
+    if source_address is None or not source_address.ordinals:
+        return ()
+    source_path = source_address.path
+    if not source_path or not resolved_path:
+        return ()
+    max_offset = len(resolved_path) - len(source_path)
+    if max_offset >= 0:
+        for offset in range(max_offset + 1):
+            if resolved_path[offset:] == source_path:
+                return tuple(
+                    (index + offset, ordinal)
+                    for index, ordinal in source_address.ordinals
+                )
+    # A recovery may select an ancestor of the source target.  Preserve only
+    # ordinal coordinates that belong to that proven common prefix.
+    for offset in range(len(resolved_path)):
+        matched = len(resolved_path) - offset
+        if matched <= len(source_path) and resolved_path[offset:] == source_path[:matched]:
+            return tuple(
+                (index + offset, ordinal)
+                for index, ordinal in source_address.ordinals
+                if index < matched
+            )
+    return ()
+
+
 def _target_resolution_address_for_node(
     statute: IRStatute,
     target_node: IRNode,
     path_resolver: Callable[[IRNode], TreePath | None] | None = None,
     *,
     root_selector: str | None = None,
+    source_address: LegalAddress | None = None,
 ) -> str:
     """Return a diagnostic legal-address string for a mutable replay node."""
+    # ``LegalAddress.__str__`` is a display form and intentionally omits sparse
+    # ordinals.  Recovery candidates are identity-bearing evidence, so render
+    # them with the stable token that carries duplicate occurrence selectors.
+    from lawvm.core.timeline_addresses import legal_address_identity_token
+
     if path_resolver is not None and isinstance(target_node, IRNode):
         resolved_path = path_resolver(target_node)
         if resolved_path is not None:
@@ -332,11 +379,23 @@ def _target_resolution_address_for_node(
                 if resolved_path and resolved_path[0][0] == "lawvm_root"
                 else root_selector
             )
-            return str(LegalAddress(path=resolved_path, root=resolved_root))
+            return legal_address_identity_token(
+                LegalAddress(
+                    path=resolved_path,
+                    ordinals=_resolved_path_ordinals(resolved_path, source_address),
+                    root=resolved_root,
+                )
+            )
 
     def _walk(node: IRNode, path: tuple[tuple[str, str], ...]) -> str:
         if node is target_node:
-            return str(LegalAddress(path=path, root=root_selector))
+            return legal_address_identity_token(
+                LegalAddress(
+                    path=path,
+                    ordinals=_resolved_path_ordinals(path, source_address),
+                    root=root_selector,
+                )
+            )
         for child in node.children:
             child_path = path
             child_kind = _uk_kind_value(child.kind)
@@ -817,6 +876,7 @@ class UKReplayTargetLookupMixin:
                                         cast(IRNode, res_node),
                                         path_resolver=self._tree_path_for_mutable_node,
                                         root_selector=target.root,
+                                        source_address=target,
                                     ) or str(target)
                                     _append_uk_replay_adjudication(
                                         self.adjudications_out,
@@ -894,6 +954,7 @@ class UKReplayTargetLookupMixin:
                                                 match[0],
                                                 path_resolver=self._tree_path_for_mutable_node,
                                                 root_selector=target.root,
+                                                source_address=target,
                                             )
                                             or (
                                                 f"{str(match[0].kind)}:{str(match[0].label or '')}"
@@ -1036,6 +1097,7 @@ class UKReplayTargetLookupMixin:
             recovered_node,
             path_resolver=self._tree_path_for_mutable_node,
             root_selector=target.root,
+            source_address=target,
         ) or str(target)
         _append_uk_replay_adjudication(
             self.adjudications_out,
