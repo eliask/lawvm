@@ -3034,3 +3034,18 @@ addresses retain their existing body/supplements normalization. The production
 cross-root relabel reproduction, replay ownership/catalog checks, full replay
 shard (398 tests), schedule compiler (1,438 tests), write-receipt/apply/guard
 set (26 tests), and targeted ruff/`ty` pass.
+
+### v240 unsupported MOVE operations remain conserved (2026-08-08)
+
+The neutral `StructuralAction.MOVE` member can now cross the UK replay waist
+without an unhandled enum exception. Because UK has no typed relocation or
+migration lowerer yet, dispatch emits the existing strict-blocking
+`uk_replay_unsupported_action` finding with the explicit
+`uk_move_relocation_unlowered` reason, keeps the destination witness in the
+receipt, and leaves the statute state unchanged. The conserved wrapper places
+the op in the rejected lane rather than dropping it or pretending a relabel is
+a move. Production unsupported-MOVE replay, full replay shard (399 tests),
+schedule compiler (1,438 tests), replay-conservation/guard/write-receipt set
+(35 tests, one expected skip), and targeted ruff/`ty` pass. A future MOVE
+implementation must add typed migration/lineage evidence before enabling
+replay.
