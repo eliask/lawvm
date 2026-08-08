@@ -983,6 +983,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_branch_authority.py",
         "test_core_identity_ledger.py",
         "test_core_provision_identity.py",
+        # QA2 expression/effect/state-claim constitution: LegalExpressionRef identity
+        # excludes build provenance, observed vs replayed claims stay separate types,
+        # effect core carries no language payload, Finlex adapter never guesses.
+        "test_core_expression_account.py",
         "test_fi_branch_graph_parser.py",
         "test_fi_bitemporal.py",
         "test_branch_projection.py",
