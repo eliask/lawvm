@@ -2933,3 +2933,15 @@ all ancestor witnesses. The production schedule compiler (1,436 tests), replay
 and write-receipt shard (407 tests), and rooted/ordinal metadata suite (10
 tests) are green with targeted ruff and `ty`; the remaining constructor
 inventory is still tracked as an open totality item.
+
+### v232 replay recovery projections retain target compartments (2026-08-08)
+
+Root-scoped replay recovery now carries the target compartment into recursive
+descent, source-parent schedule-item, and ambiguous-candidate diagnostic
+addresses. The table ancestor-candidate lane likewise preserves the explicit
+root and surviving ordinal prefix instead of retrying a body-only candidate;
+nested-renumber child EID derivation carries the destination ordinal frame.
+These are evidence/projection fixes only: replay authority remains the typed
+operation and resolver. The focused target-resolution set (270 tests), full
+replay/write-receipt shard (407 tests), and metadata suite (12 tests) pass with
+targeted ruff and `ty`; the wider constructor inventory remains open.
