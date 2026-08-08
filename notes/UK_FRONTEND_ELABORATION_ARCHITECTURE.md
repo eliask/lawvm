@@ -2921,3 +2921,15 @@ supplements root in their emitted target/diagnostic projection. The focused
 schedule/replay family (606 tests) and metadata/write-receipt family (450
 tests) pass with targeted ruff and `ty`; the broader secondary constructor
 inventory remains open under the totality ledger.
+
+### v231 replay target reductions retain ordinal coordinate frames (2026-08-08)
+
+Schedule-parent retargets, inserted schedule-part payload normalization, table
+marker parent reductions, mixed repeal-table splits, table-cell text context,
+and source-carried structural sibling extensions now use typed address
+replacement rather than path-only reconstruction. A prefix reduction drops
+only the removed leaf's ordinal; a child extension keeps the existing root and
+all ancestor witnesses. The production schedule compiler (1,436 tests), replay
+and write-receipt shard (407 tests), and rooted/ordinal metadata suite (10
+tests) are green with targeted ruff and `ty`; the remaining constructor
+inventory is still tracked as an open totality item.
