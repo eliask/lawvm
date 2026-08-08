@@ -10,13 +10,14 @@ import calendar
 import copy
 import contextvars
 import re
+import weakref
 from lawvm.core.regex_safety import compile_classifier_regex
 import datetime as dt
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import lru_cache, wraps
-from typing import Callable, Iterator, Iterable, List, Literal, Optional, ParamSpec, Protocol, Set, Tuple, TypeVar, cast, runtime_checkable
+from typing import TYPE_CHECKING, Callable, Iterator, Iterable, List, Literal, Optional, ParamSpec, Protocol, Set, Tuple, TypeVar, cast, runtime_checkable
 
 import lxml.etree as etree
 
@@ -40,6 +41,9 @@ from lawvm.finland.johtolause.surface_model import (
 )
 from lawvm.finland.references.sections import BodyProvisionTarget, parse_body_provision_tail, parse_body_provision_tail_spanned
 from lawvm.finland.temporal_lowering import _extract_expiry_date_from_text
+
+if TYPE_CHECKING:
+    from lawvm.corpus_store import CorpusStore
 
 
 # ---------------------------------------------------------------------------
@@ -1445,6 +1449,15 @@ _SEPARATE_COMMENCEMENT_BATCH: contextvars.ContextVar[
     "lawvm_separate_commencement_batch",
     default=None,
 )
+_SEPARATE_COMMENCEMENT_TARGET_CACHE_MAX = 128
+_SeparateCommencementTargetKey = tuple[tuple[str, ...], tuple[str, ...]]
+_SEPARATE_COMMENCEMENT_TARGET_CACHE: weakref.WeakKeyDictionary[
+    object,
+    dict[
+        _SeparateCommencementTargetKey,
+        dict[str, tuple[SeparateCommencementLawWitness, ...]],
+    ],
+] = weakref.WeakKeyDictionary()
 
 
 @contextmanager
@@ -1481,6 +1494,12 @@ def _clear_separate_commencement_scan_tree_caches() -> None:
     _normalized_tree_text_cache.clear()
     _temporary_provision_expiry_cache.clear()
     _temporary_section_expiry_cache.clear()
+
+
+def _clear_separate_commencement_target_cache() -> None:
+    """Clear the bounded corpus-keyed witness cache for isolated tests."""
+
+    _SEPARATE_COMMENCEMENT_TARGET_CACHE.clear()
 
 
 @lru_cache(maxsize=256)
@@ -1595,6 +1614,7 @@ def _separate_commencement_witness_index_for_targets(
     target_statute_ids: tuple[str, ...],
     *,
     list_only_target_statute_ids: tuple[str, ...] = (),
+    corpus: CorpusStore | None = None,
 ) -> dict[str, tuple[SeparateCommencementLawWitness, ...]]:
     """Build a typed commencement index only for the requested target IDs.
 
@@ -1683,9 +1703,10 @@ def _separate_commencement_witness_index_for_targets(
         )
     )
 
-    from lawvm.finland.corpus import get_corpus
+    if corpus is None:
+        from lawvm.finland.corpus import get_corpus
 
-    corpus = get_corpus()
+        corpus = get_corpus()
     min_source_year = min(
         _statute_id_year_for_separate_commencement_scan(target)
         for target in valid_targets
@@ -1831,6 +1852,22 @@ def separate_commencement_law_witnesses_for_targets(
         if target_year is not None:
             valid_target_years[target] = target_year
 
+    from lawvm.finland.corpus import get_corpus
+
+    corpus = get_corpus()
+    cache_key: _SeparateCommencementTargetKey = (
+        tuple(sorted(normalized_targets)),
+        tuple(sorted(normalized_list_only_targets)),
+    )
+    corpus_cache = _SEPARATE_COMMENCEMENT_TARGET_CACHE.setdefault(corpus, {})
+    cached = corpus_cache.get(cache_key)
+    if cached is not None:
+        resolved = dict(cached)
+        batch = _SEPARATE_COMMENCEMENT_BATCH.get()
+        if batch is not None:
+            batch.update(resolved)
+        return resolved
+
     # The index is built by the same typed tree extractor as the historical
     # target-local scan.  Filter its rows by the target/source-year relation
     # that the batch scan enforced; this keeps the optimization observational
@@ -1842,6 +1879,7 @@ def separate_commencement_law_witnesses_for_targets(
             for target in normalized_list_only_targets
             if target in valid_targets
         ),
+        corpus=corpus,
     )
     resolved: dict[str, tuple[SeparateCommencementLawWitness, ...]] = {}
     for target in normalized_targets:
@@ -1851,9 +1889,20 @@ def separate_commencement_law_witnesses_for_targets(
             source_year = _statute_id_year_for_separate_commencement_scan(
                 row.commencement_statute_id
             )
-            if target_year is not None and source_year is not None and source_year >= target_year:
+            if (
+                target_year is not None
+                and source_year is not None
+                and source_year >= target_year
+            ):
                 rows.append(row)
         resolved[target] = tuple(rows)
+    if (
+        cache_key not in corpus_cache
+        and len(corpus_cache) >= _SEPARATE_COMMENCEMENT_TARGET_CACHE_MAX
+    ):
+        oldest_key = next(iter(corpus_cache))
+        del corpus_cache[oldest_key]
+    corpus_cache[cache_key] = dict(resolved)
     batch = _SEPARATE_COMMENCEMENT_BATCH.get()
     if batch is not None:
         batch.update(resolved)
