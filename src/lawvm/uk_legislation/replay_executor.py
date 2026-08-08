@@ -400,7 +400,21 @@ class UKReplayExecutor(
 
     def apply_op(self, op: LegalOperation):
         previous_mutation_op = self._current_mutation_op
-        self._current_mutation_op = op
+        # A rootless schedule address is a legacy surface carrier, not an
+        # authorization to let replay re-sniff the raw path at every lookup.
+        # Normalize it once at this waist into the typed supplements
+        # compartment; retain ``op`` below only as the source-facing witness
+        # for the normalization finding.
+        replay_op = op
+        stamped_target: LegalAddress | None = None
+        if (
+            op.target.root is None
+            and op.target.path
+            and str(op.target.path[0][0]).casefold() == "schedule"
+        ):
+            stamped_target = dc_replace(op.target, root=UK_SUPPLEMENTS_ROOT)
+            replay_op = dc_replace(op, target=stamped_target)
+        self._current_mutation_op = replay_op
         # Reset the per-op declared-recovery carrier so a recovery retarget from a
         # prior op never leaks into this op's boundary. The recovery apply branches
         # (e.g. the missing-leaf REPLACE→INSERT lane) append the resolved write
@@ -432,12 +446,7 @@ class UKReplayExecutor(
             # supplements root once at the replay waist and retain the
             # normalization as a named finding; all later lookup, boundary,
             # receipt, and event paths consume the stamped address.
-            if (
-                op.target.root is None
-                and op.target.path
-                and str(op.target.path[0][0]).casefold() == "schedule"
-            ):
-                stamped_target = dc_replace(op.target, root=UK_SUPPLEMENTS_ROOT)
+            if stamped_target is not None:
                 self._uk_materialize_findings.append(
                     _append_uk_replay_adjudication(
                         None,
@@ -447,12 +456,9 @@ class UKReplayExecutor(
                             "with the typed supplements root before lookup."
                         ),
                         # Keep the legacy surface operation in downstream
-                        # diagnostics while carrying the typed supplements
-                        # address as the normalization witness.  Replay
-                        # lookup already treats a rootless schedule as the
-                        # supplements compartment; mutating ``op`` here
-                        # would rewrite every historical target string and
-                        # lose byte-compatible source-facing diagnostics.
+                        # diagnostics while replay consumes the typed
+                        # supplements address.  This is a one-time named
+                        # normalization, not a late path-kind authorization.
                         op=op,
                         detail=uk_replay_recovery_action_target_detail(
                             op,
@@ -464,15 +470,15 @@ class UKReplayExecutor(
                         ),
                     )
                 )
-            malformed_target = _uk_target_address_shape_error(op.target)
+            malformed_target = _uk_target_address_shape_error(replay_op.target)
             if malformed_target is not None:
                 append_uk_replay_malformed_target_address_adjudication(
                     self.adjudications_out,
-                    op=op,
+                    op=replay_op,
                     error=malformed_target,
                 )
                 return
-            malformed_selector = _malformed_selector_note(op)
+            malformed_selector = _malformed_selector_note(replay_op)
             if malformed_selector is not None:
                 _append_uk_replay_adjudication(
                     self.adjudications_out,
@@ -482,10 +488,10 @@ class UKReplayExecutor(
                         "selector provenance note is malformed; the generic "
                         "target path is not an authorized substitute."
                     ),
-                    op=op,
+                    op=replay_op,
                     detail=uk_replay_blocking_action_target_detail(
-                        op,
-                        op.target,
+                        replay_op,
+                        replay_op.target,
                         family="selector_provenance_decode",
                         reason=malformed_selector.reason,
                         selector_prefix=malformed_selector.prefix,
@@ -508,10 +514,10 @@ class UKReplayExecutor(
                         "statute metadata has a malformed typed field; target "
                         "resolution cannot safely select a jurisdiction lane."
                     ),
-                    op=op,
+                    op=replay_op,
                     detail=uk_replay_blocking_action_target_detail(
-                        op,
-                        op.target,
+                        replay_op,
+                        replay_op.target,
                         family="statute_metadata_decode",
                         reason=f"invalid_typed_shape:{metadata_field}_not_boolean",
                         metadata_field=metadata_field,
@@ -521,7 +527,7 @@ class UKReplayExecutor(
                     ),
                 )
                 return
-            malformed_fragment = _malformed_fragment_substitution_note(op)
+            malformed_fragment = _malformed_fragment_substitution_note(replay_op)
             if malformed_fragment is not None:
                 _append_uk_replay_adjudication(
                     self.adjudications_out,
@@ -531,10 +537,10 @@ class UKReplayExecutor(
                         "provenance carrier is malformed; no primary or fallback "
                         "text path may reinterpret it."
                     ),
-                    op=op,
+                    op=replay_op,
                     detail=uk_replay_blocking_action_target_detail(
-                        op,
-                        op.target,
+                        replay_op,
+                        replay_op.target,
                         family="fragment_substitution_provenance_decode",
                         reason=malformed_fragment.reason,
                         raw_note_preview=malformed_fragment.raw_preview,
@@ -544,7 +550,7 @@ class UKReplayExecutor(
                     ),
                 )
                 return
-            malformed_rewrite_witness = _malformed_rewrite_witness_note(op)
+            malformed_rewrite_witness = _malformed_rewrite_witness_note(replay_op)
             if malformed_rewrite_witness is not None:
                 _append_uk_replay_adjudication(
                     self.adjudications_out,
@@ -555,10 +561,10 @@ class UKReplayExecutor(
                         "may reinterpret the operation after its typed witness "
                         "disappears."
                     ),
-                    op=op,
+                    op=replay_op,
                     detail=uk_replay_blocking_action_target_detail(
-                        op,
-                        op.target,
+                        replay_op,
+                        replay_op.target,
                         family="rewrite_witness_provenance_decode",
                         carrier=malformed_rewrite_witness.carrier,
                         reason=malformed_rewrite_witness.reason,
@@ -569,12 +575,12 @@ class UKReplayExecutor(
                     ),
                 )
                 return
-            self._apply_op_with_context(op)
+            self._apply_op_with_context(replay_op)
         finally:
             self._current_mutation_op = previous_mutation_op
         if self.write_receipts_out is not None and before_snapshot is not None:
             after_snapshot = self.statute
-            receipt = emit_uk_op_receipt(before_snapshot, after_snapshot, op)
+            receipt = emit_uk_op_receipt(before_snapshot, after_snapshot, replay_op)
             if receipt is not None:
                 self.write_receipts_out.append(receipt)
 
@@ -694,7 +700,9 @@ class UKReplayExecutor(
             address=op.target,
         ):
             return
-        recovery_target = str(LegalAddress(path=physical_path))
+        recovery_target = str(
+            LegalAddress(path=physical_path, root=op.target.root)
+        )
         _append_uk_replay_adjudication(
             self.adjudications_out,
             kind=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
@@ -744,7 +752,7 @@ class UKReplayExecutor(
             address=target,
         ):
             return
-        recovery_target = str(LegalAddress(path=physical_path))
+        recovery_target = str(LegalAddress(path=physical_path, root=target.root))
         _append_uk_replay_adjudication(
             self.adjudications_out,
             kind=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,

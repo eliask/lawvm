@@ -371,15 +371,25 @@ def test_uk_replay_stamps_rootless_schedule_before_mutation() -> None:
         payload=_section("1", "new schedule"),
     )
     adjudications = []
+    mutation_events = []
+    write_receipts = []
     replayed = replay_uk_ops(
         before,
         [op],
         adjudications_out=adjudications,
+        mutation_events_out=mutation_events,
+        write_receipts_out=write_receipts,
         allow_oracle_alignment=False,
     )
     assert replayed.body.children[0].text == "body"
     assert replayed.supplements[0].children[0].text == "new schedule"
     assert all(item.kind != "uk_replay_schedule_root_stamped" for item in adjudications)
+    assert mutation_events[0].resolved_target_path == root_statute_tree_path(
+        (("schedule", "1"), ("section", "1")), root="supplements"
+    )
+    assert write_receipts[0].bound_target_path == root_statute_tree_path(
+        (("schedule", "1"), ("section", "1")), root="supplements"
+    )
 
 
 def test_uk_canonicalize_preserves_explicit_root_and_replay_rejects_mismatch() -> None:

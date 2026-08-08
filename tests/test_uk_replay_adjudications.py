@@ -4089,7 +4089,7 @@ def test_executor_blocks_schedule_descendant_body_root_fallback() -> None:
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_missing_schedule_branch_gap"
     assert classify_uk_replay_adjudication_bucket(adjudications[0].kind) == "source_shape"
-    assert adjudications[0].detail["target"] == "schedule:5A/part:1"
+    assert adjudications[0].detail["target"] == "@supplements schedule:5A/part:1"
     assert adjudications[0].detail["payload_kind"] == "part"
     assert adjudications[0].detail["payload_label"] == "Part 1"
     assert adjudications[0].detail["blocking"] is True
@@ -4198,7 +4198,7 @@ def test_executor_classifies_absent_child_repeal_under_present_parent() -> None:
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_absent_child_repeal_target_gap"
     assert classify_uk_replay_adjudication_bucket(adjudications[0].kind) == "source_shape"
-    assert adjudications[0].detail["target"] == "schedule:3A/paragraph:4/subparagraph:2/item:f"
+    assert adjudications[0].detail["target"] == "@supplements schedule:3A/paragraph:4/subparagraph:2/item:f"
     assert adjudications[0].detail["blocking"] is True
     assert adjudications[0].detail["strict_disposition"] == "block"
 
@@ -5730,17 +5730,17 @@ def test_executor_recovers_implicit_first_subparagraph_parent_text_patch() -> No
     assert paragraph.children[0].text == "a separate item"
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_implicit_first_subparagraph_parent_text_recovered"
-    assert adjudications[0].detail["target"] == "schedule:6/paragraph:43A/subparagraph:1"
-    assert adjudications[0].detail["recovery_target"] == "schedule:6/paragraph:43A"
+    assert adjudications[0].detail["target"] == "@supplements schedule:6/paragraph:43A/subparagraph:1"
+    assert adjudications[0].detail["recovery_target"] == "@supplements schedule:6/paragraph:43A"
     assert adjudications[0].detail["family"] == "target_resolution_recovery"
     assert adjudications[0].detail["blocking"] is False
     assert adjudications[0].detail["strict_disposition"] == "block"
     assert adjudications[0].detail["quirks_disposition"] == "apply"
     assert adjudications[0].detail["target_resolution"]["target_resolution_status"] == "recovered"
     assert adjudications[0].detail["target_resolution"]["source_target"] == (
-        "schedule:6/paragraph:43A/subparagraph:1"
+        "@supplements schedule:6/paragraph:43A/subparagraph:1"
     )
-    assert adjudications[0].detail["target_resolution"]["selected_target"] == "schedule:6/paragraph:43A"
+    assert adjudications[0].detail["target_resolution"]["selected_target"] == "@supplements schedule:6/paragraph:43A"
     assert adjudications[0].detail["target_resolution"]["scope_confidence"] == "fallback"
 
 
@@ -7420,7 +7420,7 @@ def test_executor_classifies_missing_schedule_range_gap_separately_from_repeal()
 
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_missing_schedule_range_gap"
-    assert adjudications[0].detail["target"] == "schedule:2"
+    assert adjudications[0].detail["target"] == "@supplements schedule:2"
     assert [schedule.label for schedule in statute.supplements] == ["1", "3"]
 
 
@@ -7454,7 +7454,7 @@ def test_executor_classifies_missing_schedule_range_gap_for_text_patch() -> None
 
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_missing_schedule_range_gap"
-    assert adjudications[0].detail["target"] == "schedule:2"
+    assert adjudications[0].detail["target"] == "@supplements schedule:2"
 
 
 def test_executor_classifies_missing_schedule_branch_gap_separately_from_repeal() -> None:
@@ -7484,7 +7484,7 @@ def test_executor_classifies_missing_schedule_branch_gap_separately_from_repeal(
 
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_missing_schedule_branch_gap"
-    assert adjudications[0].detail["target"] == "schedule:2/paragraph:1"
+    assert adjudications[0].detail["target"] == "@supplements schedule:2/paragraph:1"
     assert [schedule.label for schedule in statute.supplements] == ["1"]
 
 
@@ -7612,7 +7612,7 @@ def test_executor_classifies_existing_destination_for_supported_sibling_renumber
     adjudication = adjudications[0]
     assert adjudication.kind == "uk_replay_existing_target_conflict_gap"
     assert adjudication.detail["action"] == "renumber"
-    assert adjudication.detail["target"] == "schedule:26/paragraph:5"
+    assert adjudication.detail["target"] == "@supplements schedule:26/paragraph:5"
     assert adjudication.detail["destination"] == "@supplements schedule:26/paragraph:15"
     assert adjudication.detail["reason_code"] == "renumber_destination_target_present"
     assert adjudication.detail["family"] == "source_shape_gap"
@@ -8512,7 +8512,7 @@ def test_executor_records_schedule_root_label_malformed_target_gap() -> None:
 
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_malformed_target_schedule_root_label_gap"
-    assert adjudications[0].detail["target"] == "schedule:"
+    assert adjudications[0].detail["target"] == "@supplements schedule:"
 
 
 def test_executor_records_schedule_partition_target_gap() -> None:
@@ -8563,7 +8563,7 @@ def test_executor_records_schedule_partition_target_gap() -> None:
 
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_schedule_partition_part_target_gap"
-    assert adjudications[0].detail["target"] == "schedule:2/paragraph:80"
+    assert adjudications[0].detail["target"] == "@supplements schedule:2/paragraph:80"
     assert statute.supplements[0].children[0].children[0].text == "Partitioned paragraph."
 
 
@@ -8604,7 +8604,7 @@ def test_executor_records_schedule_paragraph_carrier_gap() -> None:
 
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_schedule_p1group_wrapper_carrier_gap"
-    assert adjudications[0].detail["target"] == "schedule:1/paragraph:1/subparagraph:3A"
+    assert adjudications[0].detail["target"] == "@supplements schedule:1/paragraph:1/subparagraph:3A"
 
 
 def test_executor_resolves_unlabeled_schedule_p1group_single_paragraph_child() -> None:
@@ -8667,8 +8667,8 @@ def test_executor_resolves_unlabeled_schedule_p1group_single_paragraph_child() -
     assert adjudications[0].detail["family"] == "target_resolution_recovery"
     target_resolution = adjudications[0].detail["target_resolution"]
     assert target_resolution["target_resolution_status"] == "recovered"
-    assert target_resolution["source_target"] == "schedule:1/paragraph:4/subparagraph:2B"
-    assert target_resolution["selected_target"] == "schedule:1/paragraph:4/subparagraph:2B"
+    assert target_resolution["source_target"] == "@supplements schedule:1/paragraph:4/subparagraph:2B"
+    assert target_resolution["selected_target"] == "@supplements schedule:1/paragraph:4/subparagraph:2B"
     assert target_resolution["scope_confidence"] == "explicit_source_with_context"
     assert target_resolution["target_candidates"][0]["wrapper_kind"] == "p1group"
 
@@ -8711,7 +8711,7 @@ def test_executor_keeps_ambiguous_unlabeled_schedule_p1group_blocked() -> None:
 
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_schedule_p1group_wrapper_carrier_gap"
-    assert adjudications[0].detail["target"] == "schedule:1/paragraph:1/subparagraph:3A"
+    assert adjudications[0].detail["target"] == "@supplements schedule:1/paragraph:1/subparagraph:3A"
 
 
 def test_executor_records_schedule_paragraph_absent_carrier_gap() -> None:
@@ -8751,7 +8751,7 @@ def test_executor_records_schedule_paragraph_absent_carrier_gap() -> None:
 
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_schedule_paragraph_carrier_gap"
-    assert adjudications[0].detail["target"] == "schedule:1/paragraph:1/subparagraph:3A"
+    assert adjudications[0].detail["target"] == "@supplements schedule:1/paragraph:1/subparagraph:3A"
 
 
 def test_executor_recovers_empty_descendant_text_patch_on_parent_text() -> None:
@@ -8804,8 +8804,8 @@ def test_executor_recovers_empty_descendant_text_patch_on_parent_text() -> None:
     assert item.text == "Flat parent text mentions section 59(2)(b)."
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_empty_descendant_parent_text_recovered"
-    assert adjudications[0].detail["target"] == "schedule:1/paragraph:1/item:d/item:i"
-    assert adjudications[0].detail["recovery_target"] == "schedule:1/paragraph:1/item:d"
+    assert adjudications[0].detail["target"] == "@supplements schedule:1/paragraph:1/item:d/item:i"
+    assert adjudications[0].detail["recovery_target"] == "@supplements schedule:1/paragraph:1/item:d"
     assert adjudications[0].detail["blocking"] is False
     assert adjudications[0].detail["strict_disposition"] == "block"
     assert adjudications[0].detail["quirks_disposition"] == "apply"
@@ -9594,7 +9594,7 @@ def test_executor_classifies_repeated_form_label_payload_shape_gap() -> None:
         if adjudication.kind == "uk_replay_repeated_form_label_payload_shape_gap"
     ]
     assert len(shape_adjudications) == 2
-    assert shape_adjudications[0].detail["target"] == "schedule:5A"
+    assert shape_adjudications[0].detail["target"] == "@supplements schedule:5A"
     assert shape_adjudications[0].detail["blocking"] is False
     assert shape_adjudications[0].detail["strict_disposition"] == "record"
     assert shape_adjudications[0].detail["quirks_disposition"] == "record"
@@ -9649,7 +9649,7 @@ def test_executor_records_schedule_unlabeled_paragraph_target_gap() -> None:
 
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_schedule_unlabeled_paragraph_target_gap"
-    assert adjudications[0].detail["target"] == "schedule:1/paragraph:1/subparagraph:2"
+    assert adjudications[0].detail["target"] == "@supplements schedule:1/paragraph:1/subparagraph:2"
     assert statute.supplements[0].children[0].children[0].text == "Unlabeled paragraph descendant."
 
 
@@ -9675,7 +9675,7 @@ def test_executor_records_annex_schedule_reference_gap() -> None:
 
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_annex_schedule_reference_gap"
-    assert adjudications[0].detail["target"] == "schedule:1"
+    assert adjudications[0].detail["target"] == "@supplements schedule:1"
 
 
 def test_executor_records_schedule_container_text_target_gap() -> None:
@@ -9720,7 +9720,7 @@ def test_executor_records_schedule_container_text_target_gap() -> None:
 
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_schedule_container_text_target_gap"
-    assert adjudications[0].detail["target"] == "schedule:1/part:2"
+    assert adjudications[0].detail["target"] == "@supplements schedule:1/part:2"
     assert statute.supplements[0].children[0].text == "Existing paragraph."
 
 

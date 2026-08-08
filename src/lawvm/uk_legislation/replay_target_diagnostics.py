@@ -752,7 +752,7 @@ class UKReplayTargetDiagnosticsMixin:
         leaf_kind, _ = path[-1]
         if str(leaf_kind or "").lower() != "paragraph":
             return None
-        parent_target = LegalAddress(path=path[:-1], special=None)
+        parent_target = LegalAddress(path=path[:-1], special=None, root=target.root)
         parent_node, _, _ = self._find_node_by_target(parent_target)
         if parent_node is None or str(getattr(parent_node, "kind", "") or "").lower() != "schedule":
             return None
@@ -788,7 +788,7 @@ class UKReplayTargetDiagnosticsMixin:
         path = tuple(getattr(target, "path", ()) or ())
         if len(path) < 2:
             return False
-        parent_target = LegalAddress(path=path[:-1], special=None)
+        parent_target = LegalAddress(path=path[:-1], special=None, root=target.root)
         parent_node, _, _ = self._find_node_by_target(parent_target)
         if parent_node is None:
             return False
@@ -809,7 +809,7 @@ class UKReplayTargetDiagnosticsMixin:
         leaf_kind = str(path[-1][0] or "").lower()
         if leaf_kind not in {"subsection", "paragraph", "subparagraph", "item", "point"}:
             return False
-        parent_target = LegalAddress(path=path[:-1], special=None)
+        parent_target = LegalAddress(path=path[:-1], special=None, root=target.root)
         parent_node, _, _ = self._find_node_by_target(parent_target)
         if parent_node is None or getattr(parent_node, "children", None):
             return False
