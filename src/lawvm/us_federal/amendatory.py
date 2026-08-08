@@ -167,6 +167,10 @@ RULE_REDESIGNATE_RANGE_ROMAN = "us_amend_redesignate_range_roman"
 # contextual parser below admits exactly one such parent and records this
 # witness on each emitted RENUMBER; plural/cross-product parents stay residual.
 RULE_REDESIGNATE_EXPLICIT_PARENT_CONTEXT = "us_amend_redesignate_explicit_parent_context"
+# Parenthetical ``(relating to ...)`` descriptors disambiguate named source
+# members but do not change their legal labels.  The normalizer is exact and
+# bounded; unrelated parentheticals remain part of the residual.
+RULE_REDESIGNATE_OPERAND_DESCRIPTOR = "us_amend_redesignate_operand_descriptor"
 # 'redesignating section 311 as section 312' — a single section-level renumber.
 # Section labels are bare numerals (no parentheses), unlike
 # subsection/paragraph/... labels which carry parens. Source witness: PL 108-177
@@ -3556,6 +3560,11 @@ _REDESIGNATE_DESIGNATION_CONTEXT_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.redesignate_designation_context",
 )
+_REDESIGNATE_OPERAND_DESCRIPTOR_RE = compile_classifier_regex(
+    r"\s+\(relating\x20to\x20[^()]{1,240}\)",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_operand_descriptor",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -4344,6 +4353,12 @@ def _explicit_redesignate_context(
         target=scoped_target,
         normalized_text=normalized,
     )
+
+
+def _strip_redesignate_operand_descriptors(raw_text: str) -> str:
+    """Remove bounded ``(relating to ...)`` labels from redesignation operands."""
+
+    return _REDESIGNATE_OPERAND_DESCRIPTOR_RE.sub(" ", raw_text)
 
 
 def _redesignate_pairs(raw_text: str, target: LegalAddress) -> tuple[tuple[LegalAddress, LegalAddress], ...] | None:
@@ -6275,6 +6290,7 @@ def _lower_instruction(
             else _redesignate_multi_kind_pairs(redesignate_text, address)
         )
         explicit_context_used = False
+        descriptor_used = False
         if (
             pair is None
             and section_pairs is None
@@ -6300,6 +6316,17 @@ def _lower_instruction(
                 elif contextual_pair_list is not None:
                     pair_list = contextual_pair_list
                     explicit_context_used = True
+            else:
+                descriptor_text = _strip_redesignate_operand_descriptors(redesignate_text)
+                if descriptor_text != redesignate_text:
+                    descriptor_range_pairs = _redesignate_range(descriptor_text, address)
+                    descriptor_pair_list = _redesignate_pairs(descriptor_text, address)
+                    if descriptor_range_pairs is not None:
+                        range_pairs = descriptor_range_pairs
+                        descriptor_used = True
+                    elif descriptor_pair_list is not None:
+                        pair_list = descriptor_pair_list
+                        descriptor_used = True
         if pair is not None:
             from_addr, to_addr = pair
             op = LegalOperation(
@@ -6499,6 +6526,8 @@ def _lower_instruction(
             extra_prov: list[str] = []
             if explicit_context_used:
                 extra_prov.append(RULE_REDESIGNATE_EXPLICIT_PARENT_CONTEXT)
+            if descriptor_used:
+                extra_prov.append(RULE_REDESIGNATE_OPERAND_DESCRIPTOR)
             if ordinal_present:
                 extra_prov.append(RULE_REDESIGNATE_ORDINAL_DROPPED)
             if compound_cut:

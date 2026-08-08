@@ -1551,6 +1551,7 @@ class TestAdversarialTimingUSAmendatoryFamily:
             _REDESIGNATE_BARE_LINEAGE_MODIFIER_RE,
             _REDESIGNATE_DESIGNATION_CONTEXT_RE,
             _REDESIGNATE_EXPLICIT_PARENT_RE,
+            _REDESIGNATE_OPERAND_DESCRIPTOR_RE,
         )
 
         # These residual-shape recognizers run only after the ordinary
@@ -1562,6 +1563,10 @@ class TestAdversarialTimingUSAmendatoryFamily:
             (
                 _REDESIGNATE_DESIGNATION_CONTEXT_RE,
                 " as designated by the amendment made by subparagraph (A), ",
+            ),
+            (
+                _REDESIGNATE_OPERAND_DESCRIPTOR_RE,
+                " (relating to limitations on subcontracting)",
             ),
         )
         for regex, fragment in cases:

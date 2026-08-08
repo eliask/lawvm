@@ -45,6 +45,7 @@ from lawvm.us_federal.amendatory import (
     DESIGNATION_ANCHOR_INSERT_FINDING_RULE_ID,
     RULE_REDESIGNATE_PAIRS,
     RULE_REDESIGNATE_EXPLICIT_PARENT_CONTEXT,
+    RULE_REDESIGNATE_OPERAND_DESCRIPTOR,
     RULE_REDESIGNATE_RANGE,
     RULE_REDESIGNATE_RANGE_CROSS_KIND,
     RULE_REDESIGNATE_RANGE_ROMAN,
@@ -3629,6 +3630,51 @@ def test_redesignate_multiple_parent_contexts_remains_unresolved():
     assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
 
 
+def test_redesignate_operand_relating_descriptors_are_not_labels():
+    # ``(relating to ...)`` parentheticals identify the source members but do
+    # not alter the labels owned by the pair parser.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t11/s101">Section 101 of title 11, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'subsections (k) (relating to limitations on subcontracting) and (l) '
+        '(relating to definitions) as subsections (l) and (m), respectively.'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    assert [
+        (str(op.target.leaf_label()), str(op.destination.leaf_label() if op.destination else ""))
+        for op in ops
+    ] == [("k", "l"), ("l", "m")]
+    assert all(
+        RULE_REDESIGNATE_OPERAND_DESCRIPTOR in op.provenance_tags
+        for op in ops
+    )
+
+
+def test_redesignate_unrecognized_parenthetical_descriptor_stays_residual():
+    # Only the witnessed ``relating to`` descriptor family is normalized; a
+    # nearby parenthetical with different semantics must not be erased to make
+    # a pair parser succeed.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t11/s101">Section 101 of title 11, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'subsections (k) (including limitations on subcontracting) and (l) '
+        '(including definitions) as subsections (l) and (m), respectively.'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
+
+
 def test_redesignate_range_with_adjusting_margins_suffix_lowers_normally():
     # 'redesignating subparagraphs (A) through (D) as clauses (a) through (d),
     # respectively, and adjusting the margins accordingly;' — the 'adjusting
@@ -3779,6 +3825,33 @@ def test_real_pl116_283_excerpt_lowers_explicit_parent_redesignation_scope():
     ]
     assert all(
         RULE_REDESIGNATE_EXPLICIT_PARENT_CONTEXT in op.provenance_tags
+        for op in ops
+    )
+
+
+def test_real_pl116_283_excerpt_lowers_operand_descriptor_redesignation():
+    # Exact USLM excerpt from PL 116-283 §862(b)(1)(C).  The parenthetical
+    # descriptions disambiguate subsections (k)/(l) but are not operands.
+    report = lower_plaw_amendatory(
+        _read("PLAW-116publ283-s862b1C.xml"),
+        proof_title="38",
+    )
+    instr = next(
+        i for i in report.instructions if i.instruction_id.endswith("/s862/b/1/C")
+    )
+    assert instr.instruction_status == us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    assert [
+        (str(op.target), str(op.destination))
+        for op in ops
+    ] == [
+        ("title:38/section:8127/subsection:k", "title:38/section:8127/subsection:l"),
+        ("title:38/section:8127/subsection:l", "title:38/section:8127/subsection:m"),
+    ]
+    assert all(
+        RULE_REDESIGNATE_OPERAND_DESCRIPTOR in op.provenance_tags
         for op in ops
     )
 

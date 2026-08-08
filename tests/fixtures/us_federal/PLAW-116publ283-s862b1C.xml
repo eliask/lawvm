@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pLaw xmlns="http://schemas.gpo.gov/xml/uslm"
+      xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <meta>
+    <dc:title>National Defense Authorization Act for Fiscal Year 2021</dc:title>
+    <docNumber>283</docNumber>
+    <approvedDate>2021-01-01</approvedDate>
+    <congress>116</congress>
+  </meta>
+  <main>
+    <section identifier="/us/pl/116/283/dA/tVIII/stE/s862">
+      <num value="862">SEC. 862. </num>
+      <heading>LIMITATIONS ON SUBCONTRACTING.</heading>
+      <subsection identifier="/us/pl/116/283/dA/tVIII/stE/s862/b">
+        <num value="b">(b) </num>
+        <heading>Conforming Amendments.—</heading>
+        <paragraph identifier="/us/pl/116/283/dA/tVIII/stE/s862/b/1">
+          <num value="1">(1) </num>
+          <chapeau>
+            Section 8127 of title 38, United States Code, is amended—
+          </chapeau>
+          <subparagraph identifier="/us/pl/116/283/dA/tVIII/stE/s862/b/1/C">
+            <num value="C">(C) </num>
+            <content>by <amendingAction type="redesignate">redesignating</amendingAction>
+              subsections (k) (relating to limitations on subcontracting) and
+              (l) (relating to definitions) as subsections (l) and (m), respectively;
+            </content>
+          </subparagraph>
+        </paragraph>
+      </subsection>
+    </section>
+  </main>
+</pLaw>
