@@ -279,6 +279,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "emits one nested RENUMBER per explicit pair and refuses mismatched or "
         "plural parent scopes."
     ),
+    "us_amend_redesignate_paired_parent_context": (
+        "A redesignation whose child, parent, and destination lists have equal "
+        "cardinality, with an explicit `(as so redesignated)` parent marker, is "
+        "paired by source order under each named parent; without that witness or "
+        "with mismatched counts the plural parent remains a typed residual."
+    ),
     "us_amend_redesignate_range_cross_kind": (
         "A 'redesignating <range> as <range>' instruction whose from/to kinds "
         "differ (e.g. paragraphs (1)-(6) as subparagraphs (A)-(F), or the "
@@ -1038,6 +1044,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_redesignate_explicit_parent_context": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_operand_descriptor": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_compound_chain": US_CONFIDENCE_HEURISTIC,
+    "us_amend_redesignate_paired_parent_context": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_table": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_range_roman": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_section": US_CONFIDENCE_HEURISTIC,

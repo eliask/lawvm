@@ -179,6 +179,11 @@ RULE_REDESIGNATE_OPERAND_DESCRIPTOR = "us_amend_redesignate_operand_descriptor"
 # refuses the chain unless the singular ``such <kind> (label)`` parent agrees
 # with the first destination.
 RULE_REDESIGNATE_COMPOUND_CHAIN = "us_amend_redesignate_compound_chain"
+# A paired-parent list such as ``clauses (i) and (ii) of paragraphs (1) and
+# (2) (as so redesignated)`` is admitted only when the child, parent, and
+# destination lists have equal cardinality.  The explicit parenthetical is the
+# source witness that the parent list is pairwise, not a cross-product.
+RULE_REDESIGNATE_PAIRED_PARENT_CONTEXT = "us_amend_redesignate_paired_parent_context"
 # 'redesignating section 311 as section 312' — a single section-level renumber.
 # Section labels are bare numerals (no parentheses), unlike
 # subsection/paragraph/... labels which carry parens. Source witness: PL 108-177
@@ -3584,6 +3589,31 @@ _REDESIGNATE_SUCH_PARENT_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.redesignate_such_parent",
 )
+_REDESIGNATE_PAIRED_PARENT_HEAD_RE = compile_classifier_regex(
+    rf"redesignating\s+(?P<child_kind>{_KIND_WORDS})s?\s+",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_paired_parent_head",
+)
+_REDESIGNATE_PAIRED_PARENT_OF_RE = compile_classifier_regex(
+    rf"\s+of\s+(?P<parent_kind>{_KIND_WORDS})s?\s+",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_paired_parent_of",
+)
+_REDESIGNATE_PAIRED_PARENT_AS_RE = compile_classifier_regex(
+    r"\s+\(as\x20so\x20redesignated\)\s+as\s+",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_paired_parent_marker",
+)
+_REDESIGNATE_PAIRED_PARENT_DESTINATION_HEAD_RE = compile_classifier_regex(
+    rf"^(?P<destination_kind>{_KIND_WORDS})s?\s+",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_paired_parent_destination_head",
+)
+_REDESIGNATE_PAIRED_PARENT_RESPECTIVELY_RE = compile_classifier_regex(
+    r"\brespectively\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_paired_parent_respectively",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -4372,6 +4402,145 @@ def _explicit_redesignate_context(
         target=scoped_target,
         normalized_text=normalized,
     )
+
+
+def _redesignate_label_list(raw_text: str) -> tuple[str, ...] | None:
+    """Parse a comma/``and``-separated parenthesised label list.
+
+    The existing redesignation regexes own their legacy list grammar.  This
+    small scanner is used by the paired-parent recognizer so its three list
+    spans can be validated independently without introducing a second
+    backtracking-heavy full-sentence regex.
+    """
+    matches = tuple(_SEGMENT_RE.finditer(raw_text))
+    if len(matches) < 2 or raw_text[: matches[0].start()].strip():
+        return None
+    for previous, current in zip(matches, matches[1:], strict=False):
+        separator = raw_text[previous.end() : current.start()].strip().casefold()
+        if separator not in {",", ",and", ", and", "and"}:
+            return None
+    if raw_text[matches[-1].end() :].strip():
+        return None
+    return tuple(match.group(1) for match in matches)
+
+
+def _redesignate_paired_parent_shape_present(raw_text: str) -> bool:
+    """Route an explicit paired-parent surface into its typed parser only.
+
+    This is a prefilter, not replay authority.  It prevents the legacy generic
+    pair normalizer from stripping the parent phrase and accidentally treating
+    parent labels as child labels when the paired-parent parser later rejects a
+    malformed count or list separator.
+    """
+    normalized = _strip_indenting_suffix(raw_text)
+    head = _REDESIGNATE_PAIRED_PARENT_HEAD_RE.search(normalized)
+    if head is None:
+        return False
+    of_matches = tuple(
+        _REDESIGNATE_PAIRED_PARENT_OF_RE.finditer(normalized, head.end())
+    )
+    if len(of_matches) != 1:
+        return False
+    marker_matches = tuple(
+        _REDESIGNATE_PAIRED_PARENT_AS_RE.finditer(
+            normalized, of_matches[0].end()
+        )
+    )
+    if len(marker_matches) != 1:
+        return False
+    return (
+        _redesignate_label_list(
+            normalized[of_matches[0].end() : marker_matches[0].start()]
+        )
+        is not None
+    )
+
+
+def _redesignate_paired_parent_context(
+    raw_text: str, target: LegalAddress
+) -> tuple[tuple[LegalAddress, LegalAddress], ...] | None:
+    """Parse equal-sized child/parent/destination redesignation lists.
+
+    The parent list is paired by source order with the child and destination
+    lists.  This lane requires the enacted ``(as so redesignated)`` marker
+    immediately after the parent list; without that witness a plural parent
+    remains unresolved rather than being treated as a guessed cross-product.
+    """
+    normalized = _strip_indenting_suffix(raw_text)
+    head = _REDESIGNATE_PAIRED_PARENT_HEAD_RE.search(normalized)
+    if head is None:
+        return None
+
+    of_matches = tuple(
+        _REDESIGNATE_PAIRED_PARENT_OF_RE.finditer(normalized, head.end())
+    )
+    if len(of_matches) != 1:
+        return None
+    of_match = of_matches[0]
+    marker_matches = tuple(
+        _REDESIGNATE_PAIRED_PARENT_AS_RE.finditer(normalized, of_match.end())
+    )
+    if len(marker_matches) != 1:
+        return None
+    marker = marker_matches[0]
+    destination_text = normalized[marker.end() :].lstrip()
+    destination_head = _REDESIGNATE_PAIRED_PARENT_DESTINATION_HEAD_RE.match(
+        destination_text
+    )
+    if destination_head is None:
+        return None
+    respectively_matches = tuple(
+        _REDESIGNATE_PAIRED_PARENT_RESPECTIVELY_RE.finditer(
+            destination_text, destination_head.end()
+        )
+    )
+    if len(respectively_matches) != 1:
+        return None
+    respectively = respectively_matches[0]
+    trailing = destination_text[respectively.end() :].strip()
+    if trailing not in {"", ".", ",", ";", "and", ". and", ", and", "; and"}:
+        return None
+
+    child_labels = _redesignate_label_list(
+        normalized[head.end() : of_match.start()]
+    )
+    parent_labels = _redesignate_label_list(
+        normalized[of_match.end() : marker.start()]
+    )
+    destination_label_text = destination_text[
+        destination_head.end() : respectively.start()
+    ].rstrip()
+    if destination_label_text.endswith(","):
+        destination_label_text = destination_label_text[:-1].rstrip()
+    destination_labels = _redesignate_label_list(destination_label_text)
+    if child_labels is None or parent_labels is None or destination_labels is None:
+        return None
+    if (
+        len(child_labels) < 2
+        or len(child_labels) != len(parent_labels)
+        or len(child_labels) != len(destination_labels)
+    ):
+        return None
+    child_kind = head.group("child_kind").lower()
+    parent_kind = of_match.group("parent_kind").lower()
+    destination_kind = destination_head.group("destination_kind").lower()
+    pairs: list[tuple[LegalAddress, LegalAddress]] = []
+    for child_label, parent_label, destination_label in zip(
+        child_labels,
+        parent_labels,
+        destination_labels,
+        strict=True,
+    ):
+        parent_path = (*target.path, (parent_kind, parent_label))
+        pairs.append(
+            (
+                LegalAddress(path=(*parent_path, (child_kind, child_label))),
+                LegalAddress(
+                    path=(*parent_path, (destination_kind, destination_label))
+                ),
+            )
+        )
+    return tuple(pairs)
 
 
 def _strip_redesignate_operand_descriptors(raw_text: str) -> str:
@@ -6312,24 +6481,37 @@ def _lower_instruction(
         #    so it doesn't silently disappear (§1.8).
         ordinal_present = _ORDINAL_TIEBREAKER_DETECT_RE.search(raw_text) is not None
         redesignate_text, compound_cut = _extract_redesignate_prefix(raw_text)
-        pair = _redesignate_destination(redesignate_text, address)
+        paired_parent_shape = _redesignate_paired_parent_shape_present(redesignate_text)
+        pair = (
+            None
+            if paired_parent_shape
+            else _redesignate_destination(redesignate_text, address)
+        )
         section_pairs = (
-            None if pair is not None else _redesignate_section_renumber(redesignate_text, address)
+            None
+            if paired_parent_shape or pair is not None
+            else _redesignate_section_renumber(redesignate_text, address)
         )
         chapter_pair = (
             None
-            if (pair is not None or section_pairs is not None)
+            if (paired_parent_shape or pair is not None or section_pairs is not None)
             else _redesignate_chapter_renumber(redesignate_text, address)
         )
         such_pair = (
             None
-            if (pair is not None or section_pairs is not None or chapter_pair is not None)
+            if (
+                paired_parent_shape
+                or pair is not None
+                or section_pairs is not None
+                or chapter_pair is not None
+            )
             else _redesignate_such_renumber(redesignate_text, address)
         )
         range_pairs = (
             None
             if (
-                pair is not None
+                paired_parent_shape
+                or pair is not None
                 or section_pairs is not None
                 or chapter_pair is not None
                 or such_pair is not None
@@ -6339,7 +6521,8 @@ def _lower_instruction(
         pair_list = (
             None
             if (
-                pair is not None
+                paired_parent_shape
+                or pair is not None
                 or section_pairs is not None
                 or chapter_pair is not None
                 or such_pair is not None
@@ -6350,7 +6533,8 @@ def _lower_instruction(
         multi_kind_pairs = (
             None
             if (
-                pair is not None
+                paired_parent_shape
+                or pair is not None
                 or section_pairs is not None
                 or chapter_pair is not None
                 or such_pair is not None
@@ -6358,6 +6542,11 @@ def _lower_instruction(
                 or pair_list is not None
             )
             else _redesignate_multi_kind_pairs(redesignate_text, address)
+        )
+        paired_parent_pairs = (
+            None
+            if not paired_parent_shape
+            else _redesignate_paired_parent_context(redesignate_text, address)
         )
         compound_chain_pairs = (
             None
@@ -6369,6 +6558,7 @@ def _lower_instruction(
                 or range_pairs is not None
                 or pair_list is not None
                 or multi_kind_pairs is not None
+                or paired_parent_pairs is not None
             )
             else _redesignate_compound_chain(redesignate_text, address)
         )
@@ -6382,7 +6572,9 @@ def _lower_instruction(
             and range_pairs is None
             and pair_list is None
             and multi_kind_pairs is None
+            and paired_parent_pairs is None
             and compound_chain_pairs is None
+            and not paired_parent_shape
         ):
             explicit_context = _explicit_redesignate_context(redesignate_text, address)
             if explicit_context is not None:
@@ -6555,6 +6747,27 @@ def _lower_instruction(
                 else:
                     extra_ops.append(node_op)
             witness_rule_id = RULE_REDESIGNATE_MULTI_KIND_PAIRS
+        elif paired_parent_pairs is not None:
+            # Equal-sized child, parent, and destination lists are paired by
+            # source order.  The recognizer requires the enacted ``as so
+            # redesignated`` parenthetical as proof that this is not a
+            # cross-product scope.
+            for idx, (from_addr, to_addr) in enumerate(paired_parent_pairs):
+                node_op = LegalOperation(
+                    op_id=f"{instruction_id}#pp{idx}",
+                    sequence=sequence,
+                    action=StructuralAction.RENUMBER,
+                    target=from_addr,
+                    destination=to_addr,
+                    source=source,
+                    witness_rule_id=RULE_REDESIGNATE_PAIRED_PARENT_CONTEXT,
+                    provenance_tags=("us_amendatory", f"target_resolution:{resolution_status}", *_metadata_provenance),
+                )
+                if op is None:
+                    op = node_op
+                else:
+                    extra_ops.append(node_op)
+            witness_rule_id = RULE_REDESIGNATE_PAIRED_PARENT_CONTEXT
         elif compound_chain_pairs is not None:
             # A two-stage chain first relabels a pair of siblings and then
             # relabels an equal-sized pair of children under the first new
