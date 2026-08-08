@@ -2829,3 +2829,15 @@ ordinal and retains ancestor witnesses.  Production heading compilation,
 source-carried child text, and numbered schedule-entry regressions cover the
 rooted/ordinal-preservation boundary; no fallback routing or new replay
 authority is introduced.
+
+### v223 rootless schedule targets are stamped before replay (2026-08-08)
+
+The UK replay waist now treats a schedule-shaped `LegalAddress` with no
+explicit root as a legacy surface carrier only.  It creates one typed
+`root="supplements"` operation before target validation, lookup, mutation,
+receipt, and event production; the original rootless address survives only as
+the source-facing normalization witness.  This prevents a later lookup from
+re-authorizing a raw path-kind sniff, and rooted recovery helpers carry the same
+compartment through their parent targets.  Production replay regressions prove
+the schedule mutates, body state stays unchanged, and mutation events/receipts
+use the supplements coordinate.
