@@ -6,9 +6,10 @@ Covers the four deliverable-4 contracts:
   - the loader buckets authored claims by kind onto the ``compile_ops_for_statute``
     opt-in parameters;
   - an empty store ⇒ replay is byte-unchanged (all opt-in kwargs are ``None``);
-  - a loaded VALID claim flows through ``compile_ops_for_statute`` and takes
-    effect, while an INVALID stored claim is rejected by the validator (recorded,
-    never silently applied).
+  - a loaded VALID claim flows through ``compile_ops_for_statute`` and is
+    validated while its unsupported generic carrier stays evidence-only, while
+    an INVALID stored claim is rejected by the validator (recorded, never
+    silently applied).
 
 The compile-flow tests monkeypatch the effects/archive surfaces so they are
 deterministic and corpus-independent, mirroring
@@ -489,15 +490,22 @@ def test_loaded_valid_claim_flows_through_compile_ops(
         effect_diagnostics_out=diags,
         **loaded.compile_kwargs(),
     )
-    # The validated claim emits its OWN insert op (claim-gated, tagged with the
-    # appropriate-place op-id suffix) through the loader-fed param.
-    assert _claim_insert_op_ids(ops), "loaded valid claim should emit a claim insert op"
+    # The stored fixture uses the generic list/entry carrier.  It is a valid
+    # evidence claim, but that shape has no typed UK replay selector, so the
+    # loader-fed production path must retain the validation and withhold the
+    # phantom operation rather than smuggling an unsupported address into replay.
+    assert not _claim_insert_op_ids(ops)
     validated = [
         d
         for d in diags
         if d.get("rule_id") == "uk_appropriate_place_claim_validated"
     ]
     assert validated, "validator should record a PASS for the loaded claim"
+    assert any(
+        d.get("rule_id")
+        == "uk_appropriate_place_insert_withheld_unsupported_container"
+        for d in diags
+    )
 
 
 def test_empty_store_compile_is_byte_unchanged(
