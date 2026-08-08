@@ -1011,6 +1011,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # QA3 A7 expression-aware certificate subject design carrier: v1 subject.expression
         # (derived expression_id), versioned-successor schema, parallel-claim composition.
         "test_core_certificate_subject.py",
+        # Packet §4/§5 expected-expression policy: sparse predicate rules, typed
+        # AuthorityCitation ("no citation, no policy"), role/effect/status orthogonal,
+        # conflict algebra fails closed, strict gated on approval, claim-scoped blocking.
+        "test_expression_policy.py",
         "test_fi_branch_graph_parser.py",
         "test_fi_bitemporal.py",
         "test_branch_projection.py",

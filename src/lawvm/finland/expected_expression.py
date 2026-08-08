@@ -1,72 +1,227 @@
-"""Finland expected-expression policy registry (QA3 §5).
+"""Finland expected-expression policy registry (QA3 §5 / packet §3, §6).
 
-QA3 splits the old combined ``ExpectedExpressionPolicy`` into a policy RULE and an
-evaluated RESULT, and moves the rule into a jurisdiction policy registry — the legal
-policy itself is research (Constitution §79 + Finlex publication practice); core
-hosts only the generic expression identity, never jurisdiction defaults.
+Seeds ONLY the clearly-supported rules the packet ruling allows (§3 table, §12
+item 6): the current-constitution authentic-act rule, the 1919-regime enacted
+rule, the parliamentary-submission rules under both regimes, and the modern
+Statute-Book publication rule. Everything else defaults to ``unknown``.
 
-Two types:
+Rules are seeded at ``reviewed`` status — NOT ``approved_for_strict``. Strict
+activation requires Finnish public-law/language-law review to approve each rule
+(packet §12 item 8); until then strict evaluation finds no binding rule and the
+cell is ``unknown`` (a typed residual, never a silent pass).
 
-* ``ExpectedExpressionRule`` — one versioned, sourced rule (which work kinds, in
-  which periods, under which special regimes or source roles, expect which
-  languages). ``expected_languages`` is REQUIRED (no Finland default).
-* ``ExpressionExpectationResult`` — the evaluation of ONE work against a rule for
-  ONE language, with a terminal status.
+Legal effective intervals are half-open ``[valid_from, valid_until)`` anchored
+to the constitutional effective dates:
+  * 1919 Constitution (Suomen hallitusmuoto 1919/94) in force from 1919-07-17;
+  * current Constitution (1999/731) in force from 2000-03-01.
+
+Authorities: Constitution §79(4) + HE 192/2024 (interpretive equality of the
+FI/SV Act texts); 1919 Constitution §22; Constitution §51; Statute Book Act
+2000/188 §§2, 11.
 """
 from __future__ import annotations
 
 import datetime as _dt
-from dataclasses import dataclass
-from enum import StrEnum
 from typing import Optional
 
 from lawvm.core.expression_account import LanguageTag
+from lawvm.core.expression_policy import (
+    AuthorityCitation,
+    AuthorityKind,
+    EffectiveWithinPredicate,
+    ExpressionRequirementRule,
+    LegalReviewStatus,
+    RequirementEffect,
+    WorkKindPredicate,
+)
+
+#: Legal effective boundaries of the constitutional regimes.
+_1919_CONSTITUTION_FROM = _dt.date(1919, 7, 17)
+_CURRENT_CONSTITUTION_FROM = _dt.date(2000, 3, 1)
+
+_FI = LanguageTag(value="fi")
+_SV = LanguageTag(value="sv")
+_FI_SV = frozenset({_FI, _SV})
 
 
-class ExpectedExpressionStatus(StrEnum):
-    """Terminal status for one (work, source role) × expected-language cell."""
+def _citation(
+    authority_work_id: str,
+    provision_locator: str,
+    kind: AuthorityKind,
+    proposition: str,
+    effective_from: Optional[_dt.date] = None,
+) -> AuthorityCitation:
+    return AuthorityCitation(
+        authority_work_id=authority_work_id,
+        provision_locator=provision_locator,
+        authority_kind=kind,
+        proposition_supported=proposition,
+        effective_from=effective_from,
+    )
 
-    EXPECTED_AND_PRESENT = "expected_and_present"
-    EXPECTED_KEEPER_MISSING = "expected_keeper_missing"
-    EXPECTED_ARCHIVE_MISSING = "expected_archive_missing"
-    NOT_EXPECTED_UNDER_POLICY = "not_expected_under_policy"
-    REQUIREMENT_UNKNOWN = "requirement_unknown"
-    UNSUPPORTED_WORK_KIND = "unsupported_work_kind"
+
+#: The Finland seed registry — reviewed, awaiting legal approval for strict.
+FINLAND_EXPRESSION_RULES: tuple[ExpressionRequirementRule, ...] = (
+    ExpressionRequirementRule(
+        rule_id="fi.act.current.authentic",
+        policy_version="fi.expression.v1",
+        jurisdiction="fi",
+        work_kind="act",
+        valid_from=_CURRENT_CONSTITUTION_FROM,
+        expression_role="authentic_enacted_text",
+        requirement_effect=RequirementEffect.REQUIRE.value,
+        languages=_FI_SV,
+        match_predicates=(
+            WorkKindPredicate("act"),
+            EffectiveWithinPredicate(_CURRENT_CONSTITUTION_FROM, None),
+        ),
+        authority_citations=(
+            _citation(
+                "fi:act:731/1999",
+                "79(4)",
+                AuthorityKind.CONSTITUTIONAL_TEXT,
+                "Acts are enacted and published in Finnish and Swedish.",
+                effective_from=_CURRENT_CONSTITUTION_FROM,
+            ),
+            _citation(
+                "fi:he:192/2024",
+                "interpretive-material",
+                AuthorityKind.OFFICIAL_PREPARATORY_MATERIAL,
+                "The Finnish and Swedish Act texts are equal; the Swedish text is an "
+                "authentic and enforceable legal text, not a mere translation.",
+            ),
+        ),
+        legal_review_status=LegalReviewStatus.REVIEWED.value,
+    ),
+    ExpressionRequirementRule(
+        rule_id="fi.act.1919.enacted",
+        policy_version="fi.expression.v1",
+        jurisdiction="fi",
+        work_kind="act",
+        valid_from=_1919_CONSTITUTION_FROM,
+        valid_until=_CURRENT_CONSTITUTION_FROM,
+        expression_role="authentic_enacted_text",
+        requirement_effect=RequirementEffect.REQUIRE.value,
+        languages=_FI_SV,
+        match_predicates=(
+            WorkKindPredicate("act"),
+            EffectiveWithinPredicate(_1919_CONSTITUTION_FROM, _CURRENT_CONSTITUTION_FROM),
+        ),
+        authority_citations=(
+            _citation(
+                "fi:act:94/1919",
+                "22",
+                AuthorityKind.CONSTITUTIONAL_TEXT,
+                "Laws and decrees are issued in Finnish and Swedish.",
+                effective_from=_1919_CONSTITUTION_FROM,
+            ),
+        ),
+        legal_review_status=LegalReviewStatus.REVIEWED.value,
+    ),
+    ExpressionRequirementRule(
+        rule_id="fi.govproposal.current.submission",
+        policy_version="fi.expression.v1",
+        jurisdiction="fi",
+        work_kind="government_proposal",
+        valid_from=_CURRENT_CONSTITUTION_FROM,
+        expression_role="parliamentary_submission",
+        requirement_effect=RequirementEffect.REQUIRE.value,
+        languages=_FI_SV,
+        match_predicates=(
+            WorkKindPredicate("government_proposal"),
+            EffectiveWithinPredicate(_CURRENT_CONSTITUTION_FROM, None),
+        ),
+        authority_citations=(
+            _citation(
+                "fi:act:731/1999",
+                "51",
+                AuthorityKind.CONSTITUTIONAL_TEXT,
+                "Government proposals are submitted in Finnish and Swedish.",
+                effective_from=_CURRENT_CONSTITUTION_FROM,
+            ),
+        ),
+        legal_review_status=LegalReviewStatus.REVIEWED.value,
+    ),
+    ExpressionRequirementRule(
+        rule_id="fi.govproposal.1919.submission",
+        policy_version="fi.expression.v1",
+        jurisdiction="fi",
+        work_kind="government_proposal",
+        valid_from=_1919_CONSTITUTION_FROM,
+        valid_until=_CURRENT_CONSTITUTION_FROM,
+        expression_role="parliamentary_submission",
+        requirement_effect=RequirementEffect.REQUIRE.value,
+        languages=_FI_SV,
+        match_predicates=(
+            WorkKindPredicate("government_proposal"),
+            EffectiveWithinPredicate(_1919_CONSTITUTION_FROM, _CURRENT_CONSTITUTION_FROM),
+        ),
+        authority_citations=(
+            _citation(
+                "fi:act:94/1919",
+                "22",
+                AuthorityKind.CONSTITUTIONAL_TEXT,
+                "Government proposals and parliamentary communications are issued in "
+                "Finnish and Swedish.",
+                effective_from=_1919_CONSTITUTION_FROM,
+            ),
+        ),
+        legal_review_status=LegalReviewStatus.REVIEWED.value,
+    ),
+    ExpressionRequirementRule(
+        rule_id="fi.statute_book.current.publication",
+        policy_version="fi.expression.v1",
+        jurisdiction="fi",
+        work_kind="act",
+        valid_from=_CURRENT_CONSTITUTION_FROM,
+        expression_role="mandatory_publication_text",
+        requirement_effect=RequirementEffect.REQUIRE.value,
+        languages=_FI_SV,
+        match_predicates=(
+            WorkKindPredicate("act"),
+            EffectiveWithinPredicate(_CURRENT_CONSTITUTION_FROM, None),
+        ),
+        authority_citations=(
+            _citation(
+                "fi:act:188/2000",
+                "2;11",
+                AuthorityKind.PRIMARY_LEGISLATION,
+                "Acts, presidential/government decrees and covered ministry decrees are "
+                "published in the Statute Book in Finnish and Swedish.",
+            ),
+        ),
+        legal_review_status=LegalReviewStatus.REVIEWED.value,
+    ),
+)
 
 
-@dataclass(frozen=True, slots=True)
-class ExpectedExpressionRule:
-    """A versioned, sourced policy rule. The legal authority backs each rule.
+def evaluate_finland_expression(
+    *,
+    work_id: str,
+    work_kind: str,
+    work_subkind: Optional[str],
+    work_date: _dt.date,
+    expression_role: str,
+    language: LanguageTag,
+    source_presence_status: str,
+    strict: bool = False,
+) -> object:
+    """Evaluate one Finland work cell against the seed registry.
 
-    ``expected_languages`` is REQUIRED — a rule must say what it expects; core
-    must not guess a jurisdiction default. ``legal_authority_refs`` names the
-    source (Constitution section, Finlex practice note, review record) supporting
-    the expectation.
+    Thin facade over the generic evaluator with the Finland registry. Returns an
+    ``ExpressionRequirementResult``.
     """
+    from lawvm.core.expression_policy import evaluate_requirements
 
-    rule_id: str
-    jurisdiction: str
-    work_kind: str
-    issuance_period: Optional[tuple[_dt.date, _dt.date]] = None
-    special_legal_regime: Optional[str] = None
-    source_role: Optional[str] = None
-    expected_languages: frozenset[LanguageTag] = frozenset()
-    legal_authority_refs: tuple[str, ...] = ()
-
-    def __post_init__(self) -> None:
-        if not self.rule_id:
-            raise ValueError("ExpectedExpressionRule.rule_id must be non-empty")
-        if not self.expected_languages:
-            raise ValueError("ExpectedExpressionRule.expected_languages must be non-empty (no defaults)")
-
-
-@dataclass(frozen=True, slots=True)
-class ExpressionExpectationResult:
-    """Evaluation of one work against one rule for one language — a terminal cell."""
-
-    rule_id: str
-    work_id: str
-    language: LanguageTag
-    source_role: str
-    status: ExpectedExpressionStatus
-    evidence_refs: tuple[str, ...] = ()
+    return evaluate_requirements(
+        FINLAND_EXPRESSION_RULES,
+        work_id=work_id,
+        jurisdiction="fi",
+        work_kind=work_kind,
+        work_subkind=work_subkind,
+        work_date=work_date,
+        expression_role=expression_role,
+        language=language,
+        source_presence_status=source_presence_status,
+        strict=strict,
+    )

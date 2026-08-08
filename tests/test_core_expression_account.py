@@ -58,11 +58,7 @@ from lawvm.finland.language import (
     finlex_language_to_tag,
     language_tag_to_finlex,
 )
-from lawvm.finland.expected_expression import (
-    ExpectedExpressionRule,
-    ExpectedExpressionStatus,
-    ExpressionExpectationResult,
-)
+from lawvm.finland.expected_expression import FINLAND_EXPRESSION_RULES
 
 
 def _work(sid: str = "2004/301") -> LegalWorkRef:
@@ -286,22 +282,19 @@ def test_binding_invariants() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Policy rule vs result, no strong defaults (Finland registry)
+# Policy registry seeds, no strong defaults (Finland)
 # ---------------------------------------------------------------------------
 
 
-def test_policy_rule_requires_explicit_languages() -> None:
-    rule = ExpectedExpressionRule(
-        rule_id="fi.act.2000", jurisdiction="fi", work_kind="act",
-        expected_languages=frozenset({LanguageTag(value="fi"), LanguageTag(value="sv")}),
-        legal_authority_refs=("constitution-s79",),
-    )
-    assert LanguageTag(value="sv") in rule.expected_languages
-    with pytest.raises(ValueError):
-        ExpectedExpressionRule(rule_id="x", jurisdiction="fi", work_kind="act")  # no languages
-    result = ExpressionExpectationResult(
-        rule_id="fi.act.2000", work_id="fi:act:688/2012",
-        language=LanguageTag(value="sv"), source_role="original",
-        status=ExpectedExpressionStatus.EXPECTED_AND_PRESENT,
-    )
-    assert result.status is ExpectedExpressionStatus.EXPECTED_AND_PRESENT
+def test_policy_registry_seeded_with_reviewed_rules() -> None:
+    # Every seeded rule is authority-backed and carries explicit FI/SV languages.
+    assert len(FINLAND_EXPRESSION_RULES) >= 4
+    for rule in FINLAND_EXPRESSION_RULES:
+        assert rule.languages == frozenset({LanguageTag(value="fi"), LanguageTag(value="sv")})
+        assert rule.authority_citations, "every policy rule must carry an AuthorityCitation"
+    assert {r.rule_id for r in FINLAND_EXPRESSION_RULES} >= {
+        "fi.act.current.authentic",
+        "fi.act.1919.enacted",
+        "fi.govproposal.current.submission",
+        "fi.statute_book.current.publication",
+    }
