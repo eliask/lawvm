@@ -64,7 +64,13 @@ def _canonicalize_uk_operation_address_aliases(op: LegalOperation) -> LegalOpera
     target = _canonicalize_uk_address_aliases(op.target)
     anchor = _canonicalize_uk_address_aliases(op.anchor)
     destination = _canonicalize_uk_address_aliases(op.destination)
-    if target is op.target and anchor is op.anchor and destination is op.destination:
+    move_destination = _canonicalize_uk_address_aliases(op.move_destination)
+    if (
+        target is op.target
+        and anchor is op.anchor
+        and destination is op.destination
+        and move_destination is op.move_destination
+    ):
         return op
 
     provenance_tags = op.provenance_tags
@@ -76,6 +82,7 @@ def _canonicalize_uk_operation_address_aliases(op: LegalOperation) -> LegalOpera
         target=target if target is not None else op.target,
         anchor=anchor,
         destination=destination,
+        move_destination=move_destination,
         provenance_tags=provenance_tags,
     )
 

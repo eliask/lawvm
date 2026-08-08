@@ -9203,6 +9203,32 @@ def test_prepare_point_alias_preserves_address_root_and_ordinals() -> None:
     assert "uk_address_alias:point_to_item" in prepared.accepted_ops[0].provenance_tags
 
 
+def test_prepare_point_alias_preserves_move_destination_carrier() -> None:
+    move_destination = LegalAddress(
+        path=(("schedule", "1"), ("point", "ii")),
+        ordinals=((1, 4),),
+        root="supplements",
+    )
+    op = LegalOperation(
+        op_id="uk_test_point_move_destination_alias",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        move_destination=move_destination,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="replacement"),
+        source=_source(),
+    )
+
+    prepared = _prepare_replay_uk_ops([op])
+
+    prepared_move_destination = prepared.accepted_ops[0].move_destination
+    assert prepared_move_destination is not None
+    assert prepared_move_destination.path == (("schedule", "1"), ("item", "ii"))
+    assert prepared_move_destination.ordinals == ((1, 4),)
+    assert prepared_move_destination.root == "supplements"
+    assert "uk_address_alias:point_to_item" in prepared.accepted_ops[0].provenance_tags
+
+
 def test_prepare_replay_uk_ops_canonicalizes_point_alias_before_overlap_classification() -> None:
     statute = IRStatute(
         statute_id="ukpga/2000/1",
