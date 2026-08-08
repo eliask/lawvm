@@ -2816,3 +2816,16 @@ compartment.  The production replay regression canonicalizes an explicit body
 schedule target, proves the statute is unchanged, and asserts the typed
 root-mismatch adjudication; rootless schedules retain their existing
 supplements routing.
+
+### v222 target refinements preserve address-compartment and ordinal witnesses (2026-08-08)
+
+UK lowerers frequently refine a parsed target into a heading facet, a carried
+child text target, or an explicitly numbered schedule entry.  Those operations
+change only the facet/path shape; they must not erase the address's compartment
+root or duplicate-label ordinal witness.  The refinement paths now use typed
+`LegalAddress` replacement that preserves unchanged metadata, while a payload
+selector that changes the leaf kind deliberately drops only the old leaf's
+ordinal and retains ancestor witnesses.  Production heading compilation,
+source-carried child text, and numbered schedule-entry regressions cover the
+rooted/ordinal-preservation boundary; no fallback routing or new replay
+authority is introduced.
