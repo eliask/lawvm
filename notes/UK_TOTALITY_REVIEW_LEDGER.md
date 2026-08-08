@@ -261,7 +261,7 @@ baselines around them. Relevant passing evidence at the base checkpoint:
 - Full `tests/test_uk*.py`: 5,411 passed, 14 skipped after the savings and
   manual-claim binding checkpoints; the archive-drift claim is now an explicit
   typed residual rather than a failing or silently non-emitting claim.
-- The current full UK run reaches 5,454 passed and 16 skipped, with no
+- The current full UK run reaches 5,469 passed and 16 skipped, with no
   failures. The two `ukpga/1961/33` miss assertions are skipped only after the
   report exposes the blocking `uk_effect_feed_generation_incomplete_rejected`
   residual for the certified missing page 33; they are not treated as replay
