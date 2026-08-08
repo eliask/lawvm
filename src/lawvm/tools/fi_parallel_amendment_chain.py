@@ -29,12 +29,12 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.tools.export_persistence import write_jsonl
 from lawvm.tools.fi_parallel_address_align import _compare_pair, _neutral_analysis
 from lawvm.tools.fi_parallel_source_census import _bucket_sources
@@ -88,7 +88,10 @@ class AmendmentChainAccount:
 #: Amendment-act title signal. Finnish amendment acts are titled "Laki … muuttamisesta"
 #: (Act amending …); the leading-clause formula present on ALL acts (generic enacting
 #: clause, empty text) is NOT a discriminating signal.
-_AMENDMENT_TITLE_RE = re.compile(r"muuttamisesta")
+_AMENDMENT_TITLE_RE = compile_classifier_regex(
+    r"muuttamisesta",
+    classifier_id="lawvm.fi.parallel_amendment_chain.amendment_title",
+)
 
 
 def _is_amendment_act(xml_bytes: bytes) -> bool:
@@ -109,6 +112,7 @@ def _is_amendment_act(xml_bytes: bytes) -> bool:
     if title_el is None:
         return False
     title = "".join(str(part) for part in title_el.itertext()).strip()
+    # lawvm-regex: prefilter — docTitle 'muuttamisesta' routing into the amender detector; no legal-state authority
     return bool(_AMENDMENT_TITLE_RE.search(title))
 
 

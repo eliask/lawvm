@@ -32,12 +32,12 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.tools.export_persistence import write_jsonl
 from lawvm.tools.fi_parallel_address_align import _neutral_analysis, _normalized_collisions
 from lawvm.tools.fi_parallel_pit_align import _pit_locator
@@ -61,10 +61,10 @@ CLASSIFICATIONS: tuple[str, ...] = (
     "unclassified",
 )
 
-_VERSION_TOKEN_RE = re.compile(r"v\d{8}")
-#: The ``#`` disambiguator appended by the address enumerator for colliding siblings:
-#: either an occurrence ordinal (``#2``) or the raw source eId (``#chp_17v...__para_2v...``).
-_ORDINAL_ONLY_RE = re.compile(r"^#\d+$")
+_VERSION_TOKEN_RE = compile_classifier_regex(
+    r"v\d{8}",
+    classifier_id="lawvm.fi.parallel_collision_classify.version_token",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,6 +114,7 @@ def classify_collision(raw_labels: list[str]) -> str:
     disambiguators = [label.split("#", 1)[1] if "#" in label else "" for label in raw_labels]
 
     # 1. At least one occurrence carries a versioned eId (revision-stack family).
+    # lawvm-regex: owning_parser — bounded vYYYYMMDD eId version-token extraction
     versioned = [d for d in disambiguators if _VERSION_TOKEN_RE.search(d)]
     if versioned:
         bare_count = sum(1 for d in disambiguators if not d)

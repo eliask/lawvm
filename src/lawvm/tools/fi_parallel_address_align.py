@@ -47,6 +47,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.tools.export_persistence import write_jsonl
 from lawvm.tools.fi_parallel_source_census import _bucket_sources, _fingerprint_node
 
@@ -103,12 +104,29 @@ _ORDINAL_SUFFIX_WORDS = (
     "del",
     "§",
 )
-_LABEL_SUFFIX_RE = re.compile(
-    r"^(.*?)(?:\s*(?:" + "|".join(_ORDINAL_SUFFIX_WORDS) + r"))?$",
-    re.IGNORECASE,
-)
 #: Roman ordinals used by part labels in both languages (``i`` / ``IV`` / ``iiiosasto``).
-_ROMAN_RE = re.compile(r"^[ivxlcdm]+$")
+_ROMAN_RE = compile_classifier_regex(
+    r"^[ivxlcdm]+$",
+    classifier_id="lawvm.fi.parallel_address_align.roman_ordinal",
+)
+
+
+def _strip_language_suffix(s: str) -> str:
+    """Strip a trailing Finnish/Swedish legal-unit suffix word from a label.
+
+    ``"1 luku"`` / ``"23kap"`` / ``"I OSA"`` -> ``"1"`` / ``"23"`` / ``"I"``.
+    Implemented as an ``endswith`` loop over the suffix vocabulary instead of a
+    single lazy-prefix + optional-suffix regex, which the classifier-regex lint
+    rejects for a genuine backtracking risk on long non-matching labels (AGENTS.md §2.4).
+    A bare suffix word (``"luku"`` alone) is left untouched — same as the old
+    regex, which only stripped when a non-empty prefix remained.
+    """
+    lowered = s.lower()
+    for word in _ORDINAL_SUFFIX_WORDS:
+        if lowered.endswith(word):
+            prefix = s[: -len(word)].rstrip(".,:;§").strip()
+            return prefix if prefix else s
+    return s
 
 
 def _normalize_label(label: str) -> str:
@@ -139,14 +157,12 @@ def _normalize_label(label: str) -> str:
     # Trailing parenthetical citation carried by some consolidated part labels:
     # "I osa (16.4.1987/411)" -> "I osa" -> "I". Anchored on a leading digit so a
     # genuine parenthetical (e.g. an appendix title) is not silently elided.
+    # lawvm-regex: owning_parser — bounded trailing parenthetical strip in a label token
     s = re.sub(r"\([0-9][0-9./-]*\)$", "", s).rstrip(".,:;§").strip()
     if not s:
         return s
-    m = _LABEL_SUFFIX_RE.match(s)
-    if m and m.group(1) and m.group(1).strip() != s:
-        prefix = m.group(1).strip().rstrip(".,:;§").strip()
-        if prefix:
-            s = prefix
+    s = _strip_language_suffix(s)
+    # lawvm-regex: owning_parser — bounded Roman-ordinal label token (i/iv/...)
     if _ROMAN_RE.match(s) and not any(ch.isdigit() for ch in s):
         s = s.upper()
     return s
