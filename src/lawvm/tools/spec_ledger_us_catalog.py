@@ -507,6 +507,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "before its effective date. NOT a missing_source gap — classified as "
         "oracle_suspect (OLRC editorial-on-the-oracle)."
     ),
+    "us_dry_run_section_partition_overlap": (
+        "The dry-run report's independent agreement, residual, sunset, and deferred "
+        "evidence lanes are projected through an explicit precedence into a disjoint "
+        "oracle-changed-section partition; shadowed lanes remain typed observations "
+        "and never inflate coverage or source-present denominators."
+    ),
     "us_dry_run_residual_match_text_not_found_in_before_section": (
         "Contradiction: an op's quoted match_text was not found in the before/running "
         "section text — the kernel refuses to fuzzy-match into a guess and surfaces a "
@@ -973,6 +979,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_insert_end_punctuation": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_punctuation_word": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_materialized_text_mismatch_with_oracle": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_section_partition_overlap": US_CONFIDENCE_CERTAIN,
     "us_dry_run_residual_source_truncated_payload": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_olrc_grammar_cleanup": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_retained_title_scope_strike": US_CONFIDENCE_HEURISTIC,

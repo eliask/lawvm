@@ -15,6 +15,7 @@ No network. Two layers:
 
 from __future__ import annotations
 
+from dataclasses import replace
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -67,6 +68,8 @@ from lawvm.us_federal.dry_run import (
     USDryRunConservedAccount,
     USDryRunRefusal,
     USDryRunReport,
+    USDryRunRowStatus,
+    USDryRunSectionRow,
     USDryRunTargetRecovery,
     USDryRunTextAnchorRecovery,
     USDryRunWindowError,
@@ -517,6 +520,58 @@ def test_missing_source_section_is_the_honest_lowering_gap() -> None:
     assert ns["sections_materialized_in_agreement"] == 1
     assert ns["coverage_fraction"] == pytest.approx(0.5)
     assert ns["missing_source_sections"] == ["99:30"]
+
+
+def test_section_partition_is_disjoint_and_title_scoped() -> None:
+    """Overlapping evidence remains visible without double-counting sections."""
+    report = _build()
+    residual = USDryRunSectionRow(
+        op_id="synthetic:oracle-suspect",
+        action="replace",
+        target_address="title:99/section:30",
+        section_key="99:30",
+        row_status=USDryRunRowStatus.RESIDUAL,
+        rule_id=US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID,
+        disposition=DISPOSITION_ORACLE_SUSPECT,
+        oracle_changed=True,
+    )
+    duplicate_residual = replace(
+        residual,
+        op_id="synthetic:missing-source-row",
+        disposition=DISPOSITION_MISSING_SOURCE,
+    )
+    foreign_deferred_refusal = USDryRunRefusal(
+        op_id="synthetic:foreign-deferred",
+        rule_id=US_DRY_RUN_REFUSED_DEFERRED_OP_NOT_YET_EFFECTIVE_RULE_ID,
+        message="foreign title must not enter this report's section population",
+        target_address="title:11/section:10",
+    )
+    report = replace(
+        report,
+        rows=report.rows + (residual, duplicate_residual),
+        claimed_sections=report.claimed_sections + ("99:30",),
+        refusals=report.refusals + (foreign_deferred_refusal,),
+        lowering_deferred_sections=("99:10",),
+    )
+
+    partition = report.section_partition()
+    assert report.deferred_op_section_keys() == frozenset({"99:10"})
+    assert partition.changed == frozenset({"99:10", "99:30"})
+    assert partition.agreement == frozenset({"99:10"})
+    assert partition.oracle_suspect == frozenset({"99:30"})
+    assert partition.overlapping_row_dispositions == frozenset({"99:30"})
+    assert not partition.deferred_op
+    assert partition.shadowed_deferred == frozenset({"99:10"})
+    owned = (
+        partition.agreement
+        | partition.lawvm_wrong
+        | partition.oracle_suspect
+        | partition.missing_source
+        | partition.sunset_reversion
+        | partition.deferred_op
+        | partition.unclassified
+    )
+    assert owned == partition.changed
 
 
 def test_boundary_proof_unresolved_when_oracle_changed_a_section_we_did_not_claim() -> None:
