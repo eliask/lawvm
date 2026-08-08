@@ -61,6 +61,10 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "An archived UK effect feed page set with ambiguous, duplicate, or unparseable page locators is withheld rather than choosing a page history by iteration order.",
     "uk_effect_feed_generation_incomplete_rejected":
         "An archived UK effect feed page set is withheld when any page declared by page one is absent, payload-missing, malformed, or carries a conflicting page-count witness.",
+    "uk_effect_feed_duplicate_effect_id_deduplicated_recorded":
+        "Semantically identical duplicate effect rows retain one deterministic source row and emit a nonblocking dedup receipt before lowering.",
+    "uk_effect_feed_duplicate_effect_id_conflict_rejected":
+        "Competing rows sharing one effect id are withheld with a blocking ambiguity receipt until an explicit source precedence rule exists.",
     "uk_effect_crossheading_structural_insert_before_target":
         "An explicit 'immediately before section/article X insert — Y' instruction creates one typed cross-heading sibling immediately before the uniquely resolved named target; the target's identity and subtree remain unchanged, and the source anchor is retained as evidence.",
     "uk_replay_crossheading_structural_wrapper_parent_recovered":

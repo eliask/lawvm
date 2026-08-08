@@ -1723,6 +1723,108 @@ def test_real_archive_missing_declared_page_is_withheld_before_replay() -> None:
     assert incomplete[0]["blocking"] is True
 
 
+def test_parse_effects_deduplicates_semantically_identical_effect_ids() -> None:
+    feed = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom" '
+        b'xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata">'
+        b'<entry><ukm:Effect EffectId="same" Type="inserted" '
+        b'Applied="true"/></entry></feed>'
+    )
+    parse_rejections: list[dict[str, Any]] = []
+
+    records = parse_effects_from_bytes(
+        [feed, feed],
+        parse_rejections_out=parse_rejections,
+        statute_id="ukpga/2000/15",
+    )
+
+    assert [record.effect_id for record in records] == ["same"]
+    assert parse_rejections == [
+        {
+            "rule_id": "uk_effect_feed_duplicate_effect_id_deduplicated_recorded",
+            "family": "source_pathology",
+            "phase": "normalize",
+            "statute_id": "ukpga/2000/15",
+            "effect_id": "same",
+            "row_indexes": (0, 1),
+            "variant_count": 1,
+            "reason": (
+                "Duplicate UK effect rows were semantically identical; "
+                "the first source row was retained and the duplicate "
+                "was withheld."
+            ),
+            "blocking": False,
+            "strict_disposition": "record",
+            "quirks_disposition": "record",
+        }
+    ]
+
+
+def test_parse_effects_withholds_competing_duplicate_effect_ids() -> None:
+    common = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom" '
+        b'xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata">'
+        b'<entry><ukm:Effect EffectId="conflict" '
+    )
+    inserted = common + b'Type="inserted" Applied="true"/></entry></feed>'
+    repealed = common + b'Type="repealed" Applied="true"/></entry></feed>'
+    parse_rejections: list[dict[str, Any]] = []
+
+    records = parse_effects_from_bytes(
+        [inserted, repealed],
+        parse_rejections_out=parse_rejections,
+        statute_id="ukpga/2000/16",
+    )
+
+    assert records == []
+    assert parse_rejections == [
+        {
+            "rule_id": "uk_effect_feed_duplicate_effect_id_conflict_rejected",
+            "family": "source_pathology",
+            "phase": "normalize",
+            "statute_id": "ukpga/2000/16",
+            "effect_id": "conflict",
+            "row_indexes": (0, 1),
+            "variant_count": 2,
+            "reason": (
+                "Duplicate UK effect ids carried competing semantic "
+                "variants; all variants were withheld pending explicit "
+                "source precedence."
+            ),
+            "blocking": True,
+            "strict_disposition": "block",
+            "quirks_disposition": "record",
+        }
+    ]
+
+
+def test_real_archive_competing_effect_ids_are_withheld_before_lowering() -> None:
+    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    if not db_path.exists():
+        pytest.skip("UK farchive is not available")
+    from farchive import Farchive
+
+    parse_rejections: list[dict[str, Any]] = []
+    with Farchive(str(db_path), readonly=True) as archive:
+        records = load_effects_for_statute_from_archive(
+            "asp/2002/13",
+            archive,
+            parse_rejections_out=parse_rejections,
+        )
+
+    conflicts = {
+        row["effect_id"]
+        for row in parse_rejections
+        if row["rule_id"] == "uk_effect_feed_duplicate_effect_id_conflict_rejected"
+    }
+    assert conflicts == {
+        "key-83aa05224e3c61cf116208daf4385b44",
+        "key-78e722de475d6a1603d74883d2dba4e7",
+    }
+    assert conflicts.isdisjoint({record.effect_id for record in records})
+    assert records
+
+
 def test_load_effects_from_archive_keeps_zero_page_empty_feed_witness() -> None:
     page_one_locator = (
         "https://www.legislation.gov.uk/changes/affected/ukpga/2000/11/"

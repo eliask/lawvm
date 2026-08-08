@@ -74,6 +74,12 @@ UK_EFFECT_FEED_GENERATION_AMBIGUOUS_RULE_ID = (
 UK_EFFECT_FEED_GENERATION_INCOMPLETE_RULE_ID = (
     "uk_effect_feed_generation_incomplete_rejected"
 )
+UK_EFFECT_FEED_DUPLICATE_ID_DEDUP_RULE_ID = (
+    "uk_effect_feed_duplicate_effect_id_deduplicated_recorded"
+)
+UK_EFFECT_FEED_DUPLICATE_ID_CONFLICT_RULE_ID = (
+    "uk_effect_feed_duplicate_effect_id_conflict_rejected"
+)
 
 
 # Affecting-class slug derivation lives in ``lawvm.uk_legislation.affecting_class``
@@ -261,6 +267,19 @@ class UKEffectFeedGenerationCertificate:
             and not self.invalid_payload_locators
             and not self.conflicting_page_count_locators
         )
+
+
+@dataclass(frozen=True, slots=True)
+class UKEffectDuplicateIdGroup:
+    """Typed duplicate-effect identity evidence from one parsed feed set."""
+
+    effect_id: str
+    row_indexes: tuple[int, ...]
+    variant_count: int
+
+    @property
+    def semantically_identical(self) -> bool:
+        return self.variant_count == 1
 
 
 def _effects_feed_source_preview(data: bytes) -> str:
@@ -693,6 +712,140 @@ def parse_effects_from_feeds(
     )
 
 
+def _effect_record_semantic_fingerprint(effect: UKEffectRecord) -> str:
+    """Return an equality key for duplicate effect-id adjudication.
+
+    The modified field is deliberately excluded: it is an editorial feed
+    timestamp, not a legal-effect discriminator. Every source-bearing and
+    temporal field that can change replay meaning remains in the key.
+    """
+    in_force = repr(
+        tuple(
+            tuple(sorted((str(key), str(value)) for key, value in item.items()))
+            for item in effect.in_force_dates
+        )
+    )
+    savings = repr(
+        tuple(
+            tuple(sorted((str(key), str(value)) for key, value in item.items()))
+            for item in effect.savings_references
+        )
+    )
+    table_recovery = repr(
+        tuple(
+            (item.source_column, item.live_column)
+            for item in effect.source_table_column_recovery
+        )
+    )
+    fields = (
+        effect.effect_type,
+        str(effect.applied),
+        str(effect.requires_applied),
+        effect.affected_uri,
+        effect.affected_class,
+        effect.affected_year,
+        effect.affected_number,
+        effect.affected_provisions,
+        effect.affecting_uri,
+        effect.affecting_class,
+        effect.affecting_year,
+        effect.affecting_number,
+        effect.affecting_provisions,
+        effect.affecting_title,
+        in_force,
+        str(effect.metadata_only),
+        effect.comments,
+        effect.affected_title,
+        savings,
+        effect.affected_extent,
+        effect.affecting_effects_extent,
+        effect.affecting_territorial_application,
+        effect.source_payload_provision,
+        effect.source_table_column_recovery_rule_id,
+        table_recovery,
+    )
+    return "\x1f".join(fields)
+
+
+def _deduplicate_effect_records(
+    records: list[UKEffectRecord],
+    *,
+    parse_rejections_out: Optional[list[dict[str, Any]]],
+    statute_id: str,
+) -> list[UKEffectRecord]:
+    """Adjudicate duplicate non-empty effect ids before lowering.
+
+    Semantically identical rows retain the first deterministic row and emit a
+    nonblocking dedup receipt. Competing variants are all withheld and emit a
+    blocking ambiguity receipt; unrelated effect ids remain usable so one bad
+    source identity cannot erase the rest of the feed.
+    """
+    groups: dict[str, list[tuple[int, UKEffectRecord]]] = {}
+    for row_index, record in enumerate(records):
+        effect_id = str(record.effect_id or "").strip()
+        if not effect_id:
+            continue
+        groups.setdefault(effect_id, []).append((row_index, record))
+
+    withheld_indexes: set[int] = set()
+    for effect_id, rows in groups.items():
+        if len(rows) < 2:
+            continue
+        fingerprints = {
+            _effect_record_semantic_fingerprint(record)
+            for _, record in rows
+        }
+        duplicate_group = UKEffectDuplicateIdGroup(
+            effect_id=effect_id,
+            row_indexes=tuple(row_index for row_index, _ in rows),
+            variant_count=len(fingerprints),
+        )
+        if duplicate_group.semantically_identical:
+            withheld_indexes.update(row_index for row_index, _ in rows[1:])
+            if parse_rejections_out is not None:
+                parse_rejections_out.append(
+                    _uk_effect_feed_diagnostic(
+                        rule_id=UK_EFFECT_FEED_DUPLICATE_ID_DEDUP_RULE_ID,
+                        phase="normalize",
+                        reason=(
+                            "Duplicate UK effect rows were semantically identical; "
+                            "the first source row was retained and the duplicate "
+                            "was withheld."
+                        ),
+                        blocking=False,
+                        statute_id=statute_id,
+                        effect_id=duplicate_group.effect_id,
+                        row_indexes=duplicate_group.row_indexes,
+                        variant_count=duplicate_group.variant_count,
+                    )
+                )
+            continue
+        withheld_indexes.update(row_index for row_index, _ in rows)
+        if parse_rejections_out is not None:
+            parse_rejections_out.append(
+                _uk_effect_feed_diagnostic(
+                    rule_id=UK_EFFECT_FEED_DUPLICATE_ID_CONFLICT_RULE_ID,
+                    phase="normalize",
+                    reason=(
+                        "Duplicate UK effect ids carried competing semantic "
+                        "variants; all variants were withheld pending explicit "
+                        "source precedence."
+                    ),
+                    blocking=True,
+                    statute_id=statute_id,
+                    effect_id=duplicate_group.effect_id,
+                    row_indexes=duplicate_group.row_indexes,
+                    variant_count=duplicate_group.variant_count,
+                )
+            )
+
+    return [
+        record
+        for row_index, record in enumerate(records)
+        if row_index not in withheld_indexes
+    ]
+
+
 def _effect_feed_page_number(locator: str) -> int | None:
     """Return a feed locator's declared page number, defaulting to page one."""
     values = parse_qs(urlsplit(locator).query, keep_blank_values=True).get("page")
@@ -918,6 +1071,7 @@ def parse_effects_from_bytes(
     *,
     parse_rejections_out: Optional[list[dict[str, Any]]] = None,
     feed_locators: Optional[list[str]] = None,
+    statute_id: str = "",
 ) -> list[UKEffectRecord]:
     """Parse effect feed pages from raw bytes into a list of UKEffectRecord."""
     ns = {
@@ -1036,7 +1190,11 @@ def parse_effects_from_bytes(
                     ),
                 )
             )
-    return records
+    return _deduplicate_effect_records(
+        records,
+        parse_rejections_out=parse_rejections_out,
+        statute_id=statute_id,
+    )
 
 
 def load_effects_for_statute_from_archive(
@@ -1203,6 +1361,7 @@ def load_effects_for_statute_from_archive(
         feed_bytes_list,
         parse_rejections_out=parse_rejections_out,
         feed_locators=feed_locators,
+        statute_id=statute_id,
     )
 
 

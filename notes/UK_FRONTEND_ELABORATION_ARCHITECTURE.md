@@ -2743,3 +2743,17 @@ withheld under the existing nonblocking receipt.  A partial or uncertified
 archive generation therefore cannot leak its valid prefix into replay.
 Production regressions cover missing pages, duplicate page-one history, absent
 page counts, and the real ukpga/1961/33 page-33 gap.
+
+### v217 duplicate effect identities are adjudicated before lowering (2026-08-08)
+
+The effects parser now groups non-empty EffectId values within one parsed feed
+generation before any source selection or lowering. Semantically identical
+duplicates retain the first deterministic row and emit
+uk_effect_feed_duplicate_effect_id_deduplicated_recorded. Competing variants
+are all withheld under the blocking
+uk_effect_feed_duplicate_effect_id_conflict_rejected residual; unrelated effect
+ids remain available, so one ambiguous source identity cannot erase the whole
+feed. The semantic identity key excludes only the editorial Modified timestamp
+and retains action, target, source, extent, savings, and temporal witnesses.
+Synthetic identical/conflicting rows and the real asp/2002/13 duplicate
+variants exercise the production loader.
