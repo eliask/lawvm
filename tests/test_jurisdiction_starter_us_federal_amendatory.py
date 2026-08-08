@@ -1654,6 +1654,11 @@ def test_named_act_target_yields_unresolved_finding_not_silent_skip():
     assert instr.finding.rule_id == TARGET_UNRESOLVED_FINDING_RULE_ID
     # The unparsed instruction is recorded, never silently dropped.
     assert instr.raw_text
+    from lawvm.us_federal.nonpositive import parse_named_act_citation
+
+    cite = parse_named_act_citation(instr.raw_text)
+    assert cite is not None
+    assert cite.origin_act_key == "110-438"
 
 
 def test_named_act_target_uses_grounded_table3_lane_when_refs_are_flattened(
@@ -1717,6 +1722,52 @@ def test_named_act_target_uses_grounded_table3_lane_when_refs_are_flattened(
     instr = report.instructions[0]
     assert instr.target_address == LegalAddress(
         path=(("title", "15"), ("section", "77e"))
+    )
+    assert instr.instruction_status == "accepted"
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert "target_resolution:nonpositive_act_name_table3" in instr.operation.provenance_tags
+
+
+def test_named_act_target_uses_explicit_public_law_table3_key_without_registry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An explicit originating Public Law closes the popular-name registry gap."""
+    table3 = Table3Resolver(
+        [
+            Table3Record(
+                act_num="116-5",
+                act_congress="116",
+                act_section="4",
+                usc_title="15",
+                usc_section="777",
+                status="",
+                public_law="5",
+                usckey="k777",
+            )
+        ]
+    )
+    monkeypatch.setattr(
+        "lawvm.us_federal.table3.load_default_table3_resolver",
+        lambda: table3,
+    )
+    monkeypatch.setattr(
+        "lawvm.us_federal.act_name_registry.load_default_act_name_registry",
+        lambda: None,
+    )
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content>Section 4(b) of the Example Act of 2020 '
+        '(Public Law 116–5; 134 Stat. 10) is amended by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new</quotedText>”.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="15")
+    instr = report.instructions[0]
+    assert instr.target_address == LegalAddress(
+        path=(("title", "15"), ("section", "777"))
     )
     assert instr.instruction_status == "accepted"
     assert instr.finding is None

@@ -317,14 +317,31 @@ _NAMED_ACT_CITE_RE = re.compile(
     r"(?P<name>[A-Z][A-Za-z0-9 ,.&'’-]*?(?:Act|Code)(?:\s+of\s+\d{4})?)"
     r"(?=[\s,.;:)\[]|$)"
 )
+# A named-act target may carry the originating Public Law explicitly even when
+# the grounded popular-name registry has no short-title row (older acts and
+# uncodified notes are common examples): ``(Public Law 110–438; 122 Stat. 5000)``.
+# This is a source citation, not a guessed act-name expansion; Table III still
+# authorizes the resulting USC address and holds out ``nt`` rows.
+_PUBLIC_LAW_CITE_RE = re.compile(
+    r"\b(?:Public\s+Law|P\.?\s*L\.?)\s+"
+    r"(?P<congress>\d{1,3})\s*[-–—]\s*(?P<number>\d{1,5})\b",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True, slots=True)
 class NamedActCitation:
-    """A parsed ``Section <sec> of the <Act Name>`` citation."""
+    """A parsed ``Section <sec> of the <Act Name>`` citation.
+
+    ``origin_act_key`` is populated only when the same unquoted target prose
+    carries an explicit ``Public Law C-N`` citation.  It is an exact source
+    witness for the Table III act key; an empty value means the resolver must
+    use the grounded popular-name registry (or refuse).
+    """
 
     act_name: str
     act_section: str
+    origin_act_key: str = ""
 
 
 def parse_named_act_citation(text: str) -> NamedActCitation | None:
@@ -338,9 +355,30 @@ def parse_named_act_citation(text: str) -> NamedActCitation | None:
     m = _NAMED_ACT_CITE_RE.search(text or "")
     if m is None:
         return None
+    # Keep the public-law scan on the same source surface as the named citation.
+    # The amendatory caller normally supplies the unquoted target prefix; the
+    # explicit end bound also protects direct callers that pass the full clause
+    # from letting a Public Law mention inside a quoted replacement become target
+    # authority.
+    source = text or ""
+    quote_ends = [
+        position
+        for marker in ('"', "“", "‘")
+        for position in (source.find(marker, m.end()),)
+        if position >= 0
+    ]
+    source_end = min(quote_ends, default=len(source))
+    public_law = _PUBLIC_LAW_CITE_RE.search(source, m.end(), source_end)
+    origin_act_key = ""
+    if public_law is not None:
+        origin_act_key = (
+            f"{int(public_law.group('congress'))}-"
+            f"{int(public_law.group('number'))}"
+        )
     return NamedActCitation(
         act_name=m.group("name").strip(),
         act_section=m.group("section").strip(),
+        origin_act_key=origin_act_key,
     )
 
 
@@ -363,18 +401,37 @@ def _resolve_via_act_name(
     target_phrase: str,
     raw_text: str,
 ) -> _ActNameLaneResult:
-    """Resolve a NAMED-act citation to a USC address via registry -> Table III.
+    """Resolve a NAMED-act citation to a USC address via source key -> Table III.
 
     ``address`` is ``None`` unless the act name resolves to exactly one originating
     act key AND Table III classifies that ``(act-key, act-section)`` to a codified
-    address. An AMBIGUOUS/UNMAPPED act name, or an ambiguous/unmapped Table III
-    section, all refuse (``address is None``) — never a guessed mapping (§1.7).
+    address. An explicit Public Law key is preferred; otherwise the grounded
+    popular-name registry supplies the act key. An AMBIGUOUS/UNMAPPED act name,
+    or an ambiguous/unmapped Table III section, all refuse (``address is None``)
+    — never a guessed mapping (§1.7).
     ``name_ambiguous`` distinguishes an act-name §1.7 refusal so the holdout is
     surfaced as a distinct finding rather than a bare ``unmapped``.
     """
     cite = parse_named_act_citation(target_phrase) or parse_named_act_citation(raw_text)
     if cite is None:
         return _ActNameLaneResult(address=None)
+
+    # An explicit Public Law citation is the stronger source witness: it names
+    # the originating Table III act key directly, so it can close the registry
+    # gap for older/uncodified act names.  Table III remains the sole authority
+    # for whether that act-section is codified; an ``nt``/ambiguous/unmapped row
+    # falls through to the grounded-name lane or the existing refusal.
+    if cite.origin_act_key:
+        t3 = _resolve_table3(table3, cite.origin_act_key, cite.act_section)
+        if t3 is not None:
+            return _ActNameLaneResult(
+                address=t3.address,
+                act_name=cite.act_name,
+                act_key=cite.origin_act_key,
+                t3_usckey=t3.usckey,
+                t3_status=t3.usc_status,
+            )
+
     if registry is None:
         from lawvm.us_federal.act_name_registry import load_default_act_name_registry
 
@@ -485,10 +542,11 @@ def resolve_nonpositive_target(
        OUT, never guessed onto a section;
     3. **Act-name -> Table III** (NEW): when every channel above missed and the
        target prose (``target_phrase`` / the dedicated ``act_name_source``) CITES a
-       named act ("section 1902(a) of the Social Security Act"), the
-       :class:`~lawvm.us_federal.act_name_registry.PopularNameRegistry` maps the
-       popular name -> originating act key (grounded in OLRC short-title
-       statements) and Table III runs on ``(originating act key, the ACT's own
+       named act ("section 1902(a) of the Social Security Act"), an explicit
+       ``Public Law C-N`` citation is used as the originating act key when present;
+       otherwise the :class:`~lawvm.us_federal.act_name_registry.PopularNameRegistry`
+       maps the popular name -> originating act key (grounded in OLRC short-title
+       statements). Table III then runs on ``(originating act key, the ACT's own
        section)`` — the join key the structural boundary never knew. This is the
        half that makes the in-corpus Table III join fire (``RULE_ACT_NAME_TABLE3``).
        An AMBIGUOUS name is refused distinctly
