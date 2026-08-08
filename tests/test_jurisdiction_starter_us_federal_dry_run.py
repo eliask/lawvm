@@ -69,6 +69,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID,
     US_DRY_RUN_SECTION_AGREES_RULE_ID,
     US_DRY_RUN_RECOVERED_BARE_LEAF_TARGET_VIA_UNIQUE_SUFFIX_RULE_ID,
+    US_DRY_RUN_RECOVERED_TEXT_ANCHOR_APOSTROPHE_VARIANT_RULE_ID,
     US_DRY_RUN_RECOVERED_TEXT_ANCHOR_ARTICLE_VARIANT_RULE_ID,
     USDryRunConservedAccount,
     USDryRunRefusal,
@@ -2369,6 +2370,10 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
         assert "(a) Each" in scoped_row.materialized_text
         assert "(b)(1)" in scoped_row.materialized_text
         assert "(c)" in scoped_row.materialized_text
+        assert scoped_row.disposition == DISPOSITION_ORACLE_SUSPECT
+        assert _norm_editorial(scoped_row.materialized_text) == _norm_editorial(
+            scoped_row.oracle_text
+        )
 
 
 @pytest.mark.skipif(
@@ -3570,6 +3575,96 @@ def test_article_variant_text_anchor_recovery_refuses_ambiguous_variant() -> Non
         text_anchor_recoveries=recoveries,
     )
 
+    assert isinstance(outcome, USDryRunRefusal)
+    assert outcome.rule_id == US_DRY_RUN_REFUSED_TEXT_TARGET_NODE_ABSENT_RULE_ID
+    assert recoveries == []
+
+
+def test_apostrophe_variant_text_anchor_recovery_edits_unique_target_node() -> None:
+    # Real USLM/USC witness shape: the Public Law operand uses a curly
+    # apostrophe (``officer’s``), while the annual USC source node uses ASCII
+    # ``officer's``.  Only the already-resolved subsection is eligible for this
+    # representation recovery, and the observation remains typed.
+    before = (
+        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        "<title>T10</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>"
+        "<!-- expcite:TITLE 10!@!CHAPTER 1!@!Sec. 7448 -->"
+        '<!-- field-start:head --><h3 class="section-head">&sect;7448. Academy</h3>'
+        "<!-- field-end:head --><!-- field-start:statute -->"
+        '<p class="statutory-body">(b) In this section, the officer\'s term is fixed.</p>'
+        '<p class="statutory-body-1em">(1) The term applies to the Academy.</p>'
+        "<!-- field-end:statute --></div></body></html>"
+    ).encode("utf-8")
+    doc = parse_usc_title_document(before, title=10, year="2020")
+    section = doc.section_by_number("7448")
+    assert section is not None
+    op = LegalOperation(
+        op_id="apostrophe-variant-anchor",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(("title", "10"), ("section", "7448"), ("subsection", "b"))
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="officer’s"),
+            replacement="cadet’s",
+        ),
+    )
+    recoveries: list[USDryRunTextAnchorRecovery] = []
+    outcome = _materialize_one(
+        op,
+        section.statutory_text,
+        before_section=section,
+        text_anchor_recoveries=recoveries,
+    )
+    assert not isinstance(outcome, USDryRunRefusal)
+    materialized, signal_rule_id, _disp = outcome
+    assert signal_rule_id == ""
+    assert "the cadet’s term" in materialized
+    assert len(recoveries) == 1
+    recovery = recoveries[0]
+    assert recovery.recovered_match_text == "officer's"
+    assert recovery.reason_code == "apostrophe_variant_unique"
+    assert recovery.to_jsonable()["rule_id"] == (
+        US_DRY_RUN_RECOVERED_TEXT_ANCHOR_APOSTROPHE_VARIANT_RULE_ID
+    )
+
+
+def test_apostrophe_variant_text_anchor_recovery_refuses_ambiguous_variant() -> None:
+    before = (
+        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        "<title>T10</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>"
+        "<!-- expcite:TITLE 10!@!CHAPTER 1!@!Sec. 7448 -->"
+        '<!-- field-start:head --><h3 class="section-head">&sect;7448. Academy</h3>'
+        "<!-- field-end:head --><!-- field-start:statute -->"
+        '<p class="statutory-body">(b) The officer\'s term and officer\'s rank are fixed.</p>'
+        '<p class="statutory-body-1em">(1) The term applies to the Academy.</p>'
+        "<!-- field-end:statute --></div></body></html>"
+    ).encode("utf-8")
+    doc = parse_usc_title_document(before, title=10, year="2020")
+    section = doc.section_by_number("7448")
+    assert section is not None
+    op = LegalOperation(
+        op_id="apostrophe-variant-ambiguous",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(("title", "10"), ("section", "7448"), ("subsection", "b"))
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="officer’s"),
+            replacement="cadet’s",
+        ),
+    )
+    recoveries: list[USDryRunTextAnchorRecovery] = []
+    outcome = _materialize_one(
+        op,
+        section.statutory_text,
+        before_section=section,
+        text_anchor_recoveries=recoveries,
+    )
     assert isinstance(outcome, USDryRunRefusal)
     assert outcome.rule_id == US_DRY_RUN_REFUSED_TEXT_TARGET_NODE_ABSENT_RULE_ID
     assert recoveries == []

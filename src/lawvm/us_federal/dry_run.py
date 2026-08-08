@@ -367,6 +367,9 @@ US_DRY_RUN_RECOVERED_BARE_LEAF_TARGET_VIA_UNIQUE_SUFFIX_RULE_ID = (
 US_DRY_RUN_RECOVERED_TEXT_ANCHOR_ARTICLE_VARIANT_RULE_ID = (
     "us_dry_run_recovered_text_anchor_article_variant"
 )
+US_DRY_RUN_RECOVERED_TEXT_ANCHOR_APOSTROPHE_VARIANT_RULE_ID = (
+    "us_dry_run_recovered_text_anchor_apostrophe_variant"
+)
 
 
 def _norm(text: str) -> str:
@@ -1147,11 +1150,12 @@ class USDryRunTextAnchorRecovery:
     recovered_match_text: str
     reason_code: str
     family: str = "text_anchor_recovery"
+    rule_id: str = US_DRY_RUN_RECOVERED_TEXT_ANCHOR_ARTICLE_VARIANT_RULE_ID
 
     def to_jsonable(self) -> dict[str, Any]:
         return {
             "op_id": self.op_id,
-            "rule_id": US_DRY_RUN_RECOVERED_TEXT_ANCHOR_ARTICLE_VARIANT_RULE_ID,
+            "rule_id": self.rule_id,
             "target_address": self.target_address,
             "original_match_text": self.original_match_text,
             "recovered_match_text": self.recovered_match_text,
@@ -2352,6 +2356,35 @@ def _article_variant_match_anchor(
     return None
 
 
+def _apostrophe_variant_match_anchor(
+    *, node_text: str, match_text: str
+) -> str | None:
+    """Return a unique straight/curly-apostrophe spelling of ``match_text``.
+
+    USLM amendment operands preserve typographic apostrophes while some annual
+    USC source releases carry the same token with an ASCII apostrophe (and the
+    reverse occasionally occurs).  This is a deliberately narrow representation
+    recovery: it only considers apostrophe substitutions, requires exactly one
+    candidate in the already-resolved target node, and never searches siblings or
+    the whole section.  Ambiguous variants remain a typed absent-anchor refusal.
+    """
+    if not any(char in match_text for char in ("'", "‘", "’")):
+        return None
+    candidates: set[str] = set()
+    if "'" in match_text:
+        candidates.update((match_text.replace("'", "‘"), match_text.replace("'", "’")))
+    else:
+        candidates.add(match_text.translate({ord("‘"): "'", ord("’"): "'"}))
+    present = tuple(
+        candidate
+        for candidate in sorted(candidates)
+        if candidate != match_text
+        and _token_in_text(node_text, candidate)
+        and _token_count_in_text(node_text, candidate) == 1
+    )
+    return present[0] if len(present) == 1 else None
+
+
 def _replace_token_in_text(
     text: str,
     match_text: str,
@@ -3046,6 +3079,19 @@ def _materialize_one(
                         match_text=match_text,
                         replacement=replacement or "",
                     )
+                    recovery_rule_id = (
+                        US_DRY_RUN_RECOVERED_TEXT_ANCHOR_ARTICLE_VARIANT_RULE_ID
+                    )
+                    recovery_reason_code = "article_variant_a_the_unique"
+                    if recovered_match_text is None:
+                        recovered_match_text = _apostrophe_variant_match_anchor(
+                            node_text=node_text,
+                            match_text=match_text,
+                        )
+                        recovery_rule_id = (
+                            US_DRY_RUN_RECOVERED_TEXT_ANCHOR_APOSTROPHE_VARIANT_RULE_ID
+                        )
+                        recovery_reason_code = "apostrophe_variant_unique"
                     if recovered_match_text is not None:
                         effective_match_text = recovered_match_text
                         if text_anchor_recoveries is not None:
@@ -3055,7 +3101,8 @@ def _materialize_one(
                                     target_address=str(operation.target),
                                     original_match_text=match_text,
                                     recovered_match_text=recovered_match_text,
-                                    reason_code="article_variant_a_the_unique",
+                                    reason_code=recovery_reason_code,
+                                    rule_id=recovery_rule_id,
                                 )
                             )
                     else:
