@@ -405,7 +405,11 @@ def _walk_source_subtree(
         segment = _path_segment(kind, label, xml_id, len(nodes) + 1)
         current_path = (*path, segment)
         history_notes = tuple(_direct_history_notes(node))
-        attached_history_note_keys.update(_element_source_key(note) for note in history_notes)
+        history_witnesses = tuple(_history_witness(note) for note in history_notes)
+        # ``_history_witness`` already owns the note's typed source path. Reuse
+        # that witness field for attachment bookkeeping instead of walking each
+        # note's lxml root a second time merely to derive the same key.
+        attached_history_note_keys.update(witness.xml_path for witness in history_witnesses)
         xml_path = _element_source_key(node)
         source_node = NZSourceNode(
             kind=kind,
@@ -417,7 +421,7 @@ def _walk_source_subtree(
             heading=_direct_child_text(node, "heading"),
             deletion_status=attrib.get("deletion-status", ""),
             text=_legal_text(node, cache=legal_text_cache),
-            history=tuple(_history_witness(note) for note in history_notes),
+            history=history_witnesses,
             amend_instructions=(
                 _amend_instructions_from_text_nodes(text_nodes)
                 if (text_nodes := amend_instruction_text_nodes_by_candidate.get(node))
