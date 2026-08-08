@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from lawvm.core.ir import LegalAddress
 from lawvm.uk_legislation.effect_table_lowering import _uk_definition_pseudo_parent_target
+from lawvm.uk_legislation.replay_target_diagnostics import _uk_recovery_target
 from lawvm.uk_legislation.source_definition_context import _source_definition_child_refined_target
 from lawvm.uk_legislation.source_structural_sibling import _structural_sibling_insert_from_source
 from lawvm.uk_legislation.source_text_reclassifications import _word_level_structural_child_substitution
@@ -92,5 +93,19 @@ def test_definition_pseudo_parent_refinement_preserves_root_and_prefix_ordinals(
     assert _uk_definition_pseudo_parent_target(target) == LegalAddress(
         path=(("section", "167"),),
         ordinals=((0, 2),),
+        root="supplements",
+    )
+
+
+def test_replay_recovery_prefix_preserves_root_and_prefix_ordinals() -> None:
+    target = LegalAddress(
+        path=(("schedule", "1"), ("part", "2"), ("paragraph", "4"), ("item", "a")),
+        ordinals=((0, 2), (1, 3), (2, 4), (3, 5)),
+        root="supplements",
+    )
+
+    assert _uk_recovery_target(target, target.path[:-1]) == LegalAddress(
+        path=(("schedule", "1"), ("part", "2"), ("paragraph", "4")),
+        ordinals=((0, 2), (1, 3), (2, 4)),
         root="supplements",
     )
