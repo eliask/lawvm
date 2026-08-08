@@ -18,6 +18,7 @@ from lawvm.core.ir import (
     OperationSource,
 )
 from lawvm.core.provenance import MigrationEvent
+from lawvm.core.statute_tree_paths import root_statute_tree_path
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.uk_legislation.replay_conserved import replay_uk_ops_conserved
 from lawvm.uk_legislation.replay_executor import replay_uk_ops
@@ -85,10 +86,11 @@ def test_direct_replay_projects_new_migration_events_without_rederiving_sink_his
     assert migration_events[0].event_id == "uk:mig:sentinel"
     assert len(migration_events) == 2
     assert migration_events[1].kind == "move"
-    assert migration_events[1].from_address.path == (("section", "12"),)
-    assert migration_events[1].to_address.path == (
-        ("section", "12"),
-        ("subsection", "1"),
+    assert migration_events[1].from_address.path == root_statute_tree_path(
+        (("section", "12"),), root="body"
+    )
+    assert migration_events[1].to_address.path == root_statute_tree_path(
+        (("section", "12"), ("subsection", "1")), root="body"
     )
 
 

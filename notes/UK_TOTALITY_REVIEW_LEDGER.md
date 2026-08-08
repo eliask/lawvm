@@ -1,0 +1,205 @@
+> **Status (2026-08-08):** Current. Descriptive UK work/evidence ledger. This is
+> not an authority grant, a corpus-completeness certificate, or a claim that UK
+> consolidated law is mechanically reproduced in full.
+
+# UK totality review and roadmap ledger
+
+## 1. Purpose and claim boundary
+
+This ledger is the durable account for the UK frontend's totality program. It
+records review conclusions, bounded evidence, cohesive implementation
+checkpoints, and remaining frontiers without turning a replay/oracle score into
+a correctness claim.
+
+Here **totality** means total accounting in the sense of `AGENTS.md`: every
+source unit, candidate, operation, temporal claim, mutation, comparison row,
+and residual is owned. It does not mean that every clause is guessed into an
+operation, that the official consolidation is infallible, or that a high text
+similarity score authorizes replay. The desired terminal product is
+source-faithful point-in-time text plus an auditable account of all evidence,
+repairs, residuals, and disagreement.
+
+The current public maturity account remains controlling: the UK frontend has
+typed source/syntax surfaces and bounded candidate/dry-run lanes, but makes no
+general consolidated-replay claim. Effect-family canonical-operation closure,
+extent, commencement, source anchors, and conserved rejection remain the next
+waist (`FRONTEND_MATURITY_BY_WAIST.md`).
+
+## 2. Review checkpoint and operating constraints
+
+  the seam changes below are the current working-tree checkpoint).
+- Parallel review began: 2026-08-05; the final seam review ran against the
+  current filesystem state on 2026-08-08.
+- Review lanes: frontend/lowering coverage; replay/invariants; temporal/corpus/e2e.
+- Review agents are read-only. Root owns synthesis and all repository changes.
+- No UK archive refresh or acquisition is run during this review. The command
+  can take hours, and current useful work does not depend on polling it.
+- Existing archive data may be used only as a bounded, read-only evidence
+  surface. Its presence is not evidence that acquisition was complete.
+
+The most recent operator-provided acquisition witness enumerated `ukpga=17,560`,
+`asp=402`, `asc=34`, and `nia=236`, then failed on `eur` page 5 after 2,000 rows
+with `page_payload_unavailable`. This is evidence that the current enumerator
+fails closed on that run, not evidence that the archive or the upstream
+population is complete or incomplete. The fetch failure and archive provenance
+must be adjudicated separately.
+
+## 3. Promotion chain used by this ledger
+
+Every proposed change is classified by the strongest link it actually closes:
+
+```text
+source witness
+→ candidate claim
+→ execution-authorization status
+→ dry-run/replay proof
+→ agreement or adjudication row
+```
+
+An observation, test, benchmark delta, or official-consolidation match does not
+skip a link. Replay-authorizing changes require a named rule, typed receipt,
+strict-mode behavior, production-path witness, negative test, and a real-corpus
+witness when the source corpus motivated the rule. Oracle-only disagreements
+are classified; they do not rewrite replay.
+
+## 4. Parallel review register
+
+| Lane | Scope | Status | Durable conclusion |
+|---|---|---|---|
+| L1 frontend/lowering | acquire through lower; source-span accounting, parser families, typed residue, lane conservation, payload/target/action carriers | in progress | Pending ranked review synthesis. |
+| L2 replay/invariants | prepare/apply, target resolution, mutation boundary, schedules/tables, address-bearing carriers, lineage/timeline | checkpointed | Full-statute apply/receipt seam, rooted target lookup/events, no-op rollback, and typed recovery ownership are implemented and focused-tested; secondary-carrier inventory remains open. |
+| L3 temporal/corpus/e2e | archive provenance, enumeration/accounting, commencement/PIT, oracle adjudication, denominators, diagnostics | in progress | Pending ranked review synthesis. |
+
+## 5. Initial work queue
+
+The entries in this section are **audit questions**, not established defects.
+They are ordered to find high-severity deterministic gaps before score work.
+
+1. Inventory every `LegalAddress`-bearing field beyond `LegalOperation.target`
+   (anchor, destination/move destination, target-version dependency, and
+   migration/lineage carriers). Prove each is validated before hashing,
+   canonicalization, ordering, lookup, or diagnostic projection.
+2. Trace each UK filter and downgrade through accepted and rejected receipts;
+   find any unsupported lane that disappears from the conserved account.
+3. Audit canonicalization and compatibility adapters for boolean, numeric,
+   list, mapping, enum, and object coercions that can reroute action, target,
+   payload, extent, or temporal meaning.
+4. Identify raw-text or regex checks after a typed parser owns the same
+   construction; distinguish lawful witness use from representation reach-back.
+5. Map the largest typed residual families to the exact parser/elaboration
+   phase and construction family. Prefer reusable family closure over corpus
+   one-offs.
+6. Verify same-effective-date and same-target conflicts cannot be resolved by
+   incidental list/dict/parser order.
+7. Audit mutation-boundary receipts for target, declared migration, recovery,
+   and editorial-projection paths across every schedule/table/text action.
+8. Audit duplicate labels, moves, renumbers, repeal/reinsert, and native versus
+   migrated collisions for intrinsic identity and PIT continuity.
+9. Establish an honest corpus population denominator: enumeration identity,
+   archive generation/provenance, fetched lanes, missing/invalid artifacts,
+   effects-page completeness, and source-unit ownership.
+10. Separate deterministic temporal gaps from contingent/manual compilation
+    frontiers: commencement, extent, savings/exceptions, and cross-act effects.
+11. Verify benchmark and oracle projections preserve excluded, unscored,
+    noncommensurable, and oracle-suspect rows and never optimize replay toward
+    an editorial surface.
+12. Exercise the per-statute evidence path from source locator and clause to
+    payload, normalization, target candidates, op, mutation, timeline, oracle,
+    and adjudication without requiring a rerun of extraction.
+13. Profile only after a bounded slow witness exists; retain diagnostics and
+    source-root cache eviction while removing algorithmic hot paths.
+14. Qualify one narrow, source-complete family vertically before widening any
+    frontend maturity claim.
+
+## 6. Ranked findings
+
+No multi-agent review conclusion is promoted merely by being reported. Root
+reproduction assigns one of these states:
+
+- `proven_defect`: bounded witness reproduces an invariant violation;
+- `confirmed_gap`: missing coverage/accounting is directly established but no
+  unsafe mutation is demonstrated;
+- `audit_hypothesis`: code shape merits a discriminating test;
+- `manual_frontier`: source does not deterministically authorize one result;
+- `oracle_suspect`: replay is source-defensible and the comparison surface is
+  stale, editorial, or wrong;
+- `closed`: implemented, tested, documented, committed, and merged.
+
+| ID | Priority | State | Plane/phase | Finding and evidence | Smallest next checkpoint |
+|---|---:|---|---|---|---|
+| UK-TOT-001 | — | audit_hypothesis | legal-state / replay | Secondary address-bearing carriers need a complete pre-use inventory after the primary-target guard. | Produce inventory and one falsifying production-path test before changing semantics. |
+| UK-TOT-002 | high | closed | legal-state / apply seam | The UK seam previously measured only the body, so schedule-only writes, whole-act roots, and equal-label body/supplement paths could be misreported or lose receipt coverage. A typed `IRStatute` metric now observes rooted body/supplement paths and emits concrete whole-act receipt roots. | Closed by focused metric/receipt/whole-act tests; retain the rooted coordinate contract. |
+| UK-TOT-003 | high | closed | legal-state / replay | Materializer booleans and equal copy-on-write rebuilds could disagree with landed state, leaking fresh no-op identities, mutation events, or receipts. The seam derives `applied` from the typed diff and UK rolls back all per-op side channels on an empty diff. | Closed by false-applied, identical REPLACE, empty whole-act, and no-op-followed-by-real-op production-path tests. |
+| UK-TOT-004 | high | closed | legal-state / target resolution | Explicit UK roots could be overridden by schedule path sniffing or global EID lookup, allowing a duplicate body/supplement target to mutate the wrong compartment. Explicit roots are validated, direct helpers are guarded, and EID candidates are root-scoped. | Closed by duplicate-root replay tests, including unknown-root rejection; continue auditing non-UK address carriers. |
+| UK-TOT-005 | high | closed | evidence → legal-state / mutation boundary | Path-only recovery declarations let a caller self-authorize arbitrary widening. Full-statute replay now carries paired path/rule allowances and validates rule IDs against the UK catalog; malformed/unregistered declarations remain findings and do not widen the boundary. | Closed by paired-allowance, unregistered-rule, and legacy-unpaired production-path tests. |
+| UK-TOT-006 | medium | closed | evidence / mutation events | UK mutation-event paths were relative and collided across body/supplements; duplicate schedule fallback also emitted a success receipt after an occupied insert was rejected. Events now carry rooted coordinates (forest for whole-act), and rejected duplicate fallback stays conserved. | Closed by the 391-test UK adjudication shard and rooted event/migration regressions. |
+
+## 7. Completed cohesive checkpoints
+
+| Commit | Closure | Evidence |
+|---|---|---|
+| `b218405a9` | Namespaced the ordered-list metadata result field so a bare semantic `status` does not cross the UK table replay helper boundary. | Targeted ruff/ty and 102 module-role, shard, naming, and UK rule-catalog ratchets passed. |
+| `06c59be89` | Rejects malformed primary replay target carriers before alias canonicalization, overlap hashing, selector parsing, target lookup, or direct execution; rejection is conserved and strict-blocking. | 11 focused production/direct-path tests; 389 replay-adjudication tests; 1,425 schedule-compile tests; 51 replay seam/recursive/state/action tests; targeted ruff/ty; 102 whole-graph ratchets. |
+| pending cohesive UK seam commit | Threads full `IRStatute` through the UK apply seam; derives landed truth from the rooted diff; restores exact no-op identity and side-channel conservation; emits rooted receipts/events; validates explicit roots and paired recovery allowances; registers new UK recovery observations. | Focused seam/receipt set: 32 passed; recovery/physical-boundary set: 41 passed; core apply-boundary set: 61 passed; UK adjudications: 391 passed; rooted migration/proof/source-adjudication regressions: 388 passed; targeted ruff and ty: clean. |
+
+
+## 8. Verification and comparison register
+
+The review uses bounded commands and records failures rather than refreshing
+baselines around them. Relevant passing evidence at the base checkpoint:
+
+- `tests/test_uk_replay_adjudications.py`: 391 passed after the rooted event
+  coordinate and duplicate-fallback fixes.
+- Full-statute seam/receipt tests: 32 passed; recovery/physical-boundary and
+  action-family set: 41 passed; core apply-boundary set: 61 passed.
+- Rooted migration, descendant-renumber, proof-carrier, schedule-column, and
+  source-adjudication regressions: 388 passed.
+- `tests/test_uk_schedule_compile.py`: 1,425 passed.
+- UK apply-seam, recursive-descent, replay-state, and action-family set: 51 passed.
+- Module-role, shard, naming-hygiene, and UK rule-catalog ratchets: 102 passed.
+- Ruff and targeted `ty` pass for the changed UK replay files.
+
+The affected gate reached global `ty` and reported 27 pre-existing diagnostics
+in optional image/PDF dependencies and unrelated corpus-test fake archive
+typing. No diagnostic named a changed replay file. This is a scoped result, not
+a green full-CI claim.
+
+For future semantic or temporal changes, the target statute/node reproduction
+runs first. Corpus-scale replay/lowering changes then require a saved relevant
+bench comparison in which every regression above threshold is investigated.
+
+## 9. Manual and external frontiers
+
+The following categories are expected to survive deterministic compiler work
+and must remain first-class rather than guessed away:
+
+- contingent, conditional, appointed-day, or cross-act commencement;
+- savings, transitional provisions, exceptions, and scope conditions whose
+  application depends on facts outside the source text-state;
+- span-versus-enumeration and cross-act placement ambiguity;
+- source publication gaps, malformed upstream artifacts, and acquisition-lane
+  disagreement;
+- official-consolidation editorial choices, stale text, and genuine oracle
+  error;
+- human adjudication or external facts carried only as non-authoritative
+  overlay until exact-subject validation admits them.
+
+The frontend approaches totality by accounting for these categories, not by
+forcing them into deterministic replay.
+
+## 10. Update discipline
+
+Each review wave updates §4 and §6. Each implementation wave records its rule,
+witness, tests, commit, merge, and remaining limitation in §7–§8. A finding is
+never marked closed merely because code was written or a local unit test passed.
+The ledger remains monotone: superseded hypotheses keep a short disposition so
+the same question is not rediscovered.
+
+The broad `tests/test_uk*.py` run remains intentionally non-green: the current
+workspace still has archive/manual-claim fixtures and authored-feed/miss rows
+that fail independently of this seam (the sibling worktree's uncommitted xfail
+lane was not imported). Those residuals are not reclassified as seam defects;
+they remain visible for the next frontend/corpus wave. `uv`/full CI was not run
+because dependency resolution is network/DNS-blocked in this environment; the
+local `.venv` ruff/ty and bounded pytest gates above are the reproducible
+evidence for this checkpoint.

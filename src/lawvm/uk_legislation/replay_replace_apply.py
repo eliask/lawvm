@@ -57,6 +57,15 @@ class _ReplaceReplaySelf(Protocol):
     # write-parent tree paths surfaced to the per-op mutation-boundary audit.
     _uk_declared_recovery_paths: list[tuple[tuple[str, str], ...]]
 
+    def _declare_uk_recovery_path(
+        self,
+        path: tuple[tuple[str, str], ...],
+        *,
+        rule_id: str,
+        address: LegalAddress | None = None,
+        root: str | None = None,
+    ) -> bool: ...
+
     def _cached_node_tree_path(self, node: IRNode) -> tuple[tuple[str, str], ...] | None: ...
 
     def _find_node_by_target(
@@ -322,11 +331,18 @@ class UKReplayReplaceApplyMixin:
                 ),
             )
             return False
-        if physical_table_path not in self._uk_declared_recovery_paths:
-            self._uk_declared_recovery_paths.append(physical_table_path)
+        self._declare_uk_recovery_path(
+            physical_table_path,
+            rule_id=_UK_REPLAY_HISTORICAL_TABLE_REPLACE_APPLIED_RULE_ID,
+            address=target,
+        )
         physical_parent_path = physical_table_path[:-1]
-        if physical_parent_path and physical_parent_path not in self._uk_declared_recovery_paths:
-            self._uk_declared_recovery_paths.append(physical_parent_path)
+        if physical_parent_path:
+            self._declare_uk_recovery_path(
+                physical_parent_path,
+                rule_id=_UK_REPLAY_HISTORICAL_TABLE_REPLACE_APPLIED_RULE_ID,
+                address=target,
+            )
         _append_uk_replay_adjudication(
             self.adjudications_out,
             kind=_UK_REPLAY_HISTORICAL_TABLE_REPLACE_APPLIED_RULE_ID,
@@ -724,7 +740,11 @@ class UKReplayReplaceApplyMixin:
                     inserted = self._insert_node_v2(op.target, new_node, op)
                 if inserted:
                     if recovery_parent_path is not None:
-                        self._uk_declared_recovery_paths.append(recovery_parent_path)
+                        self._declare_uk_recovery_path(
+                            recovery_parent_path,
+                            rule_id=_UK_REPLAY_REPLACE_MATERIALIZED_AS_INSERT_FOR_MISSING_LEAF_RULE_ID,
+                            address=op.target,
+                        )
                     _append_uk_replay_adjudication(
                         self.adjudications_out,
                         kind=_UK_REPLAY_REPLACE_MATERIALIZED_AS_INSERT_FOR_MISSING_LEAF_RULE_ID,

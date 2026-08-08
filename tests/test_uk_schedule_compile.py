@@ -26,6 +26,7 @@ from lawvm.core.ir import (
     TextSelector,
 )
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, TextPatchKindEnum
+from lawvm.core.statute_tree_paths import root_statute_tree_path
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.source_adjudication import (
     classify_uk_effect_source_pathology,
@@ -51656,7 +51657,12 @@ def test_replay_table_column_insert_adjusts_spanning_header_and_rows() -> None:
     assert event.helper == "_insert_table_column"
     assert event.outcome == "table_column_inserted"
     assert event.reason_code == "source_owned_between_columns_selector"
-    assert event.replaced_paths == ((("section", "122"), ("subsection", "1"), ("table", "")),)
+    assert event.replaced_paths == (
+        root_statute_tree_path(
+            (("section", "122"), ("subsection", "1"), ("table", "")),
+            root="body",
+        ),
+    )
 
 
 def test_replay_table_column_insert_does_not_partially_mutate_on_short_payload() -> None:

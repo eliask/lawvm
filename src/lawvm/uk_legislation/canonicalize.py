@@ -151,8 +151,11 @@ def uk_is_schedule_address(addr: LegalAddress) -> bool:
     path element.
     """
 
-    if addr.root == UK_SUPPLEMENTS_ROOT:
-        return True
+    if addr.root is not None:
+        # An explicit compartment selector owns routing.  A legacy path-kind
+        # sniff may fill an omitted root, but it must never override an
+        # explicit body, annex, or other frontend-local root.
+        return addr.root == UK_SUPPLEMENTS_ROOT
     return bool(addr.path) and addr.path[0][0] == "schedule"
 
 

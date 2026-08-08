@@ -642,6 +642,14 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A replay target absent at the addressed level is resolved by recursive descent into descendants.",
     "uk_replay_target_physical_path_bound":
         "An explicitly resolved UK target is bound to its unique enacted physical wrapper path for mutation-boundary accounting; the binding remains a strict-mode recovery witness, not a silent target widening.",
+    "uk_replay_schedule_root_stamped":
+        "A legacy rootless schedule-shaped address is stamped with the typed supplements compartment before replay lookup; the surface path alone does not authorize routing.",
+    "uk_replay_top_level_schedule_insert_recovered":
+        "A top-level schedule insertion is recovered into the supplements root only when the typed payload is a schedule node.",
+    "uk_replay_body_root_fallback_insert_resolved":
+        "A missing parent insertion is recovered at the explicitly selected body or supplements root and retained as a boundary witness.",
+    "uk_replay_source_parent_flattened_child_range_recovered":
+        "A source-parent flattened child-range replacement is retained as an explicit replay recovery finding.",
     "uk_replay_physical_snapshot_path_bound":
         "When a replay-owned mutation path proves one physical wrapper/leaf for a source-named target, the ops-first timeline snapshot follows that path; ambiguous paths remain unresolved and never choose by iteration order.",
     "uk_replay_target_ambiguous_recursive_descent":

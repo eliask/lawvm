@@ -504,6 +504,7 @@ UK_REPLAY_SOURCE_SHAPE_ADJUDICATION_KINDS = frozenset(
         "uk_replay_existing_target_gap",
         "uk_replay_heading_facet_target_gap",
         "uk_replay_malformed_target_gap",
+        "uk_replay_malformed_target_address",
         "uk_replay_malformed_target_granularity_collapse_gap",
         "uk_replay_malformed_target_note_or_crossheading_gap",
         "uk_replay_malformed_target_placeholder_label_gap",
@@ -716,6 +717,8 @@ UK_REPLAY_NONBLOCKING_OBSERVATION_KINDS = frozenset(
         "uk_replay_source_carried_structured_tail_substitution_recovered",
         "uk_replay_same_source_text_patch_overlap_disjoint",
         "uk_replay_crossheading_and_structural_repeal_resolved",
+        "uk_replay_schedule_root_stamped",
+        "uk_replay_top_level_schedule_insert_recovered",
         "uk_replay_body_root_fallback_insert_resolved",
         "uk_effect_table_column_insert",
         "uk_effect_table_entry_row_insert",
@@ -922,6 +925,10 @@ _UK_REPLAY_SOURCE_SHAPE_RESIDUAL_KIND_PRIORITY: tuple[tuple[str, str], ...] = (
     (
         "uk_replay_malformed_target_granularity_collapse_gap",
         "uk_malformed_target_granularity_collapse_gap",
+    ),
+    (
+        "uk_replay_malformed_target_address",
+        "uk_malformed_target_address",
     ),
     ("uk_replay_malformed_target_gap", "uk_malformed_target_gap"),
     (

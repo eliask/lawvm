@@ -13,6 +13,7 @@ from typing import Any, List, Mapping, Optional, Sequence
 from lawvm.core.apply_seam import (
     AppliedOp,
     ApplyProfile,
+    IR_STATUTE_PATH_METRIC,
     MaterializeResult,
 )
 from lawvm.core.apply_seam import (
@@ -20,7 +21,12 @@ from lawvm.core.apply_seam import (
 )
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
 from lawvm.core.mutation_boundary import TreePath
-from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.statute_tree_paths import (
+    diff_ir_statute_paths_identity_pruned,
+    root_statute_tree_path,
+    statute_forest_root_path,
+)
+from lawvm.core.mutation_events import DeclaredMutationAllowance, MutationEvent
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.phase_result import Finding
 from lawvm.core.write_receipt import WriteReceipt
@@ -28,6 +34,10 @@ from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.core.semantic_types import StructuralAction, legacy_text_action_value
 from lawvm.core.totalization import FailureClass, Reject
 from lawvm.uk_legislation.execution_authorization import _uk_execution_authorization
+from lawvm.uk_legislation.canonicalize import (
+    UK_SUPPLEMENTS_ROOT,
+    uk_is_schedule_address,
+)
 from lawvm.uk_legislation.uk_write_receipts import (
     UK_SECTION_RENUMBER_RELABEL_RULE_ID,
     emit_uk_op_receipt,
@@ -74,6 +84,7 @@ from lawvm.uk_legislation.replay_target_lookup import (
     UK_REPLAY_MALFORMED_STATUTE_METADATA_RULE_ID,
     UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
     append_uk_replay_malformed_target_address_adjudication,
+    _uk_node_in_target_root,
     _uk_target_address_shape_error,
     _uk_statute_metadata_shape_error,
 )
@@ -82,6 +93,7 @@ from lawvm.uk_legislation.replay_text_apply import UKReplayTextApplyMixin
 from lawvm.uk_legislation.phase_discipline import uk_phase_owner_for_diagnostic
 from lawvm.uk_legislation.totalization_table import UK_TOTALIZATION_TABLE
 from lawvm.uk_legislation.effects import UKEffectRecord
+from lawvm.tools.spec_ledger_uk_catalog import _UK_RULE_SPECS
 
 
 _UK_REPLAY_MALFORMED_SELECTOR_NOTE_RULE_ID = (
@@ -96,6 +108,20 @@ _UK_REPLAY_MALFORMED_REWRITE_WITNESS_NOTE_RULE_ID = (
 _UK_REPLAY_MALFORMED_TABLE_GEOMETRY_RULE_ID = (
     "uk_replay_malformed_table_geometry"
 )
+UK_REPLAY_SCHEDULE_ROOT_STAMPED_RULE_ID = "uk_replay_schedule_root_stamped"
+
+
+def _uk_recovery_allowance_validator(
+    _op: LegalOperation,
+    allowance: DeclaredMutationAllowance,
+) -> bool:
+    """Admit only registered UK recovery rule IDs at the core seam."""
+
+    return (
+        allowance.kind in {"recovery", "recovery_path"}
+        and bool(allowance.paths)
+        and allowance.rule_id in _UK_RULE_SPECS
+    )
 
 
 def _uk_node_contains_table_shape(node: IRNode) -> bool:
@@ -212,6 +238,9 @@ class UKReplayExecutor(
         # empty (and is ignored) when no recovery retarget fired. This records the
         # SPECIFIC authorized recovery parent — never a blanket boundary widening.
         self._uk_declared_recovery_paths: list[TreePath] = []
+        self._uk_declared_recovery_rule_ids: list[str] = []
+        self._uk_declared_recovery_allowances: list[DeclaredMutationAllowance] = []
+        self._uk_materialize_findings: list[CompileAdjudication] = []
         self.adjudications_out = adjudications_out if adjudications_out is not None else []
         self._seen_invariant_violations = self._collect_invariant_violations()
         self._repealed_target_prefixes: set[str] = set()
@@ -245,11 +274,129 @@ class UKReplayExecutor(
                 action=legacy_text_action_value(op),
                 helper="_apply_op_with_context",
                 outcome="whole_act_repealed",
-                resolved_target_path=(),
-                parent_path=(),
-                removed_paths=((),),
+                resolved_target_path=statute_forest_root_path(),
+                parent_path=statute_forest_root_path(),
+                removed_paths=(
+                    root_statute_tree_path((), root=None),
+                    root_statute_tree_path((), root=UK_SUPPLEMENTS_ROOT),
+                ),
             )
         )
+
+    def _root_mutation_events_for_op(
+        self,
+        op: LegalOperation,
+        *,
+        event_start: int,
+        before_statute: IRStatute,
+    ) -> None:
+        """Project newly emitted UK mutation-event paths into the statute frame.
+
+        Mutation helpers operate on relative ``IRNode`` paths for historical
+        reasons.  The apply seam and receipts use a collision-free body /
+        supplements coordinate frame, so the event side channel must be
+        projected at the same write boundary rather than left rootless.
+        """
+
+        if self.mutation_events_out is None:
+            return
+        events = self.mutation_events_out[event_start:]
+        if not events:
+            return
+        whole_act = str(op.target.special or "") == "whole_act"
+        changed = diff_ir_statute_paths_identity_pruned(before_statute, self.statute)
+        root = (
+            UK_SUPPLEMENTS_ROOT
+            if uk_is_schedule_address(op.target)
+            else op.target.root
+        )
+
+        def _root_path(path: TreePath | None) -> TreePath | None:
+            if path is None:
+                return path
+            if path and path[0][0] == "lawvm_root":
+                return path
+            # A recovery may name a body target while the payload actually
+            # lands in the supplements compartment (notably a schedule
+            # inserted through the body-root fallback).  Project each event
+            # path from its own typed top-level kind rather than borrowing the
+            # operation root for every side-channel path.
+            path_root = root
+            if path_root is None and path and str(path[0][0]).casefold() == "schedule":
+                path_root = UK_SUPPLEMENTS_ROOT
+            return root_statute_tree_path(path, root=path_root)
+
+        def _whole_act_paths(paths: tuple[TreePath, ...]) -> tuple[TreePath, ...]:
+            projected: list[TreePath] = []
+            for path in paths:
+                if path and path[0][0] == "lawvm_root":
+                    projected.append(path)
+                    continue
+                candidates = tuple(
+                    candidate for candidate in changed if candidate[1:] == path
+                )
+                if candidates:
+                    projected.extend(candidates)
+                else:
+                    # The event still needs an explicit frame when a helper's
+                    # path is coarser than the identity-pruned diff.  Body is
+                    # the only honest default for a non-schedule path.
+                    projected.append(root_statute_tree_path(path, root=None))
+            return tuple(dict.fromkeys(projected))
+
+        for index in range(event_start, len(self.mutation_events_out)):
+            event = self.mutation_events_out[index]
+            if whole_act:
+                self.mutation_events_out[index] = dc_replace(
+                    event,
+                    resolved_target_path=statute_forest_root_path(),
+                    parent_path=statute_forest_root_path(),
+                    consumed_paths=_whole_act_paths(event.consumed_paths),
+                    created_paths=_whole_act_paths(event.created_paths),
+                    removed_paths=_whole_act_paths(event.removed_paths),
+                    replaced_paths=_whole_act_paths(event.replaced_paths),
+                    placeholder_created_paths=_whole_act_paths(
+                        event.placeholder_created_paths
+                    ),
+                    placeholder_consumed_paths=_whole_act_paths(
+                        event.placeholder_consumed_paths
+                    ),
+                    renumbered_paths=tuple(
+                        (
+                            _whole_act_paths((old_path,))[0],
+                            _whole_act_paths((new_path,))[0],
+                        )
+                        for old_path, new_path in event.renumbered_paths
+                    ),
+                )
+                continue
+            self.mutation_events_out[index] = dc_replace(
+                event,
+                resolved_target_path=_root_path(event.resolved_target_path),
+                parent_path=_root_path(event.parent_path),
+                consumed_paths=tuple(
+                    _root_path(path) for path in event.consumed_paths
+                ),
+                created_paths=tuple(
+                    _root_path(path) for path in event.created_paths
+                ),
+                removed_paths=tuple(
+                    _root_path(path) for path in event.removed_paths
+                ),
+                replaced_paths=tuple(
+                    _root_path(path) for path in event.replaced_paths
+                ),
+                placeholder_created_paths=tuple(
+                    _root_path(path) for path in event.placeholder_created_paths
+                ),
+                placeholder_consumed_paths=tuple(
+                    _root_path(path) for path in event.placeholder_consumed_paths
+                ),
+                renumbered_paths=tuple(
+                    (_root_path(old_path), _root_path(new_path))
+                    for old_path, new_path in event.renumbered_paths
+                ),
+            )
 
     def apply_op(self, op: LegalOperation):
         previous_mutation_op = self._current_mutation_op
@@ -259,6 +406,9 @@ class UKReplayExecutor(
         # (e.g. the missing-leaf REPLACE→INSERT lane) append the resolved write
         # parent path here during the dispatch below.
         self._uk_declared_recovery_paths = []
+        self._uk_declared_recovery_rule_ids = []
+        self._uk_declared_recovery_allowances = []
+        self._uk_materialize_findings = []
         # Physical mutation paths belong to this op only. A later snapshot
         # must never inherit evidence from an earlier dispatch.
         self._uk_snapshot_physical_paths = []
@@ -270,13 +420,50 @@ class UKReplayExecutor(
         # the witness to ``AppliedOp.observations``; ``replay_uk_ops`` drains that
         # observation into the env-gated adjudication. No per-op snapshot is taken
         # here for the boundary; the §2.3 receipt sink keeps its own before-snapshot.
-        # §2.3 receipt collection captures the immutable body reference BEFORE the
+        # §2.3 receipt collection captures the immutable full statute BEFORE the
         # apply mutates it. ``IRStatute`` is frozen so this is a cheap reference,
         # not a deep copy (§2.7). The snapshot is only taken when the receipt sink
         # is opted in; with it off ``apply_op`` does no extra work (byte-stable).
         receipts_on = self.write_receipts_out is not None
-        before_snapshot = self.statute.body if receipts_on else None
+        before_snapshot = self.statute if receipts_on else None
         try:
+            # A schedule-shaped address without an explicit compartment is a
+            # legacy surface carrier, not replay authority.  Stamp the typed
+            # supplements root once at the replay waist and retain the
+            # normalization as a named finding; all later lookup, boundary,
+            # receipt, and event paths consume the stamped address.
+            if (
+                op.target.root is None
+                and op.target.path
+                and str(op.target.path[0][0]).casefold() == "schedule"
+            ):
+                stamped_target = dc_replace(op.target, root=UK_SUPPLEMENTS_ROOT)
+                self._uk_materialize_findings.append(
+                    _append_uk_replay_adjudication(
+                        None,
+                        kind=UK_REPLAY_SCHEDULE_ROOT_STAMPED_RULE_ID,
+                        message=(
+                            "UK replay stamped a legacy schedule-shaped address "
+                            "with the typed supplements root before lookup."
+                        ),
+                        # Keep the legacy surface operation in downstream
+                        # diagnostics while carrying the typed supplements
+                        # address as the normalization witness.  Replay
+                        # lookup already treats a rootless schedule as the
+                        # supplements compartment; mutating ``op`` here
+                        # would rewrite every historical target string and
+                        # lose byte-compatible source-facing diagnostics.
+                        op=op,
+                        detail=uk_replay_recovery_action_target_detail(
+                            op,
+                            stamped_target,
+                            family="target_resolution_recovery",
+                            recovery_target=str(stamped_target),
+                            source_shape="legacy_rootless_schedule_address",
+                            normalization_rule=UK_REPLAY_SCHEDULE_ROOT_STAMPED_RULE_ID,
+                        ),
+                    )
+                )
             malformed_target = _uk_target_address_shape_error(op.target)
             if malformed_target is not None:
                 append_uk_replay_malformed_target_address_adjudication(
@@ -386,10 +573,52 @@ class UKReplayExecutor(
         finally:
             self._current_mutation_op = previous_mutation_op
         if self.write_receipts_out is not None and before_snapshot is not None:
-            after_snapshot = self.statute.body
+            after_snapshot = self.statute
             receipt = emit_uk_op_receipt(before_snapshot, after_snapshot, op)
             if receipt is not None:
                 self.write_receipts_out.append(receipt)
+
+    def _declare_uk_recovery_path(
+        self,
+        path: TreePath,
+        *,
+        rule_id: str,
+        address: LegalAddress | None = None,
+        root: str | None = None,
+    ) -> bool:
+        """Carry one recovery path in the full-statute evidence frame.
+
+        The compartment is fixed at the recovery decision site, never inferred
+        later from the landed diff.  ``address`` is the ordinary case; ``root``
+        is reserved for a recovery that deliberately changes compartment (the
+        named body-root fallback that inserts a schedule).
+        """
+
+        if not isinstance(rule_id, str) or not rule_id.strip():
+            raise ValueError("UK recovery declarations require a non-empty rule_id")
+        if address is not None and root is not None:
+            raise ValueError("declare recovery with address or root, not both")
+        resolved_root = root
+        if address is not None:
+            resolved_root = (
+                UK_SUPPLEMENTS_ROOT
+                if uk_is_schedule_address(address)
+                else address.root
+            )
+        rooted_path = root_statute_tree_path(path, root=resolved_root)
+        path_added = rooted_path not in self._uk_declared_recovery_paths
+        if path_added:
+            self._uk_declared_recovery_paths.append(rooted_path)
+        if rule_id not in self._uk_declared_recovery_rule_ids:
+            self._uk_declared_recovery_rule_ids.append(rule_id)
+        allowance = DeclaredMutationAllowance(
+            kind="recovery_path",
+            paths=(rooted_path,),
+            rule_id=rule_id,
+        )
+        if allowance not in self._uk_declared_recovery_allowances:
+            self._uk_declared_recovery_allowances.append(allowance)
+        return path_added
 
     def _declare_uk_resolved_target_boundary(
         self,
@@ -459,9 +688,12 @@ class UKReplayExecutor(
                 boundary_path = parent_path
         if not boundary_path:
             return
-        if boundary_path in self._uk_declared_recovery_paths:
+        if not self._declare_uk_recovery_path(
+            boundary_path,
+            rule_id=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+            address=op.target,
+        ):
             return
-        self._uk_declared_recovery_paths.append(boundary_path)
         recovery_target = str(LegalAddress(path=physical_path))
         _append_uk_replay_adjudication(
             self.adjudications_out,
@@ -506,9 +738,12 @@ class UKReplayExecutor(
         )
         if physical_path == nominal_parent:
             return
-        if physical_path in self._uk_declared_recovery_paths:
+        if not self._declare_uk_recovery_path(
+            physical_path,
+            rule_id=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+            address=target,
+        ):
             return
-        self._uk_declared_recovery_paths.append(physical_path)
         recovery_target = str(LegalAddress(path=physical_path))
         _append_uk_replay_adjudication(
             self.adjudications_out,
@@ -604,22 +839,27 @@ class UKReplayExecutor(
     # the single producers of their output — exactly like EE's ``_ee_apply_op``
     # closure (``estonia/grafter.py``).
     #
-    # UK-SPECIFIC vs SEAM-OWNED. The executor mutates its OWN ``self.statute`` in
-    # place across calls (it is a stateful object, unlike NO/SE/EE/EU's pure
-    # ``(body, op) -> body`` folds), so the materializer ignores its
-    # ``before_body`` argument — the executor already holds the live body — and
-    # returns ``self.statute.body`` after the dispatch. The seam owns ONLY the
-    # ``applied`` derivation (``new_state is not base_state`` — UK's body-identity
-    # signal). The boundary gate is ``off`` and receipt/coverage emission is
+    # UK-SPECIFIC vs SEAM-OWNED. The executor threads its OWN immutable
+    # ``self.statute`` across calls (it is a stateful object, unlike NO/SE/EE/EU's
+    # pure ``(body, op) -> body`` folds). The materializer therefore verifies the
+    # seam supplied that exact live statute, calls the existing dispatch, and
+    # returns the new full ``IRStatute``. The seam's identity signal now covers
+    # body AND supplements; schedule-only writes cannot be misreported as skips.
+    # The boundary gate is ``off`` and receipt/coverage emission is
     # disabled on the bare lane (see ``_uk_seam_apply_profile``) so the
     # seam-routed bare fold is byte-identical to the pre-cutover loop: UK keeps
     # its own per-op probe + receipt sink inside ``apply_op`` as the single
     # producers.
     def _uk_materialize_one(
-        self, before_body: IRNode, op: LegalOperation
-    ) -> MaterializeResult[IRNode]:
-        # ``before_body`` is the seam's view of the body at loop entry; the
-        # executor holds the identical reference on ``self.statute.body``. The
+        self, before_statute: IRStatute, op: LegalOperation
+    ) -> MaterializeResult[IRStatute]:
+        # ``before_statute`` is the seam's exact state at loop entry. A mismatch
+        # is a load-bearing state-threading error, never a reason to keep going.
+        if before_statute is not self.statute:
+            raise ValueError(
+                "UK apply seam state diverged from UKReplayExecutor.statute"
+            )
+        # The
         # verbatim dispatch (warm-EID CoW + MutationEvent + probe + receipt sink)
         # runs exactly as the pre-cutover ``executor.apply_op(op)`` call did.
         # ``apply_op`` resets ``_uk_declared_recovery_paths`` at entry and the
@@ -630,13 +870,86 @@ class UKReplayExecutor(
         # in-boundary (mirrors NO/EE) instead of reading it as an undeclared
         # escape. Production materialization output is unchanged — this only
         # DECLARES the already-happening authorized recovery write.
+        mutation_event_start = (
+            len(self.mutation_events_out)
+            if self.mutation_events_out is not None
+            else None
+        )
+        write_receipt_start = (
+            len(self.write_receipts_out)
+            if self.write_receipts_out is not None
+            else None
+        )
+        snapshot_start = len(self.lo_ops_out) if self.lo_ops_out is not None else None
+        repealed_prefixes_before = set(self._repealed_target_prefixes)
+        text_patch_targets_before = {
+            key: list(value)
+            for key, value in self._applied_text_patch_targets.items()
+        }
+        oracle_alignment_start = len(self.oracle_alignment_events)
+        structure_serial_before = self._structure_mutation_serial
+        invariant_serial_before = self._last_invariant_structure_serial
+        invariant_violations_before = set(self._seen_invariant_violations)
         self.apply_op(op)
+        self._root_mutation_events_for_op(
+            op,
+            event_start=mutation_event_start or 0,
+            before_statute=before_statute,
+        )
+        changed_paths = diff_ir_statute_paths_identity_pruned(
+            before_statute,
+            self.statute,
+        )
+        if not changed_paths:
+            # Several UK CoW helpers intentionally mint an equal node before
+            # the seam derives landed reality. Restore the no-op identity and
+            # retract any side-channel event/receipt/snapshot those helpers
+            # emitted; an equal transition is a rejected/no-write op, never a
+            # mutation event with a fabricated footprint.
+            self.statute = before_statute
+            if mutation_event_start is not None and self.mutation_events_out is not None:
+                del self.mutation_events_out[mutation_event_start:]
+            if write_receipt_start is not None and self.write_receipts_out is not None:
+                del self.write_receipts_out[write_receipt_start:]
+            if snapshot_start is not None and self.lo_ops_out is not None:
+                del self.lo_ops_out[snapshot_start:]
+            self._repealed_target_prefixes = repealed_prefixes_before
+            self._applied_text_patch_targets = text_patch_targets_before
+            del self.oracle_alignment_events[oracle_alignment_start:]
+            self._structure_mutation_serial = structure_serial_before
+            self._last_invariant_structure_serial = invariant_serial_before
+            self._seen_invariant_violations = invariant_violations_before
+            # A failed CoW may have invalidated indexes against the temporary
+            # equal nodes.  Rebuild lazily from the restored statute rather than
+            # retaining stale node identities.
+            self._eid_lookup_index = None
+            self._eid_lookup_ambiguous = set()
+            self._eid_suffix_lookup_index = None
+            self._eid_suffix_lookup_ambiguous = set()
+            self._eid_search_cache = {}
+            self._target_lookup_cache = {}
+            self._recursive_match_cache = {}
+            self._recursive_match_all_cache = {}
+            self._node_tree_path_index = None
+            self._uk_declared_recovery_paths = []
+            self._uk_declared_recovery_rule_ids = []
+            self._uk_declared_recovery_allowances = []
+            return MaterializeResult(
+                new_state=before_statute,
+                applied=False,
+                findings=tuple(self._uk_materialize_findings),
+            )
+        applied = True
         return MaterializeResult(
-            new_state=self.statute.body,
+            new_state=self.statute,
+            applied=applied,
+            findings=tuple(self._uk_materialize_findings),
             declared_recovery_prefixes=tuple(self._uk_declared_recovery_paths),
+            declared_recovery_rule_ids=tuple(self._uk_declared_recovery_rule_ids),
+            declared_recovery_allowances=tuple(self._uk_declared_recovery_allowances),
         )
 
-    def _uk_seam_apply_profile(self) -> ApplyProfile[IRNode]:
+    def _uk_seam_apply_profile(self) -> ApplyProfile[IRStatute]:
         # ``boundary_mode="off"``: the seam's always-on observer is the SINGLE
         # LS-01 producer; the in-fold probe is retired and ``replay_uk_ops`` drains
         # the seam observation into the env-gated
@@ -669,15 +982,17 @@ class UKReplayExecutor(
         return ApplyProfile(
             jurisdiction="uk",
             materializer=self._uk_materialize_one,
+            region_metric=IR_STATUTE_PATH_METRIC,
             boundary_mode="off",
             emit_receipts=False,
             emit_coverage=False,
             renumber_migration_rule_ids=(UK_SECTION_RENUMBER_RELABEL_RULE_ID,),
             receipt_helper_prefix="UKReplayExecutor.apply_op",
             authorization_resolver=_uk_execution_authorization,
+            recovery_allowance_validator=_uk_recovery_allowance_validator,
         )
 
-    def seam_apply_op(self, op: LegalOperation) -> AppliedOp[IRNode]:
+    def seam_apply_op(self, op: LegalOperation) -> AppliedOp[IRStatute]:
         """Apply one op through the unified core apply seam (Wave 5).
 
         Routes UK's per-op dispatch through ``core/apply_seam.apply_op`` instead
@@ -686,12 +1001,12 @@ class UKReplayExecutor(
         receipt sink); the seam owns the ``applied`` derivation. Returns the
         :class:`~lawvm.core.apply_seam.AppliedOp` so a conserved wrapper can read
         ``applied`` for its accepted/rejected partition. The executor's
-        ``self.statute`` is mutated in place by the materializer (UK's stateful
-        contract), so the seam's returned ``new_state`` and ``self.statute.body``
-        are the same reference.
+        ``self.statute`` is replaced by the materializer (UK's stateful
+        contract), so the seam's returned ``new_state`` and ``self.statute`` are
+        the same reference.
         """
         return core_apply_op(
-            self.statute.body,
+            self.statute,
             op,
             provenance=op.source,
             profile=self._uk_seam_apply_profile(),
@@ -756,7 +1071,10 @@ class UKReplayExecutor(
                 target_eid,
                 allow_sequence_match=False,
             )
-            if node is not None and not self._eid_candidate_matches_target_leaf(node, target):
+            if node is not None and (
+                not _uk_node_in_target_root(self.statute, target, node)
+                or not self._eid_candidate_matches_target_leaf(node, target)
+            ):
                 node, parent, idx = None, None, None
 
         if not node:
