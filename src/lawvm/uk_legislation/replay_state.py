@@ -15,6 +15,7 @@ from lawvm.core.tree_ops import with_children
 from lawvm.uk_legislation.addressing import _action_name
 from lawvm.uk_legislation.canonicalize import (
     UKCanonicalNodeMatch,
+    UK_SUPPLEMENTS_ROOT,
     uk_is_transparent_wrapper_kind,
 )
 from lawvm.uk_legislation.apply_rebuild import (
@@ -2254,6 +2255,9 @@ class UKReplayStateMixin:
             snapshot_path = self._canonical_snapshot_path(physical_path)
             if not snapshot_path:
                 return
+            snapshot_root = op.target.root
+            if snapshot_root is None and snapshot_path[0][0] == "schedule":
+                snapshot_root = UK_SUPPLEMENTS_ROOT
             if physical_node is not None:
                 action_name = _action_name(op.action)
                 snapshot_action = (
@@ -2270,7 +2274,7 @@ class UKReplayStateMixin:
                         ),
                         sequence=op.sequence,
                         action=snapshot_action,
-                        target=LegalAddress(path=snapshot_path),
+                        target=LegalAddress(path=snapshot_path, root=snapshot_root),
                         payload=physical_node,
                         source=op.source,
                         group_id=op.group_id,
@@ -2288,7 +2292,7 @@ class UKReplayStateMixin:
                         ),
                         sequence=op.sequence,
                         action=StructuralAction.REPEAL,
-                        target=LegalAddress(path=snapshot_path),
+                        target=LegalAddress(path=snapshot_path, root=snapshot_root),
                         payload=None,
                         source=op.source,
                         group_id=op.group_id,
@@ -2302,7 +2306,10 @@ class UKReplayStateMixin:
             physical_top is not None and physical_top != canonical_top
         )
         snapshot_top = physical_top or canonical_top
-        top_addr = LegalAddress(path=(snapshot_top,))
+        snapshot_root = op.target.root
+        if snapshot_root is None and snapshot_top[0] == "schedule":
+            snapshot_root = UK_SUPPLEMENTS_ROOT
+        top_addr = LegalAddress(path=(snapshot_top,), root=snapshot_root)
 
         # Find the top-level node in the current (post-op) statute state.
         # We look in body children and schedules.

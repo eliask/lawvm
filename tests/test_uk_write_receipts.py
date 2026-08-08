@@ -35,7 +35,7 @@ from lawvm.core.statute_tree_paths import (
 from lawvm.core.semantic_types import FacetKind
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.core.write_receipt import WriteReceipt
-from lawvm.uk_legislation.replay_executor import replay_uk_ops
+from lawvm.uk_legislation.replay_executor import UKReplayExecutor, replay_uk_ops
 from lawvm.uk_legislation.replay_conserved import replay_uk_ops_conserved
 from lawvm.uk_legislation.canonicalize import canonicalize_uk_address
 from lawvm.uk_legislation.uk_write_receipts import (
@@ -513,3 +513,31 @@ def test_uk_empty_whole_act_repeal_is_a_conserved_noop() -> None:
         op.op_id
     ]
     assert conserved.write_receipts == ()
+
+
+def test_uk_schedule_snapshot_target_keeps_supplements_root() -> None:
+    schedule = IRNode(
+        kind=IRNodeKind.SCHEDULE,
+        label="1",
+        children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="Schedule text."),),
+    )
+    statute = _statute(supplements=(schedule,))
+    snapshots: list[LegalOperation] = []
+    executor = UKReplayExecutor(statute, lo_ops_out=snapshots)
+    op = LegalOperation(
+        op_id="uk-schedule-snapshot-root",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(("schedule", "1"), ("section", "1")),
+            root="supplements",
+        ),
+    )
+
+    executor._emit_top_section_snapshot(op)
+
+    assert len(snapshots) == 1
+    assert snapshots[0].target == LegalAddress(
+        path=(("schedule", "1"),),
+        root="supplements",
+    )
