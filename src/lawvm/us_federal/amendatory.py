@@ -210,6 +210,10 @@ RULE_STRIKE_INSERT_PUNCT_WORD = "us_amend_strike_insert_punctuation_word"
 # on both sides and the lowerer replaces exactly ``",,"`` (or the analogous
 # repeated mark) with one mark inside the resolved target node.
 RULE_STRIKE_DUPLICATE_PUNCT = "us_amend_strike_duplicate_punctuation"
+# "striking the period after the dash" — the U.S. Code em-dash/full-stop pair
+# is a precise text anchor, so the lowerer replaces ``—.`` with ``—`` in the
+# resolved target node.
+RULE_STRIKE_PUNCT_AFTER_DASH = "us_amend_strike_punct_after_dash"
 # "striking the colon after 'X' and inserting a period" — the struck punctuation
 # is described as a word relative to a quoted anchor, rather than as a quoted old
 # operand or a terminal-position anchor.  The typed patch matches ``X:`` and
@@ -437,6 +441,12 @@ PUNCT_WORD_UNRECOGNIZED_FINDING_RULE_ID = "us_amendatory_punct_word_unrecognized
 # residual so the source clause and concrete parser failure remain auditable.
 STRIKE_DUPLICATE_PUNCT_UNRECOGNIZED_FINDING_RULE_ID = (
     "us_amendatory_strike_duplicate_punctuation_unrecognized"
+)
+# A period-after-dash classifier reached lowering but its complete source-owned
+# recognizer did not yield the expected terminal suffix. Keep the source clause
+# as a typed residual rather than emitting a guessed punctuation patch.
+STRIKE_PUNCT_AFTER_DASH_UNRECOGNIZED_FINDING_RULE_ID = (
+    "us_amendatory_strike_punct_after_dash_unrecognized"
 )
 # A punctuation-word anchor prefix was followed by another action clause.  The
 # single text patch cannot own the compound tail, so the candidate is held out
@@ -2774,6 +2784,8 @@ def _classify_action(actions: list[str], raw_text: str) -> str:
     if has_strike and not has_insert:
         if _strike_duplicate_punct_match(raw_text) is not None:
             return "strike_duplicate_punct"
+        if _strike_punct_after_dash_match(raw_text) is not None:
+            return "strike_punct_after_dash"
         return "strike"
     if "redesignate" in has or (
         "redesignat" in lowered and not (has_strike or has_insert)
@@ -3029,6 +3041,42 @@ def _strike_duplicate_punct_match(raw_text: str) -> re.Match[str] | None:
     if match is None:
         return None
     if match.group("old_punct").lower() != match.group("prior_punct").lower():
+        return None
+    suffix = raw_text[match.end() :].strip()
+    if suffix not in {
+        "",
+        ".",
+        ",",
+        ";",
+        "and",
+        "and.",
+        "and,",
+        "and;",
+        ". and",
+        ", and",
+        "; and",
+    }:
+        return None
+    return match
+
+
+# A pure strike of the period which follows a statutory dash:
+# ``striking the period after the dash``. U.S. Code source text uses the em dash
+# glyph for this drafting convention; the lowerer therefore carries the exact
+# enacted pair ``—.`` as its selector rather than guessing from a bare prose
+# description. The suffix check keeps a compound secondary action visible.
+_STRIKE_PUNCT_AFTER_DASH_RE = compile_classifier_regex(
+    r"\bstriking\s{1,20}(?:the\s{1,20}period|period)\s{1,20}"
+    r"after\s{1,20}the\s{1,20}dash\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.strike_punct_after_dash",
+)
+
+
+def _strike_punct_after_dash_match(raw_text: str) -> re.Match[str] | None:
+    """Recognize a complete period-after-dash strike, or return ``None``."""
+    match = _STRIKE_PUNCT_AFTER_DASH_RE.search(raw_text)
+    if match is None:
         return None
     suffix = raw_text[match.end() :].strip()
     if suffix not in {
@@ -5323,6 +5371,29 @@ def _lower_instruction(
                     target=_text_strike_target,
                 )
                 witness_rule_id = RULE_STRIKE_DUPLICATE_PUNCT
+    elif family == "strike_punct_after_dash":
+        match = _strike_punct_after_dash_match(raw_text)
+        if match is None:
+            finding = _finding(
+                STRIKE_PUNCT_AFTER_DASH_UNRECOGNIZED_FINDING_RULE_ID,
+                "period-after-dash strike classifier matched but its typed "
+                "recognizer did not capture a complete source clause",
+            )
+        else:
+            # The source-language phrase names the semantic punctuation relation;
+            # the enacted target carries the exact U.S. Code em-dash glyph. Keep
+            # the pair in the selector so replay cannot delete an unrelated period.
+            op = _make_op(
+                StructuralAction.TEXT_PATCH,
+                rule_id=RULE_STRIKE_PUNCT_AFTER_DASH,
+                text_patch=TextPatchSpec(
+                    kind=TextPatchKindEnum.REPLACE,
+                    selector=_text_selector("—."),
+                    replacement="—",
+                ),
+                target=_text_strike_target,
+            )
+            witness_rule_id = RULE_STRIKE_PUNCT_AFTER_DASH
     elif family == "strike":
         # Tail / through-tail strikes name a quoted anchor but DELETE MORE than that
         # exact literal (everything after, or a bounded span). The BOUNDED "through"

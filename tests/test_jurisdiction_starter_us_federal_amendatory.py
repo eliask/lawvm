@@ -60,6 +60,7 @@ from lawvm.us_federal.amendatory import (
     RULE_STRIKE_DUPLICATE_PUNCT,
     RULE_STRIKE_INSERT_END_PUNCT,
     RULE_STRIKE_INSERT_PUNCT_WORD,
+    RULE_STRIKE_PUNCT_AFTER_DASH,
     RULE_STRIKE_PUNCT_WORD_ANCHOR,
     STRIKE_PUNCT_WORD_ANCHOR_COMPOUND_FINDING_RULE_ID,
     RULE_STRIKE_INSERT_TAIL,
@@ -1954,6 +1955,84 @@ def test_strike_duplicate_punctuation_compound_tail_stays_out_of_family():
     instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="15").instructions[0]
     assert instr.action == "strike"
     assert instr.witness_rule_id != RULE_STRIKE_DUPLICATE_PUNCT
+
+
+def test_strike_period_after_dash_lowers_to_exact_em_dash_pair():
+    # PL 116-283 §1081(a)(45) / 10 U.S.C. §8680(a)(2)(C)(ii): the source names
+    # the full stop after the statutory em dash, not an arbitrary period in the
+    # clause. The typed selector keeps the exact ``—.`` pair and replay removes
+    # only the full stop.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s8680/a/2/C/ii">Section 8680(a)(2)(C)(ii) '
+        'of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> the period after '
+        'the dash; and</content></section>'
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    )
+    assert instr.action == "strike_punct_after_dash"
+    assert instr.witness_rule_id == RULE_STRIKE_PUNCT_AFTER_DASH
+    op = instr.operation
+    assert op is not None
+    assert op.target == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "8680"),
+            ("subsection", "a"),
+            ("paragraph", "2"),
+            ("subparagraph", "C"),
+            ("clause", "ii"),
+        )
+    )
+    patch = _patch(instr)
+    assert patch.selector.match_text == "—."
+    assert patch.selector.occurrence == 0
+    assert patch.selector.occurrence_mode == "Auto"
+    assert patch.replacement == "—"
+
+    section = UscSection(
+        title=10,
+        section="8680",
+        heading="",
+        address=usc_section_address(10, "8680"),
+        statutory_text="(a) (2) (C) (ii) The term means—.",
+        source_credit_raw="",
+        repealed=False,
+        paragraphs=(
+            UscStatutoryParagraph(indent_depth=0, css_class="", text="(a)"),
+            UscStatutoryParagraph(indent_depth=1, css_class="", text="(2)"),
+            UscStatutoryParagraph(indent_depth=2, css_class="", text="(C)"),
+            UscStatutoryParagraph(
+                indent_depth=3,
+                css_class="",
+                text="(ii) The term means—.",
+            ),
+        ),
+    )
+    outcome = _materialize_one(op, section.statutory_text, before_section=section)
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert materialized == "(a) (2) (C) (ii) The term means—"
+
+
+def test_strike_period_after_dash_compound_tail_stays_out_of_family():
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s8680/a/2/C/ii">Section 8680(a)(2)(C)(ii) '
+        'of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> the period after '
+        'the dash and by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'paragraph (1) as paragraph (2).</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.action == "strike"
+    assert instr.witness_rule_id != RULE_STRIKE_PUNCT_AFTER_DASH
 
 
 def test_end_punct_strike_insert_with_quoted_anchor_and_word_insert():

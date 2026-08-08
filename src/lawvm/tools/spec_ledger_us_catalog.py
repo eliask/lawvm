@@ -161,10 +161,20 @@ _US_RULE_SPECS: Dict[str, str] = {
         "one punctuation mark inside the resolved target node; unequal punctuation "
         "words and compound tails stay out of this lowering family."
     ),
+    "us_amend_strike_punct_after_dash": (
+        "A 'striking the period after the dash' instruction replaces the exact U.S. "
+        "Code em-dash/full-stop pair (`—.`) with the em dash (`—`) in the resolved "
+        "target node; compound tails stay out of this lowering family."
+    ),
     "us_amendatory_strike_duplicate_punctuation_unrecognized": (
         "A duplicate-punctuation strike that reaches lowering without two equal, "
         "mapped punctuation operands is retained as a typed parser residual rather "
         "than emitting a guessed text patch."
+    ),
+    "us_amendatory_strike_punct_after_dash_unrecognized": (
+        "A period-after-dash strike that reaches lowering without a complete, "
+        "source-owned terminal clause is retained as a typed parser residual rather "
+        "than emitting a guessed punctuation patch."
     ),
     "us_amend_strike_insert_punctuation_word": (
         "A 'striking <old> and inserting a semicolon/comma/period' instruction maps "
@@ -1026,6 +1036,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_insert_end_punctuation": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_punctuation_word": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_punct_word_anchor": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_punct_after_dash": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_materialized_text_mismatch_with_oracle": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_section_partition_overlap": US_CONFIDENCE_CERTAIN,
     "us_dry_run_residual_source_truncated_payload": US_CONFIDENCE_HEURISTIC,
@@ -1040,6 +1051,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_contextual_strike_insert_unparsed": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_no_quoted_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_duplicate_punctuation_unrecognized": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_strike_punct_after_dash_unrecognized": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_insert_missing_operands": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_add_at_end_missing_payload": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_amend_to_read_missing_payload": US_CONFIDENCE_HEURISTIC,
