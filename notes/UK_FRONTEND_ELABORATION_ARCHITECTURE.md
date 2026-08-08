@@ -2770,3 +2770,17 @@ strict-visible recovery/manual frontier owns that uncertainty rather than a
 lowering heuristic inventing an action family.  Synthetic positive, mismatched
 anchor, and substitution-family negatives plus the real-shaped
 ``ukpga/2006/52 s.132(1A)`` compiler regression cover the boundary.
+
+### v219 mixed effect-feed pages remain an acquisition frontier (2026-08-08)
+
+The read-only effect-feed acquisition classifier no longer treats any
+non-empty page as complete when another indexed page is absent, malformed, or
+an HTTP error.  Such a page set is classified as the typed
+``feed_partial`` frontier, with the successful page and every hard coverage
+defect retained in deterministic ``reasons`` and per-page diagnostics.  A
+well-formed empty sibling remains compatible with the existing pagination
+contract; it does not by itself turn a non-empty generation into a frontier.
+Synthetic production-path regressions cover missing payloads, parse failures,
+order independence, total enum reachability, and nonblocking diagnostic
+emission.  The current archive census has no mixed page set, so this closes a
+latent false-green class without claiming a corpus witness.

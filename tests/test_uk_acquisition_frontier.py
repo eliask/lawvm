@@ -105,6 +105,7 @@ def test_classifier_is_total_over_every_state() -> None:
     seen.add(classify_uk_acquisition_frontier("s", [_HTTP_404_FEED]).state)
     seen.add(classify_uk_acquisition_frontier("s", [_MULTIPLE_CHOICES_FEED]).state)
     seen.add(classify_uk_acquisition_frontier("s", [_UNPARSEABLE_FEED]).state)
+    seen.add(classify_uk_acquisition_frontier("s", [_NONEMPTY_FEED, None]).state)
     seen.add(
         classify_uk_acquisition_frontier(
             "s", [], base_source_status="metadata_only"
@@ -129,6 +130,34 @@ def test_present_page_wins_over_empty_sibling_page() -> None:
     assert forward.state is UKEffectFeedState.FEED_PRESENT_NONEMPTY
     assert reverse.state is UKEffectFeedState.FEED_PRESENT_NONEMPTY
     assert forward.total_entry_count == reverse.total_entry_count == 1
+
+
+def test_present_page_plus_missing_payload_is_partial_frontier() -> None:
+    state = classify_uk_acquisition_frontier("s", [_NONEMPTY_FEED, None])
+    assert state.state is UKEffectFeedState.FEED_PARTIAL
+    assert state.is_acquisition_frontier is True
+    assert state.total_entry_count == 1
+    assert state.reasons == (
+        UKEffectFeedState.FEED_PARTIAL,
+        UKEffectFeedState.FEED_PRESENT_NONEMPTY,
+        UKEffectFeedState.FEED_PAGE_ABSENT,
+    )
+
+
+def test_present_page_plus_parse_error_is_partial_order_independent() -> None:
+    forward = classify_uk_acquisition_frontier(
+        "s", [_UNPARSEABLE_FEED, _NONEMPTY_FEED]
+    )
+    reverse = classify_uk_acquisition_frontier(
+        "s", [_NONEMPTY_FEED, _UNPARSEABLE_FEED]
+    )
+    assert forward.state is UKEffectFeedState.FEED_PARTIAL
+    assert reverse.state is UKEffectFeedState.FEED_PARTIAL
+    assert forward.reasons == reverse.reasons == (
+        UKEffectFeedState.FEED_PARTIAL,
+        UKEffectFeedState.FEED_PRESENT_NONEMPTY,
+        UKEffectFeedState.FEED_UNPARSEABLE,
+    )
 
 
 def test_defect_precedence_is_order_independent() -> None:
@@ -183,6 +212,18 @@ def test_diagnostic_detail_is_nonblocking_record() -> None:
     assert detail["acquisition_frontier_state"] == "feed_empty"
     assert detail["is_acquisition_frontier"] is True
     assert detail["statute_id"] == "ukpga/1945/9"
+
+
+def test_partial_diagnostic_detail_preserves_coverage_defect() -> None:
+    state = classify_uk_acquisition_frontier("ukpga/1945/10", [_NONEMPTY_FEED, None])
+    detail = state.to_diagnostic_detail()
+    assert detail["acquisition_frontier_state"] == "feed_partial"
+    assert detail["is_acquisition_frontier"] is True
+    assert detail["acquisition_frontier_reasons"] == [
+        "feed_partial",
+        "feed_present_nonempty",
+        "feed_page_absent",
+    ]
 
 
 def test_report_builder_is_deterministic_and_sorted() -> None:
