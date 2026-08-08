@@ -1076,7 +1076,13 @@ def refine_enacted_schedule_table_row_part_target(
                 ("schedule", schedule_label),
                 ("part", source_schedule_table_row_part_label),
                 ("paragraph", paragraph_label),
-            )
+            ),
+            ordinals=tuple(
+                (index if index == 0 else index + 1, ordinal)
+                for index, ordinal in target.ordinals
+                if index < len(target.path)
+            ),
+            root=target.root,
         )
     )
     _append_uk_effect_lowering_observation(

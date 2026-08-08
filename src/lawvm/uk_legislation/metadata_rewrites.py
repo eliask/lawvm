@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from lxml import etree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dc_replace
 from typing import Optional
 
 from lawvm.core.ir import LegalAddress
@@ -221,11 +221,18 @@ def _uk_source_text_corrected_renumber_targets(
         return metadata_targets
     if metadata_targets.destination.path[:-1] != metadata_targets.source_target.path:
         return metadata_targets
-    corrected_destination = LegalAddress(
+    corrected_destination = dc_replace(
+        metadata_targets.destination,
         path=(
             *metadata_targets.source_target.path,
             (destination_leaf_kind, source_label),
-        )
+        ),
+        special=None,
+        ordinals=tuple(
+            (index, ordinal)
+            for index, ordinal in metadata_targets.destination.ordinals
+            if index < len(metadata_targets.source_target.path)
+        ),
     )
     return UKMetadataRenumberTargets(
         source_target=metadata_targets.source_target,

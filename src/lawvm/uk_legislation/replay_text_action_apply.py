@@ -11,6 +11,7 @@ from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.semantic_types import FacetKind, TextPatchKindEnum, legacy_text_action_value
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.addressing import _addr_container, _addr_leaf_kind
+from lawvm.uk_legislation.canonicalize import UK_SUPPLEMENTS_ROOT
 from lawvm.uk_legislation.heading_facets import (
     _CROSSHEADING_BEFORE_ANCHOR_REPLACEMENT_RULE,
     _CROSSHEADING_BEFORE_ANCHOR_TEXT_PATCH_RULE,
@@ -331,7 +332,10 @@ class UKReplayTextActionApplyMixin:
                     op_id=f"uk_snapshot_{top_kind}_{top_label}_{op.op_id}",
                     sequence=op.sequence,
                     action=StructuralAction.REPLACE,
-                    target=LegalAddress(path=((top_kind, top_label),)),
+                    target=LegalAddress(
+                        path=((top_kind, top_label),),
+                        root=UK_SUPPLEMENTS_ROOT if top_kind == "schedule" else None,
+                    ),
                     payload=top_node,
                     source=op.source,
                     group_id=op.group_id,

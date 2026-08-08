@@ -7,6 +7,7 @@ tree.
 
 from __future__ import annotations
 
+from dataclasses import replace as dc_replace
 from typing import NamedTuple, Optional, Protocol, cast
 
 from lawvm.core import tree_ops
@@ -240,7 +241,16 @@ class UKReplayInvariantDiagnosticsMixin:
     ) -> list[_InvariantTargetRoot]:
         if len(op.target.path) <= 1:
             return []
-        parent_address = LegalAddress(path=op.target.path[:-1], special=None, root=op.target.root)
+        parent_address = dc_replace(
+            op.target,
+            path=op.target.path[:-1],
+            special=None,
+            ordinals=tuple(
+                (index, ordinal)
+                for index, ordinal in op.target.ordinals
+                if index < len(op.target.path) - 1
+            ),
+        )
         node, schedule_root = self._find_invariant_scope_node(parent_address)
         if node is None:
             return []
@@ -285,7 +295,14 @@ class UKReplayInvariantDiagnosticsMixin:
         if root_filter != {("body", "")}:
             return self._invariant_target_roots(root_filter)
         top_kind, top_label = op.target.path[0]
-        top_address = LegalAddress(path=((top_kind, top_label),), special=None)
+        top_address = dc_replace(
+            op.target,
+            path=((top_kind, top_label),),
+            special=None,
+            ordinals=tuple(
+                (index, ordinal) for index, ordinal in op.target.ordinals if index == 0
+            ),
+        )
         top_node = None
         replay = _invariant_replay_self(self)
         top_eid = replay._derive_target_eid(top_address)

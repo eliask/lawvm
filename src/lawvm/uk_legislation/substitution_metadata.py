@@ -8,7 +8,7 @@ operation emission, and adjudication records.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dc_replace
 from typing import Optional, Sequence
 
 from lawvm.core.ir import LegalAddress
@@ -204,9 +204,14 @@ def _source_text_schedule_paragraph_target_override(
         return None
     if source_paragraph == current_paragraph:
         return None
-    return LegalAddress(
+    return dc_replace(
+        target,
         path=(("schedule", current_schedule), ("paragraph", source_paragraph)),
-        special=target.special,
+        ordinals=tuple(
+            (index, ordinal)
+            for index, ordinal in target.ordinals
+            if index < 1
+        ),
     )
 
 

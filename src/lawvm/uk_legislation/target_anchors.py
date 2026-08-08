@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from functools import lru_cache
+from dataclasses import replace as dc_replace
 from typing import Any, NamedTuple, Optional
 
 from lawvm.core.ir import LegalAddress
@@ -58,7 +59,11 @@ def _source_after_insertion_anchor(
         parent = target.parent()
         sibling_kind = _addr_leaf_kind(target)
         if parent is not None and sibling_kind:
-            sibling = LegalAddress(path=(*parent.path, (sibling_kind, label)))
+            sibling = dc_replace(
+                parent,
+                path=(*parent.path, (sibling_kind, label)),
+                special=None,
+            )
             return UKInsertionAnchorResult(
                 eid=_fallback_target_eid(sibling),
                 source=anchor_source,
@@ -151,7 +156,11 @@ def _source_before_insertion_anchor(
     sibling_kind = _addr_leaf_kind(target)
     if not sibling_kind:
         return UKInsertionAnchorResult(eid=None, source=None)
-    sibling = LegalAddress(path=(*parent.path, (sibling_kind, label)))
+    sibling = dc_replace(
+        parent,
+        path=(*parent.path, (sibling_kind, label)),
+        special=None,
+    )
     return UKInsertionAnchorResult(
         eid=_fallback_target_eid(sibling),
         source="extracted_source_before_clause",
