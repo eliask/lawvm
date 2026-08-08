@@ -840,6 +840,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A validated appropriate-place insert claim emits the INSERT operation at the claimed preceding/following sibling or alphabetical-order slot.",
     "uk_appropriate_place_insert_withheld_unvalidated":
         "An appropriate-place insert claim is unvalidated, so the insert is withheld and the effect stays on the manual frontier.",
+    "uk_appropriate_place_insert_withheld_unsupported_container":
+        "An appropriate-place claim is validated as editorial evidence but withheld because its generic list/entry container has no typed UK replay carrier yet.",
     "uk_manual_frontier_table_appropriate_place_candidate":
         "An 'in the appropriate place' insert into a table needing manual placement judgement.",
     "uk_manual_frontier_repeal_table_candidate":

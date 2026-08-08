@@ -1066,9 +1066,11 @@ class UKReplayPipeline:
         # loop below is byte-unchanged — the appropriate-place insert stays on the
         # manual frontier exactly as today. Each claim is validated against the
         # bound effect (source-snippet binding + anchor-free check) before it can
-        # emit; an unvalidated/mismatched claim never reaches the gate. The target
-        # list (and thus position-consistency against the live siblings) is checked
-        # at emission time inside the loop, where the source element is available.
+        # emit; an unvalidated/mismatched claim never reaches the gate. The final
+        # gate also withholds validated generic list/entry claims until a typed
+        # local-list replay carrier exists. The target list (and thus
+        # position-consistency against the live siblings) is checked at
+        # validation time once an authored claim supplies it.
         validated_appropriate_place_claims: dict[str, AppropriatePlaceInsertClaim] = {}
         if appropriate_place_claims:
             effect_by_id_ap = {
