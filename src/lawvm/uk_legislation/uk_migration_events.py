@@ -93,7 +93,11 @@ from lawvm.core.provenance import MigrationEvent
 MigrationKind = Literal["renumber", "move", "split", "merge"]
 
 
-def _address_from_mutation_path(path: tuple[tuple[str, str], ...]) -> LegalAddress:
+def _address_from_mutation_path(
+    path: tuple[tuple[str, str], ...],
+    *,
+    ordinals: tuple[tuple[int, int], ...] = (),
+) -> LegalAddress:
     """Decode the evidence-only statute-root prefix into ``LegalAddress.root``.
 
     UK mutation events are projected through ``lawvm_root/{body,supplements}``
@@ -101,9 +105,23 @@ def _address_from_mutation_path(path: tuple[tuple[str, str], ...]) -> LegalAddre
     loses the compartment carrier and makes a migration event look rootless.
     Synthetic/non-forest events retain their historical rootless shape.
     """
+    root = None
+    address_path = tuple(path)
     if path and path[0][0] == "lawvm_root":
-        return LegalAddress(path=tuple(path[1:]), root=path[0][1])
-    return LegalAddress(path=tuple(path))
+        address_path = tuple(path[1:])
+        root = path[0][1]
+    # Ordinal indices are relative to the address path, not the evidence-only
+    # ``lawvm_root`` prefix.  Keep only coordinates that are valid for this
+    # particular event path: descendant mutation events may share the
+    # operation's ancestor frame while carrying a longer or shorter physical
+    # path, and an out-of-range index must remain non-authoritative rather than
+    # making the projection fail.
+    valid_ordinals = tuple(
+        (index, ordinal)
+        for index, ordinal in ordinals
+        if 0 <= index < len(address_path) and ordinal >= 1
+    )
+    return LegalAddress(path=address_path, ordinals=valid_ordinals, root=root)
 
 
 def _make_event_id(
@@ -181,8 +199,14 @@ def derive_uk_migration_events(
             if not old_path or not new_path or old_path == new_path:
                 continue
             kind = _classify_pair_kind(old_path, new_path)
-            from_address = _address_from_mutation_path(old_path)
-            to_address = _address_from_mutation_path(new_path)
+            from_address = _address_from_mutation_path(
+                old_path,
+                ordinals=event.resolved_target_ordinals,
+            )
+            to_address = _address_from_mutation_path(
+                new_path,
+                ordinals=event.resolved_destination_ordinals,
+            )
             emitted.append(
                 MigrationEvent(
                     event_id=_make_event_id(
@@ -217,8 +241,14 @@ def derive_uk_migration_events(
                 if not old_path or not new_path or old_path == new_path:
                     continue
                 kind = _classify_pair_kind(old_path, new_path)
-                from_address = _address_from_mutation_path(old_path)
-                to_address = _address_from_mutation_path(new_path)
+                from_address = _address_from_mutation_path(
+                    old_path,
+                    ordinals=event.resolved_target_ordinals,
+                )
+                to_address = _address_from_mutation_path(
+                    new_path,
+                    ordinals=event.resolved_destination_ordinals,
+                )
                 emitted.append(
                     MigrationEvent(
                         event_id=_make_event_id(

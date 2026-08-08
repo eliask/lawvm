@@ -329,6 +329,16 @@ class UKReplayExecutor(
             if op.source is not None
             else ""
         )
+        # Carry the typed operation coordinate frame alongside the relative
+        # mutation paths. Label paths alone cannot identify the second of two
+        # equal siblings; lineage projection must not reconstruct that fact
+        # from the rendered tree or operation source later.
+        target_ordinals = tuple(op.target.ordinals)
+        destination_ordinals = (
+            tuple(op.destination.ordinals)
+            if op.destination is not None
+            else ()
+        )
         whole_act = str(op.target.special or "") == "whole_act"
         changed = diff_ir_statute_paths_identity_pruned(before_statute, self.statute)
         root = (
@@ -376,6 +386,8 @@ class UKReplayExecutor(
                 self.mutation_events_out[index] = dc_replace(
                     event,
                     source_effective=source_effective,
+                    resolved_target_ordinals=(),
+                    resolved_destination_ordinals=(),
                     resolved_target_path=statute_forest_root_path(),
                     parent_path=statute_forest_root_path(),
                     consumed_paths=_whole_act_paths(event.consumed_paths),
@@ -400,6 +412,8 @@ class UKReplayExecutor(
             self.mutation_events_out[index] = dc_replace(
                 event,
                 source_effective=source_effective,
+                resolved_target_ordinals=target_ordinals,
+                resolved_destination_ordinals=destination_ordinals,
                 resolved_target_path=_root_path(event.resolved_target_path),
                 parent_path=_root_path(event.parent_path),
                 consumed_paths=tuple(

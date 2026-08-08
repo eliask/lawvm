@@ -3094,3 +3094,20 @@ still execute the original 6A–6E and 17(1B)/(1C) coverage assertions. The
 generation-certificate tests remain the owner of the missing-page witness.
 The full UK shard is now 5,454 passed and 16 skipped, with no failures; targeted
 ruff/``ty`` pass.
+
+### v244 migration events retain duplicate-label ordinal frames (2026-08-08)
+
+UK mutation-event paths are intentionally label paths, but lineage still needs
+to distinguish a second same-labelled provision from the first. A duplicate
+section RENUMBER previously replayed the right node while projecting both
+addresses as ordinal-free ``LegalAddress`` values, losing the identity witness
+at the replay-to-lineage waist. The shared ``MutationEvent`` carrier now
+transports the typed target and destination sparse ordinal frames; UK stamps
+them at the same root/effective-date projection seam, and the migration
+emitter filters coordinates against each physical path before constructing its
+typed addresses. No raw tree scan or source reach-back is used, and legacy
+events without the carrier remain valid. The production duplicate-section
+RENUMBER regression, replay/migration/lineage set (428 tests),
+replay/adjudication/apply set (409 tests), core mutation-event set (24 tests),
+and targeted ruff/``ty`` pass. The remaining address-constructor inventory is
+still tracked under UK-TOT-001.

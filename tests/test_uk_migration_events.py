@@ -131,6 +131,71 @@ def test_rooted_mutation_paths_decode_into_address_root() -> None:
     assert events[0].kind == "renumber"
 
 
+def test_production_duplicate_label_renumber_projects_ordinal_frame() -> None:
+    """A duplicate-labelled target keeps its occurrence through lineage.
+
+    MutationEvent paths intentionally remain label paths.  The typed target and
+    destination addresses are the only source-owned witnesses for selecting the
+    second ``section 1`` and for carrying that same slot to ``section 2``.
+    """
+    statute = IRStatute(
+        statute_id="ukpga/2020/1",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="first"),
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="second"),
+            ),
+        ),
+        supplements=(),
+    )
+    op = LegalOperation(
+        op_id="uk-test-duplicate-ordinal-renumber",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=LegalAddress(
+            path=(("section", "1"),),
+            ordinals=((0, 2),),
+        ),
+        destination=LegalAddress(
+            path=(("section", "2"),),
+            ordinals=((0, 2),),
+        ),
+        source=OperationSource(
+            statute_id="ukpga/2021/2",
+            title="Amending Act",
+            effective="2026-01-01",
+        ),
+    )
+    mutation_events: list[MutationEvent] = []
+    migration_events: list[MigrationEvent] = []
+
+    replayed = replay_uk_ops(
+        statute,
+        [op],
+        mutation_events_out=mutation_events,
+        migration_events_out=migration_events,
+        allow_oracle_alignment=False,
+    )
+
+    assert [node.label for node in replayed.body.children] == ["1", "2"]
+    assert len(mutation_events) == 1
+    assert mutation_events[0].resolved_target_ordinals == ((0, 2),)
+    assert mutation_events[0].resolved_destination_ordinals == ((0, 2),)
+    assert len(migration_events) == 1
+    assert migration_events[0].from_address == LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 2),),
+        root="body",
+    )
+    assert migration_events[0].to_address == LegalAddress(
+        path=(("section", "2"),),
+        ordinals=((0, 2),),
+        root="body",
+    )
+
+
 def test_source_effective_date_projects_to_migration_event() -> None:
     events = derive_uk_migration_events(
         (
