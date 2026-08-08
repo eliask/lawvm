@@ -4067,7 +4067,6 @@ def test_insert_punct_word_anchor_em_dash_after_quoted_lowers():
     assert patch.replacement == "NATIONAL SECURITY SPACE FUND\u2014"
 
 
-@pytest.mark.skip(reason="agent feature incomplete")
 def test_insert_punct_word_anchor_before_quoted_lowers_to_insert_before():
     # "by inserting a closing parenthesis before 'X'" — BEFORE direction variant.
     body = (
@@ -4084,6 +4083,22 @@ def test_insert_punct_word_anchor_before_quoted_lowers_to_insert_before():
     patch = _patch(instr)
     assert patch.selector.match_text == "2008"
     assert patch.replacement == ")2008"
+
+    section = synthetic_usc_section(
+        title=11,
+        section="547",
+        text="(b) The 2008 program applies.",
+    )
+    outcome = _materialize_one(
+        instr.operation,
+        section.statutory_text,
+        before_section=section,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert materialized == "(b) The )2008 program applies."
 
 
 def test_insert_node_after_section_with_paren_qualifier_lowers_to_insert_op():
