@@ -10264,6 +10264,39 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--json", action="store_true", help="emit the aggregate summary as JSON instead of the headline"
     )
 
+    # --- fi-parallel-sv-generation ---
+    fi_parallel_sv_generation_p = sub.add_parser(
+        "fi-parallel-sv-generation",
+        help="SV consolidated-generation target census (consult packet, offline)",
+        description=(
+            "Quantifies the SV consolidated-generation targets for the consult thesis: LawVM has "
+            "full Swedish SOURCE coverage + a proved SV payload REPLACE vertical (P4), so it can "
+            "GENERATE Swedish consolidated text for works where Finlex publishes a Finnish "
+            "consolidation but no Swedish one. Classifies the corpus into an 8-way bucket and "
+            "emits per-work generation-target rows (primary = SV source + FI PIT + no SV PIT; "
+            "secondary = FI PIT + no SV PIT + no SV source). Per primary target: the FI "
+            "consolidation states to mirror (count + span), the amendment chain, and per-amender "
+            "SV payload availability. Generated text is a derived comparison oracle, never an "
+            "official Finlex publication. Offline, archive-only, deterministic; no replay "
+            "authority, no legal-state change."
+        ),
+    )
+    fi_parallel_sv_generation_p.add_argument(
+        "--archive", default=None,
+        help="finlex farchive name/path (default: data/finlex.farchive)",
+    )
+    fi_parallel_sv_generation_p.add_argument(
+        "--out-dir", default=None,
+        help="evidence output directory (default: data/fi/evidence)",
+    )
+    fi_parallel_sv_generation_p.add_argument(
+        "--limit", type=int, default=None,
+        help="cap the number of target rows (smoke / dev)",
+    )
+    fi_parallel_sv_generation_p.add_argument(
+        "--json", action="store_true", help="emit the aggregate summary as JSON instead of the headline"
+    )
+
 
     # --- fi-statute-pdf-acquire ---
     statute_acquire_p = sub.add_parser(
@@ -15853,6 +15886,10 @@ def _main_impl() -> None:
 
         fi_parallel_fi_only_main(args)
 
+    elif args.command == "fi-parallel-sv-generation":
+        from lawvm.tools.fi_parallel_sv_generation import main as fi_parallel_sv_generation_main
+
+        fi_parallel_sv_generation_main(args)
 
     elif args.command == "fi-statute-pdf-acquire":
         from lawvm.tools.fi_statute_pdf_acquire import main as fi_statute_pdf_acquire_main

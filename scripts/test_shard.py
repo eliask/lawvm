@@ -435,6 +435,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # QA3 A6 technical census: FI-only PIT tags (sv-equivalent classification +
         # legal-boundary decomposition) and FI-only amenders (no SV original).
         "test_fi_parallel_fi_only.py",
+        # Consult-packet SV generation target census: 8-way universe buckets +
+        # per-work generation targets (SV source + FI PIT, no SV PIT) with amendment
+        # chains and SV payload availability.
+        "test_fi_parallel_sv_generation.py",
         # #51 statute-PDF ACQUISITION tool: pure-logic (seed-frozen reproducible sampling over the
         # full universe, %PDF guard, retry-only-on-transient, total manifest counting) + the
         # replay-firewall hygiene (no module top-level-imports the network acquisition tool).
@@ -1978,6 +1982,9 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/fi_parallel_p4_replay.py",
         # QA3 A6 technical census (offline, read-only): FI-only PIT tags + FI-only amenders.
         "src/lawvm/tools/fi_parallel_fi_only.py",
+        # Consult-packet SV generation target census (offline, read-only): universe buckets +
+        # per-work generation targets with amendment chains and SV payload availability.
+        "src/lawvm/tools/fi_parallel_sv_generation.py",
         # Sequence-A (#48) UNIVERSAL cross-repo STATUTE census publish gate: rerun the frozen statute
         
         # (read-only subprocess, no lawvm import), and publish the disposition census artifact.
