@@ -443,6 +443,7 @@ def test_test_shard_uses_explicit_worker_budget_for_heavy_finland_source_shard(
 
     monkeypatch.delenv("LAWVM_PYTEST_WORKERS", raising=False)
     assert module._pytest_workers_for_shard("finland_sources") == "8"
+    assert module._pytest_workers_for_shard("uk") == "8"
     assert module._pytest_workers_for_shard("finland_replay_rules") == "4"
 
 
