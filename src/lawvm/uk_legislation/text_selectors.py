@@ -452,9 +452,8 @@ def fragment_to_legacy_dict(fragment: UKTextRewriteFragment) -> dict[str, str]:
         "original": selector_to_legacy_original(fragment.selector),
         "replacement": fragment.replacement,
     }
-    # The parser omits rule_id on a couple of fragments (the reversed-order
-    # substitution fallback, the in-definition substitute); an empty rule_id is
-    # serialized as an absent key so the round-trip is byte-identical.
+    # Legacy fragments without a rule_id (for example, the in-definition
+    # substitute) retain the absent key so their round-trip is byte-identical.
     if fragment.rule_id:
         out["rule_id"] = fragment.rule_id
     if fragment.occurrence:

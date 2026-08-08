@@ -366,6 +366,9 @@ UK_REFERENT_QUALIFIED_SUBSTITUTION_RULE_ID = (
 )
 UK_PASSIVE_QUOTED_SUBSTITUTION_RULE_ID = "uk_effect_passive_quoted_substitution_text_patch"
 UK_BARE_QUOTED_SUBSTITUTION_RULE_ID = "uk_effect_bare_quoted_substitution_text_patch"
+UK_REVERSED_ORDER_SUBSTITUTION_RULE_ID = (
+    "uk_effect_reversed_order_substitution_text_patch"
+)
 UK_IMPERATIVE_REPLACE_WITH_SUBSTITUTION_RULE_ID = (
     "uk_effect_imperative_replace_with_substitution_text_patch"
 )
@@ -5371,7 +5374,13 @@ def _parse_fragment_substitution_cached(text: str) -> tuple[UKTextRewriteFragmen
     if not subs:
         m = re.search(r"substitute (.*?) for ([\"'\u201c\u201d\u2018\u2019].*)", text, re.I)
         if m:
-            subs.append({"original": m.group(2).strip(), "replacement": m.group(1).strip()})
+            subs.append(
+                {
+                    "original": m.group(2).strip(),
+                    "replacement": m.group(1).strip(),
+                    "rule_id": UK_REVERSED_ORDER_SUBSTITUTION_RULE_ID,
+                }
+            )
 
     subs = _mark_compound_lettered_text_patches(text, subs)
     return tuple(

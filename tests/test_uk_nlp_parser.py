@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from lawvm.uk_legislation.nlp_parser import (
     US,
+    UK_REVERSED_ORDER_SUBSTITUTION_RULE_ID,
     _deduplicate_fragment_substitutions,
     parse_fragment_substitution,
 )
@@ -97,6 +98,17 @@ def test_parse_fragment_substitution_returns_fresh_fragment_dicts() -> None:
     second = parse_fragment_substitution(text)
 
     assert second == [{"original": "old words", "replacement": "new words"}]
+
+
+def test_reversed_order_substitution_has_a_stable_rule_id() -> None:
+    """Executable fallback fragments retain a named provenance witness."""
+    assert parse_fragment_substitution('substitute "Alpha" for "Beta"') == [
+        {
+            "original": '"Beta"',
+            "replacement": '"Alpha"',
+            "rule_id": UK_REVERSED_ORDER_SUBSTITUTION_RULE_ID,
+        }
+    ]
 
 
 def test_fragment_dedup_preserves_distinct_typed_scope_fields() -> None:
