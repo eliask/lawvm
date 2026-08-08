@@ -400,6 +400,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "of the contiguous range; numeric and single-letter alpha ranges are enumerable "
         "from arithmetic, multi-char roman-numeral ranges are not and stay unlowered."
     ),
+    "us_amend_strike_structural_unit_range_through_typo": (
+        "A source-published 'paragraphs (2) though (5)' range is admitted only through "
+        "a named historical-tolerance normalization to the ordinary contiguous REPEAL "
+        "family; every candidate carries a strict-rejectable finding preserving the typo."
+    ),
     "us_amend_following_section_list": (
         "A 'following sections of title N ... are amended' instruction with a complete "
         "consecutive (1) Section ... (2) Section ... list emits one explicitly targeted "
@@ -1080,6 +1085,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_structural_unit_list": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_structural_unit_explicit_parent_context": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_structural_unit_range": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_structural_unit_range_through_typo": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_compound_held_out": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_compound_other_action_held_out": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_node_after_unit": US_CONFIDENCE_HEURISTIC,

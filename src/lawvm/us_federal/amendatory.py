@@ -105,6 +105,13 @@ RULE_STRIKE_UNIT_ORDINAL_DROPPED = "us_amend_strike_structural_unit_ordinal_drop
 # arithmetic alone; multi-char roman-numeral ranges (``i`` through ``iv``) are
 # not, and are left for a more specific finding rather than guessed.
 RULE_STRIKE_UNIT_RANGE = "us_amend_strike_structural_unit_range"
+# A bounded historical-tolerance lane for the published ``though`` typo in a
+# contiguous range connector (e.g. ``paragraphs (2) though (5)``). The typed
+# REPEAL candidates remain visible, but the finding makes the normalization
+# strict-rejectable and preserves the source pathology.
+RULE_STRIKE_UNIT_RANGE_THOUGH = (
+    "us_amend_strike_structural_unit_range_through_typo"
+)
 # A source head such as "the following sections of title 10 ... are amended"
 # enumerates distinct section targets after the quoted operands.  The fan-out is
 # conservative: only a numbered, consecutive ``(1) Section ... (2) Section ...``
@@ -3815,12 +3822,20 @@ _STRIKE_INSERT_UNIT_RE = re.compile(
 # (``1`` through ``6``) and SINGLE-LETTER alpha ranges (``i`` through ``k``) are
 # enumerable from arithmetic alone; multi-char roman-numeral ranges (``i``
 # through ``iv``) are not, and are left for a more specific finding rather than
-# guessed. The plural kind word matches ``_STRIKE_UNIT_LIST_RE``'s shape.
+# guessed. The parser also admits the separately witnessed historical ``though``
+# connector typo; dispatch attaches ``RULE_STRIKE_UNIT_RANGE_THOUGH`` to those
+# candidates and emits a strict-rejectable finding.
 _STRIKE_UNIT_RANGE_RE = re.compile(
     rf"by\s+striking\s+(?P<kind>{_KIND_WORDS})s\s+"
-    r"\((?P<lo>[0-9A-Za-z]+)\)\s+through\s+\((?P<hi>[0-9A-Za-z]+)\)"
+    r"\((?P<lo>[0-9A-Za-z]+)\)\s+(?:through|though)\s+\((?P<hi>[0-9A-Za-z]+)\)"
     + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE | re.UNICODE,
+)
+_STRIKE_UNIT_RANGE_THOUGH_RE = compile_classifier_regex(
+    rf"by\s+striking\s+(?:{_KIND_WORDS})s\s+"
+    r"\([0-9A-Za-z]+\)\s+though\s+\([0-9A-Za-z]+\)",
+    re.IGNORECASE | re.UNICODE,
+    classifier_id="us.amendatory.strike_structural_range_through_typo",
 )
 # Compound "striking X AND <other-action> Y" — the strike clause is lowerable on
 # its own; the trailing secondary action (insert/redesignate/renumber/transfer/
@@ -3987,7 +4002,12 @@ def _strike_unit_range(raw_text: str, target: LegalAddress) -> tuple[LegalAddres
     single-letter roman label is not mis-typed as a clause when the source
     explicitly says ``subsection``.
 
-    Source witness: PL 108-136 §(3) "by striking paragraphs (1) through (6)".
+    The connector ``though`` is accepted only as the separately witnessed
+    historical typo lane; callers detect it with
+    ``_STRIKE_UNIT_RANGE_THOUGH_RE`` and retain a finding on the candidates.
+
+    Source witness: PL 108-136 §(3) "by striking paragraphs (1) through (6)";
+    typo witness: PL 116-283 §845(a)(3)(B).
     """
     if _FUTURE_EFFECTIVE_RE.search(raw_text):
         return None
@@ -6370,6 +6390,12 @@ def _lower_instruction(
                 elif struck_range is not None:
                     # "by striking paragraphs (1) through (6)" — one REPEAL per member
                     # of the contiguous range, same accounting shape as the list form.
+                    range_typo = _STRIKE_UNIT_RANGE_THOUGH_RE.search(strike_text) is not None
+                    range_rule = (
+                        RULE_STRIKE_UNIT_RANGE_THOUGH
+                        if range_typo
+                        else RULE_STRIKE_UNIT_RANGE
+                    )
                     for idx, struck_addr in enumerate(struck_range):
                         node_op = LegalOperation(
                             op_id=f"{instruction_id}#s{idx}",
@@ -6377,15 +6403,28 @@ def _lower_instruction(
                             action=StructuralAction.REPEAL,
                             target=struck_addr,
                             source=source,
-                            witness_rule_id=RULE_STRIKE_UNIT_RANGE,
-                            provenance_tags=("us_amendatory", f"target_resolution:{resolution_status}", *_metadata_provenance, *strike_provenance),
+                            witness_rule_id=range_rule,
+                            provenance_tags=(
+                                "us_amendatory",
+                                f"target_resolution:{resolution_status}",
+                                *_metadata_provenance,
+                                range_rule,
+                                *strike_provenance,
+                            ),
                         )
                         if op is None:
                             op = node_op
                         else:
                             extra_ops.append(node_op)
                     address = struck_range[0]
-                    witness_rule_id = RULE_STRIKE_UNIT_RANGE
+                    witness_rule_id = range_rule
+                    if range_typo and finding is None:
+                        finding = _finding(
+                            RULE_STRIKE_UNIT_RANGE_THOUGH,
+                            "range connector used the source typo 'though' "
+                            "for 'through'; lowerable only through the named "
+                            "historical-tolerance rule and strict-rejectable",
+                        )
                 else:
                     finding = _finding(
                         (

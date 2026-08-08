@@ -76,6 +76,7 @@ from lawvm.us_federal.amendatory import (
     RULE_STRIKE_UNIT_LIST,
     RULE_STRIKE_UNIT_EXPLICIT_PARENT_CONTEXT,
     RULE_STRIKE_UNIT_RANGE,
+    RULE_STRIKE_UNIT_RANGE_THOUGH,
     RULE_STRIKE_COMPOUND_HELD_OUT,
     SECTION_NUMBER_STRIKE_FINDING_RULE_ID,
     SENTENCE_STRIKE_FINDING_RULE_ID,
@@ -1909,6 +1910,52 @@ def test_structural_strike_range_roman_numeral_refused_not_guessed():
     instr = report.instructions[0]
     assert instr.finding is not None
     assert instr.finding.rule_id == STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID
+
+
+def test_structural_strike_range_through_typo_is_typed_and_strict_rejectable():
+    # Historical-tolerance lane: the source says ``though`` where the range
+    # connector must be ``through``. The candidates remain explicit REPEALs,
+    # while the finding preserves the source pathology for strict consumers.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s2534/c">Section 2534(c) of title 10, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> paragraphs '
+        '(2) though (5);</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instr = report.instructions[0]
+    assert instr.witness_rule_id == RULE_STRIKE_UNIT_RANGE_THOUGH
+    assert instr.finding is not None
+    assert instr.finding.rule_id == RULE_STRIKE_UNIT_RANGE_THOUGH
+    assert [op.target.leaf_label() for op in report.operations()] == [
+        "2",
+        "3",
+        "4",
+        "5",
+    ]
+    assert all(
+        RULE_STRIKE_UNIT_RANGE_THOUGH in op.provenance_tags
+        for op in report.operations()
+    )
+
+
+def test_real_pl116_283_excerpt_lowers_historical_range_connector_typo():
+    # Exact USLM excerpt from PL 116-283 §845(a)(3)(B).
+    report = lower_plaw_amendatory(
+        _read("PLAW-116publ283-s845a3B.xml"), proof_title="10"
+    )
+    instr = report.instructions[0]
+    assert instr.instruction_id.endswith("/s845/a/3/B")
+    assert instr.witness_rule_id == RULE_STRIKE_UNIT_RANGE_THOUGH
+    assert instr.finding is not None
+    assert instr.finding.rule_id == RULE_STRIKE_UNIT_RANGE_THOUGH
+    assert [str(op.target) for op in report.operations()] == [
+        "title:10/section:2534/subsection:c/paragraph:2",
+        "title:10/section:2534/subsection:c/paragraph:3",
+        "title:10/section:2534/subsection:c/paragraph:4",
+        "title:10/section:2534/subsection:c/paragraph:5",
+    ]
 
 
 def test_structural_strike_list_with_explicit_parent_chain_lowers_children():

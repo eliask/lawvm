@@ -1621,6 +1621,19 @@ class TestAdversarialTimingUSAmendatoryFamily:
                 f"(ceiling {_CEILING_MS} ms)"
             )
 
+    def test_historical_range_typo_prefilter_is_fast(self) -> None:
+        from lawvm.us_federal.amendatory import _STRIKE_UNIT_RANGE_THOUGH_RE
+
+        text = "by striking paragraphs (2) " + "x" * 5000
+        t0 = time.perf_counter()
+        matches = list(_STRIKE_UNIT_RANGE_THOUGH_RE.finditer(text))
+        elapsed_ms = (time.perf_counter() - t0) * 1000
+        assert matches == []
+        assert elapsed_ms < _CEILING_MS, (
+            f"US {_STRIKE_UNIT_RANGE_THOUGH_RE.pattern!r} adversarial: "
+            f"{elapsed_ms:.1f} ms (ceiling {_CEILING_MS} ms)"
+        )
+
 
 class TestAdversarialTimingUSFederalSiblingAndWordBoundary:
     """Covers the three functional-recognizer sites named in the Wave 5 task:
