@@ -461,6 +461,12 @@ CHAPTER_TABLE_INSERT_FINDING_RULE_ID = "us_amendatory_chapter_table_insert"
 # typed residual instead of appending the payload to the enclosing chapter.
 SUBCHAPTER_INSERT_FINDING_RULE_ID = "us_amendatory_subchapter_insert_not_section_representable"
 SUBPART_INSERT_FINDING_RULE_ID = "us_amendatory_subpart_insert_not_section_representable"
+# A range of new subsections without an explicit positional anchor cannot be
+# safely treated as an append to the host section. Preserve the child-range
+# placement question instead of escalating an unanchored payload to its parent.
+SUBSECTION_RANGE_INSERT_FINDING_RULE_ID = (
+    "us_amendatory_subsection_range_insert_not_section_representable"
+)
 # Mirror of CHAPTER_ANALYSIS_INSERT_FINDING_RULE_ID for the strike form: an
 # amendment to a chapter's TABLE OF SECTIONS (an editorial aggregate), NOT to a
 # section body. Drafting shapes:
@@ -3838,6 +3844,16 @@ _STRUCTURAL_CONTAINER_INSERT_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us_amendatory_structural_container_insert",
 )
+# "inserting the following new subsections (a) through (e)" names a child
+# range but no anchor (source witness: PL 116-283 §1055(b)(1)(B)). The classifier
+# is observation-only; add-at-end routes the matched source to a typed residual.
+_UNANCHORED_SUBSECTION_RANGE_INSERT_RE = compile_classifier_regex(
+    r"\binserting\s{1,20}(?:the )?following\s{1,20}new\s{1,20}"
+    r"subsections?\s{1,20}\([0-9A-Za-z]{1,20}\)\s{1,20}through\s{1,20}"
+    r"\([0-9A-Za-z]{1,20}\)",
+    re.IGNORECASE,
+    classifier_id="us_amendatory_unanchored_subsection_range_insert",
+)
 # "by striking subsections (a), (c), (f), and (g)" — a multi-unit STRUCTURAL strike
 # (each named sub-unit is removed). The plural kind word ("subsections") + a 2+
 # member list distinguishes it from the single ``by striking subsection (X)`` form
@@ -6857,6 +6873,13 @@ def _lower_instruction(
                 "first/second/.../last sentence, or between two sentence "
                 "ordinals); a sentence's offset is editorial, not enacted "
                 "(AGENTS.md §2.1); held out as a typed residual",
+            )
+        elif _UNANCHORED_SUBSECTION_RANGE_INSERT_RE.search(raw_text) is not None:
+            finding = _finding(
+                SUBSECTION_RANGE_INSERT_FINDING_RULE_ID,
+                "unanchored insertion of a subsection range cannot be represented "
+                "as a safe section append; held out rather than escalating the "
+                "child payload to its host section",
             )
         else:
             add_payload_text = (
