@@ -3006,3 +3006,18 @@ allowed, but no longer act as identity. A production same-id malformed-then-
 landed witness pins the rejected target-carrier receipt and the landed
 replacement; the UK replay/adjudication/apply/receipt/guard set (422 tests),
 full schedule compiler (1,437 tests), and targeted ruff/`ty` pass.
+
+### v238 structured-tail replay consumes typed source evidence (2026-08-08)
+
+Structured-tail child replacement lowering now carries a validated typed
+selector witness (`trim_selector`, quoted source anchor, and range mode) in
+the UK lowered-operation sidecar. Replay requires that carrier together with
+the registered lowering rule and no longer re-parses `OperationSource.raw_text`
+or an extraction witness to decide how to trim a parent. Missing or malformed
+selectors remain blocking lowering residuals; raw-only operations therefore
+cannot silently acquire the parent-tail mutation. Production-shaped replay,
+raw-only negative, sidecar projection, malformed-carrier, and compiler
+regressions pass; the UK replay/adjudication/source/write-receipt set (788
+tests), full schedule compiler (1,437 tests), and targeted ruff/`ty` pass. The
+broader UK audit still tracks other replay recovery helpers for the same
+typed-waist/reach-back property.
