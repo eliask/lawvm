@@ -122,6 +122,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "'for \"X\" substitute \"Y\"' replaces the quoted text X with Y at the target.",
     "uk_effect_passive_quoted_substitution_text_patch":
         "'\"X\" is substituted by \"Y\"' (passive voice) replaces quoted X with Y at the target.",
+    "uk_effect_is_replaced_with_substitution_text_patch":
+        "A generic 'the words X are replaced with Y' instruction rewrites X to Y at the target.",
     "uk_effect_reversed_order_substitution_text_patch":
         "A reversed-order 'substitute X for Y' instruction replaces quoted Y with X at the target.",
     "uk_effect_unquoted_anchor_quoted_substitution_text_patch":

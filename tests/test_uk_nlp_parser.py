@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from lawvm.uk_legislation.nlp_parser import (
     US,
+    UK_IS_REPLACED_WITH_SUBSTITUTION_RULE_ID,
     UK_REVERSED_ORDER_SUBSTITUTION_RULE_ID,
     _deduplicate_fragment_substitutions,
     parse_fragment_substitution,
@@ -4272,7 +4273,13 @@ def test_parse_fragment_substitution_handles_is_replaced_with() -> None:
         "In subsection (2), the words “Alpha” is replaced with “Beta”."
     )
 
-    assert subs == [{"original": "Alpha", "replacement": "Beta"}]
+    assert subs == [
+        {
+            "original": "Alpha",
+            "replacement": "Beta",
+            "rule_id": UK_IS_REPLACED_WITH_SUBSTITUTION_RULE_ID,
+        }
+    ]
 
 
 def test_parse_fragment_substitution_handles_imperative_replace_with() -> None:

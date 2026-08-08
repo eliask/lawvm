@@ -369,6 +369,9 @@ UK_BARE_QUOTED_SUBSTITUTION_RULE_ID = "uk_effect_bare_quoted_substitution_text_p
 UK_REVERSED_ORDER_SUBSTITUTION_RULE_ID = (
     "uk_effect_reversed_order_substitution_text_patch"
 )
+UK_IS_REPLACED_WITH_SUBSTITUTION_RULE_ID = (
+    "uk_effect_is_replaced_with_substitution_text_patch"
+)
 UK_IMPERATIVE_REPLACE_WITH_SUBSTITUTION_RULE_ID = (
     "uk_effect_imperative_replace_with_substitution_text_patch"
 )
@@ -3042,7 +3045,13 @@ def _parse_trailing_inserts(text: str, subs: list[FragmentSubstitutionDict]) -> 
         re.I,
     )
     for m in matches_is_replaced_with:
-        subs.append({"original": m.group(1), "replacement": m.group(2)})
+        subs.append(
+            {
+                "original": m.group(1),
+                "replacement": m.group(2),
+                "rule_id": UK_IS_REPLACED_WITH_SUBSTITUTION_RULE_ID,
+            }
+        )
 
     # Pattern 1b: Insertion after a quoted fragment.
     # Treat this as a text replacement on the matched fragment so replay can
