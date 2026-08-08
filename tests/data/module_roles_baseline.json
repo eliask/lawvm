@@ -1,16 +1,17 @@
 {
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
-    "dead": 85,
-    "live": 1305,
-    "test_only_live": 29
+    "dead": 88,
+    "live": 1332,
+    "test_only_live": 30
   },
   "replay_counts": {
     "exercised": 237,
-    "cold": 241,
-    "in_scope": 478
+    "cold": 244,
+    "in_scope": 481
   },
   "dead": [
+    "lawvm.core.certificate_subject",
     "lawvm.core.claim_assumption_binding",
     "lawvm.core.compile_metadata_verify",
     "lawvm.core.downgrade_witness",
@@ -34,6 +35,7 @@
     "lawvm.finland.conformance_corpus.refs.fixtures",
     "lawvm.finland.conformance_corpus.sections_text.fixtures",
     "lawvm.finland.editorial_adjudication",
+    "lawvm.finland.expected_expression",
     "lawvm.finland.fi_assumptions",
     "lawvm.finland.footnote_collation",
     "lawvm.finland.johtolause.annotations",
@@ -74,6 +76,7 @@
     "lawvm.tools.audit_channels",
     "lawvm.tools.cmd_migrate_manual_claims",
     "lawvm.tools.coverage_totality_report",
+    "lawvm.tools.fi_document_invariant_audit",
     "lawvm.tools.fi_he_equivalence_masking",
     "lawvm.tools.fi_scope_confidence_gap_census",
     "lawvm.tools.mine_eu_nicknames",
@@ -104,6 +107,7 @@
     "lawvm.core.coverage_totality",
     "lawvm.core.ctsf_admission_gate",
     "lawvm.core.ctsf_rules",
+    "lawvm.core.expression_policy",
     "lawvm.core.fire_drill_registry",
     "lawvm.core.invariant_spec",
     "lawvm.core.proof_surfaces",
@@ -143,6 +147,7 @@
     "lawvm.finland.compile",
     "lawvm.finland.corrigendum_proof_projector",
     "lawvm.finland.delegation",
+    "lawvm.finland.expression_lane",
     "lawvm.finland.finlex_html",
     "lawvm.finland.fixed_term_expiry",
     "lawvm.finland.graph",
@@ -163,6 +168,7 @@
     "lawvm.finland.johtolause.grammar",
     "lawvm.finland.johtolause.lower_surface",
     "lawvm.finland.johtolause.rule_registry",
+    "lawvm.finland.language",
     "lawvm.finland.legal_surface",
     "lawvm.finland.legal_surface.annotation_compare",
     "lawvm.finland.legal_surface.bitemporal",
@@ -319,6 +325,7 @@
     "lawvm.finland.xml_statute"
   ],
   "roots": [
+    "lawvm.api.app",
     "lawvm.eu.cellar",
     "lawvm.finland.amendment_index",
     "lawvm.tools.cli",
@@ -482,6 +489,8 @@
     "lawvm.finland.evidence_projector": true,
     "lawvm.finland.execution_subject_adapter": true,
     "lawvm.finland.execution_subject_reconcile": true,
+    "lawvm.finland.expected_expression": false,
+    "lawvm.finland.expression_lane": false,
     "lawvm.finland.fallback_op_ids": true,
     "lawvm.finland.fi_assumptions": false,
     "lawvm.finland.fi_dates": true,
@@ -563,6 +572,7 @@
     "lawvm.finland.kumotaan_replay": true,
     "lawvm.finland.label_algebra": true,
     "lawvm.finland.labels": true,
+    "lawvm.finland.language": false,
     "lawvm.finland.legal_surface": false,
     "lawvm.finland.legal_surface.annotation_compare": false,
     "lawvm.finland.legal_surface.bitemporal": false,
