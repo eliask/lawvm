@@ -381,6 +381,11 @@ INSERT_AFTER_TABLE_OF_SECTIONS_MISSING_CATCHLINE_FINDING_RULE_ID = (
 # §603 ("analysis for chapter 110... inserting after the item relating to
 # section 2252A the following new item: '2252B. Misleading domain names…'").
 CHAPTER_ANALYSIS_INSERT_FINDING_RULE_ID = "us_amendatory_chapter_analysis_insert"
+# A table-of-chapters amendment is the parallel editorial aggregate form: the
+# source changes the chapter-list apparatus at a title/subtitle head, not a
+# statutory section body. Keep it distinct from the section-item analysis rule
+# so residual accounting names the exact publisher surface.
+CHAPTER_TABLE_INSERT_FINDING_RULE_ID = "us_amendatory_chapter_table_insert"
 # Mirror of CHAPTER_ANALYSIS_INSERT_FINDING_RULE_ID for the strike form: an
 # amendment to a chapter's TABLE OF SECTIONS (an editorial aggregate), NOT to a
 # section body. Drafting shapes:
@@ -2885,6 +2890,17 @@ _INSERT_AFTER_TABLE_OF_SECTIONS_RE = compile_classifier_regex(
     r"\binserting\s+after\s+the\s+table\s+of\s+sections\b",
     re.IGNORECASE,
     classifier_id="us_amendatory_insert_after_table_of_sections",
+)
+# "inserting before/after the item relating to chapter N" at the beginning of
+# a title/subtitle is an editorial TABLE OF CHAPTERS amendment, not a statutory
+# section insertion. The core IR has no chapter-list node; this classifier only
+# routes a recognized shape to the named residual below and never authorizes a
+# replay operation. Keep it separate from the table-of-sections classifier above
+# because the two publisher aggregates have different residual families.
+_CHAPTER_TABLE_INSERT_RE = compile_classifier_regex(
+    r"\btable\s+of\s+chapters\b",
+    re.IGNORECASE,
+    classifier_id="us_amendatory_chapter_table_insert",
 )
 # Sentence-anchor insert: "inserting after the first/second/third/last sentence
 # the following: '<X>'" / "inserting '<X>' before the first sentence" / "inserting
@@ -5503,6 +5519,19 @@ def _lower_instruction(
                     CHAPTER_ANALYSIS_INSERT_FINDING_RULE_ID,
                     "table-of-sections / chapter-analysis insert (LawVM has no "
                     "chapter-analysis node); held out as a typed residual",
+                )
+            elif (
+                _CHAPTER_TABLE_INSERT_RE.search(raw_text) is not None
+                and (
+                    "item relating to chapter" in raw_text.lower()
+                    or "items relating to chapter" in raw_text.lower()
+                )
+            ):
+                finding = _finding(
+                    CHAPTER_TABLE_INSERT_FINDING_RULE_ID,
+                    "table-of-chapters insert targets the USC editorial chapter-list "
+                    "apparatus, not a statutory node; LawVM has no table node and "
+                    "holds it out as a typed residual",
                 )
             elif _SENTENCE_ANCHOR_INSERT_RE.search(raw_text) is not None:
                 finding = _finding(
