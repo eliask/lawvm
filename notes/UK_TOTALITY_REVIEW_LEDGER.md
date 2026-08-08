@@ -203,6 +203,7 @@ reproduction assigns one of these states:
 | `b570e09b1` | Conserves the neutral UK `MOVE` action as a typed unsupported operation when no relocation/migration lowerer exists; no raw enum exception, silent drop, or state mutation remains. | Production unsupported-MOVE replay; full replay shard: 399 passed; schedule compiler: 1,438 passed; replay-conservation/guard/write-receipt set: 35 passed, one expected skip; targeted ruff/ty and diff checks clean. |
 | `ae2d9e9fb` | Decodes rooted UK mutation-event evidence paths into compartment-aware migration addresses and includes the root in move-versus-renumber classification, without inventing missing ordinal metadata. | Synthetic rooted path and production body-RENUMBER migration witnesses; replay/migration/lineage set: 422 passed; schedule compiler: 1,438 passed; replay-conservation/write-receipt set: 34 passed, one expected skip; targeted ruff/ty and diff checks clean. |
 | `f2addc0c0` | Carries the source operation's effective date through the typed UK `MutationEvent` projection and forwards it to `MigrationEvent.effective`, keeping lineage timing auditable without operation/raw-text reach-back. | Synthetic effective-date projection and production replay/wiring witnesses; replay/adjudication set: 427 passed; schedule compiler: 1,438 passed; replay-conservation/write-receipt set: 34 passed, one expected skip; targeted ruff/ty and diff checks clean. |
+| `8bf3b354b` | Keeps the two archive-backed `uk-misses` coverage assertions on the source-pathology frontier when the typed incomplete effect-feed generation residual is present; complete generations still exercise their replay-vs-oracle witnesses. | `tests/test_uk*.py`: 5,454 passed, 16 skipped, no failures; the generation-certificate missing-page witness remains asserted; targeted ruff/ty and diff checks clean. |
 
 
 ## 8. Verification and comparison register
@@ -234,11 +235,11 @@ baselines around them. Relevant passing evidence at the base checkpoint:
 - Full `tests/test_uk*.py`: 5,411 passed, 14 skipped after the savings and
   manual-claim binding checkpoints; the archive-drift claim is now an explicit
   typed residual rather than a failing or silently non-emitting claim.
-- The current post-v220 full UK run reached 5,422 passed and 14 skipped; two
-  persisted `ukpga/1961/33` miss assertions fail because the certified loader
-  correctly withholds the incomplete 32/33-page generation (page 33 is absent)
-  under `uk_effect_feed_generation_incomplete_rejected`. They are an existing
-  feed-generation test-frontier mismatch, not an action-parser regression.
+- The current full UK run reaches 5,454 passed and 16 skipped, with no
+  failures. The two `ukpga/1961/33` miss assertions are skipped only after the
+  report exposes the blocking `uk_effect_feed_generation_incomplete_rejected`
+  residual for the certified missing page 33; they are not treated as replay
+  evidence until a complete source generation is available.
 - UK apply-seam, recursive-descent, replay-state, and action-family set: 51 passed.
 - Module-role, shard, naming-hygiene, and UK rule-catalog ratchets: 102 passed;
   the standalone UK catalog gate is now also green after exposing the three
@@ -282,8 +283,8 @@ The ledger remains monotone: superseded hypotheses keep a short disposition so
 the same question is not rediscovered.
 
 The prior broad UK shard was green for its then-current archive generation. The
-post-v220 run records two known page-certificate test-frontier failures for
-`ukpga/1961/33` (missing page 33); the loader correctly emits the blocking
+current run records the page-certificate frontier for `ukpga/1961/33` (missing
+page 33) as two explicit skips; the loader correctly emits the blocking
 incomplete-generation residual rather than replaying a valid prefix. One persisted
 overlay claim names an editorial `Commentary` id that is no longer an effect
 feed row; it remains in the authored store as evidence, while production emits

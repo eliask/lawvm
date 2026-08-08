@@ -2800,9 +2800,11 @@ declare a table.  Compound lettered text patches use the bounded section /
 subsection target bridge, preserving one typed text patch per source fragment.
 Synthetic contextual/negated/range negatives, explicit-formula witnesses,
 production compiler guard-liveness, and the full UK schedule/action shard
-exercise the boundary.  The full UK shard still exposes the pre-existing
-incomplete ``ukpga/1961/33`` feed-generation miss tests; those are owned by the
-page-certificate frontier, not this parser change.
+exercise the boundary. The archived ``ukpga/1961/33`` feed-generation miss
+assertions are owned by the page-certificate frontier, not this parser change;
+when the typed incomplete-generation residual is present, the miss tool keeps
+those claims on the source-pathology frontier instead of pretending replay had
+a complete effect stream.
 
 ### v221 explicit UK address roots survive canonicalization (2026-08-08)
 
@@ -3080,3 +3082,15 @@ wiring, replay/adjudication (427 tests), schedule compiler (1,438 tests),
 conservation/write-receipt (34 passed, one expected skip), and targeted
 ruff/``ty`` regressions pass. Ordinal coordinates remain unavailable on the
 structural event carrier and are not inferred here.
+
+### v243 miss reports conserve incomplete effect-feed frontiers (2026-08-08)
+
+The two live ``ukpga/1961/33`` ``uk-misses`` assertions previously treated the
+certified missing page 33 as a replay regression, even though acquisition had
+correctly withheld the incomplete effect generation. The tests now inspect the
+typed ``blocking_rejection_rule_counts`` surface and skip only when
+``uk_effect_feed_generation_incomplete_rejected`` is present; complete feeds
+still execute the original 6A–6E and 17(1B)/(1C) coverage assertions. The
+generation-certificate tests remain the owner of the missing-page witness.
+The full UK shard is now 5,454 passed and 16 skipped, with no failures; targeted
+ruff/``ty`` pass.
