@@ -260,6 +260,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "instruction maps in source order and emits one RENUMBER per pair, relabelling "
         "only each node's leading enumerator."
     ),
+    "us_amend_redesignate_explicit_parent_context": (
+        "A redesignation whose operands explicitly name one singular parent "
+        "(`of/in <kind> (label)`) extends the resolved enclosing target with that "
+        "typed parent before emitting range/pair RENUMBERs; plural and cross-product "
+        "parent scopes remain residual."
+    ),
     "us_amend_redesignate_range_cross_kind": (
         "A 'redesignating <range> as <range>' instruction whose from/to kinds "
         "differ (e.g. paragraphs (1)-(6) as subparagraphs (A)-(F), or the "
@@ -1016,6 +1022,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_redesignate": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_range": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_pairs": US_CONFIDENCE_HEURISTIC,
+    "us_amend_redesignate_explicit_parent_context": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_table": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_range_roman": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_section": US_CONFIDENCE_HEURISTIC,

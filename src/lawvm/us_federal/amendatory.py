@@ -162,6 +162,11 @@ RULE_REDESIGNATE_COMPOUND_HELD_OUT = "us_amend_redesignate_compound_held_out"
 # in [lo, hi]; the lowerer owns a bounded roman numeral enumerator (1..20, the
 # form clauses/subclauses actually use) rather than guessing.
 RULE_REDESIGNATE_RANGE_ROMAN = "us_amend_redesignate_range_roman"
+# An explicit ``of/in <kind> (label)`` operand scope is part of the legal
+# address when the resolved target names only the enclosing section.  The
+# contextual parser below admits exactly one such parent and records this
+# witness on each emitted RENUMBER; plural/cross-product parents stay residual.
+RULE_REDESIGNATE_EXPLICIT_PARENT_CONTEXT = "us_amend_redesignate_explicit_parent_context"
 # 'redesignating section 311 as section 312' — a single section-level renumber.
 # Section labels are bare numerals (no parentheses), unlike
 # subsection/paragraph/... labels which carry parens. Source witness: PL 108-177
@@ -3529,6 +3534,38 @@ _REDESIGNATE_BARE_CONTEXT_DESTINATION_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.redesignate_bare_context_destination_re",
 )
+# A single explicit parent scope can be carried into the operand addresses when
+# the enclosing target resolves only to a section: ``clauses (i) and (ii) of
+# paragraph (3) ...``.  The parser requires a singular parent; ``of paragraphs
+# (1) and (2)`` and ``each of subparagraphs ...`` remain residual because their
+# cross-product ownership cannot be inferred from one target address.
+_REDESIGNATE_EXPLICIT_PARENT_RE = compile_classifier_regex(
+    rf"\s+(?:of|in)\s+(?P<kind>{_KIND_WORDS})\s+"
+    r"\((?P<label>[0-9A-Za-z]+)\)\s*,?",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_explicit_parent_context",
+)
+_REDESIGNATE_BARE_LINEAGE_MODIFIER_RE = compile_classifier_regex(
+    r"(?:,\s+|\s+)as\s+so\s+redesignated,\s+",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_bare_lineage_modifier",
+)
+_REDESIGNATE_DESIGNATION_CONTEXT_RE = compile_classifier_regex(
+    r"(?:,\s+|\s+)as\s+designated\s+by\s+the\s+amendment\s+made\s+by\s+"
+    r"subparagraph\s+\([0-9A-Za-z]+\),\s+",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_designation_context",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _ExplicitRedesignateContext:
+    """Typed singular parent scope and normalized operand text."""
+
+    target: LegalAddress
+    normalized_text: str
+
+
 # "redesignating clauses (i) and (ii) and subclauses (I) and (II) as subclauses
 # (I) and (II) and items (aa) and (bb), respectively" — a compound of two
 # paired relabel groups whose source/destination kinds cycle within a single
@@ -4258,6 +4295,55 @@ def _strip_redesignate_modifiers(raw_text: str) -> str:
     # a proof-carrying witness.
     t = _ORDINAL_TIEBREAKER_PREFIX_RE.sub(r"\1", t, count=1)
     return t
+
+
+def _explicit_redesignate_context(
+    raw_text: str, target: LegalAddress
+) -> _ExplicitRedesignateContext | None:
+    """Resolve one explicit operand parent without broadening sibling scope.
+
+    A resolved target may name only the enclosing section while the operative
+    sentence names a child parent (``of paragraph (3)`` / ``in subsection (a)``).
+    This helper admits exactly one singular parent and removes only that typed
+    context plus the two known lineage annotations that block the existing range
+    and pair recognizers.  Multiple parents, ``each of`` cross-products, and
+    ``thereof`` references remain unresolved rather than being assigned to one
+    guessed container (§1.0 / §1.5).
+    """
+    matches = tuple(_REDESIGNATE_EXPLICIT_PARENT_RE.finditer(raw_text))
+    if len(matches) != 1 or not target.path:
+        return None
+    folded = raw_text.casefold()
+    if "each of" in folded or "thereof" in folded:
+        return None
+    redesignating_start = folded.find("redesignating")
+    if (
+        redesignating_start < 0
+        or matches[0].start() <= redesignating_start + len("redesignating")
+    ):
+        return None
+
+    match = matches[0]
+    parent_kind = match.group("kind").lower()
+    parent_label = match.group("label")
+    if " as " not in folded[match.end() :]:
+        return None
+    if target.path[-1][0] == parent_kind and target.path[-1][1] != parent_label:
+        # An explicit target at the same level but with a different label is a
+        # scope conflict, not a reason to append a second parent segment.
+        return None
+    scoped_target = (
+        target
+        if target.path[-1] == (parent_kind, parent_label)
+        else LegalAddress(path=(*target.path, (parent_kind, parent_label)))
+    )
+    normalized = _REDESIGNATE_EXPLICIT_PARENT_RE.sub(" ", raw_text, count=1)
+    normalized = _REDESIGNATE_BARE_LINEAGE_MODIFIER_RE.sub(" ", normalized, count=1)
+    normalized = _REDESIGNATE_DESIGNATION_CONTEXT_RE.sub(" ", normalized, count=1)
+    return _ExplicitRedesignateContext(
+        target=scoped_target,
+        normalized_text=normalized,
+    )
 
 
 def _redesignate_pairs(raw_text: str, target: LegalAddress) -> tuple[tuple[LegalAddress, LegalAddress], ...] | None:
@@ -6188,6 +6274,32 @@ def _lower_instruction(
             )
             else _redesignate_multi_kind_pairs(redesignate_text, address)
         )
+        explicit_context_used = False
+        if (
+            pair is None
+            and section_pairs is None
+            and chapter_pair is None
+            and such_pair is None
+            and range_pairs is None
+            and pair_list is None
+            and multi_kind_pairs is None
+        ):
+            explicit_context = _explicit_redesignate_context(redesignate_text, address)
+            if explicit_context is not None:
+                contextual_range_pairs = _redesignate_range(
+                    explicit_context.normalized_text,
+                    explicit_context.target,
+                )
+                contextual_pair_list = _redesignate_pairs(
+                    explicit_context.normalized_text,
+                    explicit_context.target,
+                )
+                if contextual_range_pairs is not None:
+                    range_pairs = contextual_range_pairs
+                    explicit_context_used = True
+                elif contextual_pair_list is not None:
+                    pair_list = contextual_pair_list
+                    explicit_context_used = True
         if pair is not None:
             from_addr, to_addr = pair
             op = LegalOperation(
@@ -6385,6 +6497,8 @@ def _lower_instruction(
         # applied AND no other finding was already on the instruction.
         if op is not None:
             extra_prov: list[str] = []
+            if explicit_context_used:
+                extra_prov.append(RULE_REDESIGNATE_EXPLICIT_PARENT_CONTEXT)
             if ordinal_present:
                 extra_prov.append(RULE_REDESIGNATE_ORDINAL_DROPPED)
             if compound_cut:

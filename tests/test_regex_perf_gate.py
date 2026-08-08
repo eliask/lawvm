@@ -1546,6 +1546,34 @@ class TestAdversarialTimingUSAmendatoryFamily:
             f"{elapsed_ms:.1f} ms (ceiling {_CEILING_MS} ms)"
         )
 
+    def test_redesignate_explicit_parent_context_residual_regexes_are_fast(self) -> None:
+        from lawvm.us_federal.amendatory import (
+            _REDESIGNATE_BARE_LINEAGE_MODIFIER_RE,
+            _REDESIGNATE_DESIGNATION_CONTEXT_RE,
+            _REDESIGNATE_EXPLICIT_PARENT_RE,
+        )
+
+        # These residual-shape recognizers run only after the ordinary
+        # redesignation parsers miss.  Keep their bounded scans cheap even on a
+        # malformed long tail.
+        cases = (
+            (_REDESIGNATE_EXPLICIT_PARENT_RE, " clauses (i) and (ii) of paragraph (3)"),
+            (_REDESIGNATE_BARE_LINEAGE_MODIFIER_RE, " as so redesignated, "),
+            (
+                _REDESIGNATE_DESIGNATION_CONTEXT_RE,
+                " as designated by the amendment made by subparagraph (A), ",
+            ),
+        )
+        for regex, fragment in cases:
+            text = "redesignating " + "x" * 5000 + fragment + "x" * 5000
+            t0 = time.perf_counter()
+            list(regex.finditer(text))
+            elapsed_ms = (time.perf_counter() - t0) * 1000
+            assert elapsed_ms < _CEILING_MS, (
+                f"US {regex.pattern!r} adversarial: {elapsed_ms:.1f} ms "
+                f"(ceiling {_CEILING_MS} ms)"
+            )
+
 
 class TestAdversarialTimingUSFederalSiblingAndWordBoundary:
     """Covers the three functional-recognizer sites named in the Wave 5 task:

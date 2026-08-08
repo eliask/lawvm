@@ -44,6 +44,7 @@ from lawvm.us_federal.amendatory import (
     SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
     DESIGNATION_ANCHOR_INSERT_FINDING_RULE_ID,
     RULE_REDESIGNATE_PAIRS,
+    RULE_REDESIGNATE_EXPLICIT_PARENT_CONTEXT,
     RULE_REDESIGNATE_RANGE,
     RULE_REDESIGNATE_RANGE_CROSS_KIND,
     RULE_REDESIGNATE_RANGE_ROMAN,
@@ -3499,6 +3500,101 @@ def test_redesignate_pairs_with_of_paragraph_intervening_lowers_normally():
     assert pairs == [("i", "A"), ("ii", "B"), ("iii", "C")]
 
 
+def test_redesignate_pairs_with_bare_lineage_marker_keeps_explicit_parent_scope():
+    # The source target is the enclosing section, while ``of paragraph (3)``
+    # owns the operand parent.  The bare lineage marker blocks the generic pair
+    # parser, so the contextual lane must carry paragraph (3) into every address.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t11/s101">Section 101 of title 11, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'clauses (i) and (ii) of paragraph (3), as so redesignated, as '
+        'subparagraphs (A) and (B), respectively.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    assert [
+        (str(op.target), str(op.destination))
+        for op in ops
+    ] == [
+        (
+            "title:11/section:101/paragraph:3/clause:i",
+            "title:11/section:101/paragraph:3/subparagraph:A",
+        ),
+        (
+            "title:11/section:101/paragraph:3/clause:ii",
+            "title:11/section:101/paragraph:3/subparagraph:B",
+        ),
+    ]
+    assert all(
+        RULE_REDESIGNATE_EXPLICIT_PARENT_CONTEXT in op.provenance_tags
+        for op in ops
+    )
+
+
+def test_redesignate_range_with_explicit_parent_scope_keeps_roman_children_nested():
+    # A range under one explicit parent is deterministic; the context lane
+    # preserves paragraph (2) before the existing bounded roman→alpha mapper.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t11/s101">Section 101 of title 11, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'clauses (i) through (iv) of paragraph (2), as so redesignated, as '
+        'subparagraphs (A) through (D), respectively.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    assert [
+        (str(op.target), str(op.destination))
+        for op in ops
+    ] == [
+        (
+            "title:11/section:101/paragraph:2/clause:iv",
+            "title:11/section:101/paragraph:2/subparagraph:D",
+        ),
+        (
+            "title:11/section:101/paragraph:2/clause:iii",
+            "title:11/section:101/paragraph:2/subparagraph:C",
+        ),
+        (
+            "title:11/section:101/paragraph:2/clause:ii",
+            "title:11/section:101/paragraph:2/subparagraph:B",
+        ),
+        (
+            "title:11/section:101/paragraph:2/clause:i",
+            "title:11/section:101/paragraph:2/subparagraph:A",
+        ),
+    ]
+    assert all(
+        RULE_REDESIGNATE_EXPLICIT_PARENT_CONTEXT in op.provenance_tags
+        for op in ops
+    )
+
+
+def test_redesignate_multiple_parent_contexts_remains_unresolved():
+    # ``of paragraphs (1) and (2)`` denotes a cross-product, not one parent.
+    # The contextual lane refuses to choose a container and preserves the
+    # redesignation as a typed residual.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t11/s101">Section 101 of title 11, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'clauses (i) and (ii) of paragraphs (1) and (2), as so redesignated, as '
+        'subparagraphs (A) and (B), respectively.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
+
+
 def test_redesignate_range_with_adjusting_margins_suffix_lowers_normally():
     # 'redesignating subparagraphs (A) through (D) as clauses (a) through (d),
     # respectively, and adjusting the margins accordingly;' — the 'adjusting
@@ -3617,6 +3713,40 @@ def test_real_pl116_283_excerpt_lowers_redesignation_without_respectively_comma(
         for letter in "fghij"
     }
     assert all(op.witness_rule_id == RULE_REDESIGNATE_RANGE for op in ops)
+
+
+def test_real_pl116_283_excerpt_lowers_explicit_parent_redesignation_scope():
+    # Exact USLM excerpt from PL 116-283 §1806(b)(3)(D).  The source target is
+    # section 2302, but ``of paragraph (3)`` owns the child parent for both
+    # redesignation pairs.
+    report = lower_plaw_amendatory(
+        _read("PLAW-116publ283-s1806b3D.xml"),
+        proof_title="10",
+    )
+    instr = next(
+        i for i in report.instructions if i.instruction_id.endswith("/s1806/b/3/D")
+    )
+    assert instr.instruction_status == us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    assert [
+        (str(op.target), str(op.destination))
+        for op in ops
+    ] == [
+        (
+            "title:10/section:2302/paragraph:3/clause:i",
+            "title:10/section:2302/paragraph:3/subparagraph:A",
+        ),
+        (
+            "title:10/section:2302/paragraph:3/clause:ii",
+            "title:10/section:2302/paragraph:3/subparagraph:B",
+        ),
+    ]
+    assert all(
+        RULE_REDESIGNATE_EXPLICIT_PARENT_CONTEXT in op.provenance_tags
+        for op in ops
+    )
 
 
 def test_real_pl116_283_excerpt_lowers_singular_redesignation_with_lineage_marker():
