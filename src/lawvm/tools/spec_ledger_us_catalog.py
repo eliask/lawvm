@@ -636,6 +636,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "Refusal: a structural op (e.g. a sub-section redesignation) cannot be "
         "represented at the section-text granularity the dry-run materializes."
     ),
+    "us_dry_run_refused_insert_destination_occupied": (
+        "Refusal: an insert-before payload names a structural sibling already "
+        "occupied in the running source tree; the dry-run refuses instead of "
+        "silently overwriting that node."
+    ),
     "us_dry_run_refused_text_op_missing_text_patch": (
         "Refusal: a text op carries no text patch (no match/replacement) — nothing to "
         "materialize."
@@ -988,6 +993,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_chapter_analysis_strike": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_section_number_strike": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_node_before_unit": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_refused_insert_destination_occupied": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_punct_word_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_designation_anchor_insert": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_designation_anchor_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,

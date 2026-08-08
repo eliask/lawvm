@@ -5261,11 +5261,9 @@ def _lower_instruction(
             # "inserting [after|before] section/paragraph/subsection (N) the
             # following: <block>" — splice the quoted block as a NEW node positioned
             # relative to the named anchor unit. Both drafting directions are
-            # recognized; ``where`` records which. The BEFORE direction is only
-            # lowered at the SECTION level (a chapter-container insert), where the
-            # dry-run's chapter-text append is faithful — at sub-section granularity
-            # a "before" would be APPENDED to the anchor node (wrong
-            # materialization), so it is held out as a typed finding instead.
+            # recognized; ``where`` records which. The dry-run owns both directions
+            # at sub-section granularity: BEFORE prepends the payload to the located
+            # anchor span, while AFTER appends it after the full anchor subtree.
             anchor_label = node_anchor.group("label_p") or node_anchor.group("label_s")
             anchor_kind = node_anchor.group("kind").lower()
             where = (node_anchor.group("where") or "after").lower()
@@ -5292,45 +5290,34 @@ def _lower_instruction(
             else:
                 typed_kind = _label_level(anchor_label, max(address.depth() - 1, 0))
                 anchor_addr = LegalAddress(path=(*address.path, (typed_kind, anchor_label)))
-            # Sub-section "before" is unrepresentable — the dry-run would append
-            # instead of prepend. Hold it out as a typed finding rather than emit
-            # a structurally wrong op (AGENTS.md §0 — preserve the uncertainty).
-            if where == "before" and anchor_kind != "section":
-                finding = _finding(
-                    INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
-                    "insert-before a sub-section anchor has no faithful "
-                    "section-text materialization (the dry-run would append "
-                    "rather than prepend); held out as a typed residual",
-                )
-            else:
-                rule_id = (
-                    RULE_INSERT_NODE_BEFORE
-                    if where == "before"
-                    else RULE_INSERT_NODE_AFTER
-                )
-                op = _make_op(
-                    StructuralAction.INSERT,
-                    rule_id=rule_id,
-                    payload=payload_node,
-                    anchor=anchor_addr,
-                )
-                # A section-level insert creates a new section node. Address the
-                # operation by the enacted section number in the payload so
-                # downstream phases (including the dry-run oracle comparison) can
-                # compare the new section directly against its after-edition
-                # witness.
-                if anchor_kind == "section":
-                    new_section_number = _new_section_number_from_payload(payload_node.text or "")
-                    if new_section_number is not None:
-                        insert_title = _address_title(address) or _address_title(anchor_addr)
-                        op = _make_op(
-                            StructuralAction.INSERT,
-                            rule_id=rule_id,
-                            payload=payload_node,
-                            anchor=anchor_addr,
-                            target=LegalAddress(path=(("title", insert_title), ("section", new_section_number))),
-                        )
-                witness_rule_id = rule_id
+            rule_id = (
+                RULE_INSERT_NODE_BEFORE
+                if where == "before"
+                else RULE_INSERT_NODE_AFTER
+            )
+            op = _make_op(
+                StructuralAction.INSERT,
+                rule_id=rule_id,
+                payload=payload_node,
+                anchor=anchor_addr,
+            )
+            # A section-level insert creates a new section node. Address the
+            # operation by the enacted section number in the payload so
+            # downstream phases (including the dry-run oracle comparison) can
+            # compare the new section directly against its after-edition
+            # witness.
+            if anchor_kind == "section":
+                new_section_number = _new_section_number_from_payload(payload_node.text or "")
+                if new_section_number is not None:
+                    insert_title = _address_title(address) or _address_title(anchor_addr)
+                    op = _make_op(
+                        StructuralAction.INSERT,
+                        rule_id=rule_id,
+                        payload=payload_node,
+                        anchor=anchor_addr,
+                        target=LegalAddress(path=(("title", insert_title), ("section", new_section_number))),
+                    )
+            witness_rule_id = rule_id
         elif _SENTENCE_ANCHOR_INSERT_RE.search(raw_text) is not None:
             finding = _finding(
                 SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,

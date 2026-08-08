@@ -4063,17 +4063,13 @@ def test_insert_node_before_section_with_redesignated_paren_qualifier_lowers():
     assert op.target == LegalAddress(path=(("title", "10"), ("section", "2481")))
 
 
-def test_insert_node_before_subsection_held_out_as_typed_finding():
+def test_insert_node_before_subsection_lowers_to_insert_op():
     # "by inserting before paragraph (2) (as so redesignated) the following new
     # paragraph: <block>" — BEFORE direction at SUB-SECTION granularity. The
-    # dry-run's section-text INSERT semantics APPEND the payload to the
-    # subsection node, so lowering as INSERT would place the new paragraph AT
-    # THE END of (2)'s body instead of BEFORE (2) — corrupt materialization.
-    # The instruction is held out as the typed finding
-    # `insert_after_missing_operands` (the message identifies the structural
-    # reason) rather than emit a structurally wrong op (§0 — preserve the
-    # uncertainty). Source witness: PL 108-285 §507 (Doug Bereuter Single
-    # Family Housing Loan Guarantee Act insert).
+    # compiler carries the explicit anchor and direction into a typed INSERT;
+    # the dry-run prepends the payload to the located anchor span. Source witness:
+    # PL 108-285 §507 (Doug Bereuter Single Family Housing Loan Guarantee Act
+    # insert), with the same drafting shape also present in PL 116-283 §347(a)(3).
     body = (
         '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
         "<content>"
@@ -4087,12 +4083,44 @@ def test_insert_node_before_subsection_held_out_as_typed_finding():
     )
     report = lower_plaw_amendatory(_synthetic_plaw(body))
     instr = report.instructions[0]
-    assert instr.instruction_status != "accepted"
-    assert instr.finding is not None
-    # Held out as the missing-operands finding — the message names the
-    # structural reason (sub-section before is unrepresentable), so the audit
-    # trail records WHY and downstream classifiers can promote it later.
-    assert instr.finding.rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+    assert instr.instruction_status == "accepted"
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_INSERT_NODE_BEFORE
+    assert instr.operation is not None
+    assert instr.operation.anchor == LegalAddress(
+        path=(
+            ("title", "11"),
+            ("section", "547"),
+            ("subsection", "b"),
+            ("paragraph", "2"),
+        )
+    )
+
+
+def test_real_pl116_283_excerpt_lowers_insert_before_subsection_payload():
+    # Exact USLM witness from PL 116-283 §347(a)(3), 10 U.S.C. §118. The source
+    # inserts new subsections (a)–(c) before the existing subsection (d); the
+    # operation must retain that directional anchor rather than becoming a
+    # generic missing-operands residual.
+    report = lower_plaw_amendatory(
+        _read("PLAW-116publ283-s347a3.xml"), proof_title="10"
+    )
+    instr = next(
+        i for i in report.instructions if i.instruction_id.endswith("/s347/a/3")
+    )
+    assert instr.instruction_status == "accepted"
+    assert instr.witness_rule_id == RULE_INSERT_NODE_BEFORE
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.operation.anchor == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "118"),
+            ("subsection", "d"),
+        )
+    )
+    assert instr.operation.payload is not None
+    assert instr.operation.payload.text.startswith("(a)")
 
 
 def test_sentence_anchor_insert_lowers_to_typed_finding():
