@@ -104,7 +104,6 @@ def test_forest_root_is_reserved_for_the_synthetic_whole_statute_coordinate() ->
         root_statute_tree_path((), root=STATUTE_FOREST_ROOT_LABEL)
 
 
-<<<<<<< HEAD
 def test_apply_seam_rejects_forest_root_before_boundary_projection() -> None:
     """The production full-statute seam must not alias an explicit forest root."""
     before = _statute()
@@ -134,8 +133,6 @@ def test_apply_seam_rejects_forest_root_before_boundary_projection() -> None:
         )
 
 
-=======
->>>>>>> d06fe34a6 (fix(core): reserve synthetic forest root namespace)
 def test_schedule_replace_lands_with_rooted_receipt() -> None:
     before = _statute()
 
