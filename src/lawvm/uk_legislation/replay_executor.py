@@ -1071,6 +1071,13 @@ class UKReplayExecutor(
         if str(target.special or "") == "whole_act":
             if legacy_text_action_value(op) == "repeal":
                 self._log("  EXECUTOR: repealing WHOLE ACT")
+                # An already-empty forest is an exact no-op.  The apply seam
+                # derives landed truth from the statute diff and rolls back an
+                # equal CoW result, but direct executor callers also own the
+                # mutation-event/receipt contract and must not see a fabricated
+                # whole-act repeal event or a fresh equal statute identity.
+                if not self.statute.body.children and not self.statute.supplements:
+                    return
                 # Sub-PR C+D (audit XJUR-02 / AGENTS.md §2.3): copy-on-write
                 # whole-act repeal. ``IRStatute`` is frozen, so the body
                 # rebuild assigns a NEW IRNode whose children tuple is empty

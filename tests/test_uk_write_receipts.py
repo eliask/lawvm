@@ -515,6 +515,36 @@ def test_uk_empty_whole_act_repeal_is_a_conserved_noop() -> None:
     assert conserved.write_receipts == ()
 
 
+def test_direct_executor_empty_whole_act_repeal_is_exact_noop() -> None:
+    """The low-level UK executor must conserve the same no-op contract as the seam."""
+    before = _statute()
+    empty = dc_replace(
+        before,
+        body=dc_replace(before.body, children=()),
+        supplements=(),
+    )
+    op = LegalOperation(
+        op_id="direct-empty-whole-repeal",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(), special=FacetKind.WHOLE_ACT),
+    )
+    events: list = []
+    receipts: list[WriteReceipt] = []
+    executor = UKReplayExecutor(
+        empty,
+        mutation_events_out=events,
+        write_receipts_out=receipts,
+    )
+
+    executor.apply_op(op)
+
+    assert executor.statute is empty
+    assert executor.statute == empty
+    assert events == []
+    assert receipts == []
+
+
 def test_uk_schedule_snapshot_target_keeps_supplements_root() -> None:
     schedule = IRNode(
         kind=IRNodeKind.SCHEDULE,
