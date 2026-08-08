@@ -15848,6 +15848,11 @@ def _main_impl() -> None:
 
         fi_parallel_p4_replay_main(args)
 
+    elif args.command == "fi-parallel-fi-only":
+        from lawvm.tools.fi_parallel_fi_only import main as fi_parallel_fi_only_main
+
+        fi_parallel_fi_only_main(args)
+
 
     elif args.command == "fi-statute-pdf-acquire":
         from lawvm.tools.fi_statute_pdf_acquire import main as fi_statute_pdf_acquire_main
