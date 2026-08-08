@@ -2866,3 +2866,15 @@ table-marker, pseudo-parent, schedule-part, and schedule-table transformations,
 while existing schedule/table/definition production cases remain green. This
 is a bounded secondary-carrier closure; the ledger's full inventory remains
 open for constructors not yet audited.
+
+### v226 replay recovery diagnostics retain rooted lookup coordinates (2026-08-08)
+
+Replay's malformed-target and source-carried recovery helpers now derive every
+parent, grandparent, host, wrapper, and synthesized child lookup through one
+typed prefix carrier. The helper preserves the operation's explicit address
+root and trims only ordinal witnesses that point beyond the derived path. This
+keeps a recovery probe in the same compartment as the operation and prevents a
+duplicate-label witness from being discarded while the diagnostic is being
+constructed. The focused replay/write-receipt regressions remain green; the
+broader secondary `LegalAddress` constructor inventory is still tracked as an
+open totality item.
