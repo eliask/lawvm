@@ -871,6 +871,16 @@ def _strip_optional_child_label(text: str, label: str) -> str:
 
 
 def _deduplicate_fragment_substitutions(subs: list[Dict[str, str]]) -> list[Dict[str, str]]:
+    """Remove only semantically identical fragment candidates.
+
+    ``original`` is a legacy selector serialization, not the complete
+    fragment identity.  The same selector/replacement can legitimately target
+    different source children, range endpoints, suffix nodes, or connector
+    tails.  Collapsing those candidates before the typed fragment waist drops
+    executable scope.  Keep provenance out of the key so two recognizers that
+    prove the same rewrite still coalesce, but include every semantic optional
+    field carried by :class:`UKTextRewriteFragment`.
+    """
     definition_child_labels = set()
     for sub in subs:
         orig = sub.get("original") or ""
@@ -889,12 +899,23 @@ def _deduplicate_fragment_substitutions(subs: list[Dict[str, str]]) -> list[Dict
         filtered.append(sub)
 
     deduped: list[Dict[str, str]] = []
-    by_key: dict[tuple[str, str, str], int] = {}
+    by_key: dict[tuple[str, ...], int] = {}
     for sub in filtered:
-        key = (
-            str(sub.get("original") or ""),
-            str(sub.get("replacement") or ""),
-            str(sub.get("occurrence") or ""),
+        # ``rule_id`` is provenance, not semantic identity.  All remaining
+        # fields are selector/scope semantics and must participate in the key.
+        key = tuple(
+            str(sub.get(field) or "")
+            for field in (
+                "original",
+                "replacement",
+                "occurrence",
+                "end_occurrence",
+                "source_child_kind",
+                "source_child_label",
+                "target_suffix_kind",
+                "target_suffix_label",
+                "tail_connector",
+            )
         )
         existing_index = by_key.get(key)
         if existing_index is None:

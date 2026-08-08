@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-from lawvm.uk_legislation.nlp_parser import US, parse_fragment_substitution
+from lawvm.uk_legislation.nlp_parser import (
+    US,
+    _deduplicate_fragment_substitutions,
+    parse_fragment_substitution,
+)
 from lawvm.uk_legislation.source_text_normalization import normalize_uk_parser_text
 
 
@@ -93,6 +97,41 @@ def test_parse_fragment_substitution_returns_fresh_fragment_dicts() -> None:
     second = parse_fragment_substitution(text)
 
     assert second == [{"original": "old words", "replacement": "new words"}]
+
+
+def test_fragment_dedup_preserves_distinct_typed_scope_fields() -> None:
+    """Range/child scope is part of identity even when legacy text matches."""
+    candidates = [
+        {
+            "original": "TEXT_FROM_X_TO_END",
+            "replacement": "Y",
+            "target_suffix_kind": "paragraph",
+            "target_suffix_label": "a",
+            "rule_id": "rule.paragraph",
+        },
+        {
+            "original": "TEXT_FROM_X_TO_END",
+            "replacement": "Y",
+            "target_suffix_kind": "subsection",
+            "target_suffix_label": "a",
+            "rule_id": "rule.subsection",
+        },
+        {
+            "original": "TEXT_FROM_X_TO_END",
+            "replacement": "Y",
+            "target_suffix_kind": "paragraph",
+            "target_suffix_label": "a",
+            "rule_id": "rule.duplicate",
+        },
+    ]
+
+    deduplicated = _deduplicate_fragment_substitutions(candidates)
+
+    assert len(deduplicated) == 2
+    assert {
+        (row["target_suffix_kind"], row["target_suffix_label"])
+        for row in deduplicated
+    } == {("paragraph", "a"), ("subsection", "a")}
 
 
 def test_parse_fragment_substitution_handles_imperative_replace_without_for() -> None:
