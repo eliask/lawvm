@@ -2628,6 +2628,22 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
         recovery.rule_id for recovery in case_recoveries
     } == {US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_CASE_NORMALIZED_LABEL_RULE_ID}
 
+    # PL 117-81 §539C is a non-amendatory effective-date section in Part 1.  It
+    # governs §533's §801 amendments, whose source date is after the 2022
+    # edition's enacted-through cutoff.  The two §533 operations must therefore
+    # remain visible as typed deferred refusals; applying them would falsely
+    # claim a §801 change that is absent from the after-edition.
+    section_801_refusals = [
+        refusal
+        for refusal in report.refusals
+        if "/us/pl/117/81/dA/tV/stD/pt1/s533/" in refusal.op_id
+    ]
+    assert len(section_801_refusals) == 2
+    assert {
+        refusal.rule_id for refusal in section_801_refusals
+    } == {US_DRY_RUN_REFUSED_DEFERRED_OP_NOT_YET_EFFECTIVE_RULE_ID}
+    assert "10:801" not in {item.section_key for item in report.rows}
+
     # The same window carries an occupied-destination chain in §619: source
     # paragraphs (4) and (5) are mapped to (5) and (6), respectively. The live
     # crosswalk must not overwrite the original paragraph (5), and the complete

@@ -1453,11 +1453,14 @@ def _collect_sibling_effective_scopes(
 
 # Act-structural effective-date scope ("SEC. 103. EFFECTIVE DATE.—The amendments
 # made by this title shall take effect ..."): the scope phrase names an ACT
-# container (title/subtitle/division/Act), not a sub-unit range. Routed through
-# ``compile_classifier_regex`` like the sibling scope classifier (AGENTS.md §2.4).
+# container (title/subtitle/division/part/Act), not a sub-unit range. A ``part``
+# container matters in military-justice subtitles where an effective-date section
+# governs only one part (for example PL 117-81 §539C governs the §801 amendments
+# in part 1). Routed through ``compile_classifier_regex`` like the sibling scope
+# classifier (AGENTS.md §2.4).
 _ACT_LEVEL_EFFECTIVE_SCOPE_RE = compile_classifier_regex(
     r"(?:amendments\s+made\s+by|provisions\s+of)\s+this\s+"
-    r"(?P<kind>title|subtitle|division|Act)\b",
+    r"(?P<kind>title|subtitle|division|part|Act)\b",
     re.IGNORECASE,
     classifier_id="us.amendatory.act_level_effective_scope_re",
 )

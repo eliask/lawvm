@@ -4710,6 +4710,37 @@ def test_section_level_effective_date_scope_does_not_cross_sections():
     assert by_section["506"].source.effective == "2021-01-01"
 
 
+def test_part_level_effective_date_scope_covers_only_the_enclosing_part():
+    # PL 117-81 §539C is a non-amendatory sibling section inside Part 1.  Its
+    # "amendments made by this part" declaration governs §533's §801 changes,
+    # even though the amendatory section itself carries no effective-date chapeau.
+    # A neighboring Part 2 amendment must not inherit the Part 1 scope.
+    body = (
+        '<part identifier="/us/pl/116/900/s1/pt1"><num value="1">PART 1—</num>'
+        '<section identifier="/us/pl/116/900/s1/pt1/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s801">Section 801 of title 10</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old</quotedText>”.</content></section>'
+        '<section identifier="/us/pl/116/900/s1/pt1/s2"><num value="2">SEC. 2. </num>'
+        '<heading>Effective Date.</heading><content>The amendments made by this part '
+        'shall take effect on the date that is 2 years after the date of the enactment '
+        'of this Act.</content></section></part>'
+        '<part identifier="/us/pl/116/900/s1/pt2"><num value="2">PART 2—</num>'
+        '<section identifier="/us/pl/116/900/s1/pt2/s3"><num value="3">SEC. 3. </num>'
+        '<content><ref href="/us/usc/t10/s802">Section 802 of title 10</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old</quotedText>”.</content></section></part>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body))
+    by_section = {op.target.path[1][1]: op for op in report.operations()}
+    assert by_section["801"].source is not None
+    assert by_section["801"].source.effective == "2022-01-01"
+    assert by_section["802"].source is not None
+    assert by_section["802"].source.effective == ""
+
+
 def test_plaw_metadata_title_fallback_resolves_bare_section_target():
     # When the converter omits the sidenote classification ref and the instruction text
     # names only "Section 315(b)" (no "of title N"), the PLAW's own short-title
