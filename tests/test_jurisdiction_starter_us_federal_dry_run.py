@@ -35,6 +35,7 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKin
 from lawvm.us_federal.amendatory import (
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
     RULE_INSERT_END_PUNCT,
+    RULE_RELATIVE_SIBLING_TITLE_SCOPE,
     RULE_STRIKE_INSERT_CONTEXTUAL,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
     SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
@@ -2191,9 +2192,69 @@ def test_real_pl118_42_lowers_one_title11_text_replace_op() -> None:
     assert op.text_patch.kind is TextPatchKindEnum.REPLACE
 
 
-@pytest.mark.xfail(
-    reason="Pre-existing target-resolution gap: PL 116-283 §501(c)(2) strike_insert for 10 U.S.C. 526(b)(3)(A) resolves with empty phrase/href and is unlowered.",
-)
+def test_relative_sibling_title_scope_replays_only_the_named_subparagraph() -> None:
+    # Synthetic end-to-end witness for PL 116-283 §501(c)(1)/(2): lowering must
+    # obtain title 10 from the explicit sibling, then replay the relative §526
+    # patch only inside (b)(3)(A), leaving the neighboring 20/68/144 values intact.
+    pl = (
+        '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm">'
+        '<meta><congress>116</congress><docNumber>900</docNumber>'
+        '<approvedDate>2021-01-01</approvedDate></meta><main>'
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<subsection identifier="/us/pl/116/900/s1/c"><num value="c">(c) </num>'
+        '<paragraph identifier="/us/pl/116/900/s1/c/1"><num value="1">(1) </num>'
+        '<content><ref href="/us/usc/t10/s525/a/1/A">Section 525(a)(1)(A) of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>7</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>8</quotedText>”.</content></paragraph>'
+        '<paragraph identifier="/us/pl/116/900/s1/c/2"><num value="2">(2) </num>'
+        '<content>Section 526(b)(3)(A) of such title '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>20</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>19</quotedText>”.</content></paragraph>'
+        '</subsection></section></main></lawDoc>'
+    ).encode("utf-8")
+    lowered = lower_plaw_amendatory(
+        pl, statute_id="PL 116-283", enacted="2021-01-01", proof_title="10"
+    )
+    instr = next(i for i in lowered.instructions if i.instruction_id.endswith("/s1/c/2"))
+    assert instr.operation is not None
+    assert RULE_RELATIVE_SIBLING_TITLE_SCOPE in instr.operation.provenance_tags
+
+    section = synthetic_usc_section(
+        title=10,
+        section="526",
+        text=(
+            "(a) General provisions. "
+            "(b) Strength limitations. "
+            "(1) The first limit. "
+            "(2) The second limit. "
+            "(3) (A) The grade of general may not exceed 20; "
+            "(B) The grade of lieutenant may not exceed 68; "
+            "(C) The grade of colonel may not exceed 144."
+        ),
+    )
+    nodes, _ = split_statutory_subsections(section)
+    node_overrides = {_subsection_segments(node.address): node.text for node in nodes}
+    outcome = _materialize_one(
+        instr.operation,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert "may not exceed 19;" in materialized
+    assert "may not exceed 68;" in materialized
+    assert "may not exceed 144." in materialized
+
+
 @pytest.mark.skipif(
     not _usc_editions_present((2018, 2020), 10),
     reason="USC 2018/2020 Title 10 editions not present in the canonical archive",
@@ -2205,7 +2266,9 @@ def test_real_title10_526_strike_is_node_scoped_and_section_stays_a_typed_residu
     # string replace would hit the wrong "20". The op is node-scoped to (b)(3)(A),
     # so ONLY that clause's "20" becomes "19" and every other "20" is untouched.
     #
-    # The section nonetheless stays a typed residual: the 2020 edition ALSO fixed
+    # The sibling-title scope resolver supplies title 10 for §501(c)(2), so the
+    # section-level operation is now lowered. The section nonetheless stays a typed residual:
+    # the 2020 edition ALSO fixed
     # a pre-existing typo in subsection (k) ("number of" -> "the number of"), an
     # OLRC editorial correction that is NOT in our window's public law. We never
     # fabricate that "the" to force agreement (Prime Directive).

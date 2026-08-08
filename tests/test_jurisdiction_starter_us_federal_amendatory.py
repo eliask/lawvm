@@ -34,6 +34,7 @@ from lawvm.us_federal.amendatory import (
     RULE_ADD_AT_END,
     RULE_ADD_AT_END_NEW_SECTIONS,
     RULE_FOLLOWING_SECTION_LIST,
+    RULE_RELATIVE_SIBLING_TITLE_SCOPE,
     RULE_INSERT_AFTER,
     RULE_INSERT_BEFORE,
     RULE_INSERT_END_PUNCT,
@@ -2168,6 +2169,82 @@ def test_relative_of_such_title_head_inherits_classified_title_without_sibling_h
     assert instr.operation.text_patch is not None
     assert instr.operation.text_patch.selector.match_text == "old"
     assert instr.operation.text_patch.replacement == "new"
+
+
+def test_relative_of_such_title_head_inherits_unique_sibling_title_scope():
+    # PL 116-283 §501(c)(1)/(2) establishes title 10 on one amendatory sibling
+    # and then uses ``of such title`` for a different section on the next.  The
+    # sibling scope is a title-only witness: the relative head still supplies its
+    # own section and sub-unit ladder.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<subsection identifier="/us/pl/116/900/s1/c"><num value="c">(c) </num>'
+        '<paragraph identifier="/us/pl/116/900/s1/c/1"><num value="1">(1) </num>'
+        '<content><ref href="/us/usc/t10/s525/a/1/A">Section 525(a)(1)(A) of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>7</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>8</quotedText>”.</content></paragraph>'
+        '<paragraph identifier="/us/pl/116/900/s1/c/2"><num value="2">(2) </num>'
+        '<content>Section 526(b)(3)(A) of such title '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>20</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>19</quotedText>”.</content></paragraph>'
+        '<paragraph identifier="/us/pl/116/900/s1/c/3"><num value="3">(3) </num>'
+        '<content><sidenote><p><ref href="/us/usc/t11/s700">11 USC 700 note</ref>'
+        '</p></sidenote>Construction text for the decrease.</content></paragraph>'
+        '</subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instr = next(i for i in report.instructions if i.instruction_id.endswith("/s1/c/2"))
+    assert instr.instruction_status.value == "accepted"
+    assert instr.target_address is not None
+    assert instr.target_address.path == (
+        ("title", "10"),
+        ("section", "526"),
+        ("subsection", "b"),
+        ("paragraph", "3"),
+        ("subparagraph", "A"),
+    )
+    assert instr.operation is not None
+    assert RULE_RELATIVE_SIBLING_TITLE_SCOPE in instr.operation.provenance_tags
+    assert instr.operation.text_patch is not None
+    assert instr.operation.text_patch.selector.match_text == "20"
+    assert instr.operation.text_patch.replacement == "19"
+
+
+def test_relative_of_such_title_head_rejects_conflicting_sibling_titles():
+    # Two explicit sibling titles are evidence of ambiguity, not an XML-order
+    # choice.  The relative middle sibling remains a typed target residual.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<subsection identifier="/us/pl/116/900/s1/c"><num value="c">(c) </num>'
+        '<paragraph identifier="/us/pl/116/900/s1/c/1"><num value="1">(1) </num>'
+        '<content><ref href="/us/usc/t10/s525">Section 525 of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old</quotedText>”.</content></paragraph>'
+        '<paragraph identifier="/us/pl/116/900/s1/c/2"><num value="2">(2) </num>'
+        '<content>Section 526(b)(3)(A) of such title '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>20</quotedText>”.</content></paragraph>'
+        '<paragraph identifier="/us/pl/116/900/s1/c/3"><num value="3">(3) </num>'
+        '<content><ref href="/us/usc/t11/s525">Section 525 of title 11, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>other</quotedText>”.</content></paragraph>'
+        '</subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instr = next(i for i in report.instructions if i.instruction_id.endswith("/s1/c/2"))
+    assert instr.operation is None
+    assert instr.target_address is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == TARGET_UNRESOLVED_FINDING_RULE_ID
 
 
 def test_relative_head_is_not_threaded_when_section_multi_classified():

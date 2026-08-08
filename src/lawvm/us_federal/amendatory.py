@@ -99,6 +99,11 @@ RULE_STRIKE_UNIT_RANGE = "us_amend_strike_structural_unit_range"
 # conservative: only a numbered, consecutive ``(1) Section ... (2) Section ...``
 # run is admitted, and each member is re-lowered with an explicit USC target.
 RULE_FOLLOWING_SECTION_LIST = "us_amend_following_section_list"
+# A relative "of such title" instruction may inherit a title from an explicit
+# target in the same amendatory sibling group (PL 116-283 §501(c)(2) follows
+# §501(c)(1)'s explicit 10 U.S.C. §525 target). The scope is admitted only when
+# that sibling group proves exactly one title; conflicting titles stay unresolved.
+RULE_RELATIVE_SIBLING_TITLE_SCOPE = "us_amend_relative_sibling_title_scope"
 # A strike instruction whose leading clause is a lowerable ``striking <unit>``
 # but whose trailing clause introduces a SECONDARY action family (``and by
 # redesignating ...`` / ``and by inserting ...`` / etc.). Only the strike
@@ -2488,6 +2493,7 @@ def _resolve_target(
     *,
     raw_text: str = "",
     inherited_address: LegalAddress | None = None,
+    sibling_title_scope: LegalAddress | None = None,
     plaw_title_scope: str = "",
     classification_index: Any = None,
     instruction_id: str = "",
@@ -2497,7 +2503,8 @@ def _resolve_target(
 
     Returns ``(address, resolution_status)`` where status is one of
     ``prose``, ``href``, ``prose_href_agree``, ``nonpositive_<status>``,
-    ``relative_prose``, ``inherited``, or ``unresolved``.
+    ``relative_prose``, ``sibling_title_relative``, ``inherited``, or
+    ``unresolved``.
 
     NOTE: ``resolution_status`` is left a typed-OPEN ``str`` (not a closed
     ``StrEnum``) on purpose: it is an OPEN serialized provenance vocabulary —
@@ -2524,9 +2531,9 @@ def _resolve_target(
        inside the instruction body can never hijack the target.
     1. The unit's own absolute prose / href ("Section X(...) of title N").
     2. The unit's own RELATIVE prose ("section X(...) of such title" / "in section
-       X, by ...") combined with the title inherited from the enclosing
-       instruction — this threads the nested-instruction-list form where the leaf
-       names its USC section in prose but inherits the title from a parent unit.
+       X, by ...") combined with a title inherited from the enclosing instruction
+       or an exactly-one-title sibling scope. A sibling scope is used only for a
+       relative section head; it never supplies a pure inherited target.
     3. The inherited target itself ("(1) by striking ..." with no ref of its own
        inherits the parent unit's resolved section address verbatim).
     4. The PLAW's own short-title preamble (the ``dc:title`` metadata) when it
@@ -2612,6 +2619,19 @@ def _resolve_target(
         rel = parse_relative_usc_target(raw_prefix, inherited_title=inherited_title)
         if rel is not None:
             return _refine_with_leading_subunit_anchor(rel, raw_prefix), "relative_prose"
+
+    # A sibling title scope is weaker than a fully resolved enclosing target: it
+    # authorizes only a relative section head and never falls through to the pure
+    # inheritance branch below. This prevents a scope-only observation from
+    # becoming a title-root mutation when the current unit does not name a section.
+    sibling_title = _address_title(sibling_title_scope)
+    if raw_prefix and sibling_title:
+        rel = parse_relative_usc_target(raw_prefix, inherited_title=sibling_title)
+        if rel is not None:
+            return (
+                _refine_with_leading_subunit_anchor(rel, raw_prefix),
+                "sibling_title_relative",
+            )
 
     # (3) Pure inheritance: the leaf carries no section of its own; it amends the
     # same node the enclosing instruction resolved — refined by any leading
@@ -4357,6 +4377,7 @@ def _lower_instruction(
     actions: list[str],
     payload_node: IRNode | None,
     inherited_address: LegalAddress | None = None,
+    sibling_title_scope: LegalAddress | None = None,
     inherited_via_classification: bool = False,
     scope_text: str = "",
     plaw_title_scope: str = "",
@@ -4388,6 +4409,7 @@ def _lower_instruction(
         target_href,
         raw_text=raw_text,
         inherited_address=inherited_address,
+        sibling_title_scope=sibling_title_scope,
         plaw_title_scope=plaw_title_scope,
         classification_index=classification_index,
         instruction_id=instruction_id,
@@ -4499,6 +4521,8 @@ def _lower_instruction(
             provenance.append(TARGET_TITLE_FROM_SECTION_CLASSIFICATION)
         if resolution_status == "metadata_title":
             provenance.append(TARGET_TITLE_FROM_PLAW_METADATA)
+        if resolution_status == "sibling_title_relative":
+            provenance.append(RULE_RELATIVE_SIBLING_TITLE_SCOPE)
         return LegalOperation(
             op_id=instruction_id,
             sequence=sequence,
@@ -6100,13 +6124,26 @@ def _unit_own_target(
     drops sub-trees (the descendant leaf units and/or sibling amendatory units) from
     the prose/ref scan.
     """
-    phrase, href = _first_usc_ref(unit, exclude=exclude)
+    # A parent instruction owns only its own head.  Every direct structural child
+    # is a separate unit, whether or not it carries an ``amendingAction`` (a
+    # non-amendatory sibling can still contain an editorial USC note ref).  Never
+    # let that child text become the parent's target by XML order.
+    if exclude is None:
+        target_exclusions: set[ET.Element] = set()
+    elif isinstance(exclude, ET.Element):
+        target_exclusions = {exclude}
+    else:
+        target_exclusions = set(exclude)
+    target_exclusions.update(
+        child for child in unit if _localname(child.tag) in _UNIT_TAGS
+    )
+    phrase, href = _first_usc_ref(unit, exclude=target_exclusions)
     addr, status = _resolve_target(phrase, href)
     if addr is not None:
         return addr
     # No ref: try the unit's own direct prose head ("Section X of title N ...").
     # Scan only text outside the excluded descendant sub-units.
-    own_text = _shallow_text(unit, exclude=exclude)
+    own_text = _shallow_text(unit, exclude=target_exclusions)
     return parse_usc_target_phrase(own_text)
 
 
@@ -6193,7 +6230,12 @@ _UNIT_TAGS = ("subsection", "paragraph", "subparagraph", "clause", "subclause")
 
 
 def _amendatory_unit_children(parent: ET.Element) -> set[ET.Element]:
-    """Direct amendatory-unit children of ``parent`` (for sibling exclusion)."""
+    """Direct structural-unit children of ``parent`` (for target-scan exclusion).
+
+    The historical name is retained for the cache/API seam, but non-amendatory
+    siblings belong here too: a meta paragraph can carry a USC note/ref that is
+    not the parent's amendment target, and XML order must never make it one.
+    """
     cache = _US_AMENDATORY_UNIT_CHILDREN_CACHE_CTX.get()
     key = id(parent)
     if cache is not None:
@@ -6204,8 +6246,7 @@ def _amendatory_unit_children(parent: ET.Element) -> set[ET.Element]:
     for child in parent:
         if _localname(child.tag) not in _UNIT_TAGS:
             continue
-        if any(_localname(a.tag) == "amendingAction" for a in child.iter()):
-            out.add(child)
+        out.add(child)
     if cache is not None:
         cache[key] = frozenset(out)
     return out
@@ -6272,6 +6313,69 @@ def _shallow_text(
     if cache is not None:
         cache[cache_key] = text
     return text
+
+
+def _sibling_title_scopes(section: ET.Element) -> dict[ET.Element, LegalAddress]:
+    """Derive unique title-only scopes from explicit amendatory siblings.
+
+    Some USLM lists establish a title on one sibling and refer to it from the
+    next sibling as ``of such title`` (PL 116-283 §501(c)(1)/(2)). The source
+    tree supplies a real scope witness, but it is not a parent target. Group
+    amendatory units by their nearest amendatory parent, collect titles only from
+    siblings with their own explicit target, and admit a title-only scope only
+    when the group proves exactly one title. Conflicting sibling titles remain
+    unresolved rather than being selected by XML order.
+    """
+    parent_of: dict[ET.Element, ET.Element | None] = {section: None}
+    for parent in section.iter():
+        for child in parent:
+            parent_of[child] = parent
+
+    units = {
+        elem
+        for elem in section.iter()
+        if _localname(elem.tag) in _UNIT_TAGS and _amending_actions(elem)
+    }
+    if not units:
+        return {}
+
+    groups: dict[ET.Element, list[ET.Element]] = {}
+    for elem in units:
+        ancestor = parent_of.get(elem)
+        while ancestor is not None and ancestor not in units and ancestor is not section:
+            ancestor = parent_of.get(ancestor)
+        group_parent = ancestor if ancestor in units else section
+        groups.setdefault(group_parent, []).append(elem)
+
+    scopes: dict[ET.Element, LegalAddress] = {}
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        explicit_titles: set[str] = set()
+        own_targets: dict[ET.Element, LegalAddress | None] = {}
+        for member in members:
+            target = _unit_own_target(
+                member,
+                exclude=_amendatory_unit_children(member),
+            )
+            own_targets[member] = target
+            title = _address_title(target)
+            if title:
+                explicit_titles.add(title)
+        if len(explicit_titles) != 1:
+            continue
+        title = next(iter(explicit_titles))
+        scope = LegalAddress(path=(("title", title),))
+        for member, own_target in own_targets.items():
+            if own_target is not None:
+                continue
+            shallow = _shallow_text(
+                member,
+                exclude=_amendatory_unit_children(member),
+            )
+            if parse_relative_usc_target(shallow, inherited_title=title) is not None:
+                scopes[member] = scope
+    return scopes
 
 
 # A unit head "Section X(...) is amended" / "Section X(...) of such title is
@@ -7061,9 +7165,11 @@ def _lower_plaw_amendatory_body(
             ET.Element,
         ]
     ] = []
+    sibling_title_scopes: dict[ET.Element, LegalAddress] = {}
     for section in main.iter():
         if _localname(section.tag) != "section":
             continue
+        sibling_title_scopes.update(_sibling_title_scopes(section))
         sec_phrase, sec_href = _first_usc_ref(
             section,
             exclude=_amendatory_unit_children(section),
@@ -7189,6 +7295,7 @@ def _lower_plaw_amendatory_body(
         fallback_sec_href = "" if inherited_address is not None else sec_href
         target_phrase = unit_phrase or fallback_sec_phrase
         target_href = unit_href or fallback_sec_href
+        sibling_title_scope = sibling_title_scopes.get(unit)
         raw_text = _text_of(unit)
         quoted = _quoted_texts(unit)
         payload_node = _quoted_content_node(unit)
@@ -7239,6 +7346,7 @@ def _lower_plaw_amendatory_body(
                     actions=actions,
                     payload_node=payload_node,
                     inherited_address=None,
+                    sibling_title_scope=None,
                     inherited_via_classification=False,
                     scope_text=scope_text,
                     plaw_title_scope=plaw_title_scope,
@@ -7255,6 +7363,10 @@ def _lower_plaw_amendatory_body(
                     title_targets.add(f"title {fanned.target_address.path[0][1]}")
             continue
         sequence += 1
+        effective_inherited_address = inherited_address
+        sibling_scope_for_instruction: LegalAddress | None = None
+        if effective_inherited_address is None and sibling_title_scope is not None:
+            sibling_scope_for_instruction = sibling_title_scope
         instr = _lower_instruction(
             statute_id=statute_id,
             enacted=enacted,
@@ -7268,7 +7380,8 @@ def _lower_plaw_amendatory_body(
             quoted=quoted,
             actions=actions,
             payload_node=payload_node,
-            inherited_address=inherited_address,
+            inherited_address=effective_inherited_address,
+            sibling_title_scope=sibling_scope_for_instruction,
             inherited_via_classification=inherited_via_classification,
             scope_text=scope_text,
             plaw_title_scope=plaw_title_scope,

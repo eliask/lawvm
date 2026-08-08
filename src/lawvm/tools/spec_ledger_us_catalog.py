@@ -341,6 +341,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "operation per listed USC section, even when the list follows quoted operands; "
         "an incomplete or non-consecutive list remains target-unresolved."
     ),
+    "us_amend_relative_sibling_title_scope": (
+        "A relative 'of such title' section head inherits a title only from an "
+        "explicit target in the same amendatory sibling group when that group "
+        "proves exactly one title; conflicting sibling titles remain unresolved."
+    ),
     "us_amend_strike_compound_held_out": (
         "A compound 'strike <unit> AND <other-action> Y' instruction lowers only the "
         "strike prefix; the secondary action clause (redesignate/insert/add/renumber/"
@@ -965,6 +970,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_insert_before_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_target_title_from_plaw_metadata": US_CONFIDENCE_HEURISTIC,
     "us_amend_plaw_metadata_scope_conflict": US_CONFIDENCE_HEURISTIC,
+    "us_amend_relative_sibling_title_scope": US_CONFIDENCE_HEURISTIC,
     "us_amend_add_at_end": US_CONFIDENCE_HEURISTIC,
     "us_amend_add_at_end_new_sections": US_CONFIDENCE_HEURISTIC,
     "us_amend_to_read": US_CONFIDENCE_HEURISTIC,
