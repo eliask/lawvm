@@ -1,0 +1,56 @@
+{
+  "schema": "lawvm.fi.p4_0_fixture.experimental.v0",
+  "fixture_id": "fi_sv_p4_0_v0",
+  "fixture_status": "payload_binding_candidate",
+  "checkpoint_status": "unresolved",
+  "recorded": "2026-08-08",
+  "generator_commit": "ca0ff5beb",
+  "selection_rationale": "selected by a query over the amendment-chain ledger (QA2 D2): exact FI/SV alignment, collision-free, whole-section REPLACE of one section, SV original present, no corrigendum/attachment, target has 3 consecutive EXACT SV observed versions. QA3 A2: the exact observed-pre/post checkpoint bracketing of the 2013 event is NOT yet proved from the archive's SV PIT snapshots, so this is a PAYLOAD-BINDING candidate, not the accepted checkpoint-to-checkpoint P4-0 fixture.",
+  "work_ids": {
+    "affecting_work": "fi:act:1179/2013",
+    "affected_work": "fi:act:688/2012"
+  },
+  "source_bundle_root": "data/finlex.farchive",
+  "operation": {
+    "family": "whole_section_replace",
+    "target_address": "section:38",
+    "effect_date_source": "shared_instrument_metadata"
+  },
+  "manifestations": {
+    "fin_amender": {
+      "locator": "finlex://sd/2013/1179/fin/main.xml",
+      "sha256": "b712cb7855db047b..."
+    },
+    "sv_amender": {
+      "locator": "finlex://sd/2013/1179/swe/main.xml",
+      "sha256": "ceafedf308dcc1d7..."
+    }
+  },
+  "candidate_pre_post_snapshots": {
+    "target_sv_observed_versions": [
+      {
+        "version": "20191485",
+        "sha256": "b63f0c51977ed4b3...",
+        "alignment_verdict": "exact"
+      },
+      {
+        "version": "20221362",
+        "sha256": "c7441c0bf36cd318...",
+        "alignment_verdict": "exact"
+      },
+      {
+        "version": "20230671",
+        "sha256": "b0b100dc715f362e...",
+        "alignment_verdict": "exact"
+      }
+    ],
+    "note": "versions are recent keeper republish snapshots (dateConsolidated 2023-04-14); the version-tag -> legislative-event mapping for the 2013/1179 event is UNRESOLVED (QA3 A1/A2). A Gold or Silver checkpoint fixture must be proved by the snapshot-to-event resolver before P4-0 is accepted."
+  },
+  "non_guarantees": [
+    "swedish amendment language not independently parsed",
+    "no public replay authority",
+    "no full-history claim",
+    "observed post-state remains a fallible keeper checkpoint",
+    "exact pre/post checkpoint bracketing unresolved"
+  ]
+}
