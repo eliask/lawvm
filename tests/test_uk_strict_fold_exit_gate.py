@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from lawvm.core.ir import IRNode, IRStatute
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
 from lawvm.uk_legislation.replay_executor import replay_uk_ops
@@ -186,5 +187,76 @@ def test_strict_profile_rejects_known_probe_trigger_on_production_fold(monkeypat
     assert any(
         row.kind == "uk_replay_materialization_totality_silent_drop_observed"
         and not row.blocking
+        for row in adjudications
+    )
+
+
+def test_conserved_strict_fold_includes_per_op_boundary_observation(monkeypatch) -> None:
+    """A seam observation emitted during the op loop must reach strict admission.
+
+    The materializer below first performs the real UK replacement, then injects
+    a sibling write into the returned statute.  This is the known violating
+    shape for the universal mutation-boundary observer, exercised through the
+    same conserved ``replay_uk_ops`` lane that production benches use.
+    """
+    monkeypatch.setenv("LAWVM_UK_STRICT_PROFILE", "uk_ingestion_v1_dossier")
+
+    from lawvm.uk_legislation import replay_executor as replay_module
+
+    original_materialize = replay_module.UKReplayExecutor._uk_materialize_one
+
+    def _materialize_with_sibling_escape(self, before_statute, op):
+        result = original_materialize(self, before_statute, op)
+        if not result.applied:
+            return result
+        body = self.statute.body
+        assert len(body.children) == 2
+        escaped_sibling = replace(body.children[1], text="escaped sibling write")
+        self.statute = replace(
+            self.statute,
+            body=replace(body, children=(body.children[0], escaped_sibling)),
+        )
+        return replace(result, new_state=self.statute)
+
+    monkeypatch.setattr(
+        replay_module.UKReplayExecutor,
+        "_uk_materialize_one",
+        _materialize_with_sibling_escape,
+    )
+    base = replace(
+        _statute(),
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="old wording"),
+                IRNode(kind=IRNodeKind.SECTION, label="2", text="untouched"),
+            ),
+        ),
+    )
+    op = LegalOperation(
+        op_id="uk-strict-boundary-loop",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new wording"),
+        source=OperationSource(statute_id="ukpga/2026/1", title="Amending Act"),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    with pytest.raises(UKStrictDossierRejected):
+        replay_uk_ops(
+            base,
+            [op],
+            allow_oracle_alignment=False,
+            adjudications_out=adjudications,
+        )
+
+    assert any(
+        row.kind == "uk_replay_mutation_boundary_per_op_violation_observed"
+        and row.op_id == op.op_id
+        for row in adjudications
+    )
+    assert any(
+        row.kind == UK_STRICT_DOSSIER_REJECTED_KIND and row.blocking
         for row in adjudications
     )

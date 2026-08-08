@@ -1599,6 +1599,14 @@ def replay_uk_ops(
         if effective_mutation_events_out is not None
         else 0
     )
+    # Strict fold-exit admission must consider every adjudication emitted by
+    # this fold, including per-op seam observations drained inside the loop.
+    # Capture the ledger boundary before preparation and replay; taking it
+    # after the loop would silently exclude a mutation-boundary observation
+    # from the strict trigger set.
+    fold_exit_adjudication_start = (
+        len(adjudications_out) if adjudications_out is not None else 0
+    )
 
     def _mark_replay_phase(name: str) -> None:
         nonlocal replay_phase_t0
@@ -1718,6 +1726,7 @@ def replay_uk_ops(
         accepted_ops=prepared_ops.accepted_ops,
         mutation_events=effective_mutation_events_out,
         adjudications_out=adjudications_out,
+        fold_exit_adjudication_start=fold_exit_adjudication_start,
         pit_date=_uk_fold_guard_pit_date(base, prepared_ops.accepted_ops),
         effect_records=effect_records,
         effect_diagnostics=effect_diagnostics or (),
@@ -1738,6 +1747,7 @@ def _run_uk_fold_exit_guard_liveness(
     effect_records: Optional[Sequence[UKEffectRecord]] = None,
     effect_diagnostics: Sequence[Mapping[str, Any]] = (),
     replay_snapshots: Optional[Sequence[LegalOperation]] = None,
+    fold_exit_adjudication_start: int = 0,
 ) -> None:
     """Run the opt-in UK fold-exit probes on the conserved production fold.
 
@@ -1803,9 +1813,6 @@ def _run_uk_fold_exit_guard_liveness(
         # when the caller did not request the public observation sink. The
         # typed rejection below carries that preserved ledger.
         adjudications_out = []
-    fold_exit_adjudication_start = (
-        len(adjudications_out) if adjudications_out is not None else 0
-    )
     migration_events = derive_uk_migration_events(mutation_events or ())
     if adjudications_out is not None:
         adjudications_out.append(
