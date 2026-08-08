@@ -285,6 +285,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "paired by source order under each named parent; without that witness or "
         "with mismatched counts the plural parent remains a typed residual."
     ),
+    "us_amend_redesignate_each_parent_context": (
+        "A redesignation using `each of <parent list>` applies the equal-sized "
+        "child/destination pairs independently under every explicitly named "
+        "parent, emitting the resulting cross-product; plural parents without "
+        "the `each of` construction remain residual."
+    ),
     "us_amend_redesignate_range_cross_kind": (
         "A 'redesignating <range> as <range>' instruction whose from/to kinds "
         "differ (e.g. paragraphs (1)-(6) as subparagraphs (A)-(F), or the "
@@ -1045,6 +1051,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_redesignate_operand_descriptor": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_compound_chain": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_paired_parent_context": US_CONFIDENCE_HEURISTIC,
+    "us_amend_redesignate_each_parent_context": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_table": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_range_roman": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_section": US_CONFIDENCE_HEURISTIC,

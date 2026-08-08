@@ -48,6 +48,7 @@ from lawvm.us_federal.amendatory import (
     RULE_REDESIGNATE_OPERAND_DESCRIPTOR,
     RULE_REDESIGNATE_COMPOUND_CHAIN,
     RULE_REDESIGNATE_PAIRED_PARENT_CONTEXT,
+    RULE_REDESIGNATE_EACH_PARENT_CONTEXT,
     RULE_REDESIGNATE_RANGE,
     RULE_REDESIGNATE_RANGE_CROSS_KIND,
     RULE_REDESIGNATE_RANGE_ROMAN,
@@ -3752,6 +3753,63 @@ def test_redesignate_pairwise_parent_marker_refuses_mismatched_lists():
     assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
 
 
+def test_redesignate_each_parent_expands_child_pairs_under_every_parent():
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s4377/c">Section 4377(c) of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is '
+        'amended</amendingAction> by '
+        '<amendingAction type="redesignate">redesignating</amendingAction> '
+        "subclauses (I) and (II) of each of subparagraphs (A) and (C) as clauses "
+        "(i) and (ii), respectively;"
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    assert [
+        (str(op.target), str(op.destination)) for op in ops
+    ] == [
+        (
+            "title:10/section:4377/subsection:c/subparagraph:A/subclause:I",
+            "title:10/section:4377/subsection:c/subparagraph:A/clause:i",
+        ),
+        (
+            "title:10/section:4377/subsection:c/subparagraph:A/subclause:II",
+            "title:10/section:4377/subsection:c/subparagraph:A/clause:ii",
+        ),
+        (
+            "title:10/section:4377/subsection:c/subparagraph:C/subclause:I",
+            "title:10/section:4377/subsection:c/subparagraph:C/clause:i",
+        ),
+        (
+            "title:10/section:4377/subsection:c/subparagraph:C/subclause:II",
+            "title:10/section:4377/subsection:c/subparagraph:C/clause:ii",
+        ),
+    ]
+    assert all(
+        op.witness_rule_id == RULE_REDESIGNATE_EACH_PARENT_CONTEXT for op in ops
+    )
+
+
+def test_redesignate_each_parent_refuses_mismatched_child_destination_lists():
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s4377/c">Section 4377(c) of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is '
+        'amended</amendingAction> by '
+        '<amendingAction type="redesignate">redesignating</amendingAction> '
+        "subclauses (I) and (II) of each of subparagraphs (A) and (C) as clauses "
+        "(i), (ii), and (iii), respectively;"
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
+
+
 def test_redesignate_operand_relating_descriptors_are_not_labels():
     # ``(relating to ...)`` parentheticals identify the source members but do
     # not alter the labels owned by the pair parser.
@@ -4019,6 +4077,44 @@ def test_real_pl116_283_excerpt_lowers_pairwise_parent_redesignation():
     assert all(
         op.witness_rule_id == RULE_REDESIGNATE_PAIRED_PARENT_CONTEXT
         for op in ops
+    )
+
+
+@pytest.mark.parametrize(
+    ("instruction_suffix", "parents"),
+    (
+        ("/s1850/k/6/B", ("A", "C")),
+        ("/s1850/k/7/C", ("A", "B")),
+    ),
+)
+def test_real_pl116_283_excerpt_lowers_each_parent_redesignation(
+    instruction_suffix: str, parents: tuple[str, str]
+):
+    # Exact USLM excerpts from PL 116-283 §1850(k)(6)(B)/(7)(C).  ``each of``
+    # authorizes the same child pair under every named parent.
+    report = lower_plaw_amendatory(
+        _read("PLAW-116publ283-s1850k6B7C.xml"),
+        proof_title="10",
+    )
+    instr = next(
+        i for i in report.instructions if i.instruction_id.endswith(instruction_suffix)
+    )
+    assert instr.instruction_status == us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 4
+    expected = [
+        (
+            f"title:10/section:4377/subsection:c/subparagraph:{parent}/subclause:{child}",
+            f"title:10/section:4377/subsection:c/subparagraph:{parent}/clause:{destination}",
+        )
+        for parent in parents
+        for child, destination in (("I", "i"), ("II", "ii"))
+    ]
+    assert [(str(op.target), str(op.destination)) for op in ops] == expected
+    assert all(
+        op.witness_rule_id == RULE_REDESIGNATE_EACH_PARENT_CONTEXT for op in ops
     )
 
 

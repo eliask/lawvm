@@ -1559,6 +1559,9 @@ class TestAdversarialTimingUSAmendatoryFamily:
             _REDESIGNATE_PAIRED_PARENT_AS_RE,
             _REDESIGNATE_PAIRED_PARENT_DESTINATION_HEAD_RE,
             _REDESIGNATE_PAIRED_PARENT_RESPECTIVELY_RE,
+            _REDESIGNATE_EACH_PARENT_HEAD_RE,
+            _REDESIGNATE_EACH_PARENT_OF_RE,
+            _REDESIGNATE_EACH_PARENT_AS_RE,
         )
 
         # These residual-shape recognizers run only after the ordinary
@@ -1582,6 +1585,9 @@ class TestAdversarialTimingUSAmendatoryFamily:
             (_REDESIGNATE_PAIRED_PARENT_AS_RE, " (as so redesignated) as "),
             (_REDESIGNATE_PAIRED_PARENT_DESTINATION_HEAD_RE, "subparagraphs "),
             (_REDESIGNATE_PAIRED_PARENT_RESPECTIVELY_RE, " respectively "),
+            (_REDESIGNATE_EACH_PARENT_HEAD_RE, "redesignating subclauses "),
+            (_REDESIGNATE_EACH_PARENT_OF_RE, " of each of subparagraphs "),
+            (_REDESIGNATE_EACH_PARENT_AS_RE, " as clauses "),
         )
         for regex, fragment in cases:
             text = "redesignating " + "x" * 5000 + fragment + "x" * 5000
