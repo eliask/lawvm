@@ -881,26 +881,9 @@ def _deduplicate_fragment_substitutions(subs: list[Dict[str, str]]) -> list[Dict
     prove the same rewrite still coalesce, but include every semantic optional
     field carried by :class:`UKTextRewriteFragment`.
     """
-    definition_child_labels = set()
-    for sub in subs:
-        orig = sub.get("original") or ""
-        if orig.startswith("TEXT_DEFINITION_CHILD_PARAGRAPH_"):
-            parts = orig.split(US)
-            if len(parts) >= 2:
-                lbl = parts[-1].strip(" \x1f")
-                definition_child_labels.add(lbl)
-    filtered = []
-    for sub in subs:
-        orig = sub.get("original") or ""
-        if orig.startswith("TEXT_OMIT_PARAGRAPH_"):
-            lbl = orig[len("TEXT_OMIT_PARAGRAPH_") :].strip()
-            if lbl in definition_child_labels:
-                continue
-        filtered.append(sub)
-
     deduped: list[Dict[str, str]] = []
     by_key: dict[tuple[str, ...], int] = {}
-    for sub in filtered:
+    for sub in subs:
         # ``rule_id`` is provenance, not semantic identity.  All remaining
         # fields are selector/scope semantics and must participate in the key.
         key = tuple(
@@ -3925,6 +3908,7 @@ def _parse_trailing_inserts(text: str, subs: list[FragmentSubstitutionDict]) -> 
                 }
             )
 
+    definition_child_omission_spans: list[tuple[int, int]] = []
     matches_definition_child_repeal = re.finditer(
         r"in the definition of [“\"'‘](.*?)[”\"'’],?\s+"
         r"omit\s+(paragraph)\s+\(([0-9A-Za-z]+)\)",
@@ -3932,6 +3916,7 @@ def _parse_trailing_inserts(text: str, subs: list[FragmentSubstitutionDict]) -> 
         re.I,
     )
     for m in matches_definition_child_repeal:
+        definition_child_omission_spans.append(m.span())
         subs.append(
             {
                 "original": (
@@ -3950,6 +3935,7 @@ def _parse_trailing_inserts(text: str, subs: list[FragmentSubstitutionDict]) -> 
         re.I,
     )
     for m in matches_definition_child_repeal_postpositive:
+        definition_child_omission_spans.append(m.span())
         subs.append(
             {
                 "original": (
@@ -3966,6 +3952,12 @@ def _parse_trailing_inserts(text: str, subs: list[FragmentSubstitutionDict]) -> 
         re.I,
     )
     for m in matches_omit_paragraphs:
+        # A generic ``omit paragraph`` recognizer overlaps a scoped
+        # definition-child production for the same source clause.  Suppress
+        # only that overlapping surface hit; a later, independently scoped
+        # paragraph omission with the same label must remain visible.
+        if _span_overlaps(m.span(), definition_child_omission_spans):
+            continue
         labels_str = m.group("labels")
         labels = [lbl.strip("() ") for lbl in re.split(r",|\band\b|&", labels_str) if lbl.strip()]
         for lbl in labels:

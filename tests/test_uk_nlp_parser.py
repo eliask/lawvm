@@ -134,6 +134,27 @@ def test_fragment_dedup_preserves_distinct_typed_scope_fields() -> None:
     } == {("paragraph", "a"), ("subsection", "a")}
 
 
+def test_fragment_dedup_keeps_same_label_omission_in_a_distinct_scope() -> None:
+    """A generic omission is not erased by a separate definition-child hit."""
+    subs = parse_fragment_substitution(
+        'in the definition of “foo”, omit paragraph (d); '
+        'in subsection (2), omit paragraph (d).'
+    )
+
+    assert subs == [
+        {
+            "original": "TEXT_DEFINITION_CHILD_PARAGRAPH_foo\x1fd",
+            "replacement": "",
+            "rule_id": "uk_effect_definition_child_repeal_text_patch",
+        },
+        {
+            "original": "TEXT_OMIT_PARAGRAPH_d",
+            "replacement": "",
+            "rule_id": "uk_effect_omit_paragraph_fragment_patch",
+        },
+    ]
+
+
 def test_parse_fragment_substitution_handles_imperative_replace_without_for() -> None:
     subs = parse_fragment_substitution(
         "b in subsection (3) replace “on it” with “on them”;"
