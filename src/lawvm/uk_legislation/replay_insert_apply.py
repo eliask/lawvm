@@ -56,6 +56,10 @@ _TOP_SCOPED_EID_PREFIXES = frozenset(
     {"annex", "article", "chapter", "division", "part", "schedule", "section"}
 )
 
+UK_REPLAY_BODY_ROOT_FALLBACK_INSERT_RULE_ID = (
+    "uk_replay_body_root_fallback_insert_resolved"
+)
+
 # A structural cross-heading is a sibling of the section-bearing wrapper, not
 # a child of the transparent ``p1group``/``crossheading`` chain that often
 # carries the named section in the live UK IR.  The recovery is deliberately
@@ -1398,12 +1402,12 @@ class UKReplayInsertApplyMixin:
             return False
         replay._declare_uk_recovery_path(
             (),
-            rule_id="uk_replay_body_root_fallback_insert_resolved",
+            rule_id=UK_REPLAY_BODY_ROOT_FALLBACK_INSERT_RULE_ID,
             address=target,
         )
         _append_uk_replay_adjudication(
             replay.adjudications_out,
-            kind="uk_replay_body_root_fallback_insert_resolved",
+            kind=UK_REPLAY_BODY_ROOT_FALLBACK_INSERT_RULE_ID,
             message=(
                 "UK replay inserted a payload at body/supplement root after "
                 "target parent resolution failed."

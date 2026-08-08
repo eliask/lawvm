@@ -47,6 +47,9 @@ from lawvm.uk_legislation.witness_sidecars import _witness_for_op
 _UK_REPLAY_SOURCE_CARRIED_LABELED_CHILD_TEXT_SUBSTITUTION_RULE_ID = (
     "uk_replay_source_carried_labeled_child_text_substitution_recovered"
 )
+UK_REPLAY_SOURCE_PARENT_FLATTENED_CHILD_RANGE_RECOVERED_RULE_ID = (
+    "uk_replay_source_parent_flattened_child_range_recovered"
+)
 
 
 def _descendant_labels_by_kind(node: IRNode, *, kinds: set[str]) -> list[str]:
@@ -1357,7 +1360,7 @@ class UKReplayTargetDiagnosticsMixin:
             )
         _append_uk_replay_adjudication(
             self.adjudications_out,
-            kind="uk_replay_source_parent_flattened_child_range_recovered",
+            kind=UK_REPLAY_SOURCE_PARENT_FLATTENED_CHILD_RANGE_RECOVERED_RULE_ID,
             message=(
                 "UK replay materialized the explicitly source-named subsection "
                 "carrier and its first labelled child from a flat section text "

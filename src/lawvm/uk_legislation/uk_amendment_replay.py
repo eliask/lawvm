@@ -44,6 +44,10 @@ from lawvm.core.provenance import MigrationEvent, SourceAnchor, unique_byte_run_
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.uk_grafter import _LEG_NS as _LEG_NS
+
+UK_MANUAL_CLAIM_BOUND_EFFECT_MISSING_RULE_ID = (
+    "uk_manual_claim_bound_effect_missing_rejected"
+)
 from lawvm.uk_legislation.effects import (
     UKEffectRecord,
     get_affecting_act_enacted_xml_from_archive,
@@ -1003,7 +1007,7 @@ class UKReplayPipeline:
                 return
             effect_diagnostics_out.append(
                 {
-                    "rule_id": "uk_manual_claim_bound_effect_missing_rejected",
+                    "rule_id": UK_MANUAL_CLAIM_BOUND_EFFECT_MISSING_RULE_ID,
                     "family": "manual_claim_binding",
                     "phase": "claim_validation",
                     "owner_phase": "effect_metadata_frontend",
