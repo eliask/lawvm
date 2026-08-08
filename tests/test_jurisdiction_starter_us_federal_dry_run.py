@@ -5528,6 +5528,21 @@ def test_effective_date_is_parsed_from_ancestor_chapeau() -> None:
     assert ops[0].source.effective == "2025-01-01"
 
 
+def test_cardinal_effective_date_is_parsed_from_ancestor_chapeau() -> None:
+    pl = _plaw_bytes_with_effective_prefix(
+        99,
+        "10",
+        "2024-01-01",
+        "15-year",
+        effective_prefix="Effective on the date that is one year after the date of enactment of this Act, ",
+    )
+    report = lower_plaw_amendatory(pl, statute_id="PL 99-4", enacted="2024-01-01")
+    ops = list(report.operations())
+    assert len(ops) == 1
+    assert ops[0].source is not None
+    assert ops[0].source.effective == "2025-01-01"
+
+
 def test_future_effective_op_is_refused_not_applied_to_after_edition() -> None:
     pl = _plaw_bytes_with_effective_prefix(
         99,

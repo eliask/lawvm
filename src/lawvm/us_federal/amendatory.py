@@ -1251,7 +1251,9 @@ _LEGAL_PERIOD_NUMBER_WORDS = {
 # the *expires* value.
 _SUNSET_AFTER_ENACTMENT_RE = re.compile(
     r"effective\s+on\s+(?:the\s+date\s+that\s+is\s+)?"
-    r"(?P<n>\d+)\s+(?P<unit>year|month|day)s?\s+after\s+"
+    r"(?P<n>\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|"
+    r"eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|"
+    r"eighteen|nineteen|twenty)\s+(?P<unit>year|month|day)s?\s+after\s+"
     r"(?:the\s+date\s+of\s+(?:the\s+)?enactment\s+of\s+this\s+Act)",
     re.IGNORECASE,
 )

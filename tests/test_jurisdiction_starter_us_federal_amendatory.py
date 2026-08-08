@@ -6174,6 +6174,14 @@ def test_unknown_cardinal_effective_period_stays_pending():
     )
 
 
+def test_cardinal_sunset_period_is_parsed():
+    text = (
+        "Sunset: effective on the date that is one year after the date of "
+        "the enactment of this Act."
+    )
+    assert us_amendatory._parse_sunset_expiry(text, "2024-01-01") == "2025-01-01"
+
+
 def test_plaw_metadata_title_fallback_resolves_bare_section_target():
     # When the converter omits the sidenote classification ref and the instruction text
     # names only "Section 315(b)" (no "of title N"), the PLAW's own short-title
