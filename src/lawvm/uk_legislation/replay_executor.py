@@ -1558,6 +1558,12 @@ def replay_uk_ops(
     strict_dossier_enabled = bool(
         strict_profile is not None and strict_profile.enforces_uk_fold_exit_dossier
     )
+    if strict_dossier_enabled and adjudications_out is None:
+        # Strict admission must retain the complete fold ledger even when the
+        # caller did not request the public observation sink.  Allocate it
+        # before preparation and the seam loop so per-op boundary observations
+        # are not lost before the fold-exit gate runs.
+        adjudications_out = []
     guard_liveness_enabled = os.environ.get("LAWVM_UK_GUARD_LIVENESS", "").strip().lower() in {
         "1",
         "true",
