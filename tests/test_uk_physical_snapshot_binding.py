@@ -11,6 +11,7 @@ from lawvm.core.ir import (
     TextPatchSpec,
     TextSelector,
 )
+from lawvm.core.mutation_events import MutationEvent, MutationEventCoordinate
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.core.timeline import compile_timelines, materialize_pit
 from lawvm.uk_legislation.replay_executor import UKReplayExecutor, replay_uk_ops
@@ -366,12 +367,14 @@ def test_whole_act_text_patch_preserves_duplicate_rooted_snapshot_targets() -> N
         group_id="whole-act-duplicate-root-patch",
     )
     snapshots: list[LegalOperation] = []
+    mutation_events: list[MutationEvent] = []
 
     replayed = replay_uk_ops(
         base,
         [operation],
         allow_oracle_alignment=False,
         lo_ops_out=snapshots,
+        mutation_events_out=mutation_events,
     )
 
     assert replayed.body.children[0].text == "body unaffected"
@@ -386,6 +389,19 @@ def test_whole_act_text_patch_preserves_duplicate_rooted_snapshot_targets() -> N
             root="supplements",
         ),
     }
+    assert len(mutation_events) == 1
+    event = mutation_events[0]
+    assert event.replaced_paths == (
+        (("lawvm_root", "body"), ("section", "1")),
+        (("lawvm_root", "supplements"), ("schedule", "1")),
+    )
+    assert tuple(
+        (coordinate.root, coordinate.path, coordinate.ordinals)
+        for coordinate in event.replaced_coordinates
+    ) == (
+        (None, (("section", "1"),), ((0, 2),)),
+        ("supplements", (("schedule", "1"),), ((0, 2),)),
+    )
 
     timelines = compile_timelines(
         base,
@@ -416,6 +432,59 @@ def test_ambiguous_physical_roots_do_not_choose_by_iteration_order() -> None:
     executor._emit_top_section_snapshot(op)
 
     assert snapshots == []
+
+
+def test_whole_act_mutation_coordinates_preserve_nested_duplicate_ordinals() -> None:
+    """Fan-out evidence keeps duplicate descendants below a unique top node."""
+
+    phrase = "local education authority"
+    section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.PARAGRAPH, label="a", text="unaffected"),
+            IRNode(kind=IRNodeKind.PARAGRAPH, label="a", text=f"{phrase} target"),
+        ),
+    )
+    base = IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Nested duplicate whole-Act roots",
+        body=IRNode(kind=IRNodeKind.BODY, children=(section,)),
+    )
+    operation = LegalOperation(
+        op_id="whole-act-nested-duplicate-patch",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(), special=FacetKind.WHOLE_ACT),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text=phrase),
+            replacement="local authority",
+        ),
+        witness_rule_id=(
+            "uk_effect_simple_whole_act_all_occurrences_substitution_text_patch"
+        ),
+        source=_source(),
+    )
+    mutation_events: list[MutationEvent] = []
+
+    replayed = replay_uk_ops(
+        base,
+        [operation],
+        allow_oracle_alignment=False,
+        mutation_events_out=mutation_events,
+    )
+
+    assert replayed.body.children[0].children[0].text == "unaffected"
+    assert replayed.body.children[0].children[1].text == "local authority target"
+    assert len(mutation_events) == 1
+    assert mutation_events[0].replaced_coordinates == (
+        MutationEventCoordinate(
+            root=None,
+            path=(("section", "1"), ("paragraph", "a")),
+            ordinals=((1, 2),),
+        ),
+    )
 
 
 def test_snapshot_path_keeps_labeled_transparent_wrapper() -> None:

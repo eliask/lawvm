@@ -18,6 +18,7 @@ from lawvm.core.mutation_boundary import path_has_prefix
 from lawvm.core.mutation_events import (
     DeclaredMutationAllowance,
     MutationEvent,
+    MutationEventCoordinate,
     MutationEventPathSetReport,
     build_mutation_event_path_set_report,
     mutation_event_allowance_paths_by_kind,
@@ -247,6 +248,27 @@ def test_validate_mutation_event_paths_rejects_empty_path_kinds() -> None:
 
     assert validate_mutation_event_paths(event) == (
         "mutation event created_paths path step 0 requires a non-empty kind",
+    )
+
+
+def test_validate_mutation_event_paths_validates_fanout_coordinates() -> None:
+    event = MutationEvent(
+        op_id="op",
+        source_statute="src",
+        action="text_replace",
+        helper="helper",
+        outcome="applied",
+        replaced_coordinates=(
+            MutationEventCoordinate(
+                root="supplements",
+                path=(("", "1"),),
+                ordinals=((0, 2),),
+            ),
+        ),
+    )
+
+    assert validate_mutation_event_paths(event) == (
+        "mutation event replaced_coordinates path step 0 requires a non-empty kind",
     )
 
 

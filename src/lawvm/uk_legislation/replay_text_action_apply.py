@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, StructuralAction, TextPatchSpec
 from lawvm.core.mutation_boundary import TreePath
-from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.mutation_events import MutationEvent, MutationEventCoordinate
 from lawvm.core.semantic_types import FacetKind, TextPatchKindEnum, legacy_text_action_value
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.addressing import _addr_container, _addr_leaf_kind
@@ -77,6 +77,7 @@ class _WholeActTextPatchNode:
     node: IRNode
     root: str | None
     top_ordinal: int | None
+    ordinals: tuple[tuple[int, int], ...]
 
 
 def _text_patch_detail(
@@ -278,6 +279,7 @@ class UKReplayTextActionApplyMixin:
             *,
             root: str | None,
             top_ordinal: int | None,
+            ordinals: tuple[tuple[int, int], ...],
         ) -> list[_WholeActTextPatchNode]:
             nodes = [
                 _WholeActTextPatchNode(
@@ -285,16 +287,28 @@ class UKReplayTextActionApplyMixin:
                     node=node,
                     root=root,
                     top_ordinal=top_ordinal,
+                    ordinals=ordinals,
                 )
             ]
+            child_keys = tuple(_kind_label(child) for child in node.children)
+            child_counts = {key: child_keys.count(key) for key in set(child_keys)}
+            seen_child_keys: dict[tuple[str, str], int] = {}
             for child in node.children:
                 child_path = path + (_kind_label(child),)
+                child_key = _kind_label(child)
+                seen_child_keys[child_key] = seen_child_keys.get(child_key, 0) + 1
+                child_ordinal = (
+                    ordinals + ((len(path), seen_child_keys[child_key]),)
+                    if child_counts[child_key] > 1
+                    else ordinals
+                )
                 nodes.extend(
                     _walk(
                         child,
                         child_path,
                         root=root,
                         top_ordinal=top_ordinal,
+                        ordinals=child_ordinal,
                     )
                 )
             return nodes
@@ -319,6 +333,11 @@ class UKReplayTextActionApplyMixin:
                         (top_key,),
                         root=root,
                         top_ordinal=top_ordinal,
+                        ordinals=(
+                            ((0, top_ordinal),)
+                            if top_ordinal is not None
+                            else ()
+                        ),
                     )
                 )
         return text_nodes
@@ -326,10 +345,19 @@ class UKReplayTextActionApplyMixin:
     def _record_whole_act_text_patch_mutation_event(
         self,
         op: LegalOperation,
-        replaced_paths: tuple[tuple[tuple[str, str], ...], ...],
+        replaced_nodes: tuple[_WholeActTextPatchNode, ...],
     ) -> None:
-        if self.mutation_events_out is None or not replaced_paths:
+        if self.mutation_events_out is None or not replaced_nodes:
             return
+        replaced_paths = tuple(node.path for node in replaced_nodes)
+        replaced_coordinates = tuple(
+            MutationEventCoordinate(
+                root=node.root,
+                path=node.path,
+                ordinals=node.ordinals,
+            )
+            for node in replaced_nodes
+        )
         source = op.source
         self.mutation_events_out.append(
             MutationEvent(
@@ -341,6 +369,7 @@ class UKReplayTextActionApplyMixin:
                 resolved_target_path=(),
                 parent_path=(),
                 replaced_paths=replaced_paths,
+                replaced_coordinates=replaced_coordinates,
                 reason_code=UK_SIMPLE_WHOLE_ACT_ALL_OCCURRENCES_SUBSTITUTION_RULE_ID,
             )
         )
@@ -559,7 +588,10 @@ class UKReplayTextActionApplyMixin:
                 changed_paths=replaced_paths_tuple,
             ),
         )
-        self._record_whole_act_text_patch_mutation_event(op, replaced_paths_tuple)
+        self._record_whole_act_text_patch_mutation_event(
+            op,
+            tuple(replaced_snapshot_nodes),
+        )
         self._emit_whole_act_text_patch_snapshots(
             op,
             tuple(replaced_snapshot_nodes),
