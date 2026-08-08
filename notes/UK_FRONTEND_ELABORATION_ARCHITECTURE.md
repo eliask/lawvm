@@ -2899,3 +2899,12 @@ typed fields; present malformed roots or ordinal entries produce the existing
 blocking typed-shape residual, while legacy sidecars that omit the optional
 fields remain readable with the historical defaults. This prevents evidence
 from changing target identity merely by crossing the persistence boundary.
+
+### v229 replay snapshot projections retain compartment roots (2026-08-08)
+
+UK timeline/snapshot evidence now roots physical leaf and top-level snapshot
+targets in the same compartment as the operation; schedule-shaped physical
+paths receive the typed supplements root when the legacy operation was
+rootless. This keeps a `lo_ops_out` projection from becoming a body lookup on a
+duplicate schedule/body label, without changing replay state or inventing a
+new target. A production snapshot witness pins the rooted target.
