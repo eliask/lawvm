@@ -37,6 +37,7 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKin
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.uk_legislation.replay_executor import replay_uk_ops
 from lawvm.uk_legislation.replay_conserved import replay_uk_ops_conserved
+from lawvm.uk_legislation.canonicalize import canonicalize_uk_address
 from lawvm.uk_legislation.uk_write_receipts import (
     UK_SECTION_RENUMBER_RELABEL_RULE_ID,
     emit_uk_op_receipt,
@@ -379,6 +380,43 @@ def test_uk_replay_stamps_rootless_schedule_before_mutation() -> None:
     assert replayed.body.children[0].text == "body"
     assert replayed.supplements[0].children[0].text == "new schedule"
     assert all(item.kind != "uk_replay_schedule_root_stamped" for item in adjudications)
+
+
+def test_uk_canonicalize_preserves_explicit_root_and_replay_rejects_mismatch() -> None:
+    """A path-shape canonicalizer must not reroute an explicit compartment."""
+    body_root = LegalAddress(
+        path=(("schedule", "1"), ("section", "1")),
+        root="body",
+    )
+    unknown_root = LegalAddress(
+        path=(("schedule", "1"), ("section", "1")),
+        root="annex",
+    )
+    assert canonicalize_uk_address(body_root) == body_root
+    assert canonicalize_uk_address(unknown_root) == unknown_root
+
+    before = _statute(
+        _section("1", "body"),
+        supplements=(_schedule("1", "old schedule"),),
+    )
+    op = LegalOperation(
+        op_id="explicit-body-schedule-root",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=canonicalize_uk_address(body_root),
+        payload=_section("1", "must not land"),
+    )
+    adjudications = []
+    assert replay_uk_ops(
+        before,
+        [op],
+        adjudications_out=adjudications,
+        allow_oracle_alignment=False,
+    ) == before
+    assert any(
+        "root_path_mismatch_body_schedule" in str(item.detail)
+        for item in adjudications
+    )
 
 
 def test_uk_noop_replay_preserves_identity_and_does_not_poison_next_write() -> None:
