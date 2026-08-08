@@ -309,6 +309,13 @@ def test_positive_law_title_routing_is_unchanged():
     assert status == "prose_href_agree"
 
 
+def test_empty_target_surface_stays_unresolved() -> None:
+    # Converter-flattened empty units carry no target evidence. The lowering
+    # fast path must preserve the typed unresolved result rather than allowing
+    # a later scope/default lane to invent an address.
+    assert _resolve_target("", "", raw_text="") == (None, "unresolved")
+
+
 # ---------------------------------------------------------------------------
 # Strike/insert lowering on real Title-11 fixtures
 # ---------------------------------------------------------------------------

@@ -2667,6 +2667,23 @@ def _resolve_target(
     one that an enclosing instruction or the enacted preamble already resolved
     (no silent target hijack).
     """
+    # Empty converter-flattened instruction units are common in large PLs. With
+    # no target-bearing surface, no inherited address, and no classification
+    # context that could resolve an enacted section number, the result is
+    # deterministically unresolved. Keep this fast path narrowly scoped so a
+    # classification-table lookup (which can use ``instruction_id``/``statute_id``)
+    # and every inherited/metadata lane still run exactly as before.
+    if (
+        not target_phrase
+        and not target_href
+        and not raw_text
+        and inherited_address is None
+        and not plaw_title_scope
+        and classification_index is None
+        and not instruction_id
+        and not statute_id
+    ):
+        return None, "unresolved"
     # Local import: ``nonpositive`` imports lowering primitives from this module at
     # its top level, so a module-level import here would be circular. The resolver
     # is pure and cheap to reach lazily.
