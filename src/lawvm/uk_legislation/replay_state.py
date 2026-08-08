@@ -1715,6 +1715,7 @@ class UKReplayStateMixin:
         if not chain:
             return
         remap: dict[int, IRNode] = {id(old): new for old, new in chain}
+        suffix_keys_to_rekey: set[tuple[str, str]] = set()
         if self._eid_lookup_index is not None:
             # Patch in place: iterate entries, but only allocate a fresh
             # ``NodeIndexEntry`` when the entry's ``node`` or ``parent`` is
@@ -1738,8 +1739,31 @@ class UKReplayStateMixin:
                     parent=new_parent if new_parent is not None else entry.parent,
                     index=entry.index,
                 )
+                for node_eid in self._node_eid_values(entry.node):
+                    suffix_keys_to_rekey.update(self._eid_suffix_alias_keys(node_eid))
         if self._eid_suffix_lookup_index is not None:
-            for key, entry in self._eid_suffix_lookup_index.items():
+            # Every live suffix alias is derived from an eId-bearing node.  The
+            # exact index loop above supplies those aliases for ordinary
+            # entries; include direct children of rebuilt ancestors as well so
+            # a duplicate exact eId (whose exact key is intentionally marked
+            # ambiguous) still re-keys its surviving suffix alias.  This turns
+            # the suffix pass from a full dictionary walk into a bounded set of
+            # candidate lookups while retaining the ambiguity semantics.
+            for old_node, new_node in chain:
+                for owner in (old_node, new_node):
+                    for child in owner.children:
+                        for node_eid in self._node_eid_values(child):
+                            suffix_keys_to_rekey.update(
+                                self._eid_suffix_alias_keys(node_eid)
+                            )
+                    for node_eid in self._node_eid_values(owner):
+                        suffix_keys_to_rekey.update(
+                            self._eid_suffix_alias_keys(node_eid)
+                        )
+            for key in suffix_keys_to_rekey:
+                entry = self._eid_suffix_lookup_index.get(key)
+                if entry is None:
+                    continue
                 new_node = remap.get(id(entry.node))
                 new_parent = (
                     remap.get(id(entry.parent))
