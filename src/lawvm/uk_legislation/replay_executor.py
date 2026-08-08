@@ -642,6 +642,20 @@ class UKReplayExecutor(
         finally:
             self._current_mutation_op = previous_mutation_op
 
+        # ``apply_op`` is also a supported direct executor lane, not merely an
+        # implementation detail of the higher apply seam.  Project any events
+        # emitted by the dispatch into the same collision-free statute forest
+        # frame used by receipts and seam-routed replay.  Passing the stamped
+        # ``replay_op`` matters for legacy rootless schedule addresses: the
+        # typed supplements root chosen at this waist must reach every side
+        # channel, rather than letting a direct caller receive rootless paths.
+        if mutation_event_start is not None:
+            self._root_mutation_events_for_op(
+                replay_op,
+                event_start=mutation_event_start,
+                before_statute=before_statute,
+            )
+
         # Direct executor callers are a supported production lane in addition
         # to the higher apply seam.  Reconcile their side channels against the
         # same typed full-statute diff: an equal CoW rebuild is an exact no-op,

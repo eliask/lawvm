@@ -27,6 +27,7 @@ from lawvm.core.ir import (
     TextSelector,
 )
 from lawvm.core.observed_write_audit import build_observed_write_audit
+from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.statute_tree_paths import (
     diff_ir_statute_paths_identity_pruned,
     root_statute_tree_path,
@@ -244,6 +245,38 @@ def test_uk_schedule_replace_repeal_and_insert_receipts_are_rooted() -> None:
         assert receipt.bound_target_path[0] == ("lawvm_root", "supplements")
         assert receipt.declared_footprint
         assert receipt.pre_hashes or receipt.post_hashes
+
+
+def test_direct_executor_mutation_events_use_the_forest_root_frame() -> None:
+    """The low-level executor must not leak rootless schedule event paths."""
+    before = _statute(
+        _section("1", "body"),
+        supplements=(_schedule("1", "old schedule"),),
+    )
+    op = LegalOperation(
+        op_id="direct-rooted-schedule-event",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        # Exercise the legacy rootless carrier: the replay waist stamps the
+        # supplements root before lookup and side-channel projection.
+        target=LegalAddress(path=(("schedule", "1"), ("section", "1"))),
+        payload=_section("1", "new schedule"),
+    )
+    events: list[MutationEvent] = []
+    executor = UKReplayExecutor(before, mutation_events_out=events)
+
+    executor.apply_op(op)
+
+    assert executor.statute.body.children[0].text == "body"
+    assert executor.statute.supplements[0].children[0].text == "new schedule"
+    assert len(events) == 1
+    event = events[0]
+    expected = root_statute_tree_path(
+        (("schedule", "1"), ("section", "1")),
+        root="supplements",
+    )
+    assert event.resolved_target_path == expected
+    assert event.replaced_paths == (expected,)
 
 
 def test_uk_whole_act_repeal_receipt_covers_body_and_supplements() -> None:

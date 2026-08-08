@@ -9187,12 +9187,14 @@ def test_executor_materializes_source_carried_labeled_child_text_substitution() 
     assert event.helper == "_replace_node_in_statute"
     assert event.outcome == "replaced_node"
     assert event.resolved_target_path == (
+        ("lawvm_root", "body"),
         ("section", "11"),
         ("subsection", "4"),
         ("paragraph", "b"),
     )
     assert event.replaced_paths == (
         (
+            ("lawvm_root", "body"),
             ("section", "11"),
             ("subsection", "4"),
             ("paragraph", "b"),
