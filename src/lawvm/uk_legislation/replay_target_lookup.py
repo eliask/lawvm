@@ -77,6 +77,7 @@ UK_REPLAY_MALFORMED_STATUTE_METADATA_RULE_ID = (
 UK_REPLAY_MALFORMED_TARGET_ADDRESS_RULE_ID = (
     "uk_replay_malformed_target_address"
 )
+_UK_REPLAY_ALLOWED_ROOTS = frozenset({"body", "supplements"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,6 +158,25 @@ def _uk_target_address_shape_error(
             field="root",
             reason_code="root_empty",
             raw_witness="",
+        )
+    if target.root is not None and target.root not in _UK_REPLAY_ALLOWED_ROOTS:
+        return UKTargetAddressShapeError(
+            field="root",
+            reason_code="root_unknown_for_uk_statute",
+            raw_witness=_uk_target_address_raw_witness(target.root),
+        )
+    first_kind = str(path[0][0]).casefold() if path else ""
+    if target.root == "body" and first_kind == "schedule":
+        return UKTargetAddressShapeError(
+            field="root",
+            reason_code="root_path_mismatch_body_schedule",
+            raw_witness=str(target),
+        )
+    if target.root == "supplements" and path and first_kind != "schedule":
+        return UKTargetAddressShapeError(
+            field="root",
+            reason_code="root_path_mismatch_supplements_non_schedule",
+            raw_witness=str(target),
         )
     ordinals = target.ordinals
     if not isinstance(ordinals, tuple):
@@ -249,6 +269,27 @@ def _uk_statute_is_eur_metadata(statute: IRStatute) -> bool:
 
     raw = statute.metadata.get("is_eur", False)
     return raw if type(raw) is bool else False
+
+
+def _uk_node_in_target_root(
+    statute: IRStatute,
+    target: LegalAddress,
+    node: IRNode,
+) -> bool:
+    """Prove an EID/global lookup candidate belongs to the address root."""
+
+    first_kind = str(target.path[0][0]).casefold() if target.path else ""
+    supplements = target.root == "supplements" or (
+        target.root is None and first_kind == "schedule"
+    )
+    roots = statute.supplements if supplements else (statute.body,)
+    stack = list(roots)
+    while stack:
+        current = stack.pop()
+        if current is node:
+            return True
+        stack.extend(current.children)
+    return False
 
 
 def _uk_statute_metadata_shape_error(statute: IRStatute) -> tuple[str, str] | None:
@@ -401,9 +442,9 @@ class UKReplayTargetLookupMixin:
                 parent_eid,
                 allow_sequence_match=False,
             )
-            if parent_candidate is not None and not self._eid_candidate_matches_target_leaf(
-                parent_candidate,
-                parent_addr,
+            if parent_candidate is not None and (
+                not _uk_node_in_target_root(self.statute, parent_addr, parent_candidate)
+                or not self._eid_candidate_matches_target_leaf(parent_candidate, parent_addr)
             ):
                 parent_candidate = None
         if parent_candidate is None:
@@ -448,6 +489,12 @@ class UKReplayTargetLookupMixin:
         target_resolution_op: LegalOperation | None = None,
     ) -> NodeLookupResult:
         """Find a node and its parent by LegalAddress path."""
+        # Keep direct helper callers behind the same typed root/shape firewall
+        # as ``UKReplayExecutor.apply_op``.  Without this early guard a helper
+        # invoked during insertion/recovery could bypass the executor's
+        # diagnostic path and silently search the wrong compartment.
+        if _uk_target_address_shape_error(target) is not None:
+            return NodeLookupResult(node=None, parent=None, index=None)
         cache_key = None
         if target_resolution_op is None:
             cache_key = self._target_lookup_cache_key(
@@ -464,7 +511,7 @@ class UKReplayTargetLookupMixin:
                     target_eid,
                     allow_sequence_match=False,
                 )
-                if node is not None and self._eid_candidate_matches_target_leaf(node, target):
+                if node is not None and _uk_node_in_target_root(self.statute, target, node) and self._eid_candidate_matches_target_leaf(node, target):
                     result = NodeLookupResult(node=node, parent=parent, index=idx)
                     self._store_target_lookup_cache(cache_key, result)
                     return result

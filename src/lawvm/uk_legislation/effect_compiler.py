@@ -291,6 +291,7 @@ def _append_savings_qualified_repeal_block(
     extracted_el: Optional[ET._Element],
     extracted_text: Optional[str],
     lowering_rejections_out: Optional[list[dict[str, Any]]],
+    source_owned_admission_reason_code: Optional[str] = None,
 ) -> None:
     """Emit the conservative savings-qualified repeal receipt.
 
@@ -299,6 +300,15 @@ def _append_savings_qualified_repeal_block(
     bounded repeal operation.  Keeping one emitter preserves the exact
     blocking disposition and the carried savings evidence across both lanes.
     """
+
+    detail: dict[str, Any] = {
+        "savings_references": effect.savings_references,
+        "lowering_action": "repeal",
+        "strict_disposition": "block",
+        "quirks_disposition": QuirksDisposition.SKIP,
+    }
+    if source_owned_admission_reason_code is not None:
+        detail["source_owned_admission_reason_code"] = source_owned_admission_reason_code
 
     _append_uk_effect_lowering_rejection(
         lowering_rejections_out,
@@ -313,12 +323,7 @@ def _append_savings_qualified_repeal_block(
         effect=effect,
         extracted_el=extracted_el,
         extracted_text=extracted_text,
-        detail={
-            "savings_references": effect.savings_references,
-            "lowering_action": "repeal",
-            "strict_disposition": "block",
-            "quirks_disposition": QuirksDisposition.SKIP,
-        },
+        detail=detail,
     )
 
 
@@ -622,6 +627,7 @@ def compile_effect_to_ir_ops(
                         else None
                     ),
                     lowering_rejections_out=lowering_rejections_out,
+                    source_owned_admission_reason_code=admission.reason_code,
                 )
             return []
         _append_uk_effect_lowering_observation(

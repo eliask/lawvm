@@ -61,10 +61,14 @@ class UKEffectFeedState(StrEnum):
     """Typed acquisition-frontier state of a statute's effect feed.
 
     The values are the stable reason-tag vocabulary surfaced in diagnostics and
-    reports. ``feed_present_nonempty`` is the only non-frontier state.
+    reports. ``feed_present_nonempty`` is the only non-frontier state.  A
+    ``feed_partial`` result means that at least one indexed page carries an
+    effect entry while another indexed page is absent, malformed, or an HTTP
+    error; the successful page must not hide the uncovered page.
     """
 
     FEED_PRESENT_NONEMPTY = "feed_present_nonempty"
+    FEED_PARTIAL = "feed_partial"
     FEED_EMPTY = "feed_empty"
     FEED_PAGE_ABSENT = "feed_page_absent"
     FEED_HTTP_404 = "feed_http_404"
@@ -97,6 +101,20 @@ _BASE_METADATA_PROMOTABLE_STATES = frozenset(
     {
         UKEffectFeedState.FEED_EMPTY,
         UKEffectFeedState.FEED_PAGE_ABSENT,
+    }
+)
+
+# A hard page-level defect alongside a successful page means the cached feed
+# set is only partially covered.  An empty sibling is deliberately excluded:
+# paginated feeds commonly include a valid empty terminal page, and the
+# existing classifier contract treats that as covered when another page has
+# entries.
+_PARTIAL_COVERAGE_DEFECT_STATES = frozenset(
+    {
+        UKEffectFeedState.FEED_PAGE_ABSENT,
+        UKEffectFeedState.FEED_HTTP_404,
+        UKEffectFeedState.FEED_MULTIPLE_CHOICES,
+        UKEffectFeedState.FEED_UNPARSEABLE,
     }
 )
 
@@ -185,6 +203,11 @@ _REASON_TEXT: dict[UKEffectFeedState, str] = {
     UKEffectFeedState.FEED_PRESENT_NONEMPTY: (
         "UK effect feed is present and carries at least one Atom effect entry; "
         "this statute is not an acquisition frontier."
+    ),
+    UKEffectFeedState.FEED_PARTIAL: (
+        "UK effect feed has at least one page with replayable Atom effect entries "
+        "but another indexed page is absent, malformed, or an HTTP error; this "
+        "is a partial-coverage acquisition frontier."
     ),
     UKEffectFeedState.FEED_EMPTY: (
         "UK effect feed pages parsed but contained no Atom effect entries: the "
@@ -283,15 +306,22 @@ def _dominant_feed_state(
     """Reduce per-page states to one dominant feed-blob state.
 
     A statute's feed is "present and non-empty" as soon as ANY cached page
-    carries an entry. Otherwise the most-informative defect across pages wins, in
-    a fixed precedence so the result is deterministic regardless of page order:
-    multiple-choices > http_404 > unparseable > empty > page_absent.
+    carries an entry, unless another indexed page has a hard coverage defect.
+    That combination is ``feed_partial`` rather than a false green.  An empty
+    sibling remains benign (it can be a terminal pagination page).  Otherwise
+    the most-informative defect across pages wins, in a fixed precedence so the
+    result is deterministic regardless of page order: multiple-choices >
+    http_404 > unparseable > empty > page_absent.
     """
     if not page_states:
         return UKEffectFeedState.FEED_PAGE_ABSENT
-    if any(
+    present_nonempty = any(
         page.state is UKEffectFeedState.FEED_PRESENT_NONEMPTY for page in page_states
-    ):
+    )
+    present = {page.state for page in page_states}
+    if present_nonempty:
+        if present & _PARTIAL_COVERAGE_DEFECT_STATES:
+            return UKEffectFeedState.FEED_PARTIAL
         return UKEffectFeedState.FEED_PRESENT_NONEMPTY
     precedence = (
         UKEffectFeedState.FEED_MULTIPLE_CHOICES,
@@ -300,7 +330,6 @@ def _dominant_feed_state(
         UKEffectFeedState.FEED_EMPTY,
         UKEffectFeedState.FEED_PAGE_ABSENT,
     )
-    present = {page.state for page in page_states}
     for candidate in precedence:
         if candidate in present:
             return candidate
@@ -348,6 +377,22 @@ def classify_uk_acquisition_frontier(
         # original feed observation is not lost (AGENTS §1.8 visibility).
         reasons.append(UKEffectFeedState.BASE_METADATA_ONLY)
         reasons.append(feed_state)
+    elif state is UKEffectFeedState.FEED_PARTIAL:
+        # Keep the successful page and every hard defect visible in a stable
+        # order; the dominant state alone would make the partial coverage
+        # diagnosis lossy.
+        reasons.append(UKEffectFeedState.FEED_PARTIAL)
+        present_states = {page.state for page in page_states}
+        if UKEffectFeedState.FEED_PRESENT_NONEMPTY in present_states:
+            reasons.append(UKEffectFeedState.FEED_PRESENT_NONEMPTY)
+        for candidate in (
+            UKEffectFeedState.FEED_MULTIPLE_CHOICES,
+            UKEffectFeedState.FEED_HTTP_404,
+            UKEffectFeedState.FEED_UNPARSEABLE,
+            UKEffectFeedState.FEED_PAGE_ABSENT,
+        ):
+            if candidate in present_states:
+                reasons.append(candidate)
     else:
         reasons.append(state)
 

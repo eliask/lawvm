@@ -81,9 +81,11 @@ def _replace_op(
     )
 
 
-def _uk_profile():
+def _uk_profile(statute: IRStatute | None = None):
     """The UK production apply profile (re-derived from the executor)."""
-    return UKReplayExecutor(_statute(_section("5", "x")))._uk_seam_apply_profile()
+    return UKReplayExecutor(
+        statute or _statute(_section("5", "x"))
+    )._uk_seam_apply_profile()
 
 
 # ── EV-05: the UK resolver MINTS a real proof from the affecting-act identity ──
@@ -129,10 +131,14 @@ def test_resolver_prefers_a_carried_proof() -> None:
 
 
 def test_ev05_gate_quiet_for_an_op_with_known_authority() -> None:
-    body = _body(_section("5", "Original"))
+    statute = _statute(_section("5", "Original"))
     op = _replace_op("5", "New", statute_id="ukpga/2020/7")
-    applied: AppliedOp[IRNode] = apply_op(
-        body, op, provenance=op.source, profile=_uk_profile(), source_statute="ukpga/2020/7"
+    applied: AppliedOp[IRStatute] = apply_op(
+        statute,
+        op,
+        provenance=op.source,
+        profile=_uk_profile(statute),
+        source_statute="ukpga/2020/7",
     )
     assert applied.applied
     assert not [
@@ -143,10 +149,14 @@ def test_ev05_gate_quiet_for_an_op_with_known_authority() -> None:
 
 
 def test_ev05_gate_fires_for_an_op_with_unknown_authority() -> None:
-    body = _body(_section("5", "Original"))
+    statute = _statute(_section("5", "Original"))
     op = _replace_op("5", "New", statute_id="")  # no affecting act
-    applied: AppliedOp[IRNode] = apply_op(
-        body, op, provenance=op.source, profile=_uk_profile(), source_statute=""
+    applied: AppliedOp[IRStatute] = apply_op(
+        statute,
+        op,
+        provenance=op.source,
+        profile=_uk_profile(statute),
+        source_statute="",
     )
     assert applied.applied
     hole = [

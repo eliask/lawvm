@@ -16,6 +16,8 @@ analog. Exercises:
 """
 from __future__ import annotations
 
+from dataclasses import replace as dc_replace
+
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -25,9 +27,16 @@ from lawvm.core.ir import (
     TextSelector,
 )
 from lawvm.core.observed_write_audit import build_observed_write_audit
+from lawvm.core.statute_tree_paths import (
+    diff_ir_statute_paths_identity_pruned,
+    root_statute_tree_path,
+    statute_forest_root_path,
+)
+from lawvm.core.semantic_types import FacetKind
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.uk_legislation.replay_executor import replay_uk_ops
+from lawvm.uk_legislation.replay_conserved import replay_uk_ops_conserved
 from lawvm.uk_legislation.uk_write_receipts import (
     UK_SECTION_RENUMBER_RELABEL_RULE_ID,
     emit_uk_op_receipt,
@@ -39,9 +48,22 @@ def _section(label: str, text: str) -> IRNode:
     return IRNode(kind=IRNodeKind.SECTION, label=label, text=text)
 
 
-def _statute(*sections: IRNode) -> IRStatute:
+def _statute(*sections: IRNode, supplements: tuple[IRNode, ...] = ()) -> IRStatute:
     body = IRNode(kind=IRNodeKind.BODY, label="", children=tuple(sections))
-    return IRStatute(statute_id="ukpga/2000/1", title="Test Act", body=body)
+    return IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Test Act",
+        body=body,
+        supplements=supplements,
+    )
+
+
+def _schedule(label: str, text: str) -> IRNode:
+    return IRNode(
+        kind=IRNodeKind.SCHEDULE,
+        label=label,
+        children=(_section("1", text),),
+    )
 
 
 def _text_replace_op(op_id: str, section_label: str, match: str, replacement: str) -> LegalOperation:
@@ -60,8 +82,8 @@ def _text_replace_op(op_id: str, section_label: str, match: str, replacement: st
 
 def test_emit_uk_op_receipt_unit_records_audited_fields() -> None:
     """The helper synthesizes op_id/action/target/footprint/hashes from a diff."""
-    before = IRNode(kind=IRNodeKind.BODY, label="", children=(_section("1", "old text"),))
-    after = IRNode(kind=IRNodeKind.BODY, label="", children=(_section("1", "new text"),))
+    before = _statute(_section("1", "old text"))
+    after = _statute(_section("1", "new text"))
     op = _text_replace_op("op-x", "1", "old", "new")
 
     receipt = emit_uk_op_receipt(before, after, op)
@@ -69,11 +91,12 @@ def test_emit_uk_op_receipt_unit_records_audited_fields() -> None:
     assert receipt is not None
     assert receipt.op_id == "op-x"
     assert receipt.action == "text_replace"
-    assert receipt.bound_target_path == (("section", "1"),)
-    assert receipt.landed_primary_path == (("section", "1"),)
-    assert receipt.replaced_paths == ((("section", "1"),),)
+    body_path = root_statute_tree_path((("section", "1"),), root=None)
+    assert receipt.bound_target_path == body_path
+    assert receipt.landed_primary_path == body_path
+    assert receipt.replaced_paths == (body_path,)
     # pre/post hashes present and DIFFER (the text changed).
-    key = "section:1"
+    key = "lawvm_root:body/section:1"
     assert key in receipt.pre_hashes and key in receipt.post_hashes
     assert receipt.pre_hashes[key] != receipt.post_hashes[key]
     assert receipt.divergence_explained is True
@@ -81,7 +104,7 @@ def test_emit_uk_op_receipt_unit_records_audited_fields() -> None:
 
 def test_emit_uk_op_receipt_returns_none_on_no_op() -> None:
     """A no-op apply (no tree change) emits no receipt — the adjudication carries it."""
-    before = IRNode(kind=IRNodeKind.BODY, label="", children=(_section("1", "same"),))
+    before = _statute(_section("1", "same"))
     after = before
     op = _text_replace_op("op-noop", "1", "absent-anchor", "x")
     assert emit_uk_op_receipt(before, after, op) is None
@@ -100,8 +123,8 @@ def test_replay_uk_ops_emits_one_receipt_per_applied_op() -> None:
     assert [r.op_id for r in receipts] == ["op-1", "op-2"]
     assert [r.action for r in receipts] == ["text_replace", "text_replace"]
     assert [r.bound_target_path for r in receipts] == [
-        (("section", "1"),),
-        (("section", "2"),),
+        root_statute_tree_path((("section", "1"),), root=None),
+        root_statute_tree_path((("section", "2"),), root=None),
     ]
     for r in receipts:
         assert r.divergence_explained is True
@@ -132,20 +155,27 @@ def test_uk_renumber_receipt_carries_named_migration_rule() -> None:
         destination=LegalAddress(path=(("section", "5A"),)),
     )
     # Simulate the landed relabel: section 5 -> 5A in the body.
-    before = IRNode(kind=IRNodeKind.BODY, label="", children=(_section("5", "body of five"),))
-    after = IRNode(kind=IRNodeKind.BODY, label="", children=(_section("5A", "body of five"),))
+    before = _statute(_section("5", "body of five"))
+    after = _statute(_section("5A", "body of five"))
 
     receipt = emit_uk_op_receipt(before, after, op)
 
     assert receipt is not None
     assert receipt.action == "renumber"
-    assert receipt.bound_target_path == (("section", "5"),)
-    assert receipt.landed_primary_path == (("section", "5A"),)
-    assert receipt.renumbered_paths == (((("section", "5"),), (("section", "5A"),)),)
+    source_path = root_statute_tree_path((("section", "5"),), root=None)
+    destination_path = root_statute_tree_path((("section", "5A"),), root=None)
+    assert receipt.bound_target_path == source_path
+    assert receipt.landed_primary_path == destination_path
+    assert receipt.renumbered_paths == ((source_path, destination_path),)
     assert receipt.migration_rule_ids == (UK_SECTION_RENUMBER_RELABEL_RULE_ID,)
     assert receipt.divergence_explained is True
     # Independent observed-write audit accepts the named-rule divergence.
-    audit = build_observed_write_audit(before, after, receipt)
+    audit = build_observed_write_audit(
+        before.body,
+        after.body,
+        receipt,
+        observed_paths=diff_ir_statute_paths_identity_pruned(before, after),
+    )
     assert audit.audit_status in {"clean", "qualified"}
 
 
@@ -162,16 +192,276 @@ def test_uk_repeal_receipt_marks_removed_and_blanks_post_hash() -> None:
         action=StructuralAction.REPEAL,
         target=LegalAddress(path=(("section", "2"),)),
     )
-    before = IRNode(
-        kind=IRNodeKind.BODY,
-        label="",
-        children=(_section("1", "keep"), _section("2", "drop")),
-    )
-    after = IRNode(kind=IRNodeKind.BODY, label="", children=(_section("1", "keep"),))
+    before = _statute(_section("1", "keep"), _section("2", "drop"))
+    after = _statute(_section("1", "keep"))
 
     receipt = emit_uk_op_receipt(before, after, op)
     assert receipt is not None
     assert receipt.action == "repeal"
-    assert receipt.removed_paths == ((("section", "2"),),)
-    assert receipt.post_hashes["section:2"] == ""
-    assert receipt.pre_hashes["section:2"] != ""
+    removed_path = root_statute_tree_path((("section", "2"),), root=None)
+    assert receipt.removed_paths == (removed_path,)
+    assert receipt.post_hashes["lawvm_root:body/section:2"] == ""
+    assert receipt.pre_hashes["lawvm_root:body/section:2"] != ""
+
+
+def test_uk_schedule_replace_repeal_and_insert_receipts_are_rooted() -> None:
+    """Production schedule writes retain a supplements-rooted receipt footprint."""
+    schedule_statute = _statute(
+        _section("1", "body"),
+        supplements=(_schedule("1", "old schedule"),),
+    )
+    replace = LegalOperation(
+        op_id="schedule-replace",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(("schedule", "1"), ("section", "1")),
+            root="supplements",
+        ),
+        payload=_section("1", "new schedule"),
+    )
+    repeal = LegalOperation(
+        op_id="schedule-repeal",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("schedule", "1"),), root="supplements"),
+    )
+    insert = LegalOperation(
+        op_id="schedule-insert",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("schedule", "2"),), root="supplements"),
+        payload=_schedule("2", "inserted schedule"),
+    )
+
+    for op in (replace, repeal, insert):
+        receipts: list[WriteReceipt] = []
+        result = replay_uk_ops(schedule_statute, [op], write_receipts_out=receipts)
+        assert result is not schedule_statute
+        assert len(receipts) == 1
+        receipt = receipts[0]
+        assert receipt.bound_target_path[0] == ("lawvm_root", "supplements")
+        assert receipt.declared_footprint
+        assert receipt.pre_hashes or receipt.post_hashes
+
+
+def test_uk_whole_act_repeal_receipt_covers_body_and_supplements() -> None:
+    """Whole-act evidence uses a forest identity plus both compartment hashes."""
+    before = _statute(
+        _section("1", "body"),
+        supplements=(_schedule("1", "schedule"),),
+    )
+    op = LegalOperation(
+        op_id="whole-repeal",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(), special=FacetKind.WHOLE_ACT),
+    )
+    receipts: list[WriteReceipt] = []
+    mutation_events = []
+    after = replay_uk_ops(
+        before,
+        [op],
+        write_receipts_out=receipts,
+        mutation_events_out=mutation_events,
+    )
+
+    assert after.body.children == ()
+    assert after.supplements == ()
+    assert len(receipts) == 1
+    receipt = receipts[0]
+    assert receipt.bound_target_path == statute_forest_root_path()
+    assert receipt.landed_primary_path == statute_forest_root_path()
+    assert receipt.removed_paths == (
+        root_statute_tree_path((), root=None),
+        root_statute_tree_path((), root="supplements"),
+    )
+    assert set(receipt.pre_hashes) == {
+        "lawvm_root:body",
+        "lawvm_root:supplements",
+    }
+    assert set(receipt.post_hashes) == set(receipt.pre_hashes)
+    assert len(mutation_events) == 1
+    assert mutation_events[0].resolved_target_path == statute_forest_root_path()
+    assert mutation_events[0].removed_paths == (
+        root_statute_tree_path((), root=None),
+        root_statute_tree_path((), root="supplements"),
+    )
+
+
+def test_uk_replay_root_scopes_duplicate_schedule_eids_and_rejects_unknown_root() -> None:
+    body_schedule = IRNode(
+        kind=IRNodeKind.SCHEDULE,
+        label="1",
+        attrs={"eId": "schedule-1"},
+        children=(_section("1", "body schedule"),),
+    )
+    supplement_schedule = IRNode(
+        kind=IRNodeKind.SCHEDULE,
+        label="1",
+        attrs={"eId": "schedule-1"},
+        children=(_section("1", "supplement schedule"),),
+    )
+    before = _statute(body_schedule, supplements=(supplement_schedule,))
+    replace = LegalOperation(
+        op_id="rooted-schedule-replace",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(("schedule", "1"), ("section", "1")),
+            root="supplements",
+        ),
+        payload=_section("1", "supplement changed"),
+    )
+    adjudications = []
+    events = []
+    replayed = replay_uk_ops(
+        before,
+        [replace],
+        adjudications_out=adjudications,
+        mutation_events_out=events,
+        allow_oracle_alignment=False,
+    )
+    assert replayed.body.children[0].children[0].text == "body schedule"
+    assert replayed.supplements[0].children[0].text == "supplement changed"
+    assert events
+    for event in events:
+        event_paths = (
+            tuple(path for path in event.created_paths)
+            + tuple(path for path in event.removed_paths)
+            + tuple(path for path in event.replaced_paths)
+        )
+        assert all(path and path[0][0] == "lawvm_root" for path in event_paths)
+        assert event.resolved_target_path is None or event.resolved_target_path[0][0] == "lawvm_root"
+
+    unknown_root = dc_replace(
+        replace,
+        op_id="unknown-root",
+        target=LegalAddress(
+            path=(("section", "1"),),
+            root="annex",
+        ),
+        payload=_section("1", "must not land"),
+    )
+    rejected_adjudications = []
+    rejected = replay_uk_ops(
+        before,
+        [unknown_root],
+        adjudications_out=rejected_adjudications,
+        allow_oracle_alignment=False,
+    )
+    assert rejected == before
+    assert any(
+        "root_unknown_for_uk_statute" in str(item.detail)
+        for item in rejected_adjudications
+    )
+
+
+def test_uk_replay_stamps_rootless_schedule_before_mutation() -> None:
+    before = _statute(
+        _section("1", "body"),
+        supplements=(_schedule("1", "old schedule"),),
+    )
+    op = LegalOperation(
+        op_id="rootless-schedule",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("schedule", "1"), ("section", "1"))),
+        payload=_section("1", "new schedule"),
+    )
+    adjudications = []
+    replayed = replay_uk_ops(
+        before,
+        [op],
+        adjudications_out=adjudications,
+        allow_oracle_alignment=False,
+    )
+    assert replayed.body.children[0].text == "body"
+    assert replayed.supplements[0].children[0].text == "new schedule"
+    assert all(item.kind != "uk_replay_schedule_root_stamped" for item in adjudications)
+
+
+def test_uk_noop_replay_preserves_identity_and_does_not_poison_next_write() -> None:
+    before = _statute(_section("1", "same"))
+    noop = LegalOperation(
+        op_id="identical-replace",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        payload=_section("1", "same"),
+    )
+    real = _text_replace_op("real-text", "1", "same", "changed")
+    events: list = []
+    receipts: list[WriteReceipt] = []
+    applied_ids: set[str] = set()
+    adjudications: list = []
+    after = replay_uk_ops(
+        before,
+        [noop, real],
+        mutation_events_out=events,
+        write_receipts_out=receipts,
+        applied_op_ids_out=applied_ids,
+        adjudications_out=adjudications,
+        allow_oracle_alignment=False,
+    )
+    clean = replay_uk_ops(before, [real], allow_oracle_alignment=False)
+
+    assert after is not before
+    assert after == clean
+    assert applied_ids == {"real-text"}
+    assert [receipt.op_id for receipt in receipts] == ["real-text"]
+    assert all(event.op_id == "real-text" for event in events)
+
+    conserved = replay_uk_ops_conserved(
+        before,
+        [noop],
+        emit_receipts=True,
+        allow_oracle_alignment=False,
+    )
+    assert conserved.statute is before
+    assert conserved.filter_result.accepted_items == ()
+    assert [item.item.op_id for item in conserved.filter_result.rejected_items] == [
+        "identical-replace"
+    ]
+    assert conserved.write_receipts == ()
+
+
+def test_uk_empty_whole_act_repeal_is_a_conserved_noop() -> None:
+    before = _statute()
+    op = LegalOperation(
+        op_id="empty-whole-repeal",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(), special=FacetKind.WHOLE_ACT),
+    )
+    events: list = []
+    receipts: list[WriteReceipt] = []
+    snapshots: list[LegalOperation] = []
+    applied_ids: set[str] = set()
+    after = replay_uk_ops(
+        before,
+        [op],
+        mutation_events_out=events,
+        write_receipts_out=receipts,
+        lo_ops_out=snapshots,
+        applied_op_ids_out=applied_ids,
+        allow_oracle_alignment=False,
+    )
+    assert after is before
+    assert events == []
+    assert receipts == []
+    assert snapshots == []
+    assert applied_ids == set()
+
+    conserved = replay_uk_ops_conserved(
+        before,
+        [op],
+        emit_receipts=True,
+        allow_oracle_alignment=False,
+    )
+    assert conserved.statute is before
+    assert conserved.filter_result.accepted_items == ()
+    assert [item.item.op_id for item in conserved.filter_result.rejected_items] == [
+        op.op_id
+    ]
+    assert conserved.write_receipts == ()

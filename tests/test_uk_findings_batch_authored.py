@@ -47,6 +47,7 @@ from lawvm.uk_legislation.manual_claim_store import (
     default_store_dir,
     load_manual_claims_for_statute,
 )
+from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
 
 from lawvm.uk_legislation.application_overlay_claim import (
     APPLICATION_OVERLAY_CLAIM_KIND,
@@ -188,11 +189,11 @@ def test_each_authored_claim_validates_and_emits_its_finding():
     """Each authored findings-only claim validates against the real effect + source
     and emits its typed finding (non-replayable; base text never mutated).
 
-    The UK farchive is refreshed upstream, so a claim whose bound effect has
-    since drifted off the live feed cannot be re-validated against that effect.
-    Such a claim is still asserted to load, route, and emit its schema-level
-    finding; the live-effect binding assertion is skipped for it (archive drift
-    is tolerated, not silent data rot).
+    The archive is a refreshed source generation. If a persisted claim's effect
+    id has drifted out of the live feed, schema validation remains useful, but
+    the claim cannot be promoted or emit a finding without an exact subject;
+    that production residual is covered separately below. Archive drift is
+    tolerated as an explicit, bounded residual rather than silent data rot.
     """
     assert _AUTHORED_ROWS, "no authored findings-only claims discovered on disk"
     archive = Farchive(str(_DB_PATH))
@@ -218,26 +219,15 @@ def test_each_authored_claim_validates_and_emits_its_finding():
                 archive, statute_id, row["effect_id"], effects_cache
             )
             if effect is None:
-                # Archive drift: the bound effect is no longer in the refreshed
-                # feed. The claim cannot be re-validated against it; tolerate the
-                # drift but keep the schema/scope + gate-assertion guard so a
-                # malformed or non-emitting claim still fails loudly.
                 drifted.append((row["claim_id"], row["effect_id"]))
                 validation = validate(claim, effect=None, extracted_source_text=None)
                 assert validation.validated, (
-                    f"{row['claim_id']} failed schema/scope validation "
-                    f"(bound effect {row['effect_id']} drifted off the live feed): "
-                    f"{validation.reason}"
+                    f"{row['claim_id']}: schema validation failed after the bound "
+                    f"effect drifted from the feed: {validation.reason}"
                 )
-                gate_result = gate(claim, validated=True)
-                assert gate_result.emitted, (
-                    f"{row['claim_id']} did not emit a finding"
-                )
-                assert gate_result.finding is not None
-                finding = gate_result.finding.to_dict()
-                assert finding["rule_id"] == emitted_rule
-                assert finding.get("replayable") is False, (
-                    f"{row['claim_id']}: findings-only claim must not be replayable"
+                withheld = gate(claim, validated=False)
+                assert not withheld.emitted, (
+                    f"{row['claim_id']}: unbound claim must not emit a finding"
                 )
                 continue
             validation = validate(claim, effect=effect, extracted_source_text=src)
@@ -255,7 +245,63 @@ def test_each_authored_claim_validates_and_emits_its_finding():
             )
     finally:
         archive.close()
-    # Surfaced drift is tolerated (archive refresh removed the bound effect), but
-    # it must stay small and bounded — a mass-drift event would indicate the
-    # claim store is no longer anchored to the live feed at all.
-    assert len(drifted) <= 2, f"too many authored claims drifted off the feed: {drifted}"
+    assert len(drifted) <= 2, (
+        "too many authored claims drifted out of the refreshed effect feed: "
+        f"{drifted}"
+    )
+
+
+@pytest.mark.skipif(
+    not _DB_PATH.exists(),
+    reason="uk_legislation.farchive not present — skipping live claim-binding test",
+)
+def test_missing_authored_effect_is_a_production_claim_residual() -> None:
+    """An unbound persisted claim is rejected by the real pipeline seam."""
+
+    loaded = load_manual_claims_for_statute("ukpga/2018/12", enabled=True)
+    claim = next(
+        item
+        for item in loaded.application_overlay_claims
+        if item.claim_id == "ao-2018-12-act-excl"
+    )
+    diagnostics: list[dict[str, Any]] = []
+    with Farchive(str(_DB_PATH), readonly=True) as archive:
+        UKReplayPipeline(Path(__file__).resolve().parents[1]).compile_ops_for_statute(
+            "ukpga/2018/12",
+            archive=archive,
+            application_overlay_claims=[claim],
+            effect_diagnostics_out=diagnostics,
+            lowering_rejections_out=[],
+        )
+    residuals = [
+        row
+        for row in diagnostics
+        if row.get("rule_id") == "uk_manual_claim_bound_effect_missing_rejected"
+        and row.get("claim_id") == claim.claim_id
+    ]
+    assert residuals == [
+        {
+            "rule_id": "uk_manual_claim_bound_effect_missing_rejected",
+            "family": "manual_claim_binding",
+            "phase": "claim_validation",
+            "owner_phase": "effect_metadata_frontend",
+            "blocking": True,
+            "strict_disposition": "block",
+            "quirks_disposition": "record",
+            "reason_code": "bound_effect_missing_from_effect_feed",
+            "reason": (
+                "The authored manual claim names an effect id that is not "
+                "present in the loaded effects feed; the claim is withheld "
+                "until an exact source-effect witness is available."
+            ),
+            "claim_kind": "application_overlay",
+            "claim_id": claim.claim_id,
+            "effect_id": claim.effect_id,
+            "affected_statute_id": "ukpga/2018/12",
+        }
+    ]
+    assert not any(
+        row.get("claim_id") == claim.claim_id
+        and row.get("rule_id") == "uk_application_overlay_recorded_overlay_finding"
+        for row in diagnostics
+    )

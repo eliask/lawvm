@@ -2728,3 +2728,59 @@ pass through unchanged.  Order-paired parser regressions and the production
 effect compiler prove that both explicit source targets lower to two typed
 operations, closing the silent-drop/conservation defect without adding a new
 target inference.
+
+### v216 archive effect generations require a complete page certificate (2026-08-08)
+
+Archive-backed effect loading now treats page one’s nonnegative
+legislation:totalPages as a generation witness, not merely stale-page cleanup
+metadata.  The loader builds a typed page certificate before parsing: every
+declared page must have exactly one locator and a payload whose root is an
+effects feed; duplicate/invalid locators, missing payloads, conflicting page
+counts, and missing declared pages remain blocking source-pathology residuals.
+The complete page-one witness is retained for an explicit totalPages=0 empty
+generation, while stale numbered history beyond the declaration remains
+withheld under the existing nonblocking receipt.  A partial or uncertified
+archive generation therefore cannot leak its valid prefix into replay.
+Production regressions cover missing pages, duplicate page-one history, absent
+page counts, and the real ukpga/1961/33 page-33 gap.
+
+### v217 duplicate effect identities are adjudicated before lowering (2026-08-08)
+
+The effects parser now groups non-empty EffectId values within one parsed feed
+generation before any source selection or lowering. Semantically identical
+duplicates retain the first deterministic row and emit
+uk_effect_feed_duplicate_effect_id_deduplicated_recorded. Competing variants
+are all withheld under the blocking
+uk_effect_feed_duplicate_effect_id_conflict_rejected residual; unrelated effect
+ids remain available, so one ambiguous source identity cannot erase the whole
+feed. The semantic identity key excludes only the editorial Modified timestamp
+and retains action, target, source, extent, savings, and temporal witnesses.
+Synthetic identical/conflicting rows and the real asp/2002/13 duplicate
+variants exercise the production loader.
+
+### v218 substitution action families are not inferred from letter suffixes (2026-08-08)
+
+The letter-suffix payload normalizer no longer blanket-promotes a structural
+``REPLACE`` to ``INSERT`` merely because the target label is alphanumeric and
+the payload label matches.  Promotion now requires the typed source-anchor
+recognizer's scoped ``after … insert`` production, and the recognized anchor
+must equal the target's numeric-stem sibling.  A literal ``For … substitute—``
+therefore remains REPLACE; if the target is absent, replay's existing
+strict-visible recovery/manual frontier owns that uncertainty rather than a
+lowering heuristic inventing an action family.  Synthetic positive, mismatched
+anchor, and substitution-family negatives plus the real-shaped
+``ukpga/2006/52 s.132(1A)`` compiler regression cover the boundary.
+
+### v219 mixed effect-feed pages remain an acquisition frontier (2026-08-08)
+
+The read-only effect-feed acquisition classifier no longer treats any
+non-empty page as complete when another indexed page is absent, malformed, or
+an HTTP error.  Such a page set is classified as the typed
+``feed_partial`` frontier, with the successful page and every hard coverage
+defect retained in deterministic ``reasons`` and per-page diagnostics.  A
+well-formed empty sibling remains compatible with the existing pagination
+contract; it does not by itself turn a non-empty generation into a frontier.
+Synthetic production-path regressions cover missing payloads, parse failures,
+order independence, total enum reachability, and nonblocking diagnostic
+emission.  The current archive census has no mixed page set, so this closes a
+latent false-green class without claiming a corpus witness.

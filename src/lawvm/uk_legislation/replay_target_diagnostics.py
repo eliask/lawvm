@@ -47,6 +47,9 @@ from lawvm.uk_legislation.witness_sidecars import _witness_for_op
 _UK_REPLAY_SOURCE_CARRIED_LABELED_CHILD_TEXT_SUBSTITUTION_RULE_ID = (
     "uk_replay_source_carried_labeled_child_text_substitution_recovered"
 )
+UK_REPLAY_SOURCE_PARENT_FLATTENED_CHILD_RANGE_RECOVERED_RULE_ID = (
+    "uk_replay_source_parent_flattened_child_range_recovered"
+)
 
 
 def _descendant_labels_by_kind(node: IRNode, *, kinds: set[str]) -> list[str]:
@@ -303,6 +306,15 @@ class UKReplayTargetDiagnosticsMixin:
     if TYPE_CHECKING:
 
         _uk_declared_recovery_paths: list[tuple[tuple[str, str], ...]]
+
+        def _declare_uk_recovery_path(
+            self,
+            path: tuple[tuple[str, str], ...],
+            *,
+            rule_id: str,
+            address: LegalAddress | None = None,
+            root: str | None = None,
+        ) -> bool: ...
 
         def _find_node_by_target(
             self,
@@ -1329,18 +1341,26 @@ class UKReplayTargetDiagnosticsMixin:
         )
         if not self._replace_node_in_statute(host_node, rebuilt_host):
             return False
-        if host_path is not None and host_path not in self._uk_declared_recovery_paths:
-            self._uk_declared_recovery_paths.append(host_path)
+        if host_path is not None:
+            self._declare_uk_recovery_path(
+                host_path,
+                rule_id=UK_SOURCE_PARENT_FLATTENED_CHILD_RANGE_REPLACEMENT_RULE_ID,
+                address=target,
+            )
         wrapper_path = (
             (*host_path, ("subsection", str(parent_label or "")))
             if host_path is not None
             else ()
         )
-        if wrapper_path and wrapper_path not in self._uk_declared_recovery_paths:
-            self._uk_declared_recovery_paths.append(wrapper_path)
+        if wrapper_path:
+            self._declare_uk_recovery_path(
+                wrapper_path,
+                rule_id=UK_SOURCE_PARENT_FLATTENED_CHILD_RANGE_REPLACEMENT_RULE_ID,
+                address=target,
+            )
         _append_uk_replay_adjudication(
             self.adjudications_out,
-            kind="uk_replay_source_parent_flattened_child_range_recovered",
+            kind=UK_REPLAY_SOURCE_PARENT_FLATTENED_CHILD_RANGE_RECOVERED_RULE_ID,
             message=(
                 "UK replay materialized the explicitly source-named subsection "
                 "carrier and its first labelled child from a flat section text "

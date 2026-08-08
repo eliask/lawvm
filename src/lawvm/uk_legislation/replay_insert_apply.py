@@ -56,6 +56,10 @@ _TOP_SCOPED_EID_PREFIXES = frozenset(
     {"annex", "article", "chapter", "division", "part", "schedule", "section"}
 )
 
+UK_REPLAY_BODY_ROOT_FALLBACK_INSERT_RULE_ID = (
+    "uk_replay_body_root_fallback_insert_resolved"
+)
+
 # A structural cross-heading is a sibling of the section-bearing wrapper, not
 # a child of the transparent ``p1group``/``crossheading`` chain that often
 # carries the named section in the live UK IR.  The recovery is deliberately
@@ -63,6 +67,9 @@ _TOP_SCOPED_EID_PREFIXES = frozenset(
 # only to the nearest ancestor whose children admit a cross-heading.
 UK_CROSSHEADING_STRUCTURAL_WRAPPER_PARENT_RECOVERY_RULE_ID = (
     "uk_replay_crossheading_structural_wrapper_parent_recovered"
+)
+UK_REPLAY_TOP_LEVEL_SCHEDULE_INSERT_RECOVERY_RULE_ID = (
+    "uk_replay_top_level_schedule_insert_recovered"
 )
 _UK_CROSSHEADING_PARENT_KINDS = frozenset(
     {
@@ -176,6 +183,15 @@ class _InsertReplaySelf(Protocol):
         target: LegalAddress,
         parent: IRNode | None,
     ) -> None: ...
+
+    def _declare_uk_recovery_path(
+        self,
+        path: tuple[tuple[str, str], ...],
+        *,
+        rule_id: str,
+        address: LegalAddress | None = None,
+        root: str | None = None,
+    ) -> bool: ...
 
     def _find_node_and_parent_statute(
         self,
@@ -1229,7 +1245,30 @@ class UKReplayInsertApplyMixin:
             new_kind = str(new_node.kind).lower()
             if new_kind == "schedule":
                 replay._log(f"  EXECUTOR: inserting schedule {new_node.label} at top-level")
-                return replay._insert_supplement_sorted(new_node)
+                replay._declare_uk_recovery_path(
+                    (),
+                    rule_id=UK_REPLAY_TOP_LEVEL_SCHEDULE_INSERT_RECOVERY_RULE_ID,
+                    root="supplements",
+                )
+                inserted = replay._insert_supplement_sorted(new_node)
+                if inserted:
+                    _append_uk_replay_adjudication(
+                        replay.adjudications_out,
+                        kind=UK_REPLAY_TOP_LEVEL_SCHEDULE_INSERT_RECOVERY_RULE_ID,
+                        message=(
+                            "UK replay recovered a top-level schedule insertion "
+                            "into the supplements compartment."
+                        ),
+                        op=op,
+                        detail=uk_replay_recovery_action_target_detail(
+                            op,
+                            target,
+                            family="target_resolution_recovery",
+                            recovery_target="supplements_root",
+                            source_shape="top_level_schedule_payload",
+                        ),
+                    )
+                return inserted
             if new_kind in _sch_structural:
                 sch_node, _, _ = replay._find_node_by_target(target)
                 if sch_node:
@@ -1353,11 +1392,22 @@ class UKReplayInsertApplyMixin:
             inserted = replay._cow_insert_child_sorted_and_record(
                 self.statute.body, new_node
             )
+            if not inserted:
+                return False
+        # A sorted supplement insert can reject an occupied label.  Do not
+        # claim a body/supplement-root recovery (or return success) when the
+        # write did not land; the normal missing-parent classifier owns the
+        # rejected lane and preserves the duplicate witness.
         if not inserted:
             return False
+        replay._declare_uk_recovery_path(
+            (),
+            rule_id=UK_REPLAY_BODY_ROOT_FALLBACK_INSERT_RULE_ID,
+            address=target,
+        )
         _append_uk_replay_adjudication(
             replay.adjudications_out,
-            kind="uk_replay_body_root_fallback_insert_resolved",
+            kind=UK_REPLAY_BODY_ROOT_FALLBACK_INSERT_RULE_ID,
             message=(
                 "UK replay inserted a payload at body/supplement root after "
                 "target parent resolution failed."

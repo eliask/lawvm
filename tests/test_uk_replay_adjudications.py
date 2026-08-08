@@ -11,6 +11,7 @@ import pytest
 from lawvm.core.adjudication_evidence import adjudication_finding_evidence_rows
 from lawvm.core.ir import IRStatute, LegalAddress, LegalOperation, OperationSource, TextPatchKindEnum, TextPatchSpec, TextSelector, StructuralAction
 from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.statute_tree_paths import root_statute_tree_path, statute_forest_root_path
 from lawvm.core.tree_ops import TreeInvariantViolation
 
 from lawvm.core.ir import IRNode
@@ -58,6 +59,14 @@ from lawvm.uk_legislation.uk_amendment_replay import (
     _prepare_replay_uk_ops,
     replay_uk_ops,
 )
+
+
+def _body_path(path: tuple[tuple[str, str], ...]) -> tuple[tuple[str, str], ...]:
+    return root_statute_tree_path(path, root="body")
+
+
+def _supplements_path(path: tuple[tuple[str, str], ...]) -> tuple[tuple[str, str], ...]:
+    return root_statute_tree_path(path, root="supplements")
 
 
 def _base_statute() -> IRStatute:
@@ -167,9 +176,9 @@ def test_replay_uk_ops_can_emit_core_mutation_event_for_node_replace() -> None:
     assert event.action == "replace"
     assert event.helper == "_replace_node_in_statute"
     assert event.outcome == "replaced_node"
-    assert event.resolved_target_path == (("section", "1"),)
-    assert event.parent_path == ()
-    assert event.replaced_paths == ((("section", "1"),),)
+    assert event.resolved_target_path == _body_path((("section", "1"),))
+    assert event.parent_path == _body_path(())
+    assert event.replaced_paths == (_body_path((("section", "1"),)),)
     assert event.created_paths == ()
     assert event.removed_paths == ()
 
@@ -210,8 +219,8 @@ def test_replay_uk_ops_records_content_payload_replace_as_node_replacement() -> 
     assert event.op_id == "uk-test-replace-section-1-content"
     assert event.helper == "_replace_node_in_statute"
     assert event.outcome == "replaced_node"
-    assert event.resolved_target_path == (("section", "1"),)
-    assert event.replaced_paths == ((("section", "1"),),)
+    assert event.resolved_target_path == _body_path((("section", "1"),))
+    assert event.replaced_paths == (_body_path((("section", "1"),)),)
 
 
 def test_replay_uk_ops_rescans_invariants_after_label_changing_replace() -> None:
@@ -513,9 +522,9 @@ def test_replay_uk_ops_can_emit_core_mutation_event_for_node_repeal() -> None:
     assert event.action == "repeal"
     assert event.helper == "_remove_node"
     assert event.outcome == "removed_node"
-    assert event.resolved_target_path == (("section", "1"),)
-    assert event.parent_path == ()
-    assert event.removed_paths == ((("section", "1"),),)
+    assert event.resolved_target_path == _body_path((("section", "1"),))
+    assert event.parent_path == _body_path(())
+    assert event.removed_paths == (_body_path((("section", "1"),)),)
     assert event.created_paths == ()
     assert event.replaced_paths == ()
 
@@ -541,9 +550,9 @@ def test_replay_uk_ops_can_emit_core_mutation_event_for_node_insert() -> None:
     assert event.action == "insert"
     assert event.helper == "_record_child_inserted"
     assert event.outcome == "inserted_node"
-    assert event.resolved_target_path == (("section", "2"),)
-    assert event.parent_path == ()
-    assert event.created_paths == ((("section", "2"),),)
+    assert event.resolved_target_path == _body_path((("section", "2"),))
+    assert event.parent_path == _body_path(())
+    assert event.created_paths == (_body_path((("section", "2"),)),)
     assert event.removed_paths == ()
     assert event.replaced_paths == ()
 
@@ -627,9 +636,9 @@ def test_replay_uk_ops_emit_mutation_event_for_fallback_schedule_insert() -> Non
     assert event.op_id == "uk-test-fallback-insert-schedule"
     assert event.helper == "_record_supplement_inserted"
     assert event.outcome == "inserted_node"
-    assert event.resolved_target_path == (("section", "99"), ("subsection", "1"))
-    assert event.parent_path == ()
-    assert event.created_paths == ((("schedule", "1"),),)
+    assert event.resolved_target_path == _body_path((("section", "99"), ("subsection", "1")))
+    assert event.parent_path == _body_path(())
+    assert event.created_paths == (_supplements_path((("schedule", "1"),)),)
 
 
 def test_replay_uk_ops_refuses_duplicate_fallback_schedule_insert() -> None:
@@ -730,9 +739,9 @@ def test_replay_uk_ops_emit_mutation_event_for_table_row_insert() -> None:
     assert event.op_id == "uk-test-insert-table-row"
     assert event.helper == "_insert_table_entry_row"
     assert event.outcome == "table_rows_inserted"
-    assert event.resolved_target_path == (("section", "159"), ("subsection", "5"))
-    assert event.parent_path == table_path
-    assert event.replaced_paths == (table_path,)
+    assert event.resolved_target_path == _body_path((("section", "159"), ("subsection", "5")))
+    assert event.parent_path == _body_path(table_path)
+    assert event.replaced_paths == (_body_path(table_path),)
     assert event.reason_code == "source_owned_table_entry_selector"
 
 
@@ -2451,9 +2460,9 @@ def test_replay_uk_ops_emit_mutation_event_for_table_row_replace() -> None:
     assert event.op_id == "uk-test-replace-table-rows"
     assert event.helper == "_replace_table_entry_rows"
     assert event.outcome == "table_rows_replaced"
-    assert event.resolved_target_path == (("section", "159"), ("subsection", "5"))
-    assert event.parent_path == table_path
-    assert event.replaced_paths == (table_path,)
+    assert event.resolved_target_path == _body_path((("section", "159"), ("subsection", "5")))
+    assert event.parent_path == _body_path(table_path)
+    assert event.replaced_paths == (_body_path(table_path),)
     assert event.reason_code == "source_owned_table_entry_selector"
 
 
@@ -2944,9 +2953,9 @@ def test_replay_uk_ops_emit_mutation_event_for_table_cell_child_list_insert() ->
     assert event.op_id == "uk-test-table-cell-child-list-insert"
     assert event.helper == "_replace_node_in_statute"
     assert event.outcome == "replaced_node"
-    assert event.resolved_target_path == (("section", "132"), ("subsection", "1"))
-    assert event.parent_path == cell_path[:-1]
-    assert event.replaced_paths == (cell_path,)
+    assert event.resolved_target_path == _body_path((("section", "132"), ("subsection", "1")))
+    assert event.parent_path == _body_path(cell_path[:-1])
+    assert event.replaced_paths == (_body_path(cell_path),)
 
 
 def test_replay_uk_ops_emit_mutation_event_for_schedule_table_row_insert() -> None:
@@ -3005,9 +3014,9 @@ def test_replay_uk_ops_emit_mutation_event_for_schedule_table_row_insert() -> No
     assert event.op_id == "uk-test-insert-schedule-table-row"
     assert event.helper == "_insert_schedule_list_entry_table_rows"
     assert event.outcome == "schedule_table_rows_inserted"
-    assert event.resolved_target_path == (("schedule", "1"),)
-    assert event.parent_path == table_path
-    assert event.replaced_paths == (table_path,)
+    assert event.resolved_target_path == _supplements_path((("schedule", "1"),))
+    assert event.parent_path == _supplements_path(table_path)
+    assert event.replaced_paths == (_supplements_path(table_path),)
     assert event.reason_code == "explicit_schedule_end_unique_table"
 
 
@@ -3040,9 +3049,9 @@ def test_replay_uk_ops_emit_mutation_event_for_schedule_list_entry_insert() -> N
     assert event.op_id == "uk-test-insert-schedule-entry"
     assert event.helper == "_insert_schedule_list_entry"
     assert event.outcome == "schedule_list_entry_inserted"
-    assert event.resolved_target_path == schedule_path
-    assert event.parent_path == schedule_path
-    assert event.replaced_paths == (schedule_path,)
+    assert event.resolved_target_path == _supplements_path(schedule_path)
+    assert event.parent_path == _supplements_path(schedule_path)
+    assert event.replaced_paths == (_supplements_path(schedule_path),)
     assert event.reason_code == "definition_list_end_direct_entry_boundary"
 
 
@@ -3098,9 +3107,9 @@ def test_replay_uk_ops_emit_mutation_event_for_grouped_schedule_list_entry_inser
     assert event.op_id == "uk-test-insert-grouped-schedule-entry"
     assert event.helper == "_insert_schedule_list_entry"
     assert event.outcome == "schedule_list_entry_inserted"
-    assert event.resolved_target_path == (("schedule", "5"),)
-    assert event.parent_path == group_path
-    assert event.replaced_paths == (group_path,)
+    assert event.resolved_target_path == _supplements_path((("schedule", "5"),))
+    assert event.parent_path == _supplements_path(group_path)
+    assert event.replaced_paths == (_supplements_path(group_path),)
     assert event.reason_code == "anchor_unique_in_schedule_child_group"
 
 
@@ -3125,9 +3134,9 @@ def test_replay_uk_ops_emit_mutation_event_for_schedule_list_entry_repeal() -> N
     assert event.op_id == "uk-test-repeal-schedule-entry"
     assert event.helper == "_repeal_schedule_list_entries"
     assert event.outcome == "schedule_list_entries_repealed"
-    assert event.resolved_target_path == schedule_path
-    assert event.parent_path == schedule_path
-    assert event.replaced_paths == (schedule_path,)
+    assert event.resolved_target_path == _supplements_path(schedule_path)
+    assert event.parent_path == _supplements_path(schedule_path)
+    assert event.replaced_paths == (_supplements_path(schedule_path),)
     assert event.reason_code == "explicit_entry_anchors_unique"
 
 
@@ -3156,9 +3165,9 @@ def test_replay_uk_ops_emit_mutation_event_for_schedule_list_entry_replace() -> 
     assert event.op_id == "uk-test-replace-schedule-entry"
     assert event.helper == "_replace_schedule_list_entry"
     assert event.outcome == "schedule_list_entry_replaced"
-    assert event.resolved_target_path == schedule_path
-    assert event.parent_path == schedule_path
-    assert event.replaced_paths == (schedule_path,)
+    assert event.resolved_target_path == _supplements_path(schedule_path)
+    assert event.parent_path == _supplements_path(schedule_path)
+    assert event.replaced_paths == (_supplements_path(schedule_path),)
     assert event.reason_code == "explicit_entry_anchor_unique"
 
 
@@ -3192,9 +3201,11 @@ def test_replay_uk_ops_emit_mutation_event_for_sibling_renumber() -> None:
     assert event.action == "renumber"
     assert event.helper == "_apply_same_parent_sibling_renumber"
     assert event.outcome == "renumbered_node"
-    assert event.resolved_target_path == (("section", "9"),)
-    assert event.parent_path == ()
-    assert event.renumbered_paths == (((("section", "9"),), (("section", "8"),)),)
+    assert event.resolved_target_path == _body_path((("section", "9"),))
+    assert event.parent_path == _body_path(())
+    assert event.renumbered_paths == (
+        (_body_path((("section", "9"),)), _body_path((("section", "8"),))),
+    )
     assert event.created_paths == ()
     assert event.removed_paths == ()
     assert event.replaced_paths == ()
@@ -3307,16 +3318,14 @@ def test_replay_uk_ops_emit_mutation_event_for_parent_sibling_promotion_renumber
     assert event.action == "renumber"
     assert event.helper == "_apply_parent_sibling_promotion_renumber"
     assert event.outcome == "renumbered_node"
-    assert event.resolved_target_path == (
-        ("section", "3a"),
-        ("subsection", "4"),
-        ("paragraph", "b"),
+    assert event.resolved_target_path == _body_path(
+        (("section", "3a"), ("subsection", "4"), ("paragraph", "b"))
     )
-    assert event.parent_path == (("section", "3A"),)
+    assert event.parent_path == _body_path((("section", "3A"),))
     assert event.renumbered_paths == (
         (
-            (("section", "3A"), ("subsection", "4"), ("paragraph", "b")),
-            (("section", "3A"), ("subsection", "4a")),
+            _body_path((("section", "3A"), ("subsection", "4"), ("paragraph", "b"))),
+            _body_path((("section", "3A"), ("subsection", "4a"))),
         ),
     )
 
@@ -9575,14 +9584,21 @@ def test_executor_classifies_repeated_form_label_payload_shape_gap() -> None:
     replay_uk_ops(_base_statute(), [op], adjudications_out=adjudications)
 
     assert {adjudication.kind for adjudication in adjudications} == {
-        "uk_replay_repeated_form_label_payload_shape_gap"
+        "uk_replay_top_level_schedule_insert_recovered",
+        "uk_replay_repeated_form_label_payload_shape_gap",
     }
-    assert len(adjudications) == 2
-    assert adjudications[0].detail["target"] == "schedule:5A"
-    assert adjudications[0].detail["blocking"] is False
-    assert adjudications[0].detail["strict_disposition"] == "record"
-    assert adjudications[0].detail["quirks_disposition"] == "record"
-    assert "duplicate item:a" in adjudications[0].detail["payload_violations"]
+    assert len(adjudications) == 3
+    shape_adjudications = [
+        adjudication
+        for adjudication in adjudications
+        if adjudication.kind == "uk_replay_repeated_form_label_payload_shape_gap"
+    ]
+    assert len(shape_adjudications) == 2
+    assert shape_adjudications[0].detail["target"] == "schedule:5A"
+    assert shape_adjudications[0].detail["blocking"] is False
+    assert shape_adjudications[0].detail["strict_disposition"] == "record"
+    assert shape_adjudications[0].detail["quirks_disposition"] == "record"
+    assert "duplicate item:a" in shape_adjudications[0].detail["payload_violations"]
 
 
 def test_executor_records_schedule_unlabeled_paragraph_target_gap() -> None:
@@ -13847,9 +13863,12 @@ def test_replay_uk_ops_applies_whole_act_repeal() -> None:
     assert event.action == "repeal"
     assert event.helper == "_apply_op_with_context"
     assert event.outcome == "whole_act_repealed"
-    assert event.resolved_target_path == ()
-    assert event.parent_path == ()
-    assert event.removed_paths == ((),)
+    assert event.resolved_target_path == statute_forest_root_path()
+    assert event.parent_path == statute_forest_root_path()
+    assert event.removed_paths == (
+        _body_path(()),
+        _supplements_path(()),
+    )
 
 
 def test_replay_uk_ops_records_prepare_filtered_unsupported_whole_act_target() -> None:

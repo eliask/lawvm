@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.statute_tree_paths import root_statute_tree_path
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.replay_renumber_apply import UK_REPLAY_DESCENDANT_RENUMBER_RULE_ID
@@ -198,22 +199,26 @@ def test_descendant_renumber_emits_mutation_event_with_lineage() -> None:
     )
     old_path, new_child_path = ev.renumbered_paths[0]
 
-    # old_path = path to section:12
-    assert old_path == (("section", "12"),), (
-        f"Expected old_path=(('section', '12'),), got {old_path!r}"
+    # old_path = rooted path to section:12
+    expected_old_path = root_statute_tree_path((("section", "12"),), root="body")
+    assert old_path == expected_old_path, (
+        f"Expected old_path={expected_old_path!r}, got {old_path!r}"
     )
-    # new_child_path = path to section:12 / subsection:1
-    assert len(new_child_path) == 2, (
-        f"Expected new_child_path of length 2, got {new_child_path!r}"
+    # new_child_path = rooted path to section:12 / subsection:1
+    assert len(new_child_path) == 3, (
+        f"Expected new_child_path of length 3, got {new_child_path!r}"
     )
-    assert new_child_path[0] == ("section", "12"), (
-        f"Expected new_child_path[0]=('section','12'), got {new_child_path[0]!r}"
+    assert new_child_path[0] == ("lawvm_root", "body"), (
+        f"Expected rooted new_child_path[0], got {new_child_path[0]!r}"
     )
-    assert new_child_path[1][0] == "subsection", (
-        f"Expected new_child_path[1] kind='subsection', got {new_child_path[1][0]!r}"
+    assert new_child_path[1] == ("section", "12"), (
+        f"Expected new_child_path[1]=('section','12'), got {new_child_path[1]!r}"
     )
-    assert new_child_path[1][1] == "1", (
-        f"Expected new_child_path[1] label='1', got {new_child_path[1][1]!r}"
+    assert new_child_path[2][0] == "subsection", (
+        f"Expected new_child_path[2] kind='subsection', got {new_child_path[2][0]!r}"
+    )
+    assert new_child_path[2][1] == "1", (
+        f"Expected new_child_path[2] label='1', got {new_child_path[2][1]!r}"
     )
 
 
@@ -278,8 +283,9 @@ def test_descendant_renumber_mutation_event_has_resolved_target_path() -> None:
     )
     assert renumber_ev is not None
     # resolved_target_path mirrors the source target address path.
-    assert renumber_ev.resolved_target_path == (("section", "12"),), (
-        f"Expected resolved_target_path=(('section','12'),), "
+    expected_path = root_statute_tree_path((("section", "12"),), root="body")
+    assert renumber_ev.resolved_target_path == expected_path, (
+        f"Expected resolved_target_path={expected_path!r}, "
         f"got {renumber_ev.resolved_target_path!r}"
     )
 

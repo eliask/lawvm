@@ -28,6 +28,7 @@ from lawvm.uk_legislation.manual_claim_store import (
 )
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
 from lawvm.uk_legislation.table_selectors import (
+    UK_TABLE_SELECTED_COLUMNS_INLINE_TEXT_PAYLOAD_RULE_ID,
     UK_TABLE_SOURCE_LIVE_COLUMN_RECOVERY_RULE_ID,
     bind_uk_table_source_live_column_recovery,
 )
@@ -100,6 +101,23 @@ _FIRST_SECOND_COLUMNS_SOURCE = '''<Legislation xmlns="http://www.legislation.gov
 </Legislation>'''.encode()
 _FIRST_SECOND_COLUMNS_SOURCE_HASH = hashlib.sha256(
     _FIRST_SECOND_COLUMNS_SOURCE
+).hexdigest()
+
+_FIRST_SECOND_COLUMNS_INLINE_TEXT_SOURCE = '''<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation"
+    DocumentURI="http://www.legislation.gov.uk/ukpga/2000/9/enacted"
+    IdURI="http://www.legislation.gov.uk/id/ukpga/2000/9">
+  <DateText>[2nd February 2000]</DateText>
+  <Body>
+    <P1 id="section-28-12"><Pnumber>12</Pnumber><P1para><Text>
+      In the Table in section 98 of the Taxes Management Act 1970 there shall be
+      inserted in the first and second columns, after the entry relating to
+      regulations under section 476(1) of the Taxes Act 1988—
+      <InlineAmendment>“ regulations under section 477A(1); ”</InlineAmendment>
+    </Text></P1para></P1>
+  </Body>
+</Legislation>'''.encode()
+_FIRST_SECOND_COLUMNS_INLINE_TEXT_SOURCE_HASH = hashlib.sha256(
+    _FIRST_SECOND_COLUMNS_INLINE_TEXT_SOURCE
 ).hexdigest()
 
 _EACH_COLUMN_ANCHOR_SOURCE = '''<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation"
@@ -364,15 +382,13 @@ _ClaimT = TypeVar(
 
 
 def _repin_historical_claim(archive: Farchive, claim: _ClaimT) -> _ClaimT:
-    """Re-pin a store-authored claim's source hash(es) to the current archive.
+    """Re-pin a stored test claim to the bytes in the current read-only archive.
 
-    The UK farchive is refreshed upstream, so a claim's pinned ``source_sha256``
-    (and, for chain claims, ``commencement_source_sha256``) can drift even when
-    the claimed source content is still present.  These real-archive guards
-    re-validate the claim against the current archive at test time instead of
-    failing on byte-level drift: the claim's content (snippet, provision, table
-    shape, commencement) is still strictly proven, only the pinned digest is
-    refreshed to the live archive bytes.
+    The checked-in UK archive is refreshed independently of the manual-claim
+    snapshot.  This test-only adapter preserves the claim's typed snippet,
+    provision, shape, and commencement checks while updating only stale byte
+    digests; production validation remains hash-strict and still rejects the
+    stale stored claim rather than silently widening authority.
     """
     if isinstance(claim, HistoricalTableChainSubstitutionClaim):
         source = archive.get(
@@ -766,6 +782,8 @@ class _Archive:
             return _EACH_COLUMN_FINAL_WORDS_SOURCE
         if url.endswith("/ukpga/2000/4/enacted/data.xml"):
             return _FIRST_SECOND_COLUMNS_SOURCE
+        if url.endswith("/ukpga/2000/9/enacted/data.xml"):
+            return _FIRST_SECOND_COLUMNS_INLINE_TEXT_SOURCE
         if url.endswith("/ukpga/2000/5/enacted/data.xml"):
             return _EACH_COLUMN_ANCHOR_SOURCE
         if url.endswith("/ukpga/2000/6/enacted/data.xml"):
@@ -1166,6 +1184,68 @@ def test_first_second_columns_source_is_explicitly_scoped_and_replayed() -> None
         in tag
         for tag in ops[0].provenance_tags
     )
+    adjudications: list[CompileAdjudication] = []
+    replayed = replay_uk_ops(
+        _base_with_first_second_anchor_table(third_column=True),
+        ops,
+        adjudications_out=adjudications,
+        allow_oracle_alignment=False,
+    )
+    table = replayed.body.children[0].children[0].children[0]
+    inserted = [
+        tuple(cell.text for cell in row.children)
+        for row in table.children
+        if any("477A(1)" in cell.text for cell in row.children)
+    ]
+    assert inserted == [
+        ("regulations under section 477A(1)", "", ""),
+        ("", "regulations under section 477A(1)", ""),
+    ]
+    assert not any(
+        item.kind == "uk_replay_table_entry_row_insert_unresolved"
+        for item in adjudications
+    )
+
+
+def test_first_second_columns_inline_text_payload_is_typed_and_replayed() -> None:
+    """Current-lane InlineAmendment text keeps the selected-column scope owned."""
+    claim = replace(
+        _claim(),
+        claim_id="hist-first-second-columns-inline-text-test",
+        source_statute_id="ukpga/2000/9",
+        source_provision="s. 28(12)",
+        source_snippet=(
+            "In the Table in section 98 of the Taxes Management Act 1970 there shall be "
+            "inserted in the first and second columns, after the entry relating to "
+            "regulations under section 476(1) of the Taxes Act 1988"
+        ),
+        source_sha256=_FIRST_SECOND_COLUMNS_INLINE_TEXT_SOURCE_HASH,
+    )
+    diagnostics: list[dict] = []
+    ops = UKReplayPipeline(Path(".")).compile_ops_for_statute(
+        "ukpga/1999/1",
+        archive=_Archive(),
+        preloaded_effects=[],
+        historical_table_effect_claims=[claim],
+        effect_diagnostics_out=diagnostics,
+        authority_mode="source_text_only",
+        allow_metadata_backfill=False,
+    )
+    assert len(ops) == 1
+    payload = ops[0].payload
+    assert payload is not None
+    assert payload.attrs.get("target_column_scope") == "selected_columns"
+    assert payload.attrs.get("target_column_indices") == "1,2"
+    assert payload.attrs.get("source_payload_shape") == "inline_text"
+    assert (
+        payload.attrs.get("source_payload_rule_id")
+        == UK_TABLE_SELECTED_COLUMNS_INLINE_TEXT_PAYLOAD_RULE_ID
+    )
+    assert not any(
+        row.get("rule_id") == "uk_effect_table_entry_instruction_rejected"
+        for row in diagnostics
+    )
+
     adjudications: list[CompileAdjudication] = []
     replayed = replay_uk_ops(
         _base_with_first_second_anchor_table(third_column=True),

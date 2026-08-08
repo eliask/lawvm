@@ -26,6 +26,7 @@ from lawvm.core.ir import (
     TextSelector,
 )
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, TextPatchKindEnum
+from lawvm.core.statute_tree_paths import root_statute_tree_path
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.source_adjudication import (
     classify_uk_effect_source_pathology,
@@ -1575,6 +1576,253 @@ def test_load_effects_from_archive_ignores_pages_past_current_total_pages() -> N
             "quirks_disposition": "record",
         }
     ]
+
+
+def test_load_effects_from_archive_withholds_missing_declared_page() -> None:
+    page_one_locator = (
+        "https://www.legislation.gov.uk/changes/affected/ukpga/2000/12/"
+        "data.feed?results-count=50&sort=modified"
+    )
+    page_two_locator = f"{page_one_locator}&page=2"
+    page_one = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom" '
+        b'xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata" '
+        b'xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation">'
+        b"<leg:totalPages>3</leg:totalPages><entry><ukm:Effect "
+        b'EffectId="page-one" Type="inserted" Applied="true"/>'
+        b"</entry></feed>"
+    )
+    page_two = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom" '
+        b'xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata">'
+        b"<entry><ukm:Effect EffectId=\"page-two\" Type=\"inserted\" "
+        b'Applied="true"/></entry></feed>'
+    )
+    archive = _FakeUKArchive(
+        {page_one_locator: page_one, page_two_locator: page_two},
+        locators=[page_one_locator, page_two_locator],
+    )
+    parse_rejections: list[dict[str, Any]] = []
+
+    records = load_effects_for_statute_from_archive(
+        "ukpga/2000/12",
+        archive,
+        parse_rejections_out=parse_rejections,
+    )
+
+    assert records == []
+    assert parse_rejections == [
+        {
+            "rule_id": "uk_effect_feed_generation_incomplete_rejected",
+            "family": "source_pathology",
+            "phase": "acquisition",
+            "statute_id": "ukpga/2000/12",
+            "page_one_locator": page_one_locator,
+            "declared_total_pages": 3,
+            "observed_pages": (1, 2),
+            "missing_pages": (3,),
+            "duplicate_pages": (),
+            "invalid_locators": (),
+            "missing_payload_pages": (),
+            "invalid_payload_locators": (),
+            "conflicting_page_count_locators": (),
+            "source_preview": "",
+            "reason": (
+                "UK effect feed pages did not form one complete, "
+                "internally consistent generation."
+            ),
+            "blocking": True,
+            "strict_disposition": "block",
+            "quirks_disposition": "record",
+        }
+    ]
+
+
+def test_load_effects_from_archive_rejects_duplicate_page_witnesses() -> None:
+    page_one_locator = (
+        "https://www.legislation.gov.uk/changes/affected/ukpga/2000/13/"
+        "data.feed?results-count=50&sort=modified"
+    )
+    duplicate_locator = f"{page_one_locator}&page=1"
+    page_one = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom" '
+        b'xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation">'
+        b"<leg:totalPages>1</leg:totalPages></feed>"
+    )
+    archive = _FakeUKArchive(
+        {page_one_locator: page_one, duplicate_locator: page_one},
+        locators=[page_one_locator, duplicate_locator],
+    )
+    parse_rejections: list[dict[str, Any]] = []
+
+    records = load_effects_for_statute_from_archive(
+        "ukpga/2000/13",
+        archive,
+        parse_rejections_out=parse_rejections,
+    )
+
+    assert records == []
+    assert len(parse_rejections) == 1
+    assert parse_rejections[0]["rule_id"] == "uk_effect_feed_generation_ambiguous_rejected"
+    assert parse_rejections[0]["duplicate_pages"] == (1,)
+    assert parse_rejections[0]["blocking"] is True
+
+
+def test_load_effects_from_archive_rejects_valid_feed_without_page_count() -> None:
+    locator = (
+        "https://www.legislation.gov.uk/changes/affected/ukpga/2000/14/"
+        "data.feed?results-count=50&sort=modified"
+    )
+    payload = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom" '
+        b'xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata">'
+        b"<entry><ukm:Effect EffectId=\"unbounded\" Type=\"inserted\" "
+        b'Applied="true"/></entry></feed>'
+    )
+    archive = _FakeUKArchive({locator: payload})
+    parse_rejections: list[dict[str, Any]] = []
+
+    records = load_effects_for_statute_from_archive(
+        "ukpga/2000/14",
+        archive,
+        parse_rejections_out=parse_rejections,
+    )
+
+    assert records == []
+    assert len(parse_rejections) == 1
+    assert parse_rejections[0]["rule_id"] == (
+        "uk_effect_feed_generation_page_count_missing_rejected"
+    )
+    assert parse_rejections[0]["feed_locator"] == locator
+    assert parse_rejections[0]["source_preview"].startswith("<feed")
+
+
+def test_real_archive_missing_declared_page_is_withheld_before_replay() -> None:
+    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    if not db_path.exists():
+        pytest.skip("UK farchive is not available")
+    from farchive import Farchive
+
+    parse_rejections: list[dict[str, Any]] = []
+    with Farchive(str(db_path), readonly=True) as archive:
+        records = load_effects_for_statute_from_archive(
+            "ukpga/1961/33",
+            archive,
+            parse_rejections_out=parse_rejections,
+        )
+
+    assert records == []
+    incomplete = [
+        row
+        for row in parse_rejections
+        if row["rule_id"] == "uk_effect_feed_generation_incomplete_rejected"
+    ]
+    assert len(incomplete) == 1
+    assert incomplete[0]["declared_total_pages"] == 33
+    assert incomplete[0]["missing_pages"] == (33,)
+    assert incomplete[0]["blocking"] is True
+
+
+def test_parse_effects_deduplicates_semantically_identical_effect_ids() -> None:
+    feed = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom" '
+        b'xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata">'
+        b'<entry><ukm:Effect EffectId="same" Type="inserted" '
+        b'Applied="true"/></entry></feed>'
+    )
+    parse_rejections: list[dict[str, Any]] = []
+
+    records = parse_effects_from_bytes(
+        [feed, feed],
+        parse_rejections_out=parse_rejections,
+        statute_id="ukpga/2000/15",
+    )
+
+    assert [record.effect_id for record in records] == ["same"]
+    assert parse_rejections == [
+        {
+            "rule_id": "uk_effect_feed_duplicate_effect_id_deduplicated_recorded",
+            "family": "source_pathology",
+            "phase": "normalize",
+            "statute_id": "ukpga/2000/15",
+            "effect_id": "same",
+            "row_indexes": (0, 1),
+            "variant_count": 1,
+            "reason": (
+                "Duplicate UK effect rows were semantically identical; "
+                "the first source row was retained and the duplicate "
+                "was withheld."
+            ),
+            "blocking": False,
+            "strict_disposition": "record",
+            "quirks_disposition": "record",
+        }
+    ]
+
+
+def test_parse_effects_withholds_competing_duplicate_effect_ids() -> None:
+    common = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom" '
+        b'xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata">'
+        b'<entry><ukm:Effect EffectId="conflict" '
+    )
+    inserted = common + b'Type="inserted" Applied="true"/></entry></feed>'
+    repealed = common + b'Type="repealed" Applied="true"/></entry></feed>'
+    parse_rejections: list[dict[str, Any]] = []
+
+    records = parse_effects_from_bytes(
+        [inserted, repealed],
+        parse_rejections_out=parse_rejections,
+        statute_id="ukpga/2000/16",
+    )
+
+    assert records == []
+    assert parse_rejections == [
+        {
+            "rule_id": "uk_effect_feed_duplicate_effect_id_conflict_rejected",
+            "family": "source_pathology",
+            "phase": "normalize",
+            "statute_id": "ukpga/2000/16",
+            "effect_id": "conflict",
+            "row_indexes": (0, 1),
+            "variant_count": 2,
+            "reason": (
+                "Duplicate UK effect ids carried competing semantic "
+                "variants; all variants were withheld pending explicit "
+                "source precedence."
+            ),
+            "blocking": True,
+            "strict_disposition": "block",
+            "quirks_disposition": "record",
+        }
+    ]
+
+
+def test_real_archive_competing_effect_ids_are_withheld_before_lowering() -> None:
+    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    if not db_path.exists():
+        pytest.skip("UK farchive is not available")
+    from farchive import Farchive
+
+    parse_rejections: list[dict[str, Any]] = []
+    with Farchive(str(db_path), readonly=True) as archive:
+        records = load_effects_for_statute_from_archive(
+            "asp/2002/13",
+            archive,
+            parse_rejections_out=parse_rejections,
+        )
+
+    conflicts = {
+        row["effect_id"]
+        for row in parse_rejections
+        if row["rule_id"] == "uk_effect_feed_duplicate_effect_id_conflict_rejected"
+    }
+    assert conflicts == {
+        "key-83aa05224e3c61cf116208daf4385b44",
+        "key-78e722de475d6a1603d74883d2dba4e7",
+    }
+    assert conflicts.isdisjoint({record.effect_id for record in records})
+    assert records
 
 
 def test_load_effects_from_archive_keeps_zero_page_empty_feed_witness() -> None:
@@ -44541,11 +44789,10 @@ def test_compile_embedded_table_structural_subsection_substitution_is_not_table_
     )
 
     assert len(ops) == 1
-    # The widened letter-suffix structural guard now promotes
-    # letter-suffix targets to Insert regardless of instruction text. subsection:1a
-    # is a letter-suffix label so the op becomes INSERT with the numeric-stem anchor.
-    # Replay-time apply will fall back to Replace semantics if the leaf already exists.
-    assert ops[0].action is StructuralAction.INSERT
+    # ``For subsection (1A) substitute—`` is a substitution production, not an
+    # after-anchor insertion. The source-backed payload and letter-suffix label
+    # must not authorize an action-family conversion.
+    assert ops[0].action is StructuralAction.REPLACE
     assert ops[0].target == LegalAddress(path=(("section", "132"), ("subsection", "1a")))
     assert ops[0].payload is not None
     assert ops[0].payload.label == "1A"
@@ -44559,8 +44806,7 @@ def test_compile_embedded_table_structural_subsection_substitution_is_not_table_
         row["rule_id"] == "uk_effect_table_entry_instruction_rejected"
         for row in lowering_rejections
     )
-    # A16 promotion observation must also be emitted.
-    assert any(
+    assert not any(
         row["rule_id"] == "uk_effect_after_anchor_insert_promoted"
         for row in lowering_rejections
     )
@@ -51656,7 +51902,12 @@ def test_replay_table_column_insert_adjusts_spanning_header_and_rows() -> None:
     assert event.helper == "_insert_table_column"
     assert event.outcome == "table_column_inserted"
     assert event.reason_code == "source_owned_between_columns_selector"
-    assert event.replaced_paths == ((("section", "122"), ("subsection", "1"), ("table", "")),)
+    assert event.replaced_paths == (
+        root_statute_tree_path(
+            (("section", "122"), ("subsection", "1"), ("table", "")),
+            root="body",
+        ),
+    )
 
 
 def test_replay_table_column_insert_does_not_partially_mutate_on_short_payload() -> None:

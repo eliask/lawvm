@@ -249,4 +249,4 @@ def test_table_cell_mutation_without_wrapper_ids_keeps_conservative_boundary_fin
 
     findings = [row for row in adjudications if row.kind == _BOUNDARY_KIND]
     assert len(findings) == 1
-    assert "part:PART X" in findings[0].detail["out_of_boundary_paths"]
+    assert "lawvm_root:body/part:PART X" in findings[0].detail["out_of_boundary_paths"]
