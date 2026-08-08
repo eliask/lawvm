@@ -2796,8 +2796,14 @@ def _classify_action(actions: list[str], raw_text: str) -> str:
         if _strike_punct_after_dash_match(raw_text) is not None:
             return "strike_punct_after_dash"
         return "strike"
+    # Past-tense ``redesignated`` is historical context (for example, "as so
+    # transferred and redesignated, is amended to read ..."), not an operative
+    # redesignation. The surface fallback therefore admits only the infinitive /
+    # present-participle forms; typed ``amendingAction type=redesignate`` remains
+    # authoritative through the ``has`` branch.
     if "redesignate" in has or (
-        "redesignat" in lowered and not (has_strike or has_insert)
+        re.search(r"\bredesignat(?:e|ing)\b", lowered) is not None
+        and not (has_strike or has_insert)
     ):
         return "redesignate"
     if ("amend" in has and "to read" in lowered) or "to read as follows" in lowered or "reads as follows" in lowered:

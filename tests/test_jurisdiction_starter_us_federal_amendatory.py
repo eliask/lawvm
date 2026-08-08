@@ -3579,6 +3579,45 @@ def test_real_pl116_283_excerpt_lowers_redesignation_without_respectively_comma(
     assert all(op.witness_rule_id == RULE_REDESIGNATE_RANGE for op in ops)
 
 
+def test_real_pl116_283_heading_amendment_ignores_historical_redesignated_context():
+    # Exact USLM excerpt from PL 116-283 §1836(c). ``redesignated`` describes
+    # the section's prior lineage; the operative action is amend-to-read, not a
+    # RENUMBER of section 3861.
+    report = lower_plaw_amendatory(
+        _read("PLAW-116publ283-s1836c.xml"),
+        proof_title="10",
+    )
+    instr = next(
+        i for i in report.instructions if i.instruction_id.endswith("/s1836/c")
+    )
+    assert instr.action == "amend_to_read"
+    assert instr.instruction_status == us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.operation.action is StructuralAction.REPLACE
+    assert str(instr.operation.target) == "title:10/section:3861"
+
+
+def test_historical_redesignated_context_does_not_hijack_add_at_end_family():
+    # ``redesignated`` is a lineage qualifier; the typed ``add`` action owns
+    # this instruction and must not be routed into the redesignation parser.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s4811">Section 4811 of title 10, United '
+        'States Code</ref>, as transferred and redesignated by subsection (b), '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="add">adding</amendingAction> at the end the following '
+        'new subsection:<quotedContent><subsection><num value="c">“(c) </num>'
+        '<content>Guidance.</content></subsection></quotedContent>.</content>'
+        '</section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.action == "add_at_end"
+    assert instr.witness_rule_id == RULE_ADD_AT_END
+    assert instr.operation is not None
+    assert instr.operation.action is StructuralAction.INSERT
+
+
 def test_redesignate_with_as_so_redesignated_by_provenance_lowers_normally():
     # 'redesignating paragraph (8), as so redesignated by section 221, as
     # paragraph (9)' — the 'as so redesignated by X' provenance parenthetical
