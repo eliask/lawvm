@@ -87,6 +87,7 @@ from lawvm.uk_legislation.replay_target_lookup import (
     _uk_node_in_target_root,
     _uk_target_address_shape_error,
     _uk_statute_metadata_shape_error,
+    _target_resolution_address_for_node,
 )
 from lawvm.uk_legislation.replay_text_action_apply import UKReplayTextActionApplyMixin
 from lawvm.uk_legislation.replay_text_apply import UKReplayTextApplyMixin
@@ -810,9 +811,13 @@ class UKReplayExecutor(
             address=op.target,
         ):
             return
-        recovery_target = str(
-            LegalAddress(path=physical_path, root=op.target.root)
-        )
+        recovery_target = _target_resolution_address_for_node(
+            self.statute,
+            node,
+            path_resolver=self._tree_path_for_mutable_node,
+            root_selector=op.target.root,
+            source_address=op.target,
+        ) or str(LegalAddress(path=physical_path, root=op.target.root))
         _append_uk_replay_adjudication(
             self.adjudications_out,
             kind=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
@@ -862,7 +867,13 @@ class UKReplayExecutor(
             address=target,
         ):
             return
-        recovery_target = str(LegalAddress(path=physical_path, root=target.root))
+        recovery_target = _target_resolution_address_for_node(
+            self.statute,
+            parent,
+            path_resolver=self._tree_path_for_mutable_node,
+            root_selector=target.root,
+            source_address=target,
+        ) or str(LegalAddress(path=physical_path, root=target.root))
         _append_uk_replay_adjudication(
             self.adjudications_out,
             kind=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
