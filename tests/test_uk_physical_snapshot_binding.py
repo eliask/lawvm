@@ -226,6 +226,7 @@ def test_production_snapshot_preserves_duplicate_section_ordinal() -> None:
         ),
         payload=_section("1", "changed"),
         source=_source(),
+        group_id="replace-duplicate-group",
     )
     snapshots: list[LegalOperation] = []
 
@@ -246,6 +247,20 @@ def test_production_snapshot_preserves_duplicate_section_ordinal() -> None:
     assert snapshots[0].payload is not None
     assert snapshots[0].payload.text == "changed"
 
+    timelines = compile_timelines(
+        base,
+        snapshots,
+        base_date="2000-01-01",
+        temporal_events=_uk_temporal_events_from_ops(
+            snapshots,
+            target_statute="ukpga/2000/1",
+        ),
+    )
+    materialized = materialize_pit(timelines, "2021-01-01", base=base)
+    assert [
+        child.text for child in materialized.body.children[0].children
+    ] == ["first", "changed"]
+
 
 def test_production_snapshot_preserves_duplicate_body_section_ordinal() -> None:
     """An unwrapped duplicate leaf keeps its ordinal in the top snapshot."""
@@ -265,6 +280,7 @@ def test_production_snapshot_preserves_duplicate_body_section_ordinal() -> None:
         target=LegalAddress(path=(("section", "1"),), ordinals=((0, 2),)),
         payload=_section("1", "changed"),
         source=_source(),
+        group_id="replace-body-duplicate-group",
     )
     snapshots: list[LegalOperation] = []
 
@@ -281,6 +297,21 @@ def test_production_snapshot_preserves_duplicate_body_section_ordinal() -> None:
     assert snapshots[0].target == operation.target
     assert snapshots[0].payload is not None
     assert snapshots[0].payload.text == "changed"
+
+    timelines = compile_timelines(
+        base,
+        snapshots,
+        base_date="2000-01-01",
+        temporal_events=_uk_temporal_events_from_ops(
+            snapshots,
+            target_statute="ukpga/2000/1",
+        ),
+    )
+    materialized = materialize_pit(timelines, "2021-01-01", base=base)
+    assert [child.text for child in materialized.body.children] == [
+        "first",
+        "changed",
+    ]
 
 
 def test_ambiguous_physical_roots_do_not_choose_by_iteration_order() -> None:

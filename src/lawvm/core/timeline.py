@@ -45,6 +45,7 @@ from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import StructuralAction, is_text_patch_replace
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.statute_facets import is_statute_title_address, statute_title_address
+from lawvm.core.statute_tree_paths import STATUTE_SUPPLEMENTS_ROOT_LABEL
 from lawvm.core.temporal import TemporalEvent
 from lawvm.core.timeline_addresses import (
     STRUCTURAL_RENUMBER_SNAPSHOT_ATTR,
@@ -118,6 +119,7 @@ from lawvm.core.timeline_temporal_events import (
     temporal_overrides_for_op as _temporal_overrides_for_op,
 )
 from lawvm.core.text_split import apply_text_split
+from lawvm.core.tree_ops import resolve_with_ordinals
 from lawvm.core.commencement_totality_audit import (
     assert_selected_effect_totality,
 )
@@ -507,6 +509,38 @@ def compile_timelines(
             return t
         return None
 
+    def _base_target_exists(target: LegalAddress) -> bool:
+        """Prove an ordinal-bearing target names one node in the base forest.
+
+        Base seeding intentionally keeps the legacy label-only address index;
+        duplicate labels therefore cannot provide an exact key for a sparse
+        ordinal address.  This proof walks the selected statute compartment
+        with the typed ordinal resolver instead of treating a label match (or
+        iteration order) as authority.  Unknown roots remain unresolved.
+        """
+
+        if not target.path or not target.ordinals:
+            return False
+        if target.root is None:
+            root = base.body
+        elif target.root == STATUTE_SUPPLEMENTS_ROOT_LABEL:
+            root = IRNode(
+                kind=IRNodeKind.BODY,
+                label=STATUTE_SUPPLEMENTS_ROOT_LABEL,
+                children=base.supplements,
+            )
+        else:
+            return False
+        normalized_target = _norm_addr(target)
+        return (
+            resolve_with_ordinals(
+                root,
+                normalized_target.path,
+                dict(normalized_target.ordinals),
+            )
+            is not None
+        )
+
     def _seed_payload_descendants(
         root_address: LegalAddress,
         payload: IRNode | None,
@@ -672,9 +706,11 @@ def compile_timelines(
         def _resolve_relative_path(
             content: IRNode,
             relative_path: Tuple[Tuple[str, str], ...],
+            *,
+            parent_depth: int,
         ) -> IRNode | None:
             node = content
-            for kind_name, label in relative_path:
+            for relative_index, (kind_name, label) in enumerate(relative_path):
                 matches = tuple(
                     candidate
                     for candidate in node.children
@@ -687,6 +723,14 @@ def compile_timelines(
                         or (candidate.label is None and not label)
                     )
                 )
+                ordinal = target.ordinal_at(
+                    parent_depth + relative_index
+                )
+                if ordinal is not None:
+                    if ordinal > len(matches):
+                        return None
+                    node = matches[ordinal - 1]
+                    continue
                 if len(matches) != 1:
                     return None
                 node = matches[0]
@@ -694,15 +738,17 @@ def compile_timelines(
 
         parent = target.parent()
         while parent is not None:
-            parent_timeline = timelines.get(parent)
+            parent_address = parent
+            parent_timeline = timelines.get(parent_address)
             if parent_timeline is None:
-                parent = parent.parent()
+                parent = parent_address.parent()
                 continue
             parent_active = _select_active_cached(parent_timeline, effective).version
             if parent_active is not None and parent_active.content is not None:
                 resolved = _resolve_relative_path(
                     parent_active.content,
-                    target.path[len(parent.path) :],
+                    target.path[len(parent_address.path) :],
+                    parent_depth=len(parent_address.path),
                 )
                 if resolved is not None:
                     return dc_replace(
@@ -1686,6 +1732,11 @@ def compile_timelines(
             op.action in (StructuralAction.REPLACE, StructuralAction.HEADING_REPLACE)
             or is_text_patch_replace(op)
         ):
+            if _base_target_exists(op.target):
+                # The base forest proves the exact sparse ordinal slot; retain
+                # that identity as a timeline key instead of collapsing it to
+                # the legacy label-only address.
+                target = _norm_addr(op.target)
             if _active_ancestor_contains_target(op.target, effective):
                 target = op.target
             elif op.action is StructuralAction.REPLACE:
