@@ -2803,3 +2803,16 @@ production compiler guard-liveness, and the full UK schedule/action shard
 exercise the boundary.  The full UK shard still exposes the pre-existing
 incomplete ``ukpga/1961/33`` feed-generation miss tests; those are owned by the
 page-certificate frontier, not this parser change.
+
+### v221 explicit UK address roots survive canonicalization (2026-08-08)
+
+UK address canonicalization now preserves an explicit ``root`` selector even
+when the path is schedule-shaped or otherwise inconsistent.  Only a rootless
+legacy schedule receives the migration stamp ``root="supplements"``; an
+explicit ``body`` or unknown root is retained so the replay root firewall can
+reject it with ``root_path_mismatch_body_schedule`` or
+``root_unknown_for_uk_statute`` instead of silently rerouting to the schedule
+compartment.  The production replay regression canonicalizes an explicit body
+schedule target, proves the statute is unchanged, and asserts the typed
+root-mismatch adjudication; rootless schedules retain their existing
+supplements routing.
