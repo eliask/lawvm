@@ -2878,3 +2878,15 @@ duplicate-label witness from being discarded while the diagnostic is being
 constructed. The focused replay/write-receipt regressions remain green; the
 broader secondary `LegalAddress` constructor inventory is still tracked as an
 open totality item.
+
+### v227 replay and lowering refinements preserve address metadata (2026-08-08)
+
+The remaining high-traffic UK refiners now carry complete address metadata
+through invariant-scope lookup, replace/renumber recovery, source-text target
+rebound, insertion-anchor construction, metadata destination correction,
+enacted schedule-row refinement, and whole-Act snapshot emission. Leaf
+replacement filters obsolete leaf ordinals while preserving ancestor
+witnesses; schedule-derived evidence remains explicitly supplements-rooted.
+This closes several rootless side-channel paths without widening target scope;
+the constructor inventory remains a live audit until every remaining
+path-derived carrier is classified.
