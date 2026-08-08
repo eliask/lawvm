@@ -104,6 +104,35 @@ def test_forest_root_is_reserved_for_the_synthetic_whole_statute_coordinate() ->
         root_statute_tree_path((), root=STATUTE_FOREST_ROOT_LABEL)
 
 
+def test_apply_seam_rejects_forest_root_before_boundary_projection() -> None:
+    """The production full-statute seam must not alias an explicit forest root."""
+    before = _statute()
+    op = LegalOperation(
+        op_id="forest-root-production",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(("section", "1"),),
+            root=STATUTE_FOREST_ROOT_LABEL,
+        ),
+        payload=_section("1", "replacement"),
+    )
+
+    def materialize(state: IRStatute, _op: LegalOperation) -> MaterializeResult[IRStatute]:
+        return MaterializeResult(
+            new_state=dc_replace(state, body=dc_replace(state.body, text="changed"))
+        )
+
+    with pytest.raises(ValueError, match="reserved.*whole-statute"):
+        apply_op(
+            before,
+            op,
+            provenance=None,
+            profile=_profile(materialize),
+            source_statute=before.statute_id,
+        )
+
+
 def test_schedule_replace_lands_with_rooted_receipt() -> None:
     before = _statute()
 
