@@ -799,6 +799,13 @@ _US_RULE_SPECS: Dict[str, str] = {
         "The dry-run keeps the source-authorized strike and classifies the retained "
         "oracle phrase as oracle_suspect rather than suppressing the operation."
     ),
+    "us_dry_run_residual_oracle_cross_reference_rekey": (
+        "Contradiction: an active source operation explicitly witnesses a USC section "
+        "reference rekey (for example, section 2432 to section 4351), while a separate "
+        "source-faithful section retains the old reference and the OLRC after-edition "
+        "renders the rekey editorially. The dry-run keeps the enacted text and types "
+        "the oracle-only cross-reference projection as oracle_suspect."
+    ),
     "us_dry_run_surface_not_effect_execution_authorization": (
         "Invariant: the dry-run surface never authorizes actual replay — the gate is "
         "always closed (effect_execution_authorization is False)."
@@ -1217,6 +1224,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_dry_run_residual_source_truncated_payload": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_olrc_grammar_cleanup": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_retained_title_scope_strike": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_cross_reference_rekey": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_recovered_bare_leaf_target_via_unique_suffix_match": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_recovered_subsection_target_via_case_normalized_label": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_recovered_text_anchor_article_variant": US_CONFIDENCE_HEURISTIC,

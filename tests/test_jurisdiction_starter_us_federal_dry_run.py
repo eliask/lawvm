@@ -59,6 +59,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_REFUSED_DEFERRED_OP_NOT_YET_EFFECTIVE_RULE_ID,
     US_DRY_RUN_DEFERRED_OP_INFLATED_AS_MISSING_SOURCE_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID,
     US_DRY_RUN_RESIDUAL_OLRC_GRAMMAR_CLEANUP_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_TITLE_SCOPE_STRIKE_RULE_ID,
     US_DRY_RUN_RESIDUAL_SOURCE_TRUNCATED_PAYLOAD_RULE_ID,
@@ -2656,6 +2657,17 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
         for refusal in report.refusals
     )
 
+    # PL 117-81 §1702(k)(3)(A) supplies an explicit source witness for the
+    # codification rekey ``section 2432`` -> ``section 4351``.  §1734 itself
+    # retains the enacted old reference, while OLRC projects the rekey into the
+    # 2022 edition.  This is an oracle-only cross-reference residual, not a
+    # license to rewrite the source-faithful materialization.
+    cross_reference_row = {item.section_key: item for item in report.rows}["10:1734"]
+    assert cross_reference_row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert cross_reference_row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID
+    assert "section 2432" in cross_reference_row.materialized_text
+    assert "section 4351" in cross_reference_row.oracle_text
+
     # The same window carries an occupied-destination chain in §619: source
     # paragraphs (4) and (5) are mapped to (5) and (6), respectively. The live
     # crosswalk must not overwrite the original paragraph (5), and the complete
@@ -5196,6 +5208,124 @@ def test_olrc_grammar_cleanup_after_clause_deletion_is_oracle_suspect(
     negative_row = negative.rows[0]
     assert negative_row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
     assert negative_row.disposition == DISPOSITION_LAWVM_WRONG
+
+
+def test_source_witnessed_cross_reference_rekey_is_oracle_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The source mapping operation on section 41 is a typed witness, not a
+    # comparison guess.  A separate section 40 retains the old reference in its
+    # enacted text while the oracle carries the mapped reference.
+    def _htm(section40: str, section41: str) -> bytes:
+        bodies = []
+        for number, body in (("40", section40), ("41", section41)):
+            bodies.append(
+                f"<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. {number} -->"
+                f'<!-- field-start:head --><h3 class="section-head">&sect;{number}. Test</h3>'
+                "<!-- field-end:head --><!-- field-start:statute -->"
+                f'<p class="statutory-body">{body}</p>'
+                "<!-- field-end:statute -->"
+            )
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body>"
+            + "<div>"
+            + "".join(bodies)
+            + "</div>"
+            + "</body></html>"
+        ).encode("utf-8")
+
+    source = OperationSource(statute_id="PL 99-400", enacted="2023-01-01")
+    state_op = LegalOperation(
+        op_id="PL 99-400#state",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "40"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="state", occurrence=1),
+            replacement="State",
+        ),
+        source=source,
+    )
+    mapping_op = LegalOperation(
+        op_id="PL 99-400#section-rekey",
+        sequence=2,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "41"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="section 2432", occurrence=1),
+            replacement="section 4351",
+        ),
+        source=source,
+    )
+
+    class _Report:
+        enacted = "2023-01-01"
+        instructions = ()
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (state_op, mapping_op)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    before = _htm(
+        "The agency uses section 2432 of this title in its existing state.",
+        "The agency uses section 2432 of this title.",
+    )
+    after = _htm(
+        "The agency uses section 4351 of this title in its existing State.",
+        "The agency uses section 4351 of this title.",
+    )
+    report = build_us_dry_run(
+        before_htm=before,
+        after_htm=after,
+        plaw_blobs={"PL 99-400": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    rows = {row.section_key: row for row in report.rows}
+    assert rows["99:40"].disposition == DISPOSITION_ORACLE_SUSPECT
+    assert rows["99:40"].rule_id == US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID
+    assert "section 2432" in rows["99:40"].materialized_text
+    assert rows["99:41"].row_status == USDryRunRowStatus.AGREE
+
+    # A different oracle reference is not explained by the witnessed mapping and
+    # remains billable as a normal materialization mismatch.
+    bad_after = _htm(
+        "The agency uses section 9999 of this title in its existing State.",
+        "The agency uses section 4351 of this title.",
+    )
+    negative = build_us_dry_run(
+        before_htm=before,
+        after_htm=bad_after,
+        plaw_blobs={"PL 99-400": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+    # A section-label prefix is not the witnessed reference: ``section 2432a``
+    # must not be rewritten or laundered through the rekey classifier.
+    suffix_negative = build_us_dry_run(
+        before_htm=before,
+        after_htm=_htm(
+            "The agency uses section 2432a of this title in its existing State.",
+            "The agency uses section 4351 of this title.",
+        ),
+        plaw_blobs={"PL 99-400": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert suffix_negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert suffix_negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
 
 
 # ---------------------------------------------------------------------------

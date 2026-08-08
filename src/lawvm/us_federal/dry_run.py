@@ -208,6 +208,15 @@ US_DRY_RUN_RESIDUAL_OLRC_GRAMMAR_CLEANUP_RULE_ID = (
 US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_TITLE_SCOPE_STRIKE_RULE_ID = (
     "us_dry_run_residual_oracle_retained_title_scope_strike"
 )
+# A source-owned conforming amendment explicitly rekeys a USC section reference
+# (for example ``section 2432`` -> ``section 4351``).  When the same active window
+# leaves that old reference in a source-faithful section while the OLRC after-edition
+# carries the rekeyed reference, classify the comparison gap as an oracle editorial
+# cross-reference projection.  The projection is comparison-only: it never rewrites
+# materialized text or grants replay authority.
+US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID = (
+    "us_dry_run_residual_oracle_cross_reference_rekey"
+)
 # The USC annual edition's source tree does not expose the structural level the
 # amendment names: the target level is absent from the parsed section (e.g. a
 # non-positive-law title that omits subsection/paragraph markers but renders
@@ -659,6 +668,100 @@ def _norm_olrc_grammar_cleanup(text: str) -> str:
         "issue a certificate correcting such error",
     )
     return _norm_editorial(respaced)
+
+
+_SECTION_REFERENCE_REKEY_RE = re.compile(
+    r"\bsection\s+(?P<label>\d+[A-Za-z]?)\b",
+    re.IGNORECASE,
+)
+
+
+def _cross_reference_rekey_pairs(
+    operations: Iterable[LegalOperation],
+) -> tuple[tuple[str, str], ...]:
+    """Collect exact source-witnessed ``section N`` -> ``section M`` rekeys.
+
+    Only a typed text-patch selector/replacement whose COMPLETE operands are one
+    section reference is admitted.  A broad payload containing references is not a
+    mapping witness and stays out of this comparison projection.
+    """
+    pairs: list[tuple[str, str]] = []
+    for operation in operations:
+        patch = operation.text_patch
+        if patch is None or patch.replacement is None:
+            continue
+        old_match = _SECTION_REFERENCE_REKEY_RE.fullmatch(
+            patch.selector.match_text.strip()
+        )
+        new_match = _SECTION_REFERENCE_REKEY_RE.fullmatch(patch.replacement.strip())
+        if old_match is None or new_match is None:
+            continue
+        old_ref = old_match.group(0)
+        new_ref = new_match.group(0)
+        if old_ref.casefold() == new_ref.casefold():
+            continue
+        pair = (old_ref, new_ref)
+        if pair not in pairs:
+            pairs.append(pair)
+    return tuple(pairs)
+
+
+def _replace_case_insensitive_section_reference(
+    text: str,
+    old: str,
+    new: str,
+) -> tuple[str, bool]:
+    """Replace exact section-reference tokens without per-row regex compilation.
+
+    Matching through the shared bounded recognizer prevents ``section 2432`` from
+    being treated as a prefix of ``section 2432a``.  Only case differences are
+    tolerated; the source witness and projection must otherwise carry the same
+    reference surface.
+    """
+    old_folded = old.casefold()
+    matches = [
+        match
+        for match in _SECTION_REFERENCE_REKEY_RE.finditer(text)
+        if match.group(0).casefold() == old_folded
+    ]
+    if not matches:
+        return text, False
+    pieces: list[str] = []
+    cursor = 0
+    for match in matches:
+        pieces.append(text[cursor : match.start()])
+        pieces.append(new)
+        cursor = match.end()
+    pieces.append(text[cursor:])
+    return "".join(pieces), True
+
+
+def _has_oracle_cross_reference_rekey(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle_text: str,
+    pairs: tuple[tuple[str, str], ...],
+) -> bool:
+    """True when a live source mapping explains an oracle-only reference rekey."""
+    if not before_text or not materialized or not oracle_text or not pairs:
+        return False
+    projected = materialized
+    witnessed = False
+    for old_ref, new_ref in pairs:
+        if new_ref.casefold() not in oracle_text.casefold():
+            continue
+        before_projected, before_has_old = _replace_case_insensitive_section_reference(
+            before_text, old_ref, new_ref
+        )
+        projected, materialized_has_old = _replace_case_insensitive_section_reference(
+            projected, old_ref, new_ref
+        )
+        if before_has_old and materialized_has_old and before_projected != before_text:
+            witnessed = True
+    if not witnessed or projected == materialized:
+        return False
+    return _norm_editorial(projected) == _norm_editorial(oracle_text)
 
 
 def _has_olrc_grammar_cleanup(
@@ -4468,6 +4571,10 @@ def build_us_dry_run(
         for operation in ordered_result.ops
         if _op_not_yet_in_force(operation) is None
     )
+    # Source-owned conforming rekeys are comparison witnesses only.  Keep the
+    # map limited to active operations so a future-effective mapping cannot
+    # explain an earlier after-edition oracle.
+    cross_reference_rekeys = _cross_reference_rekey_pairs(active_ops)
     conflicting_insert_groups = _conflicting_whole_section_insert_groups(
         active_ops, title=title
     )
@@ -4975,6 +5082,34 @@ def build_us_dry_run(
                     section_key=section_key,
                     row_status=USDryRunRowStatus.RESIDUAL,
                     rule_id=US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_TITLE_SCOPE_STRIKE_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif _has_oracle_cross_reference_rekey(
+            before_text=before_text,
+            materialized=materialized,
+            oracle_text=oracle_text,
+            pairs=cross_reference_rekeys,
+        ):
+            # An active source operation explicitly witnesses the old->new USC
+            # reference mapping, but this section itself carries the old reference
+            # because the enacted text did not amend it.  The OLRC after-edition
+            # applied the same codification rekey editorially; keep our source-faithful
+            # materialization and classify the oracle projection only.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID,
                     disposition=DISPOSITION_ORACLE_SUSPECT,
                     match_text=row_match,
                     replacement=row_replacement,
