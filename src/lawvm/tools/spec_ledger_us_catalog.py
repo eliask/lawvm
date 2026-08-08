@@ -272,6 +272,13 @@ _US_RULE_SPECS: Dict[str, str] = {
         "the typed pair parser lowers the named labels while preserving this "
         "normalization witness."
     ),
+    "us_amend_redesignate_compound_chain": (
+        "A two-stage redesignation chain first relabels one paired sibling list "
+        "and then relabels an equal-sized child list under the first destination "
+        "named by a singular `of such <kind> (label)` context; the typed parser "
+        "emits one nested RENUMBER per explicit pair and refuses mismatched or "
+        "plural parent scopes."
+    ),
     "us_amend_redesignate_range_cross_kind": (
         "A 'redesignating <range> as <range>' instruction whose from/to kinds "
         "differ (e.g. paragraphs (1)-(6) as subparagraphs (A)-(F), or the "
@@ -1030,6 +1037,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_redesignate_pairs": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_explicit_parent_context": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_operand_descriptor": US_CONFIDENCE_HEURISTIC,
+    "us_amend_redesignate_compound_chain": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_table": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_range_roman": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_section": US_CONFIDENCE_HEURISTIC,

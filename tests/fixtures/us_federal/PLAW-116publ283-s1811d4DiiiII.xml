@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pLaw xmlns="http://schemas.gpo.gov/xml/uslm"
+      xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <meta>
+    <dc:title>National Defense Authorization Act for Fiscal Year 2021</dc:title>
+    <docNumber>283</docNumber>
+    <approvedDate>2021-01-01</approvedDate>
+    <congress>116</congress>
+  </meta>
+  <main>
+    <section identifier="/us/pl/116/283/dA/tXVIII/stB/s1811">
+      <num value="1811">SEC. 1811. </num>
+      <paragraph identifier="/us/pl/116/283/dA/tXVIII/stB/s1811/d/4">
+        <num value="4">(4) </num>
+        <chapeau>In paragraph (1), as designated by clause (i), of
+          <ref href="/us/usc/t10/s2304">section 2304 of title 10, United States Code</ref>
+          is amended—</chapeau>
+        <subparagraph identifier="/us/pl/116/283/dA/tXVIII/stB/s1811/d/4/D">
+          <num value="D">(D) </num>
+          <clause identifier="/us/pl/116/283/dA/tXVIII/stB/s1811/d/4/D/iii">
+            <num value="iii">(iii) </num>
+            <chapeau>in paragraph (1), as designated by clause (i)—</chapeau>
+            <subclause identifier="/us/pl/116/283/dA/tXVIII/stB/s1811/d/4/D/iii/II">
+              <num value="II">(II) </num>
+              <content>by <amendingAction type="redesignate">redesignating</amendingAction> clauses (i) and (ii) as subparagraphs (A) and (B), respectively, <amendingAction type="redesignate">redesignating</amendingAction> subclauses (I) and (II) of such subparagraph (A) as clauses (i) and (ii), respectively, and moving such subparagraphs two ems to the right.</content>
+            </subclause>
+          </clause>
+        </subparagraph>
+      </paragraph>
+    </section>
+  </main>
+</pLaw>

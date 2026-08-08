@@ -171,6 +171,14 @@ RULE_REDESIGNATE_EXPLICIT_PARENT_CONTEXT = "us_amend_redesignate_explicit_parent
 # members but do not change their legal labels.  The normalizer is exact and
 # bounded; unrelated parentheticals remain part of the residual.
 RULE_REDESIGNATE_OPERAND_DESCRIPTOR = "us_amend_redesignate_operand_descriptor"
+# A compound redesignation chain contains two independently paired relabels in
+# one instruction: the first relabel establishes a new parent and the second
+# relabel acts on children of that newly named parent (for example, clauses
+# (i)/(ii) -> subparagraphs (A)/(B), then subclauses (I)/(II) of subparagraph
+# (A) -> clauses (i)/(ii)).  The parser emits one RENUMBER per explicit pair and
+# refuses the chain unless the singular ``such <kind> (label)`` parent agrees
+# with the first destination.
+RULE_REDESIGNATE_COMPOUND_CHAIN = "us_amend_redesignate_compound_chain"
 # 'redesignating section 311 as section 312' — a single section-level renumber.
 # Section labels are bare numerals (no parentheses), unlike
 # subsection/paragraph/... labels which carry parens. Source witness: PL 108-177
@@ -3565,6 +3573,17 @@ _REDESIGNATE_OPERAND_DESCRIPTOR_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.redesignate_operand_descriptor",
 )
+_REDESIGNATE_COMPOUND_CHAIN_SPLIT_RE = compile_classifier_regex(
+    r",\s+redesignating\s+",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_compound_chain_split",
+)
+_REDESIGNATE_SUCH_PARENT_RE = compile_classifier_regex(
+    rf"\s+of\s+such\s+(?P<kind>{_KIND_WORDS})\s+"
+    r"\((?P<label>[0-9A-Za-z]+)\)",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_such_parent",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -4359,6 +4378,57 @@ def _strip_redesignate_operand_descriptors(raw_text: str) -> str:
     """Remove bounded ``(relating to ...)`` labels from redesignation operands."""
 
     return _REDESIGNATE_OPERAND_DESCRIPTOR_RE.sub(" ", raw_text)
+
+
+def _redesignate_compound_chain(
+    raw_text: str, target: LegalAddress
+) -> tuple[tuple[LegalAddress, LegalAddress], ...] | None:
+    """Parse one explicit two-stage redesignation chain.
+
+    The first paired relabel is parsed at the resolved target.  The second
+    paired relabel must name exactly one ``of such <kind> (label)`` parent, and
+    that parent must be the first destination from the first relabel.  Removing
+    only that typed context makes the second parser run at the newly-created
+    parent without broadening it to a sibling or to the enclosing section.
+
+    This deliberately admits the witnessed chain shape only after all ordinary
+    single-stage recognizers miss.  Missing, plural, or mismatched parent
+    context remains a typed residual instead of being split into guessed ops.
+    """
+    normalized = _strip_indenting_suffix(raw_text)
+    split_matches = tuple(_REDESIGNATE_COMPOUND_CHAIN_SPLIT_RE.finditer(normalized))
+    if len(split_matches) != 1:
+        return None
+    split = split_matches[0]
+    first_text = normalized[: split.start()].rstrip()
+    second_text = "redesignating " + normalized[split.end() :].lstrip()
+    first_pairs = _redesignate_pairs(first_text, target)
+    if first_pairs is None or len(first_pairs) < 2:
+        return None
+
+    parent_matches = tuple(_REDESIGNATE_SUCH_PARENT_RE.finditer(second_text))
+    if len(parent_matches) != 1:
+        return None
+    parent_match = parent_matches[0]
+    if not second_text[parent_match.end() :].lstrip().startswith("as "):
+        return None
+    parent = (
+        parent_match.group("kind").lower(),
+        parent_match.group("label"),
+    )
+    first_destination = first_pairs[0][1]
+    if not first_destination.path or first_destination.path[-1] != parent:
+        return None
+
+    second_text = (
+        second_text[: parent_match.start()]
+        + " "
+        + second_text[parent_match.end() :]
+    )
+    second_pairs = _redesignate_pairs(second_text, first_destination)
+    if second_pairs is None or len(second_pairs) != len(first_pairs):
+        return None
+    return (*first_pairs, *second_pairs)
 
 
 def _redesignate_pairs(raw_text: str, target: LegalAddress) -> tuple[tuple[LegalAddress, LegalAddress], ...] | None:
@@ -6289,6 +6359,19 @@ def _lower_instruction(
             )
             else _redesignate_multi_kind_pairs(redesignate_text, address)
         )
+        compound_chain_pairs = (
+            None
+            if (
+                pair is not None
+                or section_pairs is not None
+                or chapter_pair is not None
+                or such_pair is not None
+                or range_pairs is not None
+                or pair_list is not None
+                or multi_kind_pairs is not None
+            )
+            else _redesignate_compound_chain(redesignate_text, address)
+        )
         explicit_context_used = False
         descriptor_used = False
         if (
@@ -6299,6 +6382,7 @@ def _lower_instruction(
             and range_pairs is None
             and pair_list is None
             and multi_kind_pairs is None
+            and compound_chain_pairs is None
         ):
             explicit_context = _explicit_redesignate_context(redesignate_text, address)
             if explicit_context is not None:
@@ -6471,6 +6555,28 @@ def _lower_instruction(
                 else:
                     extra_ops.append(node_op)
             witness_rule_id = RULE_REDESIGNATE_MULTI_KIND_PAIRS
+        elif compound_chain_pairs is not None:
+            # A two-stage chain first relabels a pair of siblings and then
+            # relabels an equal-sized pair of children under the first new
+            # parent.  The chain recognizer has already validated the singular
+            # ``such <kind> (label)`` context and emits all four explicit
+            # RENUMBERs with their nested destinations intact.
+            for idx, (from_addr, to_addr) in enumerate(compound_chain_pairs):
+                node_op = LegalOperation(
+                    op_id=f"{instruction_id}#c{idx}",
+                    sequence=sequence,
+                    action=StructuralAction.RENUMBER,
+                    target=from_addr,
+                    destination=to_addr,
+                    source=source,
+                    witness_rule_id=RULE_REDESIGNATE_COMPOUND_CHAIN,
+                    provenance_tags=("us_amendatory", f"target_resolution:{resolution_status}", *_metadata_provenance),
+                )
+                if op is None:
+                    op = node_op
+                else:
+                    extra_ops.append(node_op)
+            witness_rule_id = RULE_REDESIGNATE_COMPOUND_CHAIN
         elif table_redesignate_pairs:
             # 'redesignating the sections as described in the table' — the
             # (before, after) section-number pairs come from a sibling

@@ -1552,6 +1552,8 @@ class TestAdversarialTimingUSAmendatoryFamily:
             _REDESIGNATE_DESIGNATION_CONTEXT_RE,
             _REDESIGNATE_EXPLICIT_PARENT_RE,
             _REDESIGNATE_OPERAND_DESCRIPTOR_RE,
+            _REDESIGNATE_COMPOUND_CHAIN_SPLIT_RE,
+            _REDESIGNATE_SUCH_PARENT_RE,
         )
 
         # These residual-shape recognizers run only after the ordinary
@@ -1568,6 +1570,8 @@ class TestAdversarialTimingUSAmendatoryFamily:
                 _REDESIGNATE_OPERAND_DESCRIPTOR_RE,
                 " (relating to limitations on subcontracting)",
             ),
+            (_REDESIGNATE_COMPOUND_CHAIN_SPLIT_RE, ", redesignating "),
+            (_REDESIGNATE_SUCH_PARENT_RE, " of such subparagraph (A)"),
         )
         for regex, fragment in cases:
             text = "redesignating " + "x" * 5000 + fragment + "x" * 5000

@@ -46,6 +46,7 @@ from lawvm.us_federal.amendatory import (
     RULE_REDESIGNATE_PAIRS,
     RULE_REDESIGNATE_EXPLICIT_PARENT_CONTEXT,
     RULE_REDESIGNATE_OPERAND_DESCRIPTOR,
+    RULE_REDESIGNATE_COMPOUND_CHAIN,
     RULE_REDESIGNATE_RANGE,
     RULE_REDESIGNATE_RANGE_CROSS_KIND,
     RULE_REDESIGNATE_RANGE_ROMAN,
@@ -3171,6 +3172,75 @@ def test_multi_kind_compound_pairs_lowers_one_renumber_per_pair():
     ])
 
 
+def test_compound_redesignation_chain_lowers_nested_pairs():
+    # The second redesignation is scoped by ``of such subparagraph (A)`` to the
+    # first destination created by the first pair list.  It must not be parsed
+    # as another sibling-level pair list under the enclosing section.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s2304">Section 2304 of title 10, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        "clauses (i) and (ii) as subparagraphs (A) and (B), respectively, "
+        '<amendingAction type="redesignate">redesignating</amendingAction> '
+        "subclauses (I) and (II) of such subparagraph (A) as clauses (i) and (ii), "
+        "respectively, and moving such subparagraphs two ems to the right."
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 4
+    assert [
+        (str(op.target), str(op.destination)) for op in ops
+    ] == [
+        (
+            "title:10/section:2304/clause:i",
+            "title:10/section:2304/subparagraph:A",
+        ),
+        (
+            "title:10/section:2304/clause:ii",
+            "title:10/section:2304/subparagraph:B",
+        ),
+        (
+            "title:10/section:2304/subparagraph:A/subclause:I",
+            "title:10/section:2304/subparagraph:A/clause:i",
+        ),
+        (
+            "title:10/section:2304/subparagraph:A/subclause:II",
+            "title:10/section:2304/subparagraph:A/clause:ii",
+        ),
+    ]
+    assert all(op.witness_rule_id == RULE_REDESIGNATE_COMPOUND_CHAIN for op in ops)
+
+
+@pytest.mark.parametrize(
+    "chain_tail",
+    (
+        "of such subparagraph (B) as clauses (i) and (ii), respectively.",
+        "of such subparagraph (A) as clauses (i), (ii), and (iii), respectively.",
+    ),
+)
+def test_compound_redesignation_chain_rejects_unproven_parent_or_count(chain_tail: str):
+    # A mismatched ``such`` parent and an unequal second list are both
+    # unresolved: accepting either would invent a nested target or a pairing.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s2304">Section 2304 of title 10, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        "clauses (i) and (ii) as subparagraphs (A) and (B), respectively, "
+        '<amendingAction type="redesignate">redesignating</amendingAction> '
+        f"subclauses (I) and (II) {chain_tail}"
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
+
+
 def test_ordinal_prefixed_redesignation_lowers_and_emits_ordinal_dropped_finding():
     # 'redesignating the second paragraph (6) as paragraph (7)' — the ordinal
     # tiebreaker cannot be encoded in LegalAddress positionally, so the lowerer
@@ -3827,6 +3897,45 @@ def test_real_pl116_283_excerpt_lowers_explicit_parent_redesignation_scope():
         RULE_REDESIGNATE_EXPLICIT_PARENT_CONTEXT in op.provenance_tags
         for op in ops
     )
+
+
+def test_real_pl116_283_excerpt_lowers_compound_redesignation_chain():
+    # Exact USLM excerpt from PL 116-283 §1811(d)(4)(D)(iii)(II).  The second
+    # pair list is nested under the first destination ``subparagraph (A)``;
+    # both stages remain four source-faithful RENUMBER operations.
+    report = lower_plaw_amendatory(
+        _read("PLAW-116publ283-s1811d4DiiiII.xml"),
+        proof_title="10",
+    )
+    instr = next(
+        i for i in report.instructions if i.instruction_id.endswith("/s1811/d/4/D/iii/II")
+    )
+    assert instr.instruction_status == us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 4
+    assert [
+        (str(op.target), str(op.destination)) for op in ops
+    ] == [
+        (
+            "title:10/section:2304/paragraph:1/clause:i",
+            "title:10/section:2304/paragraph:1/subparagraph:A",
+        ),
+        (
+            "title:10/section:2304/paragraph:1/clause:ii",
+            "title:10/section:2304/paragraph:1/subparagraph:B",
+        ),
+        (
+            "title:10/section:2304/paragraph:1/subparagraph:A/subclause:I",
+            "title:10/section:2304/paragraph:1/subparagraph:A/clause:i",
+        ),
+        (
+            "title:10/section:2304/paragraph:1/subparagraph:A/subclause:II",
+            "title:10/section:2304/paragraph:1/subparagraph:A/clause:ii",
+        ),
+    ]
+    assert all(op.witness_rule_id == RULE_REDESIGNATE_COMPOUND_CHAIN for op in ops)
 
 
 def test_real_pl116_283_excerpt_lowers_operand_descriptor_redesignation():
