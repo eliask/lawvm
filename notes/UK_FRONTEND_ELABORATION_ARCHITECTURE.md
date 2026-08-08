@@ -2992,3 +2992,17 @@ to a different sibling. Production-path regressions replace the second of
 duplicate body sections and resolve the second of duplicate schedules through
 both rooted and legacy rootless carriers; the full replay/adjudication shard
 (395 tests), full schedule compiler (1,437 tests), and targeted ruff/`ty` pass.
+
+### v237 conserved replay partitions duplicate operation ids positionally (2026-08-08)
+
+The UK conserved replay wrapper previously counted landed writes by `op_id` and
+then assigned that budget back to input order. Because UK lowering legitimately
+reuses an id for sibling legs, a prepare-filtered leg could be reported as
+accepted while a later landed leg received the rejection witness. Preparation
+now carries original input positions through alias normalization and ordering;
+the seam emits one landed boolean per preparation-accepted position; and the
+conserved `FilterResult` joins those positions directly. Duplicate ids remain
+allowed, but no longer act as identity. A production same-id malformed-then-
+landed witness pins the rejected target-carrier receipt and the landed
+replacement; the UK replay/adjudication/apply/receipt/guard set (422 tests),
+full schedule compiler (1,437 tests), and targeted ruff/`ty` pass.
