@@ -58,7 +58,11 @@ from lawvm.finland.language import (
     finlex_language_to_tag,
     language_tag_to_finlex,
 )
-from lawvm.finland.expected_expression import ExpectedExpressionRule, ExpressionExpectationResult
+from lawvm.finland.expected_expression import (
+    ExpectedExpressionRule,
+    ExpectedExpressionStatus,
+    ExpressionExpectationResult,
+)
 
 
 def _work(sid: str = "2004/301") -> LegalWorkRef:
@@ -141,22 +145,20 @@ def test_projection_supported_universe() -> None:
 
 
 @pytest.mark.parametrize(
-    "overrides",
+    "action, targets",
     [
-        {"action": StructuralAction.INSERT},
-        {"target_addresses": ()},
-        {"target_addresses": (LegalAddress(path=(("section", "1"),)), LegalAddress(path=(("section", "2"),)))},
+        (StructuralAction.INSERT, (LegalAddress(path=(("section", "38"),)),)),
+        (StructuralAction.REPLACE, ()),
+        (StructuralAction.REPLACE, (LegalAddress(path=(("section", "1"),)), LegalAddress(path=(("section", "2"),)))),
     ],
 )
-def test_projection_rejects_outside_universe(overrides: dict) -> None:
-    base = {
-        "action": StructuralAction.REPLACE,
-        "affected_work": _work(),
-        "target_addresses": (LegalAddress(path=(("section", "38"),)),),
-    }
-    base.update(overrides)
+def test_projection_rejects_outside_universe(action: StructuralAction, targets: tuple) -> None:
     with pytest.raises(ValueError, match="unsupported_parallel_effect_profile"):
-        ParallelEffectProjectionRC0(**base)
+        ParallelEffectProjectionRC0(
+            action=action,
+            affected_work=_work(),
+            target_addresses=targets,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -300,6 +302,6 @@ def test_policy_rule_requires_explicit_languages() -> None:
     result = ExpressionExpectationResult(
         rule_id="fi.act.2000", work_id="fi:act:688/2012",
         language=LanguageTag(value="sv"), source_role="original",
-        status="expected_and_present",
+        status=ExpectedExpressionStatus.EXPECTED_AND_PRESENT,
     )
-    assert result.status == "expected_and_present"
+    assert result.status is ExpectedExpressionStatus.EXPECTED_AND_PRESENT
