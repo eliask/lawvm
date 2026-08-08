@@ -46,7 +46,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -70,13 +70,14 @@ from lawvm.new_zealand.dry_run import (
     _is_before_tree_dependent_insert_label,
     _leaf_source_kind,
     _leaf_source_label,
+    _is_leading_part_segment,
+    _NON_BODY_SOURCE_ZONES,
     _node_digest,
     _occupancy,
     _parse_archived_version,
     _rebase_replacement_root,
     _replayable_repeal_rows,
     _replayable_text_replace_rows,
-    _resolve_target_nodes,
     _schedule_indirection_cache,
     _source_path_for_address,
     _source_path_for_tree_path,
@@ -817,6 +818,68 @@ class _EvolvingTree:
     """
 
     document: NZSourceDocument
+    _node_index_cache: dict[tuple[str, ...], NZSourceNode] = field(
+        init=False, repr=False
+    )
+    _duplicate_nodes_by_path: dict[tuple[str, ...], tuple[NZSourceNode, ...]] = field(
+        init=False, repr=False
+    )
+    _leading_part_nodes_by_suffix: dict[tuple[str, ...], NZSourceNode] = field(
+        init=False, repr=False
+    )
+    _duplicate_leading_part_nodes_by_suffix: dict[
+        tuple[str, ...], tuple[NZSourceNode, ...]
+    ] = field(
+        init=False, repr=False
+    )
+
+    def __post_init__(self) -> None:
+        self._rebuild_indexes()
+
+    def _rebuild_indexes(self) -> None:
+        """Build the current tree's bounded lookup indexes once.
+
+        Every mutation replaces ``document`` and immediately rebuilds these
+        indexes.  The indexes therefore describe exactly one carried tree and
+        never retain an earlier legal state.  Target resolution uses the same
+        exact-path / one-leading-part-wrapper candidates as
+        :func:`lawvm.new_zealand.dry_run._resolve_target_nodes`, while
+        ``node_index`` preserves its first-wins duplicate-path contract.
+        """
+
+        node_index: dict[tuple[str, ...], NZSourceNode] = {}
+        duplicate_nodes: dict[tuple[str, ...], list[NZSourceNode]] = {}
+        leading_part: dict[tuple[str, ...], NZSourceNode] = {}
+        duplicate_leading_part: dict[tuple[str, ...], list[NZSourceNode]] = {}
+        for node in self.document.nodes:
+            first = node_index.get(node.path)
+            if first is not None:
+                duplicates = duplicate_nodes.get(node.path)
+                if duplicates is None:
+                    duplicate_nodes[node.path] = [node]
+                else:
+                    duplicates.append(node)
+            else:
+                node_index[node.path] = node
+            if node.path and _is_leading_part_segment(node.path[0]):
+                suffix = node.path[1:]
+                first = leading_part.get(suffix)
+                if first is not None:
+                    duplicates = duplicate_leading_part.get(suffix)
+                    if duplicates is None:
+                        duplicate_leading_part[suffix] = [node]
+                    else:
+                        duplicates.append(node)
+                else:
+                    leading_part[suffix] = node
+        self._node_index_cache = node_index
+        self._duplicate_nodes_by_path = {
+            path: tuple(nodes) for path, nodes in duplicate_nodes.items()
+        }
+        self._leading_part_nodes_by_suffix = leading_part
+        self._duplicate_leading_part_nodes_by_suffix = {
+            path: tuple(nodes) for path, nodes in duplicate_leading_part.items()
+        }
 
     def _rebuild(self, nodes: list[NZSourceNode]) -> None:
         self.document = NZSourceDocument(
@@ -826,14 +889,30 @@ class _EvolvingTree:
             nodes=tuple(nodes),
             document_history=self.document.document_history,
         )
+        self._rebuild_indexes()
+
+    def target_nodes(self, source_path: tuple[str, ...]) -> tuple[NZSourceNode, ...]:
+        """Resolve live-body nodes at ``source_path`` in the carried tree."""
+
+        matches: list[NZSourceNode] = []
+        exact = self._node_index_cache.get(source_path)
+        if exact is not None:
+            matches.append(exact)
+            matches.extend(self._duplicate_nodes_by_path.get(source_path, ()))
+        leading = self._leading_part_nodes_by_suffix.get(source_path)
+        if leading is not None:
+            matches.append(leading)
+            matches.extend(
+                self._duplicate_leading_part_nodes_by_suffix.get(source_path, ())
+            )
+        return tuple(
+            node for node in matches if node.source_zone not in _NON_BODY_SOURCE_ZONES
+        )
 
     def node_index(self) -> dict[tuple[str, ...], NZSourceNode]:
         # Document order is preserved; on a duplicate path the first wins for
         # lookup (the resolver below enforces exactly-one anyway).
-        index: dict[tuple[str, ...], NZSourceNode] = {}
-        for node in self.document.nodes:
-            index.setdefault(node.path, node)
-        return index
+        return self._node_index_cache
 
     def tombstone(self, target_path: tuple[str, ...]) -> None:
         new_nodes: list[NZSourceNode] = []
@@ -1160,7 +1239,7 @@ def _apply_repeal_op(tree: _EvolvingTree, op: NZChainOp) -> _AppliedOp | NZChain
     assert op.source_path is not None
     if op.target_resolution_status and op.target_resolution_status != "exact_source_path":
         return _skip(SKIP_UNRESOLVED_TARGET, op)
-    matches = _resolve_target_nodes(tree.document, op.source_path)
+    matches = tree.target_nodes(op.source_path)
     if len(matches) == 0:
         # Target not in the carried tree: already baked into the pre-2007 base,
         # removed by an earlier transition, or carry-forward drift. Honest skip.
@@ -1197,7 +1276,7 @@ def _apply_text_replace_op(tree: _EvolvingTree, op: NZChainOp) -> _AppliedOp | N
         return _skip(SKIP_UNEXTRACTABLE, op)
     if op.target_resolution_status and op.target_resolution_status != "exact_source_path":
         return _skip(SKIP_UNRESOLVED_TARGET, op)
-    matches = _resolve_target_nodes(tree.document, op.source_path)
+    matches = tree.target_nodes(op.source_path)
     if len(matches) == 0:
         return _skip(SKIP_TARGET_ABSENT, op)
     if len(matches) > 1:
@@ -1251,7 +1330,7 @@ def _apply_replace_op(
     assert op.source_path is not None
     if not op.amending_work_id or not op.amending_provision_href or archive is None:
         return _skip(SKIP_AMENDING_UNRESOLVED, op)
-    matches = _resolve_target_nodes(tree.document, op.source_path)
+    matches = tree.target_nodes(op.source_path)
     if len(matches) == 0:
         return _skip(SKIP_TARGET_ABSENT, op)
     if len(matches) > 1:
@@ -1466,7 +1545,7 @@ def _apply_insert_op(
     parent_source_path = new_node_source_path[:-1]
 
     # The new node must NOT already be in the carried tree (an insert ADDS it).
-    if len(_resolve_target_nodes(tree.document, new_node_source_path)) > 0:
+    if len(tree.target_nodes(new_node_source_path)) > 0:
         return _skip(SKIP_INSERT_ALREADY_PRESENT, op)
 
     # Family-D closed 2026-06-27: def-term case-fold collision. When the leaf
@@ -1508,7 +1587,7 @@ def _apply_insert_op(
     # Derive the anchor sibling + direction against the CARRIED tree (mirror the
     # dry-run, which derives against the before-tree).
     if is_nested:
-        parent_matches = _resolve_target_nodes(tree.document, parent_source_path)
+        parent_matches = tree.target_nodes(parent_source_path)
         if len(parent_matches) != 1:
             return _skip(SKIP_INSERT_ANCHOR_UNRESOLVED, op)
         resolved_parent_path = parent_matches[0].path
@@ -1533,7 +1612,7 @@ def _apply_insert_op(
         anchor_label, direction = top_anchor
         anchor_source_path = (f"{leaf_kind}:{anchor_label}",)
 
-    anchor_matches = _resolve_target_nodes(tree.document, anchor_source_path)
+    anchor_matches = tree.target_nodes(anchor_source_path)
     if len(anchor_matches) != 1:
         return _skip(SKIP_INSERT_ANCHOR_UNRESOLVED, op)
     anchor_node = anchor_matches[0]
@@ -1694,7 +1773,12 @@ def _stable_path(path: tuple[str, ...]) -> tuple[str, ...]:
 def _stable_text_index(document: NZSourceDocument) -> dict[tuple[str, ...], list[NZSourceNode]]:
     index: dict[tuple[str, ...], list[NZSourceNode]] = {}
     for node in document.nodes:
-        index.setdefault(_stable_path(node.path), []).append(node)
+        key = _stable_path(node.path)
+        bucket = index.get(key)
+        if bucket is None:
+            index[key] = [node]
+        else:
+            bucket.append(node)
     return index
 
 
@@ -1711,6 +1795,7 @@ def _cleaned_node_similarity_text(node: NZSourceNode) -> str:
 
 
 _CleanedNodeSimilarityKey = tuple[str, str, str]
+_NodeTextIndex = dict[tuple[str, ...], NZSourceNode]
 
 
 def _cached_cleaned_node_similarity_text(
@@ -1751,7 +1836,11 @@ def _cached_section_similarity_cleaned(
     cached = cache.get(key)
     if cached is not None:
         return cached
-    score = section_similarity_cleaned(lhs, rhs)
+    # Exact equality is a common chain-replay case: most nodes carry forward
+    # unchanged between adjacent archived versions.  Avoid entering the
+    # Levenshtein kernel when the evidence strings are already identical; this
+    # is mathematically the same score and preserves the existing float value.
+    score = 1.0 if lhs == rhs else section_similarity_cleaned(lhs, rhs)
     cache[key] = score
     return score
 
@@ -1794,9 +1883,18 @@ def _similarity_point(
     repeals_skipped: int,
     cleaned_text_cache: dict[_CleanedNodeSimilarityKey, str] | None = None,
     ratio_cache: dict[tuple[str, str], float] | None = None,
+    oracle_index_cache: dict[str, _NodeTextIndex] | None = None,
 ) -> NZChainSimilarityPoint:
     replayed_index = _node_text_index(replayed)
-    oracle_index = _node_text_index(oracle)
+    oracle_index = (
+        oracle_index_cache.get(version.version_id)
+        if oracle_index_cache is not None
+        else None
+    )
+    if oracle_index is None:
+        oracle_index = _node_text_index(oracle)
+        if oracle_index_cache is not None:
+            oracle_index_cache[version.version_id] = oracle_index
     all_paths = sorted(replayed_index.keys() | oracle_index.keys())
     shared_paths = replayed_index.keys() & oracle_index.keys()
     cleaned_text_by_node: dict[NZSourceNode, str] = {}
@@ -1919,6 +2017,7 @@ def _op_local_divergence(
     versions_asc: tuple[NZArchivedVersion, ...],
     archive: Any,
     parsed_cache: dict[str, NZSourceDocument | None],
+    oracle_index_cache: dict[str, _NodeTextIndex] | None = None,
 ) -> "NZChainDivergence | None":
     """Op-local honesty check for a content-producing op (or ``None`` if it agrees).
 
@@ -1938,7 +2037,18 @@ def _op_local_divergence(
     materialized_node = _node_text_index(materialized).get(applied_op.target_path)
     if materialized_node is None:
         return None  # the produced node was overwritten by a later op; not this op
-    oracle_node = _resolve_oracle_node_for_target(oracle_doc, applied_op.target_path)
+    oracle_index = (
+        oracle_index_cache.get(oracle_version.version_id)
+        if oracle_index_cache is not None
+        else None
+    )
+    if oracle_index is None:
+        oracle_index = _node_text_index(oracle_doc)
+        if oracle_index_cache is not None:
+            oracle_index_cache[oracle_version.version_id] = oracle_index
+    oracle_node = _resolve_oracle_node_for_target(
+        oracle_doc, applied_op.target_path, oracle_index=oracle_index
+    )
     local_similarity = (
         section_similarity(
             _node_similarity_text(materialized_node), _node_similarity_text(oracle_node)
@@ -1961,6 +2071,8 @@ def _op_local_divergence(
 def _resolve_oracle_node_for_target(
     oracle_doc: NZSourceDocument,
     target_path: tuple[str, ...],
+    *,
+    oracle_index: _NodeTextIndex | None = None,
 ) -> NZSourceNode | None:
     """Resolve the oracle node at ``target_path`` with leading-part-drop tolerance.
 
@@ -2011,7 +2123,8 @@ def _resolve_oracle_node_for_target(
       are the parser's identity-vs-label choice and accepting them would
       silently cross-snapshot-collapse two distinct part identities.
     """
-    oracle_index = _node_text_index(oracle_doc)
+    if oracle_index is None:
+        oracle_index = _node_text_index(oracle_doc)
     # Fast path: exact-match (the common, no-part@-shape case).
     exact = oracle_index.get(target_path)
     if exact is not None:
@@ -2238,6 +2351,13 @@ def build_chain_replay(
     # this collapses the ~O(versions*nodes) redundant ratio calls to one per
     # distinct pair. The cached value is byte-identical to a fresh call.
     similarity_ratio_cache: dict[tuple[str, str], float] = {}
+    # Archived oracle documents are immutable within this chain and the same
+    # version is consulted by the per-op divergence lane and the similarity
+    # curve.  Keep one typed path index per version id instead of rebuilding the
+    # full mapping for every applied operation.  The version id is the same key
+    # used by ``parsed_cache``, so it remains stable without retaining a mutable
+    # tree or relying on Python object identity.
+    oracle_index_cache: dict[str, _NodeTextIndex] = {}
     # Per-family applied target paths (for the per-family oracle agreement check).
     applied_paths_by_family: dict[str, set[tuple[str, ...]]] = {
         family: set() for family in CHAIN_FAMILY_ORDER
@@ -2275,7 +2395,12 @@ def build_chain_replay(
             # a low local text similarity for a correct repeal is expected.
             if applied_op.family != "repeal":
                 divergence = _op_local_divergence(
-                    tree.document, applied_op, versions_asc, archive, parsed_cache
+                    tree.document,
+                    applied_op,
+                    versions_asc,
+                    archive,
+                    parsed_cache,
+                    oracle_index_cache=oracle_index_cache,
                 )
                 if divergence is not None:
                     divergences.append(divergence)
@@ -2306,6 +2431,7 @@ def build_chain_replay(
                 repeals_skipped=len(all_skips),
                 cleaned_text_cache=cleaned_similarity_text_cache,
                 ratio_cache=similarity_ratio_cache,
+                oracle_index_cache=oracle_index_cache,
             )
         )
 

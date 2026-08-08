@@ -26,6 +26,7 @@ from lawvm.new_zealand.chain_replay import (
     NZChainTransition,
     NZApplyTransitionConservedResult,
     _apply_transition,
+    _cached_section_similarity_cleaned,
     _EvolvingTree,
     _similarity_point,
     _stable_path,
@@ -173,6 +174,24 @@ def test_apply_transition_tombstones_exact_target_on_evolving_tree() -> None:
     index = {n.path: n for n in tree.document.nodes}
     assert index[("prov:2",)].deletion_status  # tombstoned
     assert not index[("prov:1",)].deletion_status  # untouched neighbour
+
+
+def test_evolving_tree_target_index_preserves_live_and_part_wrapper_resolution() -> None:
+    tree = _EvolvingTree(
+        _doc(
+            (
+                _node(("prov:1",), text="live"),
+                _node(("prov:1",), text="skeleton", source_zone="end_skeleton"),
+                _node(("part:1", "prov:2"), text="wrapped"),
+                _node(("prov:dup",), text="a"),
+                _node(("prov:dup",), text="b"),
+            )
+        )
+    )
+
+    assert [node.text for node in tree.target_nodes(("prov:1",))] == ["live"]
+    assert [node.text for node in tree.target_nodes(("prov:2",))] == ["wrapped"]
+    assert [node.text for node in tree.target_nodes(("prov:dup",))] == ["a", "b"]
 
 
 def test_apply_transition_emits_write_receipt_for_landed_repeal() -> None:
@@ -352,6 +371,67 @@ def test_similarity_point_reuses_cleaned_text_cache(monkeypatch: pytest.MonkeyPa
 
     assert first.combined_similarity == second.combined_similarity
     assert calls == 1
+
+
+def test_cached_section_similarity_short_circuits_exact_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = 0
+
+    def ratio(_lhs: str, _rhs: str) -> float:
+        nonlocal calls
+        calls += 1
+        return 0.0
+
+    monkeypatch.setattr(chain_replay_module, "section_similarity_cleaned", ratio)
+    cache: dict[tuple[str, str], float] = {}
+
+    assert _cached_section_similarity_cleaned("same", "same", cache) == 1.0
+    assert calls == 0
+    assert _cached_section_similarity_cleaned("left", "right", cache) == 0.0
+    assert calls == 1
+
+
+def test_similarity_point_reuses_oracle_path_index(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    nodes = (_node(("prov:1",), text="same body"),)
+    replayed = _doc(nodes, version_id="r")
+    oracle = _doc(nodes, version_id="o")
+    version = NZArchivedVersion(version_id="o", xml_locator="o", version_date="2010-01-01")
+    calls = 0
+    original = chain_replay_module._node_text_index
+
+    def count_indexes(document: NZSourceDocument) -> dict[tuple[str, ...], NZSourceNode]:
+        nonlocal calls
+        calls += 1
+        return original(document)
+
+    monkeypatch.setattr(chain_replay_module, "_node_text_index", count_indexes)
+    oracle_cache: dict[str, dict[tuple[str, ...], NZSourceNode]] = {}
+
+    _similarity_point(
+        replayed,
+        oracle,
+        version,
+        transitions_applied=0,
+        repeals_applied=0,
+        repeals_skipped=0,
+        oracle_index_cache=oracle_cache,
+    )
+    _similarity_point(
+        replayed,
+        oracle,
+        version,
+        transitions_applied=0,
+        repeals_applied=0,
+        repeals_skipped=0,
+        oracle_index_cache=oracle_cache,
+    )
+
+    # Each call still indexes the evolving/replayed document; the immutable
+    # oracle index is built only once for its version id.
+    assert calls == 3
 
 
 def test_similarity_point_penalizes_missing_and_changed_paths() -> None:
