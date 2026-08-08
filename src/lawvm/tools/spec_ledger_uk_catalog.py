@@ -464,6 +464,10 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "Schedule definition-list items lowered as schedule_entry children of a subparagraph "
         "are promoted to paragraph siblings under the enclosing paragraph to match canonical "
         "nesting.",
+    "uk_effect_schedule_direct_p_entry_promoted_to_paragraph":
+        "A whole-schedule payload whose source-owned direct P prose was lowered as a schedule_entry "
+        "promotes that entry to an unlabelled paragraph, while leaving non-P list entries untouched "
+        "so the schedule root satisfies canonical nesting.",
 
     # -- Repeal-table feeds (Schedule of repeals; OPC §6.1) ---------------------
     "uk_effect_repeal_table_structural_repeal":
