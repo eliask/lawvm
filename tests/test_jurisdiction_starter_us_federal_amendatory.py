@@ -23,6 +23,7 @@ from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
 from lawvm.us_federal.amendatory import (
     CHAPTER_ANALYSIS_STRIKE_FINDING_RULE_ID,
     COMPOUND_STRIKE_INSERT_FINDING_RULE_ID,
+    CONTEXTUAL_STRIKE_INSERT_UNPARSED_FINDING_RULE_ID,
     RULE_COMPOUND_GROUP_ATOMIC,
     DEFERRED_AMEND_TO_READ_FINDING_RULE_ID,
     DESIGNATION_STRIKE_FINDING_RULE_ID,
@@ -53,6 +54,7 @@ from lawvm.us_federal.amendatory import (
     RULE_REDESIGNATE_SUCH,
     RULE_RECONSTITUTED_TARGET_LABEL,
     RULE_STRIKE_INSERT,
+    RULE_STRIKE_INSERT_CONTEXTUAL,
     RULE_STRIKE_INSERT_END_PUNCT,
     RULE_STRIKE_INSERT_PUNCT_WORD,
     RULE_STRIKE_INSERT_TAIL,
@@ -3238,6 +3240,102 @@ def _accepted_instr(report):
     accepted = [i for i in report.instructions if i.instruction_status == "accepted"]
     assert len(accepted) == 1
     return accepted[0]
+
+
+def test_contextual_strike_insert_binds_selector_to_quoted_after_anchor():
+    # PL 117-81 §1045(1) / 18 U.S.C. §1385: the first quoted operand is the
+    # struck "or", the second is its explicit "Army" context, and the third
+    # is the replacement phrase. The context must stay in the selector; using
+    # only the first operand previously lowered this as "or" -> "Army".
+    body = (
+        '<section identifier="/us/pl/117/81/dA/tX/stE/s1045/a/1" role="instruction">'
+        "<num>(1)</num><content>"
+        '<ref href="/us/usc/t18/s1385">Section 1385 of title 18, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        "“<quotedText>or</quotedText>” after “<quotedText>Army</quotedText>” and "
+        '<amendingAction type="insert">inserting</amendingAction> '
+        "“<quotedText>, the Navy, the Marine Corps,</quotedText>”."
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="18")
+    )
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_CONTEXTUAL
+    op = instr.operation
+    assert op is not None
+    assert op.text_patch is not None
+    assert op.text_patch.selector.match_text == "Army or"
+    assert op.text_patch.replacement == "Army, the Navy, the Marine Corps,"
+    assert RULE_STRIKE_INSERT_CONTEXTUAL in op.provenance_tags
+
+
+def test_contextual_strike_insert_before_anchor_replaces_boundary_in_place():
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num><content>'
+        '<ref href="/us/usc/t18/s1385">Section 1385 of title 18, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        "“<quotedText>old</quotedText>” before “<quotedText>anchor</quotedText>” and "
+        '<amendingAction type="insert">inserting</amendingAction> '
+        "“<quotedText>new</quotedText>”."
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="18")
+    )
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_CONTEXTUAL
+    assert instr.operation is not None
+    assert instr.operation.text_patch is not None
+    assert instr.operation.text_patch.selector.match_text == "old anchor"
+    assert instr.operation.text_patch.replacement == "new anchor"
+
+
+def test_contextual_strike_insert_surface_mismatch_stays_in_generic_family():
+    # A nearby shape with "after" attached to the INSERT clause is an ordinary
+    # two-operand strike/insert, not the contextual boundary grammar. It must keep
+    # the incumbent family and never widen the selector to a guessed context.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num><content>'
+        '<ref href="/us/usc/t18/s1385">Section 1385 of title 18, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        "“<quotedText>or</quotedText>” and "
+        '<amendingAction type="insert">inserting</amendingAction> '
+        "“<quotedText>and</quotedText>” after “<quotedText>Army</quotedText>”."
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="18")
+    )
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT
+    assert instr.operation is not None
+    assert instr.operation.text_patch is not None
+    assert instr.operation.text_patch.selector.match_text == "or"
+    assert instr.operation.text_patch.replacement == "and"
+
+
+def test_contextual_strike_insert_operand_mismatch_is_not_generic_fallback():
+    # If the surface grammar matches but extraction carries an extra quoted
+    # operand, the candidate is held as a named residual rather than silently
+    # dropping the extra source unit and emitting a corrupt two-operand patch.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num><content>'
+        '<ref href="/us/usc/t18/s1385">Section 1385 of title 18, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        "“<quotedText>or</quotedText>” after “<quotedText>Army</quotedText>” and "
+        '<amendingAction type="insert">inserting</amendingAction> '
+        "“<quotedText>, the Navy, the Marine Corps,</quotedText>” and “"
+        "<quotedText>unrelated</quotedText>”."
+        "</content></section>"
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="18")
+    instr = report.instructions[0]
+    assert instr.instruction_status == "unsupported"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == CONTEXTUAL_STRIKE_INSERT_UNPARSED_FINDING_RULE_ID
 
 
 def test_strike_period_at_the_end_and_insert_quoted_end_punct_with_list_conjunction():

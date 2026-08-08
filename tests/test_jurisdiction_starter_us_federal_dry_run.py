@@ -34,6 +34,7 @@ from lawvm.core.ir import (
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.us_federal.amendatory import (
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
+    RULE_STRIKE_INSERT_CONTEXTUAL,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
     SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
     SENTENCE_STRIKE_FINDING_RULE_ID,
@@ -206,6 +207,49 @@ def test_terminal_period_strike_inserts_olrc_courtesy_space_before_word_clause()
     assert _replace_token_in_text(
         "law. taxes", match_text=".", replacement="; and more", count=-1, last_occurrence=True
     ) == "law; and more taxes"
+
+
+def test_contextual_strike_insert_lowers_and_replays_against_running_section():
+    # Full frontend -> section-text materializer seam for PL 117-81 §1045(1).
+    # The context-bound patch edits only the Army/or boundary; the later or
+    # remains, proving that replay consumes the typed selector rather than
+    # re-scanning the raw amendatory prose.
+    body = (
+        '<section identifier="/us/pl/117/81/dA/tX/stE/s1045/a/1" role="instruction">'
+        "<num>(1)</num><content>"
+        '<ref href="/us/usc/t18/s1385">Section 1385 of title 18, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        "“<quotedText>or</quotedText>” after “<quotedText>Army</quotedText>” and "
+        '<amendingAction type="insert">inserting</amendingAction> '
+        "“<quotedText>, the Navy, the Marine Corps,</quotedText>”."
+        "</content></section>"
+    )
+    xml = (
+        '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm">'
+        "<meta><congress>117</congress><docNumber>81</docNumber>"
+        "<approvedDate>2021-12-27</approvedDate></meta>"
+        f"<main>{body}</main></lawDoc>"
+    ).encode()
+    lowered = lower_plaw_amendatory(
+        xml, statute_id="PL 117-81", enacted="2021-12-27", proof_title="18"
+    )
+    instr = lowered.instructions[0]
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_CONTEXTUAL
+    assert instr.operation is not None
+    section = synthetic_usc_section(
+        title=18,
+        section="1385",
+        text="Army or Air Force, or the Space Force.",
+    )
+    outcome = _materialize_one(
+        instr.operation, section.statutory_text, before_section=section
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert materialized == "Army, the Navy, the Marine Corps, Air Force, or the Space Force."
 
 
 def test_quoted_strike_at_end_deletes_terminal_word_inside_target_node() -> None:
@@ -1699,6 +1743,44 @@ def _usc_editions_present(years: tuple[int, ...], title: int) -> bool:
         return all(read_usc_annual(archive, year, title) is not None for year in years)
     finally:
         archive.close()
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2020, 2022), 18),
+    reason="canonical USC 2020/2022 Title 18 editions not present in the archive",
+)
+def test_real_pl117_81_title18_1385_uses_contextual_strike_insert_boundary():
+    # Real-corpus witness: PL 117-81 §1045(1) amends 18 U.S.C. §1385 with
+    # "striking 'or' after 'Army' and inserting ', the Navy, the Marine Corps,'".
+    # The operation must carry the exact context-bound selector; the old generic
+    # lowering replaced "or" with "Army" and produced a billable lawvm_wrong row.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 117, 81)
+    finally:
+        archive.close()
+    assert blob is not None
+    lowered = lower_plaw_amendatory(
+        blob, statute_id="PL 117-81", enacted="2021-12-27", proof_title="18"
+    )
+    matches = [
+        instr
+        for instr in lowered.instructions
+        if instr.target_address == LegalAddress(
+            path=(("title", "18"), ("section", "1385"))
+        )
+        and "after" in instr.raw_text.lower()
+        and "Army" in instr.raw_text
+    ]
+    assert matches, "PL 117-81 §1045(1) contextual amendment was not extracted"
+    instr = matches[0]
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_CONTEXTUAL
+    assert instr.operation is not None
+    assert instr.operation.text_patch is not None
+    assert instr.operation.text_patch.selector.match_text == "Army or"
+    assert instr.operation.text_patch.replacement == "Army, the Navy, the Marine Corps,"
 
 
 @pytest.mark.skipif(
