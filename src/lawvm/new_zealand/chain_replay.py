@@ -1832,15 +1832,16 @@ def _cached_section_similarity_cleaned(
 
     if cache is None:
         return section_similarity_cleaned(lhs, rhs)
+    # Equality is the dominant cache-hit case on carry-forward versions.  Check
+    # it before forming/hashing the tuple key: the exact score is 1.0, so this
+    # is equivalent to the shared similarity kernel without a dict lookup.
+    if lhs == rhs:
+        return 1.0
     key = (lhs, rhs)
     cached = cache.get(key)
     if cached is not None:
         return cached
-    # Exact equality is a common chain-replay case: most nodes carry forward
-    # unchanged between adjacent archived versions.  Avoid entering the
-    # Levenshtein kernel when the evidence strings are already identical; this
-    # is mathematically the same score and preserves the existing float value.
-    score = 1.0 if lhs == rhs else section_similarity_cleaned(lhs, rhs)
+    score = section_similarity_cleaned(lhs, rhs)
     cache[key] = score
     return score
 
@@ -2017,6 +2018,8 @@ def _op_local_divergence(
     versions_asc: tuple[NZArchivedVersion, ...],
     archive: Any,
     parsed_cache: dict[str, NZSourceDocument | None],
+    *,
+    materialized_index: _NodeTextIndex | None = None,
     oracle_index_cache: dict[str, _NodeTextIndex] | None = None,
 ) -> "NZChainDivergence | None":
     """Op-local honesty check for a content-producing op (or ``None`` if it agrees).
@@ -2034,7 +2037,9 @@ def _op_local_divergence(
     oracle_doc = _parse_archived_version(archive, oracle_version, parsed_cache)
     if oracle_doc is None:
         return None
-    materialized_node = _node_text_index(materialized).get(applied_op.target_path)
+    if materialized_index is None:
+        materialized_index = _node_text_index(materialized)
+    materialized_node = materialized_index.get(applied_op.target_path)
     if materialized_node is None:
         return None  # the produced node was overwritten by a later op; not this op
     oracle_index = (
@@ -2400,6 +2405,7 @@ def build_chain_replay(
                     versions_asc,
                     archive,
                     parsed_cache,
+                    materialized_index=tree.node_index(),
                     oracle_index_cache=oracle_index_cache,
                 )
                 if divergence is not None:

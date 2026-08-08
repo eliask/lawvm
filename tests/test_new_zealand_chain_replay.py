@@ -25,9 +25,11 @@ from lawvm.new_zealand.chain_replay import (
     NZChainRepealOp,
     NZChainTransition,
     NZApplyTransitionConservedResult,
+    _AppliedOp,
     _apply_transition,
     _cached_section_similarity_cleaned,
     _EvolvingTree,
+    _op_local_divergence,
     _similarity_point,
     _stable_path,
     apply_nz_transition_conserved,
@@ -432,6 +434,44 @@ def test_similarity_point_reuses_oracle_path_index(
     # Each call still indexes the evolving/replayed document; the immutable
     # oracle index is built only once for its version id.
     assert calls == 3
+
+
+def test_op_local_divergence_reuses_materialized_path_index(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    materialized = _doc((_node(("prov:1",), text="wrong"),), version_id="m")
+    oracle = _doc((_node(("prov:1",), text="right"),), version_id="o")
+    version = NZArchivedVersion(
+        version_id="o", xml_locator="o", version_date="2011-01-01"
+    )
+    applied = _AppliedOp(
+        family="replace",
+        row_id="row-1",
+        target_path=("prov:1",),
+        amendment_date_iso="2011-01-01",
+    )
+    monkeypatch.setattr(
+        chain_replay_module,
+        "_parse_archived_version",
+        lambda _archive, _version, _cache: oracle,
+    )
+
+    def unexpected_index(_document: NZSourceDocument) -> dict[tuple[str, ...], NZSourceNode]:
+        raise AssertionError("materialized path index should be supplied by the evolving tree")
+
+    monkeypatch.setattr(chain_replay_module, "_node_text_index", unexpected_index)
+    divergence = _op_local_divergence(
+        materialized,
+        applied,
+        (version,),
+        archive=object(),
+        parsed_cache={},
+        materialized_index={("prov:1",): materialized.nodes[0]},
+        oracle_index_cache={"o": {("prov:1",): oracle.nodes[0]}},
+    )
+
+    assert divergence is not None
+    assert divergence.target_path == ("prov:1",)
 
 
 def test_similarity_point_penalizes_missing_and_changed_paths() -> None:
