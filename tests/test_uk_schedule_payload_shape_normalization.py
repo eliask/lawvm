@@ -491,10 +491,12 @@ def test_real_archive_schedule_a1_payload_replays_without_schedule_entry_violati
     ]
     assert len(matching) == 1
     schedule_op = matching[0]
-    assert [child.kind for child in schedule_op.payload.children] == [
+    payload = schedule_op.payload
+    assert payload is not None
+    assert [child.kind for child in payload.children] == [
         IRNodeKind.PARAGRAPH
     ]
-    assert schedule_op.payload.children[0].attrs["source_tag"] == "P"
+    assert payload.children[0].attrs["source_tag"] == "P"
 
     base = IRStatute(
         statute_id="ukpga/2018/12",
