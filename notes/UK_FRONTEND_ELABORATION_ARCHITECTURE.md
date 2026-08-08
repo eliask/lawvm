@@ -2890,3 +2890,12 @@ witnesses; schedule-derived evidence remains explicitly supplements-rooted.
 This closes several rootless side-channel paths without widening target scope;
 the constructor inventory remains a live audit until every remaining
 path-derived carrier is classified.
+
+### v228 lowered-witness sidecars preserve rooted addresses (2026-08-08)
+
+The JSON-safe UK lowered-witness carrier now persists both `root` and sparse
+duplicate-label `ordinals` alongside path and facet. Rehydration restores those
+typed fields; present malformed roots or ordinal entries produce the existing
+blocking typed-shape residual, while legacy sidecars that omit the optional
+fields remain readable with the historical defaults. This prevents evidence
+from changing target identity merely by crossing the persistence boundary.
