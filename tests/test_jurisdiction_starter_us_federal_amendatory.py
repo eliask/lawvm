@@ -2573,7 +2573,10 @@ def test_nested_subunit_children_inherit_parent_target_for_add_at_end():
     insert_f = by_id["/us/pl/112/29/s25/2"]
     assert insert_f.instruction_status == "accepted"
     assert str(insert_f.target_address) == "title:35/section:2/subsection:b/paragraph:2/subparagraph:F"
-    assert _patch(insert_f).replacement == ";and"
+    # The inserted conjunction is a fresh word after the terminal semicolon;
+    # preserve the enacted ``; and`` boundary rather than collapsing it to
+    # ``;and``.
+    assert _patch(insert_f).replacement == "; and"
 
     add_g = by_id["/us/pl/112/29/s25/3"]
     assert add_g.instruction_status == "accepted"
@@ -3513,6 +3516,42 @@ def test_insert_after_comma_at_the_end_lowers_to_terminal_text_replace():
     patch = _patch(instr)
     assert patch.selector.match_text == ","
     assert patch.replacement == ", including (i)"
+
+
+def test_insert_after_terminal_semicolon_joins_word_operand_with_space():
+    # PL 117-103 §1202(b)(2) / 18 U.S.C. §2242: the enacted instruction says
+    # ``inserting "or" after the semicolon`` in paragraph (2)(B).  The
+    # terminal punctuation is the anchor, but the inserted word is a fresh
+    # token, so the lowered replacement must be ``; or`` rather than ``;or``.
+    # The explicit paragraph/subparagraph scope is kept on the operation.
+    body = (
+        '<section identifier="/us/pl/117/103/dW/tX/s1202">'
+        '<num value="1202">SEC. 1202. </num>'
+        '<chapeau><ref href="/us/usc/t18/s2242">Section 2242 of title 18, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>—'
+        '</chapeau>'
+        '<paragraph identifier="/us/pl/117/103/dW/tX/s1202/2">'
+        '<num value="2">(2) </num><content>in paragraph (2)(B), by '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>or</quotedText>” after the semicolon;</content>'
+        '</paragraph></section>'
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="18")
+    )
+    assert instr.target_address == LegalAddress(
+        path=(
+            ("title", "18"),
+            ("section", "2242"),
+            ("paragraph", "2"),
+            ("subparagraph", "B"),
+        )
+    )
+    patch = _patch(instr)
+    assert patch.selector.match_text == ";"
+    assert patch.selector.occurrence == -1
+    assert patch.selector.occurrence_mode == "Last"
+    assert patch.replacement == "; or"
 
 
 def test_insert_before_period_at_the_end_the_following_lowers_to_terminal_text_replace():

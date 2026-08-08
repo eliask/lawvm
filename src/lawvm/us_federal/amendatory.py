@@ -4913,7 +4913,20 @@ def _lower_instruction(
                 ins = ins_quoted[1:-1] if len(ins_quoted) >= 2 else ins_quoted
                 punct = _end_punctuation_char(m.group("punct")) or "."
                 where = m.group("where")
-                replacement = ins + punct if where == "before" else punct + ins
+                # ``after`` edits splice a new token onto the terminal
+                # punctuation; use the same typed boundary join as the
+                # ordinary insert-after family so a word operand does not
+                # collapse into the punctuation (PL 117-103 §1202(b)(2):
+                # ``;`` + ``or`` -> ``; or``).  Punctuation-led operands and
+                # operands carrying their own edge whitespace remain byte
+                # stable under ``_join_insert_after``.  The ``before`` form
+                # keeps the terminal punctuation attached to the inserted
+                # phrase (``or`` + ``.`` -> ``or.``).
+                replacement = (
+                    ins + punct
+                    if where == "before"
+                    else _join_insert_after(punct, ins)
+                )
                 op = _make_op(
                     StructuralAction.TEXT_PATCH,
                     rule_id=RULE_INSERT_END_PUNCT,

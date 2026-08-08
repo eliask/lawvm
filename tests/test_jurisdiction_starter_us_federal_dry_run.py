@@ -34,6 +34,7 @@ from lawvm.core.ir import (
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.us_federal.amendatory import (
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
+    RULE_INSERT_END_PUNCT,
     RULE_STRIKE_INSERT_CONTEXTUAL,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
     SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
@@ -250,6 +251,57 @@ def test_contextual_strike_insert_lowers_and_replays_against_running_section():
     assert signal_rule_id == ""
     assert disposition == ""
     assert materialized == "Army, the Navy, the Marine Corps, Air Force, or the Space Force."
+
+
+def test_terminal_semicolon_insert_lowers_and_replays_word_boundary():
+    # PL 117-103 §1202(b)(2) / 18 U.S.C. §2242: ``inserting "or" after the
+    # semicolon`` is a terminal-punctuation edit on paragraph (2)(B).  This
+    # drives the frontend and the node-scoped materializer together; the
+    # inserted connector must remain a separate word.
+    body = (
+        '<section identifier="/us/pl/117/103/dW/tX/s1202">'
+        '<num value="1202">SEC. 1202. </num>'
+        '<chapeau><ref href="/us/usc/t18/s2242">Section 2242 of title 18, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>—'
+        '</chapeau>'
+        '<paragraph identifier="/us/pl/117/103/dW/tX/s1202/2">'
+        '<num value="2">(2) </num><content>in paragraph (2)(B), by '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>or</quotedText>” after the semicolon;</content>'
+        '</paragraph></section>'
+    )
+    xml = (
+        '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm"><meta>'
+        '<congress>117</congress><docNumber>103</docNumber>'
+        '<approvedDate>2022-03-15</approvedDate></meta>'
+        f"<main>{body}</main></lawDoc>"
+    ).encode()
+    lowered = lower_plaw_amendatory(
+        xml, statute_id="PL 117-103", enacted="2022-03-15", proof_title="18"
+    )
+    instr = lowered.instructions[0]
+    assert instr.operation is not None
+    section = synthetic_usc_section(
+        title=18,
+        section="2242",
+        text=(
+            "(1) causes another person to engage in a sexual act; "
+            "(2) engages in a sexual act with another person who is— "
+            "(A) incapable of appraising the nature of the conduct; or "
+            "(B) physically incapable of declining participation in, or "
+            "communicating unwillingness to engage in, that sexual act;"
+        ),
+    )
+    outcome = _materialize_one(
+        instr.operation, section.statutory_text, before_section=section
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert "that sexual act;" in materialized
+    assert "that sexual act; or" in materialized
+    assert ";or" not in materialized
 
 
 def test_quoted_strike_at_end_deletes_terminal_word_inside_target_node() -> None:
@@ -1781,6 +1833,64 @@ def test_real_pl117_81_title18_1385_uses_contextual_strike_insert_boundary():
     assert instr.operation.text_patch is not None
     assert instr.operation.text_patch.selector.match_text == "Army or"
     assert instr.operation.text_patch.replacement == "Army, the Navy, the Marine Corps,"
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2020, 2022), 18),
+    reason="canonical USC 2020/2022 Title 18 editions not present in the archive",
+)
+def test_real_pl117_103_title18_2242_preserves_terminal_semicolon_word_boundary():
+    # Real-corpus witness: PL 117-103 §1202(b)(2) inserts ``or`` after the
+    # semicolon in paragraph (2)(B) of 18 U.S.C. §2242.  The source's terminal
+    # punctuation anchor is a word boundary, so the lowered operation must carry
+    # ``; or`` into replay rather than the old ``;or`` collapse.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw, read_usc_annual
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        before_blob = read_usc_annual(archive, 2020, 18)
+        pl_blob = read_plaw(archive, 117, 103)
+    finally:
+        archive.close()
+    assert before_blob is not None
+    assert pl_blob is not None
+
+    before_doc = parse_usc_title_document(before_blob, title=18, year="2020")
+    before_section = before_doc.section_by_number("2242")
+    assert before_section is not None
+    lowered = lower_plaw_amendatory(
+        pl_blob, statute_id="PL 117-103", enacted="2022-03-15", proof_title="18"
+    )
+    matches = [
+        instr
+        for instr in lowered.instructions
+        if instr.operation is not None
+        and instr.operation.witness_rule_id == RULE_INSERT_END_PUNCT
+        and instr.operation.target.path[-2:]
+        == (("paragraph", "2"), ("subparagraph", "B"),)
+    ]
+    assert matches, "PL 117-103 §1202(b)(2) terminal semicolon insert was not lowered"
+    operation = matches[0].operation
+    assert operation is not None and operation.text_patch is not None
+    assert operation.text_patch.selector.match_text == ";"
+    assert operation.text_patch.replacement == "; or"
+
+    node_overrides = {
+        _subsection_segments(node.address): node.text
+        for node in split_statutory_subsections(before_section)[0]
+    }
+    outcome = _materialize_one(
+        operation,
+        before_section.statutory_text,
+        before_section=before_section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert "; or" in materialized
+    assert ";or" not in materialized
 
 
 @pytest.mark.skipif(
