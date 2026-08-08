@@ -363,6 +363,102 @@ class TestWaveN3dCoWChainPreservesWarmEIDIndex:
         assert node_5_after is executor.statute.body.children[4]
         assert node_5_after.text == "Replaced section five text."
 
+    def test_value_equal_seam_rollback_restores_warm_indexes(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A value-equal CoW attempt restores the exact pre-op tree.
+
+        Its lookup indexes therefore remain valid and must be restored as part
+        of the same transaction; clearing them makes the next operation rebuild
+        the complete statute even though no legal state changed.
+        """
+        executor = UKReplayExecutor(_multi_section_base_with_eids())
+        section_5 = executor.statute.body.children[4]
+        executor._ensure_eid_lookup_index()
+        executor._ensure_node_tree_path_index()
+
+        result = executor.seam_apply_op(
+            _replace_op_with_eid(
+                "5",
+                "Section 5 original text.",
+                op_id="uk-cow-value-equal-rollback",
+            )
+        )
+
+        assert result.applied is False
+        assert executor._eid_lookup_index is not None
+        assert executor._node_tree_path_index is not None
+
+        def fail_rebuild(*_args: object, **_kwargs: object) -> None:
+            raise AssertionError("value-equal rollback should retain the warm index")
+
+        monkeypatch.setattr(executor, "_index_eid_subtree", fail_rebuild)
+        found, parent, index = executor._find_node_and_parent_statute("section-5")
+        assert found is section_5
+        assert parent is executor.statute.body
+        assert index == 4
+        assert executor._cached_node_tree_path(section_5) == (("section", "5"),)
+
+    def test_path_walk_remove_fallback_preserves_warm_indexes(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """An unindexed parent may require the path-walk CoW fallback.
+
+        The returned ancestor chain is still sufficient to re-key every live
+        entry; removing one child must not invalidate the whole-statute index.
+        """
+        removed = IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            label="1",
+            attrs={"eId": "section-1-subsection-1-paragraph-1"},
+        )
+        survivor = IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            label="2",
+            attrs={"eId": "section-1-subsection-1-paragraph-2"},
+        )
+        subsection = IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label="1",
+            children=(removed, survivor),
+        )
+        section = IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            attrs={"eId": "section-1"},
+            children=(subsection,),
+        )
+        statute = IRStatute(
+            statute_id="ukpga/2000/1",
+            title="Test Act",
+            body=IRNode(kind=IRNodeKind.BODY, children=(section,)),
+            supplements=(),
+        )
+        executor = UKReplayExecutor(statute)
+        executor._ensure_eid_lookup_index()
+        executor._ensure_node_tree_path_index()
+
+        def fail_clear() -> None:
+            raise AssertionError("path-walk removal should re-key, not clear")
+
+        monkeypatch.setattr(executor, "_clear_eid_lookup_index", fail_clear)
+        assert executor._remove_node(removed, subsection, 0)
+
+        found, parent, index = executor._find_node_and_parent_statute(
+            "section-1-subsection-1-paragraph-2"
+        )
+        live_subsection = executor.statute.body.children[0].children[0]
+        assert found is survivor
+        assert parent is live_subsection
+        assert index == 0
+        assert executor._cached_node_tree_path(survivor) == (
+            ("section", "1"),
+            ("subsection", "1"),
+            ("paragraph", "2"),
+        )
+
     def test_post_insert_lookups_stay_warm_without_full_rebuild(
         self,
         monkeypatch: pytest.MonkeyPatch,

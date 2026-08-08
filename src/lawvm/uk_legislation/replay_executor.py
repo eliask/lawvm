@@ -890,6 +890,32 @@ class UKReplayExecutor(
         structure_serial_before = self._structure_mutation_serial
         invariant_serial_before = self._last_invariant_structure_serial
         invariant_violations_before = set(self._seen_invariant_violations)
+        # The materializer may build, clear, or patch these indexes while
+        # attempting an operation that ultimately proves value-equal.  The
+        # immutable ``before_statute`` remains the exact live tree in that
+        # case, so preserve its lookup state transactionally instead of
+        # discarding every warm index and rebuilding the whole statute on the
+        # next lookup.  Shallow copies are sufficient: index entries and cached
+        # results point at immutable nodes in ``before_statute``.
+        eid_lookup_index_before = (
+            None if self._eid_lookup_index is None else dict(self._eid_lookup_index)
+        )
+        eid_lookup_ambiguous_before = set(self._eid_lookup_ambiguous)
+        eid_suffix_lookup_index_before = (
+            None
+            if self._eid_suffix_lookup_index is None
+            else dict(self._eid_suffix_lookup_index)
+        )
+        eid_suffix_lookup_ambiguous_before = set(self._eid_suffix_lookup_ambiguous)
+        eid_search_cache_before = dict(self._eid_search_cache)
+        target_lookup_cache_before = dict(self._target_lookup_cache)
+        recursive_match_cache_before = dict(self._recursive_match_cache)
+        recursive_match_all_cache_before = dict(self._recursive_match_all_cache)
+        node_tree_path_index_before = (
+            None
+            if self._node_tree_path_index is None
+            else dict(self._node_tree_path_index)
+        )
         self.apply_op(op)
         self._root_mutation_events_for_op(
             op,
@@ -919,18 +945,19 @@ class UKReplayExecutor(
             self._structure_mutation_serial = structure_serial_before
             self._last_invariant_structure_serial = invariant_serial_before
             self._seen_invariant_violations = invariant_violations_before
-            # A failed CoW may have invalidated indexes against the temporary
-            # equal nodes.  Rebuild lazily from the restored statute rather than
-            # retaining stale node identities.
-            self._eid_lookup_index = None
-            self._eid_lookup_ambiguous = set()
-            self._eid_suffix_lookup_index = None
-            self._eid_suffix_lookup_ambiguous = set()
-            self._eid_search_cache = {}
-            self._target_lookup_cache = {}
-            self._recursive_match_cache = {}
-            self._recursive_match_all_cache = {}
-            self._node_tree_path_index = None
+            # A failed CoW may have patched indexes against temporary equal
+            # nodes. Restore the snapshots that belonged to ``before_statute``;
+            # retaining the mutated live objects would leave stale identities,
+            # while clearing them forces repeated full-tree rebuilds.
+            self._eid_lookup_index = eid_lookup_index_before
+            self._eid_lookup_ambiguous = eid_lookup_ambiguous_before
+            self._eid_suffix_lookup_index = eid_suffix_lookup_index_before
+            self._eid_suffix_lookup_ambiguous = eid_suffix_lookup_ambiguous_before
+            self._eid_search_cache = eid_search_cache_before
+            self._target_lookup_cache = target_lookup_cache_before
+            self._recursive_match_cache = recursive_match_cache_before
+            self._recursive_match_all_cache = recursive_match_all_cache_before
+            self._node_tree_path_index = node_tree_path_index_before
             self._uk_declared_recovery_paths = []
             self._uk_declared_recovery_rule_ids = []
             self._uk_declared_recovery_allowances = []
