@@ -155,6 +155,17 @@ _US_RULE_SPECS: Dict[str, str] = {
         "inserted punctuation character rather than doing a first-occurrence string "
         "replace."
     ),
+    "us_amend_strike_duplicate_punctuation": (
+        "A 'striking the comma that immediately follows another comma' instruction "
+        "replaces the explicitly identified repeated punctuation pair (`,,`) with "
+        "one punctuation mark inside the resolved target node; unequal punctuation "
+        "words and compound tails stay out of this lowering family."
+    ),
+    "us_amendatory_strike_duplicate_punctuation_unrecognized": (
+        "A duplicate-punctuation strike that reaches lowering without two equal, "
+        "mapped punctuation operands is retained as a typed parser residual rather "
+        "than emitting a guessed text patch."
+    ),
     "us_amend_strike_insert_punctuation_word": (
         "A 'striking <old> and inserting a semicolon/comma/period' instruction maps "
         "the prose punctuation word to its character and replaces the first (or each) "
@@ -1028,6 +1039,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_insert_after_missing_operands": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_contextual_strike_insert_unparsed": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_no_quoted_anchor": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_strike_duplicate_punctuation_unrecognized": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_insert_missing_operands": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_add_at_end_missing_payload": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_amend_to_read_missing_payload": US_CONFIDENCE_HEURISTIC,

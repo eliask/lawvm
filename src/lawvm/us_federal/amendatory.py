@@ -205,6 +205,11 @@ RULE_STRIKE_QUOTED_AT_END = "us_amend_strike_quoted_at_end"
 # given as a punctuation word, not a quoted literal.  Lowered to a last-occurrence
 # text_replace of the old quoted text with the punctuation character.
 RULE_STRIKE_INSERT_PUNCT_WORD = "us_amend_strike_insert_punctuation_word"
+# "striking the comma that immediately follows another comma" — a duplicate
+# punctuation typo correction. The recognizer requires the same punctuation word
+# on both sides and the lowerer replaces exactly ``",,"`` (or the analogous
+# repeated mark) with one mark inside the resolved target node.
+RULE_STRIKE_DUPLICATE_PUNCT = "us_amend_strike_duplicate_punctuation"
 # "striking the colon after 'X' and inserting a period" — the struck punctuation
 # is described as a word relative to a quoted anchor, rather than as a quoted old
 # operand or a terminal-position anchor.  The typed patch matches ``X:`` and
@@ -427,6 +432,12 @@ TAIL_STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID = "us_amendatory_tail_strike
 END_PUNCT_INSERT_NO_QUOTED_CAPTURE_FINDING_RULE_ID = "us_amendatory_end_punct_insert_no_quoted_capture"
 END_PUNCT_STRIKE_INSERT_REGEX_MISS_FINDING_RULE_ID = "us_amendatory_end_punct_strike_insert_regex_miss"
 PUNCT_WORD_UNRECOGNIZED_FINDING_RULE_ID = "us_amendatory_punct_word_unrecognized"
+# A duplicate-punctuation classifier reached lowering but did not yield a typed
+# pair of equal punctuation operands. Kept distinct from the generic strike
+# residual so the source clause and concrete parser failure remain auditable.
+STRIKE_DUPLICATE_PUNCT_UNRECOGNIZED_FINDING_RULE_ID = (
+    "us_amendatory_strike_duplicate_punctuation_unrecognized"
+)
 # A punctuation-word anchor prefix was followed by another action clause.  The
 # single text patch cannot own the compound tail, so the candidate is held out
 # instead of falling through to the generic two-quoted strike/insert swap.
@@ -2761,6 +2772,8 @@ def _classify_action(actions: list[str], raw_text: str) -> str:
             return "strike_insert_punct_word"
         return "strike_insert"
     if has_strike and not has_insert:
+        if _strike_duplicate_punct_match(raw_text) is not None:
+            return "strike_duplicate_punct"
         return "strike"
     if "redesignate" in has or (
         "redesignat" in lowered and not (has_strike or has_insert)
@@ -2977,6 +2990,45 @@ def _strike_punct_word_anchor_match(raw_text: str) -> re.Match[str] | None:
     """
     match = _STRIKE_PUNCT_WORD_ANCHOR_RE.search(raw_text)
     if match is None:
+        return None
+    suffix = raw_text[match.end() :].strip()
+    if suffix not in {
+        "",
+        ".",
+        ",",
+        ";",
+        "and",
+        "and.",
+        "and,",
+        "and;",
+        ". and",
+        ", and",
+        "; and",
+    }:
+        return None
+    return match
+
+
+# A pure strike of one punctuation mark that immediately follows the same mark:
+# ``striking the comma that immediately follows another comma``. The suffix check
+# below keeps a compound secondary action from being silently dropped after this
+# exact parser-owned prefix.
+_STRIKE_DUPLICATE_PUNCT_RE = compile_classifier_regex(
+    r"(?:striking\s{1,20}the\s{1,20}|striking\s{1,20})"
+    r"(?P<old_punct>comma|semicolon|period)\s{1,20}that\s{1,20}"
+    r"immediately\s{1,20}follows\s{1,20}another\s{1,20}"
+    r"(?P<prior_punct>comma|semicolon|period)\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.strike_duplicate_punctuation",
+)
+
+
+def _strike_duplicate_punct_match(raw_text: str) -> re.Match[str] | None:
+    """Recognize a complete duplicate-punctuation strike, or return ``None``."""
+    match = _STRIKE_DUPLICATE_PUNCT_RE.search(raw_text)
+    if match is None:
+        return None
+    if match.group("old_punct").lower() != match.group("prior_punct").lower():
         return None
     suffix = raw_text[match.end() :].strip()
     if suffix not in {
@@ -5242,6 +5294,35 @@ def _lower_instruction(
                 END_PUNCT_INSERT_NO_QUOTED_CAPTURE_FINDING_RULE_ID,
                 "end-punctuation insert matched classify but not regex",
             )
+    elif family == "strike_duplicate_punct":
+        match = _strike_duplicate_punct_match(raw_text)
+        if match is None:
+            finding = _finding(
+                STRIKE_DUPLICATE_PUNCT_UNRECOGNIZED_FINDING_RULE_ID,
+                "duplicate-punctuation strike classifier matched but its typed "
+                "recognizer did not capture equal punctuation operands",
+            )
+        else:
+            old_char = _punctuation_word_to_char(match.group("old_punct"))
+            prior_char = _punctuation_word_to_char(match.group("prior_punct"))
+            if old_char is None or old_char != prior_char:
+                finding = _finding(
+                    STRIKE_DUPLICATE_PUNCT_UNRECOGNIZED_FINDING_RULE_ID,
+                    "duplicate-punctuation strike carried an unmapped or unequal "
+                    "punctuation operand",
+                )
+            else:
+                op = _make_op(
+                    StructuralAction.TEXT_PATCH,
+                    rule_id=RULE_STRIKE_DUPLICATE_PUNCT,
+                    text_patch=TextPatchSpec(
+                        kind=TextPatchKindEnum.REPLACE,
+                        selector=_text_selector(old_char + old_char),
+                        replacement=old_char,
+                    ),
+                    target=_text_strike_target,
+                )
+                witness_rule_id = RULE_STRIKE_DUPLICATE_PUNCT
     elif family == "strike":
         # Tail / through-tail strikes name a quoted anchor but DELETE MORE than that
         # exact literal (everything after, or a bounded span). The BOUNDED "through"

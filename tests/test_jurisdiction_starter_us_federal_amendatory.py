@@ -57,6 +57,7 @@ from lawvm.us_federal.amendatory import (
     RULE_RECONSTITUTED_TARGET_LABEL,
     RULE_STRIKE_INSERT,
     RULE_STRIKE_INSERT_CONTEXTUAL,
+    RULE_STRIKE_DUPLICATE_PUNCT,
     RULE_STRIKE_INSERT_END_PUNCT,
     RULE_STRIKE_INSERT_PUNCT_WORD,
     RULE_STRIKE_PUNCT_WORD_ANCHOR,
@@ -1877,6 +1878,82 @@ def test_sentence_strike_count_form_recognized_as_typed_finding():
     instr = report.instructions[0]
     assert instr.finding is not None
     assert instr.finding.rule_id == SENTENCE_STRIKE_FINDING_RULE_ID
+
+
+def test_strike_duplicate_punctuation_lowers_to_targeted_text_replace():
+    # PL 116-283 §862(d)(2)(A)(i)(I) / 15 U.S.C. §645(d)(1): the source names
+    # the second comma by its structural relation to the first. Lowering the
+    # duplicate pair ```,,``` to one comma is deterministic inside the resolved
+    # paragraph and does not require a guessed quoted operand.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t15/s645/d/1">Section 645(d)(1) of title 15, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> the comma that '
+        'immediately follows another comma; and</content></section>'
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="15")
+    )
+    assert instr.action == "strike_duplicate_punct"
+    assert instr.witness_rule_id == RULE_STRIKE_DUPLICATE_PUNCT
+    op = instr.operation
+    assert op is not None
+    assert op.target == LegalAddress(
+        path=(
+            ("title", "15"),
+            ("section", "645"),
+            ("subsection", "d"),
+            ("paragraph", "1"),
+        )
+    )
+    patch = _patch(instr)
+    assert patch.selector.match_text == ",,"
+    assert patch.selector.occurrence == 0
+    assert patch.replacement == ","
+
+    section = UscSection(
+        title=15,
+        section="645",
+        heading="",
+        address=usc_section_address(15, "645"),
+        statutory_text="(d) (1) The old phrase,, and the rest.",
+        source_credit_raw="",
+        repealed=False,
+        paragraphs=(
+            UscStatutoryParagraph(indent_depth=0, css_class="", text="(d)"),
+            UscStatutoryParagraph(
+                indent_depth=1,
+                css_class="",
+                text="(1) The old phrase,, and the rest.",
+            ),
+        ),
+    )
+    outcome = _materialize_one(
+        op,
+        section.statutory_text,
+        before_section=section,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert materialized == "(d) (1) The old phrase, and the rest."
+
+
+def test_strike_duplicate_punctuation_compound_tail_stays_out_of_family():
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t15/s645">Section 645 of title 15, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> the comma that '
+        'immediately follows another comma and by '
+        '<amendingAction type="redesignate">redesignating</amendingAction> '
+        'paragraph (1) as paragraph (2).</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="15").instructions[0]
+    assert instr.action == "strike"
+    assert instr.witness_rule_id != RULE_STRIKE_DUPLICATE_PUNCT
 
 
 def test_end_punct_strike_insert_with_quoted_anchor_and_word_insert():
