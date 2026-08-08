@@ -10083,6 +10083,48 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--json", action="store_true", help="emit the aggregate summary as JSON instead of the headline"
     )
 
+    # --- fi-parallel-snapshot-events ---
+    fi_parallel_snapshot_events_p = sub.add_parser(
+        "fi-parallel-snapshot-events",
+        help="FI↔SV snapshot-to-event binding resolver (QA3 Tranche 4, offline)",
+        description=(
+            "Differential resolver built BEFORE P4-0 selection: for each consecutive Swedish "
+            "PIT snapshot pair it computes the canonical semantic-state delta and binds it to "
+            "legislative-event candidates. Statuses are the QA3 §9 A1 closed enum "
+            "(exact_single_event / no_semantic_change_republication / multi_event_snapshot / "
+            "same_state_as_previous / unresolved / contradicted). Keeper version tags are treated "
+            "as OPAQUE values — tag/amendment-id pairing is a candidate signal, never event proof — "
+            "so every row carries a binding_basis (delta_only / candidate_pairing / "
+            "compiled_event_proof). --compile-events upgrades one focused work to the compiled "
+            "replay tier (affected-address sets, effect dates, Swedish payload hashes). "
+            "Offline, read-only, deterministic; no replay authority "
+            "(pro_on_fin_swe_dual_support_2026-08-07_qa3.md §10 Tranche 4)."
+        ),
+    )
+    fi_parallel_snapshot_events_p.add_argument(
+        "--archive", default=None,
+        help="finlex farchive name/path (default: data/finlex.farchive)",
+    )
+    fi_parallel_snapshot_events_p.add_argument(
+        "--out-dir", default=None,
+        help="evidence output directory (default: data/fi/evidence)",
+    )
+    fi_parallel_snapshot_events_p.add_argument(
+        "--limit", type=int, default=None,
+        help="cap the number of works (smoke / dev)",
+    )
+    fi_parallel_snapshot_events_p.add_argument(
+        "--works", nargs="*", default=None,
+        help="restrict to the given archive SIDs (e.g. 2012/688)",
+    )
+    fi_parallel_snapshot_events_p.add_argument(
+        "--compile-events", action="store_true",
+        help="upgrade to the compiled-replay event tier (per-work; slow — use with --works/--limit)",
+    )
+    fi_parallel_snapshot_events_p.add_argument(
+        "--json", action="store_true", help="emit the aggregate summary as JSON instead of the headline"
+    )
+
 
     # --- fi-statute-pdf-acquire ---
     statute_acquire_p = sub.add_parser(
@@ -15641,6 +15683,11 @@ def _main_impl() -> None:
         from lawvm.tools.fi_parallel_collision_classify import main as fi_parallel_collision_classify_main
 
         fi_parallel_collision_classify_main(args)
+
+    elif args.command == "fi-parallel-snapshot-events":
+        from lawvm.tools.fi_parallel_snapshot_events import main as fi_parallel_snapshot_events_main
+
+        fi_parallel_snapshot_events_main(args)
 
 
     elif args.command == "fi-statute-pdf-acquire":

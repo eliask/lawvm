@@ -422,6 +422,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # D4 source-occurrence collision classifier: version-stacked PIT collisions classified
         # by raw #eId/#ordinal disambiguator (revision_suffix_only / duplicate_label / ...).
         "test_fi_parallel_collision_classify.py",
+        # QA3 Tranche 4 snapshot-to-event resolver: consecutive SV PIT snapshot deltas bound to
+        # legislative-event candidates (republication / exact_single_event / multi_event_snapshot
+        # / unresolved / contradicted) with an honest binding_basis (delta / pairing / compiled proof).
+        "test_fi_parallel_snapshot_events.py",
         # #51 statute-PDF ACQUISITION tool: pure-logic (seed-frozen reproducible sampling over the
         # full universe, %PDF guard, retry-only-on-transient, total manifest counting) + the
         # replay-firewall hygiene (no module top-level-imports the network acquisition tool).
@@ -1933,6 +1937,10 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         # D4 source-occurrence collision classifier (offline, read-only): version-stacked PIT
         # collisions classified by raw disambiguator; unclassified blocks a clean claim.
         "src/lawvm/tools/fi_parallel_collision_classify.py",
+        # QA3 Tranche 4 snapshot-to-event resolver (offline, read-only): consecutive SV PIT
+        # snapshot deltas bound to legislative-event candidates with an honest binding_basis
+        # (delta_only / candidate_pairing / compiled_event_proof).
+        "src/lawvm/tools/fi_parallel_snapshot_events.py",
         # Sequence-A (#48) UNIVERSAL cross-repo STATUTE census publish gate: rerun the frozen statute
         
         # (read-only subprocess, no lawvm import), and publish the disposition census artifact.
