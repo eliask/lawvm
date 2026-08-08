@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import replace as dc_replace
 
+import pytest
+
 from lawvm.core.apply_seam import (
     ApplyProfile,
     IR_STATUTE_PATH_METRIC,
@@ -16,8 +18,10 @@ from lawvm.core.mutation_events import DeclaredMutationAllowance
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core.statute_tree_paths import (
+    STATUTE_FOREST_ROOT_LABEL,
     diff_ir_statute_paths_identity_pruned,
     root_statute_tree_path,
+    statute_forest_root_path,
 )
 from lawvm.uk_legislation.canonicalize import uk_is_schedule_address
 from lawvm.uk_legislation.replay_executor import _uk_recovery_allowance_validator
@@ -91,6 +95,13 @@ def test_explicit_uk_root_is_not_overridden_by_legacy_schedule_path_sniff() -> N
         LegalAddress(path=(("schedule", "1"),), root="supplements")
     )
     assert uk_is_schedule_address(LegalAddress(path=(("schedule", "1"),)))
+
+
+def test_forest_root_is_reserved_for_the_synthetic_whole_statute_coordinate() -> None:
+    """An explicit compartment root may not alias the synthetic forest subject."""
+    assert statute_forest_root_path() == (("lawvm_root", STATUTE_FOREST_ROOT_LABEL),)
+    with pytest.raises(ValueError, match="reserved.*whole-statute"):
+        root_statute_tree_path((), root=STATUTE_FOREST_ROOT_LABEL)
 
 
 def test_schedule_replace_lands_with_rooted_receipt() -> None:

@@ -41,7 +41,20 @@ STATUTE_FIELD_PATH_KIND = "lawvm_statute_field"
 def statute_root_step(root: str | None) -> TreePathStep:
     """Return the reserved evidence-path step for one address compartment."""
 
-    return (STATUTE_ROOT_PATH_KIND, root or STATUTE_BODY_ROOT_LABEL)
+    selected_root = root or STATUTE_BODY_ROOT_LABEL
+    if selected_root == STATUTE_FOREST_ROOT_LABEL:
+        # ``forest`` is the synthetic subject used for a whole-statute receipt;
+        # accepting it as an ordinary compartment would make
+        # ``root_statute_tree_path((), root="forest")`` collide with
+        # ``statute_forest_root_path()`` and let a malformed address masquerade
+        # as a whole-statute coordinate.  Keep the evidence namespace
+        # injective and fail at the projection waist instead of silently
+        # choosing one meaning.
+        raise ValueError(
+            "statute compartment root 'forest' is reserved for the synthetic "
+            "whole-statute evidence path"
+        )
+    return (STATUTE_ROOT_PATH_KIND, selected_root)
 
 
 def statute_forest_root_path() -> TreePath:
