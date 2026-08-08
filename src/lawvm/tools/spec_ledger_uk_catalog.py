@@ -666,6 +666,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A recursive-descent target resolution that finds multiple candidates is reported ambiguous, not chosen.",
     "uk_replay_descendant_renumber_provision":
         "A renumber of a provision cascades to renumber its descendant labels accordingly.",
+    "uk_replay_renumber_root_mismatch":
+        "A UK RENUMBER whose source and destination compartments differ is withheld; cross-compartment relocation requires an explicit migration operation.",
     "uk_replay_replace_materialized_as_insert_for_missing_leaf":
         "A replace whose target leaf is missing is materialized as an insert of the replacement leaf.",
     "uk_replay_schedule_entry_repeal_granularity_blocked":

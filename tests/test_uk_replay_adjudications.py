@@ -3440,6 +3440,38 @@ def test_replay_uk_ops_emit_mutation_event_for_sibling_renumber() -> None:
     assert event.replaced_paths == ()
 
 
+def test_replay_rejects_cross_root_renumber_without_relabeling_source() -> None:
+    before = _base_statute()
+    op = LegalOperation(
+        op_id="uk-test-cross-root-renumber",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=LegalAddress(
+            path=(("section", "1"),),
+            root="body",
+        ),
+        destination=LegalAddress(
+            path=(("section", "2"),),
+            root="supplements",
+        ),
+        source=_source(),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(
+        before,
+        [op],
+        adjudications_out=adjudications,
+        allow_oracle_alignment=False,
+    )
+
+    assert replayed == before
+    assert [item.kind for item in adjudications] == [
+        "uk_replay_renumber_root_mismatch",
+    ]
+    assert adjudications[0].detail["reason_code"] == "renumber_destination_root_mismatch"
+
+
 def test_same_parent_sibling_renumber_reindexes_warm_eid_lookup() -> None:
     statute = IRStatute(
         statute_id="ukpga/2000/1",
