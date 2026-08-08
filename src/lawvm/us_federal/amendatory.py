@@ -205,6 +205,11 @@ RULE_STRIKE_QUOTED_AT_END = "us_amend_strike_quoted_at_end"
 # given as a punctuation word, not a quoted literal.  Lowered to a last-occurrence
 # text_replace of the old quoted text with the punctuation character.
 RULE_STRIKE_INSERT_PUNCT_WORD = "us_amend_strike_insert_punctuation_word"
+# "striking the colon after 'X' and inserting a period" — the struck punctuation
+# is described as a word relative to a quoted anchor, rather than as a quoted old
+# operand or a terminal-position anchor.  The typed patch matches ``X:`` and
+# replaces it with ``X.`` (or the corresponding punctuation pair).
+RULE_STRIKE_PUNCT_WORD_ANCHOR = "us_amend_strike_punct_word_anchor"
 # An open-ended tail strike combined with an insertion: "striking 'X' and all that
 # follows and inserting 'Y'".  The quoted match text is only the anchor; the
 # materializer must delete from the anchor to the end of the target node.
@@ -422,6 +427,10 @@ TAIL_STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID = "us_amendatory_tail_strike
 END_PUNCT_INSERT_NO_QUOTED_CAPTURE_FINDING_RULE_ID = "us_amendatory_end_punct_insert_no_quoted_capture"
 END_PUNCT_STRIKE_INSERT_REGEX_MISS_FINDING_RULE_ID = "us_amendatory_end_punct_strike_insert_regex_miss"
 PUNCT_WORD_UNRECOGNIZED_FINDING_RULE_ID = "us_amendatory_punct_word_unrecognized"
+# A punctuation-word anchor prefix was followed by another action clause.  The
+# single text patch cannot own the compound tail, so the candidate is held out
+# instead of falling through to the generic two-quoted strike/insert swap.
+STRIKE_PUNCT_WORD_ANCHOR_COMPOUND_FINDING_RULE_ID = "us_amendatory_strike_punct_word_anchor_compound"
 TABLE_REDESIGNATE_AMBIGUOUS_TITLE_FINDING_RULE_ID = "us_amendatory_table_redesignate_ambiguous_title"
 
 # A target whose title was inferred from the Act section's govinfo/OLRC classification
@@ -2249,6 +2258,7 @@ _PUNCTUATION_WORD_MAP: dict[str, str] = {
     "semicolon": ";",
     "comma": ",",
     "period": ".",
+    "colon": ":",
 }
 
 
@@ -2745,6 +2755,8 @@ def _classify_action(actions: list[str], raw_text: str) -> str:
     if has_strike and has_insert:
         if _END_PUNCT_STRIKE_INSERT_RE.search(raw_text) is not None:
             return "strike_insert_end_punct"
+        if _strike_punct_word_anchor_match(raw_text) is not None:
+            return "strike_insert_punct_word_anchor"
         if _PUNCT_WORD_RE.search(raw_text) is not None:
             return "strike_insert_punct_word"
         return "strike_insert"
@@ -2923,6 +2935,49 @@ _PUNCT_WORD_RE = re.compile(
     + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE,
 )
+# "striking the colon after 'X' and inserting a period" — punctuation words
+# bound to a quoted anchor.  This is intentionally narrower than the generic
+# strike/insert grammar: only a single quoted anchor and a known punctuation
+# word on each side are admitted.  The hot-path classifier uses the bounded
+# capture and required ``striking`` literal as its prefilter (AGENTS.md §2.4).
+_STRIKE_PUNCT_WORD_ANCHOR_RE = compile_classifier_regex(
+    r"striking\s+(?:the )?"
+    r"(?P<old_punct>colon|semicolon|comma|period)\s+after\s+"
+    r"[\"\u201c\u201d'](?P<anchor>[^\"\u201c\u201d']{1,400})[\"\u201c\u201d']\s+"
+    r"and\s+inserting\s+(?:a |an )?"
+    r"(?P<new_punct>colon|semicolon|comma|period)\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.strike_punct_word_anchor",
+)
+
+
+def _strike_punct_word_anchor_match(raw_text: str) -> re.Match[str] | None:
+    """Recognize a complete punctuation-word anchor instruction.
+
+    The classifier regex intentionally stops before the structural terminator so
+    it remains within the backtracking safety gate.  This deterministic suffix
+    check is the parser's second half: it prevents a compound clause from being
+    accepted after the recognizable prefix and silently dropping its tail.
+    """
+    match = _STRIKE_PUNCT_WORD_ANCHOR_RE.search(raw_text)
+    if match is None:
+        return None
+    suffix = raw_text[match.end() :].strip()
+    if suffix not in {
+        "",
+        ".",
+        ",",
+        ";",
+        "and",
+        "and.",
+        "and,",
+        "and;",
+        ". and",
+        ", and",
+        "; and",
+    }:
+        return None
+    return match
 # Structural-strike forms that cannot be represented as section-text operations yet.
 # Each becomes a typed finding rather than falling into the generic unlowered bucket.
 # The sentence-strike form recognizes both the singular ("striking the first
@@ -4547,7 +4602,54 @@ def _lower_instruction(
     # the precise quoted string is the strike's real, unambiguous anchor.
     _text_strike_target = _section_scoped(address) if _has_roman_ambiguous_subsection_head(address) else None
 
-    if family == "strike_insert":
+    if family == "strike_insert" and _STRIKE_PUNCT_WORD_ANCHOR_RE.search(raw_text) is not None:
+        # The punctuation-anchor parser found a recognizable prefix, but its
+        # deterministic suffix check rejected the instruction because another
+        # action follows.  Keep the whole compound visible rather than letting
+        # the generic two-quoted swap consume only the first clause.
+        finding = _finding(
+            STRIKE_PUNCT_WORD_ANCHOR_COMPOUND_FINDING_RULE_ID,
+            "punctuation-word anchor is followed by another action clause; "
+            "the compound is held out instead of dropping its tail",
+        )
+    elif family == "strike_insert_punct_word_anchor":
+        # "striking the colon after 'funds' and inserting a period" — the
+        # punctuation words are semantic operands and the quoted phrase is the
+        # exact anchor. Match the old punctuation together with the anchor so
+        # replay cannot replace a bare word elsewhere in the node.
+        m = _strike_punct_word_anchor_match(raw_text)
+        if m is None:
+            finding = _finding(
+                PUNCT_WORD_UNRECOGNIZED_FINDING_RULE_ID,
+                "punctuation-word anchor classified but its typed recognizer did "
+                "not capture both punctuation operands",
+            )
+        else:
+            old_char = _punctuation_word_to_char(m.group("old_punct"))
+            new_char = _punctuation_word_to_char(m.group("new_punct"))
+            if old_char is None or new_char is None:
+                finding = _finding(
+                    PUNCT_WORD_UNRECOGNIZED_FINDING_RULE_ID,
+                    "punctuation-word anchor contained an unmapped punctuation "
+                    f"operand ({m.group('old_punct')!r}, {m.group('new_punct')!r})",
+                )
+            else:
+                anchor_text = m.group("anchor")
+                op = _make_op(
+                    StructuralAction.TEXT_PATCH,
+                    rule_id=RULE_STRIKE_PUNCT_WORD_ANCHOR,
+                    text_patch=TextPatchSpec(
+                        kind=TextPatchKindEnum.REPLACE,
+                        selector=_text_selector(anchor_text + old_char),
+                        replacement=anchor_text + new_char,
+                    ),
+                    target=_text_strike_target,
+                    extra_provenance_tags=_selector_provenance(
+                        (RULE_STRIKE_PUNCT_WORD_ANCHOR,)
+                    ),
+                )
+                witness_rule_id = RULE_STRIKE_PUNCT_WORD_ANCHOR
+    elif family == "strike_insert":
         # A strike-and-insert unit that ALSO splices a whole new structural node
         # ("striking 'and' at the end of paragraph (1), … and by inserting after
         # paragraph (2) the following new paragraph: <block>") is a positional

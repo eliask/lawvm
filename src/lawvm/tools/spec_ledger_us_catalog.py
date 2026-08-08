@@ -488,6 +488,16 @@ _US_RULE_SPECS: Dict[str, str] = {
         "period') whose ins_word did not map to a known punctuation character. Held out "
         "rather than guess at the character mapping."
     ),
+    "us_amend_strike_punct_word_anchor": (
+        "A punctuation-word anchor edit ('striking the colon after 'X' and inserting a "
+        "period') replaces the exact anchored pair X: with X. (or the corresponding "
+        "known punctuation pair), preserving the prose anchor and punctuation semantics."
+    ),
+    "us_amendatory_strike_punct_word_anchor_compound": (
+        "A punctuation-word anchor prefix is followed by another amendment clause; the "
+        "single text patch is held out rather than allowing the generic two-quoted swap "
+        "to consume only the first clause and silently drop the tail."
+    ),
     "us_amendatory_table_redesignate_ambiguous_title": (
         "A 'redesignating the sections as described in the table' instruction whose "
         "resolved target has ambiguous title scope (multi-title or no title segment in "
@@ -1004,6 +1014,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_insert_end_punctuation": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_end_punctuation": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_punctuation_word": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_punct_word_anchor": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_materialized_text_mismatch_with_oracle": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_section_partition_overlap": US_CONFIDENCE_CERTAIN,
     "us_dry_run_residual_source_truncated_payload": US_CONFIDENCE_HEURISTIC,
@@ -1025,6 +1036,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_chapter_analysis_insert": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_end_punct_strike_insert_regex_miss": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_punct_word_unrecognized": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_strike_punct_word_anchor_compound": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_table_redesignate_ambiguous_title": US_CONFIDENCE_HEURISTIC,
     "us_nonpositive_target_via_paren": US_CONFIDENCE_HEURISTIC,
     "us_nonpositive_target_via_href": US_CONFIDENCE_HEURISTIC,

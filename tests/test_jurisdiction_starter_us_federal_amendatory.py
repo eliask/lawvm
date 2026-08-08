@@ -59,6 +59,8 @@ from lawvm.us_federal.amendatory import (
     RULE_STRIKE_INSERT_CONTEXTUAL,
     RULE_STRIKE_INSERT_END_PUNCT,
     RULE_STRIKE_INSERT_PUNCT_WORD,
+    RULE_STRIKE_PUNCT_WORD_ANCHOR,
+    STRIKE_PUNCT_WORD_ANCHOR_COMPOUND_FINDING_RULE_ID,
     RULE_STRIKE_INSERT_TAIL,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
     RULE_STRIKE_QUOTED_AT_END,
@@ -4503,6 +4505,77 @@ def test_strike_insert_punctuation_word_lowers_to_text_replace():
     assert patch.selector.match_text == ", or"
     assert patch.selector.occurrence == -1
     assert patch.replacement == ";"
+
+
+def test_strike_punct_word_anchor_lowers_and_replays():
+    # PL 116-283 §1807(c)(3)(A)(iii): "striking the colon after 'funds' and
+    # inserting a period".  The old punctuation is a prose word, while the
+    # quoted phrase supplies the exact text anchor.
+    body = (
+        '<section identifier="/us/pl/116/283/s1807/c/3/A/iii" role="instruction">'
+        "<num>(iii)</num><content>"
+        '<ref href="/us/usc/t10/s2303/a">Section 2303(a) of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> the colon after '
+        '“<quotedText>funds</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> a period; and'
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(
+            _synthetic_plaw(body),
+            statute_id="PL 116-283",
+            enacted="2021-01-01",
+            proof_title="10",
+        )
+    )
+    assert instr.action == "strike_insert_punct_word_anchor"
+    assert instr.witness_rule_id == RULE_STRIKE_PUNCT_WORD_ANCHOR
+    assert instr.operation is not None
+    patch = _patch(instr)
+    assert patch.selector.match_text == "funds:"
+    assert patch.selector.occurrence == 0
+    assert patch.replacement == "funds."
+
+    section = synthetic_usc_section(
+        title=10,
+        section="2303",
+        text="(a) The source of funds: must be documented.",
+    )
+    outcome = _materialize_one(
+        instr.operation,
+        section.statutory_text,
+        before_section=section,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert materialized == "(a) The source of funds. must be documented."
+
+
+def test_strike_punct_word_anchor_does_not_consume_a_compound_tail():
+    # A recognizable punctuation-anchor prefix followed by another amendment
+    # must stay out of this single-patch family; otherwise the secondary action
+    # would disappear from the accounting surface.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t11/s547/b">Section 547(b) of title 11, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> the colon after '
+        '“<quotedText>funds</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> a period, and by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>other</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.action == "strike_insert"
+    assert instr.witness_rule_id != RULE_STRIKE_PUNCT_WORD_ANCHOR
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == STRIKE_PUNCT_WORD_ANCHOR_COMPOUND_FINDING_RULE_ID
 
 
 def test_sentence_strike_emits_typed_not_section_representable_finding():
