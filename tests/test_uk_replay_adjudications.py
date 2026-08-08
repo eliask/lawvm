@@ -283,7 +283,11 @@ def _sort_order_statute() -> IRStatute:
     )
 
 
-def _insertion_anchor_witness_attrs(*, preceding_eid: str) -> dict[str, Any]:
+def _insertion_anchor_witness_attrs(
+    *,
+    preceding_eid: str,
+    target: LegalAddress | None = None,
+) -> dict[str, Any]:
     """Build a payload sidecar witness carrying a source insertion anchor.
 
     Mirrors the dict shape that ``_witness_for_op`` rehydrates; the required
@@ -305,7 +309,7 @@ def _insertion_anchor_witness_attrs(*, preceding_eid: str) -> dict[str, Any]:
         op_id="uk-test-sort-order-observation",
         sequence=1,
         action=StructuralAction.INSERT,
-        target=LegalAddress(path=(("section", "3"),)),
+        target=target or LegalAddress(path=(("section", "3"),)),
         payload=None,
         source=_source(),
         effect_witness=UKEffectWitness(
@@ -344,6 +348,27 @@ def _insertion_anchor_witness_attrs(*, preceding_eid: str) -> dict[str, Any]:
         ),
     )
     return {"rewrite_witness": _lowered_witness_to_payload_data(witness)}
+
+
+def test_lowered_witness_sidecar_round_trips_root_and_ordinals() -> None:
+    from lawvm.uk_legislation.witness_sidecars import _lowered_witness_from_payload_data
+
+    attrs = _insertion_anchor_witness_attrs(
+        preceding_eid="schedule-1-paragraph-3",
+        target=LegalAddress(
+            path=(("schedule", "1"), ("paragraph", "4")),
+            ordinals=((0, 2), (1, 3)),
+            root="supplements",
+        ),
+    )
+
+    witness = _lowered_witness_from_payload_data(cast(dict[str, Any], attrs["rewrite_witness"]))
+
+    assert witness.target == LegalAddress(
+        path=(("schedule", "1"), ("paragraph", "4")),
+        ordinals=((0, 2), (1, 3)),
+        root="supplements",
+    )
 
 
 def test_replay_uk_ops_classifies_witnessed_sort_order_as_source_anchored_observation() -> None:
@@ -2254,6 +2279,16 @@ def test_replay_blocks_coercive_rewrite_witness_fields() -> None:
             "invalid_typed_shape:target_special_unknown",
         ),
         (
+            "target_root",
+            "",
+            "invalid_typed_shape:target_root_not_nonempty_string",
+        ),
+        (
+            "target_ordinals",
+            [[0, "2"]],
+            "invalid_typed_shape:target_ordinal_entry_not_integer",
+        ),
+        (
             "extraction_source_present",
             "false",
             "invalid_typed_shape:extracted_source_present_not_boolean",
@@ -2303,6 +2338,12 @@ def test_replay_blocks_coercive_rewrite_witness_fields() -> None:
         elif field_name == "target_path":
             target = cast(dict[str, Any], witness_data["target"])
             target["path"] = value
+        elif field_name == "target_root":
+            target = cast(dict[str, Any], witness_data["target"])
+            target["root"] = value
+        elif field_name == "target_ordinals":
+            target = cast(dict[str, Any], witness_data["target"])
+            target["ordinals"] = value
         elif field_name == "anchor_preceding_eid":
             anchor = cast(
                 dict[str, Any], witness_data["insertion_anchor_witness"]

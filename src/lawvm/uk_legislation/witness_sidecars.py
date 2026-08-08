@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace as dc_replace
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import (
@@ -50,6 +50,8 @@ def _lowered_witness_to_payload_data(witness: UKLoweredOperationWitness) -> dict
         "target": {
             "path": [[kind, label] for kind, label in target.path],
             "special": target.special.value if target.special is not None else None,
+            "ordinals": [[index, ordinal] for index, ordinal in target.ordinals],
+            "root": target.root,
         },
         "source": {
             "statute_id": witness.source.statute_id,
@@ -122,6 +124,14 @@ def _lowered_witness_from_payload_data(data: dict[str, Any]) -> UKLoweredOperati
         if str(kind)
     )
     special = target_data.get("special")
+    ordinals = cast(
+        tuple[tuple[int, int], ...],
+        tuple(
+            (index, ordinal)
+            for index, ordinal in (target_data.get("ordinals", []) or [])
+        ),
+    )
+    root = cast(Optional[str], target_data.get("root"))
     return UKLoweredOperationWitness(
         op_id=str(data.get("op_id", "") or ""),
         sequence=int(data.get("sequence", 0) or 0),
@@ -131,6 +141,8 @@ def _lowered_witness_from_payload_data(data: dict[str, Any]) -> UKLoweredOperati
         target=LegalAddress(
             path=target_path,
             special=FacetKind(special) if special else None,
+            ordinals=ordinals,
+            root=root,
         ),
         payload=None,
         source=OperationSource(
