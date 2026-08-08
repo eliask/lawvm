@@ -35,6 +35,7 @@ from lawvm.uk_legislation.heading_facets import (
 from lawvm.uk_legislation.uk_amendment_replay import (
     UKReplayExecutor,
     compile_effect_to_ir_ops,
+    replay_uk_ops,
 )
 from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
 from lawvm.uk_legislation.effects import load_effects_for_statute_from_archive
@@ -474,6 +475,168 @@ def test_structural_crossheading_insert_replays_before_named_target() -> None:
     )
     assert resolved.detail["placement_recovery"]["rule_id"] == (
         "uk_replay_crossheading_structural_wrapper_parent_recovered"
+    )
+
+
+@pytest.mark.parametrize(
+    ("provisions", "affected_uri", "target_root", "target_label"),
+    (
+        ("s. 21 cross-heading", "/id/ukpga/2000/1/section/21", None, "21"),
+        (
+            "Sch. 6 section 4 cross-heading",
+            "/id/ukpga/2000/1/schedule/6/section/4",
+            "supplements",
+            "4",
+        ),
+    ),
+)
+def test_standalone_pblock_crossheading_payload_uses_named_rooted_anchor(
+    provisions: str,
+    affected_uri: str,
+    target_root: str | None,
+    target_label: str,
+) -> None:
+    """A Pblock heading payload must not lower to the blocked ``crossheading:``.
+
+    The source-owned effect target is the placement anchor. Keeping that anchor
+    (including the schedules compartment) lets replay insert before the exact
+    section and prevents a duplicate body/schedule label from being selected by
+    fallback order.
+    """
+    extracted_el = ET.fromstring(
+        f'<Pblock xmlns="{_LEG_NS}"><Title>New heading</Title></Pblock>'
+    )
+    effect = UKEffectRecord(
+        effect_id=f"uk_test_pblock_crossheading_{target_label}",
+        effect_type="inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2020-01-01",
+        affected_uri=affected_uri,
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2000",
+        affected_number="1",
+        affected_provisions=provisions,
+        affecting_uri="/id/uksi/2020/1",
+        affecting_class="UnitedKingdomStatutoryInstrument",
+        affecting_year="2020",
+        affecting_number="1",
+        affecting_provisions="s. 1",
+        affecting_title="Test instrument",
+        in_force_dates=[{"date": "2020-01-01", "prospective": "false"}],
+    )
+    lowering_rejections: list[dict[str, object]] = []
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_rejections,
+    )
+
+    expected_path = (
+        (("schedule", "6"), ("section", target_label))
+        if target_root == "supplements"
+        else (("section", target_label),)
+    )
+    assert len(ops) == 1
+    assert ops[0].target == LegalAddress(path=expected_path, root=target_root)
+    assert ops[0].payload is not None
+    assert ops[0].payload.kind is IRNodeKind.CROSSHEADING
+    assert ops[0].payload.attrs["source_rule_id"] == UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID
+    assert not [row for row in lowering_rejections if row.get("blocking")]
+
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(IRNode(kind=IRNodeKind.SECTION, label=target_label, text="body"),),
+    )
+    supplements = (
+        (
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="6",
+                children=(
+                    IRNode(kind=IRNodeKind.SECTION, label=target_label, text="schedule"),
+                ),
+            ),
+        )
+        if target_root == "supplements"
+        else ()
+    )
+    statute = IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Test Act",
+        body=body,
+        supplements=supplements,
+    )
+    adjudications: list = []
+    replayed = replay_uk_ops(
+        statute,
+        ops,
+        adjudications_out=adjudications,
+        allow_oracle_alignment=False,
+    )
+    if target_root == "supplements":
+        assert [node.text for node in replayed.body.children] == ["body"]
+        assert [node.text for node in replayed.supplements[0].children] == [
+            "New heading",
+            "schedule",
+        ]
+    else:
+        assert [node.text for node in replayed.body.children] == ["New heading", "body"]
+    resolved = next(
+        row
+        for row in adjudications
+        if row.kind == "uk_replay_crossheading_structural_insert_resolved"
+    )
+    assert resolved.blocking is False
+
+
+def test_standalone_pblock_crossheading_multi_target_without_matching_child_stays_residual() -> None:
+    """A multi-target Pblock without an anchor witness must not guess a section."""
+    extracted_el = ET.fromstring(
+        f"""
+        <BlockAmendment xmlns="{_LEG_NS}">
+          <Pblock>
+            <Title>Unbound heading</Title>
+            <P1><Pnumber>A1D</Pnumber><Text>Section A1D.</Text></P1>
+          </Pblock>
+        </BlockAmendment>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_pblock_crossheading_unbound_multi_target",
+        effect_type="inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2020-01-01",
+        affected_uri="/id/ukpga/2000/1",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2000",
+        affected_number="1",
+        affected_provisions="s. A1B A1C and cross-heading",
+        affecting_uri="/id/uksi/2020/1",
+        affecting_class="UnitedKingdomStatutoryInstrument",
+        affecting_year="2020",
+        affecting_number="1",
+        affecting_provisions="s. 1",
+        affecting_title="Test instrument",
+        in_force_dates=[{"date": "2020-01-01", "prospective": "false"}],
+    )
+    observations: list[dict[str, object]] = []
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=observations,
+    )
+
+    assert not any(
+        op.payload is not None and op.payload.kind is IRNodeKind.CROSSHEADING
+        for op in ops
+    )
+    assert not any(
+        record.get("rule_id") == UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID
+        for record in observations
     )
 
 
