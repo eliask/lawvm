@@ -220,6 +220,11 @@ class CharSpanRegionMetric:
             _section_text(after, operation="observed_region"),
         )
 
+    def is_empty(self, region: Span) -> bool:
+        """Return true for the zero-width span emitted by an equal-text diff."""
+        start, end = region
+        return start == end
+
     def within(self, observed: Span, declared: Span) -> bool:
         """``observed ⊆ declared`` (the edited span sits inside the target span).
 

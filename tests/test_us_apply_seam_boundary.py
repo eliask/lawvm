@@ -119,6 +119,7 @@ def test_char_span_metric_no_op_edit_is_within_any_declared_span():
     blob = "Section 1. Unchanged."
     observed = CHAR_SPAN_METRIC.observed_region(blob, blob)
     assert observed[0] == observed[1]  # empty span
+    assert CHAR_SPAN_METRIC.is_empty(observed)
     assert CHAR_SPAN_METRIC.within(observed, (0, len(blob)))
 
 
@@ -188,6 +189,28 @@ def test_apply_us_op_boundary_holds_on_subsection_text_replace():
     d_start, d_end = res.boundary.declared_span
     o_start, o_end = res.boundary.observed_span
     assert d_start <= o_start and o_end <= d_end
+
+
+def test_apply_us_op_content_identical_replace_is_a_noop():
+    """The char-span metric must not treat a zero-width diff as a landed write."""
+    section = _section()
+    op = _text_replace_op(
+        op_id="same-text",
+        segments=(("subsection", "b"), ("paragraph", "1")),
+        match_text="15-year",
+        replacement="15-year",
+    )
+    res = apply_us_op(
+        section.statutory_text,
+        op,
+        before_section=section,
+        source_statute="10:2432",
+    )
+    assert not res.applied.applied
+    assert res.applied.new_state.section_text == section.statutory_text
+    assert res.boundary is None
+    assert res.applied.write_receipt is None
+    assert res.applied.observations == ()
     # Sibling prose survived (the disjoint-elsewhere half, witnessed in text).
     assert "(a) Subsection A has no paragraphs." in res.applied.new_state.section_text
     assert "(2) The second paragraph stands alone." in res.applied.new_state.section_text

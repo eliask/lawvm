@@ -407,6 +407,10 @@ class RegionMetric(Protocol[Region]):
         """The region the op actually edited (before → after)."""
         ...
 
+    def is_empty(self, region: Region) -> bool:
+        """Whether an observed region represents a content-identical no-op."""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class _IRPathMetric:
@@ -424,6 +428,9 @@ class _IRPathMetric:
             "IR_PATH_METRIC.observed_region requires IRNode before/after state"
         )
         return frozenset(diff_ir_paths_identity_pruned(before, after))
+
+    def is_empty(self, region: frozenset[TreePath]) -> bool:
+        return not region
 
 
 #: The IR-path / tree-CoW region metric (design §3.4 ``IR_PATH_METRIC``). NO is
@@ -448,6 +455,9 @@ class _IRStatutePathMetric:
                 "IRStatute before/after state"
             )
         return frozenset(diff_ir_statute_paths_identity_pruned(before, after))
+
+    def is_empty(self, region: frozenset[TreePath]) -> bool:
+        return not region
 
 
 #: The multi-root tree metric for frontends whose legal state is the full
@@ -888,7 +898,7 @@ def apply_op(
     # equal CoW result is normalized back to the exact input identity so the
     # no-op carrier contract cannot leak a fresh state object.
     observed_region = profile.region_metric.observed_region(base_state, new_state)
-    landed = bool(observed_region)
+    landed = not profile.region_metric.is_empty(observed_region)
     if not landed:
         new_state = base_state
 
