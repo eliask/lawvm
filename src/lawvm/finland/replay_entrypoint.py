@@ -60,7 +60,10 @@ from lawvm.finland.replay_pipeline import (
     prepare_replay_plan,
 )
 from lawvm.finland.metadata import with_separate_commencement_witness_batch_scope
+from lawvm.finland.metadata import clear_replay_source_caches
 from lawvm.finland.frontend_compile import with_cited_scope_topology_cache
+from lawvm.finland.scope import clear_scope_caches
+from lawvm.finland.transparent_store import TransparentCorpusStore
 from lawvm.finland.replay_product_assembly import (
     ReplayProductAssemblyRequest,
     assemble_replay_products,
@@ -456,6 +459,15 @@ def replay_xml(
             )
         return result
     finally:
+        # Scope indexes and metadata helpers are replay-local optimizations.
+        # Their values can retain an entire immutable IR/source root, so the
+        # one-statute replay boundary must release them before a long-running
+        # bench worker accepts its next row.  The transparent oracle store has
+        # the same lifecycle for its selected PIT locators.
+        clear_scope_caches()
+        clear_replay_source_caches()
+        if isinstance(corpus, TransparentCorpusStore):
+            corpus.clear_replay_caches()
         _reset_replay_verbose(verbose_token)
 
 

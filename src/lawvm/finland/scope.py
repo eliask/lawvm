@@ -144,6 +144,22 @@ _CHAPTER_SECTION_INDEX_BY_PROVISION_INDEX_CACHE: dict[int, tuple[object, _Chapte
 _PART_SCOPED_CHAPTERS_CACHE: dict[tuple[int, int, str | None], tuple[IRNode, list[IRNode]]] = {}
 
 
+def clear_scope_caches() -> None:
+    """Release replay-root references held by the scope indexes.
+
+    The indexes are an intra-replay optimization.  Their values intentionally
+    retain the immutable replay root (and, for part-scoped lookup, chapter
+    nodes), so a process-wide cache would keep every statute replayed by a
+    long-running benchmark alive.  The public replay boundary calls this after
+    each statute; keeping the lifecycle here makes the ownership explicit and
+    gives direct scope callers a deterministic cleanup hook as well.
+    """
+
+    _CHAPTER_SECTION_INDEX_CACHE.clear()
+    _CHAPTER_SECTION_INDEX_BY_PROVISION_INDEX_CACHE.clear()
+    _PART_SCOPED_CHAPTERS_CACHE.clear()
+
+
 @lru_cache(maxsize=65536)
 def _chapter_section_scope_for_path(
     path: tuple[tuple[str, str], ...],

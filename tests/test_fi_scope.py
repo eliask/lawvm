@@ -10,8 +10,10 @@ from lawvm.finland.scope import (
     _johtolause_explicitly_mentions_chaptered_section_target,
     assign_chapter_scope_from_johtolause,
     assign_scope_from_renumber_destinations,
+    clear_scope_caches,
     strip_unjustified_chapter_scope_from_unique_sections,
 )
+import lawvm.finland.scope as scope_module
 from lawvm.finland.ops import (
     AmendmentOp,
     ScopeConfidence,
@@ -20,6 +22,27 @@ from lawvm.finland.ops import (
     lo_scope_confidence,
     lo_with_scope_confidence,
 )
+
+
+def test_clear_scope_caches_releases_replay_root_references() -> None:
+    """Scope indexes are replay-local and cannot accumulate statute roots."""
+
+    root = IRNode(kind=IRNodeKind.BODY)
+    scope_module._CHAPTER_SECTION_INDEX_CACHE[(id(root), 0)] = (root, cast(Any, object()))
+    scope_module._CHAPTER_SECTION_INDEX_BY_PROVISION_INDEX_CACHE[id(root)] = (
+        cast(Any, root),
+        cast(Any, object()),
+    )
+    scope_module._PART_SCOPED_CHAPTERS_CACHE[(id(root), 0, None)] = (
+        root,
+        [root],
+    )
+
+    clear_scope_caches()
+
+    assert not scope_module._CHAPTER_SECTION_INDEX_CACHE
+    assert not scope_module._CHAPTER_SECTION_INDEX_BY_PROVISION_INDEX_CACHE
+    assert not scope_module._PART_SCOPED_CHAPTERS_CACHE
 
 
 def test_strip_unjustified_chapter_scope_keeps_explicit_chapters_when_master_is_flat() -> None:

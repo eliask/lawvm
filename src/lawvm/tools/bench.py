@@ -2367,22 +2367,16 @@ def _run_benchmark(
     lev_sims: Optional[Dict[str, float]] = {} if collect_lev_sims else None
 
     if workers > 1:
-        # Pre-warm: populate caches in the main process so forked workers
-        # inherit them via copy-on-write.  This eliminates per-worker
-        # DB/ZIP setup overhead and SQLite contention.
-        # _latest_consolidated_path_by_statute() no longer has its own
-        # @lru_cache; it delegates to corpus_store.oracle_path_index() which
-        # caches on the CorpusStore instance.  Calling it here pre-warms that
-        # instance-level cache so workers inherit a ready index.
+        # Warm only the compact amendment relationship map.  Do NOT build the
+        # consolidated-oracle path index here: that operation reads and
+        # decompresses every XML artifact in the archive, and for a full
+        # archive its transient working set is multi-gigabyte.  Workers select
+        # the requested statute's oracle lazily through the normal store path.
         from lawvm.finland.amendment_selection import amendment_children_by_parent as _amendment_children_by_parent
-        from lawvm.finland.corpus import (
-            _get_corpus_store,
-            _latest_consolidated_path_by_statute,
-        )
+        from lawvm.finland.corpus import _get_corpus_store
 
         _get_corpus_store()  # singleton store
         _amendment_children_by_parent()  # amendment index
-        _latest_consolidated_path_by_statute()  # oracle path index (instance-cached)
 
         from concurrent.futures import ProcessPoolExecutor, as_completed
 
@@ -3920,18 +3914,16 @@ def _run_all_pit(
         List[_AllPitStatuteResult], [None] * total
     )
     if workers > 1:
-        # Pre-warm caches in the parent so forked workers inherit them (COW).
+        # Warm only the compact amendment relationship map.  The consolidated
+        # oracle path index scans/decompresses the entire archive and must not
+        # be built in the parent (or inherited by every forked worker).
         from lawvm.finland.amendment_selection import (
             amendment_children_by_parent as _amendment_children_by_parent,
         )
-        from lawvm.finland.corpus import (
-            _get_corpus_store,
-            _latest_consolidated_path_by_statute,
-        )
+        from lawvm.finland.corpus import _get_corpus_store
 
         _get_corpus_store()
         _amendment_children_by_parent()
-        _latest_consolidated_path_by_statute()
 
         from concurrent.futures import ProcessPoolExecutor, as_completed
 

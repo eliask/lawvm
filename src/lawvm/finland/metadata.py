@@ -1483,6 +1483,18 @@ def _clear_separate_commencement_scan_tree_caches() -> None:
     _temporary_section_expiry_cache.clear()
 
 
+def clear_replay_source_caches() -> None:
+    """Release source-root metadata caches at the replay lifecycle seam.
+
+    The separate-commencement helpers already clear these caches around their
+    own scans.  A complete replay can exercise other metadata paths as well,
+    so the outer replay boundary calls this small public hook before the next
+    statute enters the worker.
+    """
+
+    _clear_separate_commencement_scan_tree_caches()
+
+
 @lru_cache(maxsize=256)
 def _separate_commencement_witnesses_for_target(
     target_statute_id: str,
