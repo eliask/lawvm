@@ -1,4 +1,5 @@
 """Shared test support for the LawVM API package (not collected as a test module)."""
+
 from __future__ import annotations
 
 import json
@@ -37,7 +38,12 @@ def serve_app(app: Any) -> Iterator[str]:
         thread.join(timeout=30)
 
 
-def make_synthetic_transition_db(path: Path) -> None:
+def make_synthetic_transition_db(
+    path: Path,
+    *,
+    statute_id: str = "9/2023",
+    jurisdiction: str = "fi",
+) -> None:
     """Build a minimal transition-graph.v1 SQLite export for reader tests."""
     con = sqlite3.connect(path)
     con.executescript(
@@ -76,12 +82,34 @@ def make_synthetic_transition_db(path: Path) -> None:
             tree_hash        TEXT,
             active_node_count INTEGER
         );
+        CREATE TABLE source_artifacts (
+            source_id    TEXT PRIMARY KEY,
+            kind         TEXT,
+            canonical_id TEXT,
+            title        TEXT,
+            url          TEXT,
+            content_hash TEXT,
+            date         TEXT
+        );
+        CREATE TABLE display_nodes (
+            date    TEXT,
+            address TEXT,
+            kind    TEXT,
+            label   TEXT,
+            num     TEXT,
+            heading TEXT,
+            PRIMARY KEY (date, address)
+        );
+        CREATE TABLE content_blobs (
+            content_hash TEXT PRIMARY KEY,
+            content_json BLOB
+        );
         """
     )
     meta_rows = {
-        "statute_id": "9/2023",
+        "statute_id": statute_id,
         "title": "Luonnonsuojelulaki",
-        "jurisdiction": "fi",
+        "jurisdiction": jurisdiction,
         "lang": "fi",
         "schema_version": "transition-graph.v1",
         "change_dates": ["2023-06-01", "2024-01-01"],
@@ -89,23 +117,105 @@ def make_synthetic_transition_db(path: Path) -> None:
     for key, value in meta_rows.items():
         con.execute("INSERT INTO meta VALUES (?, ?)", (key, json.dumps(value)))
     transitions = [
-        ("t1", 1, "2023-06-01", None, "set_subtree", "section:1", "h0", "h1", None, "insert", "insert", "a/2022", "", "A 1/2022", None),
-        ("t2", 2, "2024-01-01", None, "set_subtree", "section:1", "h1", "h2", None, "amend", "amend", "b/2023", "", "B 2/2023", None),
+        (
+            "t1",
+            1,
+            "2023-06-01",
+            None,
+            "set_subtree",
+            "section:1",
+            "h0",
+            "h1",
+            None,
+            "insert",
+            "insert",
+            "",
+            "",
+            "",
+            None,
+        ),
+        (
+            "t2",
+            2,
+            "2024-01-01",
+            None,
+            "set_subtree",
+            "section:1",
+            "h1",
+            "h2",
+            None,
+            "amend",
+            "amend",
+            "100/2024",
+            "",
+            "HE 42/2023 vp",
+            None,
+        ),
+        (
+            "t3",
+            3,
+            "2024-01-01",
+            None,
+            "set_subtree",
+            "section:2",
+            "h0",
+            "h2",
+            None,
+            "insert",
+            "insert",
+            "100/2024",
+            "",
+            "HE 42/2023 vp",
+            None,
+        ),
     ]
     for row in transitions:
         con.execute("INSERT INTO transitions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", row)
     active_at = [
         ("2023-06-01", "section:1", "HASH1", "t1"),
         ("2024-01-01", "section:1", "HASH2", "t2"),
+        ("2024-01-01", "section:2", "HASH2", "t3"),
     ]
     for date, address, content_hash, transition_id in active_at:
         con.execute("INSERT INTO active_at VALUES (?,?,?,?)", (date, address, content_hash, transition_id))
     checkpoints = [
         ("2023-06-01", "", "root1", 1),
-        ("2024-01-01", "", "root2", 1),
+        ("2024-01-01", "", "root2", 2),
     ]
     for date, prefix, tree_hash, count in checkpoints:
         con.execute("INSERT INTO checkpoints VALUES (?,?,?,?)", (date, prefix, tree_hash, count))
+    source_artifacts = [
+        ("9/2023", "statute", "9/2023", "Luonnonsuojelulaki", "https://www.finlex.fi/fi/lainsaadanto/2023/9", None, ""),
+        (
+            "100/2024",
+            "amendment",
+            "100/2024",
+            "Laki luonnonsuojelulain muuttamisesta",
+            "https://www.finlex.fi/fi/lainsaadanto/saadoskokoelma/2024/100",
+            None,
+            "2024-06-01",
+        ),
+    ]
+    for row in source_artifacts:
+        con.execute("INSERT INTO source_artifacts VALUES (?,?,?,?,?,?,?)", row)
+    display_nodes = [
+        ("2023-06-01", "section:1", "section", "1", "1 §", "Soveltamisala"),
+        ("2023-06-01", "section:2", "section", "2", "2 §", "Määritelmät"),
+        ("2024-01-01", "section:1", "section", "1", "1 §", "Soveltamisala"),
+        ("2024-01-01", "section:2", "section", "2", "2 §", "Määritelmät"),
+    ]
+    for row in display_nodes:
+        con.execute("INSERT INTO display_nodes VALUES (?,?,?,?,?,?)", row)
+    blob_text = {
+        "text": "Tämän lain tarkoituksena on metsien hyvän terveydentilan ylläpitäminen ja metsätuhojen torjuminen.",
+        "attrs": {},
+        "children": [],
+        "kind": "content",
+        "label": None,
+    }
+    con.execute(
+        "INSERT INTO content_blobs VALUES (?, ?)", ("HASH2", json.dumps(blob_text, ensure_ascii=False).encode("utf-8"))
+    )
     con.commit()
     con.close()
 
@@ -113,6 +223,7 @@ def make_synthetic_transition_db(path: Path) -> None:
 def make_transition_dir(tmp_path: Path) -> Path:
     """Write a synthetic transition db using the viewer naming convention."""
     directory = tmp_path / "viewer-data"
-    directory.mkdir()
-    make_synthetic_transition_db(directory / "9-2023.db")
+    directory.mkdir(exist_ok=True)
+    if not (directory / "9-2023.db").exists():
+        make_synthetic_transition_db(directory / "9-2023.db")
     return directory

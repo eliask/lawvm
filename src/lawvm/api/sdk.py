@@ -195,3 +195,51 @@ class RemoteService:
             {"items": [{"key": i.key, "op": i.op, "query": to_jsonable(i.query)} for i in items]},
         )
         return payload["data"]
+
+    # -- slice 2/3: wire-data accessors (typed reconstruction deferred, Q10) --
+
+    def structure(self, query: Any) -> dict[str, Any]:
+        body = to_jsonable(query)
+        assert isinstance(body, dict)
+        return self._post("/v1/structure/query", body)["data"]
+
+    def compare(self, query: Any) -> dict[str, Any]:
+        body = to_jsonable(query)
+        assert isinstance(body, dict)
+        return self._post("/v1/compare", body)["data"]
+
+    def documents(self, reference: str | None = None) -> dict[str, Any]:
+        payload = self._post("/v1/documents/query", {"reference": reference})
+        return payload["data"]
+
+    def document_effects(self, document_id: str) -> dict[str, Any]:
+        return self._get(f"/v1/documents/{_path_statute_id(document_id)}/effects")["data"]
+
+    def document_provision_links(self, document_id: str) -> dict[str, Any]:
+        return self._get(f"/v1/documents/{_path_statute_id(document_id)}/provision-links")["data"]
+
+    def effect_set(self, query: Any) -> dict[str, Any]:
+        body = to_jsonable(query)
+        assert isinstance(body, dict)
+        return self._post("/v1/effect-sets/resolve", body)["data"]
+
+    def search(self, query: Any) -> dict[str, Any]:
+        body = to_jsonable(query)
+        assert isinstance(body, dict)
+        return self._post("/v1/search/diachronic", body)["data"]
+
+    def events(self, query: Any) -> dict[str, Any]:
+        body = to_jsonable(query)
+        assert isinstance(body, dict)
+        params = {
+            k: v
+            for k, v in body.items()
+            if k in {"jurisdiction", "since_date", "cursor", "limit"}
+        }
+        return self._get("/v1/events", params=params)["data"]
+
+    def upcoming_effects(self, as_of: str, *, jurisdiction: str = "fi") -> dict[str, Any]:
+        return self._get("/v1/upcoming-effects", params={"as_of": as_of, "jurisdiction": jurisdiction})["data"]
+
+    def exports(self) -> dict[str, Any]:
+        return self._get("/v1/exports")["data"]

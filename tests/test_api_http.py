@@ -4,6 +4,7 @@ The route tests use a canned fake service so they are fast and hermetic; the
 parity test drives the real LocalService both directly and over HTTP and
 requires identical wire data.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -17,15 +18,32 @@ from lawvm.api.domain import (
     BatchResult,
     BatchResultItem,
     CapabilitiesResult,
+    CompareResult,
+    Document,
+    DocumentsResult,
+    Effect,
+    EffectSetQuery,
+    EffectSetResult,
+    EffectsResult,
+    EventsQuery,
+    EventsResult,
+    ExportsResult,
+    ProvisionLinksResult,
     Readiness,
     ReleaseIdentity,
     ResolveQuery,
     ResolveResult,
     ResolvedRef,
+    SearchQuery,
+    SearchResult,
     StateQuery,
     StateResult,
+    StructureNode,
+    StructureQuery,
+    StructureResult,
     TimelineQuery,
     TimelineResult,
+    UpcomingEffectsResult,
     WorkSummary,
     to_jsonable,
 )
@@ -78,7 +96,9 @@ class _FakeService:
         return ResolveResult(
             reference=query.reference,
             jurisdiction=query.jurisdiction,
-            outcome=ResolvedRef(kind="work", status="resolved", canonical_id="9/2023", engine_id="2023/9", display="9/2023"),
+            outcome=ResolvedRef(
+                kind="work", status="resolved", canonical_id="9/2023", engine_id="2023/9", display="9/2023"
+            ),
         )
 
     def state(self, query: StateQuery) -> StateResult:
@@ -92,6 +112,11 @@ class _FakeService:
                 "statute_id": query.statute_id,
                 "provision": query.provision,
                 "as_of": query.as_of,
+                "source_locator": {"artifact": "x"},
+                "version": {"effective": "0000-00-00", "content_state": "live"},
+                "hashes": {"content_hash": "c", "derived_state_hash": "d"},
+                "text": {"available": False, "rendered": ""},
+                "selection": {"status": "none"},
             },
         )
 
@@ -111,6 +136,82 @@ class _FakeService:
             release=TEST_RELEASE,
             items=tuple(BatchResultItem(key=i.key, op=i.op, ok=True, data={"op": i.op, "key": i.key}) for i in items),
         )
+
+    def structure(self, query) -> StructureResult:
+        return StructureResult(
+            statute_id=query.statute_id,
+            as_of=query.as_of,
+            nodes=(StructureNode(address="section:1", kind="section", label="1", num="1 §", heading="Soveltamisala"),),
+        )
+
+    def compare(self, query) -> CompareResult:
+        return CompareResult(
+            statute_id=query.left.statute_id,
+            provision=query.left.provision,
+            left_status="selected",
+            right_status="selected",
+            diff="",
+            change_atoms=(),
+        )
+
+    def documents(self, reference: str | None = None) -> DocumentsResult:
+        return DocumentsResult(
+            documents=(
+                Document(
+                    document_id="9/2023",
+                    kind="statute",
+                    title="Luonnonsuojelulaki",
+                    url="",
+                    published_on="",
+                    works=("9/2023",),
+                ),
+            )
+        )
+
+    def document_effects(self, document_id: str) -> EffectsResult | None:
+        return EffectsResult(
+            document_id="100/2024",
+            document_kind="amendment",
+            title="Laki luonnonsuojelulain muuttamisesta",
+            works=("9/2023",),
+            effects=(
+                Effect(
+                    work_id="9/2023",
+                    transition_id="t2",
+                    effective_date="2024-01-01",
+                    action="set_subtree",
+                    target_address="section:1",
+                    source_id="100/2024",
+                    source_ref="HE 42/2023 vp",
+                ),
+            ),
+        )
+
+    def document_provision_links(self, document_id: str) -> ProvisionLinksResult | None:
+        return ProvisionLinksResult(document_id="100/2024", links=(("9/2023", "section:1"),))
+
+    def effect_set(self, query) -> EffectSetResult:
+        return EffectSetResult(items=(), unresolved=query.documents, coverage="partial")
+
+    def search(self, query) -> SearchResult:
+        return SearchResult(q=query.q, hits=(), works=())
+
+    def events(self, query) -> EventsResult:
+        return EventsResult(events=(), next_cursor=None, has_more=False)
+
+    def upcoming_effects(self, as_of: str, *, jurisdiction: str = "fi") -> UpcomingEffectsResult:
+        return UpcomingEffectsResult(as_of=as_of, effects=())
+
+    def exports(self) -> ExportsResult:
+        return ExportsResult(artifacts=())
+
+    def export_file(self, export_id: str):
+        from lawvm.api.service import WorkNotFoundError
+
+        raise WorkNotFoundError(export_id, "fake has no files")
+
+    def stats(self) -> dict[str, object]:
+        return {"runtime_cache": {"hits": 0, "misses": 0, "compiles": 0, "size": 0, "capacity": 50}, "release": "dev"}
 
 
 @pytest.fixture()
@@ -151,7 +252,8 @@ def test_release_headers(client) -> None:
     resp = client.get("/v1/releases/current")
     assert resp.headers["x-lawvm-release-id"] == "dev"
     assert resp.headers["etag"]
-    assert "max-age" in resp.headers["cache-control"]
+    # Q11: mutable dev revalidates via ETag; no shared immutable cache.
+    assert resp.headers["cache-control"] == "no-cache"
 
 
 def test_resolve_ok(client) -> None:
@@ -189,6 +291,17 @@ def test_malformed_json_400(client) -> None:
     resp = client.post("/v1/resolve", content=b"{not json", headers={"content-type": "application/json"})
     assert resp.status_code == 400
     assert resp.json()["code"] == "LAWVM_INVALID_JSON"
+
+
+def test_request_body_bound_413(client) -> None:
+    oversized = b'{"reference":"' + (b"x" * (1 << 20)) + b'"}'
+    resp = client.post(
+        "/v1/resolve",
+        content=oversized,
+        headers={"content-type": "application/json"},
+    )
+    assert resp.status_code == 413
+    assert resp.json()["code"] == "LAWVM_REQUEST_BODY_TOO_LARGE"
 
 
 def test_stale_release_pin_410(client) -> None:
@@ -235,7 +348,11 @@ def test_batch_ok(client) -> None:
         json={
             "items": [
                 {"key": "a", "op": "resolve", "query": {"reference": "1093/1996"}},
-                {"key": "b", "op": "state", "query": {"statute_id": "9/2023", "provision": "section:1", "as_of": "2026-01-01"}},
+                {
+                    "key": "b",
+                    "op": "state",
+                    "query": {"statute_id": "9/2023", "provision": "section:1", "as_of": "2026-01-01"},
+                },
             ]
         },
     )
@@ -254,10 +371,146 @@ def test_batch_bad_item_422(client) -> None:
 def test_batch_release_pin_mismatch_410(client) -> None:
     resp = client.post(
         "/v1/batch",
-        json={"release": "fi:release:stale", "items": [{"key": "a", "op": "resolve", "query": {"reference": "9/2023"}}]},
+        json={
+            "release": "fi:release:stale",
+            "items": [{"key": "a", "op": "resolve", "query": {"reference": "9/2023"}}],
+        },
     )
     assert resp.status_code == 410
     assert resp.json()["code"] == "LAWVM_RELEASE_NOT_SERVED"
+
+
+# ---------------------------------------------------------------------------
+# Slice 2/3 route coverage (canned fake)
+# ---------------------------------------------------------------------------
+
+
+def test_structure_route(client) -> None:
+    resp = client.post("/v1/structure/query", json={"statute_id": "9/2023", "as_of": "2024-01-01"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["schema"] == "lawvm.structure.v1"
+    assert body["data"]["nodes"][0]["address"] == "section:1"
+
+
+def test_compare_route(client) -> None:
+    resp = client.post(
+        "/v1/compare",
+        json={
+            "left": {"statute_id": "9/2023", "provision": "section:1", "as_of": "2023-06-01"},
+            "right": {"statute_id": "9/2023", "provision": "section:1", "as_of": "2024-01-01"},
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json()["schema"] == "lawvm.compare.v1"
+
+
+def test_documents_routes(client) -> None:
+    resp = client.post("/v1/documents/query", json={})
+    assert resp.status_code == 200
+    assert resp.json()["data"]["documents"][0]["document_id"] == "9/2023"
+    resp = client.get("/v1/documents/100-2024/effects")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["schema"] == "lawvm.effects.derived.v1"
+    assert body["data"]["effects"][0]["source_ref"] == "HE 42/2023 vp"
+    resp = client.get("/v1/documents/100-2024/provision-links")
+    assert resp.status_code == 200
+    assert resp.json()["data"]["links"] == [["9/2023", "section:1"]]
+
+
+def test_effect_set_route(client) -> None:
+    resp = client.post("/v1/effect-sets/resolve", json={"documents": ["100/2024", "9999/9999"]})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["schema"] == "lawvm.effect_sets.v1"
+    assert body["data"]["coverage"] == "partial"
+    assert "9999/9999" in body["data"]["unresolved"]
+
+
+def test_search_route(client) -> None:
+    resp = client.post("/v1/search/diachronic", json={"q": "metsätuhojen"})
+    assert resp.status_code == 200
+    assert resp.json()["schema"] == "lawvm.search.v1"
+
+
+def test_events_and_upcoming_routes(client) -> None:
+    resp = client.get("/v1/events")
+    assert resp.status_code == 200
+    assert resp.json()["schema"] == "lawvm.events.v1"
+    resp = client.get("/v1/upcoming-effects")
+    assert resp.status_code == 200
+    assert resp.json()["schema"] == "lawvm.upcoming_effects.v1"
+
+
+def test_exports_routes(client) -> None:
+    resp = client.get("/v1/exports")
+    assert resp.status_code == 200
+    assert resp.json()["schema"] == "lawvm.exports.v1"
+    resp = client.get("/v1/exports/tg-9-2023")
+    assert resp.status_code == 404
+    assert resp.json()["code"] == "LAWVM_WORK_NOT_FOUND"
+
+
+# ---------------------------------------------------------------------------
+# Decision-driven (CONSULT_QUERIES.md) behaviors
+# ---------------------------------------------------------------------------
+
+
+def test_detail_envelope_present_on_all_responses(client) -> None:
+    resp = client.get("/v1/capabilities")
+    body = resp.json()
+    assert body["detail"] == {"requested": "standard", "provided": "standard"}
+    resp = client.post(
+        "/v1/state/query",
+        json={"statute_id": "9/2023", "provision": "section:1", "as_of": "2026-01-01", "detail": "summary"},
+    )
+    body = resp.json()
+    assert body["detail"] == {"requested": "summary", "provided": "summary"}
+    # summary trims the seam payload
+    assert "version" in body["data"]
+    assert "source_locator" not in body["data"]
+
+
+def test_detail_audit_unavailable_on_derived(client) -> None:
+    resp = client.get("/v1/documents/100-2024/effects", params={"detail": "audit"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["detail"]["requested"] == "audit"
+    assert body["detail"]["provided"] == "audit_unavailable"
+    assert "note" in body["detail"]
+    assert body["data"]["effects"]  # standard content retained, no silent fallback
+
+
+def test_detail_invalid_422(client) -> None:
+    resp = client.post(
+        "/v1/state/query",
+        json={"statute_id": "9/2023", "provision": "section:1", "as_of": "2026-01-01", "detail": "bogus"},
+    )
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "LAWVM_INVALID_QUERY"
+
+
+def test_events_cursor_mismatch_422(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+    from lawvm.api.service import LocalService, LocalServiceConfig, _events_cursor
+    from tests.api_support import make_transition_dir
+
+    service = LocalService(LocalServiceConfig(transition_dir=make_transition_dir(tmp_path)))
+    app = create_app(service)
+    with TestClient(app) as client:
+        resp = client.get("/v1/events", params={"cursor": _events_cursor("other-release", "fi", "", 0)})
+        assert resp.status_code == 422
+        assert resp.json()["code"] == "LAWVM_INVALID_QUERY"
+
+
+def test_stats_route(client) -> None:
+    resp = client.get("/v1/stats")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["schema"] == "lawvm.stats.v1"
+    assert "runtime_cache" in body["data"]
+    assert body["data"]["release"] == "dev"
 
 
 # ---------------------------------------------------------------------------
@@ -275,6 +528,8 @@ def _fake_state_resolver(engine_id, provision, as_of, jurisdiction, query_type, 
         "as_of": as_of,
         "query_type": query_type,
         "version": {"effective": "0000-00-00", "content_state": "live"},
+        "text": {"available": True, "rendered": "Esimerkkiteksti"},
+        "hashes": {"content_hash": "c", "derived_state_hash": "d"},
     }
 
 
@@ -325,6 +580,31 @@ def test_local_http_parity(tmp_path: Path) -> None:
         ).json()["data"]
         local_batch = to_jsonable(service.batch(items))
         assert remote_batch == local_batch
+
+        # slice 2/3 parity: structure, documents, search, effect-sets, events
+        structure_query = StructureQuery(statute_id="9/2023", as_of="2024-01-01")
+        remote_structure = client.post("/v1/structure/query", json=to_jsonable(structure_query)).json()["data"]
+        local_structure = to_jsonable(service.structure(structure_query))
+        assert remote_structure == local_structure
+
+        remote_documents = client.post("/v1/documents/query", json={}).json()["data"]
+        local_documents = to_jsonable(service.documents())
+        assert remote_documents == local_documents
+
+        search_query = SearchQuery(q="metsätuhojen")
+        remote_search = client.post("/v1/search/diachronic", json=to_jsonable(search_query)).json()["data"]
+        local_search = to_jsonable(service.search(search_query))
+        assert remote_search == local_search
+
+        effect_query = EffectSetQuery(documents=("100/2024", "9999/9999"))
+        remote_effect = client.post("/v1/effect-sets/resolve", json=to_jsonable(effect_query)).json()["data"]
+        local_effect = to_jsonable(service.effect_set(effect_query))
+        assert remote_effect == local_effect
+
+        events_query = EventsQuery(limit=2)
+        remote_events = client.get("/v1/events", params=to_jsonable(events_query)).json()["data"]
+        local_events = to_jsonable(service.events(events_query))
+        assert remote_events == local_events
 
 
 def test_remote_sdk_parity(tmp_path: Path) -> None:
