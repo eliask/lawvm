@@ -5826,6 +5826,71 @@ def test_materialize_body_does_not_leak_ordinal_descendant_to_other_duplicate_ro
     ] == ["first old", "second replacement"]
 
 
+def test_compile_timelines_resolves_ordinal_child_from_active_parent_snapshot() -> None:
+    """An ordinal child absent from base can bind only through its parent snapshot."""
+
+    base = IRStatute(
+        statute_id="test/timeline-ordinal-child-parent-snapshot",
+        title="Ordinal child parent snapshot",
+        body=IRNode(kind=IRNodeKind.BODY),
+    )
+    parent = IRNode(
+        kind=IRNodeKind.PART,
+        label="I",
+        children=(
+            IRNode(kind=IRNodeKind.SECTION, label="1", text="first"),
+            IRNode(kind=IRNodeKind.SECTION, label="1", text="second"),
+        ),
+    )
+    source = _make_src("2020/1", "2020-01-01")
+    parent_address = LegalAddress(path=(("part", "I"),))
+    child_address = LegalAddress(
+        path=(("part", "I"), ("section", "1")),
+        ordinals=((1, 2),),
+    )
+    ops, temporal_events = _with_explicit_temporal_authority(
+        base,
+        [
+            LegalOperation(
+                op_id="insert-parent",
+                sequence=1,
+                action=StructuralAction.INSERT,
+                target=parent_address,
+                payload=parent,
+                source=source,
+            ),
+            LegalOperation(
+                op_id="replace-second-duplicate",
+                sequence=2,
+                action=StructuralAction.REPLACE,
+                target=child_address,
+                payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="changed"),
+                source=source,
+            ),
+        ],
+    )
+    issues: list[TimelineIssue] = []
+
+    timelines = compile_timelines(
+        base,
+        ops,
+        base_date="0000-00-00",
+        temporal_events=temporal_events,
+        issue_sink=issues,
+    )
+
+    assert child_address in timelines
+    assert not any(
+        issue.kind == "missing_replace_target" and issue.address == child_address
+        for issue in issues
+    )
+    materialized = materialize_pit(timelines, "2021-01-01", base=base)
+    assert [child.text for child in materialized.body.children[0].children] == [
+        "first",
+        "changed",
+    ]
+
+
 def test_materialize_body_child_replacement_overrides_duplicate_carried_snapshot_children() -> None:
     base = IRStatute(
         statute_id="test/materialize-duplicate-carried-child-replacement",

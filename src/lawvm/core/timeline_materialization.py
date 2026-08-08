@@ -1045,7 +1045,17 @@ def overlay_on_container(
                     record_issue=record_issue,
                 )
                 normalized = normalize_base_node(c)
-                if (parent_address.root, raw_addr.path) in active_ordinal_path_prefixes:
+                # A unique container may carry an ordinal descendant below it;
+                # keep that descendant in the filtered lane so the recursive
+                # overlay can reach the selected duplicate.  Suppress the
+                # filter only when this very base child is itself a duplicate
+                # ordinal root, where applying one descendant map to every
+                # same-label occurrence would leak identity across siblings.
+                if (
+                    duplicate_raw_counts.get(raw_key, 0) > 1
+                    and (parent_address.root, raw_addr.path)
+                    in active_ordinal_path_prefixes
+                ):
                     child_active, child_active_prefixes = {}, set()
                 else:
                     child_active, child_active_prefixes = _filtered_active_for_base_child(
