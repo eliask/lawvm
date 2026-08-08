@@ -3,9 +3,14 @@ from __future__ import annotations
 from lawvm.core.ir import LegalAddress
 from lawvm.uk_legislation.effect_table_lowering import _uk_definition_pseudo_parent_target
 from lawvm.uk_legislation.replay_target_diagnostics import _uk_recovery_target
+from lawvm.uk_legislation.source_definition_fragments import (
+    _pseudo_definition_base_target,
+    _pseudo_definition_child_target_parts,
+)
 from lawvm.uk_legislation.source_definition_context import _source_definition_child_refined_target
 from lawvm.uk_legislation.source_structural_sibling import _structural_sibling_insert_from_source
 from lawvm.uk_legislation.source_text_reclassifications import _word_level_structural_child_substitution
+from lawvm.uk_legislation.table_sources import _uk_repeal_table_explicit_child_structural_targets
 from lawvm.uk_legislation.table_selectors import _uk_parent_target_before_table_marker
 
 
@@ -108,4 +113,66 @@ def test_replay_recovery_prefix_preserves_root_and_prefix_ordinals() -> None:
         path=(("schedule", "1"), ("part", "2"), ("paragraph", "4")),
         ordinals=((0, 2), (1, 3), (2, 4)),
         root="supplements",
+    )
+
+
+def test_pseudo_definition_base_refinement_preserves_root_and_prefix_ordinals() -> None:
+    target = LegalAddress(
+        path=(("schedule", "1"), ("paragraph", "defn"), ("paragraph", "term")),
+        ordinals=((0, 2), (1, 3), (2, 4)),
+        root="supplements",
+    )
+
+    assert _pseudo_definition_base_target(target) == LegalAddress(
+        path=(("schedule", "1"),),
+        ordinals=((0, 2),),
+        root="supplements",
+    )
+
+
+def test_pseudo_definition_child_parts_preserve_root_and_prefix_ordinals() -> None:
+    target = LegalAddress(
+        path=(
+            ("schedule", "1"),
+            ("paragraph", "defn"),
+            ("paragraph", "term"),
+            ("paragraph", "a"),
+        ),
+        ordinals=((0, 2), (1, 3), (2, 4), (3, 5)),
+        root="supplements",
+    )
+
+    parts = _pseudo_definition_child_target_parts(target)
+
+    assert parts is not None
+    assert parts.base_target == LegalAddress(
+        path=(("schedule", "1"),),
+        ordinals=((0, 2),),
+        root="supplements",
+    )
+
+
+def test_table_child_target_expansion_preserves_root_and_parent_ordinals() -> None:
+    parent = LegalAddress(
+        path=(("section", "98"), ("subsection", "1")),
+        ordinals=((0, 2), (1, 3)),
+        root="supplements",
+    )
+
+    targets = _uk_repeal_table_explicit_child_structural_targets(
+        "and paragraphs (a) and (b)",
+        parent_target=parent,
+    )
+
+    assert targets == (
+        LegalAddress(
+            path=(("section", "98"), ("subsection", "1"), ("paragraph", "a")),
+            ordinals=((0, 2), (1, 3)),
+            root="supplements",
+        ),
+        LegalAddress(
+            path=(("section", "98"), ("subsection", "1"), ("paragraph", "b")),
+            ordinals=((0, 2), (1, 3)),
+            root="supplements",
+        ),
     )

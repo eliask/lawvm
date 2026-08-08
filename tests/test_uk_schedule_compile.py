@@ -51339,7 +51339,7 @@ def test_replay_schedule_table_end_rows_appends_to_unique_table() -> None:
         "uk_replay_schedule_table_end_rows_insert_resolved"
     ]
     assert adjudications[0].detail["action"] == "insert"
-    assert adjudications[0].detail["target"] == "schedule:5"
+    assert adjudications[0].detail["target"] == "@supplements schedule:5"
     assert adjudications[0].detail["reason_code"] == "explicit_schedule_end_unique_table"
     assert adjudications[0].detail["blocking"] is False
 
@@ -51652,7 +51652,7 @@ def test_replay_schedule_list_entry_table_rows_blocks_duplicate_anchor() -> None
     ]
     assert adjudications[0].detail["reason_code"] == "anchor_not_unique_or_payload_empty"
     assert adjudications[0].detail["action"] == "insert"
-    assert adjudications[0].detail["target"] == "schedule:5"
+    assert adjudications[0].detail["target"] == "@supplements schedule:5"
     assert adjudications[0].detail["blocking"] is True
 
 
@@ -59364,6 +59364,7 @@ def test_compile_heading_facet_words_following_anchor_to_tail_replace() -> None:
     assert ops[0].target == LegalAddress(
         path=(("schedule", "14"), ("part", "3")),
         special=FacetKind.HEADING,
+        root="supplements",
     )
     assert ops[0].text_patch is not None
     assert ops[0].text_patch.kind is TextPatchKindEnum.REPLACE
@@ -61559,7 +61560,11 @@ def test_compile_schedule_heading_after_anchor_insert_targets_heading_carrier() 
     assert len(ops) == 1
     assert ops[0].action is StructuralAction.TEXT_PATCH
     assert ops[0].payload is None
-    assert ops[0].target == LegalAddress(path=(("schedule", "1"),), special=FacetKind.HEADING)
+    assert ops[0].target == LegalAddress(
+        path=(("schedule", "1"),),
+        special=FacetKind.HEADING,
+        root="supplements",
+    )
     assert ops[0].text_patch == _replace_patch("Offences", "Offences committed before commencement")
     assert not any(note.startswith("schedule_list_entry_selector:") for note in ops[0].provenance_tags)
     assert [record["rule_id"] for record in lowering_records] == [
@@ -62765,6 +62770,7 @@ def test_compile_crossheading_child_row_uses_governing_words_substitution() -> N
     assert op.target == LegalAddress(
         path=(("schedule", "2"), ("paragraph", "3")),
         special=FacetKind.HEADING,
+        root="supplements",
     )
     assert op.text_patch == _replace_patch("invalid care allowance", "carer’s allowance")
     assert (
@@ -63085,6 +63091,7 @@ def test_compile_crossheading_before_that_paragraph_uses_metadata_anchor() -> No
     assert ops[0].target == LegalAddress(
         path=(("schedule", "4"), ("paragraph", "9")),
         special=FacetKind.HEADING,
+        root="supplements",
     )
     assert ops[0].text_patch == _replace_patch("Director", "OFT")
     assert (
@@ -63199,6 +63206,7 @@ def test_compile_crossheading_child_row_uses_parent_tail_substitution() -> None:
     assert ops[0].target == LegalAddress(
         path=(("schedule", "6"), ("paragraph", "9")),
         special=FacetKind.HEADING,
+        root="supplements",
     )
     assert ops[0].text_patch == _replace_patch("the Authority", "S4C")
     assert (

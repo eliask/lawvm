@@ -4,7 +4,7 @@ from __future__ import annotations
 import functools
 import re
 from lxml import etree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dc_replace
 from typing import Any, NamedTuple, Optional, Sequence
 
 from lawvm.core.ir import LegalAddress
@@ -3233,7 +3233,16 @@ def _uk_repeal_table_mixed_clause_explicitly_names_target_with_parent(
     """Return true when a mixed row names the parent context plus target leaf."""
     if len(target.path) < 2:
         return False
-    parent_target = LegalAddress(path=target.path[:-1], special=None, root=target.root)
+    parent_target = dc_replace(
+        target,
+        path=target.path[:-1],
+        special=None,
+        ordinals=tuple(
+            (index, ordinal)
+            for index, ordinal in target.ordinals
+            if index < len(target.path) - 1
+        ),
+    )
     return _uk_table_cell_mentions_target(
         extent_clause,
         target=parent_target,
@@ -3333,7 +3342,8 @@ def _uk_repeal_table_explicit_child_structural_targets(
                 label = _clean_num(label_match.group("label"))
                 if not label:
                     continue
-                target = LegalAddress(
+                target = dc_replace(
+                    parent_target,
                     path=(*parent_target.path, (child_kind, label)),
                     special=None,
                 )
@@ -3349,7 +3359,8 @@ def _uk_repeal_table_explicit_child_structural_targets(
             label = _clean_num(match.group("label"))
             if not label:
                 continue
-            target = LegalAddress(
+            target = dc_replace(
+                parent_target,
                 path=(*parent_target.path, (child_kind, label)),
                 special=None,
             )
@@ -3448,7 +3459,16 @@ def _uk_table_driven_repeal_table_parent_child_text_repeal_split(
                             affected_year=str(effect.affected_year or ""),
                         )
                     ):
-                        parent_target = LegalAddress(path=target.path[:-1], special=None, root=target.root)
+                        parent_target = dc_replace(
+                            target,
+                            path=target.path[:-1],
+                            special=None,
+                            ordinals=tuple(
+                                (index, ordinal)
+                                for index, ordinal in target.ordinals
+                                if index < len(target.path) - 1
+                            ),
+                        )
                         structural_target = target
                         text_selectors.append(target_self_word_selector)
                     elif _uk_table_cell_mentions_target(
@@ -5025,14 +5045,22 @@ def _uk_table_driven_fee_target_refinements(
                     if match:
                         child_label = match.group(1).strip("()").lower()
                         if child_label in {"i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "a", "b", "c", "d", "e", "f", "g"}:
-                            refined = LegalAddress(path=target.path + (("paragraph", child_label),))
+                            refined = dc_replace(
+                                target,
+                                path=target.path + (("paragraph", child_label),),
+                                special=None,
+                            )
                             refined_targets.append(refined)
                 elif "paragraph" in labels and "subparagraph" not in labels:
                     match = re.match(r"^\s*(\([a-z0-9]+\)|[a-z0-9]+)\b", col2, re.I)
                     if match:
                         child_label = match.group(1).strip("()").lower()
                         if child_label in {"i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "a", "b", "c", "d", "e", "f", "g"}:
-                            refined = LegalAddress(path=target.path + (("subparagraph", child_label),))
+                            refined = dc_replace(
+                                target,
+                                path=target.path + (("subparagraph", child_label),),
+                                special=None,
+                            )
                             refined_targets.append(refined)
 
     return refined_targets

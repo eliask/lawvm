@@ -257,6 +257,20 @@ def test_letter_suffix_anchor_address_section_1a() -> None:
     assert anchor == _addr_section_1()
 
 
+def test_letter_suffix_anchor_address_preserves_root_and_ancestor_ordinals() -> None:
+    target = LegalAddress(
+        path=(("schedule", "1"), ("paragraph", "3A")),
+        ordinals=((0, 2), (1, 3)),
+        root="supplements",
+    )
+
+    assert _letter_suffix_anchor_address(target) == LegalAddress(
+        path=(("schedule", "1"), ("paragraph", "3")),
+        ordinals=((0, 2),),
+        root="supplements",
+    )
+
+
 def test_letter_suffix_anchor_address_plain_numeric_returns_none() -> None:
     """Plain numeric leaf → None (cannot derive letter-suffix anchor)."""
     target = _addr_section_19_subsection_3_plain()
