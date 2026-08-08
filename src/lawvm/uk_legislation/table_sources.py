@@ -4124,13 +4124,43 @@ def _uk_table_cell_mentions_target_ancestor_container(
     subparagraph = labels.get("subparagraph", "")
     if schedule and (paragraph or subparagraph):
         ancestor_candidates.append(
-            LegalAddress(path=(("schedule", schedule),), root=UK_SUPPLEMENTS_ROOT)
+            dc_replace(
+                target,
+                path=(("schedule", schedule),),
+                special=None,
+                ordinals=tuple(
+                    (index, ordinal)
+                    for index, ordinal in target.ordinals
+                    if index < 1
+                ),
+                root=target.root or UK_SUPPLEMENTS_ROOT,
+            )
         )
     if section and (subsection or paragraph or subparagraph):
-        ancestor_candidates.append(LegalAddress(path=(("section", section),)))
+        ancestor_candidates.append(
+            dc_replace(
+                target,
+                path=(("section", section),),
+                special=None,
+                ordinals=tuple(
+                    (index, ordinal)
+                    for index, ordinal in target.ordinals
+                    if index < 1
+                ),
+            )
+        )
     if section and subsection and (paragraph or subparagraph):
         ancestor_candidates.append(
-            LegalAddress(path=(("section", section), ("subsection", subsection)))
+            dc_replace(
+                target,
+                path=(("section", section), ("subsection", subsection)),
+                special=None,
+                ordinals=tuple(
+                    (index, ordinal)
+                    for index, ordinal in target.ordinals
+                    if index < 2
+                ),
+            )
         )
     if not ancestor_candidates:
         return ""

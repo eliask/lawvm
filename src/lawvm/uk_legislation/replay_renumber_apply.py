@@ -303,6 +303,7 @@ class UKReplayRenumberApplyMixin:
                         LegalAddress(
                             path=destination.path
                             + ((_kind_str(child.kind), child.label or ""),),
+                            ordinals=destination.ordinals,
                             root=destination.root,
                         )
                     ),

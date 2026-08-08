@@ -320,16 +320,23 @@ def _target_resolution_address_for_node(
     statute: IRStatute,
     target_node: IRNode,
     path_resolver: Callable[[IRNode], TreePath | None] | None = None,
+    *,
+    root_selector: str | None = None,
 ) -> str:
     """Return a diagnostic legal-address string for a mutable replay node."""
     if path_resolver is not None and isinstance(target_node, IRNode):
         resolved_path = path_resolver(target_node)
         if resolved_path is not None:
-            return str(LegalAddress(path=resolved_path))
+            resolved_root = (
+                None
+                if resolved_path and resolved_path[0][0] == "lawvm_root"
+                else root_selector
+            )
+            return str(LegalAddress(path=resolved_path, root=resolved_root))
 
     def _walk(node: IRNode, path: tuple[tuple[str, str], ...]) -> str:
         if node is target_node:
-            return str(LegalAddress(path=path))
+            return str(LegalAddress(path=path, root=root_selector))
         for child in node.children:
             child_path = path
             child_kind = _uk_kind_value(child.kind)
@@ -750,6 +757,7 @@ class UKReplayTargetLookupMixin:
                                         self.statute,
                                         cast(IRNode, res_node),
                                         path_resolver=self._tree_path_for_mutable_node,
+                                        root_selector=target.root,
                                     ) or str(target)
                                     _append_uk_replay_adjudication(
                                         self.adjudications_out,
@@ -826,6 +834,7 @@ class UKReplayTargetLookupMixin:
                                                 self.statute,
                                                 match[0],
                                                 path_resolver=self._tree_path_for_mutable_node,
+                                                root_selector=target.root,
                                             )
                                             or (
                                                 f"{str(match[0].kind)}:{str(match[0].label or '')}"
@@ -967,6 +976,7 @@ class UKReplayTargetLookupMixin:
             self.statute,
             recovered_node,
             path_resolver=self._tree_path_for_mutable_node,
+            root_selector=target.root,
         ) or str(target)
         _append_uk_replay_adjudication(
             self.adjudications_out,
