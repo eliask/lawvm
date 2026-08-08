@@ -4673,6 +4673,84 @@ def test_plaw_metadata_title_fallback_resolves_bare_section_target():
     assert TARGET_TITLE_FROM_PLAW_METADATA in op.provenance_tags
 
 
+def test_classification_table_fallback_resolves_bare_section_target() -> None:
+    # Guard-liveness for the OLRC PL-section -> USC lane: when a converter drops
+    # both the USC href and title from a bare "Section N" head, the typed
+    # ClassificationIndex may supply the target. The lowerer must preserve the
+    # source lane in provenance rather than infer a title from a sibling.
+    from lawvm.us_federal.classification_tables import (
+        ClassificationEntry,
+        ClassificationIndex,
+    )
+
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>Section 7 is amended by "
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old</quotedText>”.</content></section>'
+    )
+    classification = ClassificationIndex(
+        [
+            ClassificationEntry(
+                pl_congress=116,
+                pl_number=900,
+                pl_section="1",
+                usc_title=15,
+                usc_section="777",
+            )
+        ]
+    )
+    report = lower_plaw_amendatory(
+        _synthetic_plaw(body),
+        statute_id="PL 116-900",
+        proof_title="15",
+        classification_index=classification,
+    )
+    instr = report.instructions[0]
+    assert instr.instruction_status == "accepted"
+    assert instr.target_address == LegalAddress(
+        path=(("title", "15"), ("section", "777"))
+    )
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert "target_resolution:classification_table" in instr.operation.provenance_tags
+
+
+def test_classification_table_ambiguity_stays_unresolved() -> None:
+    # A conflicting OLRC row set is not a license for dict/list order to choose a
+    # target. The resolver returns no address and the full lowerer keeps the
+    # instruction as the existing typed target residual.
+    from lawvm.us_federal.classification_tables import (
+        ClassificationEntry,
+        ClassificationIndex,
+    )
+
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>Section 7 is amended by "
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old</quotedText>”.</content></section>'
+    )
+    classification = ClassificationIndex(
+        [
+            ClassificationEntry(116, 900, "1", 15, "777"),
+            ClassificationEntry(116, 900, "1", 15, "778"),
+        ]
+    )
+    report = lower_plaw_amendatory(
+        _synthetic_plaw(body),
+        statute_id="PL 116-900",
+        proof_title="15",
+        classification_index=classification,
+    )
+    instr = report.instructions[0]
+    assert instr.instruction_status == "unsupported"
+    assert instr.target_address is None
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == TARGET_UNRESOLVED_FINDING_RULE_ID
+
+
 def test_plaw_metadata_title_fallback_ignored_when_preamble_names_multiple_titles():
     # A PLAW that amends more than one title cannot safely supply a unique title.
     body = (

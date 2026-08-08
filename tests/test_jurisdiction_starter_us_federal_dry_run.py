@@ -2859,6 +2859,23 @@ def _nonpositive_title15_flattened_named_act_plaw() -> bytes:
     ).encode("utf-8")
 
 
+def _classification_title15_bare_section_plaw() -> bytes:
+    """A bare PL-section target whose USC address comes only from OLRC mapping."""
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<uslm xmlns="http://schemas.gpo.gov/xml/uslm"><meta>'
+        "<congress>117</congress><docNumber>7</docNumber>"
+        "<approvedDate>2022-01-01</approvedDate></meta><main>"
+        '<section identifier="/us/pl/117/7/s1"><num value="1">SEC. 1. </num>'
+        "<content>Section 7 is amended by "
+        '<amendingAction type="delete">striking</amendingAction> '
+        "“<quotedText>15-day</quotedText>” and "
+        '<amendingAction type="insert">inserting</amendingAction> '
+        "“<quotedText>19-day</quotedText>”.</content></section>"
+        "</main></uslm>"
+    ).encode("utf-8")
+
+
 def test_nonpositive_title15_act_section_amendment_materializes_in_agreement() -> None:
     report = build_us_dry_run(
         before_htm=_nonpositive_title15_before(),
@@ -2947,6 +2964,43 @@ def test_nonpositive_flattened_named_act_materializes_in_agreement(
         after_year="2022",
     )
 
+    rows = {row.section_key: row for row in report.rows}
+    assert report.oracle_changed_sections == ("15:77e",)
+    assert report.claimed_sections == ("15:77e",)
+    assert rows["15:77e"].row_status == "agree"
+    assert rows["15:77e"].rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert "19-day" in rows["15:77e"].materialized_text
+    assert "15-day" not in rows["15:77e"].materialized_text
+    assert report.effect_execution_authorization is False
+
+
+def test_classification_table_bare_target_materializes_in_agreement() -> None:
+    """The classification-only target survives the complete dry-run seam."""
+    from lawvm.us_federal.classification_tables import (
+        ClassificationEntry,
+        ClassificationIndex,
+    )
+
+    classification = ClassificationIndex(
+        [
+            ClassificationEntry(
+                pl_congress=117,
+                pl_number=7,
+                pl_section="1",
+                usc_title=15,
+                usc_section="77e",
+            )
+        ]
+    )
+    report = build_us_dry_run(
+        before_htm=_nonpositive_title15_before(),
+        after_htm=_nonpositive_title15_after(),
+        plaw_blobs={"PL 117-7": _classification_title15_bare_section_plaw()},
+        title=15,
+        before_year="2020",
+        after_year="2022",
+        classification_index=classification,
+    )
     rows = {row.section_key: row for row in report.rows}
     assert report.oracle_changed_sections == ("15:77e",)
     assert report.claimed_sections == ("15:77e",)
