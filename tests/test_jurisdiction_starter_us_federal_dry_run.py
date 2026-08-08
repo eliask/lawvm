@@ -1784,6 +1784,75 @@ def test_real_pl117_81_title18_1385_uses_contextual_strike_insert_boundary():
 
 
 @pytest.mark.skipif(
+    not _usc_editions_present((2020, 2022), 18),
+    reason="canonical USC 2020/2022 Title 18 editions not present in the archive",
+)
+def test_real_pl117_176_title18_2255_replaces_the_entire_subsection_subtree() -> None:
+    # Real-corpus witness: PL 117-176 §2 strikes subsection (b) of 18 U.S.C. §2255
+    # and inserts a new subsection with no child paragraphs. The old subsection's
+    # limitation paragraphs must disappear with their parent; retaining them was
+    # the source of the former 18:2255 lawvm_wrong materialization.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw, read_usc_annual
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        before_blob = read_usc_annual(archive, 2020, 18)
+        after_blob = read_usc_annual(archive, 2022, 18)
+        pl_blob = read_plaw(archive, 117, 176)
+    finally:
+        archive.close()
+    assert before_blob is not None
+    assert after_blob is not None
+    assert pl_blob is not None
+
+    before_doc = parse_usc_title_document(before_blob, title=18, year="2020")
+    after_doc = parse_usc_title_document(after_blob, title=18, year="2022")
+    before_section = before_doc.section_by_number("2255")
+    after_section = after_doc.section_by_number("2255")
+    assert before_section is not None
+    assert after_section is not None
+
+    lowered = lower_plaw_amendatory(
+        pl_blob, statute_id="PL 117-176", enacted="2022-09-15", proof_title="18"
+    )
+    matches = [
+        instr
+        for instr in lowered.instructions
+        if instr.operation is not None
+        and instr.operation.target.path
+        == (
+            ("title", "18"),
+            ("section", "2255"),
+            ("subsection", "b"),
+        )
+    ]
+    assert matches, "PL 117-176 §2 subsection (b) replacement was not lowered"
+    instr = matches[0]
+    assert instr.operation is not None
+    assert instr.operation.action is StructuralAction.REPLACE
+    assert instr.operation.payload is not None
+    assert "There shall be no time limit" in instr.operation.payload.text
+
+    node_overrides = {
+        _subsection_segments(node.address): node.text
+        for node in split_statutory_subsections(before_section)[0]
+    }
+    outcome = _materialize_one(
+        instr.operation,
+        before_section.statutory_text,
+        before_section=before_section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert "There shall be no time limit for the filing of a complaint" in materialized
+    assert "There shall be no time limit for the filing of a complaint" in after_section.statutory_text
+    assert materialized == after_section.statutory_text
+
+
+@pytest.mark.skipif(
     not _usc_editions_present((2018, 2020), 11),
     reason="USC 2018/2020 Title 11 editions not present in the canonical archive",
 )
@@ -2707,6 +2776,50 @@ def test_subsection_replace_op_materializes_at_the_target_node() -> None:
     assert "the second paragraph stands alone." not in materialized
     # The other nodes are preserved verbatim.
     assert "first subsection mentions a 15-year" in materialized
+
+
+def test_structural_subsection_replace_consumes_target_descendant_subtree() -> None:
+    # A whole-unit amend-to-read owns the named subsection and every descendant.
+    # Leaving the old paragraph children behind would create a hybrid that no
+    # source instruction authorized (the PL 117-176 §2 / 18:2255 witness is the
+    # real version of this shape: subsection (b) is replaced, including its old
+    # limitation paragraphs).
+    section = _section77_before()
+    nodes, _ = split_statutory_subsections(section)
+    node_overrides = {_subsection_segments(n.address): n.text for n in nodes}
+    op = LegalOperation(
+        op_id="synthetic-subsection-replace-whole-subtree",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(("title", "11"), ("section", "77"), ("subsection", "b"))
+        ),
+        payload=IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label="b",
+            text="(b) The second subsection was rewritten without nested paragraphs.",
+        ),
+    )
+
+    outcome = _materialize_one(
+        op,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert "(a) The first subsection mentions a 15-year window." in materialized
+    assert "The second subsection was rewritten without nested paragraphs." in materialized
+    assert "the first paragraph mentions a 15-year window" not in materialized
+    assert "the second paragraph stands alone" not in materialized
+    # The replacement re-indexes the live target and does not retain stale child
+    # overrides from the before edition.
+    assert (("subsection", "b"), ("paragraph", "1")) not in node_overrides
+    assert (("subsection", "b"), ("paragraph", "2")) not in node_overrides
 
 
 def test_subsection_op_without_locatable_node_is_typed_residual_not_wrong_materialization() -> None:

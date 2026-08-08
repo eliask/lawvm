@@ -3403,17 +3403,27 @@ def _materialize_one(
                     ),
                     target_address=str(operation.target),
                 )
-            # Resolve against the RUNNING node (via node_overrides): a node-scoped
-            # REPLACE (amend-to-read) or INSERT (append) following an earlier patch on
-            # the SAME node must act on the text that patch produced. Both are
-            # non-destructive at the node boundary (the node is substituted or
-            # appended-to, never deleted), so composing on the running node is the
-            # faithful order. (The whole-node REPEAL strike and RENUMBER relabel stay
-            # pristine-anchored and refuse a sibling-mutated node — deleting/relabelling
-            # a node a prior patch transformed would be a wrong materialization.)
-            node_text = _running_node_text(
-                before_section, operation.target, before_text, node_overrides
-            )
+            # Resolve against the RUNNING target. A structural REPLACE owns the
+            # complete named unit, including its descendants: ``striking subsection
+            # (b) and inserting the following`` replaces the old ``(b)`` subtree,
+            # not merely the opening paragraph while leaving old ``(b)(1)``/
+            # ``(b)(2)`` children behind. The source target is the authorization
+            # boundary, and the subtree span is proven by the typed source-tree
+            # split; no section-wide string fallback is permitted. INSERT remains
+            # node-local (append after the target's full span), so it keeps the
+            # existing anchor/subtree path below.
+            if action is StructuralAction.REPLACE:
+                node_text = _running_subtree_text(
+                    before_section,
+                    operation.target,
+                    before_text,
+                    node_overrides,
+                    include_unlabeled_tail_descendants=True,
+                )
+            else:
+                node_text = _running_node_text(
+                    before_section, operation.target, before_text, node_overrides
+                )
             if node_text is None:
                 # We could not locate the targeted node in the running section (the
                 # split did not expose it cleanly, or an earlier op moved it): a
@@ -3433,8 +3443,10 @@ def _materialize_one(
                     disposition,
                 )
             if action is StructuralAction.REPLACE:
-                # amend-to-read of the sub-section node: the payload IS the node's
-                # new body. Substitute it for the located node text.
+                # Amend-to-read of the sub-section node: the payload IS the node's
+                # new body. Substitute it for the located target subtree. Remove
+                # stale descendant overrides before indexing the new payload so a
+                # later sibling op cannot re-admit children from the before edition.
                 new_node_text = payload_text
             else:  # INSERT after a sub-section node -> append the payload to the node.
                 new_node_text = f"{node_text} {payload_text}".strip()
@@ -3444,6 +3456,10 @@ def _materialize_one(
                 # (e.g. a replaced paragraph with subparagraphs) so follow-on ops
                 # targeting children or later inserted siblings can locate them.
                 target_segments = _subsection_segments(operation.target)
+                if action is StructuralAction.REPLACE:
+                    for key in list(node_overrides):
+                        if key[: len(target_segments)] == target_segments:
+                            del node_overrides[key]
                 _index_node_text(
                     new_node_text,
                     target_segments,
