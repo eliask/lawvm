@@ -1764,6 +1764,7 @@ _ORDERED_INVARIANT_KINDS = frozenset(
 _SOURCE_ORDER_MIXED_LABEL_KINDS = frozenset({"paragraph", "subparagraph", "item", "sentence"})
 
 
+@lru_cache(maxsize=65536)
 def _label_order_family(label: str) -> str:
     normalized = _norm(label)
     if _COMPOUND_NUMERIC_SORT_LABEL_RE.match(normalized) or _LETTER_SUFFIX_SORT_LABEL_RE.match(normalized):
@@ -1776,8 +1777,24 @@ def _label_order_family(label: str) -> str:
 def _preserve_source_order_for_mixed_labels(kind: str, labels: Sequence[str]) -> bool:
     if kind not in _SOURCE_ORDER_MIXED_LABEL_KINDS:
         return False
-    families = {_label_order_family(label) for label in labels if label}
-    return "numbered" in families and "alpha" in families
+    # This predicate runs once per ordered sibling run during invariant
+    # scans.  Avoid allocating a set for the common case and stop as soon as
+    # both families are witnessed.  ``_label_order_family`` is pure over the
+    # immutable label and is cached because the same legal labels recur across
+    # copy-on-write replay snapshots.
+    has_numbered = False
+    has_alpha = False
+    for label in labels:
+        if not label:
+            continue
+        family = _label_order_family(label)
+        if family == "numbered":
+            has_numbered = True
+        elif family == "alpha":
+            has_alpha = True
+        if has_numbered and has_alpha:
+            return True
+    return False
 
 
 def format_invariant_path(path: InvariantPath) -> str:

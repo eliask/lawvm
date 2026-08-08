@@ -1726,20 +1726,24 @@ def _separate_commencement_witness_index_for_targets(
     index: dict[str, list[SeparateCommencementLawWitness]] = {}
     wanted = frozenset(valid_targets)
     for source_id, xml_bytes in source_rows:
-        if (
-            xml_bytes is None
-            or (
-                b"tulevat voimaan" not in xml_bytes
-                and b"tulee voimaan" not in xml_bytes
-            )
-            or (
-                not any(
-                    literal in xml_bytes for literal in target_citation_literals
-                )
-                if target_citation_pattern is None
-                else target_citation_pattern.search(xml_bytes) is None
-            )
+        if xml_bytes is None or (
+            b"tulevat voimaan" not in xml_bytes
+            and b"tulee voimaan" not in xml_bytes
         ):
+            continue
+        if target_citation_pattern is None:
+            # This is a routing prefilter only; the typed tree extractor below
+            # remains the sole witness owner.  Avoid allocating a generator for
+            # the common small-target batch (the cProfile hot path showed
+            # ~139k generator iterations here for one corpus scan).
+            has_target_citation = False
+            for literal in target_citation_literals:
+                if literal in xml_bytes:
+                    has_target_citation = True
+                    break
+            if not has_target_citation:
+                continue
+        elif target_citation_pattern.search(xml_bytes) is None:
             continue
         tree = parse_corpus_xml(xml_bytes)
         # See the all-target index for why these caches are cleared around each
