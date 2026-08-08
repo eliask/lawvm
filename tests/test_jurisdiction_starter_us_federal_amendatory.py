@@ -4137,7 +4137,6 @@ def test_insert_node_after_section_with_paren_qualifier_lowers_to_insert_op():
     assert op.anchor == LegalAddress(path=(("title", "16"), ("section", "2103a")))
 
 
-@pytest.mark.skip(reason="agent feature incomplete")
 def test_insert_node_before_section_with_redesignated_paren_qualifier_lowers():
     # "by inserting before section N (as so redesignated and transferred under
     # subsection (1)) the following: <block>" — BEFORE direction with a
@@ -4160,7 +4159,8 @@ def test_insert_node_before_section_with_redesignated_paren_qualifier_lowers():
     )
     instr = _accepted_instr(
         lower_plaw_amendatory(
-            _synthetic_plaw_with_title("To amend title 10, United States Code, ...", body)
+            _synthetic_plaw_with_title("To amend title 10, United States Code, ...", body),
+            proof_title="10",
         )
     )
     # The new BEFORE direction is recorded in a distinct rule id so the audit
