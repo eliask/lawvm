@@ -363,6 +363,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "An 'insert after <anchor> the following: <block>' instruction splices the quoted "
         "payload node immediately after the anchor node in the section body."
     ),
+    "us_amend_insert_after_table_of_sections": (
+        "An 'insert after the table of sections the following new section' instruction "
+        "retains the chapter/table as an evidence anchor but targets the newly created "
+        "section by its single explicit payload catchline; multi-section or catchline-"
+        "less payloads remain typed residuals."
+    ),
     # --- Amendatory findings: the coverage frontier (no materialization) --------------
     "us_amendatory_unlowered": (
         "A classified amendatory instruction whose shape the lowerer does not yet "
@@ -397,6 +403,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "chapter-analysis table of contents (a USC editorial apparatus LawVM does "
         "not represent); recognized by a named compile_classifier_regex (AGENTS.md "
         "§2.4) and held out as a typed finding rather than lowered."
+    ),
+    "us_amendatory_insert_after_table_of_sections": (
+        "Classifier id for the statutory-section form 'inserting after the table "
+        "of sections'; it routes only to the typed catchline-based section INSERT "
+        "branch and never authorizes replay by the surface predicate alone."
     ),
     "us_amendatory_new_section_insert": (
         "An 'add at the end the following: <block>' instruction whose block opens with "
@@ -452,6 +463,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "An 'inserting after <anchor>' instruction matched the insert_after family but "
         "the operand extractor could not surface both the inserted text and the anchor "
         "text. Held out rather than guessed."
+    ),
+    "us_amendatory_insert_after_table_of_sections_missing_catchline": (
+        "A table-of-sections anchored insert carried no single explicit section "
+        "catchline in a title/chapter/subchapter/part-scoped payload, so the new "
+        "statutory destination could not be authorized without guessing."
     ),
     "us_amendatory_strike_no_quoted_anchor": (
         "A 'strike ...' instruction without a quoted anchor or recognizable structural "
@@ -1009,6 +1025,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_compound_held_out": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_compound_other_action_held_out": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_node_after_unit": US_CONFIDENCE_HEURISTIC,
+    "us_amend_insert_after_table_of_sections": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_end_punctuation": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_end_punctuation": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_punctuation_word": US_CONFIDENCE_HEURISTIC,
@@ -1023,6 +1040,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_unrecognized_redesignate_shape": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_unrecognized_form": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_insert_after_missing_operands": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_insert_after_table_of_sections_missing_catchline": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_contextual_strike_insert_unparsed": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_no_quoted_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_insert_missing_operands": US_CONFIDENCE_HEURISTIC,
@@ -1031,6 +1049,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_tail_strike_insert_missing_operands": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_end_punct_insert_no_quoted_capture": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_chapter_analysis_insert": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_insert_after_table_of_sections": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_end_punct_strike_insert_regex_miss": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_punct_word_unrecognized": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_table_redesignate_ambiguous_title": US_CONFIDENCE_HEURISTIC,
