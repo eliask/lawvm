@@ -40,14 +40,12 @@ explicitly after any merge that adds/moves a module in the replay cone or under
 """
 from __future__ import annotations
 
-import importlib.util
 from pathlib import Path
-from typing import Any
 
 import pytest
+from scripts import inventory_module_roles as _INV
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-_SCRIPT_PATH = _REPO_ROOT / "scripts" / "inventory_module_roles.py"
 
 # Consciously-permitted firewall edges (importer -> llm_client), each with a LOUD
 # rationale — EXACTLY like ``DEAD_ALLOWLIST`` in test_module_role_consistency.py.
@@ -61,19 +59,6 @@ _SCRIPT_PATH = _REPO_ROOT / "scripts" / "inventory_module_roles.py"
 # content-addressed record instead). Keys are ``"importer -> llm_client"``.
 FIREWALL_ALLOWLIST: dict[str, str] = {}
 
-
-def _load_inventory_module() -> Any:
-    """Import scripts/inventory_module_roles.py (not a package module)."""
-    spec = importlib.util.spec_from_file_location(
-        "lawvm_inventory_module_roles_firewall", _SCRIPT_PATH
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-_INV = _load_inventory_module()
 
 # One firewall scan reused across assertions (the scan is pure).
 _REPORT = _INV.firewall_report(_REPO_ROOT)

@@ -96,6 +96,7 @@ import json
 import sys
 import tomllib
 from collections import defaultdict, deque
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -188,7 +189,48 @@ def _resolve_relative(
     return target
 
 
+def _source_tree_signature(src_root: Path) -> tuple[tuple[str, int, int], ...]:
+    """Return a cheap invalidation signature for a Python source tree.
+
+    The architecture ratchets all inspect the same source tree in one pytest
+    process.  Stat metadata is enough to invalidate the in-process cache for the
+    normal edit/retest loop while avoiding a second full AST parse.  The relative
+    path is part of the key so additions/deletions invalidate it as well.
+    """
+    entries: list[tuple[str, int, int]] = []
+    for path in sorted(src_root.rglob("*.py")):
+        stat = path.stat()
+        entries.append(
+            (str(path.relative_to(src_root)), stat.st_size, stat.st_mtime_ns)
+        )
+    return tuple(entries)
+
+
+@lru_cache(maxsize=4)
+def _build_import_graph_cached(
+    src_root_text: str,
+    signature: tuple[tuple[str, int, int], ...],
+) -> dict[str, Any]:
+    """Build one graph for one source-tree version.
+
+    ``signature`` is deliberately an explicit cache key rather than a hidden
+    global: callers can see that a source edit invalidates the graph, and the
+    cache remains bounded for tools that inspect more than one checkout.
+    """
+    del signature  # The signature is an invalidation key, not input to parsing.
+    return _build_import_graph_uncached(Path(src_root_text))
+
+
 def build_import_graph(src_root: Path) -> dict[str, Any]:
+    """Return the AST import graph, reusing the current source-tree version."""
+    resolved = src_root.resolve()
+    return _build_import_graph_cached(
+        str(resolved),
+        _source_tree_signature(resolved),
+    )
+
+
+def _build_import_graph_uncached(src_root: Path) -> dict[str, Any]:
     """Return {modules, edges, dynamic_targets, leaf_index, parse_failures}.
 
     ``edges`` maps importer-module -> sorted list of imported lawvm modules.

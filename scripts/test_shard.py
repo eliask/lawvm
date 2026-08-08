@@ -1816,6 +1816,13 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
         "core_ir_contracts",
         "tools_bench_inventory",
     ),
+    # The import-graph inventory is shared by the module-role, determinism
+    # firewall, and substrate-boundary ratchets.  Keep edits to its parser on
+    # the two bounded shards that exercise those consumers.
+    "scripts/inventory_module_roles.py": (
+        "core_discipline_gates",
+        "core_ir_contracts",
+    ),
     # The broad UK baseline is a UK replay diagnostic producer and its D10
     # classification audit is exercised by the shared Finland guard-liveness
     # consumer test. Keep both direct owners in the affected closure so a
