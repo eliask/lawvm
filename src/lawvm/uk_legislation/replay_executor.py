@@ -112,16 +112,37 @@ UK_REPLAY_SCHEDULE_ROOT_STAMPED_RULE_ID = "uk_replay_schedule_root_stamped"
 
 
 def _uk_recovery_allowance_validator(
-    _op: LegalOperation,
+    op: LegalOperation,
     allowance: DeclaredMutationAllowance,
 ) -> bool:
-    """Admit only registered UK recovery rule IDs at the core seam."""
+    """Admit only rooted, registered UK recovery ownership at the seam.
 
-    return (
+    A registered rule id is necessary but not sufficient: a recovery declared
+    for a body operation cannot self-authorize a supplement path (or vice
+    versa).  The replay waist has already normalized legacy schedule targets,
+    so this check compares the allowance's rooted coordinate with the exact
+    target compartment before the core boundary audit can consume it.
+    """
+
+    if not (
         allowance.kind in {"recovery", "recovery_path"}
         and bool(allowance.paths)
         and allowance.rule_id in _UK_RULE_SPECS
-    )
+    ):
+        return False
+    if str(op.target.special or "") == "whole_act":
+        allowed_roots = {
+            root_statute_tree_path((), root=None)[0],
+            root_statute_tree_path((), root=UK_SUPPLEMENTS_ROOT)[0],
+        }
+    else:
+        target_root = op.target.root
+        if target_root is None and op.target.path:
+            first_kind = str(op.target.path[0][0]).casefold()
+            if first_kind == "schedule":
+                target_root = UK_SUPPLEMENTS_ROOT
+        allowed_roots = {root_statute_tree_path((), root=target_root)[0]}
+    return all(path and path[0] in allowed_roots for path in allowance.paths)
 
 
 def _uk_node_contains_table_shape(node: IRNode) -> bool:
