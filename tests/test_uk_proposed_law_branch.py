@@ -143,11 +143,71 @@ def test_uk_proposed_law_branch_payload_imports_structured_claim_dict() -> None:
     assert _dict_sequence(impact_projection["rows"])[0]["branch_text"] == "Structured proposed section text."
 
 
+def test_uk_proposed_law_import_preserves_root_and_duplicate_ordinal() -> None:
+    operation = _structured_operation(
+        target_path=[["section", "1"]],
+        target_root="supplements",
+        target_ordinals=[[0, 2]],
+        current_text="Current duplicate schedule section.",
+        proposed_text="Proposed duplicate schedule section.",
+    )
+
+    payload = build_uk_proposed_law_branch_payload_from_dict(
+        _structured_payload(operation)
+    )
+
+    target = payload.operations[0].target
+    assert target.root == "supplements"
+    assert target.ordinals == ((0, 2),)
+    assert payload.branch_edges[0].target_address == (
+        "@supplements section:1[ordinals:0=2]"
+    )
+    row = payload.impact_projection.rows[0]
+    assert row.target_address == payload.branch_edges[0].target_address
+    assert row.current_text == "Current duplicate schedule section."
+    assert row.branch_text == "Proposed duplicate schedule section."
+
+
+def test_uk_proposed_law_branch_projection_keeps_duplicate_targets_distinct() -> None:
+    def spec(ordinal: int) -> UKProposedLawOperationSpec:
+        return UKProposedLawOperationSpec(
+            operation_id=f"uk-duplicate-op-{ordinal}",
+            source_unit_id=f"clause:{ordinal}",
+            target_statute_id="ukpga/1978/30",
+            target=LegalAddress(
+                path=(("section", "1"),),
+                root="supplements",
+                ordinals=((0, ordinal),),
+            ),
+            action=StructuralAction.REPLACE,
+            current_text=f"Current occurrence {ordinal}.",
+            proposed_text=f"Proposed occurrence {ordinal}.",
+        )
+
+    payload = build_uk_proposed_law_branch_payload(
+        source_artifact_id="uk/bill/2026/duplicate-targets",
+        title="Duplicate target proposal",
+        specs=(spec(1), spec(2)),
+    )
+
+    assert [edge.target_address for edge in payload.branch_edges] == [
+        "@supplements section:1[ordinals:0=1]",
+        "@supplements section:1[ordinals:0=2]",
+    ]
+    assert [(row.current_text, row.branch_text) for row in payload.impact_projection.rows] == [
+        ("Current occurrence 1.", "Proposed occurrence 1."),
+        ("Current occurrence 2.", "Proposed occurrence 2."),
+    ]
+
+
 @pytest.mark.parametrize(
     ("operation", "message"),
     [
         ({"target_path": [[1, "4"]]}, "target_path pair members"),
         ({"target_path": [["section", 4]]}, "target_path pair members"),
+        ({"target_root": 1}, "target_root must be a non-empty string"),
+        ({"target_ordinals": [[0, "2"]]}, "target_ordinals pair members"),
+        ({"target_ordinals": [[False, 2]]}, "target_ordinals pair members"),
         ({"current_text": {"text": "not a string"}}, "current_text must be a string"),
         (
             {"proposed_node": {"kind": "section", "label": 4}},
