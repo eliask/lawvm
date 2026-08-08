@@ -90,6 +90,8 @@ from lawvm.us_federal.amendatory import (
     TARGET_TITLE_FROM_PLAW_METADATA,
     PLAW_METADATA_SCOPE_CONFLICT_RULE_ID,
 )
+from lawvm.us_federal.dry_run import USDryRunRefusal, _materialize_one
+from lawvm.us_federal.source_tree import synthetic_usc_section
 
 _USLM_NS = "http://schemas.gpo.gov/xml/uslm"
 
