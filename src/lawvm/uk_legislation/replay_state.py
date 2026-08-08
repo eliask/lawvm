@@ -1729,7 +1729,11 @@ class UKReplayStateMixin:
             # ``NodeIndexEntry`` when the entry's ``node`` or ``parent`` is
             # in ``remap`` (i.e. touched by the rebuilt ancestor chain).
             # Untouched entries keep their existing tuple.
-            for eid, entry in list(self._eid_lookup_index.items()):
+            # Replacing an existing value does not change dictionary size, so
+            # iterate the live view instead of allocating a full ``list`` of
+            # entries on every copy-on-write rebuild.  The prior snapshot was
+            # unnecessary: this loop never adds or removes keys.
+            for eid, entry in self._eid_lookup_index.items():
                 new_node = remap.get(id(entry.node))
                 new_parent = (
                     remap.get(id(entry.parent))
@@ -1744,7 +1748,7 @@ class UKReplayStateMixin:
                     index=entry.index,
                 )
         if self._eid_suffix_lookup_index is not None:
-            for key, entry in list(self._eid_suffix_lookup_index.items()):
+            for key, entry in self._eid_suffix_lookup_index.items():
                 new_node = remap.get(id(entry.node))
                 new_parent = (
                     remap.get(id(entry.parent))
