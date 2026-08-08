@@ -9857,6 +9857,23 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--json", action="store_true", help="emit the aggregate census as JSON instead of the headline"
     )
 
+    # --- fi-pilot-scope-manifest ---
+    fi_pilot_scope_p = sub.add_parser(
+        "fi-pilot-scope-manifest",
+        help="print the FI pilot DRAFT source-instruction scope manifest (evidence-only)",
+        description=(
+            "Build and print the DRAFT pilot scope manifest for amending act 1021/2000 "
+            "targeting 283/1995 section 2 (lawvm.finland.fi_pilot_scope_manifest). Prints the "
+            "source-owned SourceInstructionOccurrence identities, the omission-honest "
+            "declared-universe/row-map reconciliation, and the per-axis scoped tally. READ-ONLY: "
+            "mints no authority, freezes no schema; the counts are scoped accounting relative to a "
+            "DRAFT curated slice, NEVER coverage or '% of law'."
+        ),
+    )
+    fi_pilot_scope_p.add_argument(
+        "--json", action="store_true", help="emit the manifest as JSON instead of the headline"
+    )
+
     # --- fi-he-rx-audit-packet ---
     he_rxpkt_p = sub.add_parser(
         "fi-he-rx-audit-packet",
@@ -15843,6 +15860,11 @@ def _main_impl() -> None:
         from lawvm.tools.fi_he_op_census import main as fi_he_op_census_main
 
         fi_he_op_census_main(args)
+
+    elif args.command == "fi-pilot-scope-manifest":
+        from lawvm.tools.fi_pilot_scope_manifest import main as fi_pilot_scope_manifest_main
+
+        fi_pilot_scope_manifest_main(args)
 
     elif args.command == "fi-he-rx-audit-packet":
         from lawvm.tools.fi_he_rx_audit_packet import main as fi_he_rx_audit_packet_main

@@ -6,8 +6,6 @@
     "src/lawvm/api/projection.py": 2,
     "src/lawvm/core/akn_projection.py": 2,
     "src/lawvm/core/expression_account.py": 1,
-    "src/lawvm/finland/candidate_population_consumer.py": 2,
-    "src/lawvm/finland/closed_label_account.py": 2,
     "src/lawvm/finland/finlex_api.py": 2,
     "src/lawvm/finland/johtolause/fallback_coverage_census.py": 2,
     "src/lawvm/substrate/certificate_checker.py": 1,
@@ -134,7 +132,7 @@
     "sparse_slot_candidate_certificates",
     "sv_expression_certificate"
   ],
-  "public_schema_count": 218,
+  "public_schema_count": 223,
   "public_schemas": [
     "lawvm.address_id.v1",
     "lawvm.address_node.v1",
@@ -260,6 +258,7 @@
     "lawvm.permit_mint_result.v1",
     "lawvm.phase_local_replay_gate.v1",
     "lawvm.phase_witness.v1",
+    "lawvm.pilot_scope_manifest.v0",
     "lawvm.pinned_state_checkpoint.v2",
     "lawvm.policy_bindings.v0",
     "lawvm.potential_operation_coverage.v0",
@@ -302,6 +301,10 @@
     "lawvm.source_bundle_version.v1",
     "lawvm.source_completeness_status.v1",
     "lawvm.source_delta_classification.v1",
+    "lawvm.source_instruction_declared.v0",
+    "lawvm.source_instruction_occurrence.v0",
+    "lawvm.source_instruction_status.v0",
+    "lawvm.source_instruction_unit.v0",
     "lawvm.source_manifestation.v1",
     "lawvm.source_pathology_report.v1",
     "lawvm.source_record.v1",
@@ -355,5 +358,5 @@
     "lawvm.work_inventory_row.v0",
     "lawvm.work_versions.v1"
   ],
-  "total_bare_status": 44
+  "total_bare_status": 40
 }
