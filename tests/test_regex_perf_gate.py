@@ -1530,6 +1530,22 @@ class TestAdversarialTimingUSAmendatoryFamily:
             f"(ceiling {_CEILING_MS} ms); prefilter may have regressed"
         )
 
+    def test_redesignate_bare_context_destination_re_adversarial_is_fast(self) -> None:
+        from lawvm.us_federal.amendatory import _REDESIGNATE_BARE_CONTEXT_DESTINATION_RE
+
+        # The singular lineage-marker recognizer is intentionally bounded to
+        # the exact comma-bounded shape; a long body without the destination
+        # must not induce repeated backtracking.
+        text = "redesignating paragraph (7), as so redesignated, as paragraph (8)" + "x" * 5000
+        t0 = time.perf_counter()
+        matches = list(_REDESIGNATE_BARE_CONTEXT_DESTINATION_RE.finditer(text))
+        elapsed_ms = (time.perf_counter() - t0) * 1000
+        assert len(matches) == 1
+        assert elapsed_ms < _CEILING_MS, (
+            f"US _REDESIGNATE_BARE_CONTEXT_DESTINATION_RE adversarial: "
+            f"{elapsed_ms:.1f} ms (ceiling {_CEILING_MS} ms)"
+        )
+
 
 class TestAdversarialTimingUSFederalSiblingAndWordBoundary:
     """Covers the three functional-recognizer sites named in the Wave 5 task:

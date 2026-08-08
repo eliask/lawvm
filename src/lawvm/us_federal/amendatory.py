@@ -2835,7 +2835,16 @@ def _redesignate_destination(raw_text: str, target: LegalAddress) -> tuple[Legal
     module-scope ``_REDESIGNATE_DESTINATION_RE`` (hoisted for backtracking
     discipline, AGENTS.md §2.4) rather than a per-call ``re.search``.
     """
-    m = _REDESIGNATE_DESTINATION_RE.search(_strip_redesignate_modifiers(raw_text))
+    normalized = _strip_redesignate_modifiers(raw_text)
+    m = _REDESIGNATE_DESTINATION_RE.search(normalized)
+    if m is None:
+        # A singular operand may carry the lineage marker between the source
+        # and destination: ``paragraph (7), as so redesignated, as paragraph
+        # (8)``.  Admit only this exact comma-bounded shape on the raw text.
+        # Parent-context forms (``... of paragraph (3), as so redesignated``)
+        # deliberately do not match, because stripping that context would
+        # broaden a child operation to the enclosing target (§1.0 / §1.5).
+        m = _REDESIGNATE_BARE_CONTEXT_DESTINATION_RE.search(raw_text)
     if m is None:
         return None
     from_label, to_label = m.group(1), m.group(2)
@@ -3507,6 +3516,18 @@ _REDESIGNATE_DESTINATION_RE = compile_classifier_regex(
     rf"(?:{_KIND_WORDS})\s+\(([0-9A-Za-z]+)\)",
     re.IGNORECASE,
     classifier_id="us.amendatory.redesignate_destination_re",
+)
+# Singular redesignations sometimes name the previously relabelled unit with
+# a bare, comma-bounded ``as so redesignated`` marker.  This separate recognizer
+# is intentionally exact: it runs on the raw text (before parent-context
+# normalization), so ``of/in/each/thereof`` forms cannot be widened into the
+# enclosing target by the generic modifier stripper.
+_REDESIGNATE_BARE_CONTEXT_DESTINATION_RE = compile_classifier_regex(
+    rf"redesignating\s+(?:{_KIND_WORDS})\s+"
+    r"\(([0-9A-Za-z]+)\),\s+as\s+so\s+redesignated,\s+as\s+"
+    rf"(?:{_KIND_WORDS})\s+\(([0-9A-Za-z]+)\)",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_bare_context_destination_re",
 )
 # "redesignating clauses (i) and (ii) and subclauses (I) and (II) as subclauses
 # (I) and (II) and items (aa) and (bb), respectively" — a compound of two

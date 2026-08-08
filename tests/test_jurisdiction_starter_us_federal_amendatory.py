@@ -3197,6 +3197,46 @@ def test_ordinal_prefixed_redesignation_lowers_and_emits_ordinal_dropped_finding
     assert RULE_REDESIGNATE_ORDINAL_DROPPED in instr.operation.provenance_tags
 
 
+def test_singular_redesignation_with_bare_as_so_redesignated_lowers():
+    # A singular operand may name the prior relabel inline: ``paragraph (7),
+    # as so redesignated, as paragraph (8)``.  The marker is lineage context,
+    # not a second operand, so the exact singular form lowers to one RENUMBER.
+    # Source witness: PL 116-283 §1716(a)(1)(D).
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t11/s101">Section 101 of title 11, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'paragraph (7), as so redesignated, as paragraph (8); and</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.action == "redesignate"
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.operation.action is StructuralAction.RENUMBER
+    assert str(instr.operation.target.leaf_label()) == "7"
+    assert instr.operation.destination is not None
+    assert str(instr.operation.destination.leaf_label()) == "8"
+
+
+def test_singular_redesignation_bare_marker_does_not_drop_parent_context():
+    # ``of subsection (a)`` scopes the paragraph below a child container.  A
+    # section-level target cannot authorize dropping that context merely to
+    # make the bare ``as so redesignated`` marker match.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t11/s101">Section 101 of title 11, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'paragraph (7) of subsection (a), as so redesignated, as paragraph (8); '
+        'and</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
+
+
 def test_compound_redesignate_and_inserting_lowers_redesignate_prefix_only():
     # 'redesignating paragraphs (12) through (24) as paragraphs (14) through (26)
     # and by inserting after paragraph (3) the following new paragraph' — the
@@ -3577,6 +3617,26 @@ def test_real_pl116_283_excerpt_lowers_redesignation_without_respectively_comma(
         for letter in "fghij"
     }
     assert all(op.witness_rule_id == RULE_REDESIGNATE_RANGE for op in ops)
+
+
+def test_real_pl116_283_excerpt_lowers_singular_redesignation_with_lineage_marker():
+    # Exact USLM excerpt from PL 116-283 §1716(a)(1)(D).  The surrounding
+    # paragraph was already redesignated by §1716(a)(1)(A); this later
+    # singular relabel is still an executable paragraph (7)->(8) operation.
+    report = lower_plaw_amendatory(
+        _read("PLAW-116publ283-s1716a1D.xml"),
+        proof_title="6",
+    )
+    instr = next(
+        i for i in report.instructions if i.instruction_id.endswith("/s1716/a/1/D")
+    )
+    assert instr.instruction_status == us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.operation.action is StructuralAction.RENUMBER
+    assert str(instr.operation.target) == "title:6/section:659/subsection:a/paragraph:7"
+    assert str(instr.operation.destination) == "title:6/section:659/subsection:a/paragraph:8"
+    assert instr.witness_rule_id == us_amendatory.RULE_REDESIGNATE
 
 
 def test_real_pl116_283_heading_amendment_ignores_historical_redesignated_context():
