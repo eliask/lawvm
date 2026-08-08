@@ -1045,3 +1045,51 @@ class TestRekeyNodeTreePathIndexRemovePathChain0:
                 "still in the warm path index — monotone accumulation across "
                 "CoW-remove ops (Iter3 W1 Fix 1 regression)."
             )
+
+
+def test_executor_eid_suffix_lookup_rekeys_after_warm_replace() -> None:
+    """A warm suffix-only target remains resolvable after its CoW replace."""
+    statute = IRStatute(
+        statute_id="ukpga/2001/1",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    attrs={"eId": "section-1"},
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="2",
+                            text="old target",
+                            attrs={"eId": "prefix-section-1-2"},
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+    executor: Any = UKReplayExecutor(statute)
+    old_node, parent, idx = executor._find_node_and_parent_statute("section-1-2")
+    assert old_node is not None
+    assert parent is not None
+    assert idx == 0
+
+    replacement = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="2",
+        text="new target",
+        attrs={"eId": "prefix-section-1-2"},
+    )
+    assert executor._replace_node_in_statute(old_node, replacement)
+
+    live_node, live_parent, live_idx = executor._find_node_and_parent_statute(
+        "section-1-2"
+    )
+    assert live_node is executor.statute.body.children[0].children[0]
+    assert live_node.text == "new target"
+    assert live_parent is executor.statute.body.children[0]
+    assert live_idx == 0

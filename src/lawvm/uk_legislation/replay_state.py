@@ -1842,6 +1842,8 @@ class UKReplayStateMixin:
                     parent=new_parent if new_parent is not None else entry.parent,
                     index=entry.index,
                 )
+                for node_eid in self._node_eid_values(entry.node):
+                    suffix_keys_to_rekey.update(self._eid_suffix_alias_keys(node_eid))
         if self._eid_suffix_lookup_index is not None:
             # Every live suffix alias is derived from an eId-bearing node.  The
             # exact index loop above supplies those aliases for ordinary
