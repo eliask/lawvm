@@ -3699,21 +3699,23 @@ def _materialize_one(
         # node text as its leading "(N)"; we rewrite that single leading enumerator,
         # never a cross-reference elsewhere in the section. When the node is not
         # cleanly locatable, a typed residual (never an unscoped global relabel).
+        # Resolve against the RUNNING composition, not only the pristine before
+        # edition. A same-window chain may redesignate a node and then address
+        # that newly named node again (for example 10 -> 11 followed by 11 -> 12).
+        # Re-reading ``before_section`` would refuse the second op as absent and
+        # silently leave the old label in the materialized text.
         from_label = operation.target.leaf_label()
         to_label = operation.destination.leaf_label()
-        resolved = _locate_subsection_text_resolved(before_section, operation.target)
-        if resolved is not None and resolved.resolved_segments != _subsection_segments(
-            operation.target
-        ) and recoveries is not None:
-            recoveries.append(
-                USDryRunTargetRecovery(
-                    op_id=op_id,
-                    target_address=str(operation.target),
-                    target_segments=_subsection_segments(operation.target),
-                    resolved_node_segments=resolved.resolved_segments,
-                )
-            )
-        node_text = resolved.text if resolved is not None else None
+        target_segments = _subsection_segments(operation.target)
+        destination_segments = _subsection_segments(operation.destination)
+        node_text = _running_node_text(
+            before_section,
+            operation.target,
+            before_text,
+            node_overrides,
+            op_id=op_id,
+            recoveries=recoveries,
+        )
         if node_text is None or node_text not in before_text:
             # The from-node being redesignated is not present in this window's before
             # edition (introduced by an un-lowered sibling op, or already moved by an
@@ -3734,6 +3736,34 @@ def _materialize_one(
             )
         new_node_text = node_text.replace(lead, f"({to_label})", 1)
         materialized = before_text.replace(node_text, new_node_text, 1)
+        if node_overrides is not None:
+            # Keep the live source-tree index in step with the relabelled text.
+            # Rekey the whole subtree so follow-on operations can address the
+            # destination (including descendants) without reaching back to the
+            # pre-amendment representation. Ancestors retain their physical span;
+            # refresh their text before removing the old key, then index the new
+            # root under the destination address.
+            _refresh_ancestor_overrides(
+                node_overrides,
+                target_segments,
+                old_text=node_text,
+                new_text=new_node_text,
+                running=materialized,
+            )
+            for key in tuple(node_overrides):
+                if key[: len(target_segments)] == target_segments:
+                    del node_overrides[key]
+            _index_node_text(
+                new_node_text,
+                destination_segments,
+                node_overrides,
+                as_root=True,
+            )
+            _refresh_sibling_overrides(
+                node_overrides,
+                destination_segments,
+                running=materialized,
+            )
         return (materialized, "", "")
 
     # REPEAL / RENUMBER / HEADING_* are structural at the section level: a section
