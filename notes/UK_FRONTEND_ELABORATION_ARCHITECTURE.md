@@ -2757,3 +2757,16 @@ feed. The semantic identity key excludes only the editorial Modified timestamp
 and retains action, target, source, extent, savings, and temporal witnesses.
 Synthetic identical/conflicting rows and the real asp/2002/13 duplicate
 variants exercise the production loader.
+
+### v218 substitution action families are not inferred from letter suffixes (2026-08-08)
+
+The letter-suffix payload normalizer no longer blanket-promotes a structural
+``REPLACE`` to ``INSERT`` merely because the target label is alphanumeric and
+the payload label matches.  Promotion now requires the typed source-anchor
+recognizer's scoped ``after … insert`` production, and the recognized anchor
+must equal the target's numeric-stem sibling.  A literal ``For … substitute—``
+therefore remains REPLACE; if the target is absent, replay's existing
+strict-visible recovery/manual frontier owns that uncertainty rather than a
+lowering heuristic inventing an action family.  Synthetic positive, mismatched
+anchor, and substitution-family negatives plus the real-shaped
+``ukpga/2006/52 s.132(1A)`` compiler regression cover the boundary.
