@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace as dc_replace
 import re
 from functools import lru_cache
 from lxml import etree as ET
@@ -1129,10 +1130,18 @@ def _source_after_paragraph_insert_connector_sibling(
     if not payload_text:
         return None
     anchor_target = canonicalize_uk_address(
-        LegalAddress(path=(*parent_target.path, (child_kind, anchor_label)))
+        dc_replace(
+            parent_target,
+            path=(*parent_target.path, (child_kind, anchor_label)),
+            special=None,
+        )
     )
     payload_target = canonicalize_uk_address(
-        LegalAddress(path=(*parent_target.path, (child_kind, payload_label)))
+        dc_replace(
+            parent_target,
+            path=(*parent_target.path, (child_kind, payload_label)),
+            special=None,
+        )
     )
     return {
         "rule_id": UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_SIBLING_RULE_ID,

@@ -567,7 +567,15 @@ def try_lower_table_column_insert(
             "allow_implicit_subsection_one_table": True,
             "table_marker_parent_target": str(parent_target),
         }
-        parent_target = LegalAddress(path=parent_target.path[:-1], special=parent_target.special, root=parent_target.root)
+        parent_target = dc_replace(
+            parent_target,
+            path=parent_target.path[:-1],
+            ordinals=tuple(
+                (index, ordinal)
+                for index, ordinal in parent_target.ordinals
+                if index < len(parent_target.path) - 1
+            ),
+        )
 
     source_column_payload = _uk_single_table_column_payload(extracted_el)
     if parent_target is None or source_column_payload is None:
@@ -1167,7 +1175,15 @@ def try_lower_table_row_insert(
             "allow_implicit_subsection_one_table": True,
             "table_marker_parent_target": str(parent_target),
         }
-        parent_target = LegalAddress(path=parent_target.path[:-1], special=parent_target.special, root=parent_target.root)
+        parent_target = dc_replace(
+            parent_target,
+            path=parent_target.path[:-1],
+            ordinals=tuple(
+                (index, ordinal)
+                for index, ordinal in parent_target.ordinals
+                if index < len(parent_target.path) - 1
+            ),
+        )
     if parent_target is None:
         _append_uk_effect_lowering_rejection(
             lowering_rejections_out,
@@ -2100,7 +2116,16 @@ def try_lower_repeal_table_effect(
             or "unique_repeal_table_extent_row_structural_repeal"
         )
         if reason_code == "mixed_structural_and_word_repeal_split":
-            parent_target = LegalAddress(path=target.path[:-1], special=None, root=target.root)
+            parent_target = dc_replace(
+                target,
+                path=target.path[:-1],
+                special=None,
+                ordinals=tuple(
+                    (index, ordinal)
+                    for index, ordinal in target.ordinals
+                    if index < len(target.path) - 1
+                ),
+            )
             _append_uk_effect_lowering_observation(
                 lowering_rejections_out,
                 rule_id="uk_effect_repeal_table_mixed_structural_word_repeal_split",
@@ -2844,7 +2869,15 @@ def prepare_table_cell_text_patch_context(
             "allow_implicit_subsection_one_table": True,
             "table_marker_parent_target": str(parent_target),
         }
-        parent_target = LegalAddress(path=parent_target.path[:-1], special=parent_target.special, root=parent_target.root)
+        parent_target = dc_replace(
+            parent_target,
+            path=parent_target.path[:-1],
+            ordinals=tuple(
+                (index, ordinal)
+                for index, ordinal in parent_target.ordinals
+                if index < len(parent_target.path) - 1
+            ),
+        )
     if parent_target is None:
         _append_uk_effect_lowering_rejection(
             lowering_rejections_out,

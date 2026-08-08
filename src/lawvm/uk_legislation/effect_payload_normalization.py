@@ -358,8 +358,15 @@ def _normalize_inserted_whole_schedule_part_p1group_wrapping(
         part_label = node.label or ""
         if not part_label:
             return node
-        part_target = LegalAddress(
-            path=(("schedule", schedule_label), ("part", part_label))
+        part_target = dc_replace(
+            target,
+            path=(("schedule", schedule_label), ("part", part_label)),
+            special=None,
+            ordinals=tuple(
+                (index, ordinal)
+                for index, ordinal in target.ordinals
+                if index < 2
+            ),
         )
         return _normalize_inserted_schedule_part_p1group_wrapping(
             node,
@@ -826,7 +833,16 @@ def extract_uk_structural_payload_ir(
 
     actual_el = _select_whole_schedule_element(extracted_el, target)
     if actual_el is None and action == "insert" and _addr_container(target) == "schedule" and len(target.path) > 1:
-        schedule_root_target = LegalAddress(path=target.path[:1], special=None, root=target.root)
+        schedule_root_target = dc_replace(
+            target,
+            path=target.path[:1],
+            special=None,
+            ordinals=tuple(
+                (index, ordinal)
+                for index, ordinal in target.ordinals
+                if index < 1
+            ),
+        )
         actual_el = _select_whole_schedule_element(extracted_el, schedule_root_target)
     if content_ir is None and actual_el is None and action == "insert":
         actual_el = _find_schedule_p1group_wrapper_payload_element(

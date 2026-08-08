@@ -51392,7 +51392,7 @@ def test_replay_schedule_table_end_rows_blocks_non_table_carrier() -> None:
         if adjudication.kind == "uk_replay_schedule_table_end_rows_insert_unresolved"
     )
     assert unresolved.detail["action"] == "insert"
-    assert unresolved.detail["target"] == "schedule:5"
+    assert unresolved.detail["target"] == "@supplements schedule:5"
     assert unresolved.detail["reason_code"] == "schedule_not_single_table_backed"
     assert unresolved.detail["blocking"] is True
     assert unresolved.detail["strict_disposition"] == "block"
@@ -51495,7 +51495,7 @@ def test_replay_schedule_list_entry_table_rows_insert_mutates_table_only() -> No
         "uk_replay_schedule_list_entry_table_rows_insert_resolved"
     ]
     assert adjudications[0].detail["action"] == "insert"
-    assert adjudications[0].detail["target"] == "schedule:5"
+    assert adjudications[0].detail["target"] == "@supplements schedule:5"
     assert adjudications[0].detail["blocking"] is False
     assert adjudications[0].detail["strict_disposition"] == "record"
 
@@ -58960,7 +58960,11 @@ def test_compile_schedule_part_heading_word_omit_targets_heading_facet_not_list_
 
     assert len(ops) == 1
     assert ops[0].action is StructuralAction.TEXT_PATCH
-    assert ops[0].target == LegalAddress(path=(("schedule", "6"), ("part", "17")), special=FacetKind.HEADING)
+    assert ops[0].target == LegalAddress(
+        path=(("schedule", "6"), ("part", "17")),
+        special=FacetKind.HEADING,
+        root="supplements",
+    )
     assert ops[0].text_patch is not None
     assert ops[0].text_patch.selector.match_text == "requirement"
     assert ops[0].witness_rule_id != "uk_effect_schedule_list_entry_repeal"
@@ -59050,6 +59054,7 @@ def test_compile_italic_heading_before_paragraph_becomes_lowers_to_heading_facet
     assert ops[0].target == LegalAddress(
         path=(("schedule", "6"), ("paragraph", "101")),
         special=FacetKind.HEADING,
+        root="supplements",
     )
     assert ops[0].text_patch == _replace_patch(
         "TEXT_ALL",
@@ -59101,6 +59106,7 @@ def test_compile_italic_heading_before_that_paragraph_becomes_lowers_to_heading_
     assert ops[0].target == LegalAddress(
         path=(("schedule", "6"), ("paragraph", "45")),
         special=FacetKind.HEADING,
+        root="supplements",
     )
     assert ops[0].text_patch == _replace_patch(
         "TEXT_ALL",
@@ -59151,6 +59157,7 @@ def test_compile_schedule_part_heading_substitute_lowers_to_full_heading_replace
     assert ops[0].target == LegalAddress(
         path=(("schedule", "2"), ("part", "6")),
         special=FacetKind.HEADING,
+        root="supplements",
     )
     assert ops[0].text_patch == _replace_patch("TEXT_ALL", "Powers to amend this Schedule")
     assert any(
@@ -62518,7 +62525,11 @@ def test_compile_crossheading_before_paragraph_replace_lowers_to_heading_patch()
 
     assert len(ops) == 1
     assert ops[0].action is StructuralAction.TEXT_PATCH
-    assert ops[0].target == LegalAddress(path=(("schedule", "9"), ("paragraph", "132")), special=FacetKind.HEADING)
+    assert ops[0].target == LegalAddress(
+        path=(("schedule", "9"), ("paragraph", "132")),
+        special=FacetKind.HEADING,
+        root="supplements",
+    )
     assert ops[0].text_patch is not None
     assert ops[0].text_patch.selector.match_text == "TEXT_ALL"
     assert ops[0].text_patch.replacement == "Modifications of scheme rules"
@@ -62823,7 +62834,11 @@ def test_compile_crossheading_target_replace_lowers_to_owned_heading_patch() -> 
 
     assert len(ops) == 1
     assert ops[0].action is StructuralAction.TEXT_PATCH
-    assert ops[0].target == LegalAddress(path=(("schedule", "6"), ("paragraph", "121")), special=FacetKind.HEADING)
+    assert ops[0].target == LegalAddress(
+        path=(("schedule", "6"), ("paragraph", "121")),
+        special=FacetKind.HEADING,
+        root="supplements",
+    )
     assert ops[0].text_patch is not None
     assert ops[0].text_patch.selector.match_text == "TEXT_ALL"
     assert ops[0].text_patch.replacement == "Appeals"
@@ -62888,7 +62903,11 @@ def test_compile_crossheading_and_paragraph_replace_splits_titled_payload() -> N
     assert len(ops) == 2
     heading_op, paragraph_op = ops
     assert heading_op.action is StructuralAction.TEXT_PATCH
-    assert heading_op.target == LegalAddress(path=(("schedule", "6"), ("paragraph", "6")), special=FacetKind.HEADING)
+    assert heading_op.target == LegalAddress(
+        path=(("schedule", "6"), ("paragraph", "6")),
+        special=FacetKind.HEADING,
+        root="supplements",
+    )
     assert heading_op.text_patch == _replace_patch(
         "TEXT_ALL",
         "Accommodation for person in receipt of housing support",
@@ -67141,7 +67160,7 @@ def test_pipeline_apply_ops_applies_source_owned_whole_act_all_occurrences_text_
     assert {snapshot.target for snapshot in lo_ops} == {
         LegalAddress(path=(("section", "1"),)),
         LegalAddress(path=(("section", "2"),)),
-        LegalAddress(path=(("schedule", "1"),)),
+        LegalAddress(path=(("schedule", "1"),), root="supplements"),
     }
 
 

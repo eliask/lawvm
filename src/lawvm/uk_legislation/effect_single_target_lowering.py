@@ -6,7 +6,7 @@ from lxml import etree as ET
 from dataclasses import dataclass, replace
 from typing import Any, Optional, Protocol, Sequence
 
-from lawvm.core.ir import LegalAddress, LegalOperation
+from lawvm.core.ir import LegalOperation
 from lawvm.core.semantic_types import FacetKind
 from lawvm.uk_legislation.canonicalize import uk_is_schedule_address
 from lawvm.uk_legislation.effects import UKEffectRecord
@@ -695,7 +695,16 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
         # Retarget to the schedule root, preserving the ``supplements`` compartment
         # selector so the truncated address stays in the schedule lane by ``root``
         # rather than falling back to the path sniff (§5.3 / §7 delta #6).
-        target = LegalAddress(path=target.path[:1], special=None, root=target.root)
+        target = replace(
+            target,
+            path=target.path[:1],
+            special=None,
+            ordinals=tuple(
+                (index, ordinal)
+                for index, ordinal in target.ordinals
+                if index < 1
+            ),
+        )
         payload_match_target = target
         _append_uk_effect_lowering_observation(
             lowering_rejections_out,

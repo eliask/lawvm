@@ -186,14 +186,16 @@ def lower_source_structural_sibling_insert(
         canonicalize_uk_address(target)
         if detail["target_mode"] == "inserted_child"
         else canonicalize_uk_address(
-            LegalAddress(
+            dc_replace(
+                target,
                 path=(
                     *target.path,
                     (
                         detail["child_kind"],
                         detail["inserted_label"],
                     ),
-                )
+                ),
+                special=None,
             )
         )
     )
