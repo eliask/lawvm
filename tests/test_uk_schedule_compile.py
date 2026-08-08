@@ -20726,6 +20726,23 @@ def test_compile_source_carried_structured_tail_substitution_to_child_replaces()
     assert {op.witness_rule_id for op in ops} == {
         "uk_effect_source_carried_structured_tail_substitution_lowered"
     }
+    structured_tail_witnesses = [
+        op.payload.attrs["rewrite_witness"]["structured_tail_witness"]
+        for op in ops
+        if op.payload is not None
+    ]
+    assert structured_tail_witnesses == [
+        {
+            "trim_selector": "TEXT_FROM_more than_TO_END",
+            "source_anchor": "more than",
+            "trim_mode": "from_quoted_text_to_end",
+        },
+        {
+            "trim_selector": "TEXT_FROM_more than_TO_END",
+            "source_anchor": "more than",
+            "trim_mode": "from_quoted_text_to_end",
+        },
+    ]
     assert [row["rule_id"] for row in lowering_records] == [
         "uk_effect_source_carried_structured_tail_substitution_lowered",
     ]
@@ -20822,6 +20839,19 @@ def test_compile_source_carried_structured_tail_rejects_unknown_payload_kind(
                 ),
             },
             "malformed_payload_field",
+        ),
+        (
+            {
+                "payload_kind": "paragraph",
+                "payloads": (
+                    {
+                        "label": "a",
+                        "text": "replacement",
+                        "target_ref": "s. 5(2)(a)",
+                    },
+                ),
+            },
+            "malformed_trim_selector",
         ),
     ],
 )

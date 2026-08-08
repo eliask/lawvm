@@ -61,6 +61,33 @@ class UKInsertionAnchorWitness:
     following_eid: Optional[str] = None
 
 
+@dataclass(frozen=True, slots=True)
+class UKStructuredTailSubstitutionWitness:
+    """Typed source proof for trimming a parent before child replay.
+
+    The source parser owns the quoted anchor and range semantics.  Replay may
+    consume this carrier, but must not reconstruct it from ``OperationSource``
+    text (AGENTS.md §1.12).
+    """
+
+    trim_selector: str
+    source_anchor: str
+    trim_mode: str
+
+    def __post_init__(self) -> None:
+        if type(self.trim_selector) is not str or not self.trim_selector:
+            raise ValueError("structured-tail trim_selector must be a non-empty str")
+        if type(self.source_anchor) is not str or not self.source_anchor:
+            raise ValueError("structured-tail source_anchor must be a non-empty str")
+        if type(self.trim_mode) is not str or self.trim_mode not in {
+            "from_quoted_text_to_end",
+            "after_quoted_text_to_end",
+        }:
+            raise ValueError(
+                "structured-tail trim_mode must be a recognized quoted-tail mode"
+            )
+
+
 @dataclass(frozen=True)
 class UKLoweredOperationWitness:
     op_id: str
@@ -74,3 +101,4 @@ class UKLoweredOperationWitness:
     target_expansion_witness: UKTargetExpansionWitness
     text_rewrite_witness: Optional[UKTextRewriteSpec]
     insertion_anchor_witness: Optional[UKInsertionAnchorWitness]
+    structured_tail_witness: Optional[UKStructuredTailSubstitutionWitness] = None

@@ -38,11 +38,13 @@ from lawvm.uk_legislation.source_labeled_child_parts import (
 from lawvm.uk_legislation.source_fragment_context import (
     UK_SOURCE_PARENT_FLATTENED_CHILD_RANGE_REPLACEMENT_RULE_ID,
 )
-from lawvm.uk_legislation.source_text_reclassifications import source_structured_tail_substitution_trim_selector
 from lawvm.uk_legislation.text_matching import _text_match_has_word_punctuation_elision_candidate, _text_patch_pattern
 from lawvm.uk_legislation.text_rewrite_fragments import _text_rewrite_rule_ids_for_op
 from lawvm.uk_legislation.uk_grafter import _clean_num
 from lawvm.uk_legislation.witness_sidecars import _witness_for_op
+from lawvm.uk_legislation.source_parent_payloads import (
+    UK_SOURCE_CARRIED_STRUCTURED_TAIL_SUBSTITUTION_RULE_ID,
+)
 
 
 _UK_REPLAY_SOURCE_CARRIED_LABELED_CHILD_TEXT_SUBSTITUTION_RULE_ID = (
@@ -938,11 +940,17 @@ class UKReplayTargetDiagnosticsMixin:
         new_node: IRNode,
     ) -> bool:
         witness = _witness_for_op(op)
-        extraction = getattr(witness, "extraction_witness", None)
-        source_text = str(getattr(extraction, "extracted_text", "") or getattr(op.source, "raw_text", "") or "")
-        trim_selector_context = source_structured_tail_substitution_trim_selector(source_text)
-        if not trim_selector_context.selector:
+        if (
+            witness is None
+            or op.witness_rule_id
+            != UK_SOURCE_CARRIED_STRUCTURED_TAIL_SUBSTITUTION_RULE_ID
+            or witness.structured_tail_witness is None
+        ):
+            # The source parser/lowerer must prove the trim selector.  Replay
+            # deliberately does not re-parse OperationSource.raw_text or an
+            # extraction witness here (§1.12 representation-regression gate).
             return False
+        trim_selector_context = witness.structured_tail_witness
         path = tuple(getattr(target, "path", ()) or ())
         if len(path) < 2:
             return False
@@ -970,7 +978,7 @@ class UKReplayTargetDiagnosticsMixin:
         if not parent_had_children:
             parent_node, parent_tail_trimmed = self._apply_text_replace_on_node_text_only(
                 parent_node,
-                trim_selector_context.selector,
+                trim_selector_context.trim_selector,
                 "",
                 occurrence=0,
             )
@@ -1007,9 +1015,9 @@ class UKReplayTargetDiagnosticsMixin:
                 target,
                 family="source_carried_structured_tail_substitution",
                 recovery_target=str(parent_target),
-                source_anchor=trim_selector_context.anchor,
-                trim_selector=trim_selector_context.selector,
-                trim_mode=trim_selector_context.mode,
+                source_anchor=trim_selector_context.source_anchor,
+                trim_selector=trim_selector_context.trim_selector,
+                trim_mode=trim_selector_context.trim_mode,
                 payload_kind=str(new_node.kind),
                 payload_label=str(new_node.label or ""),
                 parent_had_children_before=parent_had_children,

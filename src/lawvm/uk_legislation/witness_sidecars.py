@@ -29,6 +29,7 @@ from lawvm.uk_legislation.witnesses import (
     UKInsertionAnchorWitness,
     UKLoweredOperationWitness,
     UKProvisionExtractionWitness,
+    UKStructuredTailSubstitutionWitness,
     UKTargetExpansionWitness,
     UKTextRewriteSpec,
 )
@@ -43,6 +44,7 @@ def _lowered_witness_to_payload_data(witness: UKLoweredOperationWitness) -> dict
     target_expansion_witness = witness.target_expansion_witness
     text_rewrite_witness = witness.text_rewrite_witness
     insertion_anchor_witness = witness.insertion_anchor_witness
+    structured_tail_witness = witness.structured_tail_witness
     return {
         "op_id": witness.op_id,
         "sequence": witness.sequence,
@@ -105,6 +107,13 @@ def _lowered_witness_to_payload_data(witness: UKLoweredOperationWitness) -> dict
             "following_eid": insertion_anchor_witness.following_eid,
             "anchor_source": insertion_anchor_witness.anchor_source,
         },
+        "structured_tail_witness": None
+        if structured_tail_witness is None
+        else {
+            "trim_selector": structured_tail_witness.trim_selector,
+            "source_anchor": structured_tail_witness.source_anchor,
+            "trim_mode": structured_tail_witness.trim_mode,
+        },
     }
 
 
@@ -118,6 +127,7 @@ def _lowered_witness_from_payload_data(data: dict[str, Any]) -> UKLoweredOperati
     expansion_data = dict(data.get("target_expansion_witness", {}) or {})
     text_rewrite_data = data.get("text_rewrite_witness")
     anchor_data = data.get("insertion_anchor_witness")
+    structured_tail_data = data.get("structured_tail_witness")
     target_path = tuple(
         (str(kind), str(label))
         for kind, label in (target_data.get("path", []) or [])
@@ -199,6 +209,13 @@ def _lowered_witness_from_payload_data(data: dict[str, Any]) -> UKLoweredOperati
             preceding_eid=anchor_data.get("preceding_eid"),
             following_eid=anchor_data.get("following_eid"),
             anchor_source=str(anchor_data.get("anchor_source", "") or ""),
+        ),
+        structured_tail_witness=None
+        if structured_tail_data is None
+        else UKStructuredTailSubstitutionWitness(
+            trim_selector=structured_tail_data.get("trim_selector"),
+            source_anchor=structured_tail_data.get("source_anchor"),
+            trim_mode=structured_tail_data.get("trim_mode"),
         ),
     )
 

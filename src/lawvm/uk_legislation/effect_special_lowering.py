@@ -114,6 +114,7 @@ from lawvm.uk_legislation.witnesses import (
     UKEffectWitness,
     UKLoweredOperationWitness,
     UKProvisionExtractionWitness,
+    UKStructuredTailSubstitutionWitness,
 )
 
 
@@ -2204,6 +2205,47 @@ def lower_uk_source_carried_structured_tail_substitution(
                     "exception": str(exc),
                 },
             )
+    trim_selector = structured_tail_substitution.get("trim_selector")
+    source_anchor = structured_tail_substitution.get("source_anchor")
+    trim_mode = structured_tail_substitution.get(
+        "trim_mode", "from_quoted_text_to_end"
+    )
+    if (
+        not isinstance(trim_selector, str)
+        or not trim_selector
+        or not isinstance(source_anchor, str)
+        or not source_anchor
+        or not isinstance(trim_mode, str)
+        or not trim_mode
+    ):
+        return _reject_payload_shape(
+            "malformed_trim_selector",
+            (
+                "The source-carried structured-tail carrier lacked a typed trim "
+                "selector, quoted anchor, or range mode; replay authority remains "
+                "withheld rather than reconstructed from raw source text."
+            ),
+            {
+                "trim_selector_type": type(trim_selector).__name__,
+                "source_anchor_type": type(source_anchor).__name__,
+                "trim_mode_type": type(trim_mode).__name__,
+            },
+        )
+    try:
+        structured_tail_witness = UKStructuredTailSubstitutionWitness(
+            trim_selector=trim_selector,
+            source_anchor=source_anchor,
+            trim_mode=trim_mode,
+        )
+    except ValueError as exc:
+        return _reject_payload_shape(
+            "malformed_trim_selector",
+            (
+                "The source-carried structured-tail trim carrier failed its "
+                "typed validation; replay authority remains withheld."
+            ),
+            {"exception_type": type(exc).__name__, "exception": str(exc)},
+        )
     src = OperationSource(
         statute_id=effect.affecting_act_id,
         title=effect.affecting_title,
@@ -2236,6 +2278,7 @@ def lower_uk_source_carried_structured_tail_substitution(
             ),
             text_rewrite_witness=None,
             insertion_anchor_witness=None,
+            structured_tail_witness=structured_tail_witness,
         )
         ops.append(
             LegalOperation(

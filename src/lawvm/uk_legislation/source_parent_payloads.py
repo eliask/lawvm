@@ -1630,6 +1630,7 @@ def _source_carried_structured_tail_substitution(
         target_label_key: _source_parent_range_label(_addr_leaf_label(target) or ""),
         "source_anchor": anchor,
         "trim_selector": f"TEXT_FROM_{anchor}_TO_END",
+        "trim_mode": "from_quoted_text_to_end",
         "payload_kind": payload_kind,
         "source_scope_context": source_scope_context,
         "affecting_row_label": affecting_row_label,

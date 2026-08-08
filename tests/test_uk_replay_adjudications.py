@@ -473,6 +473,71 @@ def _insertion_anchor_witness_attrs(
     return {"rewrite_witness": _lowered_witness_to_payload_data(witness)}
 
 
+def _structured_tail_witness_attrs(
+    *,
+    target: LegalAddress,
+    trim_selector: str,
+    source_anchor: str,
+    trim_mode: str,
+) -> dict[str, Any]:
+    """Build the typed source-tail carrier used by replay recovery tests."""
+    from lawvm.uk_legislation.witness_sidecars import _lowered_witness_to_payload_data
+    from lawvm.uk_legislation.witnesses import (
+        UKApplicabilityWitness,
+        UKEffectWitness,
+        UKLoweredOperationWitness,
+        UKProvisionExtractionWitness,
+        UKStructuredTailSubstitutionWitness,
+        UKTargetExpansionWitness,
+    )
+
+    witness = UKLoweredOperationWitness(
+        op_id="uk-test-structured-tail",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        payload=None,
+        source=_source(),
+        effect_witness=UKEffectWitness(
+            effect_id="structured-tail",
+            affected_provisions_raw="",
+            affecting_provisions_raw="",
+            effect_type_raw="words substituted",
+            comments_raw="",
+            authority_layer="EFFECT_FEED_INDEX",
+            applicability=UKApplicabilityWitness(
+                effective_date=None,
+                in_force_dates=(),
+                requires_applied=False,
+                applied=False,
+                effect_type_raw="words substituted",
+            ),
+        ),
+        extraction_witness=UKProvisionExtractionWitness(
+            effect_id="structured-tail",
+            authority_layer="EFFECT_FEED_INDEX",
+            extracted_tag=None,
+            extracted_text="",
+            extracted_source_present=True,
+            metadata_fallback_used=False,
+            extraction_failure_kind=None,
+        ),
+        target_expansion_witness=UKTargetExpansionWitness(
+            original_ref="",
+            expanded_refs=(),
+            expansion_source="source",
+        ),
+        text_rewrite_witness=None,
+        insertion_anchor_witness=None,
+        structured_tail_witness=UKStructuredTailSubstitutionWitness(
+            trim_selector=trim_selector,
+            source_anchor=source_anchor,
+            trim_mode=trim_mode,
+        ),
+    )
+    return {"rewrite_witness": _lowered_witness_to_payload_data(witness)}
+
+
 def test_lowered_witness_sidecar_round_trips_root_and_ordinals() -> None:
     from lawvm.uk_legislation.witness_sidecars import _lowered_witness_from_payload_data
 
@@ -9656,8 +9721,25 @@ def test_executor_recovers_source_carried_structured_tail_substitution() -> None
                 sequence=1,
                 action=StructuralAction.REPLACE,
                 target=LegalAddress(path=(("schedule", "20"), ("paragraph", "5"), ("item", label))),
-                payload=IRNode(kind=IRNodeKind.ITEM, label=label, text=text),
+                payload=IRNode(
+                    kind=IRNodeKind.ITEM,
+                    label=label,
+                    text=text,
+                    attrs=_structured_tail_witness_attrs(
+                        target=LegalAddress(
+                            path=(
+                                ("schedule", "20"),
+                                ("paragraph", "5"),
+                                ("item", label),
+                            )
+                        ),
+                        trim_selector="TEXT_AFTER_where_TO_END",
+                        source_anchor="where",
+                        trim_mode="after_quoted_text_to_end",
+                    ),
+                ),
                 source=source,
+                witness_rule_id="uk_effect_source_carried_structured_tail_substitution_lowered",
             )
         )
 
@@ -9721,8 +9803,25 @@ def test_executor_recovers_source_carried_structured_tail_substitution_from_anch
                 sequence=1,
                 action=StructuralAction.REPLACE,
                 target=LegalAddress(path=(("section", "5"), ("subsection", "2"), ("paragraph", label))),
-                payload=IRNode(kind=IRNodeKind.PARAGRAPH, label=label, text=text),
+                payload=IRNode(
+                    kind=IRNodeKind.PARAGRAPH,
+                    label=label,
+                    text=text,
+                    attrs=_structured_tail_witness_attrs(
+                        target=LegalAddress(
+                            path=(
+                                ("section", "5"),
+                                ("subsection", "2"),
+                                ("paragraph", label),
+                            )
+                        ),
+                        trim_selector="TEXT_FROM_more than_TO_END",
+                        source_anchor="more than",
+                        trim_mode="from_quoted_text_to_end",
+                    ),
+                ),
                 source=source,
+                witness_rule_id="uk_effect_source_carried_structured_tail_substitution_lowered",
             )
         )
 
@@ -9741,6 +9840,68 @@ def test_executor_recovers_source_carried_structured_tail_substitution_from_anch
     assert adjudications[0].detail["trim_mode"] == "from_quoted_text_to_end"
     assert adjudications[0].detail["parent_tail_trimmed"] is True
     assert adjudications[1].detail["parent_tail_trimmed"] is False
+
+
+def test_executor_does_not_reparse_raw_text_for_structured_tail_recovery() -> None:
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="ukpga/2020/17",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="5",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="2",
+                            text="The order may last for more than the old limit.",
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk-test-raw-only-structured-tail",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(
+                path=(
+                    ("section", "5"),
+                    ("subsection", "2"),
+                    ("paragraph", "a"),
+                )
+            ),
+            payload=IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label="a",
+                text="more than 6 months",
+            ),
+            source=OperationSource(
+                statute_id="ukpga/2026/2",
+                title="Amending Act",
+                raw_text=(
+                    "2 In subsection (2), for the words from “more than” to the end "
+                    "of the subsection substitute — a more than 6 months."
+                ),
+            ),
+        )
+    )
+
+    subsection = executor.statute.body.children[0].children[0]
+    assert subsection.text == "The order may last for more than the old limit."
+    assert [(child.kind, child.label, child.text) for child in subsection.children] == [
+        (IRNodeKind.PARAGRAPH, "a", "more than 6 months"),
+    ]
+    assert not any(
+        row.kind == "uk_replay_source_carried_structured_tail_substitution_recovered"
+        for row in adjudications
+    )
 
 
 def test_executor_classifies_repeated_form_label_payload_shape_gap() -> None:
