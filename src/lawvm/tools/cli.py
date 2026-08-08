@@ -1990,6 +1990,24 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         help="print a bench report without writing run CSV/history artifacts",
     )
     bench_p.add_argument(
+        "--allow-slow-replay",
+        action="append",
+        default=[],
+        dest="allow_slow_replay",
+        metavar="STATUTE_ID",
+        help=(
+            "allow one exact statute to exceed the hard 10s replay-row gate "
+            "after a serious investigation; repeat per statute, requires "
+            "--slow-replay-justification, and is not a persisted exception ledger"
+        ),
+    )
+    bench_p.add_argument(
+        "--slow-replay-justification",
+        default="",
+        metavar="TEXT",
+        help="reason recorded in the passive evidence report when overriding the 10s replay gate",
+    )
+    bench_p.add_argument(
         "--summary-only",
         action="store_true",
         dest="summary_only",
@@ -10215,6 +10233,37 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--json", action="store_true", help="emit the comparison vector as JSON instead of the headline"
     )
 
+    # --- fi-parallel-fi-only ---
+    fi_parallel_fi_only_p = sub.add_parser(
+        "fi-parallel-fi-only",
+        help="QA3 A6 technical census: FI-only PIT tags + FI-only amenders (offline)",
+        description=(
+            "Decomposes the 7,518 FI-only version tags and 599 FI-only amenders so the number "
+            "that matters is answerable: FI legal-state boundaries for which no equivalent "
+            "Swedish state can be found. Per FI-only tag: raw source hash, canonical state root, "
+            "sv-equivalent (none / present_in_sv / republication) and the legal_boundary flag. "
+            "Per FI-only amender: year, source role, archive presence, document language "
+            "metadata, known-missing-source membership. Archive-only and offline; live Finlex "
+            "availability is not measured. No replay authority "
+            "(pro_on_fin_swe_dual_support_2026-08-07_qa3.md §9 A6)."
+        ),
+    )
+    fi_parallel_fi_only_p.add_argument(
+        "--archive", default=None,
+        help="finlex farchive name/path (default: data/finlex.farchive)",
+    )
+    fi_parallel_fi_only_p.add_argument(
+        "--out-dir", default=None,
+        help="evidence output directory (default: data/fi/evidence)",
+    )
+    fi_parallel_fi_only_p.add_argument(
+        "--limit", type=int, default=None,
+        help="cap the number of tag rows (smoke / dev)",
+    )
+    fi_parallel_fi_only_p.add_argument(
+        "--json", action="store_true", help="emit the aggregate summary as JSON instead of the headline"
+    )
+
 
     # --- fi-statute-pdf-acquire ---
     statute_acquire_p = sub.add_parser(
@@ -14757,6 +14806,16 @@ def _main_impl() -> None:
     elif args.command == "bench":
         j = getattr(args, "jurisdiction", "fi")
         _reject_uk_replay_regime_flags_for_non_uk(args, command="bench")
+        if j != "fi" and (
+            bool(getattr(args, "allow_slow_replay", None))
+            or bool(str(getattr(args, "slow_replay_justification", "") or "").strip())
+        ):
+            print(
+                "ERROR: Finland replay-runtime override flags on 'bench' are "
+                "only supported with -j fi",
+                file=sys.stderr,
+            )
+            raise SystemExit(2)
         if j == "ee":
             from lawvm.tools.ee_bench import main as ee_bench_main
 

@@ -408,6 +408,23 @@ class ReplayRuntimeViolation:
     limit_seconds: float
 
 
+@dataclass(frozen=True, slots=True)
+class ReplayRuntimeBudgetDecision:
+    """Exact per-run disposition of every replay-runtime violation."""
+
+    violations: tuple[ReplayRuntimeViolation, ...]
+    overridden_violations: tuple[ReplayRuntimeViolation, ...]
+    blocking_violations: tuple[ReplayRuntimeViolation, ...]
+
+    @property
+    def gate_status(self) -> Literal["pass", "overridden", "failed"]:
+        if self.blocking_violations:
+            return "failed"
+        if self.overridden_violations:
+            return "overridden"
+        return "pass"
+
+
 def _load_runtime_estimates(
     *, mode: Literal["official_consolidation", "legal_pit"]
 ) -> Dict[str, float]:
@@ -597,21 +614,25 @@ def _replay_runtime_budget_violations(
 
 
 def _enforce_replay_runtime_budget(
-    results: List[Tuple[int, str, float, str, float]],
+    decision: ReplayRuntimeBudgetDecision,
     *,
-    replay_elapsed: Mapping[str, float],
-    allow_slow_replay: bool = False,
     slow_replay_justification: str = "",
 ) -> None:
-    violations = _replay_runtime_budget_violations(results, replay_elapsed=replay_elapsed)
-    if not violations:
+    if not decision.violations:
         return
-    if allow_slow_replay:
+    if not decision.blocking_violations:
         print(
-            "\nPERFORMANCE GATE OVERRIDDEN after explicit investigation: "
+            "\nPERFORMANCE GATE OVERRIDDEN for exact statute IDs after "
+            "explicit investigation: "
             f"{slow_replay_justification}",
             file=sys.stderr,
         )
+        for violation in decision.overridden_violations:
+            print(
+                f"  {violation.statute_id}: {violation.elapsed_seconds:.2f}s "
+                f"> {violation.limit_seconds:.2f}s",
+                file=sys.stderr,
+            )
         return
     print(
         "\nPERFORMANCE GATE FAILED: replay rows exceeded the default "
@@ -619,13 +640,47 @@ def _enforce_replay_runtime_budget(
         "Profile and fix each row before recording an exception.",
         file=sys.stderr,
     )
-    for violation in violations:
+    for violation in decision.blocking_violations:
         print(
             f"  {violation.statute_id}: {violation.elapsed_seconds:.2f}s "
             f"> {violation.limit_seconds:.2f}s",
             file=sys.stderr,
         )
     raise SystemExit(2)
+
+
+def _replay_runtime_budget_decision(
+    results: List[Tuple[int, str, float, str, float]],
+    *,
+    replay_elapsed: Mapping[str, float],
+    allowed_slow_statute_ids: tuple[str, ...] = (),
+) -> ReplayRuntimeBudgetDecision:
+    """Partition measured violations by the exact per-run investigated set."""
+
+    violations = tuple(
+        _replay_runtime_budget_violations(
+            results,
+            replay_elapsed=replay_elapsed,
+        )
+    )
+    allowed = frozenset(allowed_slow_statute_ids)
+    overridden = tuple(
+        violation
+        for violation in violations
+        if violation.statute_id in allowed
+        and math.isfinite(violation.elapsed_seconds)
+    )
+    blocking = tuple(
+        violation
+        for violation in violations
+        if violation.statute_id not in allowed
+        or not math.isfinite(violation.elapsed_seconds)
+    )
+    return ReplayRuntimeBudgetDecision(
+        violations=violations,
+        overridden_violations=overridden,
+        blocking_violations=blocking,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -2430,6 +2485,7 @@ def _write_bench_evidence_surface(
     replay_elapsed: Optional[Mapping[str, float]] = None,
     performance_gate_status: str = "pass",
     performance_violations: Optional[List[ReplayRuntimeViolation]] = None,
+    performance_override_statute_ids: tuple[str, ...] = (),
     performance_override_justification: str = "",
 ) -> Path:
     diagnostic_summary_counts: Counter[str] = Counter(
@@ -2467,6 +2523,7 @@ def _write_bench_evidence_surface(
                     }
                     for violation in (performance_violations or [])
                 ],
+                "override_statute_ids": list(performance_override_statute_ids),
                 "override_justification": performance_override_justification,
             },
         }
@@ -3995,12 +4052,50 @@ def main(args) -> None:
     filter_decade = getattr(args, "filter_decade", None)
     diagnose = getattr(args, "diagnose", False)
     diagnostic_replay = getattr(args, "diagnostic_replay", False)
-    allow_slow_replay = bool(getattr(args, "allow_slow_replay", False))
+    bench_mode = getattr(args, "mode", "official_consolidation") or "official_consolidation"
+    raw_slow_replay_statute_ids = tuple(
+        str(statute_id)
+        for statute_id in (getattr(args, "allow_slow_replay", None) or ())
+    )
+    if any(not statute_id.strip() for statute_id in raw_slow_replay_statute_ids):
+        print(
+            "ERROR: --allow-slow-replay requires a non-empty exact STATUTE_ID",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
+    allowed_slow_replay_statute_ids = tuple(
+        dict.fromkeys(
+            statute_id.strip()
+            for statute_id in raw_slow_replay_statute_ids
+        )
+    )
     slow_replay_justification = str(getattr(args, "slow_replay_justification", "") or "").strip()
-    if allow_slow_replay and not slow_replay_justification:
+    if allowed_slow_replay_statute_ids and not slow_replay_justification:
         print(
             "ERROR: --allow-slow-replay requires --slow-replay-justification "
             "after a documented investigation",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
+    if slow_replay_justification and not allowed_slow_replay_statute_ids:
+        print(
+            "ERROR: --slow-replay-justification requires at least one exact "
+            "--allow-slow-replay STATUTE_ID",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
+    non_gated_request = (
+        bool(show_label)
+        or history_only
+        or regressions_only
+        or bool(compare)
+        or bool(getattr(args, "corpus_stats", False))
+        or bench_mode == "all_pit"
+    )
+    if allowed_slow_replay_statute_ids and non_gated_request:
+        print(
+            "ERROR: --allow-slow-replay is supported only for a standard "
+            "Finland official_consolidation or legal_pit benchmark run",
             file=sys.stderr,
         )
         raise SystemExit(2)
@@ -4089,6 +4184,20 @@ def main(args) -> None:
         corpus = corpus[:limit_n]
 
     all_sids = [sid for _, sid in corpus]
+    all_sid_set = frozenset(all_sids)
+    unknown_slow_replay_allowances = tuple(
+        statute_id
+        for statute_id in allowed_slow_replay_statute_ids
+        if statute_id not in all_sid_set
+    )
+    if unknown_slow_replay_allowances:
+        print(
+            "ERROR: --allow-slow-replay statute IDs are not present in the "
+            "effective benchmark corpus: "
+            + ", ".join(unknown_slow_replay_allowances),
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
 
     # Source/oracle preflight is only needed when running against a live API
     # (TransparentCorpusStore with network). For local farchive benches,
@@ -4114,7 +4223,6 @@ def main(args) -> None:
     fast_mode = getattr(args, "fast", False)
     text_scores = not bool(getattr(args, "no_text_scores", False))
     no_save = bool(getattr(args, "no_save", False))
-    bench_mode = getattr(args, "mode", "official_consolidation") or "official_consolidation"
     oracle_stale_headline = getattr(args, "oracle_aware_headline", False)
     workers = _fi_bench_worker_count(args)
 
@@ -4193,10 +4301,13 @@ def main(args) -> None:
             replay_elapsed_out=replay_elapsed,
         )
 
-    runtime_violations = _replay_runtime_budget_violations(results, replay_elapsed=replay_elapsed)
-    performance_gate_status = "pass" if not runtime_violations else (
-        "overridden" if allow_slow_replay else "failed"
+    runtime_decision = _replay_runtime_budget_decision(
+        results,
+        replay_elapsed=replay_elapsed,
+        allowed_slow_statute_ids=allowed_slow_replay_statute_ids,
     )
+    runtime_violations = list(runtime_decision.violations)
+    performance_gate_status = runtime_decision.gate_status
 
     if diagnostic_counts:
         print_bench_diagnostic_tier_rollup(merge_diagnostic_counter_dicts(list(diagnostic_counts.values())))
@@ -4268,7 +4379,7 @@ def main(args) -> None:
             diagnostic_summaries=diagnostic_summaries,
             replay_elapsed=replay_elapsed,
         )
-        if not runtime_violations or allow_slow_replay:
+        if runtime_decision.gate_status == "pass":
             _append_history(timestamp, label, stats)
         evidence_report_path = _write_bench_evidence_surface(
             run_path=run_path,
@@ -4289,6 +4400,10 @@ def main(args) -> None:
             replay_elapsed=replay_elapsed,
             performance_gate_status=performance_gate_status,
             performance_violations=runtime_violations,
+            performance_override_statute_ids=tuple(
+                violation.statute_id
+                for violation in runtime_decision.overridden_violations
+            ),
             performance_override_justification=slow_replay_justification,
         )
 
@@ -4313,9 +4428,7 @@ def main(args) -> None:
     # escape hatch is an explicitly investigated, per-run override, which is
     # not a persisted exception ledger or a source of replay authority.
     _enforce_replay_runtime_budget(
-        results,
-        replay_elapsed=replay_elapsed,
-        allow_slow_replay=allow_slow_replay,
+        runtime_decision,
         slow_replay_justification=slow_replay_justification,
     )
 
@@ -4618,11 +4731,14 @@ def register_cli(sub: Any, _j_parent: Any) -> None:
     )
     bench_p.add_argument(
         "--allow-slow-replay",
-        action="store_true",
+        action="append",
+        default=[],
         dest="allow_slow_replay",
+        metavar="STATUTE_ID",
         help=(
-            "explicitly override the hard 10s replay-row gate after a serious "
-            "investigation; requires --slow-replay-justification and is not persisted"
+            "allow one exact statute to exceed the hard 10s replay-row gate "
+            "after a serious investigation; repeat per statute, requires "
+            "--slow-replay-justification, and is not a persisted exception ledger"
         ),
     )
     bench_p.add_argument(

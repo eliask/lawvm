@@ -14,6 +14,7 @@ from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVers
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools import bench
 from lawvm.tools import bench_diagnostic_tiers
+from lawvm.tools import cli
 
 
 class _DummyReplay:
@@ -643,15 +644,134 @@ def test_replay_runtime_budget_rejects_missing_scored_timer() -> None:
     ) == [bench.ReplayRuntimeViolation("scored-without-timer", float("inf"), 10.0)]
 
 
-def test_replay_runtime_budget_override_is_explicit_and_not_persisted(capsys) -> None:
+def test_replay_runtime_budget_override_is_exact_and_per_run(capsys) -> None:
+    results = [
+        (1, "slow", 1.0, "OK", 999.0),
+        (1, "other-slow", 1.0, "OK", 999.0),
+    ]
+    decision = bench._replay_runtime_budget_decision(
+        results,
+        replay_elapsed={"slow": 10.01, "other-slow": 12.0},
+        allowed_slow_statute_ids=("slow",),
+    )
+
+    assert decision.gate_status == "failed"
+    assert [row.statute_id for row in decision.overridden_violations] == ["slow"]
+    assert [row.statute_id for row in decision.blocking_violations] == [
+        "other-slow"
+    ]
+    with pytest.raises(SystemExit) as exc:
+        bench._enforce_replay_runtime_budget(
+            decision,
+            slow_replay_justification="profiled exact statute",
+        )
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert "other-slow" in err
+
+
+def test_replay_runtime_budget_exact_override_passes(capsys) -> None:
     results = [(1, "slow", 1.0, "OK", 999.0)]
-    bench._enforce_replay_runtime_budget(
+    decision = bench._replay_runtime_budget_decision(
         results,
         replay_elapsed={"slow": 10.01},
-        allow_slow_replay=True,
+        allowed_slow_statute_ids=("slow",),
+    )
+
+    bench._enforce_replay_runtime_budget(
+        decision,
         slow_replay_justification="profiled optional attachment path; fix queued",
     )
+    assert decision.gate_status == "overridden"
     assert "OVERRIDDEN" in capsys.readouterr().err
+
+
+def test_replay_runtime_budget_override_cannot_hide_missing_timing() -> None:
+    decision = bench._replay_runtime_budget_decision(
+        [(1, "missing", 1.0, "OK", 999.0)],
+        replay_elapsed={},
+        allowed_slow_statute_ids=("missing",),
+    )
+
+    assert decision.gate_status == "failed"
+    assert decision.overridden_violations == ()
+    assert [row.statute_id for row in decision.blocking_violations] == ["missing"]
+
+
+def test_fi_bench_rejects_empty_slow_replay_statute_id(capsys) -> None:
+    with pytest.raises(SystemExit) as exc:
+        bench.main(argparse.Namespace(allow_slow_replay=[" "]))
+
+    assert exc.value.code == 2
+    assert "non-empty exact STATUTE_ID" in capsys.readouterr().err
+
+
+def test_bench_cli_accepts_repeatable_exact_slow_replay_overrides() -> None:
+    args = cli._build_parser().parse_args(
+        [
+            "bench",
+            "--allow-slow-replay",
+            "2000/1",
+            "--allow-slow-replay",
+            "2000/2",
+            "--slow-replay-justification",
+            "profiled exact rows under controlled load",
+        ]
+    )
+
+    assert args.allow_slow_replay == ["2000/1", "2000/2"]
+    assert (
+        args.slow_replay_justification
+        == "profiled exact rows under controlled load"
+    )
+
+
+def test_bench_cli_rejects_fi_slow_replay_override_for_other_frontends(
+    monkeypatch,
+    capsys,
+) -> None:
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "lawvm",
+            "bench",
+            "-j",
+            "uk",
+            "--allow-slow-replay",
+            "2000/1",
+            "--slow-replay-justification",
+            "profiled exact row",
+        ],
+    )
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+
+    assert exc.value.code == 2
+    assert "only supported with -j fi" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("history", "mode"),
+    ((True, "legal_pit"), (False, "all_pit")),
+)
+def test_fi_bench_rejects_slow_override_when_runtime_gate_is_not_live(
+    history,
+    mode,
+    capsys,
+) -> None:
+    args = argparse.Namespace(
+        allow_slow_replay=["2000/1"],
+        slow_replay_justification="profiled exact row",
+        history=history,
+        mode=mode,
+    )
+
+    with pytest.raises(SystemExit) as exc:
+        bench.main(args)
+
+    assert exc.value.code == 2
+    assert "only for a standard Finland" in capsys.readouterr().err
 
 
 def test_summarize_bench_replay_result_diagnostics_counts_findings() -> None:
@@ -954,6 +1074,110 @@ def test_fi_bench_main_no_save_skips_persistence(tmp_path, monkeypatch, capsys) 
     )
 
     assert "Run not saved (--no-save)" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("allowed_sids", "should_pass"),
+    ((["2000/1"], True), (["2000/2"], False)),
+)
+def test_fi_bench_main_slow_override_is_exact_even_without_persistence(
+    tmp_path,
+    monkeypatch,
+    capsys,
+    allowed_sids,
+    should_pass,
+) -> None:
+    corpus = tmp_path / "corpus.csv"
+    corpus.write_text(
+        "amendments,statute_id\n1,2000/1\n1,2000/2\n",
+        encoding="utf-8",
+    )
+
+    def fake_run(*_args, **kwargs):
+        replay_elapsed = kwargs.get("replay_elapsed_out")
+        assert replay_elapsed is not None
+        replay_elapsed["2000/1"] = 10.01
+        return ([(1, "2000/1", 0.9, "OK", 0.1)], None)
+
+    monkeypatch.setattr(bench, "_run_benchmark", fake_run)
+    monkeypatch.setattr(bench, "_show_summary", lambda *args, **kwargs: None)
+    monkeypatch.setattr(bench, "_show_worst", lambda *args, **kwargs: None)
+    monkeypatch.setattr(bench, "_show_errors", lambda *args, **kwargs: None)
+    monkeypatch.setattr(bench, "_load_verified_statutes", lambda: {})
+
+    args = argparse.Namespace(
+        corpus=str(corpus),
+        label="exact-override",
+        top=5,
+        no_save=True,
+        no_text_scores=True,
+        parallel=None,
+        allow_slow_replay=allowed_sids,
+        slow_replay_justification="profiled exact row under controlled load",
+    )
+    if should_pass:
+        bench.main(args)
+        assert "OVERRIDDEN for exact statute IDs" in capsys.readouterr().err
+    else:
+        with pytest.raises(SystemExit) as exc:
+            bench.main(args)
+        assert exc.value.code == 2
+
+
+def test_fi_bench_override_is_evidenced_but_not_appended_to_clean_history(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    corpus = tmp_path / "corpus.csv"
+    corpus.write_text("amendments,statute_id\n1,2000/1\n", encoding="utf-8")
+    run_path = tmp_path / "run.csv"
+    evidence_kwargs: dict[str, object] = {}
+
+    def fake_run(*_args, **kwargs):
+        replay_elapsed = kwargs.get("replay_elapsed_out")
+        assert replay_elapsed is not None
+        replay_elapsed["2000/1"] = 10.01
+        return ([(1, "2000/1", 0.9, "OK", 0.1)], None)
+
+    def capture_evidence(**kwargs):
+        evidence_kwargs.update(kwargs)
+        return tmp_path / "run.evidence.json"
+
+    monkeypatch.setattr(bench, "_run_benchmark", fake_run)
+    monkeypatch.setattr(bench, "_show_summary", lambda *args, **kwargs: None)
+    monkeypatch.setattr(bench, "_show_worst", lambda *args, **kwargs: None)
+    monkeypatch.setattr(bench, "_show_errors", lambda *args, **kwargs: None)
+    monkeypatch.setattr(bench, "_load_verified_statutes", lambda: {})
+    monkeypatch.setattr(bench, "_save_run", lambda *args, **kwargs: run_path)
+    monkeypatch.setattr(
+        bench,
+        "_append_history",
+        lambda *args, **kwargs: pytest.fail(
+            "an overridden run must not enter clean benchmark history"
+        ),
+    )
+    monkeypatch.setattr(bench, "_write_bench_evidence_surface", capture_evidence)
+    monkeypatch.setattr(
+        bench,
+        "_save_bench_diagnostic_sidecar",
+        lambda *args, **kwargs: None,
+    )
+
+    bench.main(
+        argparse.Namespace(
+            corpus=str(corpus),
+            label="exact-override",
+            top=5,
+            no_save=False,
+            no_text_scores=True,
+            parallel=None,
+            allow_slow_replay=["2000/1"],
+            slow_replay_justification="profiled exact row under controlled load",
+        )
+    )
+
+    assert evidence_kwargs["performance_gate_status"] == "overridden"
+    assert evidence_kwargs["performance_override_statute_ids"] == ("2000/1",)
 
 
 def test_fi_bench_selection_as_of_arg_pins_run_horizon() -> None:
