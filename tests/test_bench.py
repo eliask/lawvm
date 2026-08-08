@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import Levenshtein
+from lxml import etree
 import pytest
 
 from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
@@ -253,6 +254,77 @@ def test_quiet_bench_skips_replay_meta_unless_timeline_opt_in(monkeypatch) -> No
     assert seen["sinks"] is None
 
 
+def test_sv_bench_routes_through_typed_expression_lane(monkeypatch) -> None:
+    seen: dict[str, object] = {}
+
+    def fake_call_replay_xml(_replay_xml, *, request, sinks=None):
+        seen["request"] = request
+        return _DummyReplay()
+
+    monkeypatch.setattr(bench, "call_replay_xml", fake_call_replay_xml)
+    bench._run_replay_with_bench_warning_capture(
+        "1995/1071",
+        mode="official_consolidation",
+        diagnostic_replay=False,
+        replay_kwargs={"quiet": True},
+        lang="sv",
+    )
+
+    request = cast(Any, seen["request"])
+    lane = request.expression_lane
+    assert lane is not None
+    assert lane.operation_language.value == "fi"
+    assert lane.payload_language.value == "sv"
+
+
+def test_sv_bench_text_score_reads_sv_oracle(monkeypatch) -> None:
+    seen: dict[str, object] = {}
+
+    def fake_ground_truth(sid: str, **kwargs: object) -> str:
+        seen["sid"] = sid
+        seen.update(kwargs)
+        return "svensk text"
+
+    monkeypatch.setattr(bench, "get_ground_truth", fake_ground_truth)
+    master = SimpleNamespace(serialize_text=lambda: "svensk text")
+
+    assert bench._lev_sim_fast("1995/1071", master, lang="sv") == 1.0
+    assert seen["lang"] == "sv"
+
+
+def test_sv_bench_oracle_tree_reuses_finland_structural_labels(monkeypatch) -> None:
+    root = etree.fromstring(
+        b"<body><chapter><num>1 kap.</num><section><num>1 sec</num>"
+        b"<content><p>svensk text</p></content></section></chapter></body>"
+    )
+    monkeypatch.setattr(bench, "get_ground_truth_tree", lambda *args, **kwargs: root)
+
+    projected = bench._bench_oracle_tree("2002/738", lang="sv")
+    assert projected is not None
+    chapter = projected.find(".//chapter")
+    assert chapter is not None
+    num = chapter.find("num")
+    assert num is not None
+    assert num.text == "1 luku"
+
+
+def test_fi_bench_oracle_tree_keeps_finnish_tree_identity(monkeypatch) -> None:
+    root = etree.fromstring(b"<body><section><num>1 sec</num></section></body>")
+    monkeypatch.setattr(bench, "get_ground_truth_tree", lambda *args, **kwargs: root)
+
+    assert bench._bench_oracle_tree("1995/1071", lang="fi") is root
+
+
+def test_sv_bench_corpus_loader_accepts_curated_and_explicit_shapes(tmp_path) -> None:
+    curated = tmp_path / "sv_curated.csv"
+    curated.write_text("18,18,2002/738\n")
+    explicit = tmp_path / "sv_explicit.csv"
+    explicit.write_text("18,2002/738\n")
+
+    assert bench._load_sv_corpus(str(curated)) == [(18, "2002/738")]
+    assert bench._load_sv_corpus(str(explicit)) == [(18, "2002/738")]
+
+
 def test_diagnostic_replay_merges_typed_findings_into_diagnostics(monkeypatch) -> None:
     from lawvm.core.phase_result import Finding, OBSERVATION_ROLE
 
@@ -459,7 +531,7 @@ def test_run_benchmark_prints_warning_summary_per_row(monkeypatch, capsys) -> No
     monkeypatch.setattr(
         bench,
         "_score_one_with_warning_summary",
-        lambda sid, mode="official_consolidation", *, diagnostic_replay=False, fast=False, text_scores=True: (
+        lambda sid, mode="official_consolidation", *, diagnostic_replay=False, fast=False, text_scores=True, lang="fi": (
             sid,
             0.9,
             "OK",
@@ -941,12 +1013,12 @@ def test_score_one_with_warning_summary_preserves_structural_event_counts(monkey
     monkeypatch.setattr(
         bench,
         "_run_replay_with_bench_warning_capture",
-        lambda sid, *, mode, diagnostic_replay, replay_kwargs: (_DummyReplay(), Counter({"coverage_degraded": 1})),
+        lambda sid, *, mode, diagnostic_replay, replay_kwargs, lang="fi": (_DummyReplay(), Counter({"coverage_degraded": 1})),
     )
     monkeypatch.setattr(
         bench,
         "_semantic_section_score",
-        lambda sid, master, *, text_scores: bench._BenchSemanticScore(
+        lambda sid, master, *, text_scores, lang="fi": bench._BenchSemanticScore(
             structural_similarity=0.9,
             adjusted_levenshtein_similarity=0.95,
             event_counts=Counter({"missing_section": 2}),
@@ -965,9 +1037,9 @@ def test_score_one_with_warning_summary_can_skip_text_score(monkeypatch) -> None
     monkeypatch.setattr(
         bench,
         "_run_replay_with_bench_warning_capture",
-        lambda sid, *, mode, diagnostic_replay, replay_kwargs: (_DummyReplay(), Counter()),
+        lambda sid, *, mode, diagnostic_replay, replay_kwargs, lang="fi": (_DummyReplay(), Counter()),
     )
-    def fake_semantic_score(sid, master, *, text_scores):
+    def fake_semantic_score(sid, master, *, text_scores, lang="fi"):
         assert text_scores is False
         return bench._BenchSemanticScore(
             structural_similarity=0.9,
@@ -989,7 +1061,7 @@ def test_run_benchmark_can_emit_diagnostic_summaries_for_persistence(monkeypatch
     monkeypatch.setattr(
         bench,
         "_score_one_with_warning_summary",
-        lambda sid, mode="official_consolidation", *, diagnostic_replay=False, fast=False, text_scores=True: (
+        lambda sid, mode="official_consolidation", *, diagnostic_replay=False, fast=False, text_scores=True, lang="fi": (
             sid,
             0.9,
             "OK",
@@ -1014,7 +1086,7 @@ def test_run_benchmark_can_skip_levenshtein_collection(monkeypatch, capsys) -> N
     monkeypatch.setattr(
         bench,
         "_score_one_with_warning_summary",
-        lambda sid, mode="official_consolidation", *, diagnostic_replay=False, fast=False, text_scores=True: (
+        lambda sid, mode="official_consolidation", *, diagnostic_replay=False, fast=False, text_scores=True, lang="fi": (
             sid,
             0.9,
             "OK",

@@ -832,6 +832,7 @@ def compute_statute_section_diffs(
     as_of: str | None = None,
     replay_master: Any = None,
     support_mode: Literal["full", "diff_only"] = "full",
+    lang: str = "fin",
 ) -> tuple[dict[str, dict[str, Any]], bool]:
     """Compute per-section semantic diffs for one statute.
 
@@ -908,6 +909,7 @@ def compute_statute_section_diffs(
         statute_id,
         corpus=corpus,
         selector=resolved_selector,
+        lang=lang,
     )
 
     if is_oracle_content_absent(oracle_root):

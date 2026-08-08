@@ -13,7 +13,7 @@ from functools import lru_cache
 import datetime as dt
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Protocol, Set, Tuple, cast
+from typing import TYPE_CHECKING, Dict, List, Optional, Protocol, Set, Tuple, cast, runtime_checkable
 
 import lxml.etree as etree
 
@@ -33,6 +33,9 @@ from lawvm.finland.consolidated_store import select_cached_consolidated_artifact
 from lawvm.finland.helpers import _parse_iso_date
 from lawvm.finland.oracle_comparison import normalize_finlex_oracle_comparison_text
 from lawvm.finland.oracle_versioned_children import strip_prior_wording_sibling
+
+if TYPE_CHECKING:
+    from lawvm.core.expression_account import LegalExpressionRef
 
 importlib.import_module("lawvm.finland.inline_repeal_stub")
 from lawvm.finland.metadata import (
@@ -109,6 +112,17 @@ def get_corpus() -> CorpusStore:
 
 class _ArchiveWithLocators(Protocol):
     def locators(self, pattern: str) -> list[str]: ...
+
+
+@runtime_checkable
+class _ExpressionOracleReader(Protocol):
+    """Typed oracle seam for language-isolated consolidated artifacts."""
+
+    def read_oracle_expression(
+        self,
+        ref: "LegalExpressionRef",
+        selector: ConsolidatedArtifactSelector | None = None,
+    ) -> bytes | None: ...
 
 
 def _archive_from_source(source: object) -> object | None:
@@ -457,14 +471,60 @@ def get_ground_truth_bytes(
     corpus: Optional[CorpusStore] = None,
     pit_version: str = "",
     selector: ConsolidatedArtifactSelector | None = None,
+    lang: str = "fin",
 ) -> Optional[bytes]:
-    """Return the selected consolidated oracle bytes for *statute_id*."""
+    """Return the selected consolidated oracle bytes for *statute_id*.
+
+    ``lang`` selects the expression lane: ``"fin"`` (default) preserves the
+    existing Finnish oracle path exactly; a non-Finland expression code (e.g.
+    ``"sv"``) reads the Swedish consolidated oracle through the expression-aware
+    store surface (``read_oracle_expression``) when the store provides it,
+    otherwise returns None (honest absence, never a silent Finnish fallback).
+    """
     if corpus is None:
         corpus = _get_corpus_store()
+    # Accept the frontend's canonical ``fi`` spelling as an alias for the
+    # legacy Finlex ``fin`` route; only a non-Finnish expression selects the
+    # language-aware oracle surface.
+    if lang not in {"fin", "fi"}:
+        return _read_oracle_bytes_for_language(
+            statute_id, corpus, pit_version=pit_version, selector=selector, lang=lang
+        )
     if pit_version:
         return _read_oracle_at_pit(statute_id, pit_version, corpus)
     oracle_path = get_oracle_path(statute_id, corpus=corpus, selector=selector)
     return corpus.read_locator(oracle_path) if oracle_path else None
+
+
+def _read_oracle_bytes_for_language(
+    statute_id: str,
+    corpus: CorpusStore,
+    *,
+    pit_version: str,
+    selector: ConsolidatedArtifactSelector | None,
+    lang: str,
+) -> Optional[bytes]:
+    """Read the consolidated oracle for a non-Finnish expression lane.
+
+    Uses the D1 expression-aware store surface (``read_oracle_expression``) when
+    the store provides it. When an exact ``pit_version`` tag is requested the
+    tag-specific locator is read directly; otherwise the payload-identity
+    selector (latest cached editorial by default) resolves the SV artifact.
+    """
+    from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
+    from lawvm.finland.language import (
+        expression_ref_to_finlex_locator_key,
+        finland_sid_to_work_ref,
+    )
+
+    ref = LegalExpressionRef(work=finland_sid_to_work_ref(statute_id), language=LanguageTag(value=lang))
+    if pit_version:
+        sid, finlex_lang = expression_ref_to_finlex_locator_key(ref)
+        locator = f"finlex://sd-cons/{sid}/{finlex_lang}@{pit_version}/main.xml"
+        return corpus.read_locator(locator)
+    if not isinstance(corpus, _ExpressionOracleReader):
+        return None
+    return corpus.read_oracle_expression(ref, selector)
 
 
 def get_consolidated_oracle_reflected_source_vts_children(
@@ -1202,6 +1262,7 @@ def get_ground_truth(
     corpus: Optional[CorpusStore] = None,
     pit_version: str = "",
     selector: ConsolidatedArtifactSelector | None = None,
+    lang: str = "fin",
 ) -> str:
     """Return serialized body text of consolidated law, stripping voimaantulo footer.
 
@@ -1212,12 +1273,16 @@ def get_ground_truth(
     If *pit_version* is given (e.g. "20251018"), reads that exact PIT from the
     archive.  Otherwise uses the explicit consolidated selector (or the current
     default latest-cached/editorial selector when no selector is provided).
+
+    ``lang`` selects the expression lane (``"fin"`` default = existing
+    behaviour; non-Finland codes read the Swedish-expression oracle).
     """
     oracle_bytes = get_ground_truth_bytes(
         statute_id,
         corpus=corpus,
         pit_version=pit_version,
         selector=selector,
+        lang=lang,
     )
     if oracle_bytes is None:
         return ""
@@ -1276,6 +1341,7 @@ def get_ground_truth_tree(
     statute_id: str,
     corpus: Optional[CorpusStore] = None,
     selector: ConsolidatedArtifactSelector | None = None,
+    lang: str = "fin",
 ) -> Optional["etree._Element"]:
     """Return the oracle body element for *statute_id*, or None if absent.
 
@@ -1286,8 +1352,13 @@ def get_ground_truth_tree(
     <authorialNote> elements are stripped first so that downstream structural
     comparison, semantic projection, and section extraction never see authorial
     notes or other non-law markup as content.
+
+    ``lang`` selects the expression lane (``"fin"`` default = existing
+    behaviour; non-Finland codes read the Swedish-expression oracle).
     """
-    oracle_bytes = get_ground_truth_bytes(statute_id, corpus=corpus, selector=selector)
+    oracle_bytes = get_ground_truth_bytes(
+        statute_id, corpus=corpus, selector=selector, lang=lang
+    )
     if oracle_bytes is None:
         return None
     tree = parse_corpus_xml(oracle_bytes)

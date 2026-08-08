@@ -7,7 +7,7 @@ trajectory aggregation and its headline "min-over-life < latest" metric, and
 the ``--mode all_pit`` CLI wiring.
 
 The end-to-end scorer is validated on real statutes (1969/10, 1978/38) in
-``notes_internal/FI_AUX_PIT_FULLBUILD_2026_07_01.md``; it needs the corpus and a
+; it needs the corpus and a
 live replay, so it is intentionally not exercised here.
 """
 from __future__ import annotations
@@ -42,7 +42,8 @@ def test_compute_diffs_default_path_uses_mode_selector(monkeypatch) -> None:
         captured["replay_as_of"] = request.as_of
         return None  # short-circuits section extraction (materialized_state None)
 
-    def _fake_ground_truth(statute_id, *, corpus, selector):
+    def _fake_ground_truth(statute_id, *, corpus, selector, lang: str = "fin"):
+        assert lang == "fin"
         captured["oracle_selector"] = selector
         return None  # not content-absent, no sections
 
@@ -83,7 +84,8 @@ def test_compute_diffs_explicit_selector_and_as_of_override(monkeypatch) -> None
         captured["replay_as_of"] = request.as_of
         return None
 
-    def _fake_ground_truth(statute_id, *, corpus, selector):
+    def _fake_ground_truth(statute_id, *, corpus, selector, lang: str = "fin"):
+        assert lang == "fin"
         captured["oracle_selector"] = selector
         return None
 

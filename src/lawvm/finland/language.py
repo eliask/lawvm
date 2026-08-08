@@ -24,7 +24,9 @@ class FinlandExpressionLanguage(StrEnum):
     SV = "sv"
 
 
-#: Finlex archive code -> internal tag (adapter values, never core identity).
+#: Finlex archive code -> LawVM's canonical ISO-639-1 expression code.  This
+#: is the one Finland source-boundary conversion table; callers must not grow
+#: local ``fin``/``swe`` ↔ ``fi``/``sv`` dictionaries.
 _FINLEX_CODE_TO_TAG = {
     "fin": FinlandExpressionLanguage.FI.value,
     "swe": FinlandExpressionLanguage.SV.value,
@@ -33,18 +35,20 @@ _TAG_TO_FINLEX_CODE = {v: k for k, v in _FINLEX_CODE_TO_TAG.items()}
 
 
 def finlex_language_to_tag(code: str) -> LanguageTag:
-    """Map a Finlex archive code (``fin``/``swe``) to the core language tag.
+    """Map a Finlex ISO-639-3 archive code to the canonical ISO-639-1 tag.
 
     Raises ``ValueError`` on an unmapped code — a language is never guessed.
     """
-    value = _FINLEX_CODE_TO_TAG.get(code)
+    value = _FINLEX_CODE_TO_TAG.get(code.strip().lower())
     if value is None:
         raise ValueError(f"unmapped Finlex language code {code!r}")
     return LanguageTag(value=value)
 
 
 def language_tag_to_finlex(tag: LanguageTag) -> str:
-    value = _TAG_TO_FINLEX_CODE.get(tag.value)
+    """Map a canonical LawVM language tag to its Finlex locator code."""
+
+    value = _TAG_TO_FINLEX_CODE.get(tag.value.strip().lower())
     if value is None:
         raise ValueError(
             f"no Finlex archive code for language tag {tag.value!r} "

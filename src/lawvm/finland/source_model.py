@@ -702,12 +702,26 @@ class AmendmentSourceModel:
     source_digest: DigestWitness | None = None
     pre_correction_digest: DigestWitness | None = None
     metadata_seed: SourceMetadataSeed | None = None
+    # Optional parallel-expression body.  ``muutos_tree`` remains the
+    # operation/metadata witness (Finnish in the FI-SV lane); payload-facing
+    # indexes and compiler projections read this separate body tree.
+    payload_tree: etree._Element | None = None
+    payload_source_bytes: bytes | None = None
+    payload_source_digest: DigestWitness | None = None
+    payload_pre_correction_digest: DigestWitness | None = None
 
     def __post_init__(self) -> None:
         # Intrinsic content identity: present whenever bytes are present.
         # content_digest_witness fails loud if a digest cannot be computed.
         if self.source_bytes is not None and self.source_digest is None:
             self.source_digest = content_digest_witness(self.source_bytes)
+        if (
+            self.payload_source_bytes is not None
+            and self.payload_source_digest is None
+        ):
+            self.payload_source_digest = content_digest_witness(
+                self.payload_source_bytes
+            )
     _observed_body_inventory: tuple[ObservedBodyUnit, ...] | None = field(
         default=None,
         init=False,
@@ -818,6 +832,9 @@ class AmendmentSourceModel:
         source_bytes: bytes | None = None,
         pre_correction_bytes: bytes | None = None,
         metadata_seed: SourceMetadataSeed | None = None,
+        payload_tree: etree._Element | None = None,
+        payload_source_bytes: bytes | None = None,
+        payload_pre_correction_bytes: bytes | None = None,
     ) -> "AmendmentSourceModel":
         """Build a source model and bind intrinsic content digests.
 
@@ -834,24 +851,68 @@ class AmendmentSourceModel:
             and pre_correction_bytes != source_bytes
         ):
             pre_correction_digest = content_digest_witness(pre_correction_bytes)
+        payload_pre_correction_digest: DigestWitness | None = None
+        if (
+            payload_pre_correction_bytes is not None
+            and payload_source_bytes is not None
+            and payload_pre_correction_bytes != payload_source_bytes
+        ):
+            payload_pre_correction_digest = content_digest_witness(
+                payload_pre_correction_bytes
+            )
         return cls(
             muutos_tree=muutos_tree,
             source_ref=source_ref,
             source_bytes=source_bytes,
             pre_correction_digest=pre_correction_digest,
             metadata_seed=metadata_seed,
+            payload_tree=payload_tree,
+            payload_source_bytes=payload_source_bytes,
+            payload_pre_correction_digest=payload_pre_correction_digest,
         )
+
+    @property
+    def _payload_muutos_tree(self) -> etree._Element:
+        """Return the body-bearing expression tree owned by this model."""
+        return self.payload_tree if self.payload_tree is not None else self.muutos_tree
+
+    def compiler_tree(self) -> etree._Element:
+        """Return the read-only FI-johto/SV-body compiler projection.
+
+        The operation tree remains the source/metadata witness.  Only the body
+        subtree is projected from ``payload_tree``; all downstream compilation
+        still runs through the existing Finland structural code.
+        """
+        if self.payload_tree is None:
+            return self.muutos_tree
+        from lawvm.finland.expression_lane import FinlandExpressionLane
+
+        # The lane's structural projection is intentionally pure and returns a
+        # fresh tree, so callers cannot mutate either parsed source witness.
+        lane = FinlandExpressionLane.fi_johtolause_sv_body()
+        operation_bytes = self.source_xml_bytes()
+        payload_bytes = (
+            self.payload_source_bytes
+            if self.payload_source_bytes is not None
+            else etree.tostring(self.payload_tree, encoding="utf-8")
+        )
+        pair = lane.source_pair_from_bytes(
+            self.source_ref,
+            operation_bytes=operation_bytes,
+            payload_bytes=payload_bytes,
+        )
+        return etree.fromstring(lane.compose_document_bytes(pair))
 
     @property
     def has_body(self) -> bool:
         if self._has_body_cache is None:
-            self._has_body_cache = self.muutos_tree.find(".//{*}body") is not None
+            self._has_body_cache = self._payload_muutos_tree.find(".//{*}body") is not None
         return self._has_body_cache
 
     def has_eid_free_body_sections(self) -> bool:
         """Return True when the source body has sections and none carry eIds."""
         if self._has_eid_free_body_sections_cache is None:
-            sections = self.muutos_tree.findall(".//{*}section")
+            sections = self._payload_muutos_tree.findall(".//{*}section")
             self._has_eid_free_body_sections_cache = bool(sections) and not any(
                 section.get("eId") for section in sections
             )
@@ -861,7 +922,7 @@ class AmendmentSourceModel:
         """Return cached body-pairing inventory units."""
         if self._observed_body_inventory is None:
             self._observed_body_inventory = tuple(
-                build_observed_body_inventory(self.muutos_tree)
+                build_observed_body_inventory(self._payload_muutos_tree)
             )
         return self._observed_body_inventory
 
@@ -875,7 +936,7 @@ class AmendmentSourceModel:
     def _body_section_wrapper_index(self) -> SourceBodySectionWrapperIndex:
         if self._body_section_wrapper_index_cache is None:
             self._body_section_wrapper_index_cache = _source_body_section_wrapper_index(
-                self.muutos_tree
+                self._payload_muutos_tree
             )
         return self._body_section_wrapper_index_cache
 
@@ -893,7 +954,7 @@ class AmendmentSourceModel:
             ignored_units: list[CoverageIgnoredUnit] = []
             self._coverage_units = tuple(
                 extract_body_coverage(
-                    self.muutos_tree,
+                    self._payload_muutos_tree,
                     ignored_units_out=ignored_units,
                 )
             )
@@ -1155,7 +1216,9 @@ class AmendmentSourceModel:
 
     def _source_payload_ir_index(self) -> SourcePayloadIrIndex:
         if self._source_payload_ir_index_cache is None:
-            self._source_payload_ir_index_cache = _source_payload_ir_index(self.muutos_tree)
+            self._source_payload_ir_index_cache = _source_payload_ir_index(
+                self._payload_muutos_tree
+            )
         return self._source_payload_ir_index_cache
 
     def has_source_node(
@@ -1378,7 +1441,9 @@ class AmendmentSourceModel:
         if self._source_chapters_cache is None:
             from lawvm.finland.amendment_chapter_precreate import source_chapters_from_tree
 
-            self._source_chapters_cache = source_chapters_from_tree(self.muutos_tree)
+            self._source_chapters_cache = source_chapters_from_tree(
+                self._payload_muutos_tree
+            )
         return self._source_chapters_cache
 
     def source_pseudo_chapters(self) -> tuple["SourcePseudoChapter", ...]:
@@ -1386,7 +1451,9 @@ class AmendmentSourceModel:
         if self._source_pseudo_chapters_cache is None:
             from lawvm.finland.amendment_chapter_precreate import source_pseudo_chapters_from_tree
 
-            self._source_pseudo_chapters_cache = source_pseudo_chapters_from_tree(self.muutos_tree)
+            self._source_pseudo_chapters_cache = source_pseudo_chapters_from_tree(
+                self._payload_muutos_tree
+            )
         return self._source_pseudo_chapters_cache
 
     def precreate_apply_chapters(
@@ -1813,7 +1880,7 @@ class AmendmentSourceModel:
         with muutos_node_lookup_cache_scope():
             return compile_ops(
                 johto=johto,
-                muutos_tree=self.muutos_tree,
+                muutos_tree=self.compiler_tree(),
                 master=master,
                 base_ir=base_ir,
                 amendment_id=amendment_id,
@@ -1843,7 +1910,7 @@ class AmendmentSourceModel:
         return enrich_ops(
             ops,
             amendment_id,
-            self.muutos_tree,
+            self.compiler_tree(),
             master,
             johto,
             base_ir=base_ir,

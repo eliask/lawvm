@@ -564,7 +564,7 @@ def test_compute_live_returns_sections_without_db_reads(
     # Oracle returns our minimal XML.
     monkeypatch.setattr(
         "lawvm.finland.corpus.get_ground_truth_tree",
-        lambda sid, corpus=None, selector=None: oracle_xml,
+        lambda sid, corpus=None, selector=None, lang="fin": oracle_xml,
     )
 
     result = _compute_live("2022/1")

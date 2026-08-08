@@ -148,6 +148,20 @@ def test_get_finding_spec_returns_spec() -> None:
     assert spec.family == "source_pathology"
 
 
+def test_expression_pair_finding_descriptions_are_lane_neutral() -> None:
+    """Generic seam findings keep concrete languages in typed detail only."""
+    for code in (
+        "SOURCE.EXPRESSION_PAIR_BOUND",
+        "SOURCE.EXPRESSION_BASE_PAIR_BOUND",
+    ):
+        spec = get_finding_spec(code)
+        assert spec is not None
+        description = spec.description.casefold()
+        assert "finnish" not in description
+        assert "swedish" not in description
+        assert "fi/sv" not in description
+
+
 def test_get_finding_spec_rejects_deleted_source_pathology_alias() -> None:
     """Raw source-pathology alias should not survive registry collapse."""
     assert get_finding_spec("source_pathology") is None

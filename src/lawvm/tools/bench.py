@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from lawvm.core.bench_contract import BenchStatus, BenchUnitResult
 
 from rapidfuzz.distance import Indel as _RapidFuzzIndel
+from lxml import etree
 
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.consolidated_store import pin_selection_as_of
@@ -197,6 +198,7 @@ def _run_replay_with_bench_warning_capture(
     mode: Literal["official_consolidation", "legal_pit"],
     diagnostic_replay: bool,
     replay_kwargs: Dict[str, Any],
+    lang: str = "fi",
 ) -> Tuple[Any, Counter[str]]:
     unexpected_keys = set(replay_kwargs) - {
         "quiet",
@@ -207,6 +209,13 @@ def _run_replay_with_bench_warning_capture(
     if unexpected_keys:
         raise TypeError(f"unexpected bench replay kwargs: {sorted(unexpected_keys)}")
     quiet = bool(replay_kwargs.get("quiet", False))
+    expression_lane = None
+    if lang == "sv":
+        from lawvm.finland.expression_lane import FinlandExpressionLane
+
+        expression_lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    elif lang != "fi":
+        raise ValueError(f"unsupported Finland bench expression language {lang!r}")
     request = ReplayXmlRequest(
         parent_id=sid,
         mode=mode,
@@ -216,6 +225,7 @@ def _run_replay_with_bench_warning_capture(
             replay_kwargs.get("include_attachment_supplements", True)
         ),
         oracle_selector=replay_kwargs.get("oracle_selector"),
+        expression_lane=expression_lane,
     )
     timeline_env = "LAWVM_FI_ENABLE_TIMELINE_INVARIANTS"
     prev_timeline_env = os.environ.get(timeline_env)
@@ -300,6 +310,7 @@ def _apply_corpus_filters(
     filter_repealed: bool,
     filter_empty: bool = False,
     repealed_threshold: float = _REPEALED_THRESHOLD,
+    lang: str = "fi",
 ) -> List[Tuple[int, str]]:
     """Apply --filter-live, --filter-repealed, and/or --filter-empty in a single ZIP pass.
 
@@ -331,7 +342,11 @@ def _apply_corpus_filters(
 
     try:
         for i, (count, sid) in enumerate(corpus, 1):
-            data = get_ground_truth_bytes(sid, selector=_BENCH_CONSOLIDATED_SELECTOR)
+            data = get_ground_truth_bytes(
+                sid,
+                selector=_BENCH_CONSOLIDATED_SELECTOR,
+                lang=lang,
+            )
             if data is None:
                 if filter_live:
                     skipped_absent.append(sid)
@@ -707,9 +722,33 @@ def _clean_pre_normalized_oracle(t: str) -> str:
     return _CLEAN_RE.sub("", strip_editorial_annotations(t).lower())
 
 
-def _clean_oracle_section_text(t: str) -> str:
+def _clean_oracle_section_text(t: str, *, lang: str = "fi") -> str:
+    # ``lang`` selects the authentic expression, not a different jurisdiction
+    # frontend.  FI and SV therefore share Finland's canonical oracle cleanup;
+    # the language-specific source/oracle bytes are selected at the call site.
     norm = get_oracle_text_normalizer("fi")
     return _CLEAN_RE.sub("", strip_editorial_annotations(norm(t)).lower())
+
+
+def _bench_oracle_tree(
+    sid: str, *, lang: str
+) -> etree._Element | None:
+    """Read one language-specific oracle and project its structure for FI code."""
+
+    root = get_ground_truth_tree(
+        sid,
+        selector=_BENCH_CONSOLIDATED_SELECTOR,
+        lang=lang,
+    )
+    if root is None or lang != "sv":
+        return root
+    # Swedish chapter/part markers are source syntax, not a second address
+    # grammar.  Reuse the explicit expression lane's structural projection so
+    # section-key comparison remains on the ordinary Finland code path.
+    from lawvm.finland.expression_lane import FinlandExpressionLane
+
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    return lane.normalized_payload_tree(etree.tostring(root, encoding="utf-8"))
 
 
 def _comparison_ir(master: Any) -> Any:
@@ -744,7 +783,7 @@ def _levenshtein_ratio(left: str, right: str) -> float:
     return float(_RapidFuzzIndel.normalized_similarity(left, right))
 
 
-def _lev_sim_fast(sid: str, master: Any) -> float:
+def _lev_sim_fast(sid: str, master: Any, *, lang: str = "fi") -> float:
     """Full-text Levenshtein similarity — secondary metric alongside structural score.
 
     Reuses the already-replayed master to avoid a second replay call.
@@ -753,7 +792,11 @@ def _lev_sim_fast(sid: str, master: Any) -> float:
     try:
         c_res = _clean(_levenshtein_comparison_text(master))
         c_truth = _clean_pre_normalized_oracle(
-            get_ground_truth(sid, selector=_BENCH_CONSOLIDATED_SELECTOR)
+            get_ground_truth(
+                sid,
+                selector=_BENCH_CONSOLIDATED_SELECTOR,
+                lang=lang,
+            )
         )
         if not c_truth:
             return -1.0
@@ -991,7 +1034,9 @@ def _empty_bench_semantic_score(
     )
 
 
-def _semantic_section_score(sid: str, master: Any, *, text_scores: bool) -> _BenchSemanticScore:
+def _semantic_section_score(
+    sid: str, master: Any, *, text_scores: bool, lang: str = "fi"
+) -> _BenchSemanticScore:
     """Compute structural score and neutralized-section text score.
 
     The structural score already neutralizes known oracle/projection artifacts
@@ -1023,10 +1068,10 @@ def _semantic_section_score(sid: str, master: Any, *, text_scores: bool) -> _Ben
     from lawvm.tools.structural_review import is_oracle_content_absent
     from lawvm.xml_ingest import xml_element_to_text
 
-    oracle_root = get_ground_truth_tree(
-        sid,
-        selector=_BENCH_CONSOLIDATED_SELECTOR,
-    )
+    def clean_oracle_text(text: str) -> str:
+        return _clean_oracle_section_text(text, lang=lang)
+
+    oracle_root = _bench_oracle_tree(sid, lang=lang)
     if is_oracle_content_absent(oracle_root):
         return _empty_bench_semantic_score(-1.0, -1.0)
 
@@ -1051,7 +1096,11 @@ def _semantic_section_score(sid: str, master: Any, *, text_scores: bool) -> _Ben
     if text_scores:
         raw_replay_text = _clean(_levenshtein_comparison_text(master))
         raw_oracle_text = _clean_pre_normalized_oracle(
-            get_ground_truth(sid, selector=_BENCH_CONSOLIDATED_SELECTOR)
+            get_ground_truth(
+                sid,
+                selector=_BENCH_CONSOLIDATED_SELECTOR,
+                lang=lang,
+            )
         )
         raw_lev = (
             -1.0
@@ -1102,7 +1151,7 @@ def _semantic_section_score(sid: str, master: Any, *, text_scores: bool) -> _Ben
                 key,
                 _clean(irnode_to_text(replay_node)),
                 oracle_alternates.get(key),
-                _clean_oracle_section_text,
+                clean_oracle_text,
             )
             if amb_witness is not None:
                 neutralized = True
@@ -1153,12 +1202,12 @@ def _semantic_section_score(sid: str, master: Any, *, text_scores: bool) -> _Ben
         replay_text = irnode_to_text(replay_node) if replay_node is not None else ""
         oracle_text = xml_element_to_text(oracle_node) if oracle_node is not None else ""
         if neutralized:
-            cleaned = _clean_oracle_section_text(oracle_text)
+            cleaned = clean_oracle_text(oracle_text)
             replay_chunks.append(cleaned)
             oracle_chunks.append(cleaned)
         else:
             replay_chunks.append(_clean(replay_text))
-            oracle_chunks.append(_clean_oracle_section_text(oracle_text))
+            oracle_chunks.append(clean_oracle_text(oracle_text))
 
     structural_similarity = (
         1.0
@@ -1393,6 +1442,7 @@ def _score_one_with_warning_summary(
     fast: bool = False,
     text_scores: bool = True,
     replay_elapsed_out: Optional[List[float]] = None,
+    lang: str = "fi",
 ) -> Tuple[str, float, str, float, Counter[str]]:
     """Return (sid, struct_sim, status, lev_sim, warning_counts).
 
@@ -1415,17 +1465,18 @@ def _score_one_with_warning_summary(
                     "include_attachment_supplements": False,
                     "oracle_selector": _BENCH_CONSOLIDATED_SELECTOR,
                 },
+                lang=lang,
             )
         finally:
             if replay_elapsed_out is not None:
                 replay_elapsed_out.append(time.perf_counter() - replay_started)
         if fast:
-            lev_sim = _lev_sim_fast(sid, master) if text_scores else -1.0
+            lev_sim = _lev_sim_fast(sid, master, lang=lang) if text_scores else -1.0
             # Use lev as primary metric too; skip structural diff
             if lev_sim < 0:
                 return sid, -1.0, "NO_TRUTH", lev_sim, warning_counts
             return sid, lev_sim, "OK", lev_sim, warning_counts
-        semantic_score = _semantic_section_score(sid, master, text_scores=text_scores)
+        semantic_score = _semantic_section_score(sid, master, text_scores=text_scores, lang=lang)
         sim = semantic_score.structural_similarity
         lev_sim = semantic_score.adjusted_levenshtein_similarity
         warning_counts = _merge_bench_structural_diagnostics(
@@ -1591,6 +1642,7 @@ def _section_score(
     *,
     diagnostic_replay: bool = False,
     mode: Literal["official_consolidation", "legal_pit"] = "official_consolidation",
+    lang: str = "fi",
 ) -> Tuple[str, float, float, str]:
     """Return (sid, text_sim, section_sim, status).
 
@@ -1620,12 +1672,17 @@ def _section_score(
                 "include_attachment_supplements": False,
                 "oracle_selector": _BENCH_CONSOLIDATED_SELECTOR,
             },
+            lang=lang,
         )
 
         # Full-text similarity (existing metric)
         c_res = _clean(_levenshtein_comparison_text(master))
         c_truth = _clean_pre_normalized_oracle(
-            get_ground_truth(sid, selector=_BENCH_CONSOLIDATED_SELECTOR)
+            get_ground_truth(
+                sid,
+                selector=_BENCH_CONSOLIDATED_SELECTOR,
+                lang=lang,
+            )
         )
         if not c_truth:
             return sid, -1.0, -1.0, "NO_TRUTH"
@@ -1633,10 +1690,7 @@ def _section_score(
 
         # Section-level similarity. Keys are full provision paths where needed,
         # so duplicate section numbers across chapters compare correctly.
-        oracle_root = get_ground_truth_tree(
-            sid,
-            selector=_BENCH_CONSOLIDATED_SELECTOR,
-        )
+        oracle_root = _bench_oracle_tree(sid, lang=lang)
         if oracle_root is None:
             return sid, text_sim, -1.0, "NO_ORACLE_TREE"
 
@@ -1683,6 +1737,7 @@ def _section_score_with_warning_summary(
     diagnostic_replay: bool = False,
     mode: Literal["official_consolidation", "legal_pit"] = "official_consolidation",
     replay_elapsed_out: Optional[List[float]] = None,
+    lang: str = "fi",
 ) -> Tuple[str, float, float, str, Counter[str]]:
     if is_known_missing_source(sid):
         return sid, -1.0, -1.0, "SOURCE_UNAVAILABLE", Counter()
@@ -1705,6 +1760,7 @@ def _section_score_with_warning_summary(
                     "include_attachment_supplements": False,
                     "oracle_selector": _BENCH_CONSOLIDATED_SELECTOR,
                 },
+                lang=lang,
             )
         finally:
             if replay_elapsed_out is not None:
@@ -1712,16 +1768,13 @@ def _section_score_with_warning_summary(
 
         c_res = _clean(_levenshtein_comparison_text(master))
         c_truth = _clean_pre_normalized_oracle(
-            get_ground_truth(sid, selector=_BENCH_CONSOLIDATED_SELECTOR)
+            get_ground_truth(sid, selector=_BENCH_CONSOLIDATED_SELECTOR, lang=lang)
         )
         if not c_truth:
             return sid, -1.0, -1.0, "NO_TRUTH", warning_counts
         text_sim = _levenshtein_ratio(c_res, c_truth)
 
-        oracle_root = get_ground_truth_tree(
-            sid,
-            selector=_BENCH_CONSOLIDATED_SELECTOR,
-        )
+        oracle_root = _bench_oracle_tree(sid, lang=lang)
         if oracle_root is None:
             return sid, text_sim, -1.0, "NO_ORACLE_TREE", warning_counts
 
@@ -1793,6 +1846,41 @@ def _default_corpus_path() -> str:
         return str(primary)
     # Fallback: .tmp/batch_test_list.csv (legacy)
     return str(lawvm_dir / ".tmp" / "batch_test_list.csv")
+
+
+def _default_sv_corpus_path() -> str:
+    """Default SV-lane corpus (compiled by scripts/curate_sv_bench_corpus.py).
+
+    CSV shape: n_fi_amendments,n_sv_amendments,sid. ``_load_corpus`` reads the
+    first column as the amendment count and the second as the sid — for the SV
+    corpus the sid is the THIRD column, so the loader is fed a normalised shape
+    by :func:`_load_sv_corpus`.
+    """
+    here = Path(__file__).resolve()
+    lawvm_dir = here.parent.parent.parent.parent
+    return str(lawvm_dir / "data" / "finland" / "bench_corpus_sv.csv")
+
+
+def _load_sv_corpus(corpus_path: str) -> List[Tuple[int, str]]:
+    """Load an SV-lane corpus as ``(amendment_count, sid)`` rows.
+
+    The curated file carries ``n_fi,n_sv,sid``; accepting the ordinary
+    two-column shape as well keeps an explicit ``--corpus`` override useful
+    without changing the default curated lane.
+    """
+    with open(corpus_path, newline="") as f:
+        rows = list(csv.reader(f))
+    result = []
+    for row in rows:
+        if len(row) < 2:
+            continue
+        try:
+            count = int(row[0])
+            sid = row[2].strip() if len(row) >= 3 else row[1].strip()
+        except (ValueError, IndexError):
+            continue
+        result.append((count, sid))
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -1925,13 +2013,13 @@ def _oracle_stale_adjusted_stats(
 
 
 def _score_one_with_meta(
-    args: Tuple[int, str, Any, Literal["official_consolidation", "legal_pit"], bool, bool],
+    args: Tuple[int, str, Any, Literal["official_consolidation", "legal_pit"], bool, bool, str],
 ) -> Tuple[int, str, float, str, float, str, float, Dict[str, int], Optional[float]]:
-    """Wrapper for parallel execution — takes (count, sid, diagnostic_replay, mode, fast).
+    """Wrapper for parallel execution — takes (count, sid, diagnostic_replay, mode, fast, text_scores, lang).
 
     Returns (count, sid, struct_sim, status, elapsed, warning_summary, lev_sim, warning_counts, replay_elapsed).
     """
-    count, sid, diagnostic_replay, mode, fast, text_scores = args
+    count, sid, diagnostic_replay, mode, fast, text_scores, lang = args
     t0 = time.time()
     replay_elapsed_out: List[float] = []
     sid, sim, status, lev_sim, warning_counts = _score_one_with_warning_summary(
@@ -1941,6 +2029,7 @@ def _score_one_with_meta(
         fast=fast,
         text_scores=text_scores,
         replay_elapsed_out=replay_elapsed_out,
+        lang=lang,
     )
     elapsed = time.time() - t0
     return (
@@ -1957,14 +2046,14 @@ def _score_one_with_meta(
 
 
 def _score_one_with_meta_section(
-    args: Tuple[int, str, bool, Literal["official_consolidation", "legal_pit"]],
+    args: Tuple[int, str, bool, Literal["official_consolidation", "legal_pit"], str],
 ) -> Tuple[int, str, float, float, str, float, str, Dict[str, int], Optional[float]]:
     """Wrapper for parallel execution with --section-score.
 
-    Takes (count, sid, diagnostic_replay, mode); returns
+    Takes (count, sid, diagnostic_replay, mode, lang); returns
     (count, sid, text_sim, section_sim, status, elapsed, warning_summary, warning_counts, replay_elapsed).
     """
-    count, sid, diagnostic_replay, mode = args
+    count, sid, diagnostic_replay, mode, lang = args
     t0 = time.time()
     replay_elapsed_out: List[float] = []
     sid, text_sim, section_sim, status, warning_counts = _section_score_with_warning_summary(
@@ -1972,6 +2061,7 @@ def _score_one_with_meta_section(
         diagnostic_replay=diagnostic_replay,
         mode=mode,
         replay_elapsed_out=replay_elapsed_out,
+        lang=lang,
     )
     elapsed = time.time() - t0
     return (
@@ -2023,6 +2113,7 @@ def _run_benchmark_section(
     diagnostic_summaries_out: Optional[Dict[str, str]] = None,
     diagnostic_counts_out: Optional[Dict[str, Dict[str, int]]] = None,
     replay_elapsed_out: Optional[Dict[str, float]] = None,
+    lang: str = "fi",
 ) -> List[Tuple[int, str, float, float, str, float]]:
     """Run benchmark with section-level scoring.
 
@@ -2061,6 +2152,7 @@ def _run_benchmark_section(
             diagnostic_summaries_out=diagnostic_summaries_out,
             diagnostic_counts_out=diagnostic_counts_out,
             replay_elapsed_out=replay_elapsed_out,
+            lang=lang,
         )
         if not parallel_indexed:
             return serialized_results
@@ -2080,6 +2172,7 @@ def _run_benchmark_section(
             diagnostic_summaries_out=diagnostic_summaries_out,
             diagnostic_counts_out=diagnostic_counts_out,
             replay_elapsed_out=replay_elapsed_out,
+            lang=lang,
         )
         rows_by_sid: Dict[str, List[Tuple[int, str, float, float, str, float]]] = {}
         for row in (*serialized_results, *parallel_results):
@@ -2101,7 +2194,7 @@ def _run_benchmark_section(
         pool_kwargs = _fi_bench_pool_kwargs(selection_as_of)
         with ProcessPoolExecutor(max_workers=workers, **pool_kwargs) as pool:
             future_to_idx = {
-                pool.submit(_score_one_with_meta_section, (count, sid, diagnostic_replay, mode)): orig_idx
+                pool.submit(_score_one_with_meta_section, (count, sid, diagnostic_replay, mode, lang)): orig_idx
                 for orig_idx, (count, sid) in corpus_indexed
             }
             done = 0
@@ -2135,6 +2228,7 @@ def _run_benchmark_section(
         score_kwargs: Dict[str, Any] = {
             "diagnostic_replay": diagnostic_replay,
             "mode": mode,
+            "lang": lang,
         }
         # Direct callers (including small extension seams) may use the scorer
         # without requesting timing evidence.  Production ``main`` supplies
@@ -2178,6 +2272,7 @@ def _run_benchmark(
     diagnostic_summaries_out: Optional[Dict[str, str]] = None,
     diagnostic_counts_out: Optional[Dict[str, Dict[str, int]]] = None,
     replay_elapsed_out: Optional[Dict[str, float]] = None,
+    lang: str = "fi",
 ) -> Tuple[List[Tuple[int, str, float, str, float]], Optional[Dict[str, float]]]:
     """Run benchmark, optionally parallel with ProcessPoolExecutor.
 
@@ -2222,6 +2317,7 @@ def _run_benchmark(
             diagnostic_summaries_out=diagnostic_summaries_out,
             diagnostic_counts_out=diagnostic_counts_out,
             replay_elapsed_out=replay_elapsed_out,
+            lang=lang,
         )
         if not parallel_indexed:
             return serialized_results, serialized_lev_sims
@@ -2243,6 +2339,7 @@ def _run_benchmark(
             diagnostic_summaries_out=diagnostic_summaries_out,
             diagnostic_counts_out=diagnostic_counts_out,
             replay_elapsed_out=replay_elapsed_out,
+            lang=lang,
         )
         rows_by_sid: Dict[str, List[Tuple[int, str, float, str, float]]] = {}
         for row in (*serialized_results, *parallel_results):
@@ -2293,7 +2390,7 @@ def _run_benchmark(
         pool_kwargs = _fi_bench_pool_kwargs(selection_as_of)
         with ProcessPoolExecutor(max_workers=workers, **pool_kwargs) as pool:
             future_to_idx = {
-                pool.submit(_score_one_with_meta, (count, sid, diagnostic_replay, mode, fast, text_scores)): orig_idx
+                pool.submit(_score_one_with_meta, (count, sid, diagnostic_replay, mode, fast, text_scores, lang)): orig_idx
                 for orig_idx, (count, sid) in corpus_indexed
             }
             done = 0
@@ -2328,6 +2425,7 @@ def _run_benchmark(
             "diagnostic_replay": diagnostic_replay,
             "fast": fast,
             "text_scores": text_scores,
+            "lang": lang,
         }
         if replay_elapsed_out is not None:
             score_kwargs["replay_elapsed_out"] = replay_elapsed_out_row
@@ -3403,7 +3501,9 @@ def _diagnose_run(label: str, top: int, filter_decade: Optional[str]) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _html_label_summary(sids_and_scores: List[Tuple[str, float]]) -> None:
+def _html_label_summary(
+    sids_and_scores: List[Tuple[str, float]], *, lang: str = "fi"
+) -> None:
     """Report HTML oracle freshness impact on bench scores.
 
     Compares section counts between the corpus oracle and the live HTML oracle
@@ -3445,7 +3545,11 @@ def _html_label_summary(sids_and_scores: List[Tuple[str, float]]) -> None:
             continue
 
         # corpus oracle section count
-        oracle_data = get_ground_truth_bytes(sid, selector=_BENCH_CONSOLIDATED_SELECTOR)
+        oracle_data = get_ground_truth_bytes(
+            sid,
+            selector=_BENCH_CONSOLIDATED_SELECTOR,
+            lang=lang,
+        )
         if oracle_data is None:
             skipped += 1
             continue
@@ -4047,6 +4151,7 @@ def main(args) -> None:
     show_label = getattr(args, "show", None)
     label = getattr(args, "label", None)
     corpus_path = getattr(args, "corpus", None)
+    lang = getattr(args, "lang", "fi") or "fi"
     top = getattr(args, "top", 20)
     by_decade = getattr(args, "by_decade", False)
     filter_decade = getattr(args, "filter_decade", None)
@@ -4130,12 +4235,16 @@ def main(args) -> None:
 
     # Run benchmark
     if corpus_path is None:
-        corpus_path = _default_corpus_path()
+        corpus_path = (
+            _default_sv_corpus_path()
+            if lang == "sv"
+            else _default_corpus_path()
+        )
     if not os.path.exists(corpus_path):
         print(f"ERROR: corpus file not found: {corpus_path}", file=sys.stderr)
         sys.exit(1)
 
-    corpus = _load_corpus(corpus_path)
+    corpus = _load_sv_corpus(corpus_path) if lang == "sv" else _load_corpus(corpus_path)
     if not corpus:
         print(f"ERROR: corpus file empty or unparseable: {corpus_path}", file=sys.stderr)
         sys.exit(1)
@@ -4144,7 +4253,13 @@ def main(args) -> None:
     filter_repealed = getattr(args, "filter_repealed", False)
     filter_empty = getattr(args, "filter_empty", False)
     if filter_live or filter_repealed or filter_empty:
-        corpus = _apply_corpus_filters(corpus, filter_live, filter_repealed, filter_empty)
+        corpus = _apply_corpus_filters(
+            corpus,
+            filter_live,
+            filter_repealed,
+            filter_empty,
+            lang=lang,
+        )
         if not corpus:
             print("ERROR: no statutes remain after filtering.", file=sys.stderr)
             sys.exit(1)
@@ -4280,6 +4395,7 @@ def main(args) -> None:
             diagnostic_summaries_out=diagnostic_summaries,
             diagnostic_counts_out=diagnostic_counts,
             replay_elapsed_out=replay_elapsed,
+            lang=lang,
         )
         # Extract standard (text) results from section_results for summary/history
         results = [
@@ -4299,6 +4415,7 @@ def main(args) -> None:
             diagnostic_summaries_out=diagnostic_summaries,
             diagnostic_counts_out=diagnostic_counts,
             replay_elapsed_out=replay_elapsed,
+            lang=lang,
         )
 
     runtime_decision = _replay_runtime_budget_decision(
@@ -4435,7 +4552,7 @@ def main(args) -> None:
     # Optional HTML oracle freshness check
     if getattr(args, "html_summary", False):
         sids_and_scores = [(sid, sim) for _, sid, sim, _, _ in results]
-        _html_label_summary(sids_and_scores)
+        _html_label_summary(sids_and_scores, lang=lang)
 
 
 def register_cli(sub: Any, _j_parent: Any) -> None:

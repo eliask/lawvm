@@ -130,6 +130,7 @@ def replay_xml(
     as_of = replay_call.as_of
     strict_johto_temporal = replay_call.strict_johto_temporal
     oracle_selector = replay_call.oracle_selector
+    expression_lane = replay_call.expression_lane
     source_pathologies_out = replay_call.source_pathologies_out
     canonical_op_stages_out = replay_call.canonical_op_stages_out
     source_group_binding_results_out = (
@@ -176,6 +177,7 @@ def replay_xml(
             ),
             extract_inline_corrections=_extract_inline_corr,
             include_attachment_supplements=include_attachment_supplements,
+            expression_lane=expression_lane,
         )
         # ``prepare_replay_plan`` is the single FI work-id normalization
         # boundary. Every semantic/evidence consumer after that waist uses its

@@ -483,6 +483,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # drives TransparentCorpusStore expression reads through the production
         # path, so it rides the finland_sources shard with its store sibling.
         "test_fi_expression_source_access.py",
+        # Explicit FI-johto/SV-body source pairing seam: exact expression
+        # witnesses, no-Finnish-fallback residual, and typed store admission.
+        "test_fi_expression_lane.py",
         "test_fi_vts.py",
     ),
     "finland_parse_payload": (
@@ -2315,6 +2318,13 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # same hermetic census test; keep it on that exact bounded shard as well.
     "tests/data/fi_scope_confidence_producer_map_golden.json": ("tools_cli_debug",),
     "tests/data/module_roles_baseline.json": ("core_ir_contracts",),
+    "tests/data/naming_hygiene_ratchet_baseline.json": ("core_ir_contracts",),
+    # FI↔SV bench-corpus curation is a source census input and a bench input;
+    # keep both bounded owners explicit when the generator changes.
+    "scripts/curate_sv_bench_corpus.py": (
+        "finland_sources",
+        "tools_bench_inventory",
+    ),
     "tests/data/replay_coverage_snapshot.json": ("core_ir_contracts",),
     "tests/data/regex_ratchet_baseline.json": ("core_ir_contracts",),
     # The Finland evidence-policy registry is read by both the evidence-kernel

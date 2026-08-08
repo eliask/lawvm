@@ -922,6 +922,7 @@ def test_test_shard_maps_repo_hygiene_and_ratchet_baselines_narrowly() -> None:
     assert module.affected_shards([
         "tests/data/classifier_wrap_ratchet_baseline.json",
         "tests/data/module_roles_baseline.json",
+        "tests/data/naming_hygiene_ratchet_baseline.json",
         "tests/data/regex_ratchet_baseline.json",
     ]) == ["core_ir_contracts"]
     assert module.affected_shards([
@@ -1440,6 +1441,22 @@ def test_test_shard_affected_cli_rejects_unmapped_tooling_paths() -> None:
         assert result.returncode == 2
         assert path in result.stderr
         assert "no explicit affected-shard mapping" in result.stderr
+
+
+def test_document_projection_paths_have_bounded_affected_owners() -> None:
+    """New document/projection surfaces cannot bypass the affected gate."""
+
+    module = _load_test_shard_module()
+    assert module.affected_shards(
+        [
+            "scripts/audit_fi_document_invariants.py",
+            "src/lawvm/tools/fi_document_invariant_audit.py",
+        ]
+    ) == ["core_compile_projection"]
+    assert module.affected_shards(["viewer/statute-timeline-manifest.json"]) == [
+        "api",
+        "core_compile_projection",
+    ]
 
 
 def test_test_shard_tool_source_paths_are_exact_not_prefix_wildcards() -> None:

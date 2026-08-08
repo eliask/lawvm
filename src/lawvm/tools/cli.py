@@ -1754,6 +1754,16 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         help="path to corpus CSV (default: data/finland/bench_corpus.csv; fallback: .tmp/batch_test_list.csv)",
     )
     bench_p.add_argument(
+        "--lang",
+        default="fi",
+        choices=["fi", "sv"],
+        help=(
+            "expression lane: fi (default) runs the usual Finnish bench; sv runs the "
+            "Swedish lane — SV base + SV amender payloads replayed and compared against "
+            "the latest SV PIT oracle (default corpus: data/finland/bench_corpus_sv.csv)"
+        ),
+    )
+    bench_p.add_argument(
         "--top",
         type=int,
         default=20,

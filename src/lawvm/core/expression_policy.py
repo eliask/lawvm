@@ -27,7 +27,7 @@ further:
     expression/parallel claims, never unrelated Finnish replay.
 
 Core owns the generic carriers only; jurisdiction seed rules live in frontend
-registries (``lawvm.finland.expected_expression``).
+registries (``fi.frontend.expected_expression_registry``).
 """
 
 from __future__ import annotations

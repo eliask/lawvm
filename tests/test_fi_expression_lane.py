@@ -1,0 +1,190 @@
+"""Synthetic witnesses for the explicit FI-johto/SV-body expression lane."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from farchive import Farchive
+from lxml import etree
+import pytest
+
+from lawvm.core.expression_account import LegalExpressionRef
+from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.core.observation_registry import get_finding_spec
+from lawvm.finland.expression_lane import (
+    ExpressionLaneSourceMalformed,
+    ExpressionLaneSourceMissing,
+    FinlandExpressionLane,
+    require_expression_source_reader,
+)
+from lawvm.finland.language import FinlandExpressionLanguage
+from lawvm.finland.replay_entrypoint import replay_xml
+from lawvm.finland.replay_request import ReplayXmlRequest
+from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.transparent_store import TransparentCorpusStore
+
+
+_FI_XML = b"""
+<akomaNtoso><act><meta><FRBRname value="Finnish"/></meta><body>
+  <section><num>1</num><heading>FI</heading><content><p>finsk text</p></content></section>
+</body></act></akomaNtoso>
+"""
+_SV_XML = b"""
+<akomaNtoso><act><meta><FRBRname value="Swedish"/></meta><body>
+  <section><num>1</num><heading>SV</heading><content><p>svensk text</p></content></section>
+</body></act></akomaNtoso>
+"""
+
+
+@dataclass
+class _ExpressionStore:
+    values: dict[tuple[str, str], bytes]
+
+    def read_source_expression(self, ref: LegalExpressionRef) -> bytes | None:
+        return self.values.get((ref.work.local_id, ref.language.value))
+
+
+def test_expression_lane_binds_exact_sources_and_preserves_digests() -> None:
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    store = _ExpressionStore({("359/2015", "fi"): _FI_XML, ("359/2015", "sv"): _SV_XML})
+
+    pair = lane.source_pair(store, "2015/359")
+
+    assert pair.operation_language is FinlandExpressionLanguage.FI
+    assert pair.payload_language is FinlandExpressionLanguage.SV
+    assert pair.operation_bytes == _FI_XML
+    assert pair.payload_bytes == _SV_XML
+    assert pair.operation_digest.digest != pair.payload_digest.digest
+    projected = lane.compose_document_bytes(pair)
+    assert b'FRBRname value="Finnish"' in projected
+    assert b"svensk text" in projected
+    assert b"finsk text" not in projected
+
+
+def test_expression_lane_never_falls_back_to_finnish_payload() -> None:
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    store = _ExpressionStore({("359/2015", "fi"): _FI_XML})
+
+    with pytest.raises(ExpressionLaneSourceMissing) as exc_info:
+        lane.source_pair(store, "2015/359")
+
+    assert exc_info.value.language is FinlandExpressionLanguage.SV
+    assert "2015/359" in str(exc_info.value)
+
+
+def test_expression_lane_rejects_non_expression_store_at_typed_seam() -> None:
+    with pytest.raises(TypeError, match="read_source_expression"):
+        require_expression_source_reader(object())
+
+
+def test_expression_lane_malformed_source_is_typed_with_source_witness() -> None:
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    pair = lane.source_pair_from_bytes(
+        "359/2015",
+        operation_bytes=_FI_XML,
+        payload_bytes=b"<akomaNtoso><act><body>",
+    )
+
+    with pytest.raises(ExpressionLaneSourceMalformed, match="source_snippet="):
+        lane.compose_document_bytes(pair)
+
+
+def test_expression_lane_only_normalizes_structural_sv_part_markers() -> None:
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    tree = lane.normalized_payload_tree(
+        b"<akomaNtoso><act><body>"
+        b"<crossHeading>II avdelningen</crossHeading>"
+        b"<crossHeading>Avdelningen f\xc3\xb6r sj\xc3\xb6fart</crossHeading>"
+        b"</body></act></akomaNtoso>"
+    )
+    headings = [
+        "".join(str(fragment) for fragment in element.itertext())
+        for element in tree.iter()
+        if element.tag.endswith("crossHeading")
+    ]
+    assert headings == ["II osa", "Avdelningen för sjöfart"]
+
+
+def test_source_model_reuses_fi_structure_with_sv_payload_body() -> None:
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    fi = b"""
+    <akomaNtoso><act><preamble>FI johtolause</preamble><body>
+      <section><num>1 \xc2\xa7</num><heading>FI rubrik</heading>
+        <content><p>finsk payload</p></content>
+      </section>
+    </body></act></akomaNtoso>
+    """
+    sv = b"""
+    <akomaNtoso><act><body>
+      <section><num>1 \xc2\xa7</num><heading>SV rubrik</heading>
+        <content><p>svensk payload</p></content>
+      </section>
+    </body></act></akomaNtoso>
+    """
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi),
+        source_ref="2015/359",
+        source_bytes=fi,
+        payload_tree=lane.normalized_payload_tree(sv),
+        payload_source_bytes=sv,
+    )
+
+    assert "FI johtolause" in model.preamble_text()
+    payload = model.lookup_section_payload_text("1")
+    assert payload.lookup_status == "unique"
+    assert "svensk payload" in payload.text
+
+    compiler_tree = model.compiler_tree()
+    projected = etree.tostring(compiler_tree, encoding="utf-8")
+    assert b"FI johtolause" in projected
+    assert b"svensk payload" in projected
+    assert b"finsk payload" not in projected
+
+
+def test_real_replay_uses_fi_johto_and_sv_materialized_text() -> None:
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        try:
+            lane.source_pair(store, "1995/1071")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 1995/1071 expression pair")
+
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="1995/1071",
+                mode="legal_pit",
+                corpus=store,
+                quiet=True,
+                build_full_products=False,
+                expression_lane=lane,
+            )
+        )
+        text = irnode_to_text(result.materialized_state.ir)
+        pair_findings = [
+            finding
+            for finding in result.findings
+            if finding.kind in {
+                "SOURCE.EXPRESSION_PAIR_BOUND",
+                "SOURCE.EXPRESSION_BASE_PAIR_BOUND",
+            }
+        ]
+        assert pair_findings
+        pair_descriptions = []
+        for finding in pair_findings:
+            spec = get_finding_spec(finding.kind)
+            assert spec is not None
+            pair_descriptions.append(spec.description.casefold())
+        assert all(
+            "finnish" not in description and "swedish" not in description
+            for description in pair_descriptions
+        )
+        assert "Administrativ ställning" in text
+        assert "Hallinnollinen asema" not in text
+    finally:
+        store.close()

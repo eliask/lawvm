@@ -1191,6 +1191,7 @@ def process_muutoslaki_resolved(
                 tree_title=_tree_title,
                 amendment_lacks_operative_structure=_amendment_lacks_operative_structure,
                 selection_metadata=process_call.selection_metadata,
+                expression_source_pair=process_call.expression_source_pair,
                 source_read_witness=source_read_witness,
                 source_admission=source_admission,
             ).acquire(),

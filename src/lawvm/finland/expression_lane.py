@@ -1,0 +1,317 @@
+"""Explicit bilingual source pairing for Finland replay.
+
+The Finland replay kernel is language-neutral at the legal-state boundary.  A
+source act, however, has two authentic expressions.  This module owns the one
+permitted cross-expression join used by the FI-SV lane:
+
+* the Finnish expression supplies the johtolause and source metadata;
+* the Swedish expression supplies the amendment body payloads;
+* the existing Finland compiler, target resolver, temporal code, and apply
+  seam consume the resulting paired source model.
+
+The pair is an evidence-bearing source projection, not a second replay kernel
+and not an executable operation.  A missing expression is a typed failure;
+there is no Finnish fallback for the Swedish body.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import re
+from dataclasses import dataclass
+from typing import Protocol, runtime_checkable
+
+import lxml.etree as etree
+
+from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
+from lawvm.core.regex_safety import compile_classifier_regex
+from lawvm.core.source_witness import DigestWitness
+from lawvm.finland.helpers import _norm_num_token, _sv_label_postprocessor
+from lawvm.finland.language import FinlandExpressionLanguage, finland_sid_to_work_ref
+
+
+FI_JOHTO_SV_BODY_RULE_ID = "fi.expression_lane.fi_johtolause_sv_body.v1"
+_SWEDISH_PART_MARKER_RE = compile_classifier_regex(
+    r"\s*(?P<label>(?:\d+|[IVXLCDM]+))\s+avdelning(?:en)?\.?\s*",
+    flags=re.IGNORECASE,
+    classifier_id="lawvm.finland.expression_lane.swedish_part_marker",
+)
+
+
+class ExpressionLaneSourceMissing(LookupError):
+    """An exact expression required by a bilingual source pair is absent."""
+
+    def __init__(self, *, statute_id: str, language: FinlandExpressionLanguage) -> None:
+        self.statute_id = statute_id
+        self.language = language
+        super().__init__(
+            f"{FI_JOHTO_SV_BODY_RULE_ID}: source expression absent for "
+            f"{statute_id} ({language.value}); add the exact Finlex expression "
+            "or record the lane as unavailable"
+        )
+
+
+class ExpressionLaneSourceMalformed(ValueError):
+    """An expression exists but cannot be joined at the XML body seam."""
+
+
+@runtime_checkable
+class FinlandExpressionSourceReader(Protocol):
+    """The expression-aware source surface required by this lane."""
+
+    def read_source_expression(self, ref: LegalExpressionRef) -> bytes | None: ...
+
+
+def require_expression_source_reader(store: object) -> FinlandExpressionSourceReader:
+    """Admit a store to the expression-source seam or fail with its concrete type."""
+
+    if not isinstance(store, FinlandExpressionSourceReader):
+        raise TypeError(
+            "FI expression lane requires a store implementing "
+            "read_source_expression(LegalExpressionRef); "
+            f"got {type(store).__name__}"
+        )
+    return store
+
+
+def _digest(data: bytes) -> DigestWitness:
+    return DigestWitness(
+        digest_algorithm="sha256",
+        digest=hashlib.sha256(data).hexdigest(),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandExpressionSourcePair:
+    """The two witnessed source artifacts used for one amendment step."""
+
+    statute_id: str
+    operation_language: FinlandExpressionLanguage
+    payload_language: FinlandExpressionLanguage
+    operation_bytes: bytes
+    payload_bytes: bytes
+    operation_digest: DigestWitness
+    payload_digest: DigestWitness
+    rule_id: str = FI_JOHTO_SV_BODY_RULE_ID
+
+    def __post_init__(self) -> None:
+        if not self.statute_id:
+            raise ValueError("expression source pair requires a statute id")
+        if self.operation_language is not FinlandExpressionLanguage.FI:
+            raise ValueError("FI johtolause lane requires Finnish operations")
+        if self.payload_language is not FinlandExpressionLanguage.SV:
+            raise ValueError("FI-SV lane requires Swedish body payloads")
+        if self.rule_id != FI_JOHTO_SV_BODY_RULE_ID:
+            raise ValueError("unregistered expression lane rule")
+        if self.operation_digest != _digest(self.operation_bytes):
+            raise ValueError("operation source digest does not bind operation bytes")
+        if self.payload_digest != _digest(self.payload_bytes):
+            raise ValueError("payload source digest does not bind payload bytes")
+
+    def as_detail(self) -> dict[str, object]:
+        """Stable evidence projection for findings and bench dossiers."""
+
+        return {
+            "rule_id": self.rule_id,
+            "statute_id": self.statute_id,
+            "operation_language": self.operation_language.value,
+            "payload_language": self.payload_language.value,
+            "operation_digest": self.operation_digest.to_dict(),
+            "payload_digest": self.payload_digest.to_dict(),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandExpressionLane:
+    """Policy for one explicit pair of authentic Finland expressions."""
+
+    operation_language: FinlandExpressionLanguage
+    payload_language: FinlandExpressionLanguage
+    rule_id: str = FI_JOHTO_SV_BODY_RULE_ID
+
+    @classmethod
+    def fi_johtolause_sv_body(cls) -> "FinlandExpressionLane":
+        return cls(
+            operation_language=FinlandExpressionLanguage.FI,
+            payload_language=FinlandExpressionLanguage.SV,
+        )
+
+    def expression_ref(
+        self, statute_id: str, language: FinlandExpressionLanguage
+    ) -> LegalExpressionRef:
+        return LegalExpressionRef(
+            work=finland_sid_to_work_ref(statute_id),
+            language=LanguageTag(value=language.value),
+        )
+
+    def source_pair(
+        self,
+        store: FinlandExpressionSourceReader,
+        statute_id: str,
+        *,
+        operation_bytes: bytes | None = None,
+    ) -> FinlandExpressionSourcePair:
+        """Read exactly the requested FI and SV source expressions."""
+
+        fi_bytes = operation_bytes
+        if fi_bytes is None:
+            fi_bytes = store.read_source_expression(
+                self.expression_ref(statute_id, self.operation_language)
+            )
+        if fi_bytes is None:
+            raise ExpressionLaneSourceMissing(
+                statute_id=statute_id, language=self.operation_language
+            )
+        sv_bytes = store.read_source_expression(
+            self.expression_ref(statute_id, self.payload_language)
+        )
+        if sv_bytes is None:
+            raise ExpressionLaneSourceMissing(
+                statute_id=statute_id, language=self.payload_language
+            )
+        return FinlandExpressionSourcePair(
+            statute_id=statute_id,
+            operation_language=self.operation_language,
+            payload_language=self.payload_language,
+            operation_bytes=fi_bytes,
+            payload_bytes=sv_bytes,
+            operation_digest=_digest(fi_bytes),
+            payload_digest=_digest(sv_bytes),
+            rule_id=self.rule_id,
+        )
+
+    def source_pair_from_bytes(
+        self,
+        statute_id: str,
+        *,
+        operation_bytes: bytes,
+        payload_bytes: bytes,
+    ) -> FinlandExpressionSourcePair:
+        """Bind already-acquired expression bytes without another source read."""
+
+        return FinlandExpressionSourcePair(
+            statute_id=statute_id,
+            operation_language=self.operation_language,
+            payload_language=self.payload_language,
+            operation_bytes=operation_bytes,
+            payload_bytes=payload_bytes,
+            operation_digest=_digest(operation_bytes),
+            payload_digest=_digest(payload_bytes),
+            rule_id=self.rule_id,
+        )
+
+    def compose_document_bytes(self, pair: FinlandExpressionSourcePair) -> bytes:
+        """Build the read-only compiler projection from a witnessed pair."""
+
+        operation_tree = _parse_expression_tree(
+            pair.operation_bytes, role="operation"
+        )
+        payload_tree = self.normalized_payload_tree(pair.payload_bytes)
+        operation_body = self._single_body(operation_tree, role="operation")
+        payload_body = self._single_body(payload_tree, role="payload")
+        merged = copy.deepcopy(operation_tree)
+        merged_body = self._single_body(merged, role="operation projection")
+        # Keep the Finnish document/preamble/metadata and replace only the body
+        # children.  The original parsed trees remain untouched.
+        merged_body.text = payload_body.text
+        for child in list(merged_body):
+            merged_body.remove(child)
+        for child in payload_body:
+            merged_body.append(copy.deepcopy(child))
+        merged_body.tail = operation_body.tail
+        return etree.tostring(merged, encoding="utf-8")
+
+    def normalized_payload_tree(self, payload_bytes: bytes) -> etree._Element:
+        """Parse SV XML and normalize structural labels for FI code paths.
+
+        This changes only structural ``num``/cross-heading syntax (``Kap.`` /
+        ``avdelning`` → the canonical Finnish structural spelling).  Operative
+        Swedish prose is preserved byte-for-byte inside the body payload.
+        """
+
+        root = _parse_expression_tree(payload_bytes, role="payload")
+        for element in root.iter():
+            local = _local_name(element)
+            if local in {"chapter", "part"}:
+                num = _first_child(element, "num")
+                if num is not None and num.text:
+                    normalized = _sv_label_postprocessor(
+                        local, _norm_num_token(num.text)
+                    )
+                    num.text = (
+                        f"{normalized} luku"
+                        if local == "chapter"
+                        else f"{normalized} osa"
+                    )
+            elif local == "section":
+                num = _first_child(element, "num")
+                if num is not None and num.text:
+                    raw_norm = _norm_num_token(num.text)
+                    if raw_norm.endswith("kap"):
+                        normalized = _sv_label_postprocessor("chapter", raw_norm)
+                        num.text = f"{normalized} luku"
+            elif local == "crossHeading":
+                # Cross-heading *markers* are structural source syntax. Only a
+                # complete ``II avdelningen``-shaped marker is canonicalized;
+                # an ordinary Swedish heading containing ``avdelning`` remains
+                # untouched legal body text.
+                text = "".join(
+                    fragment if isinstance(fragment, str) else ""
+                    for fragment in element.itertext()
+                )
+                if _SWEDISH_PART_MARKER_RE.fullmatch(text):
+                    element.text = _SWEDISH_PART_MARKER_RE.sub(
+                        r"\g<label> osa", text
+                    )
+                    for child in list(element):
+                        element.remove(child)
+        return root
+
+    @staticmethod
+    def _single_body(root: etree._Element, *, role: str) -> etree._Element:
+        if _local_name(root) == "body":
+            return root
+        bodies = tuple(root.findall(".//{*}body"))
+        if len(bodies) != 1:
+            raise ExpressionLaneSourceMalformed(
+                f"{FI_JOHTO_SV_BODY_RULE_ID}: {role} expression has "
+                f"{len(bodies)} body elements; expected exactly one"
+            )
+        return bodies[0]
+
+
+def _local_name(element: etree._Element) -> str:
+    tag = element.tag
+    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+
+
+def _parse_expression_tree(data: bytes, *, role: str) -> etree._Element:
+    """Parse one paired expression and retain a bounded malformed-source witness."""
+
+    try:
+        return etree.fromstring(data)
+    except etree.XMLSyntaxError as exc:
+        snippet = data.decode("utf-8", errors="replace")[:400]
+        raise ExpressionLaneSourceMalformed(
+            f"{FI_JOHTO_SV_BODY_RULE_ID}: {role} expression XML is malformed; "
+            f"source_snippet={snippet!r}; parser_error={exc}"
+        ) from exc
+
+
+def _first_child(element: etree._Element, local_name: str) -> etree._Element | None:
+    for child in element:
+        if _local_name(child) == local_name:
+            return child
+    return None
+
+
+__all__ = [
+    "FI_JOHTO_SV_BODY_RULE_ID",
+    "ExpressionLaneSourceMalformed",
+    "ExpressionLaneSourceMissing",
+    "FinlandExpressionLane",
+    "FinlandExpressionSourcePair",
+    "FinlandExpressionSourceReader",
+    "require_expression_source_reader",
+]

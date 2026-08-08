@@ -82,12 +82,13 @@ def test_source_expression_language_reads_unique_direct_act_metadata(
     assert witness is not None
     assert witness.language is expected
     assert witness.rule_id == FI_SOURCE_EXPRESSION_LANGUAGE_RULE_ID
+    assert witness.attribute_value == language
     assert (
         witness.source_path
         == "act/meta/identification/FRBRExpression/FRBRlanguage"
     )
     assert witness.attribute_name == "language"
-    assert witness.attribute_value == language
+    assert witness.to_dict()["language"] == expected.value
 
 
 @pytest.mark.parametrize(

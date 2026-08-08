@@ -37,6 +37,10 @@ from lawvm.finland.source_model import (
     SourceMetadataSeed,
     content_digest_witness,
 )
+from lawvm.finland.expression_lane import (
+    FinlandExpressionLane,
+    FinlandExpressionSourcePair,
+)
 from lawvm.substrate.canonical_json import nfc
 from lawvm.substrate.source import (
     Availability,
@@ -374,6 +378,7 @@ class ProcessAcquisitionContext:
     selection_metadata: SourceMetadataSeed | None = None
     source_read_witness: SourceWitness | DigestWitness | None = None
     source_admission: SourceBundleAdmission | None = None
+    expression_source_pair: FinlandExpressionSourcePair | None = None
 
     def acquire(self) -> ProcessAcquisitionResult:
         pre_correction_bytes = self.xml_bytes
@@ -385,12 +390,33 @@ class ProcessAcquisitionContext:
             else ()
         )
         muutos_tree = etree.fromstring(xml_bytes)
+        payload_tree: etree._Element | None = None
+        payload_source_bytes: bytes | None = None
+        payload_pre_correction_bytes: bytes | None = None
+        payload_correction_application: AmendmentSourceCorrectionApplication | None = None
+        if self.expression_source_pair is not None:
+            if self.expression_source_pair.operation_bytes != pre_correction_bytes:
+                raise ValueError(
+                    "FI expression pair operation bytes diverge from the staged "
+                    f"source for {self.amendment_id}"
+                )
+            payload_pre_correction_bytes = self.expression_source_pair.payload_bytes
+            payload_correction_application = self._apply_source_corrections(
+                payload_pre_correction_bytes
+            )
+            payload_source_bytes = payload_correction_application.source_bytes
+            payload_tree = FinlandExpressionLane.fi_johtolause_sv_body().normalized_payload_tree(
+                payload_source_bytes
+            )
         source_model = AmendmentSourceModel.from_tree(
             muutos_tree,
             source_ref=self.amendment_id,
             source_bytes=xml_bytes,
             pre_correction_bytes=pre_correction_bytes,
             metadata_seed=self.selection_metadata,
+            payload_tree=payload_tree,
+            payload_source_bytes=payload_source_bytes,
+            payload_pre_correction_bytes=payload_pre_correction_bytes,
         )
         source_witness_projection = project_fi_source_witness(
             amendment_id=self.amendment_id,
@@ -399,6 +425,15 @@ class ProcessAcquisitionContext:
             source_admission=self.source_admission,
         )
         self._record_source_correction_findings(source_model, source_patch_op_ids)
+        if (
+            self.expression_source_pair is not None
+            and payload_correction_application is not None
+        ):
+            self._record_expression_pair_finding(source_model)
+            self._record_payload_source_correction_findings(
+                source_model,
+                payload_correction_application,
+            )
         if self.selection_metadata is not None:
             actual_correction_evidence = self._source_correction_evidence(
                 pre_correction_bytes=pre_correction_bytes,
@@ -466,6 +501,80 @@ class ProcessAcquisitionContext:
             ),
             sec1_text=sec1_text,
             source_anchor=acquisition.source_anchor,
+        )
+
+    def _record_expression_pair_finding(
+        self,
+        source_model: AmendmentSourceModel,
+    ) -> None:
+        """Account for the FI-johto/SV-body seam without granting authority."""
+        pair = self.expression_source_pair
+        if pair is None:
+            return
+        detail = pair.as_detail()
+        detail["operation_source_model_digest"] = (
+            source_model.source_digest.to_dict()
+            if source_model.source_digest is not None
+            else None
+        )
+        detail["payload_source_model_digest"] = (
+            source_model.payload_source_digest.to_dict()
+            if source_model.payload_source_digest is not None
+            else None
+        )
+        self.record_finding(
+            kind="SOURCE.EXPRESSION_PAIR_BOUND",
+            message=(
+                "Operation and payload expressions were joined at the "
+                "source-model payload seam; replay remains owned by the "
+                "ordinary frontend compiler/apply pipeline."
+            ),
+            source_statute=self.amendment_id,
+            detail=detail,
+            role="observation",
+            blocking=False,
+        )
+
+    def _record_payload_source_correction_findings(
+        self,
+        source_model: AmendmentSourceModel,
+        correction: AmendmentSourceCorrectionApplication,
+    ) -> None:
+        evidence = correction.applied_evidence or correction.rejected_evidence
+        if evidence is None:
+            return
+        self.record_finding(
+            kind=(
+                "APPLY.SOURCE_CORRECTED_BY_PATCH"
+                if correction.applied_evidence is not None
+                else "APPLY.STRICT_REJECTED_CORRIGENDUM_PATCH"
+            ),
+            message=(
+                "A named source correction was accounted for on the payload "
+                "expression before structural compilation."
+            ),
+            source_statute=self.amendment_id,
+            detail={
+                "source_role": "expression_payload_body_xml",
+                "payload_source_digest": (
+                    source_model.payload_source_digest.to_dict()
+                    if source_model.payload_source_digest is not None
+                    else None
+                ),
+                "payload_pre_correction_digest": (
+                    source_model.payload_pre_correction_digest.to_dict()
+                    if source_model.payload_pre_correction_digest is not None
+                    else None
+                ),
+                "source_correction_evidence": evidence.as_jsonable(),
+                "correction_disposition": (
+                    "applied"
+                    if correction.applied_evidence is not None
+                    else "rejected_raw_source_retained"
+                ),
+            },
+            role="obligation" if correction.rejected_evidence is not None else "observation",
+            blocking=False,
         )
 
     @staticmethod

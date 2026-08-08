@@ -11,6 +11,7 @@ from typing import Protocol
 
 from lxml import etree
 
+from lawvm.corpus_store import statute_url
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.consolidated_artifacts import (
     artifact_record,
@@ -20,6 +21,11 @@ from lawvm.finland.consolidated_artifacts import (
     ConsolidatedArtifactRecord,
     build_versioned_consolidated_main_glob,
     select_consolidated_record,
+)
+from lawvm.finland.metadata import (
+    _amendment_effective_date_for_comparability,
+    _amendment_expiry_date,
+    _statute_issue_date,
 )
 
 log = logging.getLogger(__name__)
@@ -176,13 +182,6 @@ def _is_self_comparable_with_tolerance(
     amendment_id = _version_tag_to_amendment_id(artifact.version_tag)
     if not amendment_id:
         return False, False
-
-    from lawvm.corpus_store import statute_url
-    from lawvm.finland.metadata import (
-        _amendment_effective_date_for_comparability,
-        _amendment_expiry_date,
-        _statute_issue_date,
-    )
 
     source_bytes = archive.get(statute_url(amendment_id))
     if source_bytes is None:
