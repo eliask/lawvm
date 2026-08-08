@@ -1004,6 +1004,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # excludes build provenance, observed vs replayed claims stay separate types,
         # effect core carries no language payload, Finlex adapter never guesses.
         "test_core_expression_account.py",
+        # QA3 A7 expression-aware certificate subject design carrier: v1 subject.expression
+        # (derived expression_id), versioned-successor schema, parallel-claim composition.
+        "test_core_certificate_subject.py",
         "test_fi_branch_graph_parser.py",
         "test_fi_bitemporal.py",
         "test_branch_projection.py",
@@ -1072,6 +1075,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_unit_registry.py",
     ),
     "core_tree_apply": (
+        # Rooted IRStatute compartment accounting exercises the core apply seam
+        # and its mutation-boundary metric, including supplement roots.
+        "test_apply_seam_ir_statute_metric.py",
         "test_fi_annotations_views.py",
         "test_fi_apply_ir_ops.py",
         "test_fi_apply_unscoped_section_insert_nesting.py",
@@ -1177,6 +1183,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_canonical_intent_projection.py",
         "test_compile_metadata_default_fail_loud.py",
         "test_akn_projection.py",
+        "test_fi_document_invariants.py",
         "test_fi_effect_lifecycle_projection.py",
         "test_fi_compile_facade.py",
         "test_compile_records.py",
@@ -1813,8 +1820,18 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/test_shard.py": ("tools_audit_release",),
     "scripts/test_shard.sh": ("tools_audit_release",),
     "scripts/release_hygiene.sh": ("tools_audit_release",),
+    # Document-invariant audit entry points are projection/source accounting
+    # owners; keep them on the same bounded shard as their typed tests.
+    "scripts/audit_fi_document_invariants.py": ("core_compile_projection",),
+    # The viewer manifest is a re-derivable projection surface, not legal state.
+    "viewer/statute-timeline-manifest.json": ("api", "core_compile_projection"),
 }
 TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
+    # Finnish source-document invariant audit owns the projection test seam;
+    # keep the tool on the same bounded compile/projection shard.
+    ("core_compile_projection",): (
+        "src/lawvm/tools/fi_document_invariant_audit.py",
+    ),
     ("estonia", "tools_cli_debug"): (
         "src/lawvm/tools/ee_anchor_manifest.py",
         "src/lawvm/tools/ee_bench.py",
