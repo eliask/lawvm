@@ -149,6 +149,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "TextSelector.end_match_text; the materializer refuses when either anchor is "
         "absent or out of order in the running node text."
     ),
+    "us_amend_strike_insert_through_tail_payload": (
+        "A bounded through-tail strike whose old/end bounds are two extracted quotedText "
+        "operands and whose replacement is a quotedContent block deletes only the "
+        "inclusive bounded span and replaces it with that typed payload; missing bounds "
+        "remain a residual rather than widening to an open-ended delete."
+    ),
     "us_amend_strike_insert_end_punctuation": (
         "A 'striking the period/semicolon/comma at the end and inserting <punct>' "
         "instruction replaces the terminal punctuation of the target node with the "
@@ -1044,6 +1050,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_reconstituted_target_label": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_tail": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_through_tail": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_through_tail_payload": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_quoted_at_end": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_anchor": US_CONFIDENCE_HEURISTIC,
