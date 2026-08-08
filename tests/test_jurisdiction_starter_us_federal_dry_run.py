@@ -2842,6 +2842,23 @@ def _nonpositive_title15_plaw() -> bytes:
     ).encode("utf-8")
 
 
+def _nonpositive_title15_flattened_named_act_plaw() -> bytes:
+    """A converter-flattened named-act target with no USC ref/href."""
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<uslm xmlns="http://schemas.gpo.gov/xml/uslm"><meta>'
+        "<congress>117</congress><docNumber>6</docNumber>"
+        "<approvedDate>2022-01-01</approvedDate></meta><main>"
+        '<section><num value="1">SEC. 1. </num><content>'
+        "Section 5 of the Securities Act of 1933 is amended by "
+        '<amendingAction type="delete">striking</amendingAction> '
+        "“<quotedText>15-day</quotedText>” and "
+        '<amendingAction type="insert">inserting</amendingAction> '
+        "“<quotedText>19-day</quotedText>”.</content></section>"
+        "</main></uslm>"
+    ).encode("utf-8")
+
+
 def test_nonpositive_title15_act_section_amendment_materializes_in_agreement() -> None:
     report = build_us_dry_run(
         before_htm=_nonpositive_title15_before(),
@@ -2866,6 +2883,77 @@ def test_nonpositive_title15_act_section_amendment_materializes_in_agreement() -
     # and no §636 over-claim in the boundary).
     assert "15:636" not in rows
     assert "15:636" not in report.claimed_sections
+    assert report.effect_execution_authorization is False
+
+
+def test_nonpositive_flattened_named_act_materializes_in_agreement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The ref-less named-act lane survives lowering and section materialization.
+
+    The registry/Table III rows are grounded test witnesses; the dry-run still
+    reports ``effect_execution_authorization=False`` and never promotes this
+    agreement into replay authority.
+    """
+    from lawvm.us_federal.act_name_registry import PopularNameRegistry
+    from lawvm.us_federal.import_table3 import Table3Record
+    from lawvm.us_federal.table3 import Table3Resolver
+
+    registry = PopularNameRegistry(
+        [
+            {
+                "name": "Securities Act of 1933",
+                "acts": [
+                    {
+                        "raw_name": "Securities Act of 1933",
+                        "act_key": "38",
+                        "usc_title": "15",
+                        "usc_node": "/us/usc/t15/s77e",
+                        "origin_ref": "/us/act/1933-05-27/ch38",
+                    }
+                ],
+            }
+        ]
+    )
+    table3 = Table3Resolver(
+        [
+            Table3Record(
+                act_num="38",
+                act_congress="73",
+                act_section="5",
+                usc_title="15",
+                usc_section="77e",
+                status="",
+                public_law="22",
+                usckey="k77e",
+            )
+        ]
+    )
+    monkeypatch.setattr(
+        "lawvm.us_federal.act_name_registry.load_default_act_name_registry",
+        lambda: registry,
+    )
+    monkeypatch.setattr(
+        "lawvm.us_federal.table3.load_default_table3_resolver",
+        lambda: table3,
+    )
+
+    report = build_us_dry_run(
+        before_htm=_nonpositive_title15_before(),
+        after_htm=_nonpositive_title15_after(),
+        plaw_blobs={"PL 117-6": _nonpositive_title15_flattened_named_act_plaw()},
+        title=15,
+        before_year="2020",
+        after_year="2022",
+    )
+
+    rows = {row.section_key: row for row in report.rows}
+    assert report.oracle_changed_sections == ("15:77e",)
+    assert report.claimed_sections == ("15:77e",)
+    assert rows["15:77e"].row_status == "agree"
+    assert rows["15:77e"].rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert "19-day" in rows["15:77e"].materialized_text
+    assert "15-day" not in rows["15:77e"].materialized_text
     assert report.effect_execution_authorization is False
 
 
