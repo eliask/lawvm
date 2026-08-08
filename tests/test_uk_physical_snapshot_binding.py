@@ -2,8 +2,16 @@
 
 from __future__ import annotations
 
-from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
-from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.ir import (
+    IRNode,
+    IRStatute,
+    LegalAddress,
+    LegalOperation,
+    OperationSource,
+    TextPatchSpec,
+    TextSelector,
+)
+from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.core.timeline import compile_timelines, materialize_pit
 from lawvm.uk_legislation.replay_executor import UKReplayExecutor, replay_uk_ops
 from lawvm.uk_legislation.replay_state import UK_REPLAY_PHYSICAL_SNAPSHOT_BINDING_RULE_ID
@@ -312,6 +320,85 @@ def test_production_snapshot_preserves_duplicate_body_section_ordinal() -> None:
         "first",
         "changed",
     ]
+
+
+def test_whole_act_text_patch_preserves_duplicate_rooted_snapshot_targets() -> None:
+    """Whole-Act fan-out must not collapse duplicate body/schedule snapshots."""
+
+    phrase = "local education authority"
+    base = IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Duplicate whole-Act roots",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                _section("1", "body unaffected"),
+                _section("1", f"body {phrase} target"),
+            ),
+        ),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="1",
+                text="schedule unaffected",
+            ),
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="1",
+                text=f"schedule {phrase} target",
+            ),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="whole-act-duplicate-root-patch",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(), special=FacetKind.WHOLE_ACT),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text=phrase),
+            replacement="local authority",
+        ),
+        witness_rule_id=(
+            "uk_effect_simple_whole_act_all_occurrences_substitution_text_patch"
+        ),
+        source=_source(),
+        group_id="whole-act-duplicate-root-patch",
+    )
+    snapshots: list[LegalOperation] = []
+
+    replayed = replay_uk_ops(
+        base,
+        [operation],
+        allow_oracle_alignment=False,
+        lo_ops_out=snapshots,
+    )
+
+    assert replayed.body.children[0].text == "body unaffected"
+    assert replayed.body.children[1].text == "body local authority target"
+    assert replayed.supplements[0].text == "schedule unaffected"
+    assert replayed.supplements[1].text == "schedule local authority target"
+    assert {snapshot.target for snapshot in snapshots} == {
+        LegalAddress(path=(("section", "1"),), ordinals=((0, 2),)),
+        LegalAddress(
+            path=(("schedule", "1"),),
+            ordinals=((0, 2),),
+            root="supplements",
+        ),
+    }
+
+    timelines = compile_timelines(
+        base,
+        snapshots,
+        base_date="2000-01-01",
+        temporal_events=_uk_temporal_events_from_ops(
+            snapshots,
+            target_statute=base.statute_id,
+        ),
+    )
+    materialized = materialize_pit(timelines, "2021-01-01", base=base)
+    assert materialized.body.children[1].text == "body local authority target"
+    assert materialized.supplements[1].text == "schedule local authority target"
 
 
 def test_ambiguous_physical_roots_do_not_choose_by_iteration_order() -> None:

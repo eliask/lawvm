@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import re
-from dataclasses import replace as dc_replace
+from dataclasses import dataclass, replace as dc_replace
 from typing import TYPE_CHECKING, Any, Optional
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, StructuralAction, TextPatchSpec
+from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.semantic_types import FacetKind, TextPatchKindEnum, legacy_text_action_value
 from lawvm.replay_adjudication import CompileAdjudication
@@ -66,6 +67,18 @@ from lawvm.core.quirks_disposition import QuirksDisposition
 
 _UK_REPLAY_TABLE_ENTRY_INLINE_UNRESOLVED_RULE_ID = "uk_replay_table_entry_inline_text_insertion_unresolved"
 _UK_REPLAY_TABLE_ENTRY_INLINE_PREIMAGE_GAP_RULE_ID = "uk_replay_table_entry_inline_text_preimage_gap"
+
+
+@dataclass(frozen=True, slots=True)
+class _WholeActTextPatchNode:
+    """One text-bearing node plus its rooted top-level snapshot identity."""
+
+    path: TreePath
+    node: IRNode
+    root: str | None
+    top_ordinal: int | None
+
+
 def _text_patch_detail(
     op: LegalOperation,
     target: LegalAddress,
@@ -254,26 +267,60 @@ class UKReplayTextActionApplyMixin:
             new_node: IRNode,
         ) -> IRNode: ...
 
-    def _whole_act_text_patch_nodes(self) -> list[tuple[tuple[tuple[str, str], ...], IRNode]]:
+    def _whole_act_text_patch_nodes(self) -> list[_WholeActTextPatchNode]:
         def _kind_label(node: IRNode) -> tuple[str, str]:
             kind = node.kind.value if hasattr(node.kind, "value") else str(node.kind)
             return kind, node.label or ""
 
         def _walk(
             node: IRNode,
-            path: tuple[tuple[str, str], ...],
-        ) -> list[tuple[tuple[tuple[str, str], ...], IRNode]]:
-            nodes = [(path, node)]
+            path: TreePath,
+            *,
+            root: str | None,
+            top_ordinal: int | None,
+        ) -> list[_WholeActTextPatchNode]:
+            nodes = [
+                _WholeActTextPatchNode(
+                    path=path,
+                    node=node,
+                    root=root,
+                    top_ordinal=top_ordinal,
+                )
+            ]
             for child in node.children:
                 child_path = path + (_kind_label(child),)
-                nodes.extend(_walk(child, child_path))
+                nodes.extend(
+                    _walk(
+                        child,
+                        child_path,
+                        root=root,
+                        top_ordinal=top_ordinal,
+                    )
+                )
             return nodes
 
-        text_nodes: list[tuple[tuple[tuple[str, str], ...], IRNode]] = []
-        for child in self.statute.body.children:
-            text_nodes.extend(_walk(child, (_kind_label(child),)))
-        for supplement in self.statute.supplements:
-            text_nodes.extend(_walk(supplement, (_kind_label(supplement),)))
+        text_nodes: list[_WholeActTextPatchNode] = []
+        for root, children in (
+            (None, self.statute.body.children),
+            (UK_SUPPLEMENTS_ROOT, self.statute.supplements),
+        ):
+            top_keys = tuple(_kind_label(child) for child in children)
+            key_counts = {key: top_keys.count(key) for key in set(top_keys)}
+            seen_keys: dict[tuple[str, str], int] = {}
+            for child in children:
+                top_key = _kind_label(child)
+                seen_keys[top_key] = seen_keys.get(top_key, 0) + 1
+                top_ordinal = (
+                    seen_keys[top_key] if key_counts[top_key] > 1 else None
+                )
+                text_nodes.extend(
+                    _walk(
+                        child,
+                        (top_key,),
+                        root=root,
+                        top_ordinal=top_ordinal,
+                    )
+                )
         return text_nodes
 
     def _record_whole_act_text_patch_mutation_event(
@@ -301,40 +348,78 @@ class UKReplayTextActionApplyMixin:
     def _top_node_for_whole_act_snapshot(
         self,
         top_path: tuple[str, str],
+        *,
+        root: str | None,
+        top_ordinal: int | None,
     ) -> IRNode | None:
         top_kind, top_label = top_path
-        for child in self.statute.body.children:
+        children = (
+            self.statute.supplements
+            if root == UK_SUPPLEMENTS_ROOT
+            else self.statute.body.children
+        )
+        matching: list[IRNode] = []
+        for child in children:
             child_kind = child.kind.value if hasattr(child.kind, "value") else str(child.kind)
             if child_kind == top_kind and (child.label or "") == top_label:
-                return child
-        for supplement in self.statute.supplements:
-            supplement_kind = (
-                supplement.kind.value if hasattr(supplement.kind, "value") else str(supplement.kind)
-            )
-            if supplement_kind == top_kind and (supplement.label or "") == top_label:
-                return supplement
+                matching.append(child)
+        if top_ordinal is None:
+            return matching[0] if len(matching) == 1 else None
+        if 1 <= top_ordinal <= len(matching):
+            return matching[top_ordinal - 1]
         return None
 
     def _emit_whole_act_text_patch_snapshots(
         self,
         op: LegalOperation,
-        replaced_paths: tuple[tuple[tuple[str, str], ...], ...],
+        replaced_nodes: tuple[_WholeActTextPatchNode, ...],
     ) -> None:
         if self.lo_ops_out is None:
             return
-        top_paths = sorted({path[0] for path in replaced_paths if path})
-        for top_kind, top_label in top_paths:
-            top_node = self._top_node_for_whole_act_snapshot((top_kind, top_label))
+        top_nodes: dict[
+            tuple[str | None, tuple[str, str], int | None],
+            _WholeActTextPatchNode,
+        ] = {}
+        for replaced in replaced_nodes:
+            if not replaced.path:
+                continue
+            top_path = replaced.path[0]
+            top_nodes.setdefault(
+                (replaced.root, top_path, replaced.top_ordinal),
+                replaced,
+            )
+        for replaced in top_nodes.values():
+            top_kind, top_label = replaced.path[0]
+            top_node = self._top_node_for_whole_act_snapshot(
+                (top_kind, top_label),
+                root=replaced.root,
+                top_ordinal=replaced.top_ordinal,
+            )
             if top_node is None:
                 continue
+            snapshot_ordinals = (
+                ((0, replaced.top_ordinal),)
+                if replaced.top_ordinal is not None
+                else ()
+            )
+            root_token = replaced.root or "body"
+            ordinal_token = (
+                f"_ordinal_{replaced.top_ordinal}"
+                if replaced.top_ordinal is not None
+                else ""
+            )
             self.lo_ops_out.append(
                 LegalOperation(
-                    op_id=f"uk_snapshot_{top_kind}_{top_label}_{op.op_id}",
+                    op_id=(
+                        f"uk_snapshot_{root_token}_{top_kind}_{top_label}"
+                        f"{ordinal_token}_{op.op_id}"
+                    ),
                     sequence=op.sequence,
                     action=StructuralAction.REPLACE,
                     target=LegalAddress(
                         path=((top_kind, top_label),),
-                        root=UK_SUPPLEMENTS_ROOT if top_kind == "schedule" else None,
+                        ordinals=snapshot_ordinals,
+                        root=replaced.root,
                     ),
                     payload=top_node,
                     source=op.source,
@@ -410,23 +495,30 @@ class UKReplayTextActionApplyMixin:
         # per-node events). This avoids inflating the audit trail with N
         # ``replaced_node`` rows for a single whole-Act op whose fan-out is
         # already summarized by ``changed_paths`` on the aggregate row.
-        patched_nodes: list[tuple[IRNode, IRNode]] = []
-        for path, node in self._whole_act_text_patch_nodes():
-            text = node.text or ""
+        patched_nodes: list[tuple[_WholeActTextPatchNode, IRNode]] = []
+        replaced_snapshot_nodes: list[_WholeActTextPatchNode] = []
+        for patch_node in self._whole_act_text_patch_nodes():
+            text = patch_node.node.text or ""
             if not text or prefilter not in text.lower():
                 continue
             new_text, count = pattern.subn(lambda _match: replacement, text)
             if count == 0:
                 continue
-            patched_nodes.append((node, dc_replace(node, text=new_text)))
+            patched_nodes.append(
+                (
+                    patch_node,
+                    dc_replace(patch_node.node, text=new_text),
+                )
+            )
+            replaced_snapshot_nodes.append(patch_node)
             replacement_count += count
-            replaced_paths.append(path)
+            replaced_paths.append(patch_node.path)
 
         saved_mutation_events_out = self.mutation_events_out
         self.mutation_events_out = None
         try:
-            for old_node_v2, new_node_v2 in patched_nodes:
-                self._replace_node_in_statute(old_node_v2, new_node_v2)
+            for patch_node, new_node_v2 in patched_nodes:
+                self._replace_node_in_statute(patch_node.node, new_node_v2)
         finally:
             self.mutation_events_out = saved_mutation_events_out
 
@@ -468,7 +560,10 @@ class UKReplayTextActionApplyMixin:
             ),
         )
         self._record_whole_act_text_patch_mutation_event(op, replaced_paths_tuple)
-        self._emit_whole_act_text_patch_snapshots(op, replaced_paths_tuple)
+        self._emit_whole_act_text_patch_snapshots(
+            op,
+            tuple(replaced_snapshot_nodes),
+        )
         target_key = str(target)
         if target_key:
             self._applied_text_patch_targets.setdefault(target_key, []).append(op.op_id)

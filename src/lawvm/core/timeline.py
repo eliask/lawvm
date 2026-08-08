@@ -3187,6 +3187,7 @@ def materialize_pit_ex(
     supplements = _materialize_root_nodes(
         list(base.supplements) if base else [],
         _top_level_supplement_active(active, base=base, body_top_level_kinds=_BODY_TOP_LEVEL_KINDS),
+        root=STATUTE_SUPPLEMENTS_ROOT_LABEL,
         label_norm=label_norm,
         issue_sink=issues,
         emit_warnings=False,
