@@ -346,6 +346,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "node from the section body; striking an absent node is a typed no-op refusal, "
         "never an over-broad deletion."
     ),
+    "us_amend_strike_structural_unit_ordinal_dropped": (
+        "A 'strike the first/second/... paragraph (X)' instruction lowers the named "
+        "structural node while retaining a typed finding that LegalAddress cannot "
+        "encode the ordinal occurrence among duplicate labels; strict consumers may "
+        "reject the candidate rather than silently selecting a sibling."
+    ),
     "us_amend_strike_structural_unit_list": (
         "A 'strike subsections (a), (c), and (g)' instruction emits one REPEAL per named "
         "member node; each removes its own located span (order-independent), and a "
@@ -1027,6 +1033,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_redesignate_ordinal_dropped": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_compound_held_out": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_structural_unit": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_structural_unit_ordinal_dropped": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_structural_unit_list": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_structural_unit_range": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_compound_held_out": US_CONFIDENCE_HEURISTIC,

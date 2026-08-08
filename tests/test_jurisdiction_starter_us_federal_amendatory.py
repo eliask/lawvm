@@ -67,6 +67,7 @@ from lawvm.us_federal.amendatory import (
     RULE_STRIKE_INSERT_THROUGH_TAIL,
     RULE_STRIKE_QUOTED_AT_END,
     RULE_STRIKE_UNIT,
+    RULE_STRIKE_UNIT_ORDINAL_DROPPED,
     RULE_STRIKE_UNIT_LIST,
     RULE_STRIKE_UNIT_RANGE,
     RULE_STRIKE_COMPOUND_HELD_OUT,
@@ -1336,6 +1337,117 @@ def test_strike_structural_unit_lowers_to_a_subsection_repeal():
     assert instr.operation is not None
     assert instr.operation.action is StructuralAction.REPEAL
     assert instr.operation.target == LegalAddress(path=(("title", "11"), ("section", "364"), ("subsection", "g")))
+
+
+def test_ordinal_prefixed_structural_strike_lowers_with_position_finding():
+    # PL 116-283 §1081(a)(11): ``Section 192(c) ... by striking the first
+    # paragraph (1).`` The label is executable, while the ordinal occurrence is
+    # not representable in LegalAddress. Keep the REPEAL candidate but emit the
+    # strict-rejectable ordinal witness and carry it on the operation.
+    body = (
+        '<section identifier="/us/pl/116/283/dA/tX/stG/s1081">'
+        '<num value="1081">SEC. 1081. </num>'
+        '<subsection identifier="/us/pl/116/283/dA/tX/stG/s1081/a">'
+        '<num value="a">(a)</num><heading>Title 10.</heading>'
+        '<content>Title 10, United States Code, is amended as follows:</content>'
+        '<paragraph identifier="/us/pl/116/283/dA/tX/stG/s1081/a/11">'
+        '<num value="11">(11) </num><content>Section 192(c) '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> the first '
+        'paragraph (1).</content></paragraph></subsection></section>'
+    )
+    instr = lower_plaw_amendatory(
+        _synthetic_plaw(body), proof_title="10"
+    ).instructions[0]
+    assert instr.action == "strike"
+    assert instr.target_address == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "192"),
+            ("subsection", "c"),
+            ("paragraph", "1"),
+        )
+    )
+    assert instr.operation is not None
+    assert instr.operation.action is StructuralAction.REPEAL
+    assert instr.operation.target == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "192"),
+            ("subsection", "c"),
+            ("paragraph", "1"),
+        )
+    )
+    assert instr.finding is not None
+    assert instr.finding.rule_id == RULE_STRIKE_UNIT_ORDINAL_DROPPED
+    assert RULE_STRIKE_UNIT_ORDINAL_DROPPED in instr.operation.provenance_tags
+    section = synthetic_usc_section(
+        title=10,
+        section="192",
+        text="(a) A. (c) Periodic Review.—(1) Old review text. (2) Keep text.",
+    )
+    outcome = _materialize_one(
+        instr.operation,
+        section.statutory_text,
+        before_section=section,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert (signal_rule_id, disposition) == ("", "")
+    assert materialized == "(a) A. (2) Keep text."
+
+
+def test_unqualified_structural_strike_has_no_ordinal_position_finding():
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t11/s364">Section 364 of title 11, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> paragraph (1).'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.witness_rule_id == RULE_STRIKE_UNIT
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert RULE_STRIKE_UNIT_ORDINAL_DROPPED not in instr.operation.provenance_tags
+
+
+def test_ordinal_word_before_heading_is_not_structural_unit_strike():
+    # Nearby source shape from PL 116-283 §1822(k): ``striking the first word of
+    # the subsection heading`` is a heading/text residual, not paragraph (1).
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t11/s101">Section 101 of title 11, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> the first word '
+        'of the subsection heading.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID
+    assert instr.finding.rule_id != RULE_STRIKE_UNIT_ORDINAL_DROPPED
+
+
+def test_real_pl116_283_excerpt_lowers_ordinal_structural_strike():
+    # Exact USLM excerpt from PL 116-283 §1081(a)(11), retained as a small fixture
+    # so this regression exercises the publisher's nested title chapeau and source
+    # action markup rather than only the synthetic family shape above.
+    report = lower_plaw_amendatory(
+        _read("PLAW-116publ283-s1081a11.xml"),
+        proof_title="10",
+    )
+    instr = next(
+        i for i in report.instructions if i.instruction_id.endswith("/s1081/a/11")
+    )
+    assert instr.instruction_status == "accepted"
+    assert instr.operation is not None
+    assert instr.operation.action is StructuralAction.REPEAL
+    assert str(instr.operation.target) == (
+        "title:10/section:192/subsection:c/paragraph:1"
+    )
+    assert instr.finding is not None
+    assert instr.finding.rule_id == RULE_STRIKE_UNIT_ORDINAL_DROPPED
 
 
 def test_strike_structural_unit_with_future_effective_language_is_not_an_immediate_repeal():

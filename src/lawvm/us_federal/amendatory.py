@@ -86,6 +86,11 @@ RULE_REPEAL = "us_amend_repeal"
 RULE_REDESIGNATE = "us_amend_redesignate"
 RULE_STRIKE_UNIT = "us_amend_strike_structural_unit"
 RULE_STRIKE_UNIT_LIST = "us_amend_strike_structural_unit_list"
+# A source may qualify a named structural strike with a positional tiebreaker
+# (``striking the first paragraph (1)``).  LegalAddress carries the label but not
+# the duplicate-label occurrence; lowering therefore keeps the typed operation
+# and emits this witness so strict consumers can reject the unresolved position.
+RULE_STRIKE_UNIT_ORDINAL_DROPPED = "us_amend_strike_structural_unit_ordinal_dropped"
 # 'by striking paragraphs (1) through (6)' — a contiguous structural-unit RANGE
 # strike. Each label in the half-open range [lo..hi] lowers to one REPEAL, the
 # same shape as ``RULE_STRIKE_UNIT_LIST``, but the source specifies the members
@@ -448,6 +453,10 @@ STRIKE_DUPLICATE_PUNCT_UNRECOGNIZED_FINDING_RULE_ID = (
 STRIKE_PUNCT_AFTER_DASH_UNRECOGNIZED_FINDING_RULE_ID = (
     "us_amendatory_strike_punct_after_dash_unrecognized"
 )
+# A structural strike carried an ordinal tiebreaker (``the first paragraph
+# (1)``).  The labelled node can be lowered, but LegalAddress cannot encode the
+# requested duplicate-label instance; keep the limitation as a distinct finding.
+STRIKE_UNIT_ORDINAL_DROPPED_FINDING_RULE_ID = RULE_STRIKE_UNIT_ORDINAL_DROPPED
 # A punctuation-word anchor prefix was followed by another action clause.  The
 # single text patch cannot own the compound tail, so the candidate is held out
 # instead of falling through to the generic two-quoted strike/insert swap.
@@ -2847,6 +2856,18 @@ _STRIKE_UNIT_RE = re.compile(
     rf"by\s+striking\s+(?P<kind>{_KIND_WORDS})\s+\((?P<label>[0-9A-Za-z]+)\)" + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE,
 )
+# Positional qualifiers occur before the named structural unit in a small but
+# meaningful drafting family (for example, ``by striking the first paragraph
+# (1)``). The qualifier is not a legal-address segment: it selects an
+# occurrence among duplicate labels. Strip it only to expose the existing
+# structural parser, and carry the fact forward as a typed ordinal finding.
+_STRIKE_ORDINAL_TIEBREAKER_PREFIX_RE = compile_classifier_regex(
+    r"(striking )(?:the )?"
+    r"(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)"
+    r"(?= (?:subsection|paragraph|subparagraph|clause|subclause|item)\s\([0-9A-Za-z]+\))",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.strike_structural_ordinal_prefix",
+)
 # A strike-subsection instruction with FUTURE-effective language ("Effective on
 # the date that is N ... after …", "On the date that is ...", "Effective <date>,
 # …", "shall take effect …") is a SUNSET / deferred repeal, not an in-window
@@ -3670,6 +3691,18 @@ def _extract_strike_prefix(raw_text: str) -> tuple[str, bool]:
     if m is None:
         return raw_text, False
     return raw_text[: m.start()].rstrip(), True
+
+
+def _strip_strike_ordinal_tiebreaker(raw_text: str) -> tuple[str, bool]:
+    """Expose a named structural strike hidden behind an ordinal qualifier.
+
+    ``the first/second/... paragraph (1)`` identifies a labelled node plus a
+    positional occurrence. The canonical address can retain only the label, so
+    the qualifier is removed for the existing structural recognizer and reported
+    through :data:`RULE_STRIKE_UNIT_ORDINAL_DROPPED` by the lowering dispatch.
+    """
+    stripped = _STRIKE_ORDINAL_TIEBREAKER_PREFIX_RE.sub(r"\1", raw_text, count=1)
+    return stripped, stripped != raw_text
 
 
 def _strike_unit_range(raw_text: str, target: LegalAddress) -> tuple[LegalAddress, ...] | None:
@@ -5552,9 +5585,18 @@ def _lower_instruction(
                 # The cut only fires for genuinely different action families — a
                 # list strike (``striking (a) and (b)``) is NOT cut.
                 strike_text, compound_cut = _extract_strike_prefix(raw_text)
+                strike_text, ordinal_present = _strip_strike_ordinal_tiebreaker(
+                    strike_text
+                )
                 # Pre-computed provenance tag appended to ALL strike ops when the
                 # source carried a compound tail (§0 — monotone evidence trail).
-                strike_compound_prov = (RULE_STRIKE_COMPOUND_HELD_OUT,) if compound_cut else ()
+                strike_provenance = (
+                    (RULE_STRIKE_COMPOUND_HELD_OUT,) if compound_cut else ()
+                ) + (
+                    (RULE_STRIKE_UNIT_ORDINAL_DROPPED,)
+                    if ordinal_present
+                    else ()
+                )
                 if compound_cut:
                     # Emit the typed finding on the held-out tail up-front so it
                     # stays in the accounting even when the strike recognizers
@@ -5585,7 +5627,7 @@ def _lower_instruction(
                         target=struck,
                         source=source,
                         witness_rule_id=RULE_STRIKE_UNIT,
-                        provenance_tags=("us_amendatory", f"target_resolution:{resolution_status}", *_metadata_provenance, *strike_compound_prov),
+                        provenance_tags=("us_amendatory", f"target_resolution:{resolution_status}", *_metadata_provenance, *strike_provenance),
                     )
                     address = struck
                     witness_rule_id = RULE_STRIKE_UNIT
@@ -5602,7 +5644,7 @@ def _lower_instruction(
                             target=struck_addr,
                             source=source,
                             witness_rule_id=RULE_STRIKE_UNIT_LIST,
-                            provenance_tags=("us_amendatory", f"target_resolution:{resolution_status}", *_metadata_provenance, *strike_compound_prov),
+                            provenance_tags=("us_amendatory", f"target_resolution:{resolution_status}", *_metadata_provenance, *strike_provenance),
                         )
                         if op is None:
                             op = node_op
@@ -5621,7 +5663,7 @@ def _lower_instruction(
                             target=struck_addr,
                             source=source,
                             witness_rule_id=RULE_STRIKE_UNIT_RANGE,
-                            provenance_tags=("us_amendatory", f"target_resolution:{resolution_status}", *_metadata_provenance, *strike_compound_prov),
+                            provenance_tags=("us_amendatory", f"target_resolution:{resolution_status}", *_metadata_provenance, *strike_provenance),
                         )
                         if op is None:
                             op = node_op
@@ -5631,10 +5673,29 @@ def _lower_instruction(
                     witness_rule_id = RULE_STRIKE_UNIT_RANGE
                 else:
                     finding = _finding(
-                        STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID,
-                        "strike with no quoted string and no recognizable structural "
-                        "unit (the form 'strike X' needs a quoted X or a named "
-                        "sub-unit like 'subsection (a)')",
+                        (
+                            STRIKE_UNIT_ORDINAL_DROPPED_FINDING_RULE_ID
+                            if ordinal_present
+                            else STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID
+                        ),
+                        (
+                            "structural strike carried an ordinal qualifier, but "
+                            "the labelled unit could not be recognized after the "
+                            "qualifier was removed; held out as a typed residual"
+                            if ordinal_present
+                            else "strike with no quoted string and no recognizable structural "
+                            "unit (the form 'strike X' needs a quoted X or a named "
+                            "sub-unit like 'subsection (a)')"
+                        ),
+                    )
+                if op is not None and ordinal_present and finding is None:
+                    finding = _finding(
+                        STRIKE_UNIT_ORDINAL_DROPPED_FINDING_RULE_ID,
+                        "structural strike names an ordinal occurrence (the first/second "
+                        "paragraph (X)); LegalAddress retains the label but cannot "
+                        "encode duplicate-label position. The ordinal was dropped "
+                        "for matching, so strict consumers may reject this candidate "
+                        "when duplicate labels are present (§1.1).",
                     )
     elif family == "insert_after":
         node_anchor = _INSERT_NODE_AFTER_RE.search(raw_text)
