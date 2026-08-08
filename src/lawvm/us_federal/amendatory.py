@@ -223,6 +223,13 @@ RULE_REDESIGNATE_SUCH = "us_amend_redesignate_such"
 # 106A; and". Bare numerals, parent is the title.
 RULE_REDESIGNATE_CHAPTER = "us_amend_redesignate_chapter"
 RULE_INSERT_NODE_AFTER = "us_amend_insert_node_after_unit"
+# A structural node insert whose typed payload opens with the new sibling's
+# label. The anchor names the predecessor; this rule records the additional
+# target identity carried by the payload so the op cannot fall back to the host
+# section and collide with another same-section insert.
+RULE_INSERT_NODE_EXPLICIT_SUBUNIT_SCOPE = (
+    "us_amend_insert_node_explicit_subunit_scope"
+)
 # 'inserting before section (N) / paragraph (N) the following: <block>' — the
 # mirror of RULE_INSERT_NODE_AFTER for the BEFORE direction. The op shape is the
 # same structural INSERT (anchor + payload + new-section target); the rule id
@@ -5580,6 +5587,22 @@ def _new_section_number_from_payload(payload_text: str) -> str | None:
     return m.group("num") if m is not None else None
 
 
+def _leading_payload_label(payload_text: str) -> str | None:
+    """Return a structural sibling label at the start of a typed insert payload.
+
+    Node-insert payloads are already owned by the parsed ``IRNode``. Reading
+    only its leading enumerator is structural elaboration, not a raw-text replay
+    fallback: the source's node kind comes from the typed anchor and the payload
+    supplies the new sibling's label. Wrapper quotes emitted by USLM are
+    presentation noise and are peeled before the label check.
+    """
+    candidate = (payload_text or "").lstrip()
+    if candidate[:1] in {'"', "“"}:
+        candidate = candidate[1:].lstrip()
+    match = _SEGMENT_RE.match(candidate)
+    return match.group(1) if match is not None else None
+
+
 def _lower_instruction(
     *,
     statute_id: str,
@@ -6932,11 +6955,27 @@ def _lower_instruction(
                 if where == "before"
                 else RULE_INSERT_NODE_AFTER
             )
+            target_address: LegalAddress | None = None
+            target_provenance: tuple[str, ...] = ()
+            if anchor_kind in _USC_LEVELS and payload_node is not None:
+                # The typed payload's leading enumerator identifies the NEW
+                # sibling. Keep the predecessor as the placement anchor, but
+                # carry the created node's address separately so a later insert
+                # in the same host section cannot collapse both operations onto
+                # the section root (AGENTS.md §1.0 / §1.3).
+                payload_label = _leading_payload_label(payload_node.text or "")
+                if payload_label is not None:
+                    target_address = LegalAddress(
+                        path=(*anchor_addr.path[:-1], (anchor_kind, payload_label))
+                    )
+                    target_provenance = (RULE_INSERT_NODE_EXPLICIT_SUBUNIT_SCOPE,)
             op = _make_op(
                 StructuralAction.INSERT,
                 rule_id=rule_id,
                 payload=payload_node,
                 anchor=anchor_addr,
+                target=target_address,
+                extra_provenance_tags=target_provenance,
             )
             # A section-level insert creates a new section node. Address the
             # operation by the enacted section number in the payload so

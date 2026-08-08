@@ -455,6 +455,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "An 'insert after <anchor> the following: <block>' instruction splices the quoted "
         "payload node immediately after the anchor node in the section body."
     ),
+    "us_amend_insert_node_explicit_subunit_scope": (
+        "When an anchored structural insert names a subsection/paragraph/etc. "
+        "predecessor and its typed payload opens with the new sibling label, the "
+        "operation carries that sibling address separately from the placement "
+        "anchor, preventing same-section inserts from collapsing onto the host."
+    ),
     "us_amend_insert_after_table_of_sections": (
         "An 'insert after the table of sections the following new section' instruction "
         "retains the chapter/table as an evidence anchor but targets the newly created "
@@ -1186,6 +1192,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_compound_held_out": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_compound_other_action_held_out": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_node_after_unit": US_CONFIDENCE_HEURISTIC,
+    "us_amend_insert_node_explicit_subunit_scope": US_CONFIDENCE_CERTAIN,
     "us_amend_insert_after_table_of_sections": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_end_punctuation": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_end_punctuation": US_CONFIDENCE_HEURISTIC,

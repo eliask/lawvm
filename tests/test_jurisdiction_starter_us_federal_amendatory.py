@@ -43,6 +43,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_BEFORE,
     RULE_INSERT_END_PUNCT,
     RULE_INSERT_NODE_AFTER,
+    RULE_INSERT_NODE_EXPLICIT_SUBUNIT_SCOPE,
     RULE_INSERT_NODE_BEFORE,
     RULE_INSERT_AFTER_TABLE_OF_SECTIONS,
     RULE_INSERT_NESTED_SECTION_AFTER_HOST,
@@ -1695,6 +1696,10 @@ def test_insert_node_after_a_paragraph_lowers_to_an_anchored_insert():
     assert op.action is StructuralAction.INSERT
     # The anchor names the paragraph to insert AFTER; the payload is the new node.
     assert op.anchor == LegalAddress(path=(("title", "11"), ("section", "101"), ("paragraph", "10")))
+    assert op.target == LegalAddress(
+        path=(("title", "11"), ("section", "101"), ("paragraph", "11"))
+    )
+    assert RULE_INSERT_NODE_EXPLICIT_SUBUNIT_SCOPE in op.provenance_tags
     assert op.payload is not None
     assert op.payload.text.startswith("(11) ")
 
@@ -5041,6 +5046,48 @@ def test_real_pl117_263_section553_preserves_explicit_subunit_scope() -> None:
         assert all(RULE_EXPLICIT_SUBUNIT_SCOPE in op.provenance_tags for op in ops)
 
 
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl117_263_insert_after_subsection_carries_new_sibling_target() -> None:
+    # Real-corpus witness: PL 117-263 §545(a)(3) inserts new subsection (c) after
+    # subsection (b) of the newly created 10 U.S.C. §1044f.  The placement anchor
+    # is subsection (b), but the mutation target is the new sibling (c).  Keeping
+    # the target at the host section caused this op to collide with the section
+    # insert from PL 117-81 §532(a), silently composing two unrelated nodes at the
+    # same section scope.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 117, 263)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(blob, statute_id="PL 117-263", proof_title="10")
+    instruction = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s545/a/3")
+    )
+    assert instruction.operation is not None
+    op = instruction.operation
+    assert op.anchor == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "1044f"),
+            ("subsection", "b"),
+        )
+    )
+    assert op.target == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "1044f"),
+            ("subsection", "c"),
+        )
+    )
+    assert RULE_INSERT_NODE_EXPLICIT_SUBUNIT_SCOPE in op.provenance_tags
+
+
 def test_precise_text_strike_with_subsection_letter_d_keeps_full_path():
     # A precise text strike on a subsection whose single-letter label is also a Roman
     # numeral (e.g., 11 U.S.C. §522(d): ``d``) used to degrade to a whole-section match
@@ -5667,6 +5714,10 @@ def test_insert_after_node_with_comma_qualifier_lowers_to_insert_op():
     assert op is not None
     assert op.action is StructuralAction.INSERT
     assert op.anchor == LegalAddress(path=(("title", "11"), ("section", "547"), ("subsection", "c")))
+    assert op.target == LegalAddress(
+        path=(("title", "11"), ("section", "547"), ("subsection", "d"))
+    )
+    assert RULE_INSERT_NODE_EXPLICIT_SUBUNIT_SCOPE in op.provenance_tags
     assert op.payload is not None
     assert op.payload.text.startswith("(d) ")
 

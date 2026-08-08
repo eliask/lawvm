@@ -2375,6 +2375,19 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
             scoped_row.oracle_text
         )
 
+    # PL 117-263 §545(a)(3) is future/conditional at this edition cutoff, so
+    # the temporal refusal must retain the new subsection's typed target rather
+    # than collapsing back to the host section §1044f.  This is the replay-path
+    # witness for the insert-after sibling-target elaboration.
+    sibling_refusal = next(
+        refusal
+        for refusal in report.refusals
+        if refusal.op_id.endswith("/s545/a/3")
+    )
+    assert sibling_refusal.target_address == (
+        "title:10/section:1044f/subsection:c"
+    )
+
 
 @pytest.mark.skipif(
     not _usc_editions_present((2022, 2023), 7),
