@@ -3142,3 +3142,15 @@ forest has at least one body child or supplement before entering the copy-on-
 write repeal branch; an empty forest returns with exact identity and no
 mutation event or receipt. The direct executor witness and existing conserved
 whole-act/no-op tests pass (21 focused tests), with targeted ruff/``ty`` clean.
+
+### v247 direct UK equal-diff transitions retract every side channel (2026-08-08)
+
+The direct executor's whole-act guard exposed the same contract gap for
+byte-identical section ``REPLACE`` and other copy-on-write helpers: a fresh
+equal statute could carry ``replaced_node``/text events or stale indexes even
+though the apply seam later derived ``applied=False``. Direct ``apply_op`` now
+derives the full-statute diff itself and restores the prior identity plus all
+per-op event, receipt, snapshot, recovery, invariant, serial, and lookup-cache
+state on an empty diff. Landed transitions keep their existing side channels.
+The direct no-op/root/receipt set is 38 tests, the replay/migration/lineage set
+is 428 tests, and targeted ruff/``ty`` pass.
