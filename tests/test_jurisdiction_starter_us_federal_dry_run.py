@@ -2435,6 +2435,35 @@ def _title11_plaw_insert_section_12() -> bytes:
     ).encode("utf-8")
 
 
+def _title10_before_with_section_4501() -> bytes:
+    return (
+        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        '<title>T10 before</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>'
+        '<!-- expcite:TITLE 10!@!CHAPTER 220!@!Sec. 4501 -->'
+        '<!-- field-start:head --><h3 class="section-head">&sect;4501. Host</h3>'
+        '<!-- field-end:head --><!-- field-start:statute -->'
+        '<p class="statutory-body">(a) (1) Existing.</p>'
+        '<!-- field-end:statute --></div></body></html>'
+    ).encode("utf-8")
+
+
+def _title10_after_with_section_4502() -> bytes:
+    return (
+        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        '<title>T10 after</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>'
+        '<!-- expcite:TITLE 10!@!CHAPTER 220!@!Sec. 4501 -->'
+        '<!-- field-start:head --><h3 class="section-head">&sect;4501. Host</h3>'
+        '<!-- field-end:head --><!-- field-start:statute -->'
+        '<p class="statutory-body">(a) (1) Existing.</p>'
+        '<!-- field-end:statute -->'
+        '<!-- expcite:TITLE 10!@!CHAPTER 220!@!Sec. 4502 -->'
+        '<!-- field-start:head --><h3 class="section-head">&sect;4502. New matter</h3>'
+        '<!-- field-end:head --><!-- field-start:statute -->'
+        '<p class="statutory-body">Text.</p>'
+        '<!-- field-end:statute --></div></body></html>'
+    ).encode("utf-8")
+
+
 def _title11_after_with_new_section_12_and_title_strike() -> bytes:
     return (
         '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
@@ -2494,6 +2523,30 @@ def test_new_section_insert_after_section_materializes_in_agreement() -> None:
     assert ns["sections_materialized_in_agreement"] == 1
     assert ns["coverage_fraction"] == pytest.approx(1.0)
     assert ns["missing_source_sections"] == []
+
+
+def test_real_nested_anchor_new_section_materializes_in_agreement() -> None:
+    # Full production seam: the real PL 116-283 §1856(d) source lowers through
+    # the nested-anchor recovery, Phase 1a seeds the absent §4502, and the section
+    # INSERT materializer projects the payload catchline off the body surface.
+    report = build_us_dry_run(
+        before_htm=_title10_before_with_section_4501(),
+        after_htm=_title10_after_with_section_4502(),
+        plaw_blobs={
+            "PL 116-283": (FIXTURES / "PLAW-116publ283-s1856d.xml").read_bytes()
+        },
+        title=10,
+        before_year="2018",
+        after_year="2020",
+    )
+    assert "10:4502" in report.claimed_sections
+    rows = {row.section_key: row for row in report.rows}
+    row = rows["10:4502"]
+    assert row.row_status == "agree"
+    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert row.materialized_text == "Text."
+    assert all("section:4502" not in refusal.target_address for refusal in report.refusals)
+    assert report.north_star()["sections_materialized_in_agreement"] == 1
 
 
 def test_table_anchored_section_insert_projects_off_payload_catchline() -> None:

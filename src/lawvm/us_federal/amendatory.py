@@ -235,6 +235,11 @@ RULE_INSERT_NODE_BEFORE = "us_amend_insert_node_before_unit"
 # explicit section catchline. Keep the chapter as an evidence anchor while
 # addressing the newly created section by that typed catchline.
 RULE_INSERT_AFTER_TABLE_OF_SECTIONS = "us_amend_insert_after_table_of_sections"
+# A nested paragraph/subsection placement phrase can still create a distinct
+# sibling section when the typed payload carries exactly one explicit catchline.
+# The recovery keeps the host section as the placement anchor and is strict-
+# rejectable through the finding emitted alongside the accepted candidate.
+RULE_INSERT_NESTED_SECTION_AFTER_HOST = "us_amend_insert_nested_section_after_host"
 # 'inserting a comma/semicolon/period/em dash/closing parenthesis after "X"' —
 # a phrase-swap whose INSERTED operand is given as a punctuation WORD, not a
 # quoted literal. The anchor is the quoted text; the replacement is the anchor
@@ -467,10 +472,10 @@ SUBPART_INSERT_FINDING_RULE_ID = "us_amendatory_subpart_insert_not_section_repre
 SUBSECTION_RANGE_INSERT_FINDING_RULE_ID = (
     "us_amendatory_subsection_range_insert_not_section_representable"
 )
-# A nested paragraph/subsection anchor followed by a new section payload needs
-# two distinct subjects (the placement anchor and the created section). The
-# current section-splice kernel cannot carry both without risking a wrong
-# anchor, so keep this source shape typed and held out.
+# A nested paragraph/subsection anchor followed by a new section payload is
+# admitted only through the proof-gated host-section recovery above. Shapes that
+# lack one explicit catchline, disagree with the resolved host section, use a
+# BEFORE direction, or otherwise fail the proof remain this typed residual.
 NESTED_SECTION_INSERT_FINDING_RULE_ID = (
     "us_amendatory_nested_anchor_section_insert_not_representable"
 )
@@ -2536,9 +2541,48 @@ def _quoted_content_node(elem: ET.Element) -> IRNode | None:
             # pruned — they are not enacted statutory text.
             collapsed = _collapse_ws_strip(_itertext_excluding_sidenotes(q))
             text = _peel_enclosing_quotes(collapsed)
-            # We carry the quoted block verbatim as a single content node; the
-            # dry-run stage re-parses the USLM sub-tree into structured law.
-            return IRNode(kind=IRNodeKind.CONTENT, text=text)
+            # We carry the quoted block verbatim as the content-node text. When
+            # the block contains exactly one structured section, also retain its
+            # typed body as a child carrier. USLM may flatten ``<num>`` +
+            # ``<content>`` without a nested quote marker (e.g. PL 116-283
+            # §1856(d): ``“§ 4502. Heading`` + ``Text.``); the section-level
+            # materializer needs the source-owned body boundary to project the
+            # catchline/heading off the oracle surface without re-parsing raw text
+            # after this semantic waist. The original flattened text remains the
+            # witness, while the child is a typed structural elaboration.
+            section_elements = [
+                child for child in q.iter() if _localname(child.tag) == "section"
+            ]
+            section_child: IRNode | None = None
+            if len(section_elements) == 1:
+                section_elem = section_elements[0]
+                num_elem = next(
+                    (
+                        child
+                        for child in section_elem
+                        if _localname(child.tag) == "num"
+                    ),
+                    None,
+                )
+                content_elem = next(
+                    (
+                        child
+                        for child in section_elem
+                        if _localname(child.tag) == "content"
+                    ),
+                    None,
+                )
+                section_label = (num_elem.get("value") or "").strip() if num_elem is not None else ""
+                if section_label and content_elem is not None:
+                    section_child = IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label=section_label,
+                        text=_collapse_ws_strip(
+                            _itertext_excluding_sidenotes(content_elem)
+                        ),
+                    )
+            children = (section_child,) if section_child is not None else ()
+            return IRNode(kind=IRNodeKind.CONTENT, text=text, children=children)
     return None
 
 
@@ -3900,11 +3944,25 @@ _UNANCHORED_SUBSECTION_RANGE_INSERT_RE = compile_classifier_regex(
 # "inserting after paragraph (1) of subsection (a) of section 4501 ... the
 # following new section" carries a nested placement anchor that is distinct
 # from the section created by the payload (source witness: PL 116-283 §1856(d)).
+# The captures are still only a surface recognizer; the lowerer admits replay
+# authority only after the typed target and payload checks below succeed.
 _NESTED_SECTION_INSERT_RE = compile_classifier_regex(
-    r"\binserting\s(?:after|before)\s(?:the\s)?paragraph\s"
-    r"\([0-9A-Za-z]{1,20}\)\s{1,20}of\s(?:the\s)?subsection\s"
-    r"\([0-9A-Za-z]{1,20}\)\s{1,20}of\s(?:the\s)?section\s"
-    r"[0-9A-Za-z]{1,20}\b",
+    r"\binserting[ \t]{1,20}(?P<where>after|before)[ \t]{1,20}"
+    r"(?:the )?paragraph[ \t]{1,20}"
+    r"\((?P<paragraph>[0-9A-Za-z]{1,20})\)[ \t]{1,20}of[ \t]{1,20}"
+    r"(?:the )?subsection[ \t]{1,20}"
+    r"\((?P<subsection>[0-9A-Za-z]{1,20})\)[ \t]{1,20}of[ \t]{1,20}"
+    r"(?:the )?section[ \t]{1,20}(?P<section>[0-9A-Za-z]{1,20})\b"
+    # A bounded comma-bounded qualifier occurs in enacted forms such as
+    # "section 4501, as transferred and redesignated by subsection (c), the
+    # following". The alternation keeps the qualifier branch out of a nested
+    # optional repeat, while the 240-character bound keeps malformed source
+    # inputs cheap to reject.
+    r"(?:[ \t]{1,20}the[ \t]{1,20}following\b|"
+    r"[ \t]{1,20}of[ \t]{1,20}title[ \t]{1,20}[0-9]{1,5}[ \t]{1,20}the[ \t]{1,20}following\b|"
+    r",[^:]{1,240},[ \t]{1,20}the[ \t]{1,20}following\b|"
+    r"[ \t]{1,20}of[ \t]{1,20}title[ \t]{1,20}[0-9]{1,5},[^:]{1,240},"
+    r"[ \t]{1,20}the[ \t]{1,20}following\b)",
     re.IGNORECASE,
     classifier_id="us_amendatory_nested_anchor_section_insert",
 )
@@ -6619,8 +6677,75 @@ def _lower_instruction(
                         "when duplicate labels are present (§1.1).",
                     )
     elif family == "insert_after":
+        nested_anchor = _NESTED_SECTION_INSERT_RE.search(raw_text)
         node_anchor = _INSERT_NODE_AFTER_RE.search(raw_text)
-        if len(quoted) >= 2 and node_anchor is None:
+        if nested_anchor is not None:
+            # The source wording places the new section after a paragraph inside
+            # the existing host section.  That nested location cannot itself be a
+            # section sibling, so admit the operation only when several typed
+            # witnesses prove the intended section-level mutation:
+            #   * the resolved target is exactly the bare host section;
+            #   * the nested prose names that same host section;
+            #   * the payload contains one, and only one, explicit section catchline;
+            #   * the created label is distinct from the occupied host label; and
+            #   * the enacted direction is AFTER (the witnessed PL family).
+            #
+            # This is structural elaboration, not a raw-text fallback: the source
+            # target and typed payload own both sides of the mutation boundary.
+            payload_text = payload_node.text if payload_node is not None else ""
+            section_slices = _split_new_section_payload(payload_text)
+            host_section = _section_scoped(address)
+            nested_section = nested_anchor.group("section") or ""
+            new_section_number = _new_section_number_from_payload(payload_text)
+            insert_title = _address_title(host_section)
+            proof_ok = (
+                (nested_anchor.group("where") or "").lower() == "after"
+                and payload_node is not None
+                and bool(payload_text)
+                and len(section_slices) == 1
+                and new_section_number is not None
+                and host_section.path == address.path
+                and host_section.leaf_kind() == "section"
+                and host_section.leaf_label() == nested_section
+                and bool(insert_title)
+                and new_section_number != host_section.leaf_label()
+            )
+            if not proof_ok:
+                finding = _finding(
+                    NESTED_SECTION_INSERT_FINDING_RULE_ID,
+                    "nested paragraph/subsection placement could not be proven as "
+                    "a section-level insert: the source host, direction, and a "
+                    "single distinct payload catchline must agree; held out rather "
+                    "than widening or hijacking the target",
+                )
+            else:
+                assert payload_node is not None
+                assert new_section_number is not None
+                op = _make_op(
+                    StructuralAction.INSERT,
+                    rule_id=RULE_INSERT_NESTED_SECTION_AFTER_HOST,
+                    payload=payload_node,
+                    anchor=host_section,
+                    target=LegalAddress(
+                        path=(
+                            ("title", insert_title),
+                            ("section", new_section_number),
+                        )
+                    ),
+                    extra_provenance_tags=(RULE_INSERT_NESTED_SECTION_AFTER_HOST,),
+                )
+                # Keep the source-shape recovery visible even though the candidate
+                # is accepted on the proof title.  Strict consumers can reject the
+                # finding while permissive dry-runs can exercise the typed INSERT.
+                finding = _finding(
+                    RULE_INSERT_NESTED_SECTION_AFTER_HOST,
+                    "nested paragraph/subsection anchor normalized to its explicitly "
+                    "named host section because the typed payload carries one "
+                    "distinct section catchline; strict consumers may reject this "
+                    "source-shape recovery",
+                )
+                witness_rule_id = RULE_INSERT_NESTED_SECTION_AFTER_HOST
+        elif len(quoted) >= 2 and node_anchor is None:
             new_text, anchor_text = quoted[0], quoted[1]
             if _insert_word_anchor_direction(raw_text) == "before":
                 replacement = _join_insert_before(anchor_text, new_text)
@@ -6900,9 +7025,9 @@ def _lower_instruction(
             elif _NESTED_SECTION_INSERT_RE.search(raw_text) is not None:
                 finding = _finding(
                     NESTED_SECTION_INSERT_FINDING_RULE_ID,
-                    "nested paragraph/subsection placement anchor and new-section "
-                    "payload have distinct subjects the current splice model cannot "
-                    "represent safely; held out rather than mis-anchoring the insert",
+                    "nested paragraph/subsection placement did not pass the typed "
+                    "host-section/catchline proof; held out rather than "
+                    "mis-anchoring the insert",
                 )
             elif _SENTENCE_ANCHOR_INSERT_RE.search(raw_text) is not None:
                 finding = _finding(

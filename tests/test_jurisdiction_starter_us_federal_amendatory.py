@@ -44,6 +44,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_NODE_AFTER,
     RULE_INSERT_NODE_BEFORE,
     RULE_INSERT_AFTER_TABLE_OF_SECTIONS,
+    RULE_INSERT_NESTED_SECTION_AFTER_HOST,
     RULE_INSERT_PUNCT_WORD_ANCHOR,
     SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
     SUBCHAPTER_INSERT_FINDING_RULE_ID,
@@ -5904,14 +5905,68 @@ def test_unanchored_subsection_range_classifier_does_not_fire_on_single_subsecti
     )
 
 
-def test_nested_anchor_new_section_insert_lowers_to_typed_residual():
-    # The nested paragraph/subsection anchor is a placement subject; §4502 in
-    # the payload is a newly created section. Do not collapse them into a flat
-    # node insert. Source witness: PL 116-283 §1856(d).
+def test_nested_anchor_new_section_insert_normalizes_to_host_section_insert():
+    # The nested paragraph/subsection wording identifies where the new section is
+    # placed, while the typed §4502 catchline identifies the created node. Once the
+    # source host and payload prove those two subjects, the lowerer admits a typed
+    # section INSERT but keeps a strict-rejectable finding for the normalization.
+    # Source witness: PL 116-283 §1856(d).
     body = (
         '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
         "<content>"
         '<ref href="/us/usc/t10/s4501">Section 4501 of title 10, United States Code</ref> '
+        'is amended by <amendingAction type="insert">inserting</amendingAction> after '
+        'paragraph (1) of subsection (a) of section 4501, as transferred and '
+        'redesignated by subsection (c), the following new section: '
+        '<quotedContent><section><num value="4502">“§ 4502. New matter.</num>'
+        '<content>Text.</content></section></quotedContent>.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.instruction_status == "accepted"
+    assert instr.finding is not None
+    assert instr.finding.rule_id == RULE_INSERT_NESTED_SECTION_AFTER_HOST
+    assert instr.witness_rule_id == RULE_INSERT_NESTED_SECTION_AFTER_HOST
+    op = instr.operation
+    assert op is not None
+    assert op.action is StructuralAction.INSERT
+    assert op.anchor == LegalAddress(path=(("title", "10"), ("section", "4501")))
+    assert op.target == LegalAddress(path=(("title", "10"), ("section", "4502")))
+    assert op.payload is not None
+    assert op.payload.text.lstrip("“").startswith("§ 4502.")
+    assert RULE_INSERT_NESTED_SECTION_AFTER_HOST in op.provenance_tags
+
+
+def test_real_pl116_283_nested_anchor_new_section_insert_lowers_to_host_section_insert():
+    report = lower_plaw_amendatory(
+        _read("PLAW-116publ283-s1856d.xml"), proof_title="10"
+    )
+    instr = next(
+        i for i in report.instructions if i.instruction_id.endswith("/s1856/d")
+    )
+    assert instr.instruction_status == "accepted"
+    assert instr.finding is not None
+    assert instr.finding.rule_id == RULE_INSERT_NESTED_SECTION_AFTER_HOST
+    assert instr.witness_rule_id == RULE_INSERT_NESTED_SECTION_AFTER_HOST
+    assert instr.operation is not None
+    assert instr.operation.anchor == LegalAddress(
+        path=(("title", "10"), ("section", "4501"))
+    )
+    assert instr.operation.target == LegalAddress(
+        path=(("title", "10"), ("section", "4502"))
+    )
+    assert instr.operation.payload is not None
+    assert instr.operation.payload.text.lstrip("“").startswith("§ 4502.")
+
+
+def test_nested_anchor_new_section_insert_rejects_host_target_mismatch():
+    # NEGATIVE / no target hijacking: the nested prose names §4501, but the typed
+    # source ref resolves §4500. The proof gate must preserve the residual rather
+    # than retargeting the operation to the convenient prose match.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t10/s4500">Section 4500 of title 10, United States Code</ref> '
         'is amended by <amendingAction type="insert">inserting</amendingAction> after '
         'paragraph (1) of subsection (a) of section 4501 of title 10 the following new section: '
         '<quotedContent><section><num value="4502">“§ 4502. New matter.</num>'
@@ -5919,19 +5974,6 @@ def test_nested_anchor_new_section_insert_lowers_to_typed_residual():
         "</content></section>"
     )
     instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
-    assert instr.instruction_status != "accepted"
-    assert instr.operation is None
-    assert instr.finding is not None
-    assert instr.finding.rule_id == NESTED_SECTION_INSERT_FINDING_RULE_ID
-
-
-def test_real_pl116_283_nested_anchor_new_section_insert_lowers_to_typed_residual():
-    report = lower_plaw_amendatory(
-        _read("PLAW-116publ283-s1856d.xml"), proof_title="10"
-    )
-    instr = next(
-        i for i in report.instructions if i.instruction_id.endswith("/s1856/d")
-    )
     assert instr.instruction_status != "accepted"
     assert instr.operation is None
     assert instr.finding is not None

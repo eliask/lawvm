@@ -522,9 +522,16 @@ _US_RULE_SPECS: Dict[str, str] = {
         "subjects cannot be collapsed into one safe flat splice."
     ),
     "us_amendatory_nested_anchor_section_insert_not_representable": (
-        "A nested paragraph-of-subsection anchor and a newly created section are "
-        "distinct mutation subjects; held out until the replay kernel can carry "
-        "both without mis-anchoring the insert."
+        "A nested paragraph/subsection anchor that fails the host-section/catchline "
+        "proof remains a typed residual; the lowerer must not widen or hijack the "
+        "target when the two mutation subjects cannot be proven to agree."
+    ),
+    "us_amend_insert_nested_section_after_host": (
+        "A nested paragraph/subsection insertion is normalized to an AFTER insert "
+        "anchored on the explicitly named host section only when the resolved host, "
+        "source section label, direction, and exactly one distinct payload catchline "
+        "agree. The accepted candidate retains a strict-rejectable finding for the "
+        "source-shape recovery; failed proof stays in the nested-anchor residual."
     ),
     "us_amendatory_insert_after_table_of_sections": (
         "Classifier id for the statutory-section form 'inserting after the table "
@@ -1202,6 +1209,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_subsection_range_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_nested_anchor_section_insert": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_nested_anchor_section_insert_not_representable": US_CONFIDENCE_HEURISTIC,
+    "us_amend_insert_nested_section_after_host": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_insert_after_table_of_sections": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_end_punct_strike_insert_regex_miss": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_punct_word_unrecognized": US_CONFIDENCE_HEURISTIC,

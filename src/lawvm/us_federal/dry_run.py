@@ -63,10 +63,10 @@ from lawvm.core.comparison_normalization import (
     normalize_inline_comparison_text,
 )
 from lawvm.core.branch_authority import PENDING_CONDITION_STATUS
-from lawvm.core.ir import LegalAddress, LegalOperation
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.mutation_boundary import TreePath, tree_path_from_legal_address
 from lawvm.core.mutation_boundary_proof import MutationBoundaryProof
-from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.us_federal.amendatory import (
     DEFERRED_AMEND_TO_READ_FINDING_RULE_ID,
@@ -449,6 +449,29 @@ _SECTION_CATCHLINE_RE = re.compile(
 def _payload_section_number(payload_text: str) -> str | None:
     m = _SECTION_CATCHLINE_RE.match(payload_text or "")
     return m.group("num") if m is not None else None
+
+
+def _structured_section_payload_body(
+    payload: IRNode | None, section_number: str
+) -> str | None:
+    """Return a source-owned body for a single structured section payload.
+
+    ``amendatory._quoted_content_node`` retains this child carrier when USLM's
+    ``<num>`` and ``<content>`` flatten without a quote boundary. The text field
+    remains the raw payload witness; this helper only consumes the typed child at
+    the materialization waist, so the dry-run never re-derives a heading/body cut
+    by scanning raw prose.
+    """
+    if payload is None:
+        return None
+    matches = tuple(
+        child
+        for child in payload.children
+        if child.kind is IRNodeKind.SECTION and child.label == section_number
+    )
+    if len(matches) != 1:
+        return None
+    return matches[0].text
 
 
 # Statutes-at-Large-style section catchline: ``SEC. <num>. <heading>`` (no ``§``).
@@ -3610,12 +3633,22 @@ def _materialize_one(
                             "payload_preview": payload_text[:400],
                         },
                     )
-            # A whole-new-section insert payload carries its own catchline. Project it
-            # off the body-only oracle surface. First strip the leading wrapper
-            # smart-quote (the USLM converter precedes "§ <num>." with ""); then
-            # strip_replacement_section_catchline returns the body text starting AT
-            # the body-marker "" (the USLM nested-quote opener the OLRC strips).
-            if section_number is not None:
+            # A structured section payload carries a source-owned body child when
+            # USLM flattened ``<num>`` and ``<content>`` without a nested quote
+            # marker. Consume that typed carrier first; otherwise use the legacy
+            # catchline/body-marker projection for flattened payloads that do carry
+            # the marker.
+            structured_body = _structured_section_payload_body(
+                operation.payload, section_number or ""
+            )
+            if structured_body is not None:
+                payload_text = structured_body
+            elif section_number is not None:
+                # A whole-new-section insert payload carries its own catchline.
+                # Project it off the body-only oracle surface. First strip the
+                # leading wrapper smart-quote (the USLM converter precedes
+                # "§ <num>." with ""); then strip_replacement_section_catchline
+                # returns the body text starting at the nested quote marker.
                 candidate = payload_text
                 if candidate and candidate[0] in "\"“":
                     after_quote = candidate[1:].lstrip()
@@ -4064,16 +4097,24 @@ def build_us_dry_run(
             if section_number in before_section_by_number:
                 continue
             payload_text = op.payload.text
-            # Apply the same catchline-stripping projection the materializer uses so
-            # the synthetic section's text matches the running text after the insert.
-            candidate = payload_text
-            if candidate and candidate[0] in "\"“":
-                after_quote = candidate[1:].lstrip()
-                if _payload_section_number(after_quote) == section_number:
-                    candidate = after_quote
-            stripped = strip_replacement_section_catchline(candidate, section_number)
-            if stripped is not None:
-                candidate = stripped
+            # Apply the same source-owned body projection the materializer uses so
+            # the synthetic section's text matches the running text after the
+            # insert. Fall back to the legacy catchline/quote projection when the
+            # payload has no typed structured child.
+            structured_body = _structured_section_payload_body(
+                op.payload, section_number
+            )
+            if structured_body is not None:
+                candidate = structured_body
+            else:
+                candidate = payload_text
+                if candidate and candidate[0] in "\"“":
+                    after_quote = candidate[1:].lstrip()
+                    if _payload_section_number(after_quote) == section_number:
+                        candidate = after_quote
+                stripped = strip_replacement_section_catchline(candidate, section_number)
+                if stripped is not None:
+                    candidate = stripped
             # Drop the leading nested-quote marker so structural markers like ``(1)``
             # are recognized by paragraph splitting (the quote is not whitespace and
             # would otherwise hide the first ``(token)`` boundary).
