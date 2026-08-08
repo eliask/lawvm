@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pLaw xmlns="http://schemas.gpo.gov/xml/uslm"
+      xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <meta>
+    <dc:title>National Defense Authorization Act for Fiscal Year 2021</dc:title>
+    <docNumber>283</docNumber>
+    <approvedDate>2021-01-01</approvedDate>
+    <congress>116</congress>
+  </meta>
+  <main>
+    <section identifier="/us/pl/116/283/dA/tIII/stC/s347">
+      <num value="347">SEC. 347. </num>
+      <subsection identifier="/us/pl/116/283/dA/tIII/stC/s347/a">
+        <num value="a">(a) </num>
+        <chapeau>
+          <ref href="/us/usc/t10/s118">Section 118 of title 10, United States Code</ref>,
+          <amendingAction type="amend">is amended</amendingAction>—
+        </chapeau>
+        <paragraph identifier="/us/pl/116/283/dA/tIII/stC/s347/a/3">
+          <num value="3">(3) </num>
+          <content>by <amendingAction type="insert">inserting</amendingAction> before
+            subsection (d) (as designated by paragraph (2)) the following new subsections:
+            <quotedContent><subsection>
+              <num value="a">“(a) </num>
+              <heading>Materiel Readiness Metrics.—</heading>
+              <content>Each head of an element of the Department specified in paragraphs
+                (1) through (10) of section 111(b) of this title shall establish and
+                maintain materiel readiness metrics.</content>
+            </subsection>
+            <subsection>
+              <num value="b">“(b) </num>
+              <heading>Required Metrics.—</heading>
+              <content>At a minimum, the materiel readiness metrics required by subsection
+                (a) shall address the materiel availability of each major weapon system.</content>
+            </subsection>
+            <subsection>
+              <num value="c">“(c) </num>
+              <heading>Materiel Readiness Objectives.—</heading>
+              <content>Each head of an element described in subsection (a) shall review
+                and revise the metrics required by subsection (b).</content>
+            </subsection>”</quotedContent>.
+          </content>
+        </paragraph>
+      </subsection>
+    </section>
+  </main>
+</pLaw>

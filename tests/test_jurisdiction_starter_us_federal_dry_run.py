@@ -49,6 +49,7 @@ from lawvm.us_federal.dry_run import (
     DISPOSITION_MISSING_SOURCE,
     DISPOSITION_ORACLE_SUSPECT,
     US_DRY_RUN_NOT_EFFECT_EXECUTION_AUTHORIZATION_RULE_ID,
+    US_DRY_RUN_REFUSED_INSERT_DESTINATION_OCCUPIED_RULE_ID,
     US_DRY_RUN_REFUSED_SECTION_NOT_IN_BEFORE_RULE_ID,
     US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID,
     US_DRY_RUN_REFUSED_TARGET_NOT_TITLE_RULE_ID,
@@ -3696,6 +3697,102 @@ def test_insert_node_after_a_paragraph_splices_payload_after_the_anchor_node() -
     spliced = materialized.index("(1A) a spliced paragraph;")
     two = materialized.index("second paragraph stands alone.")
     assert one < spliced < two
+
+
+def test_insert_node_before_a_paragraph_prepends_payload_and_preserves_anchor_state() -> None:
+    # BEFORE is a sibling splice, not an append to the anchor node. The inserted
+    # payload must land ahead of paragraph (2), and a subsequent patch targeting
+    # paragraph (2) must still see only that node's original span.
+    section = _section77_before()
+    anchor = LegalAddress(
+        path=(
+            ("title", "11"),
+            ("section", "77"),
+            ("subsection", "b"),
+            ("paragraph", "2"),
+        )
+    )
+    insert_op = LegalOperation(
+        op_id="insert-before-b2",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("title", "11"), ("section", "77"), ("subsection", "b"))),
+        anchor=anchor,
+        payload=IRNode(
+            kind=IRNodeKind.CONTENT,
+            text="(1A) inserted before the second paragraph.",
+        ),
+        witness_rule_id="us_amend_insert_node_before_unit",
+    )
+    node_overrides: dict[tuple[tuple[str, str], ...], str] = {}
+    first = _materialize_one(
+        insert_op,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(first, USDryRunRefusal), first
+    running, signal_rule_id, disposition = first
+    assert signal_rule_id == ""
+    assert disposition == ""
+    inserted = running.index("(1A) inserted before the second paragraph.")
+    anchor_pos = running.index("(2) the second paragraph stands alone.")
+    assert inserted < anchor_pos
+
+    patch_op = LegalOperation(
+        op_id="patch-b2-after-before-insert",
+        sequence=2,
+        action=StructuralAction.TEXT_PATCH,
+        target=anchor,
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="the second paragraph stands alone."),
+            replacement="the second paragraph was patched.",
+        ),
+    )
+    second = _materialize_one(
+        patch_op,
+        running,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(second, USDryRunRefusal), second
+    patched, signal_rule_id, disposition = second
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert "(1A) inserted before the second paragraph." in patched
+    assert "(2) the second paragraph was patched." in patched
+
+
+def test_insert_node_before_refuses_an_occupied_payload_label() -> None:
+    # An INSERT must not overwrite an existing sibling merely because the payload
+    # reuses its label. This is a visible typed refusal, not a replacement.
+    section = _section77_before()
+    op = LegalOperation(
+        op_id="insert-before-occupied-b1",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("title", "11"), ("section", "77"), ("subsection", "b"))),
+        anchor=LegalAddress(
+            path=(
+                ("title", "11"),
+                ("section", "77"),
+                ("subsection", "b"),
+                ("paragraph", "2"),
+            )
+        ),
+        payload=IRNode(kind=IRNodeKind.CONTENT, text="(1) replacement-looking payload."),
+        witness_rule_id="us_amend_insert_node_before_unit",
+    )
+    outcome = _materialize_one(
+        op,
+        section.statutory_text,
+        before_section=section,
+        node_overrides={},
+    )
+    assert isinstance(outcome, USDryRunRefusal)
+    assert outcome.rule_id == US_DRY_RUN_REFUSED_INSERT_DESTINATION_OCCUPIED_RULE_ID
+    assert "paragraph', '1'" in outcome.message
 
 
 def test_index_node_text_ignores_cross_reference_markers_and_indexes_true_children() -> None:

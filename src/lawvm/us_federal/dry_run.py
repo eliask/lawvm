@@ -13,7 +13,8 @@ It is deliberately narrow and honest:
   statutory-text string per section address (``title``->``section``), exactly the
   oracle surface :func:`lawvm.us_federal.source_tree.iter_section_oracle_rows`
   yields. Sub-section structural redesignations that the section surface cannot
-  faithfully represent are emitted as typed refusals, never wrong materializations.
+  faithfully represent are emitted as typed refusals, while explicitly anchored
+  sibling inserts are materialized without widening past their anchor.
 - The oracle is a WITNESS, not ground truth (AGENTS.md §0/§9). When our
   materialized text disagrees with the oracle we NEVER silently repair our text to
   match it. The disagreement is carried as a typed residual with a disposition:
@@ -70,6 +71,7 @@ from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.us_federal.amendatory import (
     DEFERRED_AMEND_TO_READ_FINDING_RULE_ID,
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
+    RULE_INSERT_NODE_BEFORE,
     RULE_STRIKE_INSERT_TAIL,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
     SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
@@ -237,6 +239,9 @@ US_DRY_RUN_REFUSED_TARGET_NOT_TITLE_RULE_ID = "us_dry_run_refused_target_outside
 US_DRY_RUN_REFUSED_SECTION_NOT_IN_BEFORE_RULE_ID = "us_dry_run_refused_target_section_not_present_in_before_edition"
 US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID = (
     "us_dry_run_refused_structural_op_not_representable_at_section_granularity"
+)
+US_DRY_RUN_REFUSED_INSERT_DESTINATION_OCCUPIED_RULE_ID = (
+    "us_dry_run_refused_insert_destination_occupied"
 )
 US_DRY_RUN_REFUSED_NO_TEXT_PATCH_RULE_ID = "us_dry_run_refused_text_op_missing_text_patch"
 # A text-patch (TEXT_REPLACE / TEXT_REPEAL) or RENUMBER op whose target node — or,
@@ -3268,9 +3273,9 @@ def _materialize_one(
         and operation.anchor is not None
         and _is_subsection_target(operation.anchor)
     ):
-        # "inserting after paragraph (N) the following: <block>" — splice the
-        # payload as a NEW node immediately after the anchor node's span. The
-        # anchor (not the target) names the node to insert after. Gated on the
+        # "inserting [before|after] paragraph (N) the following: <block>" — splice
+        # the payload as a NEW node relative to the anchor node's full span. The
+        # anchor (not the target) names the node to position against. Gated on the
         # anchor being a SUB-SECTION node so an add-at-end op (anchored at the whole
         # section) still takes the append-at-section-end path below.
         payload_text = operation.payload.text if operation.payload is not None else ""
@@ -3310,19 +3315,65 @@ def _materialize_one(
                 rule_id,
                 disposition,
             )
-        new_anchor_text = f"{anchor_text} {payload_text}".strip()
+        is_before = operation.witness_rule_id == RULE_INSERT_NODE_BEFORE
+        payload_sibling_overrides: NodeOverrides = {}
+        payload_starts_structural = (
+            payload_text.lstrip().lstrip('"“').lstrip().startswith("(")
+        )
+        if is_before and node_overrides is not None and payload_starts_structural:
+            # A BEFORE insert creates siblings; it must never overwrite an occupied
+            # label. Build the payload index in isolation, then compare its concrete
+            # addresses with the running source-tree index before admitting it.
+            _index_node_text(
+                payload_text,
+                _subsection_segments(operation.anchor)[:-1],
+                payload_sibling_overrides,
+                as_root=False,
+            )
+            occupied_keys = set(node_overrides)
+            if before_section is not None:
+                occupied_keys.update(
+                    _subsection_segments(node.address)
+                    for node in split_statutory_subsections(before_section)[0]
+                )
+            occupied_payload_keys = sorted(
+                key for key in payload_sibling_overrides if key in occupied_keys
+            )
+            if occupied_payload_keys:
+                return USDryRunRefusal(
+                    op_id=op_id,
+                    rule_id=US_DRY_RUN_REFUSED_INSERT_DESTINATION_OCCUPIED_RULE_ID,
+                    message=(
+                        "insert-before payload would overwrite an occupied node "
+                        f"({occupied_payload_keys[0]}); refusing rather than "
+                        "silently replacing an existing sibling"
+                    ),
+                    target_address=str(operation.anchor),
+                )
+        new_anchor_text = (
+            f"{payload_text} {anchor_text}"
+            if is_before
+            else f"{anchor_text} {payload_text}"
+        ).strip()
         materialized = before_text.replace(anchor_text, new_anchor_text, 1)
         if node_overrides is not None:
             anchor_segments = _subsection_segments(operation.anchor)
-            node_overrides[anchor_segments] = new_anchor_text
+            # For BEFORE, retain the anchor's own span as its live node text: the
+            # payload is a sibling before it, not part of the anchor. AFTER retains
+            # the historical combined span so later append-after operations remain
+            # after the payload already inserted.
+            if not is_before:
+                node_overrides[anchor_segments] = new_anchor_text
             # When the inserted payload opens with a structural marker it is a new
             # structural unit. If the source adds the payload AT THE END of the
             # anchor node itself (target == anchor), the payload's markers are
             # children of the anchor (e.g. clauses (i)-(iii) under subparagraph
-            # (B)). Otherwise this is an insert-after-anchor sibling, and the
-            # payload's top-level units are children of the anchor's parent.
-            if payload_text.lstrip().startswith("("):
-                if str(operation.target) == str(operation.anchor):
+            # (B)). Otherwise this is an insert-before/after-anchor sibling, and
+            # the payload's top-level units are children of the anchor's parent.
+            if payload_starts_structural:
+                if is_before:
+                    node_overrides.update(payload_sibling_overrides)
+                elif str(operation.target) == str(operation.anchor):
                     _index_node_text(
                         new_anchor_text,
                         anchor_segments,
@@ -3340,9 +3391,15 @@ def _materialize_one(
                 node_overrides,
                 anchor_segments,
                 old_text=anchor_text,
-                new_text=node_overrides[anchor_segments],
+                new_text=new_anchor_text,
                 running=materialized,
             )
+            if is_before:
+                _refresh_sibling_overrides(
+                    node_overrides,
+                    anchor_segments,
+                    running=materialized,
+                )
         return (materialized, "", "")
 
     if action is StructuralAction.REPEAL and is_subsection:
