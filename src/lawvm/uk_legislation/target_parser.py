@@ -19,7 +19,10 @@ from lawvm.uk_legislation.addressing import (
     _looks_like_roman_subitem_label,
     _make_address,
 )
-from lawvm.uk_legislation.canonicalize import canonicalize_uk_address
+from lawvm.uk_legislation.canonicalize import (
+    UK_SUPPLEMENTS_ROOT,
+    canonicalize_uk_address,
+)
 from lawvm.uk_legislation.heading_facets import (
     _expand_heading_facet_section_range_ref,
     _is_direct_section_paragraph_ref,
@@ -175,7 +178,11 @@ def _parse_schedule_group_note_target(ref: str) -> Optional[LegalAddress]:
     )
     if child_labels:
         path.append(("item", child_labels[0]))
-    return LegalAddress(path=tuple(path))
+    # Keep the explicit note carrier: the normal UK path canonicalizer maps
+    # ``subparagraph`` to executable ``paragraph`` for ordinary schedule
+    # targets, but this parser's modeled rejection must preserve the source
+    # carrier exactly while still selecting the schedules compartment.
+    return LegalAddress(path=tuple(path), root=UK_SUPPLEMENTS_ROOT)
 
 
 @lru_cache(maxsize=131072)

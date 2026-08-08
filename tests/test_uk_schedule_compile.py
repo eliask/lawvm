@@ -52447,6 +52447,7 @@ def test_parse_schedule_group_note_target_preserves_note_carrier() -> None:
     target = _parse_schedule_group_note_target("Sch. 9 Group 6 Note 3")
 
     assert target is not None
+    assert target.root == "supplements"
     assert target.path == (
         ("schedule", "9"),
         ("chapter", "group 6"),
@@ -52459,6 +52460,7 @@ def test_parse_schedule_group_note_child_target_preserves_item_carrier() -> None
     target = _parse_schedule_group_note_target("Sch. 8 Pt. 2 Group 12 Note 6(b)")
 
     assert target is not None
+    assert target.root == "supplements"
     assert target.path == (
         ("schedule", "8"),
         ("part", "2"),
@@ -52471,6 +52473,12 @@ def test_parse_schedule_group_note_child_target_preserves_item_carrier() -> None
 
 def test_parse_schedule_group_note_target_rejects_multi_child_surface() -> None:
     assert _parse_schedule_group_note_target("Sch. 8 Pt. 2 Group 15 Note (1D)(e)(f)") is None
+
+
+def test_parse_affected_target_roots_schedule_group_note_target() -> None:
+    target = _parse_affected_target("Sch. 9 Group 6 Note 3")
+
+    assert target.root == "supplements"
 
 
 def test_match_schedule_group_note_carriers_without_fake_paragraphs() -> None:
@@ -52530,7 +52538,7 @@ def test_compile_schedule_group_note_target_rejection_carries_modeled_target() -
     assert rejection["schedule_note_target_model_status"] == "modeled_group_note_non_executable"
     assert (
         rejection["modeled_target"]
-        == "schedule:9/chapter:group 6/p1group:notes/subparagraph:3"
+        == "@supplements schedule:9/chapter:group 6/p1group:notes/subparagraph:3"
     )
     assert rejection["blocking"] is True
 
