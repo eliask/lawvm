@@ -3021,3 +3021,16 @@ regressions pass; the UK replay/adjudication/source/write-receipt set (788
 tests), full schedule compiler (1,437 tests), and targeted ruff/`ty` pass. The
 broader UK audit still tracks other replay recovery helpers for the same
 typed-waist/reach-back property.
+
+### v239 RENUMBER destination roots are compartment-consistent (2026-08-08)
+
+UK RENUMBER replay now canonicalizes the source and destination addresses and
+rejects a destination whose compartment differs from the source before any
+descendant, sibling, promotion, or nested-split shape can run. A destination
+root is not a relocation permission; cross-compartment identity changes need a
+typed MOVE/migration lane. The new source-shape residual preserves both roots
+and the exact destination witness, while same-compartment rootless legacy
+addresses retain their existing body/supplements normalization. The production
+cross-root relabel reproduction, replay ownership/catalog checks, full replay
+shard (398 tests), schedule compiler (1,438 tests), write-receipt/apply/guard
+set (26 tests), and targeted ruff/`ty` pass.
