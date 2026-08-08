@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import re
 from lxml import etree as ET
 from typing import Any, Optional
@@ -946,7 +946,7 @@ def resolve_effect_target_context(
         )
     ):
         heading_facet_target = True
-        target = LegalAddress(path=target.path, special=FacetKind.HEADING)
+        target = replace(target, special=FacetKind.HEADING)
         _append_uk_effect_lowering_observation(
             lowering_rejections_out,
             rule_id="uk_effect_source_heading_facet_target_refined",
@@ -970,7 +970,7 @@ def resolve_effect_target_context(
                 new_path.append(("subsection", "1"))
             else:
                 new_path.append((kind, label))
-        target = LegalAddress(path=tuple(new_path), special=target.special)
+        target = replace(target, path=tuple(new_path))
     target = refine_enacted_schedule_table_row_part_target(
         effect=effect,
         action=action,
@@ -1016,11 +1016,21 @@ def resolve_effect_target_context(
     if label_changing_substitution is not None:
         payload_match_target = label_changing_substitution.replacement_target
     elif source_parent_substitution_range_payload is not None and target_index == 0:
-        payload_match_target = LegalAddress(
+        payload_match_target = replace(
+            target,
             path=(
                 *target.path[:-1],
                 ("item", str(source_parent_substitution_range_payload["payload_label"])),
-            )
+            ),
+            # The payload selector changes the leaf kind/label.  Ancestor
+            # duplicate-label witnesses remain valid; a witness attached to
+            # the metadata leaf does not transfer to a different item slot.
+            ordinals=tuple(
+                (index, ordinal)
+                for index, ordinal in target.ordinals
+                if index < len(target.path) - 1
+            ),
+            special=None,
         )
     return UKPerTargetContext(
         heading_facet_target=heading_facet_target,

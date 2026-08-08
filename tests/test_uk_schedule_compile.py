@@ -65194,13 +65194,16 @@ def test_compile_numbered_schedule_entry_repeal_refines_partition_target() -> No
     assert len(ops) == 1
     op = ops[0]
     assert op.action is StructuralAction.REPEAL
-    assert op.target == LegalAddress(path=(("schedule", "2"), ("part", "2"), ("paragraph", "86")))
+    assert op.target == LegalAddress(
+        path=(("schedule", "2"), ("part", "2"), ("paragraph", "86")),
+        root="supplements",
+    )
     assert op.witness_rule_id != "uk_effect_schedule_list_entry_repeal"
     assert any(
         row["rule_id"] == "uk_effect_numbered_schedule_entry_repeal_target_refined"
         and row["blocking"] is False
         and row["original_target"] == "@supplements schedule:2/part:2"
-        and row["refined_target"] == "schedule:2/part:2/paragraph:86"
+        and row["refined_target"] == "@supplements schedule:2/part:2/paragraph:86"
         for row in observations
     )
 

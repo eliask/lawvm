@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from lxml import etree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Optional, Protocol, Sequence
 
 from lawvm.core.ir import LegalAddress, LegalOperation
@@ -1090,7 +1090,7 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
         )
     target_ops.extend(finalization.ops)
     if split_mixed_body_heading:
-        heading_target = LegalAddress(path=target.path, special=FacetKind.HEADING)
+        heading_target = replace(target, special=FacetKind.HEADING)
         _append_uk_effect_lowering_observation(
             lowering_rejections_out,
             rule_id=_MIXED_BODY_HEADING_SPLIT_RULE_ID,

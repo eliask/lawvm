@@ -38,6 +38,9 @@ from lawvm.uk_legislation.uk_amendment_replay import (
 )
 from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
 from lawvm.uk_legislation.effects import load_effects_for_statute_from_archive
+from lawvm.uk_legislation.effect_crossheading_prelude import (
+    refine_crossheading_or_heading_facet_target,
+)
 from lawvm.uk_legislation.source_context import evict_source_root_caches
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
@@ -197,6 +200,61 @@ def test_compile_heading_to_part_substitute_lowers_to_heading_facet_replacement(
         record["rule_id"] == "uk_effect_heading_only_ref_rejected"
         for record in lowering_rejections
     )
+
+
+def test_heading_facet_refinement_preserves_root_and_duplicate_path_ordinal() -> None:
+    """Facet refinement changes only the facet, never address ownership.
+
+    UK schedules can carry duplicate labels.  A heading-only refinement must
+    retain both the explicit compartment root and the ordinal witness so replay
+    cannot silently fall back to the first body/schedule match.
+    """
+    effect, extracted_el = _heading_substitute_effect(
+        'For the heading to Part 1 substitute " X ".',
+        provisions="Sch. 1 para. 1 heading",
+    )
+    target = LegalAddress(
+        path=(("schedule", "1"), ("paragraph", "1")),
+        ordinals=((1, 2),),
+        root="supplements",
+    )
+    observations: list[dict[str, object]] = []
+    refined = refine_crossheading_or_heading_facet_target(
+        effect=effect,
+        t_str="Sch. 1 para. 1 heading",
+        target=target,
+        heading_facet_target=False,
+        crossheading_replacement_text="X",
+        crossheading_replacement_observation_rule_id=None,
+        crossheading_replacement_reason_code=None,
+        crossheading_replacement_reason=None,
+        crossheading_text_patch_fragment=None,
+        extracted_el=extracted_el,
+        source_root=None,
+        extracted_text=extracted_el.findtext(f"{{{_LEG_NS}}}Text"),
+        lowering_rejections_out=observations,
+    )
+    assert refined == LegalAddress(
+        path=(("schedule", "1"), ("paragraph", "1")),
+        special=FacetKind.HEADING,
+        ordinals=((1, 2),),
+        root="supplements",
+    )
+
+
+def test_compiled_schedule_heading_facet_keeps_supplements_root() -> None:
+    effect, extracted_el = _heading_substitute_effect(
+        'For the heading to Part 1 substitute " X ".',
+        provisions="Sch. 1 para. 1 heading",
+    )
+    lowering_rejections: list[dict[str, object]] = []
+    ops = compile_effect_to_ir_ops(
+        effect, extracted_el, sequence=0, lowering_rejections_out=lowering_rejections
+    )
+    assert len(ops) == 1
+    assert ops[0].target.root == "supplements"
+    assert ops[0].target.special is FacetKind.HEADING
+    assert not [row for row in lowering_rejections if row.get("blocking")]
 
 
 def _crossheading_inline_insert_effect(
