@@ -2,9 +2,9 @@
 
 Covers: prose/href USC target-address parsing under the PINNED convention; the
 strike/insert -> TEXT_REPLACE lowering on real Title-11 fixtures; the each-place
-occurrence flag; a typed finding for an instruction we deliberately cannot lower
-(named-act target with no USC title); and the window scan over a tmp farchive
-built from fixtures (no network).
+occurrence flag; the grounded named-act -> Table III target lane plus its typed
+unresolved holdout; and the window scan over a tmp farchive built from fixtures
+(no network).
 """
 
 from __future__ import annotations
@@ -112,12 +112,15 @@ from lawvm.us_federal.amendatory import (
     PLAW_METADATA_SCOPE_CONFLICT_RULE_ID,
 )
 from lawvm.us_federal.dry_run import USDryRunRefusal, _materialize_one
+from lawvm.us_federal.act_name_registry import PopularNameRegistry
+from lawvm.us_federal.import_table3 import Table3Record
 from lawvm.us_federal.source_tree import (
     UscSection,
     UscStatutoryParagraph,
     synthetic_usc_section,
     usc_section_address,
 )
+from lawvm.us_federal.table3 import Table3Resolver
 
 _USLM_NS = "http://schemas.gpo.gov/xml/uslm"
 
@@ -1651,6 +1654,90 @@ def test_named_act_target_yields_unresolved_finding_not_silent_skip():
     assert instr.finding.rule_id == TARGET_UNRESOLVED_FINDING_RULE_ID
     # The unparsed instruction is recorded, never silently dropped.
     assert instr.raw_text
+
+
+def test_named_act_target_uses_grounded_table3_lane_when_refs_are_flattened(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A ref-less named Act can resolve through the existing typed Table III lane.
+
+    Source witness: converter-flattened prose such as ``Section 5 of the
+    Securities Act of 1933`` carries neither a USC href nor an inline
+    parenthetical. The act-name registry and Table III row are independent
+    evidence, so the production lowerer may admit the resulting address without
+    falling back to a raw-text guess.
+    """
+    registry = PopularNameRegistry(
+        [
+            {
+                "name": "Securities Act of 1933",
+                "acts": [
+                    {
+                        "raw_name": "Securities Act of 1933",
+                        "act_key": "38",
+                        "usc_title": "15",
+                        "usc_node": "/us/usc/t15/s77e",
+                        "origin_ref": "/us/act/1933-05-27/ch38",
+                    }
+                ],
+            }
+        ]
+    )
+    table3 = Table3Resolver(
+        [
+            Table3Record(
+                act_num="38",
+                act_congress="73",
+                act_section="5",
+                usc_title="15",
+                usc_section="77e",
+                status="",
+                public_law="22",
+                usckey="k77e",
+            )
+        ]
+    )
+    monkeypatch.setattr(
+        "lawvm.us_federal.act_name_registry.load_default_act_name_registry",
+        lambda: registry,
+    )
+    monkeypatch.setattr(
+        "lawvm.us_federal.table3.load_default_table3_resolver",
+        lambda: table3,
+    )
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content>Section 5 of the Securities Act of 1933 is amended by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new</quotedText>”.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="15")
+    instr = report.instructions[0]
+    assert instr.target_address == LegalAddress(
+        path=(("title", "15"), ("section", "77e"))
+    )
+    assert instr.instruction_status == "accepted"
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert "target_resolution:nonpositive_act_name_table3" in instr.operation.provenance_tags
+
+
+def test_named_act_text_inside_quoted_payload_cannot_become_target() -> None:
+    """The named-act lane only scans the unquoted target prefix."""
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content>Part I of title 11, United States Code, is amended by '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“Section 5 of the Securities Act of 1933”.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body))
+    instr = report.instructions[0]
+    assert instr.target_address is None
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == TARGET_UNRESOLVED_FINDING_RULE_ID
 
 
 def test_coverage_counts_are_witness_anchored_not_replay():

@@ -2786,6 +2786,25 @@ def _resolve_target(
                 return None, "unresolved"
             return _refine_with_leading_subunit_anchor(direct_from_raw, raw_prefix), "prose"
 
+    # (3.75) Named-act target without a converter USC ref/parenthetical. Some
+    # USLM conversions flatten a citation such as ``Section 1902(a) of the
+    # Social Security Act`` into ordinary prose and emit no ``target_phrase`` or
+    # ``target_href``. The existing non-positive resolver owns the grounded
+    # act-name -> Table III lane; invoke it only on the unquoted target prefix so
+    # a named Act inside a struck/inserted payload cannot hijack the target. A
+    # missing/ambiguous registry or Table III row remains unresolved, while a
+    # unique classified row returns its witnessed USC address and provenance.
+    named_act_prefix = target_phrase or raw_prefix
+    if named_act_prefix and nonpositive.parse_named_act_citation(named_act_prefix) is not None:
+        witness = nonpositive.resolve_nonpositive_target(
+            target_phrase=target_phrase,
+            target_href=target_href,
+            raw_text="",
+            act_name_source=named_act_prefix,
+        )
+        if witness.address is not None:
+            return witness.address, f"nonpositive_{witness.resolve_status}"
+
     # (4) PLAW short-title metadata scope: the enacted preamble names exactly one
     # USC title, and the instruction itself names a section but no title. This is an
     # authoritative source lane, used only when no explicit title or inherited title
