@@ -32,14 +32,15 @@ THE PARTITION IS SEAM-SOURCED, NOT ADJUDICATION-KEYED. UK emits ~70 distinct
 NOT per-op skips. Enumerating the genuine-skip subset (the EE/EU/NO/SE approach)
 would be fragile against UK's surface. Instead the partition reads the seam's
 per-op ``AppliedOp.applied`` signal directly (via ``replay_uk_ops``'s
-``applied_op_ids_out`` sink): a PREPARED op is accepted iff its seam apply landed
-a write; a prepared op that landed no write is apply-skipped; a prepare-filtered
-op is rejected at prepare time (carrying the prepare adjudication's witness).
+``applied_op_outcomes_out`` sink): a PREPARED op is accepted iff its seam apply
+landed a write; a prepared op that landed no write is apply-skipped; a
+prepare-filtered op is rejected at prepare time (carrying the prepare
+adjudication's witness). The outcome list is aligned to preparation provenance
+positions, never reconstructed from ``op_id``.
 """
 
 from __future__ import annotations
 
-from collections import Counter
 from dataclasses import dataclass
 from typing import Any, List, Mapping, Optional, Sequence
 
@@ -129,19 +130,16 @@ def replay_uk_ops_conserved(
     Identity. The ``op_id`` string is NOT a safe identity key on its own — it
     defaults to "" and is not guaranteed unique. An EMPTY ``op_id`` is rejected
     with a ``ValueError`` (it cannot be attributed to any lane). DUPLICATE
-    ``op_id`` values are TOLERATED: real UK lowering emits same-op_id sibling ops
-    (an effect's structural + text legs share a ``key-…`` op_id), and the bare
-    ``replay_uk_ops`` fold applies ops POSITIONALLY (never by op_id), so a
-    duplicate is harmless to replay output. To remain an OUTPUT-PRESERVING
-    superset of that fold over the production corpus, the conserved partition is
-    a MULTISET partition keyed on op_id COUNTS: for each op_id, the number of
-    input ops equals the number prepare-rejected plus the number prepared, and
-    among the prepared exactly ``applied_op_id_counts[op_id]`` (the seam's
-    landed-write count) are accepted with the rest apply-skipped. In the common
-    unique-op_id case this is byte-identical to a set-keyed partition. An op is
-    rejected iff (a) it was filtered at prepare time (``replay_prepare`` moved it
-    to the rejected lane with a typed adjudication) OR (b) it was a prepared op
-    whose seam apply landed NO write.
+    ``op_id`` values are tolerated: real UK lowering emits same-op_id sibling
+    ops (an effect's structural + text legs share a ``key-…`` op_id), and the
+    bare ``replay_uk_ops`` fold applies ops POSITIONALLY (never by op_id). The
+    preparation result therefore carries original input positions, and the
+    seam returns one landed boolean per preparation-accepted position. An op is
+    rejected iff (a) it was filtered at prepare time (``replay_prepare`` moved
+    it to the rejected lane with a typed adjudication) OR (b) it was a prepared
+    op whose seam apply landed NO write. This keeps duplicate-id legs distinct
+    instead of assigning a landed-write budget to whichever duplicate appears
+    first.
 
     When ``emit_receipts=True``, per-op landed-write receipts are also produced
     via :func:`uk_replay_write_receipts` and surfaced on
@@ -159,7 +157,10 @@ def replay_uk_ops_conserved(
             f"silently dropped from the skipped lane). Empty op_id at positions {empty_positions}."
         )
 
-    # DUPLICATE op_ids are TOLERATED, not rejected. Real UK lowering emits
+    # Duplicate op_ids are tolerated; positional preparation provenance keeps
+    # their accepted/rejected lanes distinct.
+    # The following historical count-model notes are retained only for audit
+    # provenance; the implementation below uses the positional carrier.
     # same-op_id sibling ops (an effect whose structural + text legs share a
     # ``key-…`` op_id; ``prepare`` itself keys on op_id via set membership and so
     # the bare ``replay_uk_ops`` fold — which applies ops POSITIONALLY, never by
@@ -173,7 +174,8 @@ def replay_uk_ops_conserved(
     # partition. A specific duplicate leg's accepted-vs-skipped lane is inherently
     # ambiguous — the bare positional fold does not distinguish same-op_id
     # siblings either — so the multiset attribution is the faithful reflection of
-    # the fold, not a lossy approximation of it.
+    # the fold, not a lossy approximation of it. (Legacy count commentary is
+    # retained only as historical context; the implementation is positional.)
 
     # Recover the prepare partition: prepare-filtered ops are rejected at
     # prepare time with a typed adjudication carrying the witness. The prepare
@@ -185,13 +187,17 @@ def replay_uk_ops_conserved(
         verbose=verbose,
         adjudications_out=None,  # don't double-emit; the apply run below emits
     )
-    # Per-op_id FIFO queue of prepare-rejection witnesses (a list, not a dict, so
-    # duplicate op_ids each retain their own witness).
-    prepare_rejected_by_op_id: dict[str, list[RejectedItem[LegalOperation]]] = {}
-    for rejected_item in prepared.filter_result.rejected_items:
-        prepare_rejected_by_op_id.setdefault(rejected_item.item.op_id, []).append(
-            rejected_item
+    # Preparation carries exact input positions for both lanes. Keep the
+    # rejection witness indexed by that position; op_id is descriptive only and
+    # may repeat across independent legs.
+    prepare_rejected_by_input_index = {
+        input_index: rejected_item
+        for input_index, rejected_item in zip(
+            prepared.rejected_input_indices,
+            prepared.filter_result.rejected_items,
+            strict=True,
         )
+    }
 
     # The conserved result owns a migration projection as part of its evidence
     # account.  Capture it by default; callers may additionally receive the same
@@ -200,12 +206,13 @@ def replay_uk_ops_conserved(
     migration_sink = migration_events_out if migration_events_out is not None else []
     migration_sink_start = len(migration_sink)
 
-    # Drive the bare apply fold, recording — per op_id — HOW MANY prepared ops
-    # landed a write (a multiset, so duplicate op_ids keep their multiplicity).
+    # Drive the bare apply fold, recording one landed boolean per preparation-
+    # accepted op. This is deliberately positional: duplicate op_ids can carry
+    # different targets or one can be filtered while its sibling lands.
     # ``adjudications_out`` (when the caller passed one) is routed directly so the
     # caller's accumulator gets the full descriptive stream AND a mid-fold raise
     # preserves the witnesses emitted before it.
-    applied_op_id_counts: Counter[str] = Counter()
+    applied_op_outcomes: list[bool] = []
     applied_statute = replay_uk_ops(
         base,
         ops_list,
@@ -218,28 +225,41 @@ def replay_uk_ops_conserved(
         mutation_events_out=mutation_events_out,
         migration_events_out=migration_sink,
         replay_phase_timings_out=replay_phase_timings_out,
-        applied_op_id_counts_out=applied_op_id_counts,
+        applied_op_outcomes_out=applied_op_outcomes,
         effect_records=effect_records,
         effect_diagnostics=effect_diagnostics,
     )
 
+    if len(applied_op_outcomes) != len(prepared.accepted_input_indices):
+        raise RuntimeError(
+            "UK replay conservation received a seam outcome count that does "
+            "not match preparation-accepted input positions"
+        )
+    outcomes_by_input_index: list[Optional[bool]] = [None] * len(ops_list)
+    for input_index, landed in zip(
+        prepared.accepted_input_indices,
+        applied_op_outcomes,
+        strict=True,
+    ):
+        outcomes_by_input_index[input_index] = landed
+    for input_index in prepared.rejected_input_indices:
+        outcomes_by_input_index[input_index] = False
+    if any(outcome is None for outcome in outcomes_by_input_index):
+        raise RuntimeError(
+            "UK replay conservation could not account for every input operation "
+            "after preparation"
+        )
+
     accepted: list[LegalOperation] = []
     rejected: list[RejectedItem[LegalOperation]] = []
-    # Consume the accepted (landed-write) budget per op_id as we walk input order,
-    # so exactly ``applied_op_id_counts[op_id]`` ops per op_id land in accepted and
-    # the surplus fall through to the rejected lanes.
-    remaining_applied: Counter[str] = Counter(applied_op_id_counts)
-    for op in ops_list:
-        if remaining_applied[op.op_id] > 0:
-            # A seam apply landed a write for an op carrying this op_id — accept
-            # this one and consume one unit of the op_id's landed-write budget.
-            remaining_applied[op.op_id] -= 1
+    for input_index, op in enumerate(ops_list):
+        if outcomes_by_input_index[input_index]:
             accepted.append(op)
             continue
-        prepare_rejected_queue = prepare_rejected_by_op_id.get(op.op_id)
-        if prepare_rejected_queue:
-            # Filtered at prepare time — carry the prepare adjudication witness.
-            rejected.append(prepare_rejected_queue.pop(0))
+        prepare_rejected_item = prepare_rejected_by_input_index.get(input_index)
+        if prepare_rejected_item is not None:
+            # Filtered at prepare time — carry the exact positional witness.
+            rejected.append(prepare_rejected_item)
             continue
         # Prepared but landed no write (target not found / no-op / unsupported
         # action that the dispatch skipped). The descriptive adjudication (when

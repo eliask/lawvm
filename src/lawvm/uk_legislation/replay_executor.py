@@ -1337,6 +1337,7 @@ def replay_uk_ops(
     replay_phase_timings_out: Optional[dict[str, float]] = None,
     applied_op_ids_out: Optional[set[str]] = None,
     applied_op_id_counts_out: Optional["Counter[str]"] = None,
+    applied_op_outcomes_out: Optional[list[bool]] = None,
     seam_observations_out: Optional[list[Finding]] = None,
     effect_records: Optional[Sequence[UKEffectRecord]] = None,
     effect_diagnostics: Optional[Sequence[Mapping[str, Any]]] = None,
@@ -1405,6 +1406,13 @@ def replay_uk_ops(
                     sink does NOT change the replayed statute (the §2.7
                     grounding-neutral invariant); with it absent
                     ``replay_uk_ops`` is byte-identical.
+        applied_op_outcomes_out:
+                    Optional list receiving one seam ``applied`` boolean for
+                    each preparation-accepted op, in exact prepared replay
+                    order. Unlike op-id keyed sinks, this positional carrier
+                    remains unambiguous when duplicate ids have different
+                    prepare/apply outcomes. Additive: passing the sink does
+                    NOT change the replayed statute.
 
     Returns:
         A new IRStatute with all ops applied (deep copy — base is not mutated).
@@ -1507,6 +1515,8 @@ def replay_uk_ops(
     if replay_phase_timings_out is None:
         for op in prepared_ops.accepted_ops:
             applied = executor.seam_apply_op(op)
+            if applied_op_outcomes_out is not None:
+                applied_op_outcomes_out.append(applied.applied)
             if applied.applied:
                 if applied_op_ids_out is not None:
                     applied_op_ids_out.add(op.op_id)
@@ -1537,6 +1547,8 @@ def replay_uk_ops(
         for op in prepared_ops.accepted_ops:
             op_t0 = time.perf_counter()
             applied = executor.seam_apply_op(op)
+            if applied_op_outcomes_out is not None:
+                applied_op_outcomes_out.append(applied.applied)
             if applied.applied:
                 if applied_op_ids_out is not None:
                     applied_op_ids_out.add(op.op_id)

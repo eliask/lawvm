@@ -240,6 +240,44 @@ def test_replay_honors_explicit_schedule_root_ordinal() -> None:
     assert legacy_index == 1
 
 
+def test_conserved_partition_keeps_same_id_prepare_rejection_positional() -> None:
+    """A filtered duplicate id must not consume a sibling's landed outcome."""
+
+    malformed = LegalOperation(
+        op_id="uk-test-same-id-prepare-then-land",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=cast(LegalAddress, object()),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="must not land."),
+        source=_source(),
+    )
+    landed = LegalOperation(
+        op_id=malformed.op_id,
+        sequence=2,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="landed."),
+        source=_source(),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    result = replay_uk_ops_conserved(
+        _base_statute(),
+        [malformed, landed],
+        adjudications_out=adjudications,
+    )
+
+    assert result.applied_ops == (landed,)
+    assert len(result.skipped_items) == 1
+    skipped = result.skipped_items[0]
+    assert skipped.item is malformed
+    assert skipped.reason_code == "uk_replay_malformed_target_address"
+    assert result.statute.body.children[0].text == "landed."
+    assert [row.kind for row in adjudications] == [
+        "uk_replay_malformed_target_address",
+    ]
+
+
 def test_replay_uk_ops_can_emit_core_mutation_event_for_node_replace() -> None:
     mutation_events: list[MutationEvent] = []
     op = LegalOperation(

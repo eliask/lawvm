@@ -40,6 +40,11 @@ class UKReplayPrepareResult:
     accepted_ops: tuple[LegalOperation, ...]
     rejected_ops: tuple[LegalOperation, ...]
     rejected_adjudications: tuple[CompileAdjudication, ...]
+    # Original input positions are preparation provenance, not legal identity.
+    # They let the conserved wrapper align seam outcomes positionally even when
+    # duplicate ``op_id`` values occur or alias normalization rebuilds an op.
+    accepted_input_indices: tuple[int, ...] = ()
+    rejected_input_indices: tuple[int, ...] = ()
 
     @property
     def filter_result(self) -> FilterResult[LegalOperation]:
