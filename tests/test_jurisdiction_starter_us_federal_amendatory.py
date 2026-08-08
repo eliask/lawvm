@@ -46,6 +46,7 @@ from lawvm.us_federal.amendatory import (
     SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
     SUBCHAPTER_INSERT_FINDING_RULE_ID,
     SUBPART_INSERT_FINDING_RULE_ID,
+    SUBSECTION_RANGE_INSERT_FINDING_RULE_ID,
     DESIGNATION_ANCHOR_INSERT_FINDING_RULE_ID,
     RULE_REDESIGNATE_PAIRS,
     RULE_REDESIGNATE_RANGE,
@@ -4073,6 +4074,59 @@ def test_structural_container_classifier_does_not_fire_on_section_node_insert():
     instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
     assert instr.finding is None
     assert instr.witness_rule_id == RULE_INSERT_NODE_AFTER
+
+
+def test_unanchored_subsection_range_insert_lowers_to_typed_residual():
+    # A child range without an explicit anchor must not become an add-at-end
+    # append to the host section. Source witness: PL 116-283 §1055(b)(1)(B),
+    # which inserts new subsections (a) through (e) into 10 U.S.C. §8932.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t10/s8932">Section 8932 of title 10, United States Code</ref> '
+        'is amended by <amendingAction type="insert">inserting</amendingAction> the '
+        'following new subsections (a) through (e): '
+        '<quotedContent><subsection><num value="a">“(a) First.</num>'
+        '<content>First body.</content></subsection></quotedContent>.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.instruction_status != "accepted"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == SUBSECTION_RANGE_INSERT_FINDING_RULE_ID
+
+
+def test_real_pl116_283_unanchored_subsection_range_insert_lowers_to_typed_residual():
+    report = lower_plaw_amendatory(
+        _read("PLAW-116publ283-s1055b1B.xml"), proof_title="10"
+    )
+    instr = next(
+        i for i in report.instructions if i.instruction_id.endswith("/s1055/b/1/B")
+    )
+    assert instr.instruction_status != "accepted"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == SUBSECTION_RANGE_INSERT_FINDING_RULE_ID
+
+
+def test_unanchored_subsection_range_classifier_does_not_fire_on_single_subsection():
+    # NEGATIVE: a single new subsection is not the unanchored range family; the
+    # range classifier must not widen to every subsection insert.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t10/s8932">Section 8932 of title 10, United States Code</ref> '
+        'is amended by <amendingAction type="insert">inserting</amendingAction> the '
+        'following new subsection (a): '
+        '<quotedContent><subsection><num value="a">“(a) First.</num>'
+        '<content>First body.</content></subsection></quotedContent>.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.finding is None or (
+        instr.finding.rule_id != SUBSECTION_RANGE_INSERT_FINDING_RULE_ID
+    )
 
 
 def test_insert_punct_word_anchor_lowers_comma_after_quoted_to_phrase_swap():

@@ -425,6 +425,16 @@ _US_RULE_SPECS: Dict[str, str] = {
         "section/sub-unit splice model cannot represent safely; held out rather "
         "than appending the new subpart to its enclosing part text."
     ),
+    "us_amendatory_unanchored_subsection_range_insert": (
+        "Classifier for an unanchored 'inserting the following new subsections "
+        "(a) through (e)' range. It only routes the child-range placement to a "
+        "typed residual and never authorizes a host-section append."
+    ),
+    "us_amendatory_subsection_range_insert_not_section_representable": (
+        "An unanchored insertion of a subsection range cannot be lowered as a safe "
+        "section append; held out so the child payload does not silently escalate "
+        "to its parent section."
+    ),
     "us_amendatory_insert_after_table_of_sections": (
         "Classifier id for the statutory-section form 'inserting after the table "
         "of sections'; it routes only to the typed catchline-based section INSERT "
@@ -1074,6 +1084,8 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_structural_container_insert": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_subchapter_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_subpart_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_unanchored_subsection_range_insert": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_subsection_range_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_insert_after_table_of_sections": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_end_punct_strike_insert_regex_miss": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_punct_word_unrecognized": US_CONFIDENCE_HEURISTIC,
