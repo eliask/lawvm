@@ -24,7 +24,7 @@ import threading
 from collections import OrderedDict
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol, cast, runtime_checkable
 
@@ -38,7 +38,9 @@ from lawvm.api.domain import (
     CompareQuery,
     CompareResult,
     Document,
+    DocumentResult,
     DocumentsResult,
+    DocumentNodeResult,
     Effect,
     EffectSetQuery,
     EffectSetResult,
@@ -49,7 +51,12 @@ from lawvm.api.domain import (
     EventsResult,
     ExportArtifact,
     ExportsResult,
+    FlatDocumentResult,
+    FlatDocumentRow,
+    ProvisionHistoryResult,
+    ProvisionHistoryVersion,
     ProvisionLinksResult,
+    ProvisionTextResult,
     QueryValidationError,
     Readiness,
     ReleaseIdentity,
@@ -59,6 +66,7 @@ from lawvm.api.domain import (
     SearchHit,
     SearchQuery,
     SearchResult,
+    SnapshotInfo,
     StateQuery,
     StateResult,
     StateSelector,
@@ -69,10 +77,30 @@ from lawvm.api.domain import (
     TimelineResult,
     TimelineVersion,
     UpcomingEffectsResult,
+    VersionInfo,
     WorkSummary,
+    WorkVersionsResult,
     canonical_json,
+    normalize_query_type,
+    normalize_territory,
+    normalize_language,
     to_jsonable,
 )
+from lawvm.api.profiles import (
+    JurisdictionAdapter,
+    adapter_for,
+    supported_jurisdictions,
+)
+from lawvm.core.akn_projection import (
+    AknDiagnosticMode,
+    AknDocumentMetadata,
+    AknLifecycleEvent,
+    AknProjectionDiagnostic,
+    AknProjectionResult,
+    project_akn_statute,
+)
+from lawvm.core.ir import IRStatute
+from lawvm.core.timeline_results import MaterializationResult
 
 
 class WorkNotFoundError(LookupError):
@@ -107,7 +135,7 @@ class LawVMService(Protocol):
     def resolve(self, query: ResolveQuery) -> ResolveResult: ...
     def state(self, query: StateQuery) -> StateResult: ...
     def timeline(self, query: TimelineQuery) -> TimelineResult: ...
-    def work(self, statute_id: str, jurisdiction: str = "fi") -> WorkSummary | None: ...
+    def work(self, statute_id: str, jurisdiction: str) -> WorkSummary | None: ...
     def structure(self, query: StructureQuery) -> StructureResult: ...
     def compare(self, query: CompareQuery) -> CompareResult: ...
     def documents(self, reference: str | None = None) -> DocumentsResult: ...
@@ -120,6 +148,63 @@ class LawVMService(Protocol):
     def exports(self) -> ExportsResult: ...
     def export_file(self, export_id: str) -> Path: ...
     def stats(self) -> dict[str, object]: ...
+    def document(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+    ) -> DocumentResult: ...
+    def document_node(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        address: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+    ) -> DocumentNodeResult: ...
+    def flat_document(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+    ) -> FlatDocumentResult: ...
+    def provision_history(
+        self, work_id: str, *, jurisdiction: str, language: str, address: str
+    ) -> ProvisionHistoryResult: ...
+    def akn_document(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+        diagnostic_mode: AknDiagnosticMode | None = None,
+    ) -> AknProjectionResult: ...
+    def provision_text(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        address: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+    ) -> ProvisionTextResult: ...
+    def work_versions(self, work_id: str, *, jurisdiction: str) -> WorkVersionsResult: ...
     def batch(self, items: tuple[BatchItem, ...]) -> BatchResult: ...
 
 
@@ -445,21 +530,33 @@ class _TransitionGraphReader:
                 "SELECT date, content_hash, transition_id FROM active_at WHERE address = ? ORDER BY date ASC",
                 (address,),
             ).fetchall()
+            fallback = not rows and "/" not in address
+            if fallback:
+                # active_at is leaf-granular; a section/chapter-level query
+                # falls back to the subtree's change-date trail (union).
+                rows = conn.execute(
+                    "SELECT date, content_hash, transition_id FROM active_at "
+                    "WHERE address LIKE ? ORDER BY date ASC",
+                    (address + "/%",),
+                ).fetchall()
             versions: list[TimelineVersion] = []
-            group: list[tuple[str, str | None, str | None]] = []
-            last_hash: str | None = None
-            for row in rows:
-                date = row["date"]
-                ch = row["content_hash"]
-                if ch != last_hash:
-                    if group:
-                        versions.append(self._make_version(conn, group, expires=date))
-                    group = [(date, ch, row["transition_id"])]
-                    last_hash = ch
-                else:
-                    group.append((date, ch, row["transition_id"]))
-            if group:
-                versions.append(self._make_version(conn, group, expires=None))
+            if fallback:
+                versions = self._subtree_timeline(conn, rows)
+            else:
+                group: list[tuple[str, str | None, str | None]] = []
+                last_hash: str | None = None
+                for row in rows:
+                    date = row["date"]
+                    ch = row["content_hash"]
+                    if ch != last_hash:
+                        if group:
+                            versions.append(self._make_version(conn, group, expires=date))
+                        group = [(date, ch, row["transition_id"])]
+                        last_hash = ch
+                    else:
+                        group.append((date, ch, row["transition_id"]))
+                if group:
+                    versions.append(self._make_version(conn, group, expires=None))
             change_dates = self._change_dates(conn)
             return TimelineResult(
                 statute_id=artifact.statute_id,
@@ -479,6 +576,69 @@ class _TransitionGraphReader:
         if isinstance(value, str):
             return (value,)
         return tuple(str(d) for d in value) if isinstance(value, (list, tuple)) else ()
+
+    def version_sources(self, statute_id: str) -> tuple[tuple[str, tuple[tuple[str, str | None], ...]], ...]:
+        """Per effective date: the (source_id, source_ref) amendment pairs (source_id non-empty)."""
+        conn = self._connect(statute_id)
+        try:
+            rows = conn.execute(
+                "SELECT effective_date, source_id, source_ref FROM transitions "
+                "WHERE source_id != '' ORDER BY effective_date"
+            ).fetchall()
+        finally:
+            conn.close()
+        by_date: dict[str, list[tuple[str, str | None]]] = {}
+        for row in rows:
+            by_date.setdefault(row["effective_date"], []).append((row["source_id"], row["source_ref"]))
+        return tuple((date, tuple(seen)) for date, seen in sorted(by_date.items()))
+
+    def artifact_meta(self, canonical_id: str) -> tuple[str | None, str | None, str | None]:
+        """(kind, title, date) for a source artifact from any served work, else (None, None, None)."""
+        for artifact in self._served(jurisdiction="fi"):
+            conn = self._open(artifact.path)
+            try:
+                row = conn.execute(
+                    "SELECT kind, title, date FROM source_artifacts WHERE canonical_id = ?",
+                    (canonical_id,),
+                ).fetchone()
+            finally:
+                conn.close()
+            if row is not None:
+                return (row["kind"], row["title"], row["date"])
+        return (None, None, None)
+
+    def _subtree_timeline(self, conn: Any, rows: Any) -> list[TimelineVersion]:
+        """Collapse a subtree's leaf changes into a distinct change-date trail."""
+        versions: list[TimelineVersion] = []
+        seen_dates: set[str] = set()
+        for row in rows:
+            date = row["date"]
+            if date in seen_dates:
+                continue
+            seen_dates.add(date)
+            action = source_id = source_ref = None
+            if row["transition_id"]:
+                transition = conn.execute(
+                    "SELECT action, source_id, source_ref FROM transitions WHERE transition_id = ?",
+                    (row["transition_id"],),
+                ).fetchone()
+                if transition is not None:
+                    action = transition["action"]
+                    source_id = transition["source_id"]
+                    source_ref = transition["source_ref"]
+            versions.append(
+                TimelineVersion(
+                    effective=date,
+                    expires=None,
+                    content_hash=None,
+                    content_state="live",
+                    action=action,
+                    source_id=source_id,
+                    source_ref=source_ref,
+                    transition_id=row["transition_id"],
+                )
+            )
+        return versions
 
     def _make_version(
         self, conn: Any, group: list[tuple[str, str | None, str | None]], *, expires: str | None
@@ -504,7 +664,149 @@ class _TransitionGraphReader:
             action=action,
             source_id=source_id,
             source_ref=source_ref,
+            transition_id=transition_id,
         )
+
+    def provision_history(self, statute_id: str, address: str) -> tuple[ProvisionHistoryVersion, ...]:
+        """All PIT versions of one address (leaf or container) with rendered content.
+
+        Leaf addresses coalesce consecutive same-content rows; container
+        addresses fall back to the subtree's distinct content-set trail with
+        aggregated leaf text.
+        """
+        artifact = self._require_artifact(statute_id)
+        conn = self._open(artifact.path)
+        try:
+            rows = conn.execute(
+                "SELECT date, content_hash, transition_id FROM active_at WHERE address = ? ORDER BY date ASC",
+                (address,),
+            ).fetchall()
+            subtree = not rows
+            if subtree:
+                rows = conn.execute(
+                    "SELECT date, address, content_hash, transition_id FROM active_at "
+                    "WHERE address LIKE ? ORDER BY date ASC, address ASC",
+                    (address + "/%",),
+                ).fetchall()
+            versions = self._subtree_history(conn, rows) if subtree else self._leaf_history(conn, rows)
+            return tuple(versions)
+        finally:
+            conn.close()
+
+    def _leaf_history(self, conn: Any, rows: Any) -> list[ProvisionHistoryVersion]:
+        versions: list[ProvisionHistoryVersion] = []
+        group: list[tuple[str, str | None, str | None]] = []
+        last_hash: str | None = None
+        for row in rows:
+            date = row["date"]
+            ch = row["content_hash"]
+            if ch != last_hash:
+                if group:
+                    versions.append(self._history_version(conn, group, expires=date))
+                group = [(date, ch, row["transition_id"])]
+                last_hash = ch
+            else:
+                group.append((date, ch, row["transition_id"]))
+        if group:
+            versions.append(self._history_version(conn, group, expires=None))
+        return versions
+
+    def _subtree_history(self, conn: Any, rows: Any) -> list[ProvisionHistoryVersion]:
+        by_date: dict[str, set[str]] = {}
+        date_order: list[str] = []
+        transitions_by_date: dict[str, str | None] = {}
+        for row in rows:
+            date = row["date"]
+            if date not in by_date:
+                by_date[date] = set()
+                date_order.append(date)
+            if row["content_hash"]:
+                by_date[date].add(row["content_hash"])
+            if row["transition_id"]:
+                transitions_by_date[date] = row["transition_id"]
+        spans: list[tuple[str, set[str], str | None]] = []
+        for date in date_order:
+            key = by_date[date]
+            if spans and spans[-1][1] == key:
+                continue
+            spans.append((date, key, transitions_by_date.get(date)))
+        versions: list[ProvisionHistoryVersion] = []
+        for index, (effective, hashes, transition_id) in enumerate(spans):
+            expires = spans[index + 1][0] if index + 1 < len(spans) else None
+            content, content_available = self._subtree_content(conn, hashes)
+            versions.append(
+                self._history_version(
+                    conn,
+                    [(effective, None, transition_id)],
+                    expires=expires,
+                    content=content,
+                    content_available=content_available,
+                )
+            )
+        return versions
+
+    def _history_version(
+        self,
+        conn: Any,
+        group: list[tuple[str, str | None, str | None]],
+        *,
+        expires: str | None,
+        content: str | None = None,
+        content_available: bool | None = None,
+    ) -> ProvisionHistoryVersion:
+        effective = group[0][0]
+        content_hash = group[0][1]
+        transition_id = next((t for (_, _, t) in group if t), None)
+        action = source_id = source_ref = None
+        if transition_id:
+            row = conn.execute(
+                "SELECT action, source_id, source_ref FROM transitions WHERE transition_id = ?",
+                (transition_id,),
+            ).fetchone()
+            if row is not None:
+                action = row["action"]
+                source_id = row["source_id"]
+                source_ref = row["source_ref"]
+        if content is None or content_available is None:
+            content, content_available = self._blob_content(conn, content_hash)
+        source_title = published_on = None
+        if source_id:
+            _kind, title, date = self.artifact_meta(source_id)
+            source_title = title
+            published_on = date or None
+        return ProvisionHistoryVersion(
+            effective=effective,
+            expires=expires,
+            content=content,
+            content_available=content_available,
+            content_hash=content_hash,
+            action=action,
+            source_id=source_id,
+            source_title=source_title,
+            published_on=published_on,
+            source_ref=source_ref,
+            transition_id=transition_id,
+        )
+
+    def _blob_content(self, conn: Any, content_hash: str | None) -> tuple[str, bool]:
+        if not content_hash:
+            return "", False
+        row = conn.execute(
+            "SELECT content_json FROM content_blobs WHERE content_hash = ?", (content_hash,)
+        ).fetchone()
+        if row is None or row["content_json"] is None:
+            return "", False
+        text = _extract_blob_text(row["content_json"])
+        return text, bool(text.strip())
+
+    def _subtree_content(self, conn: Any, hashes: set[str]) -> tuple[str, bool]:
+        parts: list[str] = []
+        for content_hash in sorted(hashes):
+            text, ok = self._blob_content(conn, content_hash)
+            if ok:
+                parts.append(text)
+        joined = " ".join(parts)
+        return joined, bool(joined.strip())
 
     # -- slice 2/3: cross-work derived projections --------------------------
 
@@ -897,6 +1199,383 @@ def _snippet(text: str, needle: str, radius: int = 60) -> str:
 # ---------------------------------------------------------------------------
 
 
+# ---------------------------------------------------------------------------
+# Bilingual source document reader (best-effort, presentation-only).
+# Reads the official current fin/swe statute XML from the corpus archive and
+# projects it through the owned IR parse into a hierarchical document tree.
+# Never replay authority; address projection is the same class of label
+# normalization the transition-graph exporter already uses.
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# Jurisdiction-neutral source document reader (best-effort, presentation-only).
+# Reads official statute XML from a jurisdiction's archive through the adapter
+# (profiles.py) and projects it into a hierarchical document tree keyed by the
+# source ``eId`` (language-neutral) plus the jurisdiction-canonical ``address``.
+# Never replay authority.
+# ---------------------------------------------------------------------------
+
+# Kinds that are not legal coordinates (no address) in the document tree.
+_NO_ADDRESS_KINDS: frozenset[str] = frozenset(
+    {
+        "content",
+        "formula",
+        "heading",
+        "num",
+        "intro",
+        "wrapUp",
+        "preface",
+        "preamble",
+        "signature",
+        "person",
+        "ref",
+        "i",
+        "crossheading",
+    }
+)
+
+
+def _scalar_num_heading(node: Any) -> tuple[str, str]:
+    """Lift the structural ``num``/``heading`` children into scalar fields."""
+    num = ""
+    heading = ""
+    for child in node.children:
+        kind = str(child.kind)
+        if kind == "num" and not num:
+            num = _flatten_text(child).strip()
+        elif kind == "heading" and not heading:
+            heading = _flatten_text(child).strip()
+    return num, heading
+
+
+def _annotate_tree(node: Any, prefix: str = "") -> dict[str, Any]:
+    """Project an IRNode to a jsonable dict with eId + canonical address attached.
+
+    Structural ``num``/``heading`` children are lifted to scalar fields and
+    dropped from ``children`` so consumers need no domain knowledge to read a
+    node (API_UNIVERSAL_DOCUMENT_SURFACE_PLAN §2.1).
+    """
+    kind = str(node.kind)
+    label = node.label
+    address = None
+    if label and kind not in _NO_ADDRESS_KINDS:
+        segment = f"{kind}:{label}"
+        address = f"{prefix}/{segment}" if prefix else segment
+    out: dict[str, Any] = {"kind": kind, "label": label, "text": node.text}
+    eid = node.attrs.get("eId")
+    if eid:
+        out["eId"] = eid
+    if address:
+        out["address"] = address
+    num, heading = _scalar_num_heading(node)
+    if num:
+        out["num"] = num
+    if heading:
+        out["heading"] = heading
+    children = [
+        _annotate_tree(child, address if address is not None else prefix)
+        for child in node.children
+        if str(child.kind) not in ("num", "heading")
+    ]
+    if children:
+        out["children"] = children
+    return out
+
+
+def _own_text(node: Any) -> str:
+    """Flatten a node's OWN prose, excluding addressed children (separate rows)."""
+    parts: list[str] = []
+    if node.text and node.text.strip():
+        parts.append(node.text)
+    for child in node.children:
+        kind = str(child.kind)
+        if kind in ("num", "heading"):
+            continue
+        addressed = bool(child.label) and kind not in _NO_ADDRESS_KINDS
+        if not addressed:
+            child_text = _flatten_text(child)
+            if child_text:
+                parts.append(child_text)
+    return " ".join(parts)
+
+
+def _flat_rows(node: Any, prefix: str = "") -> list[FlatDocumentRow]:
+    """Depth-first (document-order) rows of every addressed node."""
+    rows: list[FlatDocumentRow] = []
+    kind = str(node.kind)
+    label = node.label
+    address = None
+    if label and kind not in _NO_ADDRESS_KINDS:
+        segment = f"{kind}:{label}"
+        address = f"{prefix}/{segment}" if prefix else segment
+    if address:
+        num, heading = _scalar_num_heading(node)
+        eid = node.attrs.get("eId")
+        rows.append(
+            FlatDocumentRow(
+                address=address,
+                kind=kind,
+                label=label,
+                num=num,
+                heading=heading,
+                eId=str(eid) if eid else None,
+                content=_own_text(node),
+            )
+        )
+    child_prefix = address if address is not None else prefix
+    for child in node.children:
+        rows.extend(_flat_rows(child, child_prefix))
+    return rows
+
+
+def _find_subtree(node: Mapping[str, object], target: str) -> Mapping[str, object] | None:
+    """Locate the node whose canonical address (or eId) matches ``target``."""
+    if node.get("address") == target or node.get("eId") == target:
+        return node
+    children = node.get("children")
+    if isinstance(children, list):
+        for child in children:
+            if isinstance(child, Mapping):
+                found = _find_subtree(cast(Mapping[str, object], child), target)
+                if found is not None:
+                    return found
+    return None
+
+
+def _collect_node_kinds(node: Any, acc: set[str] | None = None) -> set[str]:
+    acc = set() if acc is None else acc
+    kind = str(node.kind)
+    if kind not in _NO_ADDRESS_KINDS and kind not in ("body", "act", "akomaNtoso"):
+        acc.add(kind)
+    for child in node.children:
+        _collect_node_kinds(child, acc)
+    return acc
+
+
+def _flatten_text(node: Any) -> str:
+    parts: list[str] = []
+    if node.text and node.text.strip():
+        parts.append(node.text)
+    for child in node.children:
+        child_text = _flatten_text(child)
+        if child_text:
+            parts.append(child_text)
+    return " ".join(parts)
+
+
+def _node_text_map(node: Any, prefix: str = "") -> dict[str, str]:
+    """key -> flattened text for every node, keyed by BOTH canonical address
+    and source eId, so a provision is addressable across languages."""
+    out: dict[str, str] = {}
+    kind = str(node.kind)
+    label = node.label
+    address = None
+    if label and kind not in _NO_ADDRESS_KINDS:
+        segment = f"{kind}:{label}"
+        address = f"{prefix}/{segment}" if prefix else segment
+    if address:
+        out[address] = _flatten_text(node)
+    eid = node.attrs.get("eId")
+    if eid:
+        out.setdefault(str(eid), _flatten_text(node))
+    child_prefix = address if address is not None else prefix
+    for child in node.children:
+        out.update(_node_text_map(child, child_prefix))
+    return out
+
+
+def _creation_dates(xml: bytes) -> tuple[str | None, str | None]:
+    import lxml.etree as ET
+
+    root = ET.fromstring(xml)
+
+    def date_for(name: str) -> str | None:
+        el = root.find(f".//{{*}}FRBRdate[@name='{name}']")
+        if el is None:
+            return None
+        value = el.get("date")
+        return value if value else None
+
+    return date_for("dateIssued"), date_for("datePublished")
+
+
+def _pit_lifecycle_events(
+    runtime: Any,
+    *,
+    canonical: str,
+    engine_id: str,
+    as_of: str,
+) -> tuple[tuple[AknLifecycleEvent, ...], tuple[AknProjectionDiagnostic, ...]]:
+    """Collect source-owned lifecycle events for a materialized PIT.
+
+    AKN ``singleVersion`` is not merely a snapshot body: it has to explain the
+    lifecycle that produced the represented state.  The replay runtime already
+    carries this provenance on each ``ProvisionVersion.source``.  We collect
+    each dated source wave once, retain an explicit diagnostic when any version
+    lacks that provenance, and never infer an amendment from rendered text.
+    """
+
+    events_by_key: dict[tuple[str, str, str], AknLifecycleEvent] = {}
+    unsourced_versions = 0
+    for timeline in runtime.timelines.values():
+        for version in timeline.versions:
+            if version.effective > as_of:
+                continue
+            source = version.source
+            if source is None or not source.statute_id.strip():
+                unsourced_versions += 1
+                source_id = "lawvm"
+                event_type = "generation" if not events_by_key else "amendment"
+                href = None
+            else:
+                source_id = source.statute_id.strip()
+                event_type = "generation" if source_id in {canonical, engine_id} else "amendment"
+                href = f"lawvm://source/{source_id}"
+            event_date = (source.effective.strip() if source is not None and source.effective.strip() else version.effective)
+            if event_date > as_of:
+                continue
+            key = (event_date, source_id, event_type)
+            events_by_key.setdefault(
+                key,
+                AknLifecycleEvent(
+                    date=event_date,
+                    source_id=source_id,
+                    event_type=event_type,
+                    href=href,
+                ),
+            )
+
+    diagnostics: list[AknProjectionDiagnostic] = []
+    if unsourced_versions:
+        diagnostics.append(
+            AknProjectionDiagnostic(
+                code="AKN.LIFECYCLE_UNSOURCED_VERSION",
+                path="meta.lifecycle",
+                detail=(
+                    f"{unsourced_versions} replay version(s) before {as_of} lack a typed "
+                    "OperationSource; lifecycle coverage is qualified"
+                ),
+                blocking=True,
+            )
+        )
+    if not events_by_key:
+        # Keep the XML shape inspectable while making the absence of source
+        # authority explicit.  The event is a projection marker, not a legal
+        # claim; the blocking diagnostic prevents a complete-status reading.
+        events_by_key[(as_of, "lawvm", "generation")] = AknLifecycleEvent(
+            date=as_of,
+            source_id="lawvm",
+            event_type="generation",
+        )
+        diagnostics.append(
+            AknProjectionDiagnostic(
+                code="AKN.LIFECYCLE_NO_EVENTS",
+                path="meta.lifecycle",
+                detail="replay runtime exposed no source-owned versions through the requested PIT date",
+                blocking=True,
+            )
+        )
+    events = tuple(
+        event
+        for _key, event in sorted(
+            events_by_key.items(),
+            key=lambda item: (item[0][0], item[0][1], item[0][2]),
+        )
+    )
+    return events, tuple(diagnostics)
+
+
+class SourceDocumentReader:
+    """Adapter-driven reader of official jurisdiction statute XML."""
+
+    def __init__(
+        self,
+        adapter: Any,
+        *,
+        locator_reader: Callable[[str], bytes | None] | None = None,
+        archive_locators: Callable[[str], list[str]] | None = None,
+        cache_size: int = 16,
+    ) -> None:
+        self._adapter = adapter
+        self._locator_reader = locator_reader or self._default_locator_reader
+        self._archive_locators = archive_locators
+        self._cache = _RuntimeCache(cache_size)
+
+    def _default_locator_reader(self, locator: str) -> bytes | None:
+        from lawvm.corpus_store import get_corpus_store
+
+        return get_corpus_store().read_locator(locator)
+
+    def source_xml(self, engine_id: str, language: str) -> bytes | None:
+        locator = self._adapter.source_locator(engine_id, language)
+        if locator is None:
+            return None
+        return self._locator_reader(locator)
+
+    def source_metadata(self, engine_id: str, language: str) -> AknDocumentMetadata:
+        """Return the small typed metadata subset needed by AKN projection."""
+        xml = self.source_xml(engine_id, language)
+        if not xml:
+            return AknDocumentMetadata(language=language)
+        issued, published = _creation_dates(xml)
+        return AknDocumentMetadata(
+            language=language,
+            date_issued=issued,
+            date_published=published,
+            source_uri=self._adapter.source_locator(engine_id, language),
+        )
+
+    def languages(self, engine_id: str) -> tuple[str, ...]:
+        return tuple(
+            language
+            for language in self._adapter.language_codes()
+            if self.source_xml(engine_id, language) is not None
+        )
+
+    def tree(self, engine_id: str, language: str) -> Any | None:
+        key = f"{engine_id}|{language}"
+        cached = self._cache.get(key)
+        if cached is not None:
+            return cached
+        xml = self.source_xml(engine_id, language)
+        if not xml:
+            return None
+        tree = self._adapter.parse_document(xml, language)
+        self._cache.put(key, tree)
+        return tree
+
+    def enactment_dates(self, engine_id: str) -> tuple[str | None, str | None]:
+        xml = self.source_xml(engine_id, self._adapter.default_language)
+        if not xml:
+            return (None, None)
+        return _creation_dates(xml)
+
+    def snapshots(self, engine_id: str) -> tuple[SnapshotInfo, ...]:
+        prefix = self._adapter.snapshot_locator_prefix(engine_id)
+        if prefix is None:
+            return ()
+        if self._archive_locators is not None:
+            locators = self._archive_locators(prefix)
+        else:
+            try:
+                from lawvm.finland.corpus import list_cached_consolidated_locators
+                from lawvm.corpus_store import get_corpus_store
+
+                store = get_corpus_store()
+                locators = list_cached_consolidated_locators(store, engine_id)
+            except Exception:
+                return ()
+        snapshots: list[SnapshotInfo] = []
+        for locator in sorted(locators):
+            parsed = self._adapter.parse_snapshot_locator(locator)
+            if parsed is None:
+                continue
+            language, snapshot_id, date = parsed
+            snapshots.append(SnapshotInfo(id=snapshot_id, language=language, date=date))
+        return tuple(sorted(snapshots, key=lambda s: (s.language, s.id)))
+
+
+
 def domain_statute_canonical(statute_id: str) -> str:
     from lawvm.finland.statute_id import canonical_statute_id
 
@@ -1016,6 +1695,10 @@ class LocalServiceConfig:
     # CONSULT_QUERIES.md Q11: N is a maximum, not a reservation; tuned from
     # measured per-runtime RSS / cache-hit data.
     runtime_cache_size: int = 50
+    # Replay materializations are also bounded.  They are keyed by statute,
+    # PIT date, query type, and territory so concurrent requests for the same
+    # expensive state single-flight instead of replaying it repeatedly.
+    pit_cache_size: int = 50
     release: ReleaseIdentity | None = None
 
 
@@ -1028,19 +1711,36 @@ class LocalService:
         *,
         state_resolver: StateResolver | None = None,
         corpus_present: CorpusPresentCheck | None = None,
+        source_reader: SourceDocumentReader | None = None,
     ) -> None:
         self._config = config or LocalServiceConfig()
         self._release = self._config.release or default_release()
         self._runtime_cache = _RuntimeCache(self._config.runtime_cache_size)
-        # Bound simultaneous cold replay peaks across different statutes. Warm
-        # lookups never touch this slot; systemd remains the hard RSS ceiling.
-        self._cold_compile_slot = threading.Semaphore(1)
+        self._pit_cache = _RuntimeCache(self._config.pit_cache_size)
         self._reader = (
             _TransitionGraphReader(self._config.transition_dir) if self._config.transition_dir is not None else None
         )
         self._state_resolver = state_resolver or self._default_state_resolver
         self._corpus_present = corpus_present or self._default_corpus_present
         self._known_missing: set[str] = set()
+        # Q11: a global slot serializes cold compiles across different statutes
+        # so concurrent cold-replay memory peaks stay bounded.
+        import threading
+
+        self._cold_compile_slot = threading.Semaphore(1)
+        self._source_default = source_reader or SourceDocumentReader(adapter_for("fi"))
+        self._source_by_jurisdiction: dict[str, SourceDocumentReader] = {"fi": self._source_default}
+
+    def _source_for(self, jurisdiction: str) -> SourceDocumentReader:
+        adapter = adapter_for(jurisdiction)
+        reader = self._source_by_jurisdiction.get(jurisdiction)
+        if reader is None:
+            reader = SourceDocumentReader(adapter)
+            self._source_by_jurisdiction[jurisdiction] = reader
+        return reader
+
+    def _adapter(self, jurisdiction: str) -> JurisdictionAdapter:
+        return adapter_for(jurisdiction)
 
     def healthz(self) -> Readiness:
         return Readiness(ok=True, checks=(("process", "ok"),))
@@ -1050,13 +1750,18 @@ class LocalService:
         checks.append(("transition_dir", "configured" if self._reader is not None else "not_configured"))
         checks.append(("state_runtime", "available"))
         checks.append(("runtime_cache", f"{self._runtime_cache.size}/{self._runtime_cache.capacity}"))
+        checks.append(("pit_cache", f"{self._pit_cache.size}/{self._pit_cache.capacity}"))
         return Readiness(ok=True, checks=tuple(checks))
 
     def capabilities(self) -> CapabilitiesResult:
+        jurisdictions = supported_jurisdictions()
+        languages = tuple(
+            sorted({lang for j in jurisdictions for lang in adapter_for(j).language_codes()})
+        )
         return CapabilitiesResult(
             api_version="v1",
-            jurisdiction="fi",
-            languages=("fi",),
+            jurisdictions=jurisdictions,
+            languages=languages,
             selection_profiles=("lawvm.selection.governing_text.v1", "lawvm.selection.in_force_text.v1"),
             operations=(
                 ("resolve", domain.MATURITY_STABLE),
@@ -1067,6 +1772,15 @@ class LocalService:
                 ("structure", domain.MATURITY_PREVIEW),
                 ("compare", domain.MATURITY_PREVIEW),
                 ("documents", domain.MATURITY_PREVIEW),
+                ("document_source", domain.MATURITY_PREVIEW),
+                ("document_pit", domain.MATURITY_PREVIEW),
+                ("document_flat", domain.MATURITY_PREVIEW),
+                ("document_node", domain.MATURITY_PREVIEW),
+                ("provision_text", domain.MATURITY_PREVIEW),
+                ("provision_history", domain.MATURITY_PREVIEW),
+                ("work_versions", domain.MATURITY_PREVIEW),
+                ("akn_source", domain.MATURITY_PREVIEW),
+                ("akn_pit", domain.MATURITY_PREVIEW),
                 ("effects", domain.MATURITY_PREVIEW),
                 ("effect_sets", domain.MATURITY_PREVIEW),
                 ("search", domain.MATURITY_PREVIEW),
@@ -1105,18 +1819,623 @@ class LocalService:
             raise WorkNotFoundError(query.statute_id, "transition_dir not configured")
         return self._reader.provision_timeline(query.statute_id, query.provision)
 
-    def work(self, statute_id: str, jurisdiction: str = "fi") -> WorkSummary | None:
+    def work(self, statute_id: str, jurisdiction: str) -> WorkSummary | None:
         if self._reader is None:
             return None
+        adapter = self._adapter(jurisdiction)
+        canonical = adapter.canonical_work_id(statute_id)
         try:
-            return self._reader.work_summary(statute_id)
+            summary = self._reader.work_summary(canonical)
         except WorkNotFoundError:
             return None
+        engine = adapter.engine_work_id(statute_id)
+        languages = self._source_for(jurisdiction).languages(engine)
+        return replace(summary, languages=languages)
+
+    def document(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+    ) -> DocumentResult:
+        language = normalize_language(language)
+        as_of, query_type, territory = self._normalize_pit_selector(as_of, query_type, territory)
+        adapter = self._adapter(jurisdiction)
+        if language not in adapter.language_codes():
+            raise QueryValidationError(f"language {language!r} is not supported for jurisdiction {jurisdiction!r}")
+        canonical = adapter.canonical_work_id(work_id)
+        engine = adapter.engine_work_id(work_id)
+        if as_of is not None:
+            tree = self._pit_tree(
+                engine,
+                jurisdiction=jurisdiction,
+                language=language,
+                as_of=as_of,
+                query_type=query_type,
+                territory=territory,
+            )
+            return DocumentResult(
+                work_id=canonical,
+                jurisdiction=jurisdiction,
+                language=language,
+                title=self._work_title(canonical, jurisdiction),
+                node_kinds=tuple(sorted(_collect_node_kinds(tree))),
+                tree=_annotate_tree(tree),
+                source=f"lawvm://replay/{canonical}",
+                best_effort=True,
+                as_of=as_of,
+                query_type=query_type,
+                territory=territory,
+            )
+        source = self._source_for(jurisdiction)
+        tree = source.tree(engine, language)
+        if tree is None:
+            raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
+        title = self._work_title(canonical, jurisdiction)
+        return DocumentResult(
+            work_id=canonical,
+            jurisdiction=jurisdiction,
+            language=language,
+            title=title,
+            node_kinds=tuple(sorted(_collect_node_kinds(tree))),
+            tree=_annotate_tree(tree),
+            source="official_source",
+            best_effort=True,
+            as_of=None,
+            query_type=query_type,
+            territory=territory,
+        )
+
+    def document_node(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        address: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+    ) -> DocumentNodeResult:
+        language = normalize_language(language)
+        as_of, query_type, territory = self._normalize_pit_selector(as_of, query_type, territory)
+        adapter = self._adapter(jurisdiction)
+        if language not in adapter.language_codes():
+            raise QueryValidationError(f"language {language!r} is not supported for jurisdiction {jurisdiction!r}")
+        canonical = adapter.canonical_work_id(work_id)
+        engine = adapter.engine_work_id(work_id)
+        if as_of is not None:
+            tree = self._pit_tree(
+                engine,
+                jurisdiction=jurisdiction,
+                language=language,
+                as_of=as_of,
+                query_type=query_type,
+                territory=territory,
+            )
+            source_uri = f"lawvm://replay/{canonical}"
+        else:
+            tree = self._source_for(jurisdiction).tree(engine, language)
+            source_uri = "official_source"
+        if tree is None:
+            raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
+        found = _find_subtree(_annotate_tree(tree), address)
+        return DocumentNodeResult(
+            work_id=canonical,
+            jurisdiction=jurisdiction,
+            language=language,
+            address=address,
+            found=found is not None,
+            node=dict(found) if found is not None else None,
+            source=source_uri,
+            as_of=as_of,
+            query_type=query_type,
+            territory=territory,
+        )
+
+    def flat_document(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+    ) -> FlatDocumentResult:
+        language = normalize_language(language)
+        as_of, query_type, territory = self._normalize_pit_selector(as_of, query_type, territory)
+        adapter = self._adapter(jurisdiction)
+        if language not in adapter.language_codes():
+            raise QueryValidationError(f"language {language!r} is not supported for jurisdiction {jurisdiction!r}")
+        canonical = adapter.canonical_work_id(work_id)
+        engine = adapter.engine_work_id(work_id)
+        if as_of is not None:
+            tree = self._pit_tree(
+                engine,
+                jurisdiction=jurisdiction,
+                language=language,
+                as_of=as_of,
+                query_type=query_type,
+                territory=territory,
+            )
+            return FlatDocumentResult(
+                work_id=canonical,
+                jurisdiction=jurisdiction,
+                language=language,
+                title=self._work_title(canonical, jurisdiction),
+                body=tuple(_flat_rows(tree)),
+                as_of=as_of,
+                source=f"lawvm://replay/{canonical}",
+                best_effort=True,
+                query_type=query_type,
+                territory=territory,
+            )
+        tree = self._source_for(jurisdiction).tree(engine, language)
+        if tree is None:
+            raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
+        return FlatDocumentResult(
+            work_id=canonical,
+            jurisdiction=jurisdiction,
+            language=language,
+            title=self._work_title(canonical, jurisdiction),
+            body=tuple(_flat_rows(tree)),
+            source="official_source",
+            best_effort=True,
+            as_of=None,
+            query_type=query_type,
+            territory=territory,
+        )
+
+    def provision_history(
+        self, work_id: str, *, jurisdiction: str, language: str, address: str
+    ) -> ProvisionHistoryResult:
+        language = normalize_language(language)
+        adapter = self._adapter(jurisdiction)
+        if language not in adapter.language_codes():
+            raise QueryValidationError(f"language {language!r} is not supported for jurisdiction {jurisdiction!r}")
+        canonical = adapter.canonical_work_id(work_id)
+        requested_address = address.strip()
+        resolved_address: str | None = None
+        if not requested_address:
+            raise QueryValidationError("address: must be non-empty")
+        # eId is the language-neutral selector exposed by the document tree.
+        # Resolve it once through the source tree, then ask the transition graph
+        # for the canonical address it owns.  A canonical address is retained
+        # as-is so historical/rekeyed nodes that are absent from the original
+        # source remain queryable through the graph.
+        engine = adapter.engine_work_id(work_id)
+        source_tree = self._source_for(jurisdiction).tree(engine, language)
+        if source_tree is not None:
+            selected = _find_subtree(_annotate_tree(source_tree), requested_address)
+            candidate = selected.get("address") if selected is not None else None
+            if isinstance(candidate, str) and candidate:
+                resolved_address = candidate
+        graph_address = resolved_address or requested_address
+        if self._reader is None:
+            return ProvisionHistoryResult(
+                work_id=canonical,
+                jurisdiction=jurisdiction,
+                language=language,
+                address=requested_address,
+                available=False,
+                note="no transition-graph export is configured",
+                resolved_address=resolved_address,
+            )
+        if language != adapter.default_language:
+            return ProvisionHistoryResult(
+                work_id=canonical,
+                jurisdiction=jurisdiction,
+                language=language,
+                address=requested_address,
+                available=False,
+                note="point-in-time history is only available in the default language",
+                resolved_address=resolved_address,
+            )
+        try:
+            versions = self._reader.provision_history(canonical, graph_address)
+        except WorkNotFoundError:
+            return ProvisionHistoryResult(
+                work_id=canonical,
+                jurisdiction=jurisdiction,
+                language=language,
+                address=requested_address,
+                available=False,
+                note="no transition-graph export for this work",
+                resolved_address=resolved_address,
+            )
+        return ProvisionHistoryResult(
+            work_id=canonical,
+            jurisdiction=jurisdiction,
+            language=language,
+            address=requested_address,
+            available=bool(versions),
+            versions=versions,
+            resolved_address=resolved_address or graph_address,
+        )
+
+    def _normalize_pit_selector(
+        self, as_of: str | None, query_type: str, territory: str | None
+    ) -> tuple[str | None, domain.QueryType, str | None]:
+        normalized_type = normalize_query_type(query_type)
+        normalized_territory = normalize_territory(territory)
+        if as_of is None:
+            if normalized_type != "governing" or normalized_territory is not None:
+                raise QueryValidationError(
+                    "query_type/territory require a PIT as_of date; source documents have no PIT selector"
+                )
+            return None, normalized_type, None
+        if not isinstance(as_of, str) or not as_of.strip():
+            raise QueryValidationError("as_of: must be YYYY-MM-DD")
+        value = as_of.strip()
+        try:
+            from datetime import date
+
+            date.fromisoformat(value)
+        except ValueError as exc:
+            raise QueryValidationError("as_of: must be YYYY-MM-DD") from exc
+        return value, normalized_type, normalized_territory
+
+    def _pit_materialization(
+        self,
+        engine: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        as_of: str,
+        query_type: str,
+        territory: str | None,
+    ) -> MaterializationResult:
+        """Replay one PIT selector once and retain its owned result in a bounded LRU."""
+        adapter = self._adapter(jurisdiction)
+        if jurisdiction != "fi":
+            raise QueryValidationError(
+                "consolidated PIT document surface is currently available only for jurisdiction 'fi'"
+            )
+        if language != adapter.default_language:
+            raise QueryValidationError(
+                f"consolidated PIT document surface currently supports only language {adapter.default_language!r}"
+            )
+        normalized_type = normalize_query_type(query_type)
+        normalized_territory = normalize_territory(territory)
+        key = "|".join(
+            (
+                self._release.release_id,
+                jurisdiction,
+                language,
+                engine,
+                as_of,
+                normalized_type,
+                normalized_territory or "*",
+            )
+        )
+        cached = self._pit_cache.get(key)
+        if cached is not None:
+            return cast(MaterializationResult, cached)
+        # The flight is per selector, so concurrent requests for the same
+        # statute/date/scope wait for one replay while unrelated selectors can
+        # still proceed under the global cold-compile slot.
+        with self._pit_cache.compile_flight(key):
+            cached = self._pit_cache.get(key)
+            if cached is not None:
+                return cast(MaterializationResult, cached)
+            runtime = self._runtime_for(engine)
+            from lawvm.core.timeline import materialize_pit_ex
+
+            materialized = materialize_pit_ex(
+                runtime.timelines,
+                as_of,
+                base=runtime.base,
+                query_type=normalized_type,
+                territory=normalized_territory,
+                migration_events=runtime.migration_events,
+            )
+            self._pit_cache.put(key, materialized)
+            self._pit_cache.note_compile()
+            return materialized
+
+    def _pit_tree(
+        self,
+        engine: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        as_of: str,
+        query_type: str = "governing",
+        territory: str | None = None,
+    ) -> Any:
+        """Replay-materialize the consolidated PIT IR body (fi default language)."""
+        materialized = self._pit_materialization(
+            engine,
+            jurisdiction=jurisdiction,
+            language=language,
+            as_of=as_of,
+            query_type=query_type,
+            territory=territory,
+        )
+        return materialized.statute.body
+
+    def akn_document(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+        diagnostic_mode: AknDiagnosticMode | None = None,
+    ) -> AknProjectionResult:
+        """Project either source XML or a replayed PIT state into AKN XML.
+
+        Source projection uses the adapter-owned parsed IR.  PIT projection
+        uses the cached replay runtime and core materialization directly; the
+        HTTP layer never replays or reparses XML.
+        """
+        language = normalize_language(language)
+        as_of, query_type, territory = self._normalize_pit_selector(as_of, query_type, territory)
+        adapter = self._adapter(jurisdiction)
+        if language not in adapter.language_codes():
+            raise QueryValidationError(f"language {language!r} is not supported for jurisdiction {jurisdiction!r}")
+        canonical = adapter.canonical_work_id(work_id)
+        engine = adapter.engine_work_id(work_id)
+        source = self._source_for(jurisdiction)
+        if as_of is None:
+            tree = source.tree(engine, language)
+            if tree is None:
+                raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
+            source_metadata = source.source_metadata(engine, language)
+            metadata = AknDocumentMetadata(
+                jurisdiction=jurisdiction,
+                language=language,
+                date_issued=source_metadata.date_issued,
+                date_published=source_metadata.date_published,
+                source_uri=source_metadata.source_uri,
+            )
+            return project_akn_statute(
+                IRStatute(statute_id=canonical, title=self._work_title(canonical, jurisdiction), body=tree),
+                metadata=metadata,
+                kind="source",
+                release_id=self._release.release_id,
+                diagnostic_mode=diagnostic_mode,
+                query_type=query_type,
+                territory=territory,
+            )
+
+        assert as_of is not None
+        materialized = self._pit_materialization(
+            engine,
+            jurisdiction=jurisdiction,
+            language=language,
+            as_of=as_of,
+            query_type=query_type,
+            territory=territory,
+        )
+        materialization_diagnostics = tuple(
+            AknProjectionDiagnostic(
+                code=f"AKN.PIT_{issue.rule_id}",
+                path="materialization",
+                detail=issue.message,
+                blocking=issue.blocking,
+            )
+            for issue in materialized.issues
+        )
+        lifecycle, lifecycle_diagnostics = _pit_lifecycle_events(
+            self._runtime_for(engine),
+            canonical=canonical,
+            engine_id=engine,
+            as_of=as_of,
+        )
+        materialized_metadata = AknDocumentMetadata(
+            jurisdiction=jurisdiction,
+            language=language,
+            date_issued=materialized.statute.metadata.get("dateIssued") if isinstance(materialized.statute.metadata.get("dateIssued"), str) else None,
+            date_published=materialized.statute.metadata.get("datePublished") if isinstance(materialized.statute.metadata.get("datePublished"), str) else None,
+            source_uri=f"lawvm://replay/{canonical}",
+        )
+        pit_statute = materialized.statute
+        if pit_statute.statute_id != canonical:
+            # Replay engines use the engine-oriented year/number id; the API
+            # projection must expose the jurisdiction-canonical work id and
+            # must do so by constructing a new immutable IR container, never
+            # by mutating the materializer's result.
+            pit_statute = IRStatute(
+                statute_id=canonical,
+                title=pit_statute.title,
+                body=pit_statute.body,
+                supplements=pit_statute.supplements,
+                metadata=pit_statute.metadata,
+            )
+        return project_akn_statute(
+            pit_statute,
+            metadata=materialized_metadata,
+            kind="pit",
+            as_of=as_of,
+            release_id=self._release.release_id,
+            diagnostics=materialization_diagnostics + lifecycle_diagnostics,
+            lifecycle=lifecycle,
+            diagnostic_mode=diagnostic_mode,
+            query_type=query_type,
+            territory=territory,
+        )
+
+    def provision_text(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        address: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+    ) -> ProvisionTextResult:
+        language = normalize_language(language)
+        as_of, query_type, territory = self._normalize_pit_selector(as_of, query_type, territory)
+        adapter = self._adapter(jurisdiction)
+        if language not in adapter.language_codes():
+            raise QueryValidationError(f"language {language!r} is not supported for jurisdiction {jurisdiction!r}")
+        canonical = adapter.canonical_work_id(work_id)
+        engine = adapter.engine_work_id(work_id)
+        address = address.strip()
+        if not address:
+            raise QueryValidationError("address: must be non-empty")
+        if as_of is not None:
+            tree = self._pit_tree(
+                engine,
+                jurisdiction=jurisdiction,
+                language=language,
+                as_of=as_of,
+                query_type=query_type,
+                territory=territory,
+            )
+            source_uri = f"lawvm://replay/{canonical}"
+        else:
+            tree = self._source_for(jurisdiction).tree(engine, language)
+            source_uri = "official_source"
+        if tree is None:
+            raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
+        text = _node_text_map(tree).get(address)
+        return ProvisionTextResult(
+            work_id=canonical,
+            jurisdiction=jurisdiction,
+            language=language,
+            address=address,
+            available=text is not None,
+            text=text or "",
+            source=source_uri,
+            as_of=as_of,
+            query_type=query_type,
+            territory=territory,
+        )
+
+    def work_versions(self, work_id: str, *, jurisdiction: str) -> WorkVersionsResult:
+        adapter = self._adapter(jurisdiction)
+        canonical = adapter.canonical_work_id(work_id)
+        engine = adapter.engine_work_id(work_id)
+        title = self._work_title(canonical, jurisdiction)
+        source = self._source_for(jurisdiction)
+        enactment, published = source.enactment_dates(engine)
+        languages = source.languages(engine)
+        snapshots = source.snapshots(engine)
+        versions: list[VersionInfo] = []
+        commencement: str | None = None
+        if self._reader is not None:
+            summary = self._reader.work_summary(canonical)
+            change_dates = summary.change_dates
+            if change_dates:
+                commencement = change_dates[0]
+            source_by_date = dict(self._reader.version_sources(canonical))
+            for index, date in enumerate(change_dates):
+                if index == 0:
+                    versions.append(VersionInfo(effective=date, kind="original", title=title))
+                    continue
+                sources = source_by_date.get(date, ())
+                # One VersionInfo per distinct amendment (a single act produces
+                # many per-subsection transition rows on the same date).
+                distinct: dict[str, str | None] = {}
+                for source_id, source_ref in sources:
+                    distinct.setdefault(source_id, source_ref)
+                if not distinct:
+                    versions.append(VersionInfo(effective=date, kind="amendment", source_id=None))
+                    continue
+                for source_id, source_ref in distinct.items():
+                    _kind, artifact_title, artifact_date = self._reader.artifact_meta(source_id)
+                    versions.append(
+                        VersionInfo(
+                            effective=date,
+                            kind="amendment",
+                            source_id=source_id,
+                            title=artifact_title,
+                            published_on=artifact_date or None,
+                            source_ref=source_ref,
+                        )
+                    )
+        else:
+            first_snapshot_date = next((s.date for s in snapshots if s.date), None)
+            commencement = first_snapshot_date or None
+        return WorkVersionsResult(
+            work_id=canonical,
+            jurisdiction=jurisdiction,
+            title=title,
+            enactment_date=enactment,
+            published=published,
+            commencement=commencement,
+            languages=languages,
+            versions=tuple(versions),
+            snapshots=snapshots,
+            best_effort=True,
+        )
+
+    def _work_title(self, canonical: str, jurisdiction: str = "fi") -> str:
+        adapter = self._adapter(jurisdiction)
+        if self._reader is not None:
+            try:
+                return self._reader.work_summary(canonical).title
+            except WorkNotFoundError:
+                pass
+        engine = adapter.engine_work_id(canonical)
+        xml = self._source_for(jurisdiction).source_xml(engine, adapter.default_language)
+        if xml:
+            import lxml.etree as ET
+
+            try:
+                root = ET.fromstring(xml)
+                title = root.find(".//{*}docTitle")
+                if title is not None and title.text:
+                    return title.text.strip()
+            except ValueError:
+                pass
+        return canonical
 
     def structure(self, query: StructureQuery) -> StructureResult:
         if self._reader is None:
             raise WorkNotFoundError(query.statute_id, "transition_dir not configured")
-        return self._reader.structure(query.statute_id, query.as_of)
+        # The transition export's display_nodes lane is the cheap governing
+        # structure projection.  Non-default PIT selectors must use the same
+        # replay-owned tree as document/flat/node surfaces; otherwise a
+        # territory or in-force request would silently receive governing data.
+        if query.query_type != "governing" or query.territory is not None:
+            as_of, query_type, territory = self._normalize_pit_selector(
+                query.as_of, query.query_type, query.territory
+            )
+            assert as_of is not None
+            adapter = self._adapter(query.jurisdiction)
+            canonical = adapter.canonical_work_id(query.statute_id)
+            tree = self._pit_tree(
+                adapter.engine_work_id(query.statute_id),
+                jurisdiction=query.jurisdiction,
+                language=adapter.default_language,
+                as_of=as_of,
+                query_type=query_type,
+                territory=territory,
+            )
+            rows = _flat_rows(tree)
+            return StructureResult(
+                statute_id=canonical,
+                as_of=as_of,
+                nodes=tuple(
+                    StructureNode(
+                        address=row.address,
+                        kind=row.kind,
+                        label=row.label,
+                        num=row.num,
+                        heading=row.heading,
+                    )
+                    for row in rows
+                ),
+                query_type=query_type,
+                territory=territory,
+            )
+        return replace(
+            self._reader.structure(query.statute_id, query.as_of),
+            query_type=query.query_type,
+            territory=query.territory,
+        )
 
     def compare(self, query: CompareQuery) -> CompareResult:
         if query.left.statute_id != query.right.statute_id:
@@ -1261,6 +2580,7 @@ class LocalService:
 
     def stats(self) -> dict[str, object]:
         cache_stats = self._runtime_cache.stats_snapshot()
+        pit_stats = self._pit_cache.stats_snapshot()
         return {
             "runtime_cache": {
                 "hits": cache_stats["hits"],
@@ -1268,6 +2588,13 @@ class LocalService:
                 "compiles": cache_stats["compiles"],
                 "size": self._runtime_cache.size,
                 "capacity": self._runtime_cache.capacity,
+            },
+            "pit_cache": {
+                "hits": pit_stats["hits"],
+                "misses": pit_stats["misses"],
+                "materializations": pit_stats["compiles"],
+                "size": self._pit_cache.size,
+                "capacity": self._pit_cache.capacity,
             },
             "release": self._release.release_id,
         }
@@ -1339,18 +2666,7 @@ class LocalService:
         query_type: str,
         territory: str | None,
     ) -> Mapping[str, object]:
-        runtime = self._runtime_cache.get(engine_id)
-        if runtime is None:
-            # Single-flight: waiters reuse the runtime the first caller compiles.
-            with self._runtime_cache.compile_flight(engine_id):
-                runtime = self._runtime_cache.get(engine_id)
-                if runtime is None:
-                    with self._cold_compile_slot:
-                        from lawvm.provision_state import compile_provision_state_runtime
-
-                        runtime = compile_provision_state_runtime(statute_id=engine_id)
-                        self._runtime_cache.put(engine_id, runtime)
-                        self._runtime_cache.note_compile()
+        runtime = self._runtime_for(engine_id)
         return runtime.resolve(
             provision=provision,
             as_of=as_of,
@@ -1358,6 +2674,25 @@ class LocalService:
             query_type=query_type,
             territory=territory,
         )
+
+    def _runtime_for(self, engine_id: str) -> Any:
+        # Release identity is part of the cache/flight key: a mutable dev
+        # service may rotate its data snapshot without allowing an old runtime
+        # to answer a new release's query.
+        cache_key = f"{self._release.release_id}|{engine_id}"
+        runtime = self._runtime_cache.get(cache_key)
+        if runtime is None:
+            # Single-flight: waiters reuse the runtime the first caller compiles.
+            with self._runtime_cache.compile_flight(cache_key):
+                runtime = self._runtime_cache.get(cache_key)
+                if runtime is None:
+                    with self._cold_compile_slot:
+                        from lawvm.provision_state import compile_provision_state_runtime
+
+                        runtime = compile_provision_state_runtime(statute_id=engine_id)
+                        self._runtime_cache.put(cache_key, runtime)
+                        self._runtime_cache.note_compile()
+        return runtime
 
     def _resolve_reference(self, reference: str, *, jurisdiction: str, work: str | None) -> ResolvedRef:
         from lawvm.finland.statute_id import split_year_num

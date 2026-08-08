@@ -453,6 +453,41 @@ def _fi_label_postprocessor(tag: str, norm: str) -> str:
     return norm
 
 
+def _sv_label_postprocessor(tag: str, norm: str) -> str:
+    """Mirror of :func:`_fi_label_postprocessor` for Swedish structural keywords.
+
+    Swedish AKN XML encodes the structural keyword directly inside the <num>
+    element: chapter 3 is ``<num>3 Kap.</num>``, part 2 is
+    ``<num>II AVDELNINGEN.</num>``.  After ``_norm_num`` these become
+    ``"3kap."`` and ``"iiavdelningen."``.  The suffixes must be removed so that
+    document addresses use only the numeric label (``"3"``, ``"2"``), mirroring
+    the Finnish canonical form (``chapter:3``, ``part:2``).
+
+    Roman numeral chapter/part labels (``"I Kap."`` → ``"ikap."``) are converted
+    to Arabic after suffix stripping so they match the fi canonical form and
+    oracle labels.
+
+    Passed as ``label_postprocessor`` to ``xml_to_ir_node`` for Swedish statute
+    XML in the multilingual document surface.
+    """
+    # Strip trailing punctuation FIRST, mirroring the Finnish normalizer: the
+    # punctuation is not a legal coordinate.
+    if tag in ("section", "chapter", "part"):
+        norm = norm.rstrip(".,:*")
+    if tag == "chapter":
+        norm = norm.removesuffix("kap")
+    elif tag == "part":
+        # "avdelningen" (definite) before "avdelning" (indefinite) — the longer
+        # form first, mirroring the fi "osasto" before "osa" ordering.
+        norm = norm.removesuffix("avdelningen")
+        norm = norm.removesuffix("avdelning")
+    if tag in ("chapter", "part"):
+        arabic = _roman_label_to_arabic(norm)
+        if arabic is not None:
+            norm = arabic
+    return norm
+
+
 @functools.lru_cache(maxsize=8192)
 def _expand_section_range_tuple(section: str) -> tuple[str, ...]:
     """Expand a Finnish section range like ``'12―14'`` → ``['12', '13', '14']``.

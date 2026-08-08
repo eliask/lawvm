@@ -20,7 +20,7 @@ import hashlib
 import json
 from dataclasses import dataclass, is_dataclass
 from datetime import datetime, timezone
-from typing import Any, Mapping, Union, cast
+from typing import Any, Literal, Mapping, Union, cast
 
 JsonValue = Union[str, int, float, bool, None, "list[JsonValue]", "dict[str, JsonValue]"]
 
@@ -50,6 +50,27 @@ DETAIL_SUMMARY = "summary"
 DETAIL_STANDARD = "standard"
 DETAIL_AUDIT = "audit"
 DETAIL_LEVELS: frozenset[str] = frozenset({DETAIL_SUMMARY, DETAIL_STANDARD, DETAIL_AUDIT})
+
+# A PIT selector is shared by state, document, structure, and projection
+# surfaces.  Keeping this vocabulary in the domain layer prevents one HTTP
+# route from silently accepting a selector that another route interprets
+# differently.
+QueryType = Literal["governing", "in_force"]
+PIT_QUERY_TYPES: frozenset[str] = frozenset({"governing", "in_force"})
+
+
+def normalize_query_type(value: object) -> QueryType:
+    if not isinstance(value, str) or value not in PIT_QUERY_TYPES:
+        raise QueryValidationError("query_type: must be 'governing' or 'in_force'")
+    return cast(QueryType, value)
+
+
+def normalize_territory(value: object) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise QueryValidationError("territory: must be a non-empty string when supplied")
+    return value.strip()
 
 
 def normalize_detail(requested: object) -> str:
@@ -140,8 +161,8 @@ class Readiness:
 @dataclass(frozen=True, slots=True)
 class CapabilitiesResult:
     api_version: str
-    jurisdiction: str
-    languages: tuple[str, ...]
+    jurisdictions: tuple[str, ...]  # adapters registered
+    languages: tuple[str, ...]  # union of language codes across jurisdictions
     selection_profiles: tuple[str, ...]
     operations: tuple[tuple[str, str], ...]  # (operation, maturity)
 
@@ -200,7 +221,7 @@ class StateQuery:
     provision: str  # LegalAddress string, e.g. "chapter:3/section:1"
     as_of: str  # YYYY-MM-DD
     jurisdiction: str = "fi"
-    query_type: str = "governing"
+    query_type: QueryType = "governing"
     territory: str | None = None
     include_ir: bool = False
     detail: str = DETAIL_STANDARD
@@ -221,13 +242,8 @@ class StateQuery:
             raise QueryValidationError("as_of: must be YYYY-MM-DD")
         jurisdiction = d.get("jurisdiction", "fi")
         jurisdiction = _check_type("jurisdiction", jurisdiction, str)
-        query_type = d.get("query_type", "governing")
-        query_type = _check_type("query_type", query_type, str)
-        if query_type not in {"governing", "in_force"}:
-            raise QueryValidationError(f"query_type: must be 'governing' or 'in_force', got {query_type!r}")
-        territory = d.get("territory")
-        if territory is not None:
-            territory = _check_type("territory", territory, str)
+        query_type = normalize_query_type(d.get("query_type", "governing"))
+        territory = normalize_territory(d.get("territory"))
         include_ir = d.get("include_ir", False)
         include_ir = _check_type("include_ir", include_ir, bool)
         detail = normalize_detail(d.get("detail", DETAIL_STANDARD))
@@ -236,8 +252,8 @@ class StateQuery:
             provision=str(provision).strip(),
             as_of=str(as_of).strip(),
             jurisdiction=str(jurisdiction),
-            query_type=str(query_type),
-            territory=str(territory) if territory else None,
+            query_type=query_type,
+            territory=territory,
             include_ir=bool(include_ir),
             detail=detail,
         )
@@ -311,6 +327,7 @@ class TimelineVersion:
     action: str | None = None
     source_id: str | None = None
     source_ref: str | None = None
+    transition_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -331,6 +348,7 @@ class WorkSummary:
     change_dates: tuple[str, ...]
     current_url: str = ""
     amendment_url: str = ""
+    languages: tuple[str, ...] = ()  # language codes with a source XML in the archive
 
 
 # ---------------------------------------------------------------------------
@@ -370,6 +388,8 @@ class StructureQuery:
     statute_id: str
     as_of: str  # YYYY-MM-DD
     jurisdiction: str = "fi"
+    query_type: QueryType = "governing"
+    territory: str | None = None
 
     @classmethod
     def from_dict(cls, d: Mapping[str, object]) -> "StructureQuery":
@@ -380,7 +400,15 @@ class StructureQuery:
         if not _is_iso_date(as_of):
             raise QueryValidationError("as_of: must be YYYY-MM-DD")
         jurisdiction = _check_type("jurisdiction", d.get("jurisdiction", "fi"), str)
-        return cls(statute_id=statute_id.strip(), as_of=as_of.strip(), jurisdiction=jurisdiction)
+        query_type = normalize_query_type(d.get("query_type", "governing"))
+        territory = normalize_territory(d.get("territory"))
+        return cls(
+            statute_id=statute_id.strip(),
+            as_of=as_of.strip(),
+            jurisdiction=jurisdiction,
+            query_type=query_type,
+            territory=territory,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -397,6 +425,8 @@ class StructureResult:
     statute_id: str
     as_of: str
     nodes: tuple[StructureNode, ...]
+    query_type: QueryType = "governing"
+    territory: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -410,7 +440,7 @@ class StateSelector:
     provision: str
     as_of: str
     jurisdiction: str = "fi"
-    query_type: str = "governing"
+    query_type: QueryType = "governing"
     territory: str | None = None
 
     @classmethod
@@ -705,3 +735,187 @@ class ExportArtifact:
 @dataclass(frozen=True, slots=True)
 class ExportsResult:
     artifacts: tuple[ExportArtifact, ...]
+
+
+# ---------------------------------------------------------------------------
+# Jurisdiction-neutral document model — multilingual source trees, provision
+# text by language, and a version/date inventory. Nothing here is fi-specific:
+# ``jurisdiction`` is an explicit field, ``language`` is an open code, and the
+# AKN-derived dates use LawVM's canonical vocabulary (enactment_date =
+# FRBRWork dateIssued, published = datePublished, commencement = first
+# effective date).
+# ---------------------------------------------------------------------------
+
+
+def normalize_language(lang: object) -> str:
+    """Validate an open BCP-47-ish language code (e.g. ``fi``, ``sv``, ``en``)."""
+    if not isinstance(lang, str):
+        raise QueryValidationError("language: must be a language code string")
+    value = lang.strip().lower()
+    if not value or len(value) > 8 or not value.replace("-", "").isalnum():
+        raise QueryValidationError(f"language: invalid code {lang!r}")
+    return value
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentResult:
+    work_id: str
+    jurisdiction: str
+    language: str  # served language code
+    title: str
+    node_kinds: tuple[str, ...]  # distinct structural kinds present
+    tree: Mapping[str, object]  # enriched node tree: kind/label/num/text/eId/address/children
+    source: str = "official_source"
+    best_effort: bool = True
+    as_of: str | None = None
+    query_type: QueryType = "governing"
+    territory: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ProvisionTextResult:
+    work_id: str
+    jurisdiction: str
+    language: str
+    address: str
+    available: bool
+    text: str = ""
+    source: str = "official_source"
+    as_of: str | None = None
+    query_type: QueryType = "governing"
+    territory: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SnapshotInfo:
+    id: str  # consolidated snapshot id, e.g. "fin@20230701"
+    language: str
+    date: str | None  # best-effort YYYY-MM-DD parse; None when opaque
+
+
+@dataclass(frozen=True, slots=True)
+class VersionInfo:
+    effective: str  # commencement date of this version
+    kind: str  # original | amendment
+    source_id: str | None = None
+    title: str | None = None
+    published_on: str | None = None
+    source_ref: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class WorkVersionsResult:
+    work_id: str
+    jurisdiction: str
+    title: str
+    enactment_date: str | None  # FRBRWork dateIssued (annettu)
+    published: str | None  # datePublished
+    commencement: str | None  # first effective date (voimaantulo)
+    languages: tuple[str, ...]  # language codes with a source XML in the archive
+    versions: tuple[VersionInfo, ...]
+    snapshots: tuple[SnapshotInfo, ...]  # official consolidated PIT snapshots available
+    best_effort: bool = True
+
+
+# Document format vocabulary for ``GET /v1/works/{id}/document``.
+DOCUMENT_FORMAT_TREE = "tree"
+DOCUMENT_FORMAT_FLAT = "flat"
+DOCUMENT_FORMAT_JSON = "json"
+DOCUMENT_FORMAT_AKN = "akn"
+DOCUMENT_FORMAT_XML = "xml"
+DocumentFormat = Literal["json", "tree", "flat", "akn", "xml"]
+DOCUMENT_FORMATS: frozenset[str] = frozenset(
+    {
+        DOCUMENT_FORMAT_JSON,
+        DOCUMENT_FORMAT_TREE,
+        DOCUMENT_FORMAT_FLAT,
+        DOCUMENT_FORMAT_AKN,
+        DOCUMENT_FORMAT_XML,
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class FlatDocumentRow:
+    """One addressed node in the flat document projection.
+
+    ``content`` is the node's OWN prose (intro/paragraphs inside its
+    ``content`` subtree); addressed children are separate rows, so the flat
+    projection is the loadable/indexable shape of the same tree.
+    """
+
+    address: str
+    kind: str
+    label: str
+    num: str
+    heading: str
+    eId: str | None = None
+    content: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class FlatDocumentResult:
+    work_id: str
+    jurisdiction: str
+    language: str
+    title: str
+    body: tuple[FlatDocumentRow, ...]
+    as_of: str | None = None
+    source: str = "official_source"
+    best_effort: bool = True
+    query_type: QueryType = "governing"
+    territory: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentNodeResult:
+    """A subtree selected by address (or eId) inside a document tree.
+
+    ``found`` is a typed 200 outcome: an unknown address returns ``found:
+    False`` with no node, never an HTTP 404.
+    """
+
+    work_id: str
+    jurisdiction: str
+    language: str
+    address: str
+    found: bool
+    node: Mapping[str, object] | None = None
+    source: str = "official_source"
+    as_of: str | None = None
+    query_type: QueryType = "governing"
+    territory: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ProvisionHistoryVersion:
+    """One point-in-time version of a provision, with its rendered content.
+
+    ``content_available`` is separate from ``content``: a version whose blob is
+    absent from the export reports ``content_available: False`` (honest
+    residual), never a fake empty text.
+    """
+
+    effective: str
+    expires: str | None
+    content: str
+    content_available: bool
+    content_hash: str | None = None
+    action: str | None = None
+    source_id: str | None = None
+    source_title: str | None = None
+    published_on: str | None = None
+    source_ref: str | None = None
+    transition_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ProvisionHistoryResult:
+    work_id: str
+    jurisdiction: str
+    language: str
+    address: str
+    available: bool  # False when the requested language/export has no PIT trail
+    versions: tuple[ProvisionHistoryVersion, ...] = ()
+    note: str = ""
+    resolved_address: str | None = None

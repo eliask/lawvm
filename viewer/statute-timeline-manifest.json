@@ -38,5 +38,29 @@
     "change_count": 40,
     "lang": "fi",
     "jurisdiction": "fi"
+  },
+  {
+    "statute_id": "9/2023",
+    "title": "Luonnonsuojelulaki",
+    "db": "data/9-2023.db",
+    "change_count": 5,
+    "lang": "fi",
+    "jurisdiction": "fi"
+  },
+  {
+    "statute_id": "1087/2013",
+    "title": "Laki metsätuhojen torjunnasta",
+    "db": "data/1087-2013.db",
+    "change_count": 10,
+    "lang": "fi",
+    "jurisdiction": "fi"
+  },
+  {
+    "statute_id": "71/2023",
+    "title": "Laki metsätalouden määräaikaisesta kannustejärjestelmästä",
+    "db": "data/71-2023.db",
+    "change_count": 5,
+    "lang": "fi",
+    "jurisdiction": "fi"
   }
 ]

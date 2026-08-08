@@ -2295,3 +2295,18 @@ def test_production_ingest_clean_statute_has_empty_metadata() -> None:
 
     ctx = StatuteContext.from_xml(xml)
     assert dict(ctx.ingest_metadata) == {}
+
+
+def test_sv_label_postprocessor_mirrors_fi_for_swedish_keywords() -> None:
+    from lawvm.finland.helpers import _sv_label_postprocessor
+
+    assert _sv_label_postprocessor("chapter", "1kap.") == "1"
+    assert _sv_label_postprocessor("chapter", "ikap.") == "1"  # roman I
+    assert _sv_label_postprocessor("chapter", "xkap.") == "10"  # roman X
+    assert _sv_label_postprocessor("part", "iavdelningen.") == "1"  # I avdelningen
+    assert _sv_label_postprocessor("part", "iiavdelningen.") == "2"  # II avdelningen
+    assert _sv_label_postprocessor("part", "2avdelning") == "2"  # indefinite form
+    assert _sv_label_postprocessor("section", "2.") == "2"  # trailing dot
+    # non-structural labels pass through untouched
+    assert _sv_label_postprocessor("subsection", "1") == "1"
+    assert _sv_label_postprocessor("paragraph", "1)") == "1)"

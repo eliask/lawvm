@@ -12,21 +12,41 @@ are deferred to a later iteration.
 
 from __future__ import annotations
 
-from typing import Any
+import hashlib
+from collections.abc import Mapping
+from typing import Any, Literal, cast
 
 from lawvm.api.domain import (
     BatchItem,
     CapabilitiesResult,
+    DocumentNodeResult,
+    DocumentResult,
+    FlatDocumentResult,
+    FlatDocumentRow,
     Readiness,
     ReleaseIdentity,
     ResolveQuery,
     ResolveResult,
+    ProvisionHistoryResult,
+    ProvisionHistoryVersion,
+    ProvisionTextResult,
+    SnapshotInfo,
     StateQuery,
     StateResult,
     TimelineQuery,
     TimelineResult,
+    VersionInfo,
     WorkSummary,
+    WorkVersionsResult,
+    QueryType,
     to_jsonable,
+)
+from lawvm.core.akn_projection import (
+    AKN_NS,
+    LAWVM_AKN_NS,
+    AknDiagnosticMode,
+    AknProjectionDiagnostic,
+    AknProjectionResult,
 )
 
 
@@ -35,6 +55,190 @@ def _path_statute_id(statute_id: str) -> str:
     from lawvm.finland.statute_id import canonical_statute_id
 
     return canonical_statute_id(statute_id).replace("/", "-")
+
+
+def _payload_mapping(value: object) -> Mapping[str, object]:
+    return cast(Mapping[str, object], value) if isinstance(value, Mapping) else {}
+
+
+def _str_or_none(value: object) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _str_value(value: object, fallback: str = "") -> str:
+    return value if isinstance(value, str) else fallback
+
+
+def _str_tuple(value: object) -> tuple[str, ...]:
+    if not isinstance(value, (list, tuple)):
+        return ()
+    return tuple(item for item in value if isinstance(item, str))
+
+
+def _query_type(value: object) -> QueryType:
+    if value in {"governing", "in_force"}:
+        return cast(QueryType, value)
+    raise ValueError(f"remote response had an invalid query_type: {value!r}")
+
+
+def _document_result(data: object, *, work_id: str, jurisdiction: str, language: str) -> DocumentResult:
+    value = _payload_mapping(data)
+    tree = _payload_mapping(value.get("tree"))
+    return DocumentResult(
+        work_id=_str_value(value.get("work_id"), work_id),
+        jurisdiction=_str_value(value.get("jurisdiction"), jurisdiction),
+        language=_str_value(value.get("language"), language),
+        title=_str_value(value.get("title")),
+        node_kinds=_str_tuple(value.get("node_kinds")),
+        tree=tree,
+        source=str(value.get("source") or "official_source"),
+        best_effort=bool(value.get("best_effort", True)),
+        as_of=_str_or_none(value.get("as_of")),
+        query_type=_query_type(value.get("query_type") or "governing"),
+        territory=_str_or_none(value.get("territory")),
+    )
+
+
+def _flat_document_result(data: object, *, work_id: str, jurisdiction: str, language: str) -> FlatDocumentResult:
+    value = _payload_mapping(data)
+    rows: list[FlatDocumentRow] = []
+    raw_body = value.get("body")
+    if isinstance(raw_body, list):
+        for raw_row in raw_body:
+            row = _payload_mapping(raw_row)
+            rows.append(
+                FlatDocumentRow(
+                    address=_str_value(row.get("address")),
+                    kind=_str_value(row.get("kind")),
+                    label=_str_value(row.get("label")),
+                    num=_str_value(row.get("num")),
+                    heading=_str_value(row.get("heading")),
+                    eId=_str_or_none(row.get("eId")),
+                    content=_str_value(row.get("content")),
+                )
+            )
+    return FlatDocumentResult(
+        work_id=_str_value(value.get("work_id"), work_id),
+        jurisdiction=_str_value(value.get("jurisdiction"), jurisdiction),
+        language=_str_value(value.get("language"), language),
+        title=_str_value(value.get("title")),
+        body=tuple(rows),
+        as_of=_str_or_none(value.get("as_of")),
+        source=_str_value(value.get("source"), "official_source"),
+        best_effort=bool(value.get("best_effort", True)),
+        query_type=_query_type(value.get("query_type") or "governing"),
+        territory=_str_or_none(value.get("territory")),
+    )
+
+
+def _document_node_result(data: object, *, work_id: str, jurisdiction: str, language: str, address: str) -> DocumentNodeResult:
+    value = _payload_mapping(data)
+    node_value = value.get("node")
+    return DocumentNodeResult(
+        work_id=_str_value(value.get("work_id"), work_id),
+        jurisdiction=_str_value(value.get("jurisdiction"), jurisdiction),
+        language=_str_value(value.get("language"), language),
+        address=_str_value(value.get("address"), address),
+        found=bool(value.get("found")),
+        node=_payload_mapping(node_value) if isinstance(node_value, Mapping) else None,
+        source=_str_value(value.get("source"), "official_source"),
+        as_of=_str_or_none(value.get("as_of")),
+        query_type=_query_type(value.get("query_type") or "governing"),
+        territory=_str_or_none(value.get("territory")),
+    )
+
+
+def _provision_text_result(data: object, *, work_id: str, jurisdiction: str, language: str, address: str) -> ProvisionTextResult:
+    value = _payload_mapping(data)
+    return ProvisionTextResult(
+        work_id=_str_value(value.get("work_id"), work_id),
+        jurisdiction=_str_value(value.get("jurisdiction"), jurisdiction),
+        language=_str_value(value.get("language"), language),
+        address=_str_value(value.get("address"), address),
+        available=bool(value.get("available")),
+        text=_str_value(value.get("text")),
+        source=_str_value(value.get("source"), "official_source"),
+        as_of=_str_or_none(value.get("as_of")),
+        query_type=_query_type(value.get("query_type") or "governing"),
+        territory=_str_or_none(value.get("territory")),
+    )
+
+
+def _provision_history_result(data: object, *, work_id: str, jurisdiction: str, language: str, address: str) -> ProvisionHistoryResult:
+    value = _payload_mapping(data)
+    versions: list[ProvisionHistoryVersion] = []
+    raw_versions = value.get("versions")
+    if isinstance(raw_versions, list):
+        for raw_version in raw_versions:
+            version = _payload_mapping(raw_version)
+            versions.append(
+                ProvisionHistoryVersion(
+                    effective=_str_value(version.get("effective")),
+                    expires=_str_or_none(version.get("expires")),
+                    content=_str_value(version.get("content")),
+                    content_available=bool(version.get("content_available")),
+                    content_hash=_str_or_none(version.get("content_hash")),
+                    action=_str_or_none(version.get("action")),
+                    source_id=_str_or_none(version.get("source_id")),
+                    source_title=_str_or_none(version.get("source_title")),
+                    published_on=_str_or_none(version.get("published_on")),
+                    source_ref=_str_or_none(version.get("source_ref")),
+                    transition_id=_str_or_none(version.get("transition_id")),
+                )
+            )
+    return ProvisionHistoryResult(
+        work_id=_str_value(value.get("work_id"), work_id),
+        jurisdiction=_str_value(value.get("jurisdiction"), jurisdiction),
+        language=_str_value(value.get("language"), language),
+        address=_str_value(value.get("address"), address),
+        available=bool(value.get("available")),
+        versions=tuple(versions),
+        note=_str_value(value.get("note")),
+        resolved_address=_str_or_none(value.get("resolved_address")),
+    )
+
+
+def _work_versions_result(data: object, *, work_id: str, jurisdiction: str) -> WorkVersionsResult:
+    value = _payload_mapping(data)
+    versions: list[VersionInfo] = []
+    raw_versions = value.get("versions")
+    if isinstance(raw_versions, list):
+        for raw_version in raw_versions:
+            version = _payload_mapping(raw_version)
+            versions.append(
+                VersionInfo(
+                    effective=_str_value(version.get("effective")),
+                    kind=_str_value(version.get("kind")),
+                    source_id=_str_or_none(version.get("source_id")),
+                    title=_str_or_none(version.get("title")),
+                    published_on=_str_or_none(version.get("published_on")),
+                    source_ref=_str_or_none(version.get("source_ref")),
+                )
+            )
+    snapshots: list[SnapshotInfo] = []
+    raw_snapshots = value.get("snapshots")
+    if isinstance(raw_snapshots, list):
+        for raw_snapshot in raw_snapshots:
+            snapshot = _payload_mapping(raw_snapshot)
+            snapshots.append(
+                SnapshotInfo(
+                    id=_str_value(snapshot.get("id")),
+                    language=_str_value(snapshot.get("language")),
+                    date=_str_or_none(snapshot.get("date")),
+                )
+            )
+    return WorkVersionsResult(
+        work_id=_str_value(value.get("work_id"), work_id),
+        jurisdiction=_str_value(value.get("jurisdiction"), jurisdiction),
+        title=_str_value(value.get("title")),
+        enactment_date=_str_or_none(value.get("enactment_date")),
+        published=_str_or_none(value.get("published")),
+        commencement=_str_or_none(value.get("commencement")),
+        languages=_str_tuple(value.get("languages")),
+        versions=tuple(versions),
+        snapshots=tuple(snapshots),
+        best_effort=bool(value.get("best_effort", True)),
+    )
 
 
 class RemoteServiceError(RuntimeError):
@@ -50,7 +254,7 @@ class RemoteServiceError(RuntimeError):
 class RemoteService:
     """LawVMService over HTTP (same wire data as LocalService)."""
 
-    def __init__(self, base_url: str, *, timeout: float = 30.0, transport: Any = None) -> None:
+    def __init__(self, base_url: str, *, timeout: float = 300.0, transport: Any = None) -> None:
         import httpx
 
         self._base_url = base_url.rstrip("/")
@@ -88,7 +292,7 @@ class RemoteService:
         data = payload["data"]
         return CapabilitiesResult(
             api_version=str(data.get("api_version") or "v1"),
-            jurisdiction=str(data.get("jurisdiction") or ""),
+            jurisdictions=tuple(str(x) for x in data.get("jurisdictions") or ()),
             languages=tuple(str(x) for x in data.get("languages") or ()),
             selection_profiles=tuple(str(x) for x in data.get("selection_profiles") or ()),
             operations=tuple((str(o), str(m)) for o, m in data.get("operations") or ()),
@@ -160,6 +364,7 @@ class RemoteService:
                 action=v.get("action"),
                 source_id=v.get("source_id"),
                 source_ref=v.get("source_ref"),
+                transition_id=v.get("transition_id"),
             )
             for v in data.get("versions") or ()
         )
@@ -171,9 +376,9 @@ class RemoteService:
             derived=bool(data.get("derived", True)),
         )
 
-    def work(self, statute_id: str, jurisdiction: str = "fi") -> WorkSummary | None:
+    def work(self, statute_id: str, jurisdiction: str) -> WorkSummary | None:
         try:
-            payload = self._get(f"/v1/works/{_path_statute_id(statute_id)}")
+            payload = self._get(f"/v1/works/{_path_statute_id(statute_id)}", params={"jurisdiction": jurisdiction})
         except RemoteServiceError as exc:
             if exc.status_code == 404:
                 return None
@@ -243,3 +448,215 @@ class RemoteService:
 
     def exports(self) -> dict[str, Any]:
         return self._get("/v1/exports")["data"]
+
+    # -- jurisdiction-neutral multilingual document surface ------------------
+
+    def document(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, str] = {"jurisdiction": jurisdiction, "language": language}
+        if as_of:
+            params["as_of"] = as_of
+            params["projection"] = "pit"
+        if query_type != "governing":
+            params["query_type"] = query_type
+        if territory:
+            params["territory"] = territory
+        return self._get(
+            f"/v1/works/{_path_statute_id(work_id)}/document",
+            params=params,
+        )["data"]
+
+    def document_node(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        address: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, str] = {
+            "jurisdiction": jurisdiction,
+            "language": language,
+            "address": address,
+        }
+        if as_of:
+            params["as_of"] = as_of
+            params["projection"] = "pit"
+        if query_type != "governing":
+            params["query_type"] = query_type
+        if territory:
+            params["territory"] = territory
+        return self._get(
+            f"/v1/works/{_path_statute_id(work_id)}/document",
+            params=params,
+        )["data"]
+
+    def flat_document(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, str] = {"jurisdiction": jurisdiction, "language": language, "format": "flat"}
+        if as_of:
+            params["as_of"] = as_of
+            params["projection"] = "pit"
+        if query_type != "governing":
+            params["query_type"] = query_type
+        if territory:
+            params["territory"] = territory
+        return self._get(
+            f"/v1/works/{_path_statute_id(work_id)}/document",
+            params=params,
+        )["data"]
+
+    def provision_history(
+        self, work_id: str, *, jurisdiction: str, language: str, address: str
+    ) -> dict[str, Any]:
+        return self._post(
+            f"/v1/works/{_path_statute_id(work_id)}/provisions/history",
+            {"jurisdiction": jurisdiction, "language": language, "address": address},
+        )["data"]
+
+    def akn_document(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+        diagnostic_mode: AknDiagnosticMode | None = None,
+    ) -> AknProjectionResult:
+        """Fetch the negotiated AKN source/PIT representation."""
+        if diagnostic_mode not in {None, "all"}:
+            raise ValueError(f"unsupported AKN diagnostic mode: {diagnostic_mode!r}")
+        params: dict[str, str] = {
+            "jurisdiction": jurisdiction,
+            "language": language,
+            "format": "akn",
+        }
+        if as_of:
+            params["as_of"] = as_of
+            params["projection"] = "pit"
+        if query_type != "governing":
+            params["query_type"] = query_type
+        if territory:
+            params["territory"] = territory
+        if diagnostic_mode == "all":
+            params["diagnostics"] = "all"
+        response = self._http.get(
+            f"/v1/works/{_path_statute_id(work_id)}/document",
+            params=params,
+            headers={"Accept": "application/akn+xml"},
+        )
+        if response.status_code >= 400:
+            try:
+                payload = response.json()
+            except ValueError:
+                payload = {}
+            code = str(payload.get("code") or "LAWVM_ERROR") if isinstance(payload, dict) else "LAWVM_ERROR"
+            detail = str(payload.get("detail") or "") if isinstance(payload, dict) else response.text[:400]
+            raise RemoteServiceError(response.status_code, code, detail)
+        content = bytes(response.content)
+        etag = response.headers.get("etag", "").strip('"')
+        digest = etag if len(etag) == 64 else hashlib.sha256(content).hexdigest()
+        status_header = response.headers.get("x-lawvm-projection-status", "qualified")
+        status = "complete" if status_header == "complete" else "qualified"
+        from lxml.etree import XMLSyntaxError
+
+        try:
+            import lxml.etree as etree
+
+            root = etree.fromstring(content)
+        except XMLSyntaxError as exc:
+            raise RemoteServiceError(response.status_code, "LAWVM_BAD_AKN", "response was not valid XML") from exc
+        projection = root.find(f".//{{{LAWVM_AKN_NS}}}projection")
+        if projection is None:
+            raise RemoteServiceError(response.status_code, "LAWVM_BAD_AKN", "response lacked LawVM projection metadata")
+        projection_kind = projection.get("kind")
+        kind = "pit" if projection_kind == "pit" else "source"
+        statute_id_node = projection.find(f"{{{LAWVM_AKN_NS}}}statuteId")
+        language_node = projection.find(f"{{{LAWVM_AKN_NS}}}language")
+        as_of_node = projection.find(f"{{{LAWVM_AKN_NS}}}asOf")
+        diagnostics = tuple(
+            AknProjectionDiagnostic(
+                code=str(node.get("code") or "AKN.UNKNOWN_DIAGNOSTIC"),
+                path=str(node.get("path") or ""),
+                detail=node.text or "",
+                blocking=node.get("blocking") == "true",
+            )
+            for node in projection.findall(f"{{{LAWVM_AKN_NS}}}diagnostic")
+        )
+        projection_diagnostic_mode = projection.get("diagnostics")
+        returned_diagnostic_mode: AknDiagnosticMode | None = (
+            "all" if projection_diagnostic_mode == "all" or response.headers.get("x-lawvm-projection-diagnostics-mode") == "all" else None
+        )
+        body = root.find(f".//{{{AKN_NS}}}body")
+        node_count = max(0, sum(1 for _node in body.iter()) - 1) if body is not None else 0
+        returned_query_type = projection.get("queryType", "governing")
+        if returned_query_type not in {"governing", "in_force"}:
+            raise RemoteServiceError(response.status_code, "LAWVM_BAD_AKN", "response had an invalid PIT query type")
+        returned_territory = projection.get("territory")
+        return AknProjectionResult(
+            xml=content,
+            profile=response.headers.get("x-lawvm-projection-profile", "akn-finlex-v1"),
+            profile_uri=response.headers.get("link", "").split(";", 1)[0].strip("<>")
+            or "https://lawvm.org/profiles/akn-finlex-v1",
+            kind=kind,
+            statute_id=statute_id_node.text if statute_id_node is not None and statute_id_node.text else work_id,
+            language=language_node.text if language_node is not None and language_node.text else language,
+            as_of=as_of_node.text if as_of_node is not None and as_of_node.text else as_of,
+            status=status,
+            diagnostics=diagnostics,
+            node_count=node_count,
+            content_sha256=digest,
+            diagnostic_mode=returned_diagnostic_mode,
+            query_type=cast(Literal["governing", "in_force"], returned_query_type),
+            territory=returned_territory,
+        )
+
+    def provision_text(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        address: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {"jurisdiction": jurisdiction, "language": language, "address": address}
+        if as_of:
+            body["as_of"] = as_of
+        if query_type != "governing":
+            body["query_type"] = query_type
+        if territory:
+            body["territory"] = territory
+        return self._post(
+            f"/v1/works/{_path_statute_id(work_id)}/provisions/text",
+            body,
+        )["data"]
+
+    def work_versions(self, work_id: str, *, jurisdiction: str) -> dict[str, Any]:
+        return self._get(
+            f"/v1/works/{_path_statute_id(work_id)}/versions",
+            params={"jurisdiction": jurisdiction},
+        )["data"]

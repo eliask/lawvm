@@ -33,6 +33,7 @@ from lawvm.api.domain import (
     to_jsonable,
 )
 from lawvm.api.projection import project_detail
+from lawvm.api.profiles import UnsupportedJurisdictionError
 from lawvm.api.service import (
     LocalService,
     LocalServiceConfig,
@@ -108,7 +109,7 @@ def create_app(service: LawVMService | None = None):
     """Build the FastAPI app over a service instance (defaults to LocalService)."""
     _require_fastapi()
     from fastapi import FastAPI, Request
-    from fastapi.responses import JSONResponse, PlainTextResponse
+    from fastapi.responses import JSONResponse, PlainTextResponse, Response
     from starlette.concurrency import run_in_threadpool
 
     svc: LawVMService = service or LocalService()
@@ -130,6 +131,18 @@ def create_app(service: LawVMService | None = None):
         current = svc.current_release().release_id
         if pinned and pinned != current:
             raise GoneReleaseError(pinned)
+
+    def _require_jurisdiction(request: Request) -> str:
+        jurisdiction = request.query_params.get("jurisdiction")
+        if not jurisdiction or not jurisdiction.strip():
+            raise QueryValidationError("jurisdiction: required query parameter")
+        return jurisdiction.strip()
+
+    def _check_required_str(body: dict[str, Any], key: str) -> str:
+        value = body.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise QueryValidationError(f"{key}: required string field")
+        return value.strip()
 
     def _respond(
         schema: str,
@@ -157,6 +170,51 @@ def create_app(service: LawVMService | None = None):
                 "X-LawVM-Release-Id": svc.current_release().release_id,
                 "ETag": etag,
                 "Cache-Control": cache_control,
+            },
+        )
+
+    def _wants_akn(request: Request) -> bool:
+        """Return whether the caller explicitly requested an AKN XML view.
+
+        ``*/*`` (the default emitted by many HTTP clients) intentionally keeps
+        the existing JSON representation.  Clients can use either the explicit
+        ``Accept: application/akn+xml``/``application/xml`` header or
+        ``?format=akn`` when a generic client cannot set ``Accept``.
+        """
+        requested_format = request.query_params.get("format", "").strip().lower()
+        if requested_format:
+            if requested_format not in {"json", "tree", "flat", "akn", "xml"}:
+                raise QueryValidationError("format: must be 'json', 'tree', 'flat', 'akn' or 'xml'")
+            if requested_format in {"json", "tree", "flat"}:
+                return False
+            if requested_format in {"akn", "xml"}:
+                return True
+        accept = request.headers.get("accept", "")
+        for media_range in accept.lower().split(","):
+            media_type = media_range.split(";", 1)[0].strip()
+            if media_type in {"application/akn+xml", "application/xml", "text/xml"}:
+                return True
+        return False
+
+    def _respond_akn(result: Any, request: Request, request_id: str) -> Response:
+        current_release = svc.current_release()
+        cache_control = "public, max-age=31536000, immutable" if current_release.immutable else "no-cache"
+        return Response(
+            content=result.xml,
+            media_type="application/xml",
+            headers={
+                "X-LawVM-Release-Id": current_release.release_id,
+                "X-LawVM-Request-Id": request_id,
+                "X-LawVM-Projection-Profile": result.profile,
+                "X-LawVM-Projection-Kind": result.kind,
+                "X-LawVM-Projection-Status": result.status,
+                "X-LawVM-Projection-Diagnostics": str(result.diagnostic_count),
+                "X-LawVM-Projection-Diagnostics-Mode": result.diagnostic_mode or "none",
+                "X-LawVM-Projection-Query-Type": result.query_type,
+                **({"X-LawVM-Projection-Territory": result.territory} if result.territory else {}),
+                "ETag": f'"{result.content_sha256}"',
+                "Cache-Control": cache_control,
+                "Link": f'<{result.profile_uri}>; rel="profile"',
             },
         )
 
@@ -196,6 +254,13 @@ def create_app(service: LawVMService | None = None):
     @app.exception_handler(MalformedJsonError)
     async def _json_handler(request: Request, exc: MalformedJsonError) -> JSONResponse:  # noqa: ARG001
         return JSONResponse({"code": "LAWVM_INVALID_JSON", "detail": str(exc)}, status_code=400)
+
+    @app.exception_handler(UnsupportedJurisdictionError)
+    async def _jurisdiction_handler(request: Request, exc: UnsupportedJurisdictionError) -> JSONResponse:  # noqa: ARG001
+        return JSONResponse(
+            {"code": "LAWVM_UNSUPPORTED_JURISDICTION", "jurisdiction": exc.jurisdiction, "detail": str(exc)},
+            status_code=422,
+        )
 
     @app.get("/healthz")
     def healthz() -> PlainTextResponse:
@@ -290,7 +355,8 @@ def create_app(service: LawVMService | None = None):
     async def work_get(statute_id: str, request: Request) -> JSONResponse:
         _pin(request)
         canonical = statute_id_from_path(statute_id)
-        summary = await run_in_threadpool(svc.work, canonical)
+        jurisdiction = _require_jurisdiction(request)
+        summary = await run_in_threadpool(svc.work, canonical, jurisdiction)
         if summary is None:
             raise WorkNotFoundError(canonical, "no work record served")
         return _respond("lawvm.work.v1", to_jsonable(summary), _request_id(request))
@@ -299,11 +365,170 @@ def create_app(service: LawVMService | None = None):
     async def change_dates(statute_id: str, request: Request) -> JSONResponse:
         _pin(request)
         canonical = statute_id_from_path(statute_id)
-        summary = await run_in_threadpool(svc.work, canonical)
+        jurisdiction = _require_jurisdiction(request)
+        summary = await run_in_threadpool(svc.work, canonical, jurisdiction)
         if summary is None:
             raise WorkNotFoundError(canonical, "no transition-graph export served")
         data = {"statute_id": summary.statute_id, "change_dates": list(summary.change_dates)}
         return _respond("lawvm.change_dates.v1", data, _request_id(request))
+
+    @app.get("/v1/works/{statute_id}/document")
+    async def work_document_get(statute_id: str, request: Request) -> Any:
+        _pin(request)
+        canonical = statute_id_from_path(statute_id)
+        jurisdiction = _require_jurisdiction(request)
+        language = request.query_params.get("language")
+        if not language or not language.strip():
+            raise QueryValidationError("language: required query parameter")
+        fmt = request.query_params.get("format", "").strip().lower()
+        if fmt and fmt not in {"json", "tree", "flat", "akn", "xml"}:
+            raise QueryValidationError("format: must be 'json', 'tree', 'flat', 'akn' or 'xml'")
+        projection = request.query_params.get("projection", "source").strip().lower()
+        as_of = request.query_params.get("as_of")
+        if as_of is not None:
+            as_of = as_of.strip()
+            if not as_of:
+                raise QueryValidationError("as_of: must be YYYY-MM-DD when supplied")
+            if projection == "source":
+                projection = "pit"
+        if projection not in {"source", "pit"}:
+            raise QueryValidationError("projection: must be 'source' or 'pit'")
+        if projection == "pit" and not as_of:
+            raise QueryValidationError("projection=pit requires as_of=YYYY-MM-DD")
+        query_type = request.query_params.get("query_type", "governing").strip() or "governing"
+        territory = request.query_params.get("territory")
+        territory = territory.strip() if territory is not None else None
+        if territory == "":
+            territory = None
+        diagnostic_mode = request.query_params.get("diagnostics")
+        if diagnostic_mode is not None:
+            diagnostic_mode = diagnostic_mode.strip().lower()
+            if diagnostic_mode != "all":
+                raise QueryValidationError("diagnostics: only 'all' is supported")
+        address = request.query_params.get("address")
+        if address is not None:
+            address = address.strip()
+            if not address:
+                raise QueryValidationError("address: must be non-empty when supplied")
+            if diagnostic_mode is not None:
+                raise QueryValidationError("address selection is not available with diagnostics")
+            node_kwargs: dict[str, Any] = {
+                "jurisdiction": jurisdiction,
+                "language": language.strip(),
+                "address": address,
+            }
+            if as_of is not None:
+                node_kwargs["as_of"] = as_of
+            if query_type != "governing":
+                node_kwargs["query_type"] = query_type
+            if territory is not None:
+                node_kwargs["territory"] = territory
+            result = await run_in_threadpool(
+                svc.document_node,
+                canonical,
+                **node_kwargs,
+            )
+            return _respond("lawvm.document_node.v1", to_jsonable(result), _request_id(request))
+        if fmt == "flat":
+            if diagnostic_mode is not None:
+                raise QueryValidationError("format=flat is not available with diagnostics")
+            flat_kwargs: dict[str, Any] = {
+                "jurisdiction": jurisdiction,
+                "language": language.strip(),
+            }
+            if as_of is not None:
+                flat_kwargs["as_of"] = as_of
+            if query_type != "governing":
+                flat_kwargs["query_type"] = query_type
+            if territory is not None:
+                flat_kwargs["territory"] = territory
+            result = await run_in_threadpool(svc.flat_document, canonical, **flat_kwargs)
+            return _respond("lawvm.document.flat.v1", to_jsonable(result), _request_id(request))
+        wants_akn = _wants_akn(request)
+        # The explicit diagnostic mode is itself a request for the rich XML
+        # projection unless the caller explicitly forced the legacy JSON view.
+        if diagnostic_mode == "all" and fmt in {"json", "tree"}:
+            raise QueryValidationError("diagnostics=all requires the AKN XML projection")
+        if diagnostic_mode == "all" and not fmt:
+            wants_akn = True
+        if wants_akn:
+            result = await run_in_threadpool(
+                svc.akn_document,
+                canonical,
+                jurisdiction=jurisdiction,
+                language=language.strip(),
+                as_of=as_of if projection == "pit" else None,
+                query_type=query_type,
+                territory=territory,
+                diagnostic_mode="all" if diagnostic_mode == "all" else None,
+            )
+            return _respond_akn(result, request, _request_id(request))
+        # JSON PIT: projection=pit with the JSON family (no AKN negotiation)
+        # materializes the consolidated state into the same document tree.
+        document_kwargs: dict[str, Any] = {
+            "jurisdiction": jurisdiction,
+            "language": language.strip(),
+        }
+        if as_of is not None:
+            document_kwargs["as_of"] = as_of
+        if query_type != "governing":
+            document_kwargs["query_type"] = query_type
+        if territory is not None:
+            document_kwargs["territory"] = territory
+        result = await run_in_threadpool(svc.document, canonical, **document_kwargs)
+        return _respond("lawvm.document.v1", to_jsonable(result), _request_id(request))
+
+    @app.post("/v1/works/{statute_id}/provisions/text")
+    async def provision_text_post(statute_id: str, request: Request) -> JSONResponse:
+        _pin(request)
+        canonical = statute_id_from_path(statute_id)
+        body = await _read_object(request)
+        jurisdiction = _check_required_str(body, "jurisdiction")
+        language = _check_required_str(body, "language")
+        address = _check_required_str(body, "address")
+        as_of = body.get("as_of")
+        if as_of is not None and (not isinstance(as_of, str) or not as_of.strip()):
+            raise QueryValidationError("as_of: must be YYYY-MM-DD when supplied")
+        query_type = body.get("query_type", "governing")
+        if not isinstance(query_type, str):
+            raise QueryValidationError("query_type: must be a string")
+        territory = body.get("territory")
+        if territory is not None and not isinstance(territory, str):
+            raise QueryValidationError("territory: must be a string when supplied")
+        text_kwargs: dict[str, Any] = {
+            "jurisdiction": jurisdiction,
+            "language": language,
+            "address": address,
+        }
+        if isinstance(as_of, str):
+            text_kwargs["as_of"] = as_of.strip()
+        if query_type != "governing":
+            text_kwargs["query_type"] = query_type
+        if isinstance(territory, str) and territory.strip():
+            text_kwargs["territory"] = territory.strip()
+        result = await run_in_threadpool(svc.provision_text, canonical, **text_kwargs)
+        return _respond("lawvm.provision_text.v1", to_jsonable(result), _request_id(request))
+
+    @app.post("/v1/works/{statute_id}/provisions/history")
+    async def provision_history_post(statute_id: str, request: Request) -> JSONResponse:
+        _pin(request)
+        canonical = statute_id_from_path(statute_id)
+        body = await _read_object(request)
+        jurisdiction = _check_required_str(body, "jurisdiction")
+        language = _check_required_str(body, "language")
+        address = _check_required_str(body, "address")
+        result = await run_in_threadpool(
+            svc.provision_history, canonical, jurisdiction=jurisdiction, language=language, address=address
+        )
+        return _respond("lawvm.provision_history.v1", to_jsonable(result), _request_id(request))
+
+    @app.get("/v1/works/{statute_id}/versions")
+    async def work_versions_get(statute_id: str, request: Request) -> JSONResponse:
+        _pin(request)
+        canonical = statute_id_from_path(statute_id)
+        jurisdiction = _require_jurisdiction(request)
+        result = await run_in_threadpool(svc.work_versions, canonical, jurisdiction=jurisdiction)
+        return _respond("lawvm.work_versions.v1", to_jsonable(result), _request_id(request))
 
     @app.post("/v1/structure/query")
     async def structure_query(request: Request) -> JSONResponse:
@@ -488,11 +713,13 @@ def main(argv: list[str] | None = None) -> None:
         help="directory of transition-graph.v1 .db exports (for timeline/change-dates/work)",
     )
     parser.add_argument("--runtime-cache-size", type=int, default=50)
+    parser.add_argument("--pit-cache-size", type=int, default=50)
     args = parser.parse_args(argv)
 
     config = LocalServiceConfig(
         transition_dir=Path(args.transition_dir) if args.transition_dir else None,
         runtime_cache_size=args.runtime_cache_size,
+        pit_cache_size=args.pit_cache_size,
     )
     service = LocalService(config)
     app = create_app(service)
