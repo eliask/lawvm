@@ -155,6 +155,91 @@ def _duplicate_text_statute() -> IRStatute:
     )
 
 
+def test_replay_honors_explicit_sibling_ordinal_through_replace() -> None:
+    """An ordinal selects the requested duplicate before the EID fast path."""
+
+    statute = IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            label=None,
+            text="",
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="first section."),
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="second section."),
+            ),
+        ),
+        supplements=(),
+    )
+    executor = UKReplayExecutor(statute)
+    first_target = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 1),),
+    )
+    second_target = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 2),),
+    )
+
+    first, first_parent, first_index = executor._find_node_by_target(first_target)
+    second, second_parent, second_index = executor._find_node_by_target(second_target)
+    assert first is not None and first.text == "first section."
+    assert second is not None and second.text == "second section."
+    assert first_parent is executor.statute.body
+    assert second_parent is executor.statute.body
+    assert first_index == 0
+    assert second_index == 1
+    # Distinct sparse ordinals must not collide in the resolver cache.
+    assert len(executor._target_lookup_cache) == 2
+
+    op = LegalOperation(
+        op_id="uk-test-duplicate-section-ordinal-replace",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=second_target,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="changed second."),
+        source=_source(),
+    )
+    executor.apply_op(op)
+
+    assert executor.statute.body.children[0].text == "first section."
+    assert executor.statute.body.children[1].text == "changed second."
+
+
+def test_replay_honors_explicit_schedule_root_ordinal() -> None:
+    """Duplicate schedule labels remain addressable in the supplements root."""
+
+    statute = IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Test Act",
+        body=IRNode(kind=IRNodeKind.BODY, label=None, text="", children=()),
+        supplements=(
+            IRNode(kind=IRNodeKind.SCHEDULE, label="1", text="first schedule."),
+            IRNode(kind=IRNodeKind.SCHEDULE, label="1", text="second schedule."),
+        ),
+    )
+    executor = UKReplayExecutor(statute)
+    rooted_target = LegalAddress(
+        path=(("schedule", "1"),),
+        root="supplements",
+        ordinals=((0, 2),),
+    )
+    legacy_target = LegalAddress(
+        path=(("schedule", "1"),),
+        ordinals=((0, 2),),
+    )
+
+    rooted, rooted_parent, rooted_index = executor._find_node_by_target(rooted_target)
+    legacy, legacy_parent, legacy_index = executor._find_node_by_target(legacy_target)
+    assert rooted is executor.statute.supplements[1]
+    assert legacy is executor.statute.supplements[1]
+    assert rooted_parent is None
+    assert legacy_parent is None
+    assert rooted_index == 1
+    assert legacy_index == 1
+
+
 def test_replay_uk_ops_can_emit_core_mutation_event_for_node_replace() -> None:
     mutation_events: list[MutationEvent] = []
     op = LegalOperation(

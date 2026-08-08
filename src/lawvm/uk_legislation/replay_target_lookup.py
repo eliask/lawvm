@@ -513,7 +513,11 @@ class UKReplayTargetLookupMixin:
             if cached is not None:
                 return cached
             target_eid = self._derive_target_eid(target)
-            if target_eid:
+            # An EID identifies a node, but it does not identify the ordinal
+            # occurrence of a duplicate label at a path step.  Bypass the
+            # fast path whenever the source carried an explicit ordinal so a
+            # sibling-aware path walk remains authoritative.
+            if target_eid and not target.ordinals:
                 node, parent, idx = self._find_node_and_parent_statute(
                     target_eid,
                     allow_sequence_match=False,
@@ -526,6 +530,7 @@ class UKReplayTargetLookupMixin:
         def _find(address: LegalAddress) -> NodeLookupResult:
             path = list(address.path)
             container = _addr_container(address)
+            path_index_offset = 1 if container == "schedule" and path else 0
 
             # 1. Resolve top-level container
             roots: list[UKCanonicalNodeMatch] = []
@@ -533,12 +538,41 @@ class UKReplayTargetLookupMixin:
                 # First path segment is ("schedule", label)
                 sched_label = path[0][1] if path else None
                 remaining = path[1:]
-                roots = uk_schedule_root_candidates(
-                    cast(list[IRNode], self.statute.supplements),
-                    sched_label=sched_label,
-                    remaining_path=tuple(remaining),
-                    match_kind_label=uk_match_kind_label,
-                )
+                root_ordinal = address.ordinal_at(0) if path else None
+                if root_ordinal is None:
+                    roots = uk_schedule_root_candidates(
+                        cast(list[IRNode], self.statute.supplements),
+                        sched_label=sched_label,
+                        remaining_path=tuple(remaining),
+                        match_kind_label=uk_match_kind_label,
+                    )
+                else:
+                    # ``uk_schedule_root_candidates`` deliberately stops at
+                    # the first matching label for legacy, ordinal-free
+                    # addresses.  An explicit LegalAddress ordinal instead
+                    # selects the requested occurrence among all matching
+                    # schedule roots, keeping duplicate schedule labels
+                    # addressable and preventing a first-match fallback.
+                    schedules = cast(list[IRNode], self.statute.supplements)
+                    if sched_label:
+                        roots = [
+                            UKCanonicalNodeMatch(schedule, None, index)
+                            for index, schedule in enumerate(schedules)
+                            if uk_match_kind_label(schedule, "schedule", sched_label)
+                        ]
+                        if not roots and len(schedules) == 1:
+                            schedule = schedules[0]
+                            if not _clean_num(str(schedule.label or "")):
+                                roots = [UKCanonicalNodeMatch(schedule, None, 0)]
+                    else:
+                        roots = [
+                            UKCanonicalNodeMatch(schedule, None, index)
+                            for index, schedule in enumerate(schedules)
+                            if not _clean_num(str(schedule.label or ""))
+                        ]
+                    if not 1 <= root_ordinal <= len(roots):
+                        return NodeLookupResult(node=None, parent=None, index=None)
+                    roots = [roots[root_ordinal - 1]]
                 if sched_label and roots and not remaining:
                     sch, _, idx = roots[0]
                     return NodeLookupResult(node=cast(IRNode, sch), parent=None, index=idx)
@@ -553,11 +587,13 @@ class UKReplayTargetLookupMixin:
 
             is_eur = _uk_statute_is_eur_metadata(self.statute)
             curr_cands = roots
-            for p_kind, p_label in path:
+            for path_step, (p_kind, p_label) in enumerate(path):
+                legal_ordinal = address.ordinal_at(path_index_offset + path_step)
                 next_cands: list[UKCanonicalNodeMatch] = []
                 for curr_node, _, _ in curr_cands:
                     if curr_node is None:
                         continue
+                    direct_matches: list[UKCanonicalNodeMatch] = []
                     for i, child in enumerate(curr_node.children):
                         if is_eur:
                             nk = _uk_kind_value(child.kind).lower()
@@ -567,10 +603,15 @@ class UKReplayTargetLookupMixin:
                             if nk == "subsection" and tk == "paragraph":
                                 continue
                         if uk_match_kind_label(child, p_kind, p_label):
-                            next_cands.append(UKCanonicalNodeMatch(child, curr_node, i))
-                    if not next_cands and allow_compound_subsection_alias and p_kind.lower() == "subsection" and p_label:
+                            direct_matches.append(UKCanonicalNodeMatch(child, curr_node, i))
+                    if direct_matches:
+                        if legal_ordinal is None:
+                            next_cands.extend(direct_matches)
+                        elif legal_ordinal <= len(direct_matches):
+                            next_cands.append(direct_matches[legal_ordinal - 1])
+                    elif allow_compound_subsection_alias and p_kind.lower() == "subsection" and p_label:
                         compound = self._find_compound_subsection_candidate(curr_node, p_label)
-                        if compound[0] is not None:
+                        if compound[0] is not None and legal_ordinal in (None, 1):
                             next_cands.append(compound)
                 if not next_cands:
                     if container == "schedule":
@@ -580,6 +621,12 @@ class UKReplayTargetLookupMixin:
                             p_label=p_label,
                             match_kind_label=uk_match_kind_label,
                         )
+                        if legal_ordinal is not None:
+                            partition_matches = (
+                                [partition_matches[legal_ordinal - 1]]
+                                if legal_ordinal <= len(partition_matches)
+                                else []
+                            )
                         if len(partition_matches) == 1:
                             resolved_node, resolved_parent, _resolved_idx = partition_matches[0]
                             if (
@@ -653,6 +700,12 @@ class UKReplayTargetLookupMixin:
                             p_kind=p_kind,
                             p_label=p_label,
                         )
+                        if legal_ordinal is not None:
+                            ordinal_matches = (
+                                [ordinal_matches[legal_ordinal - 1]]
+                                if legal_ordinal <= len(ordinal_matches)
+                                else []
+                            )
                         if ordinal_matches:
                             if target_resolution_op is not None:
                                 for resolved_node, resolved_parent, _resolved_idx in ordinal_matches:
@@ -750,6 +803,12 @@ class UKReplayTargetLookupMixin:
                                         rma_key, tuple(per_node)
                                     )
                                     all_recursive.extend(per_node)
+                            if legal_ordinal is not None:
+                                all_recursive = (
+                                    [all_recursive[legal_ordinal - 1]]
+                                    if legal_ordinal <= len(all_recursive)
+                                    else []
+                                )
                             if len(all_recursive) == 1:
                                 res_node, res_p, res_i = all_recursive[0]
                                 if target_resolution_op is not None:

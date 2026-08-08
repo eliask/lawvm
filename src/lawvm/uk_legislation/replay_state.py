@@ -117,7 +117,13 @@ class UKCoWAncestorChainLocateFailed(Exception):
         )
 
 
-type TargetLookupKey = tuple[tuple[tuple[str, Optional[str]], ...], bool, bool]
+type TargetLookupKey = tuple[
+    tuple[tuple[str, Optional[str]], ...],
+    Optional[str],
+    tuple[tuple[int, int], ...],
+    bool,
+    bool,
+]
 # Key: (id(root_node), kind, label) → (serial, tuple-of-matches capped at 2)
 type _RecursiveMatchAllKey = tuple[int, str, str]
 type _NodeTreePathIndex = dict[int, tuple[IRNode, TreePath]]
@@ -394,6 +400,8 @@ class UKReplayStateMixin:
     ) -> TargetLookupKey:
         return (
             tuple((str(kind), label) for kind, label in target.path),
+            target.root,
+            target.ordinals,
             bool(allow_compound_subsection_alias),
             bool(allow_recursive_match),
         )
