@@ -1789,7 +1789,10 @@ class UKReplayStateMixin:
             # ``NodeIndexEntry`` when the entry's ``node`` or ``parent`` is
             # in ``remap`` (i.e. touched by the rebuilt ancestor chain).
             # Untouched entries keep their existing tuple.
-            for eid, entry in list(self._eid_lookup_index.items()):
+            # Replacing an existing value does not change dictionary size, so
+            # iterate the live view instead of allocating a full ``list`` of
+            # entries on every copy-on-write rebuild.
+            for eid, entry in self._eid_lookup_index.items():
                 new_node = remap.get(id(entry.node))
                 new_parent = (
                     remap.get(id(entry.parent))
@@ -2022,25 +2025,33 @@ class UKReplayStateMixin:
         return True
 
     def _cow_remove_via_path_walk(self, node: IRNode) -> bool:
-        """Slow-path CoW chain removal via path walk + ancestor chain."""
+        """Slow-path CoW removal while preserving already-warm indexes.
+
+        ``_remove_node`` removes ``node`` from the EID/path indexes before
+        calling this fallback.  The path walk returns the same old/new
+        ancestor chain as the warm-parent route, so re-key that bounded chain
+        instead of invalidating and rebuilding the complete statute index.
+        """
         body_path = self._find_path_to_node(self.statute.body, node)
         if body_path is not None and body_path:
-            new_body, _chain = self._remove_descendant_at_path_with_chain(
+            new_body, chain = self._remove_descendant_at_path_with_chain(
                 self.statute.body, body_path
             )
             self.statute = dc_replace(self.statute, body=new_body)
-            self._clear_eid_lookup_index()
+            self._rekey_eid_index_after_cow_chain(chain)
+            self._rekey_node_tree_path_index_after_cow_chain(chain)
             return True
         for s_idx, root in enumerate(self.statute.supplements):
             sub_path = self._find_path_to_node(root, node)
             if sub_path is not None and sub_path:
-                new_supp_root, _chain = self._remove_descendant_at_path_with_chain(
+                new_supp_root, chain = self._remove_descendant_at_path_with_chain(
                     root, sub_path
                 )
                 new_supps = list(self.statute.supplements)
                 new_supps[s_idx] = new_supp_root
                 self.statute = dc_replace(self.statute, supplements=tuple(new_supps))
-                self._clear_eid_lookup_index()
+                self._rekey_eid_index_after_cow_chain(chain)
+                self._rekey_node_tree_path_index_after_cow_chain(chain)
                 return True
         return False
 
