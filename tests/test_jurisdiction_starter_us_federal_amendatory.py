@@ -33,6 +33,7 @@ from lawvm.us_federal.amendatory import (
     NON_TITLE_TARGET_RULE_ID,
     RULE_ADD_AT_END,
     RULE_ADD_AT_END_NEW_SECTIONS,
+    RULE_FOLLOWING_SECTION_LIST,
     RULE_INSERT_AFTER,
     RULE_INSERT_BEFORE,
     RULE_INSERT_END_PUNCT,
@@ -2370,6 +2371,99 @@ def test_add_at_end_multisection_payload_splits_into_per_section_inserts():
     assert instr.operation is not None
     targets = {str(op.target) for op in (instr.operation, *instr.extra_operations)}
     assert targets == {"title:11/section:1100A", "title:11/section:1100B"}
+
+
+def test_following_sections_list_after_operands_fans_out_explicit_targets():
+    # Source witness: PL 116-283 §611(b)/(d), where the converter places the
+    # ``(1) Section ... (2) Section ...`` list AFTER the quoted strike/insert
+    # operands. The bare ``/us/usc/t10``/``/t37`` title ref cannot authorize a
+    # section-level operation; only the consecutive enumerated list may do so.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content>The following sections of title 10, United States Code, are amended '
+        'by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new</quotedText>”:(1) Section 2130a(a)(1), relating to nurses. '
+        '(2) Section 16302(d), relating to loans.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    assert len(report.instructions) == 2
+    by_target = {str(i.target_address): i for i in report.instructions}
+    assert set(by_target) == {
+        "title:10/section:2130a/subsection:a/paragraph:1",
+        "title:10/section:16302/subsection:d",
+    }
+    for instr in by_target.values():
+        assert instr.instruction_status.value == "accepted"
+        assert instr.operation is not None
+        assert RULE_FOLLOWING_SECTION_LIST in instr.operation.provenance_tags
+        assert instr.operation.text_patch is not None
+        assert instr.operation.text_patch.selector.match_text == "old"
+        assert instr.operation.text_patch.replacement == "new"
+
+
+def test_following_sections_list_requires_a_complete_numbered_run():
+    # A single numbered item is not enough evidence for fan-out. The unresolved
+    # instruction remains visible instead of broadening the bare-title target or
+    # inventing the missing second section.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content>The following sections of title 10, United States Code, are amended '
+        'by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new</quotedText>”:(1) Section 2130a(a)(1), relating to nurses, '
+        'and another section.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    assert len(report.instructions) == 1
+    instr = report.instructions[0]
+    assert instr.instruction_status.value == "unsupported"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == TARGET_UNRESOLVED_FINDING_RULE_ID
+
+
+def test_following_sections_list_does_not_fan_out_a_nonconsecutive_prefix():
+    # A valid-looking (1) item followed by (3) is not a complete list. Keeping the
+    # prefix out of replay prevents the missing (2) target from being silently lost.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content>The following sections of title 10, United States Code, are amended '
+        'by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new</quotedText>”:(1) Section 2130a(a)(1), relating to nurses. '
+        '(3) Section 16302(d), relating to loans.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instr = report.instructions[0]
+    assert instr.instruction_status.value == "unsupported"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == TARGET_UNRESOLVED_FINDING_RULE_ID
+
+
+def test_following_sections_list_ignores_section_enumerators_inside_operands():
+    # A quoted replacement may itself contain numbered prose such as ``(1) Section``.
+    # The target-list recognizer runs on the quoted-subtree-pruned surface, so those
+    # payload words cannot authorize a fan-out.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content>The following sections of title 10, United States Code, are amended '
+        'by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>(1) Section 2130a(a)(1). (2) Section 16302(d).</quotedText>”.'
+        '</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instr = report.instructions[0]
+    assert instr.instruction_status.value == "unsupported"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == TARGET_UNRESOLVED_FINDING_RULE_ID
 
 
 def test_title_only_chapeau_threads_ancestor_section_to_conforming_amendment():

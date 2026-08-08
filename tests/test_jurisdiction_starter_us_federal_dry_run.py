@@ -607,6 +607,70 @@ def test_strike_insert_op_materializes_in_agreement_with_oracle() -> None:
     assert "15-year" not in agree.materialized_text
 
 
+def test_following_sections_fanout_replays_each_enumerated_section_in_agreement() -> None:
+    # End-to-end witness for PL 116-283 §611(b)/(d): the source list appears after
+    # the quoted operands, but each enumerated section must still receive the same
+    # node-scoped patch. A single bare-title op would leave both oracle changes in
+    # the missing-source partition; a broad title-wide patch would violate scope.
+    def _htm(first: str, second: str) -> bytes:
+        def _section(number: str, text: str) -> str:
+            return (
+                f'<!-- expcite:TITLE 10-SYNTHETIC!@!CHAPTER 1!@!Sec. {number} -->'
+                '<!-- field-start:head --><h3 class="section-head">'
+                f'&sect;{number}. Test section</h3><!-- field-end:head -->'
+                '<!-- field-start:statute --><p class="statutory-body">'
+                f"{text}</p><!-- field-end:statute -->"
+                '<!-- field-start:sourcecredit --><p class="source-credit">'
+                '(Pub. L. 116&ndash;283, Jan. 1, 2021, 100 Stat. 1.)'
+                "</p><!-- field-end:sourcecredit -->"
+            )
+
+        return (
+            '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Title 10 '
+            'fan-out witness</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head>'
+            "<body><div>"
+            + _section("2130a", first)
+            + _section("16302", second)
+            + "</div></body></html>"
+        ).encode("utf-8")
+
+    plaw = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<uslm xmlns="http://schemas.gpo.gov/xml/uslm"><meta>'
+        "<congress>116</congress><docNumber>283</docNumber>"
+        "<approvedDate>2021-01-01</approvedDate></meta><main>"
+        '<section identifier="/us/pl/116/283/s1"><num>SEC. 1. </num><content>'
+        "The following sections of title 10, United States Code, are amended by "
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new</quotedText>”:(1) Section 2130a(a)(1), relating to nurses. '
+        '(2) Section 16302(d), relating to loans.'
+        "</content></section></main></uslm>"
+    ).encode("utf-8")
+
+    report = build_us_dry_run(
+        before_htm=_htm("(a) (1) old.", "(d) old."),
+        after_htm=_htm("(a) (1) new.", "(d) new."),
+        plaw_blobs={"PL 116-283": plaw},
+        title=10,
+        before_year="2020",
+        after_year="2021",
+    )
+    rows = {row.section_key: row for row in report.rows}
+    assert set(rows) == {"10:2130a", "10:16302"}
+    for key in rows:
+        row = rows[key]
+        assert row.row_status == USDryRunRowStatus.AGREE
+        assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+        assert row.materialized_text == row.oracle_text
+        assert "new" in row.materialized_text
+        assert "old" not in row.materialized_text
+    north_star = report.north_star()
+    assert north_star["sections_materialized_in_agreement"] == 2
+    assert north_star["missing_source_sections"] == []
+
+
 def test_missing_source_section_is_the_honest_lowering_gap() -> None:
     report = _build()
     ns = report.north_star()

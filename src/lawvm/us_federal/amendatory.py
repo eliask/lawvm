@@ -94,6 +94,11 @@ RULE_STRIKE_UNIT_LIST = "us_amend_strike_structural_unit_list"
 # arithmetic alone; multi-char roman-numeral ranges (``i`` through ``iv``) are
 # not, and are left for a more specific finding rather than guessed.
 RULE_STRIKE_UNIT_RANGE = "us_amend_strike_structural_unit_range"
+# A source head such as "the following sections of title 10 ... are amended"
+# enumerates distinct section targets after the quoted operands.  The fan-out is
+# conservative: only a numbered, consecutive ``(1) Section ... (2) Section ...``
+# run is admitted, and each member is re-lowered with an explicit USC target.
+RULE_FOLLOWING_SECTION_LIST = "us_amend_following_section_list"
 # A strike instruction whose leading clause is a lowerable ``striking <unit>``
 # but whose trailing clause introduces a SECONDARY action family (``and by
 # redesignating ...`` / ``and by inserting ...`` / etc.). Only the strike
@@ -640,6 +645,77 @@ def _multi_section_head_items(raw_text: str) -> tuple[str, tuple[str, ...]] | No
     if len(items) == 1 and "(" not in items[0]:
         return None
     return m.group("title"), items
+
+
+# A second, common multi-target drafting shape puts the enumerated section list
+# AFTER the quoted replacement operands: ``The following sections of title 10 ...
+# are amended by striking “old” and inserting “new”:(1) Section 2130a(a)(1), ...``.
+# The ordinary ``_multi_section_head_items`` parser intentionally stops at the first
+# quote, so this is a separate recognizer with a stricter numbered-run proof.  It
+# never treats a bare title ref as a target and never admits a partial/non-consecutive
+# list; those stay on the existing typed target-unresolved lane.
+_FOLLOWING_SECTION_LIST_HEAD_RE = compile_classifier_regex(
+    r"\bthe\s+following\s+sections\s+of\s+title\s+(?P<title>\d+),?\s+"
+    r"United\s+States\s+Code\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.following_section_list_head",
+)
+_FOLLOWING_SECTION_LIST_ITEM_RE = compile_classifier_regex(
+    r"\((?P<ordinal>\d{1,4})\)\s*[Ss]ection\s+"
+    r"(?P<section>[0-9A-Za-z\-‐‑‒–]{1,40})",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.following_section_list_item",
+)
+_FOLLOWING_SECTION_SEGMENT_RE = re.compile(r"\s*\([0-9A-Za-z]+\)")
+_FOLLOWING_SECTION_LIST_VERB_RE = compile_classifier_regex(
+    r"\b(?:is|are)\s+amended\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.following_section_list_verb",
+)
+
+
+def _following_section_list_items(raw_text: str) -> tuple[str, tuple[str, ...]] | None:
+    """Parse a consecutive enumerated ``Section`` target list, or return ``None``.
+
+    The list marker is deliberately independent of quote placement because the
+    GovInfo USLM converter often emits the replacement operands before the list.
+    A run must begin at ``(1)`` and continue without an ordinal gap; a malformed or
+    partial list remains an unresolved typed residual instead of fanning a guessed
+    subset of targets.
+    """
+    head = _FOLLOWING_SECTION_LIST_HEAD_RE.search(raw_text)
+    if head is None:
+        return None
+    tail = raw_text[head.end() :]
+    matches = tuple(_FOLLOWING_SECTION_LIST_ITEM_RE.finditer(tail))
+    if not matches or matches[0].group("ordinal") != "1":
+        return None
+    # The amendment verb must precede the first enumerated target.  This keeps a
+    # coincidental ``(1) Section ...`` in an unrelated trailing payload from
+    # authorizing a target list.
+    if _FOLLOWING_SECTION_LIST_VERB_RE.search(tail[: matches[0].start()]) is None:
+        return None
+    items: list[str] = []
+    expected = 1
+    for match in matches:
+        ordinal = int(match.group("ordinal"))
+        if ordinal != expected:
+            # A later ordinal proves the run was not complete. Never fan the
+            # valid-looking prefix: doing so would silently drop a listed target.
+            return None
+        item = match.group("section")
+        cursor = match.end()
+        while (segment := _FOLLOWING_SECTION_SEGMENT_RE.match(tail, cursor)) is not None:
+            item += "".join(segment.group(0).split())
+            cursor = segment.end()
+        item = "".join(item.split())
+        if item in items:
+            return None
+        items.append(item)
+        expected += 1
+    if len(items) < 2:
+        return None
+    return head.group("title"), tuple(items)
 
 
 def _maybe_retarget_title_scope_each_place(
@@ -1630,6 +1706,23 @@ class USAmendatoryReport:
             "instructions": [i.to_jsonable() for i in self.instructions],
             "findings": [f.to_jsonable() for f in self.findings],
         }
+
+
+def _stamp_instruction_provenance(
+    instruction: USAmendmentInstruction, tag: str
+) -> USAmendmentInstruction:
+    """Carry a fan-out recognizer's rule onto every emitted member operation."""
+
+    def stamp(op: LegalOperation | None) -> LegalOperation | None:
+        if op is None:
+            return None
+        return _dc_replace(op, provenance_tags=(*op.provenance_tags, tag))
+
+    return _dc_replace(
+        instruction,
+        operation=stamp(instruction.operation),
+        extra_operations=tuple(stamp(op) for op in instruction.extra_operations),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -7118,6 +7211,15 @@ def _lower_plaw_amendatory_body(
         # with an explicit single-section target phrase, so the patch/payload
         # parsing and temporal scope are identical across the set.
         multi = _multi_section_head_items(raw_text)
+        fanout_rule = ""
+        if multi is None:
+            # Parse the enumerated target list on the surface with quoted operand
+            # subtrees removed. A quoted payload can mention ``(1) Section ...``
+            # as text being inserted; it is never authority for a target list.
+            following = _following_section_list_items(_shallow_text(unit))
+            if following is not None:
+                multi = following
+                fanout_rule = RULE_FOLLOWING_SECTION_LIST
         if multi is not None:
             multi_title, multi_items = multi
             for item in multi_items:
@@ -7144,6 +7246,8 @@ def _lower_plaw_amendatory_body(
                     table_redesignate_pairs=table_redesignate_pairs,
                     classification_index=classification_index,
                 )
+                if fanout_rule:
+                    fanned = _stamp_instruction_provenance(fanned, fanout_rule)
                 instructions.append(fanned)
                 if fanned.finding is not None:
                     findings.append(fanned.finding)

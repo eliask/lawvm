@@ -335,6 +335,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "of the contiguous range; numeric and single-letter alpha ranges are enumerable "
         "from arithmetic, multi-char roman-numeral ranges are not and stay unlowered."
     ),
+    "us_amend_following_section_list": (
+        "A 'following sections of title N ... are amended' instruction with a complete "
+        "consecutive (1) Section ... (2) Section ... list emits one explicitly targeted "
+        "operation per listed USC section, even when the list follows quoted operands; "
+        "an incomplete or non-consecutive list remains target-unresolved."
+    ),
     "us_amend_strike_compound_held_out": (
         "A compound 'strike <unit> AND <other-action> Y' instruction lowers only the "
         "strike prefix; the secondary action clause (redesignate/insert/add/renumber/"

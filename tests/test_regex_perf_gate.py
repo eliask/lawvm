@@ -1374,6 +1374,26 @@ class TestAdversarialTimingUSAmendatoryFamily:
             f"(ceiling {_CEILING_MS} ms); segments chain may have regressed"
         )
 
+    def test_following_section_list_parser_adversarial_is_fast(self) -> None:
+        from lawvm.us_federal.amendatory import _following_section_list_items
+
+        # A malformed target token with a 5K-character alphanumeric run must not
+        # make the list recognizer backtrack over the whole clause. The item token
+        # is explicitly bounded and the parser should hold the incomplete list out.
+        text = (
+            "The following sections of title 10, United States Code, are amended by "
+            "striking the following:(1) Section "
+            + ("A" * 5000)
+        )
+        t0 = time.perf_counter()
+        parsed = _following_section_list_items(text)
+        elapsed_ms = (time.perf_counter() - t0) * 1000
+        assert parsed is None
+        assert elapsed_ms < _CEILING_MS, (
+            f"US following-section-list parser adversarial: {elapsed_ms:.1f} ms "
+            f"(ceiling {_CEILING_MS} ms); bounded target token may have regressed"
+        )
+
     # --- Wave 5 migration patterns (compile_classifier_regex) -------------------
 
     def test_section_effective_scope_re_adversarial_is_fast(self) -> None:
