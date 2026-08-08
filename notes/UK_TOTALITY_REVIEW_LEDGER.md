@@ -174,6 +174,8 @@ reproduction assigns one of these states:
 
 | UK-TOT-045 | medium | source → evidence / typed fragment provenance | The generic `the words X is replaced with Y` production emitted an executable fragment without a stable rule id, leaving a common passive rewrite family outside the provenance ledger. The parser now carries a named module-level rule id and catalog entry while preserving the same literal selector and replacement. | Closed by the production `Alpha`→`Beta` parser witness, parser/selector/catalog set (363 passed), effect-tooling/replay set (663 passed), targeted ruff/ty, and commit `2cc5300e9`. |
 
+| UK-TOT-046 | high | closed | source → projection / transition-graph timing | The UK transition-graph adapter derived an enacted date from the statute-id year when XML metadata lacked a date, turning a publication identifier into a false commencement witness. It also filtered undated operations out of every materialization without a residual. The adapter now accepts only one valid XML `ukm:EnactmentDate`, records a typed unavailable-date pathology when absent/ambiguous, and conserves every undated op in the bundle with a typed withheld-operation pathology while keeping it out of date-specific replay. | Closed by the production bundle-runner fakes covering valid, missing, and conflicting date metadata plus dated/undated operations; transition-graph/catalog/tooling set (9 passed), targeted ruff/ty, and commit pending. |
+
 ## 7. Completed cohesive checkpoints
 
 | Commit | Closure | Evidence |
