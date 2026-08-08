@@ -136,6 +136,7 @@ reproduction assigns one of these states:
 | UK-TOT-007 | high | closed | source → legal-state / table lowering | A real Finance Act first/second-column insertion selected a substantive `P1`/`InlineAmendment` source lane while the lowerer passed only the provision to the row-payload selector; the typed selector therefore withheld a source-proven row and replay lost both destination-column inserts. The lowering seam now admits exactly one nested amendment payload, and the table payload owner admits only the selected-column `InlineAmendment` text shape under the existing parent selector and unique live anchors. | Closed by the synthetic InlineAmendment production-path witness, anchor-mismatch negative, real `hist-1990-29-sch5-15-tma98-table` lowering/replay witness, typed rule-catalog entry, and commit `c84882c22`. |
 | UK-TOT-008 | high | closed | source → legal-state / savings qualification | Source-owned savings admission previously treated a whole schedule structural repeal from the UK repeal table as a bounded repeal merely because the source row and source witness matched. The savings reference may preserve the schedule or part of it, so this path now remains conservatively withheld while exact body-provision/text-delete admissions remain available. | Closed by the synthetic schedule-root admission negative, real 2012 Medicines Regulations Sch. 1A/Sch. 2 production-path witness, the `ukpga/1968/67` miss regression, focused savings/replay suites (825 passed), and commit `58999d319`. |
 | UK-TOT-009 | high | closed | evidence → claim promotion | A persisted manual claim whose effect id had drifted out of the refreshed feed validated in the schema-only mode and entered a claim index that could never emit a finding. Production promotion now requires an exact loaded effect subject; missing ids produce a cataloged blocking residual and cannot emit a finding. | Closed by the real `ao-2018-12-act-excl` production-path residual witness, bound/unbound authored-claim tests, full UK shard (`5411 passed, 14 skipped`), and commit `28cc806cb`. |
+| UK-TOT-010 | high | closed | source → evidence / effect acquisition | Archive-backed effect loading previously parsed every indexed page after filtering only stale pages, so a page-one `totalPages` declaration could yield a plausible but incomplete effect prefix. A typed generation certificate now requires one valid page-one witness, every declared page, unique locators, payload presence/feed roots, and consistent page-count evidence before any effect row crosses into parsing/replay. | Closed by missing-page, duplicate-page-one, absent-count, malformed-generation negatives; the real `ukpga/1961/33` page-33 gap and `asp/2010/3` pages 4–7; an archive-wide read-only audit (14,435 complete, 19 incomplete, 26 ambiguous histories); and commit `ef4b952e2`. |
 
 ## 7. Completed cohesive checkpoints
 
@@ -146,7 +147,9 @@ reproduction assigns one of these states:
 | `d13781fd6` | Threads full `IRStatute` through the UK apply seam; derives landed truth from the rooted diff; restores exact no-op identity and side-channel conservation; emits rooted receipts/events; validates explicit roots and paired recovery allowances; registers new UK recovery observations. | Focused seam/receipt set: 32 passed; recovery/physical-boundary set: 41 passed; core apply-boundary set: 61 passed; UK adjudications: 391 passed; rooted migration/proof/source-adjudication regressions: 388 passed; targeted ruff and ty: clean. |
 | `c84882c22` | Closes the selected-column table source-lane seam for current UK `InlineAmendment` payloads without widening target scope; records the payload-shape rule in the UK spec catalog and repins real-archive test claims only in the test lane so production hash validation remains strict. | Historical-table claim/replay module: 40 passed; UK replay/adjudication/source-adjudication shard: 809 passed; selected static rule-catalog checks: 2 passed; targeted ruff and ty: clean. |
 | `58999d319` | Withholds source-owned structural repeals of schedule-root targets when an explicit savings schedule qualifies the effect; preserves body-level source-owned admissions and emits the existing strict-block/quirks-skip savings receipt with the typed admission reason. | `test_uk_misses_ukpga_1968_67_savings_qualified_schedules_preserved` and `tests/test_uk_savings_repeal_lowering.py`: 7 passed; focused UK savings/replay/adjudication set: 825 passed; targeted ruff and ty: clean. |
-| `ff01c111c` | Requires all production manual-claim promotion lanes to bind an exact effect row before indexing a claim; missing effect ids remain visible as `uk_manual_claim_bound_effect_missing_rejected` residuals. | Authored claim/residual tests: 4 passed; claim/catalog set: 155 passed; full UK shard: 5411 passed, 14 skipped; targeted ruff and ty: clean. |
+| `28cc806cb` | Requires all production manual-claim promotion lanes to bind an exact effect row before indexing a claim; missing effect ids remain visible as `uk_manual_claim_bound_effect_missing_rejected` residuals. | Authored claim/residual tests: 4 passed; claim/catalog set: 155 passed; full UK shard: 5411 passed, 14 skipped; targeted ruff and ty: clean. |
+| `ef4b952e2` | Certifies archive-backed effect-feed generations before parsing and withholds incomplete, ambiguous, or uncertified page sets as blocking source-pathology residuals. | Archive-generation production tests: 9 passed; real missing-page witnesses for `ukpga/1961/33` and `asp/2010/3`; archive-wide certificate audit: 14,435 complete, 19 incomplete, 26 ambiguous/duplicate histories; targeted ruff and ty: clean. |
+| `f06b394ce` | Promotes three emitted UK replay rule ids to module-level constants so the spec-ledger discovery gate cannot mistake live findings for dead catalog entries. | UK catalog gate: 5 passed; focused replay/source-adjudication rules: 17 passed; targeted ruff and ty: clean. |
 
 
 ## 8. Verification and comparison register
@@ -161,11 +164,16 @@ baselines around them. Relevant passing evidence at the base checkpoint:
 - Rooted migration, descendant-renumber, proof-carrier, schedule-column, and
   source-adjudication regressions: 388 passed.
 - `tests/test_uk_schedule_compile.py`: 1,425 passed.
+- Archive effect-generation and production acquisition tests: 9 passed; the
+  real `ukpga/1961/33` missing-page witness now returns no effect rows and a
+  blocking `uk_effect_feed_generation_incomplete_rejected` residual.
 - Full `tests/test_uk*.py`: 5,411 passed, 14 skipped after the savings and
   manual-claim binding checkpoints; the archive-drift claim is now an explicit
   typed residual rather than a failing or silently non-emitting claim.
 - UK apply-seam, recursive-descent, replay-state, and action-family set: 51 passed.
-- Module-role, shard, naming-hygiene, and UK rule-catalog ratchets: 102 passed.
+- Module-role, shard, naming-hygiene, and UK rule-catalog ratchets: 102 passed;
+  the standalone UK catalog gate is now also green after exposing the three
+  previously dead emitted rule ids.
 - Ruff and targeted `ty` pass for the changed UK replay files.
 
 The affected gate reached global `ty` and reported 27 pre-existing diagnostics
