@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pLaw xmlns="http://schemas.gpo.gov/xml/uslm"
+      xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <meta>
+    <dc:title>National Defense Authorization Act for Fiscal Year 2021</dc:title>
+    <docNumber>283</docNumber>
+    <approvedDate>2021-01-01</approvedDate>
+    <congress>116</congress>
+  </meta>
+  <main>
+    <section identifier="/us/pl/116/283/dA/tXVIII/stC/s1822">
+      <num value="1822">SEC. 1822. </num>
+      <subsection identifier="/us/pl/116/283/dA/tXVIII/stC/s1822/e">
+        <num value="e">(e) </num>
+        <paragraph identifier="/us/pl/116/283/dA/tXVIII/stC/s1822/e/4">
+          <num value="4">(4) </num>
+          <chapeau>
+            Subsection (c) of
+            <ref href="/us/usc/t10/s3503">section 3503 of title 10, United States Code</ref>,
+            as transferred and redesignated by paragraph (1),
+            <amendingAction type="amend">is amended</amendingAction>—
+          </chapeau>
+          <subparagraph identifier="/us/pl/116/283/dA/tXVIII/stC/s1822/e/4/A">
+            <num value="A">(A) </num>
+            <content>by <amendingAction type="delete">striking</amendingAction>
+              “<quotedText><headingText class="smallCaps">Ceilings Exceeding</headingText></quotedText>”
+              and all that follows through “<quotedText>Before any</quotedText>” and
+              <amendingAction type="insert">inserting</amendingAction> the following:
+              <quotedContent>“<headingText class="smallCaps">Ceilings Exceeding $100,000,000</headingText>.—<paragraph class="indentDown1 fontsize10"><num value="1">“(1) </num><content>Before any”</content></paragraph></quotedContent>;
+            </content>
+          </subparagraph>
+        </paragraph>
+      </subsection>
+    </section>
+  </main>
+</pLaw>

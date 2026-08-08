@@ -207,6 +207,12 @@ RULE_STRIKE_INSERT_TAIL = "us_amend_strike_insert_tail"
 # survives. Pure-strike form ("striking 'OLD' and all that follows through 'END'.")
 # lowers to the same shape with replacement="".
 RULE_STRIKE_INSERT_THROUGH_TAIL = "us_amend_strike_insert_through_tail"
+# Bounded through-tail variant whose replacement is a typed ``quotedContent``
+# block rather than a third ``quotedText`` operand. Both old/end anchors remain
+# explicit, so the payload does not widen the deletion boundary.
+RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD = (
+    "us_amend_strike_insert_through_tail_payload"
+)
 
 UNLOWERED_FINDING_RULE_ID = "us_amendatory_unlowered"
 TARGET_UNRESOLVED_FINDING_RULE_ID = "us_amendatory_target_unresolved"
@@ -4609,6 +4615,32 @@ def _lower_instruction(
                         ),
                     )
                     witness_rule_id = RULE_STRIKE_INSERT_THROUGH_TAIL
+                elif (
+                    through_match is not None
+                    and len(quoted) == 2
+                    and payload_node is not None
+                    and payload_node.text
+                ):
+                    # Bounded through-tail with a typed replacement block:
+                    # ``striking OLD ... through END and inserting the
+                    # following: <quotedContent>NEW</quotedContent>``. The
+                    # two quoted operands remain the deletion bounds; only the
+                    # replacement channel differs from the three-quoted form.
+                    old, end = quoted
+                    op = _make_op(
+                        StructuralAction.TEXT_PATCH,
+                        rule_id=RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD,
+                        text_patch=TextPatchSpec(
+                            kind=TextPatchKindEnum.REPLACE,
+                            selector=_text_selector(old, end_match_text=end),
+                            replacement=payload_node.text,
+                        ),
+                        target=_text_strike_target,
+                        extra_provenance_tags=_selector_provenance(
+                            (RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD,)
+                        ),
+                    )
+                    witness_rule_id = RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD
                 elif through_match is None and len(quoted) >= 2:
                     old, new = quoted[0], quoted[1]
                     op = _make_op(

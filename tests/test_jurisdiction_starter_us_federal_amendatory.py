@@ -59,6 +59,7 @@ from lawvm.us_federal.amendatory import (
     RULE_STRIKE_INSERT_PUNCT_WORD,
     RULE_STRIKE_INSERT_TAIL,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
+    RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD,
     RULE_STRIKE_QUOTED_AT_END,
     RULE_STRIKE_UNIT,
     RULE_STRIKE_UNIT_LIST,
@@ -4384,6 +4385,34 @@ def test_through_tail_strike_insert_lowers_to_bounded_text_replace():
     assert RULE_STRIKE_INSERT_THROUGH_TAIL in op.provenance_tags
 
 
+def test_through_tail_strike_insert_with_quoted_content_payload_lowers():
+    # Bounded through-tail variant where OLD and END are explicit quotedText
+    # anchors but the replacement is the typed quotedContent block. The payload
+    # channel must not be mistaken for a third quotedText operand, and the two
+    # explicit anchors keep the deletion bounded.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t10/s3503">Section 3503 of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>Ceilings Exceeding</quotedText>” and all that follows through '
+        '“<quotedText>Before any</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> the following: '
+        '<quotedContent>“Ceilings Exceeding $100,000,000.—(1) Before any”</quotedContent>.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10"))
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD
+    op = instr.operation
+    assert op is not None
+    patch = _patch(instr)
+    assert patch.selector.match_text == "Ceilings Exceeding"
+    assert patch.selector.end_match_text == "Before any"
+    assert patch.replacement == "Ceilings Exceeding $100,000,000.—(1) Before any"
+    assert RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD in op.provenance_tags
+
+
 def test_through_tail_strike_insert_with_two_quotes_ignored_held_out():
     # NEGATIVE: the through-tail strike-insert form REQUIRES three quoted
     # operands (OLD, END, NEW). Two quotes means the INSERT half was not
@@ -4405,6 +4434,22 @@ def test_through_tail_strike_insert_with_two_quotes_ignored_held_out():
     assert instr.operation is None
     assert instr.finding is not None
     assert instr.finding.rule_id == TAIL_STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+def test_real_pl116_283_excerpt_lowers_through_tail_payload():
+    # Exact USLM witness from PL 116-283 §1822(e)(4)(A): the bounded anchors are
+    # quotedText operands while the replacement block is quotedContent.
+    report = lower_plaw_amendatory(
+        _read("PLAW-116publ283-s1822e4A.xml"), proof_title="10"
+    )
+    instr = report.instructions[0]
+    assert instr.instruction_id.endswith("/s1822/e/4/A")
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD
+    assert instr.finding is None
+    patch = _patch(instr)
+    assert patch.selector.match_text == "Ceilings Exceeding"
+    assert patch.selector.end_match_text == "Before any"
+    assert "$100,000,000" in patch.replacement
 
 
 # ---------------------------------------------------------------------------
