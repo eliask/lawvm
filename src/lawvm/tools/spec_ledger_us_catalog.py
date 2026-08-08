@@ -155,6 +155,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "inclusive bounded span and replaces it with that typed payload; missing bounds "
         "remain a residual rather than widening to an open-ended delete."
     ),
+    "us_amend_insert_after_quoted_content": (
+        "An insert-after phrase with one extracted quotedText anchor and a quotedContent "
+        "replacement lowers to a bounded TEXT_PATCH only when the surface anchor "
+        "matches that typed operand; an anchor mismatch remains a residual rather than "
+        "granting raw-text capture replay authority."
+    ),
     "us_amend_strike_insert_end_punctuation": (
         "A 'striking the period/semicolon/comma at the end and inserting <punct>' "
         "instruction replaces the terminal punctuation of the target node with the "
@@ -1051,6 +1057,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_insert_tail": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_through_tail": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_through_tail_payload": US_CONFIDENCE_HEURISTIC,
+    "us_amend_insert_after_quoted_content": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_quoted_at_end": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_anchor": US_CONFIDENCE_HEURISTIC,

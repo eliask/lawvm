@@ -79,6 +79,10 @@ RULE_STRIKE_INSERT_CONTEXTUAL = "us_amend_strike_insert_contextual_anchor"
 RULE_STRIKE = "us_amend_strike"
 RULE_INSERT_AFTER = "us_amend_insert_after_anchor"
 RULE_INSERT_BEFORE = "us_amend_insert_before_anchor"
+# A phrase insertion whose anchor is one quotedText operand and whose inserted
+# text is carried by a typed quotedContent block. The exact quoted anchor and
+# payload are both required before replay authority is emitted.
+RULE_INSERT_AFTER_QUOTED_CONTENT = "us_amend_insert_after_quoted_content"
 RULE_ADD_AT_END = "us_amend_add_at_end"
 RULE_ADD_AT_END_NEW_SECTIONS = "us_amend_add_at_end_new_sections"
 RULE_AMEND_TO_READ = "us_amend_to_read"
@@ -3311,6 +3315,17 @@ _INSERT_TERM_ANCHOR_RE = re.compile(
     r"(?:\s+each\s+place\s+such\s+term\s+appears)?"
     + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE,
+)
+# ``inserting after "OLD" the following: <quotedContent>NEW</quotedContent>`` —
+# the inserted block is a typed payload, not a second quotedText operand. This
+# is a prefilter only; the lowerer verifies that the capture exactly equals the
+# extracted quotedText operand before constructing a TEXT_PATCH.
+_INSERT_AFTER_QUOTED_CONTENT_RE = compile_classifier_regex(
+    r"\binserting\s+after\s+"
+    r"[\"\u201c\u201d'](?P<anchor>[^\"\u201c\u201d']{1,800})[\"\u201c\u201d']\s+"
+    r"the\s+following\s*:",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.insert_after_quoted_content",
 )
 _UNDESIGNATED_PARAGRAPH_SCOPE_RE = re.compile(
     r"\bin\s+the\s+"
@@ -6661,6 +6676,39 @@ def _lower_instruction(
                 extra_provenance_tags=_selector_provenance(),
             )
             witness_rule_id = rule_id
+        elif (
+            payload_node is not None
+            and payload_node.text
+            and len(quoted) == 1
+            and (quoted_content_match := _INSERT_AFTER_QUOTED_CONTENT_RE.search(raw_text))
+            is not None
+        ):
+            # Phrase-level insertion with a typed replacement block. The
+            # surface recognizer only routes the shape; the extracted
+            # quotedText operand must exactly match its anchor capture, so a
+            # payload cannot smuggle a different target into replay.
+            anchor_text = _collapse_inner_ws(quoted_content_match.group("anchor") or "")
+            if anchor_text != _collapse_inner_ws(quoted[0]):
+                finding = _finding(
+                    INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
+                    "quoted-content insert anchor did not match the extracted "
+                    "quotedText operand; held out rather than using raw-text "
+                    "captures as replay authority",
+                )
+            else:
+                op = _make_op(
+                    StructuralAction.TEXT_PATCH,
+                    rule_id=RULE_INSERT_AFTER_QUOTED_CONTENT,
+                    text_patch=TextPatchSpec(
+                        kind=TextPatchKindEnum.REPLACE,
+                        selector=_text_selector(quoted[0]),
+                        replacement=_join_insert_after(quoted[0], payload_node.text),
+                    ),
+                    extra_provenance_tags=_selector_provenance(
+                        (RULE_INSERT_AFTER_QUOTED_CONTENT,)
+                    ),
+                )
+                witness_rule_id = RULE_INSERT_AFTER_QUOTED_CONTENT
         else:
             # The branch is the missing-operands fallback. Before absorbing into
             # the generic ``insert_after_missing_operands`` bucket (erasing the

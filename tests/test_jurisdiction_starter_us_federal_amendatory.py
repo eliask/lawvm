@@ -36,6 +36,7 @@ from lawvm.us_federal.amendatory import (
     RULE_FOLLOWING_SECTION_LIST,
     RULE_RELATIVE_SIBLING_TITLE_SCOPE,
     RULE_INSERT_AFTER,
+    RULE_INSERT_AFTER_QUOTED_CONTENT,
     RULE_INSERT_BEFORE,
     RULE_INSERT_END_PUNCT,
     RULE_INSERT_NODE_AFTER,
@@ -5347,6 +5348,81 @@ def test_insert_after_node_with_comma_qualifier_lowers_to_insert_op():
     assert op.anchor == LegalAddress(path=(("title", "11"), ("section", "547"), ("subsection", "c")))
     assert op.payload is not None
     assert op.payload.text.startswith("(d) ")
+
+
+def test_insert_after_quoted_content_payload_lowers_to_typed_phrase_patch():
+    # The source has one quotedText anchor and carries the inserted phrase in a
+    # quotedContent block. Both channels must agree before the lowerer emits a
+    # TEXT_PATCH; the payload is not treated as an untyped second quote.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t5/s5313">Section 5313 of title 5, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> after '
+        '“<quotedText>Administrator of the Transportation Security Administration.</quotedText>” '
+        'the following: <quotedContent>“Director, Cybersecurity and Infrastructure Security Agency.”</quotedContent>.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body), proof_title="5"))
+    assert instr.witness_rule_id == RULE_INSERT_AFTER_QUOTED_CONTENT
+    op = instr.operation
+    assert op is not None
+    patch = _patch(instr)
+    assert patch.selector.match_text == "Administrator of the Transportation Security Administration."
+    assert patch.replacement == (
+        "Administrator of the Transportation Security Administration. "
+        "Director, Cybersecurity and Infrastructure Security Agency."
+    )
+    assert RULE_INSERT_AFTER_QUOTED_CONTENT in op.provenance_tags
+
+    section = synthetic_usc_section(
+        title=5,
+        section="5313",
+        text="Administrator of the Transportation Security Administration. Existing next line.",
+    )
+    outcome = _materialize_one(op, section.statutory_text, before_section=section)
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert (signal_rule_id, disposition) == ("", "")
+    assert materialized.startswith(
+        "Administrator of the Transportation Security Administration. "
+        "Director, Cybersecurity and Infrastructure Security Agency."
+    )
+
+
+def test_insert_after_quoted_content_payload_without_following_connector_stays_held_out():
+    # NEGATIVE: a nearby insert shape without the explicit "the following:"
+    # connector is not absorbed by this payload family. This keeps the surface
+    # regex a prefilter and leaves the unsupported operand arrangement visible.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t5/s5313">Section 5313 of title 5, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> after '
+        '“<quotedText>Different anchor.</quotedText>” and '
+        '<quotedContent>“New text.”</quotedContent>.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="5").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+def test_real_pl116_283_excerpt_lowers_insert_after_quoted_content_payload():
+    # Exact USLM witness from PL 116-283 §9001(b)(1), 5 U.S.C. §5313.
+    report = lower_plaw_amendatory(
+        _read("PLAW-116publ283-s9001b1.xml"), proof_title="5"
+    )
+    instr = report.instructions[0]
+    assert instr.instruction_id.endswith("/s9001/b/1")
+    assert instr.witness_rule_id == RULE_INSERT_AFTER_QUOTED_CONTENT
+    assert instr.finding is None
+    patch = _patch(instr)
+    assert patch.selector.match_text.startswith("Administrator of the Transportation")
+    assert "Director, Cybersecurity and Infrastructure Security Agency." in patch.replacement
 
 
 def test_chapter_analysis_insert_lowers_to_typed_finding():
