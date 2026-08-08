@@ -10050,6 +10050,37 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--json", action="store_true", help="emit the aggregate summary as JSON instead of the headline"
     )
 
+    # --- fi-parallel-collision-classify ---
+    fi_parallel_collision_classify_p = sub.add_parser(
+        "fi-parallel-collision-classify",
+        help="FI↔SV source-occurrence collision classifier (QA2 §5 / D4, offline)",
+        description=(
+            "Read-only, offline D4 classifier for the version-stacked PIT collisions: re-derives "
+            "the colliding normalized addresses with the SAME neutral machinery as the aligner and "
+            "classifies each by its raw #eId/#ordinal disambiguator into the determinable portion "
+            "of QA2's taxonomy (revision_suffix_only / one_bare_one_versioned / "
+            "version_stacked_structural / duplicate_label / normalizer_collision / unclassified). "
+            "unclassified blocks a clean observed legal-state claim. LegalAddress is NOT changed; "
+            "the collision is between source-node occurrences, not legal addresses. "
+            "Source-plane measurement only (pro_on_fin_swe_dual_support_2026-08-07_qa2.md §5)."
+        ),
+    )
+    fi_parallel_collision_classify_p.add_argument(
+        "--archive", default=None,
+        help="finlex farchive name/path (default: data/finlex.farchive)",
+    )
+    fi_parallel_collision_classify_p.add_argument(
+        "--out-dir", default=None,
+        help="evidence output directory (default: data/fi/evidence)",
+    )
+    fi_parallel_collision_classify_p.add_argument(
+        "--limit", type=int, default=None,
+        help="cap the number of works (smoke / dev)",
+    )
+    fi_parallel_collision_classify_p.add_argument(
+        "--json", action="store_true", help="emit the aggregate summary as JSON instead of the headline"
+    )
+
 
     # --- fi-statute-pdf-acquire ---
     statute_acquire_p = sub.add_parser(
@@ -15603,6 +15634,11 @@ def _main_impl() -> None:
         from lawvm.tools.fi_parallel_observed_pits import main as fi_parallel_observed_pits_main
 
         fi_parallel_observed_pits_main(args)
+
+    elif args.command == "fi-parallel-collision-classify":
+        from lawvm.tools.fi_parallel_collision_classify import main as fi_parallel_collision_classify_main
+
+        fi_parallel_collision_classify_main(args)
 
 
     elif args.command == "fi-statute-pdf-acquire":
