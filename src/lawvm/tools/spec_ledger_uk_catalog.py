@@ -55,6 +55,10 @@ _UK_DYNAMIC_RULE_ID_SUFFIXES: Tuple[str, ...] = (
 
 
 _UK_RULE_SPECS: Dict[str, str] = {
+    "uk_transition_graph_enactment_date_unavailable":
+        "A UK transition-graph bundle without one unique valid enacted XML date records a source-pathology residual and withholds the commencement axis instead of deriving a date from the statute id.",
+    "uk_transition_graph_undated_operation_withheld":
+        "UK operations without a resolved effective date remain conserved in the transition-graph bundle but are withheld from point-in-time materialization rather than assigned to every date.",
     "uk_effect_feed_generation_page_count_missing_rejected":
         "An archived UK effect feed page set without a page-one nonnegative totalPages witness is withheld because completeness cannot be proved.",
     "uk_effect_feed_generation_ambiguous_rejected":
