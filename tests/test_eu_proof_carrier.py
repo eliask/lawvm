@@ -94,7 +94,14 @@ def _eu_profile() -> ApplyProfile[IRNode]:
     from dataclasses import replace as dc_replace
 
     def _land(before: IRNode, op: LegalOperation) -> MaterializeResult[IRNode]:
-        return MaterializeResult(new_state=dc_replace(before), applied=True)
+        # The IR metric owns landed reality by observed content, not object
+        # identity.  Replace the targeted child so this synthetic profile
+        # genuinely lands a write and reaches the EV-05 observe gate.
+        assert op.payload is not None
+        return MaterializeResult(
+            new_state=dc_replace(before, children=(op.payload,)),
+            applied=True,
+        )
 
     return ApplyProfile(
         jurisdiction="eu",

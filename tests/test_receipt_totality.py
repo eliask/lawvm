@@ -27,10 +27,10 @@ receipt per landed write on the same ``landed`` seam branch, so the contract is
 silent for them; the non-emitting profiles set ``emit_receipts=False``
 (``receipts_expected=False``), so a landed write with no receipt is a declared
 no-receipt fold, not a broken bijection. This test asserts the CONTRACT MECHANISM
-on a synthetic profile — receipt present → quiet; receipt missing for a landed
-write under emit_receipts → exactly one observation; spurious receipt → exactly
-one observation — NOT any frontend's transient receipt count (EE, which a sibling
-lane is concurrently making emit receipts, would change).
+on a synthetic profile — receipt present → quiet; spurious receipt → exactly
+one observation — and separately pins the seam's content-identical no-op
+normalization. It does not depend on any frontend's transient receipt count
+(EE, which a sibling lane is concurrently making emit receipts, would change).
 """
 from __future__ import annotations
 
@@ -229,13 +229,13 @@ def test_seam_landed_write_with_receipt_is_quiet() -> None:
     ]
 
 
-def test_seam_landed_write_missing_receipt_fires_observation() -> None:
-    """A profile that claims to emit receipts but whose synthesis yielded none.
+def test_seam_content_identical_write_is_normalized_to_noop() -> None:
+    """A structurally-identical replacement cannot masquerade as a landed write.
 
-    Driven by a materializer that lands a write whose before/after IR diff is
-    EMPTY at the receipt-synthesis pass (a structurally-identical replacement),
-    so ``_synthesize_receipt`` returns ``None`` while the op DID land — exactly
-    the missing-receipt arm the contract catches. Routed to ``observations``.
+    The materializer deliberately returns a fresh-but-identical body and claims
+    ``applied=True``. The typed IR metric owns landed reality, so the seam
+    normalizes the result back to the exact input identity and emits neither a
+    receipt nor a receipt-totality witness.
     """
     op = _op("noisediff", "1", StructuralAction.REPLACE)
 
@@ -243,9 +243,7 @@ def test_seam_landed_write_missing_receipt_fires_observation() -> None:
         before: IRNode, _op: LegalOperation
     ) -> MaterializeResult[IRNode]:
         # ``applied=True`` but ``new_state`` is a fresh-but-structurally-identical
-        # body: ``landed`` (new_state is not base_state) holds, yet the IR-path
-        # diff is empty so ``_synthesize_receipt`` returns None — a landed write
-        # with no receipt while ``emit_receipts`` is on.
+        # body: the typed IR metric must own the resulting no-op classification.
         return MaterializeResult(
             new_state=IRNode(kind=before.kind, label=before.label, children=before.children),
             applied=True,
@@ -258,19 +256,17 @@ def test_seam_landed_write_missing_receipt_fires_observation() -> None:
         emit_receipts=True,
         emit_coverage=False,
     )
+    base = _body()
     applied: AppliedOp[IRNode] = apply_op(
-        _body(), op, provenance=op.source, profile=profile, source_statute="act/2025"
+        base, op, provenance=op.source, profile=profile, source_statute="act/2025"
     )
-    assert applied.applied
-    assert applied.write_receipt is None  # synthesis found no diff
-    obs = [
-        f
+    assert not applied.applied
+    assert applied.new_state is base
+    assert applied.write_receipt is None
+    assert not any(
+        f.kind == RECEIPT_TOTALITY_OBSERVED_FINDING_CODE
         for f in applied.observations
-        if f.kind == RECEIPT_TOTALITY_OBSERVED_FINDING_CODE
-    ]
-    assert len(obs) == 1
-    assert obs[0].detail["arm"] == "missing_receipt"
-    assert obs[0].detail["op_id"] == "noisediff"
+    )
 
 
 def test_seam_non_emitting_profile_is_zero_delta() -> None:
@@ -308,8 +304,8 @@ def test_seam_skipped_op_is_silent() -> None:
 # ── The witness NEVER leaks into the production findings lane ──────────────────
 
 
-def test_observation_never_leaks_into_findings() -> None:
-    """The missing-receipt witness lives on ``observations``, never on ``findings``."""
+def test_content_identical_write_emits_no_receipt_witness() -> None:
+    """A normalized no-op emits no receipt witness on either output lane."""
     op = _op("noisediff", "1", StructuralAction.REPLACE)
 
     def _identity_landing_materializer(
@@ -327,10 +323,14 @@ def test_observation_never_leaks_into_findings() -> None:
         emit_receipts=True,
         emit_coverage=False,
     )
+    base = _body()
     applied: AppliedOp[IRNode] = apply_op(
-        _body(), op, provenance=op.source, profile=profile, source_statute="act/2025"
+        base, op, provenance=op.source, profile=profile, source_statute="act/2025"
     )
-    assert any(
+    assert not applied.applied
+    assert applied.new_state is base
+    assert applied.write_receipt is None
+    assert not any(
         f.kind == RECEIPT_TOTALITY_OBSERVED_FINDING_CODE for f in applied.observations
     )
     assert not any(

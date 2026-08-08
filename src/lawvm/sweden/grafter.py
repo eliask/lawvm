@@ -4284,6 +4284,7 @@ def apply_se_ops(
     ) -> MaterializeResult[IRNode]:
         nonlocal body, supplements, applied_op_count, _se_op_applied
         body = before_body
+        before_supplements = tuple(supplements)
         _se_op_applied = False
 
         # §2.9 per-op mutation-boundary observation is RETIRED from the
@@ -4690,6 +4691,52 @@ def apply_se_ops(
             )
 
         _dispatch()
+
+        # A resolved body operation can rebuild a fresh path whose content is
+        # byte-identical to the live tree.  ``core.apply_seam.apply_op``
+        # normalizes that equal state back to the exact input identity, so the
+        # conservation wrapper cannot recover the attempted write from the
+        # seam's ``applied`` bit.  Classify the no-op here, while the frontend
+        # still owns both typed compartments.  Appendix writes are included in
+        # the check through the supplements snapshot; a genuine appendix write
+        # remains applied even though the IR-node metric cannot see that root.
+        body_changed = bool(
+            diff_ir_paths_identity_pruned(before_body, body)
+        )
+        supplements_changed = tuple(supplements) != before_supplements
+        if _se_op_applied and not body_changed and not supplements_changed:
+            applied_op_count -= 1
+            _se_op_applied = False
+            if adjudications_out is not None:
+                has_skip_adjudication = any(
+                    adjudication.op_id == op.op_id
+                    and adjudication.kind
+                    in {
+                        "se_replay_unsupported_action",
+                        "se_replay_target_not_found",
+                        "se_replay_noop",
+                    }
+                    for adjudication in adjudications_out
+                )
+                if not has_skip_adjudication:
+                    disposition = SE_TOTALIZATION_TABLE.lookup(
+                        StructuralAction.REPLACE, FailureClass.CONTENT_IDENTICAL
+                    )
+                    assert isinstance(disposition, NoopIdempotent)
+                    _append_se_replay_adjudication(
+                        adjudications_out,
+                        kind=disposition.code,
+                        message=(
+                            "Sweden replay resolved the operation but its payload "
+                            "was content-identical to the live state."
+                        ),
+                        op=op,
+                        detail={
+                            "action": op.action,
+                            "target": op.target.leaf_label(),
+                        },
+                    )
+
         # ``applied`` is the explicit per-op landed flag (see the docstring): a
         # body op lands iff ``body is not before_body`` AND a no-change skip
         # (TEXT_REPLACE no-match, REPLACE/INSERT guards) returns ``applied=False``;
@@ -4746,7 +4793,6 @@ def apply_se_ops(
     # owns the (here-disabled) receipt/coverage outputs and the boundary gate.
     # ────────────────────────────────────────────────────────────────────────
     for op in ops:
-        pre_op_body = body
         applied_result: AppliedOp[IRNode] = apply_op(
             body,
             op,
@@ -4755,61 +4801,6 @@ def apply_se_ops(
             source_statute=statute.statute_id,
         )
         body = applied_result.new_state
-
-        # ── I1-strong conservation: derive the applied signal from the CONTENT
-        # footprint, not object identity (#186, mirroring EE #185). ────────────
-        # ``applied_result.applied`` is the seam's OBJECT-IDENTITY signal — SE's
-        # materializer sets ``_se_op_applied`` at every ``_mark_applied()`` site,
-        # and SE's tree_ops (``replace_at`` / ``insert_sorted``) rebuild the
-        # targeted subtree on every landed REPLACE / TEXT_REPLACE / section apply.
-        # A REPLACE (or appendix REPLACE) whose payload equals the live node
-        # returns a FRESH-but-content-equal ``body``: object identity reports
-        # ``applied=True`` for a write that landed NOTHING. The op was then counted
-        # ACCEPTED-without-write (the conserved partition keys on the enumerated
-        # skip kinds, and SE emitted NO no-op adjudication at all) — the exact
-        # conservation leak AGENTS.md §1.8 / the universal-algebra I1 strong form
-        # ("accepted ⟺ op landed a write") forbids.
-        #
-        # The ground-truth footprint is the identity-pruned content diff — the
-        # SAME signal SE's ``_se_emit_one_op_receipt`` already uses to decide
-        # whether a write receipt exists (empty diff ⇒ no receipt ⇒ no write).
-        # A genuine landed BODY write always has a non-empty diff, so this is
-        # byte-identical for every body op that truly mutated; it only reclassifies
-        # the false-positive content-identical body no-ops, which now emit
-        # ``se_replay_noop`` and land REJECTED in the conserved partition.
-        #
-        # SUPPLEMENTS (appendix/bilaga) ops are the one compartment the body-diff
-        # cannot see: they mutate the ``supplements`` list, not ``body`` (SE's
-        # per-op receipt path has the same blind spot — it returns ``None`` for
-        # appendix writes). The compartment is now selected off the address
-        # ``root`` (§5.3 / §7 delta #6), so this guard tests ``root_kind() !=
-        # "supplements"`` — byte-identical to the retired ``leaf_kind !=
-        # "appendix"`` sniff (the only supplements-rooted ops are the appendix
-        # ops). For those the seam's explicit ``applied`` flag is authoritative,
-        # so a supplements op is NEVER reclassified by the body diff.
-        if (
-            applied_result.applied
-            and op.target.root_kind() != "supplements"
-            and not diff_ir_paths_identity_pruned(pre_op_body, body)
-        ):
-            # θ: content_identical — the op resolved and applied but landed no
-            # content write. The table declares this the NoopIdempotent
-            # conservation cell (§2.3); the grafter detects content_identical (the
-            # identity-pruned empty diff above) and reads the no-op code from the
-            # table. SE's no-op code is uniform across the resolving actions
-            # (REPLACE / TEXT_REPLACE), so the canonical REPLACE cell is the
-            # source of the code.
-            disposition = SE_TOTALIZATION_TABLE.lookup(
-                StructuralAction.REPLACE, FailureClass.CONTENT_IDENTICAL
-            )
-            assert isinstance(disposition, NoopIdempotent)
-            _append_se_replay_adjudication(
-                adjudications_out,
-                kind=disposition.code,
-                message="Sweden replay emitted a content-identical no-op for operation.",
-                op=op,
-                detail={"action": op.action, "target": op.target.leaf_label()},
-            )
 
         # ── B-enforcement (LS-01): drain the seam's OBSERVE lane. ─────────────
         # The universal apply seam runs the always-on per-op mutation-boundary

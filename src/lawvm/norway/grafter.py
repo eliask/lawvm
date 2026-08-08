@@ -4501,7 +4501,50 @@ def apply_no_ops(
         # (carrying these ``declared_recovery_prefixes`` via the
         # ``MaterializeResult`` below, so the recovery-aware verdict is identical).
         _dispatch()
-        applied = body is not before_body
+
+        # A resolved operation can still be a content-identical no-op: the
+        # persistent tree kernel rebuilds a fresh path even when the payload
+        # equals the live node.  ``core.apply_seam.apply_op`` deliberately
+        # normalizes that equal state back to the exact input identity, so the
+        # conservation wrapper cannot recover the materializer's attempted
+        # write from the seam's ``applied`` bit.  Emit the typed skip witness at
+        # this owning frontend boundary, before the seam normalizes the state.
+        # Existing unresolved/unsupported paths already emitted their own
+        # skip adjudication; do not mint a second reason for those operations.
+        materialized_changed = bool(
+            diff_ir_paths_identity_pruned(before_body, body)
+        )
+        if not materialized_changed and adjudications_out is not None:
+            has_skip_adjudication = any(
+                adjudication.op_id == op.op_id
+                and adjudication.kind
+                in {
+                    "replay_unsupported_action",
+                    "replay_unresolved_target",
+                    "replay_noop",
+                }
+                for adjudication in adjudications_out
+            )
+            if not has_skip_adjudication:
+                disposition = NO_TOTALIZATION_TABLE.lookup(
+                    StructuralAction.REPLACE, FailureClass.CONTENT_IDENTICAL
+                )
+                assert isinstance(disposition, NoopIdempotent)
+                _append_no_replay_adjudication(
+                    adjudications_out,
+                    kind=disposition.code,
+                    message=(
+                        "Norway replay resolved the operation but its payload "
+                        "was content-identical to the live state."
+                    ),
+                    op=op,
+                    detail={
+                        "action": legacy_text_action_value(op),
+                        "target": str(op.target),
+                    },
+                )
+
+        applied = materialized_changed
         return MaterializeResult(
             new_state=body,
             applied=applied,
@@ -4553,7 +4596,6 @@ def apply_no_ops(
     # op-only). ──────────────────────────────────────────────────────────────
     for op, renumber_sources in ordered_ops:
         _no_active_renumber_sources = renumber_sources
-        pre_op_body = body
         applied_result: AppliedOp[IRNode] = apply_op(
             body,
             op,
@@ -4562,53 +4604,6 @@ def apply_no_ops(
             source_statute=statute.statute_id,
         )
         body = applied_result.new_state
-
-        # ── I1-strong conservation: derive the applied signal from the CONTENT
-        # footprint, not object identity (#186, mirroring EE #185). ────────────
-        # ``applied_result.applied`` is the seam's OBJECT-IDENTITY signal — the NO
-        # materializer derives it from ``body is not before_body``. NO's tree_ops
-        # (``replace_at`` / ``insert_sorted``) rebuild the targeted subtree on
-        # every landed REPLACE / text_replace, so a REPLACE (or text_replace)
-        # whose payload equals the live text returns a FRESH-but-content-equal
-        # node: object identity reports ``applied=True`` for a write that landed
-        # NOTHING. The op was then counted ACCEPTED-without-write (the conserved
-        # partition keys on the enumerated skip kinds, and NO's ``replay_noop`` was
-        # only emitted for the missing-target-path case, never for a content-equal
-        # no-op) — the exact conservation leak AGENTS.md §1.8 / the
-        # universal-algebra I1 strong form ("accepted ⟺ op landed a write")
-        # forbids.
-        #
-        # The ground-truth footprint is the identity-pruned content diff — the
-        # SAME signal NO's ``no_replay_write_receipts`` already uses to decide
-        # whether a write receipt exists (empty diff ⇒ no receipt ⇒ no write).
-        # Object identity is a NECESSARY precondition (no fresh object ⇒ definitely
-        # no write); a fresh object counts as a write ONLY when the content
-        # actually differs. A genuine landed write always has a non-empty diff, so
-        # this is byte-identical for every op that truly mutated; it only
-        # reclassifies the false-positive content-identical no-ops, which now emit
-        # ``replay_noop`` and land REJECTED in the conserved partition.
-        changed = applied_result.applied and bool(
-            diff_ir_paths_identity_pruned(pre_op_body, body)
-        )
-        if applied_result.applied and not changed:
-            # θ: content_identical — the op resolved and applied but landed no
-            # content write. The table declares this the I1-strong NoopIdempotent
-            # conservation cell (§2.3); the grafter detects content_identical (the
-            # identity-pruned empty diff above) and reads the no-op code from the
-            # table. NO's no-op disposition is uniform across the resolving
-            # actions (REPLACE / text_replace), so the canonical REPLACE cell is
-            # the source of the code.
-            disposition = NO_TOTALIZATION_TABLE.lookup(
-                StructuralAction.REPLACE, FailureClass.CONTENT_IDENTICAL
-            )
-            assert isinstance(disposition, NoopIdempotent)
-            _append_no_replay_adjudication(
-                adjudications_out,
-                kind=disposition.code,
-                message="Norway replay emitted a content-identical no-op for operation.",
-                op=op,
-                detail={"action": legacy_text_action_value(op), "target": str(op.target)},
-            )
 
         # ── B-enforcement (LS-01): drain the seam's OBSERVE lane. ─────────────
         # The universal apply seam runs the always-on per-op mutation-boundary
