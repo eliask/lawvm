@@ -50,7 +50,7 @@ from dataclasses import replace as _dc_replace
 from datetime import date
 from functools import lru_cache
 from enum import StrEnum
-from typing import Any, Iterable, Mapping, assert_never
+from typing import Any, Iterable, Mapping, Sequence, assert_never
 
 from lawvm.core.agreement_residual import (
     AgreementResidual,
@@ -2250,6 +2250,35 @@ def _running_subtree_text(
     return running[start:end]
 
 
+def _renumber_destination_used_later(
+    operation: LegalOperation,
+    later_operations: Sequence[LegalOperation],
+    before_section: UscSection | None,
+) -> bool:
+    """Whether a RENUMBER destination is named by a later operation.
+
+    Rekeying an entire live subtree is only needed when a later source instruction
+    explicitly addresses a newly named node (or one of its descendants) that is
+    absent from the before-edition source tree. Doing it eagerly for every
+    redesignation lets an unoccupied destination overwrite a source sibling's
+    address and changes otherwise independent replay. The look-ahead is local to
+    one ordered section composition and carries no semantic authority beyond that
+    explicit later target.
+    """
+    if operation.destination is None:
+        return False
+    destination_path = operation.destination.path
+    for later in later_operations:
+        for address in (later.target, later.anchor):
+            if address is None:
+                continue
+            if address.path[: len(destination_path)] != destination_path:
+                continue
+            if _locate_subsection_text_resolved(before_section, address) is None:
+                return True
+    return False
+
+
 @lru_cache(maxsize=512)
 def _word_boundary_pattern(match_text: str) -> re.Pattern[str]:
     """Compile and cache a word-boundary pattern for an alphabetic amendatory token.
@@ -2897,6 +2926,7 @@ def _materialize_one(
     node_overrides: NodeOverrides | None = None,
     recoveries: list[USDryRunTargetRecovery] | None = None,
     text_anchor_recoveries: list[USDryRunTextAnchorRecovery] | None = None,
+    rekey_destination: bool = True,
 ) -> tuple[str, str, str] | USDryRunRefusal:
     """Apply one op to a section's before-text -> (materialized, rule_id, disposition).
 
@@ -2931,6 +2961,11 @@ def _materialize_one(
     ``target_resolution_recovery``). Non-blocking and non-authoritative — the
     dry-run surface stays ``effect_execution_authorization=False`` always. ``None`` skips
     observation tracking (used by direct unit tests).
+
+    ``rekey_destination`` is supplied by the section composition loop after a
+    bounded look-ahead over later operations. It keeps a live redesignation
+    crosswalk only when a later operation explicitly names that destination;
+    direct unit callers retain the eager behavior by default.
     """
     action = operation.action
     op_id = operation.op_id
@@ -3668,19 +3703,43 @@ def _materialize_one(
         # cleanly locatable, a typed residual (never an unscoped global relabel).
         from_label = operation.target.leaf_label()
         to_label = operation.destination.leaf_label()
+        target_segments = _subsection_segments(operation.target)
+        destination_segments = _subsection_segments(operation.destination)
+        # A redesignation chain may contain an occupied destination.  In that
+        # case the source addresses are a simultaneous mapping (for example
+        # (4)->(5) followed by (5)->(6)); the existing paragraph (5), not the
+        # paragraph just relabelled from (4), owns the second operation.  Prefer
+        # the before-edition source node whenever it exists, while still using
+        # the running index for a genuinely new address (the §482 (11)->(12)
+        # witness, where (11) is introduced by an earlier operation in the
+        # same window).
         resolved = _locate_subsection_text_resolved(before_section, operation.target)
-        if resolved is not None and resolved.resolved_segments != _subsection_segments(
-            operation.target
-        ) and recoveries is not None:
-            recoveries.append(
-                USDryRunTargetRecovery(
-                    op_id=op_id,
-                    target_address=str(operation.target),
-                    target_segments=_subsection_segments(operation.target),
-                    resolved_node_segments=resolved.resolved_segments,
+        if resolved is not None:
+            if resolved.resolved_segments != target_segments and recoveries is not None:
+                recoveries.append(
+                    USDryRunTargetRecovery(
+                        op_id=op_id,
+                        target_address=str(operation.target),
+                        target_segments=target_segments,
+                        resolved_node_segments=resolved.resolved_segments,
+                    )
                 )
+            node_text = (
+                node_overrides.get(resolved.resolved_segments)
+                if node_overrides is not None
+                else None
             )
-        node_text = resolved.text if resolved is not None else None
+            if node_text is None:
+                node_text = resolved.text
+        else:
+            node_text = _running_node_text(
+                before_section,
+                operation.target,
+                before_text,
+                node_overrides,
+                op_id=op_id,
+                recoveries=recoveries,
+            )
         if node_text is None or node_text not in before_text:
             # The from-node being redesignated is not present in this window's before
             # edition (introduced by an un-lowered sibling op, or already moved by an
@@ -3701,6 +3760,44 @@ def _materialize_one(
             )
         new_node_text = node_text.replace(lead, f"({to_label})", 1)
         materialized = before_text.replace(node_text, new_node_text, 1)
+        if node_overrides is not None:
+            # Keep the live source-tree index in step with the relabelled text.
+            # When a later operation names an absent destination, rekey the whole
+            # subtree so it can address that destination (including descendants)
+            # without reaching back to the pre-amendment representation. Ancestors
+            # retain their physical span; refresh their text before removing the
+            # old key, then index the new root under the destination address.
+            _refresh_ancestor_overrides(
+                node_overrides,
+                target_segments,
+                old_text=node_text,
+                new_text=new_node_text,
+                running=materialized,
+            )
+            destination_occupied = any(
+                key[: len(destination_segments)] == destination_segments
+                and key[: len(target_segments)] != target_segments
+                for key in node_overrides
+            )
+            # An occupied destination remains indexed under its original source
+            # address so a simultaneous mapping's next operation resolves that
+            # source sibling rather than the node just relabelled into its slot.
+            for key in tuple(node_overrides):
+                if key[: len(target_segments)] == target_segments:
+                    del node_overrides[key]
+            if rekey_destination and not destination_occupied:
+                _index_node_text(
+                    new_node_text,
+                    destination_segments,
+                    node_overrides,
+                    as_root=True,
+                )
+            if rekey_destination and not destination_occupied:
+                _refresh_sibling_overrides(
+                    node_overrides,
+                    destination_segments,
+                    running=materialized,
+                )
         return (materialized, "", "")
 
     # REPEAL / RENUMBER / HEADING_* are structural at the section level: a section
@@ -4200,7 +4297,7 @@ def build_us_dry_run(
         if before_section is not None:
             for node in split_statutory_subsections(before_section)[0]:
                 node_overrides[_subsection_segments(node.address)] = node.text
-        for operation in operations:
+        for operation_index, operation in enumerate(operations):
             outcome = _materialize_one(
                 operation,
                 running,
@@ -4208,6 +4305,11 @@ def build_us_dry_run(
                 node_overrides=node_overrides,
                 recoveries=target_recoveries,
                 text_anchor_recoveries=text_anchor_recoveries,
+                rekey_destination=_renumber_destination_used_later(
+                    operation,
+                    operations[operation_index + 1 :],
+                    before_section,
+                ),
             )
             if isinstance(outcome, USDryRunRefusal):
                 refusals.append(outcome)
