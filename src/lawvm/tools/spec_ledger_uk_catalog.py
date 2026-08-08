@@ -1369,6 +1369,8 @@ _UK_RULE_SPECS.update(
             "A source-owned 'this Act' table-row alias resolves only when it matches the typed affecting and affected titles and the exact live table carrier.",
         "uk_effect_table_first_second_columns_row_insert":
             "A first-and-second-columns row insertion mutates only those explicitly selected columns with separate anchors and leaves any third column unchanged.",
+        "uk_effect_table_selected_columns_inline_text_payload":
+            "A selected first/second-column insertion may carry one source-owned InlineAmendment text payload; the typed parent selector and unique live anchors still bound replay to those columns.",
         "uk_effect_table_reference_group_cells_text_patch":
             "A reference group naming several statutory cells patches every uniquely resolved named cell atomically and refuses partial or extra-cell matches.",
         "uk_effect_table_regulations_principal_act_target_title_alias":

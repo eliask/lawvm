@@ -87,6 +87,7 @@ from lawvm.uk_legislation.source_text_reclassifications import (
 from lawvm.uk_legislation.substitution_metadata import UKSourceLabelChangingSubstitution
 from lawvm.uk_legislation.target_anchors import _fallback_target_eid
 from lawvm.uk_legislation.witnesses import UKEffectWitness, UKProvisionExtractionWitness
+from lawvm.uk_legislation.xml_helpers import _tag
 
 _MIXED_BODY_HEADING_SPLIT_RULE_ID = (
     "uk_effect_mixed_body_heading_substitution_split_text_patch"
@@ -103,6 +104,29 @@ class _BatchLoweringResult(Protocol):
 
     @property
     def ops(self) -> Sequence[LegalOperation]: ...
+
+
+def _sole_source_amendment_payload(
+    extracted_el: Optional[ET._Element],
+) -> Optional[ET._Element]:
+    """Return one source-owned amendment payload nested in a provision.
+
+    The source-selection waist normally exposes the provision element (for
+    example ``P1``) and reserves ``payload_extracted_el`` for special shared
+    placement recovery.  Table-row selectors, however, need the sole
+    ``BlockAmendment``/``InlineAmendment`` child to prove payload ownership and
+    recover the parent instruction.  Selecting exactly one nested amendment is
+    a structural witness; zero or multiple candidates remain on the existing
+    conservative residual path.
+    """
+    if extracted_el is None:
+        return None
+    candidates = tuple(
+        node
+        for node in extracted_el.iter()
+        if node is not extracted_el and _tag(node) in {"BlockAmendment", "InlineAmendment"}
+    )
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def _append_handled_lowering_op(
@@ -478,12 +502,23 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
     # selector's payload span would smuggle the parent legal formula into the
     # inserted cell.  The row selector itself recovers and records the owning
     # source parent from ``source_root`` when the child is a carried fragment.
+    table_row_payload_el = payload_extracted_el
+    if table_row_payload_el is None:
+        table_row_payload_el = _sole_source_amendment_payload(extracted_el)
+    if table_row_payload_el is None:
+        table_row_payload_el = extracted_el
     table_row_insert = try_lower_table_row_insert(
         effect=effect,
         action=action,
         t_str=t_str,
         target=target,
-        extracted_el=extracted_el,
+        # The source-selection waist carries both the provision element and
+        # the typed amendment payload.  Row selectors must see the payload
+        # element so they can prove its owned shape and recover the parent
+        # instruction from ``source_root``; passing only the provision here
+        # makes a valid carried BlockAmendment look like an unsupported flat
+        # provision and silently withholds the operation.
+        extracted_el=table_row_payload_el,
         extracted_text=extracted_text,
         source_root=ctx.source_root,
         sequence=ctx.sequence,

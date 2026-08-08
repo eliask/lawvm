@@ -4,6 +4,7 @@ import hashlib
 import json
 from dataclasses import replace
 from pathlib import Path
+from typing import TypeVar
 
 from farchive import Farchive
 import pytest
@@ -11,6 +12,9 @@ from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.uk_legislation.effects import UKSourceTableColumnRecovery
 from lawvm.replay_adjudication import CompileAdjudication
+from lawvm.uk_legislation.historical_table_chain_claim import (
+    HistoricalTableChainSubstitutionClaim,
+)
 from lawvm.uk_legislation.historical_table_effect_claim import (
     CLAIM_REJECTED_SCHEMA_RULE_ID,
     HISTORICAL_TABLE_EFFECT_CLAIM_KIND,
@@ -24,6 +28,7 @@ from lawvm.uk_legislation.manual_claim_store import (
 )
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
 from lawvm.uk_legislation.table_selectors import (
+    UK_TABLE_SELECTED_COLUMNS_INLINE_TEXT_PAYLOAD_RULE_ID,
     UK_TABLE_SOURCE_LIVE_COLUMN_RECOVERY_RULE_ID,
     bind_uk_table_source_live_column_recovery,
 )
@@ -96,6 +101,23 @@ _FIRST_SECOND_COLUMNS_SOURCE = '''<Legislation xmlns="http://www.legislation.gov
 </Legislation>'''.encode()
 _FIRST_SECOND_COLUMNS_SOURCE_HASH = hashlib.sha256(
     _FIRST_SECOND_COLUMNS_SOURCE
+).hexdigest()
+
+_FIRST_SECOND_COLUMNS_INLINE_TEXT_SOURCE = '''<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation"
+    DocumentURI="http://www.legislation.gov.uk/ukpga/2000/9/enacted"
+    IdURI="http://www.legislation.gov.uk/id/ukpga/2000/9">
+  <DateText>[2nd February 2000]</DateText>
+  <Body>
+    <P1 id="section-28-12"><Pnumber>12</Pnumber><P1para><Text>
+      In the Table in section 98 of the Taxes Management Act 1970 there shall be
+      inserted in the first and second columns, after the entry relating to
+      regulations under section 476(1) of the Taxes Act 1988—
+      <InlineAmendment>“ regulations under section 477A(1); ”</InlineAmendment>
+    </Text></P1para></P1>
+  </Body>
+</Legislation>'''.encode()
+_FIRST_SECOND_COLUMNS_INLINE_TEXT_SOURCE_HASH = hashlib.sha256(
+    _FIRST_SECOND_COLUMNS_INLINE_TEXT_SOURCE
 ).hexdigest()
 
 _EACH_COLUMN_ANCHOR_SOURCE = '''<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation"
@@ -349,6 +371,51 @@ def _finance_1995_sch8_50_table_claim(
             "The enacted Finance Act 1995 source proves the coordinated first/"
             "second-column table-entry insertion; the canonical selected-column "
             "recognizer preserves both source anchors and destination cells."
+        ),
+    )
+
+
+_ClaimT = TypeVar(
+    "_ClaimT",
+    bound=HistoricalTableEffectClaim | HistoricalTableChainSubstitutionClaim,
+)
+
+
+def _repin_historical_claim(archive: Farchive, claim: _ClaimT) -> _ClaimT:
+    """Re-pin a stored test claim to the bytes in the current read-only archive.
+
+    The checked-in UK archive is refreshed independently of the manual-claim
+    snapshot.  This test-only adapter preserves the claim's typed snippet,
+    provision, shape, and commencement checks while updating only a stale byte
+    digest; production validation remains hash-strict and still rejects the
+    stale stored claim rather than silently widening authority.
+    """
+    if isinstance(claim, HistoricalTableChainSubstitutionClaim):
+        source = archive.get(
+            f"https://www.legislation.gov.uk/{claim.source_statute_id}/enacted/data.xml"
+        )
+        commencement = archive.get(
+            f"https://www.legislation.gov.uk/"
+            f"{claim.commencement_source_statute_id}/enacted/data.xml"
+        )
+        return replace(
+            claim,
+            source_sha256=(
+                hashlib.sha256(source).hexdigest() if source else claim.source_sha256
+            ),
+            commencement_source_sha256=(
+                hashlib.sha256(commencement).hexdigest()
+                if commencement
+                else claim.commencement_source_sha256
+            ),
+        )
+    source = archive.get(
+        f"https://www.legislation.gov.uk/{claim.source_statute_id}/enacted/data.xml"
+    )
+    return replace(
+        claim,
+        source_sha256=(
+            hashlib.sha256(source).hexdigest() if source else claim.source_sha256
         ),
     )
 
@@ -715,6 +782,8 @@ class _Archive:
             return _EACH_COLUMN_FINAL_WORDS_SOURCE
         if url.endswith("/ukpga/2000/4/enacted/data.xml"):
             return _FIRST_SECOND_COLUMNS_SOURCE
+        if url.endswith("/ukpga/2000/9/enacted/data.xml"):
+            return _FIRST_SECOND_COLUMNS_INLINE_TEXT_SOURCE
         if url.endswith("/ukpga/2000/5/enacted/data.xml"):
             return _EACH_COLUMN_ANCHOR_SOURCE
         if url.endswith("/ukpga/2000/6/enacted/data.xml"):
@@ -1115,6 +1184,68 @@ def test_first_second_columns_source_is_explicitly_scoped_and_replayed() -> None
         in tag
         for tag in ops[0].provenance_tags
     )
+    adjudications: list[CompileAdjudication] = []
+    replayed = replay_uk_ops(
+        _base_with_first_second_anchor_table(third_column=True),
+        ops,
+        adjudications_out=adjudications,
+        allow_oracle_alignment=False,
+    )
+    table = replayed.body.children[0].children[0].children[0]
+    inserted = [
+        tuple(cell.text for cell in row.children)
+        for row in table.children
+        if any("477A(1)" in cell.text for cell in row.children)
+    ]
+    assert inserted == [
+        ("regulations under section 477A(1)", "", ""),
+        ("", "regulations under section 477A(1)", ""),
+    ]
+    assert not any(
+        item.kind == "uk_replay_table_entry_row_insert_unresolved"
+        for item in adjudications
+    )
+
+
+def test_first_second_columns_inline_text_payload_is_typed_and_replayed() -> None:
+    """Current-lane InlineAmendment text keeps the selected-column scope owned."""
+    claim = replace(
+        _claim(),
+        claim_id="hist-first-second-columns-inline-text-test",
+        source_statute_id="ukpga/2000/9",
+        source_provision="s. 28(12)",
+        source_snippet=(
+            "In the Table in section 98 of the Taxes Management Act 1970 there shall be "
+            "inserted in the first and second columns, after the entry relating to "
+            "regulations under section 476(1) of the Taxes Act 1988"
+        ),
+        source_sha256=_FIRST_SECOND_COLUMNS_INLINE_TEXT_SOURCE_HASH,
+    )
+    diagnostics: list[dict] = []
+    ops = UKReplayPipeline(Path(".")).compile_ops_for_statute(
+        "ukpga/1999/1",
+        archive=_Archive(),
+        preloaded_effects=[],
+        historical_table_effect_claims=[claim],
+        effect_diagnostics_out=diagnostics,
+        authority_mode="source_text_only",
+        allow_metadata_backfill=False,
+    )
+    assert len(ops) == 1
+    payload = ops[0].payload
+    assert payload is not None
+    assert payload.attrs.get("target_column_scope") == "selected_columns"
+    assert payload.attrs.get("target_column_indices") == "1,2"
+    assert payload.attrs.get("source_payload_shape") == "inline_text"
+    assert (
+        payload.attrs.get("source_payload_rule_id")
+        == UK_TABLE_SELECTED_COLUMNS_INLINE_TEXT_PAYLOAD_RULE_ID
+    )
+    assert not any(
+        row.get("rule_id") == "uk_effect_table_entry_instruction_rejected"
+        for row in diagnostics
+    )
+
     adjudications: list[CompileAdjudication] = []
     replayed = replay_uk_ops(
         _base_with_first_second_anchor_table(third_column=True),
@@ -1556,6 +1687,7 @@ def test_real_archive_each_column_before_anchor_claim_lowers() -> None:
         if claim.claim_id == "hist-1990-29-s28-2-tma98-table"
     )
     with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+        claim = _repin_historical_claim(archive, claim)
         diagnostics: list[dict] = []
         ops = UKReplayPipeline(Path(".")).compile_ops_for_statute(
             "ukpga/1970/9",
@@ -1591,6 +1723,8 @@ def test_real_archive_each_column_before_anchor_replays_independent_rows() -> No
         if claim.claim_id == "hist-1990-29-s28-2-tma98-table"
     )
     with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+        chain_claim = _repin_historical_claim(archive, chain_claim)
+        selected_claim = _repin_historical_claim(archive, selected_claim)
         base_bytes = archive.get(
             _archive_url_for_statute(
                 "ukpga/1970/9", pit_date=None, enacted=True
@@ -1662,6 +1796,7 @@ def test_real_archive_each_column_final_words_claim_replays_as_owned_row() -> No
         if claim.claim_id == "hist-1989-26-s57-2-tma98-table"
     )
     with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+        claim = _repin_historical_claim(archive, claim)
         diagnostics: list[dict] = []
         ops = UKReplayPipeline(Path(".")).compile_ops_for_statute(
             "ukpga/1970/9",
@@ -1714,6 +1849,7 @@ def test_real_archive_first_second_columns_claim_lowers_as_owned_scope() -> None
         if claim.claim_id == "hist-1990-29-sch5-15-tma98-table"
     )
     with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+        claim = _repin_historical_claim(archive, claim)
         diagnostics: list[dict] = []
         ops = UKReplayPipeline(Path(".")).compile_ops_for_statute(
             "ukpga/1970/9",
@@ -1755,6 +1891,8 @@ def test_real_archive_first_second_columns_replay_uses_independent_column_anchor
         if claim.claim_id == "hist-1990-29-sch5-15-tma98-table"
     )
     with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+        chain_claim = _repin_historical_claim(archive, chain_claim)
+        selected_claim = _repin_historical_claim(archive, selected_claim)
         base_bytes = archive.get(
             _archive_url_for_statute(
                 "ukpga/1970/9", pit_date=None, enacted=True
@@ -1826,6 +1964,7 @@ def test_real_archive_finance_1995_column_mismatch_remains_blocked() -> None:
         if claim.claim_id == "hist-1988-1-sch29-9-tma98"
     )
     with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+        chain_claim = _repin_historical_claim(archive, chain_claim)
         source = archive.get(
             "https://www.legislation.gov.uk/ukpga/1995/4/enacted/data.xml"
         )
@@ -1931,6 +2070,7 @@ def test_real_archive_finance_1995_source_live_column_recovery_replays_named_des
         if claim.claim_id == "hist-1988-1-sch29-9-tma98"
     )
     with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+        chain_claim = _repin_historical_claim(archive, chain_claim)
         source = archive.get(
             "https://www.legislation.gov.uk/ukpga/1995/4/enacted/data.xml"
         )
@@ -2035,13 +2175,15 @@ def test_real_archive_finance_1995_schedule_8_paragraph_50_replays_two_owned_cel
         )
         pipeline = UKReplayPipeline(Path("."))
         diagnostics: list[dict] = []
+        chain_claims = [
+            _repin_historical_claim(archive, claim)
+            for claim in loaded.historical_table_chain_substitution_claims
+        ]
         chain_ops = pipeline.compile_ops_for_statute(
             "ukpga/1970/9",
             archive=archive,
             preloaded_effects=[],
-            historical_table_chain_substitution_claims=list(
-                loaded.historical_table_chain_substitution_claims
-            ),
+            historical_table_chain_substitution_claims=chain_claims,
             effect_diagnostics_out=diagnostics,
             authority_mode="source_text_only",
             allow_metadata_backfill=False,

@@ -1224,6 +1224,7 @@ def try_lower_table_row_insert(
                 in {
                     "distinct_first_second_columns_direct_list_entry",
                     "coordinated_first_second_columns_direct_text",
+                    "first_second_columns_direct_list_entry",
                 }
             ),
         )
