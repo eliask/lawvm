@@ -4051,17 +4051,35 @@ def _strike_structural_unit_list(raw_text: str, target: LegalAddress) -> tuple[L
     return tuple(LegalAddress(path=(*target.path, (kind, label))) for label in labels)
 
 
+_REDESIGNATE_LAYOUT_SUFFIX_RE = compile_classifier_regex(
+    r",?\s+and\s+(?:moving|realigning)\s+"
+    # The object must be an explicitly named group introduced by a drafting
+    # pronoun ("such/these/those/the").  A bare ``realigning paragraph (2)``
+    # is a semantic operation in a compound clause, not this formatting tail.
+    r"(?:the\x20margin\x20of\x20(?:such|those|the)|such|those|the)\x20"
+    r"(?:subsections?|paragraphs?|subparagraphs?|clauses?|subclauses?|items?)\x20"
+    r"(?:(?:one|two|three|four|five|six|seven|eight|nine|ten|\d{1,2})\s+"
+    r"ems?\s+(?:to|from)\s+the\s+(?:left|right)(?: margin)?|"
+    r"flush\x20to\x20the\x20left\x20margin)\s*(?:[.;]|$)",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_layout_suffix",
+)
+
+
 def _strip_indenting_suffix(raw_text: str) -> str:
     """Strip trailing formatting directives that don't affect the from/to mapping.
 
     Strips:
       - ``and indenting [the margins] appropriately/accordingly``
       - ``and adjusting the margins accordingly``
+      - terminal ``and moving/realigning <named units> N ems ...`` layout tails
 
-    Both are formatting directives that change the OLRC rendering, not the
+    These are formatting directives that change the OLRC rendering, not the
     statutory labels. Stripping lets the redesignate recognizers match the
     ``respectively`` tail without the formatting clause interfering with
-    ``_STRUCTURAL_ACTION_TRAIL``.
+    ``_STRUCTURAL_ACTION_TRAIL``. The moving/realigning recognizer is deliberately
+    restricted to a terminal pronoun-led unit group; semantic ``realigning
+    paragraph (2) ... and inserting ...`` clauses remain untouched.
     """
     t = re.sub(r",?\s+and\s+indenting[^;,]*(?:;|\.|$)", "", raw_text)
     # "and adjusting the margins accordingly" — formatting directive in the same
@@ -4070,6 +4088,11 @@ def _strip_indenting_suffix(raw_text: str) -> str:
     # clauses (i) through (iv), respectively, and adjusting the margins
     # accordingly;".
     t = re.sub(r",?\s+and\s+adjusting\s+the\s+margins\s+accordingly[^;,]*(?:[;,]|$)", "", t)
+    # "and moving/realigning such/those/the <units> N ems ..." — the enacted
+    # layout instruction is not a label mutation. Keep the recognizer terminal
+    # and pronoun-led so a semantic move of a specifically named unit cannot be
+    # swallowed by a broad text-tail cleanup (§1.0 / §1.11).
+    t = _REDESIGNATE_LAYOUT_SUFFIX_RE.sub("", t)
     return t
 
 

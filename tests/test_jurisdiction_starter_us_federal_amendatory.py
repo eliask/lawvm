@@ -3439,6 +3439,72 @@ def test_redesignate_range_with_adjusting_margins_suffix_lowers_normally():
         assert op.witness_rule_id == RULE_REDESIGNATE_RANGE_CROSS_KIND
 
 
+@pytest.mark.parametrize(
+    "layout_tail",
+    (
+        "and moving those subparagraphs two ems to the right;",
+        "and realigning those subparagraphs 4 ems from the left margin;",
+        "and realigning those subparagraphs flush to the left margin.",
+    ),
+)
+def test_redesignate_terminal_layout_tail_lowers_normally(layout_tail: str):
+    # Terminal em/margin directions are OLRC presentation instructions, not
+    # label operands. They are stripped only after the pronoun-led named-unit
+    # group, leaving the existing range/pair recognizers authoritative.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t11/s101">Section 101 of title 11, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        "paragraphs (1) through (4) as subparagraphs (A) through (D), respectively, "
+        f"{layout_tail}"
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.instruction_status == us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 4
+    assert all(op.witness_rule_id == RULE_REDESIGNATE_RANGE_CROSS_KIND for op in ops)
+
+
+def test_redesignate_layout_normalizer_does_not_swallow_semantic_move_tail():
+    # A specifically named unit followed by ``and inserting`` is a compound
+    # semantic clause, not the terminal pronoun-led presentation directive.
+    raw = (
+        "by redesignating paragraphs (1) through (4) as subparagraphs (A) through "
+        "(D), respectively, and realigning paragraph (2) 2 ems to the right and "
+        "inserting the following new text"
+    )
+    assert us_amendatory._strip_indenting_suffix(raw) == raw
+
+
+def test_real_pl116_283_excerpt_lowers_redesignate_with_moving_tail():
+    # Exact USLM excerpt from PL 116-283 §1206(a)(5)(B). The source's ``moving
+    # such subparagraphs two ems`` tail is presentation-only; the four structural
+    # cross-kind RENUMBERs remain source-authorized and auditable.
+    report = lower_plaw_amendatory(
+        _read("PLAW-116publ283-s1206a5B.xml"),
+        proof_title="10",
+    )
+    instr = next(
+        i for i in report.instructions if i.instruction_id.endswith("/s1206/a/5/B")
+    )
+    assert instr.instruction_status == us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 4
+    assert all(op.witness_rule_id == RULE_REDESIGNATE_RANGE_CROSS_KIND for op in ops)
+    assert {str(op.target) for op in ops} == {
+        "title:10/section:344/subsection:e/paragraph:1",
+        "title:10/section:344/subsection:e/paragraph:2",
+        "title:10/section:344/subsection:e/paragraph:3",
+        "title:10/section:344/subsection:e/paragraph:4",
+    }
+
+
 def test_redesignate_with_as_so_redesignated_by_provenance_lowers_normally():
     # 'redesignating paragraph (8), as so redesignated by section 221, as
     # paragraph (9)' — the 'as so redesignated by X' provenance parenthetical
