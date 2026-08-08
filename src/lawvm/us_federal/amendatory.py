@@ -455,6 +455,12 @@ CHAPTER_ANALYSIS_INSERT_FINDING_RULE_ID = "us_amendatory_chapter_analysis_insert
 # statutory section body. Keep it distinct from the section-item analysis rule
 # so residual accounting names the exact publisher surface.
 CHAPTER_TABLE_INSERT_FINDING_RULE_ID = "us_amendatory_chapter_table_insert"
+# Structural insertions anchored on a whole SUBCHAPTER or SUBPART are not
+# section-text edits. The US frontend's node-splice IR has no representable
+# placement for these container kinds, so preserve each source family as a
+# typed residual instead of appending the payload to the enclosing chapter.
+SUBCHAPTER_INSERT_FINDING_RULE_ID = "us_amendatory_subchapter_insert_not_section_representable"
+SUBPART_INSERT_FINDING_RULE_ID = "us_amendatory_subpart_insert_not_section_representable"
 # Mirror of CHAPTER_ANALYSIS_INSERT_FINDING_RULE_ID for the strike form: an
 # amendment to a chapter's TABLE OF SECTIONS (an editorial aggregate), NOT to a
 # section body. Drafting shapes:
@@ -3822,6 +3828,16 @@ _INSERT_NODE_AFTER_RE = re.compile(
     r"[\s,\u2014]+(?:\(as\s+so\s+redesignated\)\s+)?the\s+following",
     re.IGNORECASE,
 )
+# Whole-container placement anchors outside the section/sub-unit ladder. This
+# classifier is observation-only: the lowerer routes the recognized subchapter /
+# subpart shape to a typed residual and never turns the surface match into a
+# replay operation. Source witnesses: PL 116-283 §§1841(a)(1)(B), 8215(c)(2).
+_STRUCTURAL_CONTAINER_INSERT_RE = compile_classifier_regex(
+    r"\binserting\s(?:after|before)\s(?:the\s)?"
+    r"(?P<kind>subchapter|subpart)\s(?P<label>[0-9A-Za-z]{1,20})\b",
+    re.IGNORECASE,
+    classifier_id="us_amendatory_structural_container_insert",
+)
 # "by striking subsections (a), (c), (f), and (g)" — a multi-unit STRUCTURAL strike
 # (each named sub-unit is removed). The plural kind word ("subsections") + a 2+
 # member list distinguishes it from the single ``by striking subsection (X)`` form
@@ -6794,6 +6810,22 @@ def _lower_instruction(
                     "table-of-chapters insert targets the USC editorial chapter-list "
                     "apparatus, not a statutory node; LawVM has no table node and "
                     "holds it out as a typed residual",
+                )
+            elif (
+                structural_container_match := _STRUCTURAL_CONTAINER_INSERT_RE.search(
+                    raw_text
+                )
+            ) is not None:
+                container_kind = structural_container_match.group("kind").lower()
+                finding = _finding(
+                    (
+                        SUBCHAPTER_INSERT_FINDING_RULE_ID
+                        if container_kind == "subchapter"
+                        else SUBPART_INSERT_FINDING_RULE_ID
+                    ),
+                    f"{container_kind} insertion is a whole-container placement "
+                    "outside the US section/sub-unit splice model; held out as a "
+                    "typed residual rather than widening the enclosing target",
                 )
             elif _SENTENCE_ANCHOR_INSERT_RE.search(raw_text) is not None:
                 finding = _finding(

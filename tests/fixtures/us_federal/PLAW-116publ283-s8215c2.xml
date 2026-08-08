@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pLaw xmlns="http://schemas.gpo.gov/xml/uslm"
+      xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <meta>
+    <dc:title>National Defense Authorization Act for Fiscal Year 2021</dc:title>
+    <docNumber>283</docNumber>
+    <approvedDate>2021-01-01</approvedDate>
+    <congress>116</congress>
+  </meta>
+  <main>
+    <section identifier="/us/pl/116/283/dA/tX/stG/s8215">
+      <num value="8215">SEC. 8215. </num>
+      <subsection identifier="/us/pl/116/283/dA/tX/stG/s8215/c">
+        <num value="c">(c) </num>
+        <paragraph identifier="/us/pl/116/283/dA/tX/stG/s8215/c/2">
+          <num value="2">(2) </num>
+          <content>
+            <ref href="/us/usc/t10/c82">Chapter 82 of title 10, United States Code</ref>
+            is amended by <amendingAction type="insert">inserting</amendingAction>
+            after subchapter I the following new subchapter:
+            “<quotedText>Subchapter II—Advanced matters.</quotedText>”.
+          </content>
+        </paragraph>
+      </subsection>
+    </section>
+  </main>
+</pLaw>
