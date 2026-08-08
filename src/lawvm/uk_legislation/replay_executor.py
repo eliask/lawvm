@@ -1191,7 +1191,14 @@ class UKReplayExecutor(
         parent: Optional[IRNode]
         idx: Optional[int]
         node, parent, idx = None, None, None
-        if target_eid:
+        # An EID is only a unique identity when the source did not carry an
+        # occurrence selector.  Duplicate enacted labels can legitimately
+        # share an EID (or the same derived EID); an explicit ``LegalAddress``
+        # ordinal is the typed disambiguator and must route through the
+        # sibling-aware path resolver below.  The fast path used to ignore the
+        # selector and mutate the first EID match in the production fold,
+        # while direct resolver callers honored it (AGENTS.md §1.1/§1.9).
+        if target_eid and not target.ordinals:
             node, parent, idx = self._find_node_and_parent_statute(
                 target_eid,
                 allow_sequence_match=False,

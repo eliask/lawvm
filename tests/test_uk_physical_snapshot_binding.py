@@ -203,6 +203,86 @@ def test_production_snapshot_resolves_unique_leaf_through_repeated_anonymous_wra
     }
 
 
+def test_production_snapshot_preserves_duplicate_section_ordinal() -> None:
+    """A physical timeline snapshot must retain the selected duplicate leaf."""
+
+    part = IRNode(
+        kind=IRNodeKind.PART,
+        label="PART I",
+        children=(_section("1", "first"), _section("1", "second")),
+    )
+    base = IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Test Act",
+        body=IRNode(kind=IRNodeKind.BODY, children=(part,)),
+    )
+    operation = LegalOperation(
+        op_id="replace-duplicate-1",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(("section", "1"),),
+            ordinals=((0, 2),),
+        ),
+        payload=_section("1", "changed"),
+        source=_source(),
+    )
+    snapshots: list[LegalOperation] = []
+
+    replayed = replay_uk_ops(
+        base,
+        [operation],
+        allow_oracle_alignment=False,
+        lo_ops_out=snapshots,
+    )
+
+    assert replayed.body.children[0].children[0].text == "first"
+    assert replayed.body.children[0].children[1].text == "changed"
+    assert len(snapshots) == 1
+    assert snapshots[0].target == LegalAddress(
+        path=(("part", "PART I"), ("section", "1")),
+        ordinals=((1, 2),),
+    )
+    assert snapshots[0].payload is not None
+    assert snapshots[0].payload.text == "changed"
+
+
+def test_production_snapshot_preserves_duplicate_body_section_ordinal() -> None:
+    """An unwrapped duplicate leaf keeps its ordinal in the top snapshot."""
+
+    base = IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(_section("1", "first"), _section("1", "second")),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="replace-body-duplicate-1",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),), ordinals=((0, 2),)),
+        payload=_section("1", "changed"),
+        source=_source(),
+    )
+    snapshots: list[LegalOperation] = []
+
+    replayed = replay_uk_ops(
+        base,
+        [operation],
+        allow_oracle_alignment=False,
+        lo_ops_out=snapshots,
+    )
+
+    assert replayed.body.children[0].text == "first"
+    assert replayed.body.children[1].text == "changed"
+    assert len(snapshots) == 1
+    assert snapshots[0].target == operation.target
+    assert snapshots[0].payload is not None
+    assert snapshots[0].payload.text == "changed"
+
+
 def test_ambiguous_physical_roots_do_not_choose_by_iteration_order() -> None:
     """The projection helper leaves an unresolved canonical target untouched."""
 
