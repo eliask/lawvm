@@ -2,8 +2,9 @@
 
 Proves the opt-in emission through ``UKReplayPipeline.compile_ops_for_statute``:
 
-  - a VALIDATED owned claim EMITS an INSERT op at the claimed position for an
-    effect that lowering otherwise rejects to the manual frontier;
+  - a VALIDATED table-row claim can emit an INSERT op at the claimed position;
+  - a VALIDATED generic list/entry claim is still withheld because no typed
+    replay carrier owns that address shape;
   - with NO claim authored no insert op is produced (replay-neutral by default);
   - an unvalidated/mismatched claim is recorded but never emits an op.
 
@@ -17,7 +18,8 @@ from pathlib import Path
 import pytest
 
 import lawvm.uk_legislation.uk_amendment_replay as replay_mod
-from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.ir import IRNode, IRStatute
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.uk_legislation.appropriate_place_claim import (
     APPROPRIATE_PLACE_INSERT_CLAIM_KIND,
     POSITION_ALPHABETICAL_INDEX,
@@ -96,7 +98,7 @@ def _ap_rules(diags: list[dict]) -> list[str]:
     ]
 
 
-def test_validated_claim_emits_insert_op(patched_pipeline):
+def test_validated_generic_claim_is_withheld_without_replay_carrier(patched_pipeline):
     diags: list[dict] = []
     ops = patched_pipeline.compile_ops_for_statute(
         _STATUTE,
@@ -107,9 +109,56 @@ def test_validated_claim_emits_insert_op(patched_pipeline):
     )
     rules = _ap_rules(diags)
     assert "uk_appropriate_place_claim_validated" in rules
-    assert "uk_appropriate_place_insert_emitted_at_claimed_position" in rules
+    assert (
+        "uk_appropriate_place_insert_withheld_unsupported_container" in rules
+    )
     inserts = [op for op in ops if op.action is StructuralAction.INSERT]
-    assert any(op.target.leaf_label() == "new-entry" for op in inserts)
+    assert not any(op.target.leaf_label() == "new-entry" for op in inserts)
+
+
+def test_validated_generic_claim_stays_withheld_through_replay_path(patched_pipeline):
+    """The guard is live at compile→replay, not only in the gate unit.
+
+    Before the guard, this claim emitted ``list/.../entry/...`` plus an ITEM
+    payload. The real UK replay waist has no such address/node carrier and
+    reported ``uk_replay_missing_root_parent_shape_gap``. The production path
+    must now conserve the claim as a typed gate residual and send no phantom op
+    into replay.
+    """
+    diags: list[dict] = []
+    ops = patched_pipeline.compile_ops_for_statute(
+        _STATUTE,
+        pit_date="2019-01-01",
+        archive=object(),
+        effect_diagnostics_out=diags,
+        appropriate_place_claims=[_valid_claim()],
+    )
+    assert any(
+        d.get("rule_id") == "uk_appropriate_place_insert_withheld_unsupported_container"
+        for d in diags
+    )
+    assert not any(op.target.leaf_label() == "new-entry" for op in ops)
+
+    base = IRStatute(
+        statute_id=_STATUTE,
+        title="Synthetic statute",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(),
+        metadata={},
+    )
+    adjudications: list = []
+    out = patched_pipeline.apply_ops(
+        base,
+        ops,
+        allow_oracle_alignment=False,
+        adjudications_out=adjudications,
+    )
+    assert out is base
+    assert not any(
+        item.kind == "uk_replay_missing_root_parent_shape_gap"
+        and str(item.detail.get("target", "")).startswith("list:")
+        for item in adjudications
+    )
 
 
 def test_absent_claim_emits_no_insert(patched_pipeline):

@@ -3154,3 +3154,19 @@ per-op event, receipt, snapshot, recovery, invariant, serial, and lookup-cache
 state on an empty diff. Landed transitions keep their existing side channels.
 The direct no-op/root/receipt set is 38 tests, the replay/migration/lineage set
 is 428 tests, and targeted ruff/``ty`` pass.
+
+### v248 generic appropriate-place claims stay evidence-only without a replay carrier (2026-08-08)
+
+The generic ``appropriate_place`` claim gate previously emitted a
+``list/<eid>/entry/<label>`` address with an ``ITEM`` payload whenever a claim
+was marked validated. The UK IR vocabulary has no ``list``/``entry`` node kinds
+and the replay waist has no selector for that shape; a production compile →
+replay probe therefore produced the blocking
+``uk_replay_missing_root_parent_shape_gap`` residual instead of applying the
+claim. The gate now admits only the typed ``table_row`` carrier, which is owned
+by the production table-row insertion path. Generic list/entry claims remain
+validated placement evidence but emit the named
+``uk_appropriate_place_insert_withheld_unsupported_container`` residual and no
+operation. This preserves the manual frontier until a local-list target and
+payload selector are added together. The claim/realization/replay-gate set
+passes 47 tests, including a compile → replay guard-liveness witness.
