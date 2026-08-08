@@ -746,7 +746,14 @@ def test_batched_separate_commencement_routes_list_only_and_target_instrument_fa
     )
     try:
         resolved = metadata.separate_commencement_law_witnesses_for_targets(
-            ("2018/947", "2000/1184"),
+            (
+                "2018/947",
+                "2000/1184",
+                "2010/1",
+                "2011/2",
+                "2012/3",
+                "2013/4",
+            ),
             list_only_target_statute_ids=("2018/947",),
         )
     finally:
