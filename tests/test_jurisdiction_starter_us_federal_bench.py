@@ -183,6 +183,20 @@ def test_run_bench_aggregates_evaluated_and_records_excluded_windows() -> None:
     assert breakdown["missing_source"] == 1
 
 
+def test_bench_partition_reconciliation_is_explicit_and_bounded() -> None:
+    report = run_bench(_synthetic_archive(), [_synthetic_window()], corpus_path="fixture")
+    agg = report.aggregate()
+    reconciliation = agg["partition_reconciliation"]
+    assert reconciliation["status"] == "ok"
+    assert reconciliation["population_total"] == 2
+    assert reconciliation["accounted_total"] == 2
+    assert reconciliation["gap"] == 0
+    assert reconciliation["overlap_count"] == 0
+    assert agg["coverage_source_present"]["partition_reconciliation_status"] == "ok"
+    assert 0.0 <= agg["coverage_source_present"]["fraction"] <= 1.0
+    assert agg["disposition_breakdown"]["unclassified"] == 0
+
+
 def test_report_shape_is_stable_and_never_authorizes_replay() -> None:
     report = run_bench(_synthetic_archive(), [_synthetic_window()], corpus_path="fixture")
     payload = report.to_jsonable()
@@ -513,6 +527,9 @@ def test_real_corpus_runs_and_produces_a_witness_anchored_aggregate() -> None:
         "sunset_reversion",
         "deferred_op",
     } <= set(breakdown)
+    assert agg["partition_reconciliation"]["status"] == "ok"
+    assert agg["partition_reconciliation"]["gap"] == 0
+    assert 0.0 <= agg["coverage_source_present"]["fraction"] <= 1.0
     # The gate stays shut: the report kind never authorizes replay.
     assert report.to_jsonable()["effect_execution_authorization"] is False
     # The parallel runner strips the heavy per-window report at the process

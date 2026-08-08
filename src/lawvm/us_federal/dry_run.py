@@ -329,6 +329,14 @@ US_DRY_RUN_DEFERRED_OP_INFLATED_AS_MISSING_SOURCE_RULE_ID = (
     "us_dry_run_resdeferred_op_inflated_as_missing_source"
 )
 
+# The report has several independent evidence lanes (row outcome, temporal
+# refusal, and the oracle changed-set boundary).  They can legitimately point
+# at the same section, but the published section accounting must assign that
+# section to exactly one disposition.  This observation names any such
+# shadowed evidence so a consumer can audit the precedence decision instead of
+# mistaking raw lane counts for a partition.
+US_DRY_RUN_SECTION_PARTITION_OVERLAP_RULE_ID = "us_dry_run_section_partition_overlap"
+
 # Owned target-resolution recovery (AGENTS.md §0/§2.1; family
 # ``target_resolution_recovery``). When the amendatory lowerer emits a bare-leaf
 # sub-section target — e.g. ``title:10/section:2432/paragraph:1`` WITHOUT the
@@ -1000,6 +1008,50 @@ class USDryRunSectionRow:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class USDryRunSectionPartition:
+    """Disjoint ownership of oracle-changed sections for one dry-run report.
+
+    Several dry-run evidence lanes intentionally overlap: a section can have a
+    deferred op refusal while another op composes it, and a section can have a
+    row-level oracle-suspect residual while the temporal lane also mentions it.
+    Those lanes are evidence, not competing counts.  This carrier applies the
+    explicit reporting precedence documented in :meth:`section_partition` and
+    keeps every changed section owned by one disposition (or by the typed
+    ``unclassified`` residual).
+    """
+
+    changed: frozenset[str]
+    agreement: frozenset[str]
+    lawvm_wrong: frozenset[str]
+    oracle_suspect: frozenset[str]
+    missing_source: frozenset[str]
+    sunset_reversion: frozenset[str]
+    deferred_op: frozenset[str]
+    unclassified: frozenset[str]
+    # Evidence lanes that mentioned a section already owned by a stronger lane.
+    # These are observations, not additional population counts.
+    shadowed_deferred: frozenset[str] = frozenset()
+    shadowed_sunset: frozenset[str] = frozenset()
+    overlapping_row_dispositions: frozenset[str] = frozenset()
+
+    def to_jsonable(self) -> dict[str, Any]:
+        return {
+            "changed": sorted(self.changed),
+            "agreement": sorted(self.agreement),
+            "lawvm_wrong": sorted(self.lawvm_wrong),
+            "oracle_suspect": sorted(self.oracle_suspect),
+            "missing_source": sorted(self.missing_source),
+            "sunset_reversion": sorted(self.sunset_reversion),
+            "deferred_op": sorted(self.deferred_op),
+            "unclassified": sorted(self.unclassified),
+            "shadowed_deferred": sorted(self.shadowed_deferred),
+            "shadowed_sunset": sorted(self.shadowed_sunset),
+            "overlapping_row_dispositions": sorted(self.overlapping_row_dispositions),
+            "rule_id": US_DRY_RUN_SECTION_PARTITION_OVERLAP_RULE_ID,
+        }
+
+
 @dataclass(frozen=True)
 class USDryRunRefusal:
     """A typed refusal for one op (no materialization performed)."""
@@ -1156,7 +1208,17 @@ class USDryRunReport:
         amend-to-read rewrite deferred at LOWERING time (``lowering_deferred_sections``,
         which never became a refusable op).
         """
-        keys: set[str] = set(self.lowering_deferred_sections)
+        title_prefix = f"{self.title}:"
+        # A report is title-scoped.  Refusals are still retained verbatim in the
+        # report, but a malformed/foreign target must not inflate this title's
+        # section population (the old projection admitted every ``title:N`` it
+        # saw).  Lowering-time keys are already canonical ``title:section`` keys;
+        # retain only this report's title for the same reason.
+        keys: set[str] = {
+            key
+            for key in self.lowering_deferred_sections
+            if key.startswith(title_prefix)
+        }
         for ref in self.refusals:
             if ref.rule_id != US_DRY_RUN_REFUSED_DEFERRED_OP_NOT_YET_EFFECTIVE_RULE_ID:
                 continue
@@ -1173,7 +1235,7 @@ class USDryRunReport:
                 elif p.startswith("section:"):
                     sec_val = p[8:].split("/", 1)[0]
                     break
-            if title_val and sec_val:
+            if title_val == str(self.title) and sec_val:
                 keys.add(f"{title_val}:{sec_val}")
         return frozenset(keys)
 
@@ -1189,77 +1251,139 @@ class USDryRunReport:
         # Distinct sections materialized in agreement with the oracle after-text.
         return tuple(sorted({r.section_key for r in self.agreeing_rows()}))
 
+    def section_partition(self) -> USDryRunSectionPartition:
+        """Assign each oracle-changed section to one disjoint disposition.
+
+        The raw report deliberately carries independent evidence lanes.  This
+        method is the single accounting boundary that turns those lanes into a
+        population partition.  Precedence is explicit and deterministic:
+
+        ``agreement`` > row ``lawvm_wrong`` > ``sunset_reversion`` >
+        ``deferred_op`` (row or temporal refusal) > row ``oracle_suspect`` >
+        row ``missing_source`` > row ``unclassified`` > unclaimed
+        ``missing_source``.  Shadowed temporal lanes remain on the carrier as
+        observations; they never add a second population count.  The specific
+        temporal proof therefore remains visible even when a generic row
+        residual also mentions the same section.
+        """
+        changed = frozenset(self.oracle_changed_sections)
+        agreement = frozenset(
+            section for section in self.agreeing_sections() if section in changed
+        )
+
+        row_dispositions: dict[str, set[str]] = {}
+        for row in self.residual_rows():
+            if row.section_key not in changed:
+                continue
+            row_dispositions.setdefault(row.section_key, set()).add(row.disposition)
+
+        overlapping_row_dispositions = frozenset(
+            section
+            for section, dispositions in row_dispositions.items()
+            if len({d for d in dispositions if d}) > 1
+        )
+
+        row_lawvm_wrong = {
+            section
+            for section, dispositions in row_dispositions.items()
+            if dispositions & {DISPOSITION_LAWVM_WRONG, DISPOSITION_OVER_MATERIALIZED}
+        }
+        row_oracle_suspect = {
+            section
+            for section, dispositions in row_dispositions.items()
+            if DISPOSITION_ORACLE_SUSPECT in dispositions
+        }
+        row_missing_source = {
+            section
+            for section, dispositions in row_dispositions.items()
+            if DISPOSITION_MISSING_SOURCE in dispositions
+        }
+        row_deferred = {
+            section
+            for section, dispositions in row_dispositions.items()
+            if DISPOSITION_DEFERRED_OP in dispositions
+        }
+        known_dispositions = {
+            DISPOSITION_LAWVM_WRONG,
+            DISPOSITION_OVER_MATERIALIZED,
+            DISPOSITION_ORACLE_SUSPECT,
+            DISPOSITION_MISSING_SOURCE,
+            DISPOSITION_DEFERRED_OP,
+        }
+        row_unclassified = {
+            section
+            for section, dispositions in row_dispositions.items()
+            if not dispositions or any(d not in known_dispositions for d in dispositions)
+        }
+
+        sunset_candidates = set(self.sunset_reversion_section_keys()) & set(changed)
+        deferred_candidates = set(self.deferred_op_section_keys()) & set(changed)
+
+        # A section with several residual rows is still one section.  Apply the
+        # strongest typed witness first: a concrete replay defect remains
+        # billable, a direct sunset/deferred temporal proof beats a generic
+        # oracle-suspect row, and only then do the ordinary row dispositions win.
+        occupied = set(agreement)
+        lawvm_wrong = frozenset(row_lawvm_wrong - occupied)
+        occupied |= set(lawvm_wrong)
+        sunset_reversion = frozenset(sunset_candidates - occupied)
+        occupied |= set(sunset_reversion)
+        deferred_op = frozenset(
+            (row_deferred | deferred_candidates) - occupied
+        )
+        occupied |= set(deferred_op)
+        oracle_suspect = frozenset(row_oracle_suspect - occupied)
+        occupied |= set(oracle_suspect)
+        missing_source = frozenset(row_missing_source - occupied)
+        occupied |= set(missing_source)
+        unclassified = frozenset(row_unclassified - occupied)
+        occupied |= set(unclassified)
+
+        claimed = set(self.claimed_sections)
+        remaining = set(changed) - occupied
+        # An unclaimed oracle change is the source-footing gap.  A claimed
+        # section with no typed disposition is a different, explicit residual;
+        # never silently classify it as a missing source.
+        missing_source = frozenset(set(missing_source) | (remaining - claimed))
+        unclassified = frozenset(set(unclassified) | (remaining & claimed))
+
+        shadowed_sunset = frozenset(sunset_candidates - set(sunset_reversion))
+        shadowed_deferred = frozenset(deferred_candidates - set(deferred_op))
+        return USDryRunSectionPartition(
+            changed=changed,
+            agreement=agreement,
+            lawvm_wrong=lawvm_wrong,
+            oracle_suspect=oracle_suspect,
+            missing_source=missing_source,
+            sunset_reversion=sunset_reversion,
+            deferred_op=deferred_op,
+            unclassified=unclassified,
+            shadowed_deferred=shadowed_deferred,
+            shadowed_sunset=shadowed_sunset,
+            overlapping_row_dispositions=overlapping_row_dispositions,
+        )
+
     # --- witness-anchored north-star -----------------------------------------
 
     def north_star(self) -> dict[str, Any]:
         """Denominator = oracle changed-section count (a fact of the source);
         numerator = sections we materialized in agreement. Monotone coverage."""
-        denom = len(self.oracle_changed_sections)
-        # Only agreeing sections that are actually in the oracle changed set count
-        # toward coverage (an agreement on an unchanged section is not progress).
-        changed = set(self.oracle_changed_sections)
-        numer = len({s for s in self.agreeing_sections() if s in changed})
-        # A sunset reversion (F2) is an EXPLAINED change (the temporal layer owns
-        # it), so it is not a source-footing gap — exclude it from missing_source.
-        sunset_keys = self.sunset_reversion_section_keys()
-        deferred_keys = self.deferred_op_section_keys()
-        # A CLAIMED section whose composed residual ROW is itself ``missing_source``
-        # (a sub-op landed a missing_source signal, e.g. a strike whose anchor is
-        # absent) is a genuine source-footing gap on the SAME footing as an unclaimed
-        # missing_source section — count it too. (The bench's missing_source total
-        # reads THIS north-star count, not the row-disposition projection, so without
-        # this a claimed-missing_source residual would reconcile to nothing and leak to
-        # unclassified. Pre-existing latent gap surfaced once the deferred partition
-        # was tightened; adding it keeps the residual accounting exact.)
-        claimed_missing_source_rows = {
-            r.section_key
-            for r in self.residual_rows()
-            if r.disposition == DISPOSITION_MISSING_SOURCE and r.section_key in changed
-        }
-        missing = tuple(
-            sorted(
-                (changed - set(self.claimed_sections) - sunset_keys - deferred_keys)
-                | claimed_missing_source_rows
-            )
-        )
-        sunset = tuple(sorted(changed & sunset_keys))
-        # ``deferred`` counts oracle-changed sections owned by an F3 deferral. Two
-        # channels feed ``deferred_keys``: the original OP-REFUSAL channel (an op
-        # refused on temporal grounds — the section may still be CLAIMED via other
-        # ops; its counting is preserved byte-identically so the frozen corpus does
-        # not move), and the NEW lowering-time amend-to-read deferral channel
-        # (``lowering_deferred_sections``), which the title-wide conforming each-place
-        # strike routinely also CLAIMED, leaving a residual ROW. For a lowering-deferred
-        # section already OWNED ELSEWHERE — it AGREED (covered), or its residual row is
-        # ``lawvm_wrong`` / ``oracle_suspect`` (counted by the row-disposition
-        # projection) — do not also count it as deferred, keeping the partition
-        # disjoint so the residual accounting reconciles exactly. Scoped to the NEW
-        # channel so the op-refusal channel's pre-existing count is untouched.
-        agreeing_changed = {s for s in self.agreeing_sections() if s in changed}
-        row_disposition_by_section = {
-            r.section_key: r.disposition for r in self.residual_rows()
-        }
-        lowering_deferred_owned_elsewhere = {
-            s
-            for s in self.lowering_deferred_sections
-            if s in agreeing_changed
-            or row_disposition_by_section.get(s)
-            in (DISPOSITION_LAWVM_WRONG, DISPOSITION_OVER_MATERIALIZED, DISPOSITION_ORACLE_SUSPECT)
-        }
-        deferred = tuple(
-            sorted((changed & deferred_keys) - lowering_deferred_owned_elsewhere)
-        )
+        partition = self.section_partition()
+        denom = len(partition.changed)
+        numer = len(partition.agreement)
         return {
             "oracle_changed_section_count": denom,
             "sections_materialized_in_agreement": numer,
             "coverage_fraction": (numer / denom) if denom else None,
             "claimed_section_count": len(self.claimed_sections),
-            "missing_source_sections": list(missing),
-            "missing_source_section_count": len(missing),
-            "sunset_reversion_sections": list(sunset),
-            "sunset_reversion_section_count": len(sunset),
-            "deferred_op_sections": list(deferred),
-            "deferred_op_section_count": len(deferred),
+            "missing_source_sections": sorted(partition.missing_source),
+            "missing_source_section_count": len(partition.missing_source),
+            "sunset_reversion_sections": sorted(partition.sunset_reversion),
+            "sunset_reversion_section_count": len(partition.sunset_reversion),
+            "deferred_op_sections": sorted(partition.deferred_op),
+            "deferred_op_section_count": len(partition.deferred_op),
+            "unclassified_sections": sorted(partition.unclassified),
+            "unclassified_section_count": len(partition.unclassified),
         }
 
     def agreement_surface(self) -> dict[str, Any]:
@@ -1434,6 +1558,7 @@ class USDryRunReport:
     def summary(self) -> dict[str, Any]:
         agreeing = self.agreeing_rows()
         residual = self.residual_rows()
+        partition = self.section_partition()
         return {
             "title": self.title,
             "before_year": self.before_year,
@@ -1447,7 +1572,18 @@ class USDryRunReport:
             "sections_refused": len(self.refusals),
             "section_agreements": len(agreeing),
             "section_residuals": len(residual),
-            "residual_disposition_counts": _counts(r.disposition for r in residual),
+            # This is the DISJOINT section projection used by the bench.  The raw
+            # row counts remain available separately because one section may have
+            # several residual rows or several evidence lanes.
+            "residual_disposition_counts": {
+                DISPOSITION_LAWVM_WRONG: len(partition.lawvm_wrong),
+                DISPOSITION_ORACLE_SUSPECT: len(partition.oracle_suspect),
+                DISPOSITION_MISSING_SOURCE: len(partition.missing_source),
+                DISPOSITION_SUNSET_REVERSION: len(partition.sunset_reversion),
+                DISPOSITION_DEFERRED_OP: len(partition.deferred_op),
+            },
+            "residual_row_disposition_counts": _counts(r.disposition for r in residual),
+            "section_partition": partition.to_jsonable(),
             "refusal_rule_counts": _counts(r.rule_id for r in self.refusals),
             "sunset_reversion_count": len(self.sunset_reversions),
             "sunset_reversion_sections": [
@@ -3267,17 +3403,27 @@ def _materialize_one(
                     ),
                     target_address=str(operation.target),
                 )
-            # Resolve against the RUNNING node (via node_overrides): a node-scoped
-            # REPLACE (amend-to-read) or INSERT (append) following an earlier patch on
-            # the SAME node must act on the text that patch produced. Both are
-            # non-destructive at the node boundary (the node is substituted or
-            # appended-to, never deleted), so composing on the running node is the
-            # faithful order. (The whole-node REPEAL strike and RENUMBER relabel stay
-            # pristine-anchored and refuse a sibling-mutated node — deleting/relabelling
-            # a node a prior patch transformed would be a wrong materialization.)
-            node_text = _running_node_text(
-                before_section, operation.target, before_text, node_overrides
-            )
+            # Resolve against the RUNNING target. A structural REPLACE owns the
+            # complete named unit, including its descendants: ``striking subsection
+            # (b) and inserting the following`` replaces the old ``(b)`` subtree,
+            # not merely the opening paragraph while leaving old ``(b)(1)``/
+            # ``(b)(2)`` children behind. The source target is the authorization
+            # boundary, and the subtree span is proven by the typed source-tree
+            # split; no section-wide string fallback is permitted. INSERT remains
+            # node-local (append after the target's full span), so it keeps the
+            # existing anchor/subtree path below.
+            if action is StructuralAction.REPLACE:
+                node_text = _running_subtree_text(
+                    before_section,
+                    operation.target,
+                    before_text,
+                    node_overrides,
+                    include_unlabeled_tail_descendants=True,
+                )
+            else:
+                node_text = _running_node_text(
+                    before_section, operation.target, before_text, node_overrides
+                )
             if node_text is None:
                 # We could not locate the targeted node in the running section (the
                 # split did not expose it cleanly, or an earlier op moved it): a
@@ -3297,8 +3443,10 @@ def _materialize_one(
                     disposition,
                 )
             if action is StructuralAction.REPLACE:
-                # amend-to-read of the sub-section node: the payload IS the node's
-                # new body. Substitute it for the located node text.
+                # Amend-to-read of the sub-section node: the payload IS the node's
+                # new body. Substitute it for the located target subtree. Remove
+                # stale descendant overrides before indexing the new payload so a
+                # later sibling op cannot re-admit children from the before edition.
                 new_node_text = payload_text
             else:  # INSERT after a sub-section node -> append the payload to the node.
                 new_node_text = f"{node_text} {payload_text}".strip()
@@ -3308,6 +3456,10 @@ def _materialize_one(
                 # (e.g. a replaced paragraph with subparagraphs) so follow-on ops
                 # targeting children or later inserted siblings can locate them.
                 target_segments = _subsection_segments(operation.target)
+                if action is StructuralAction.REPLACE:
+                    for key in list(node_overrides):
+                        if key[: len(target_segments)] == target_segments:
+                            del node_overrides[key]
                 _index_node_text(
                     new_node_text,
                     target_segments,

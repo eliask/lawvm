@@ -23,6 +23,7 @@ from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
 from lawvm.us_federal.amendatory import (
     CHAPTER_ANALYSIS_STRIKE_FINDING_RULE_ID,
     COMPOUND_STRIKE_INSERT_FINDING_RULE_ID,
+    CONTEXTUAL_STRIKE_INSERT_UNPARSED_FINDING_RULE_ID,
     RULE_COMPOUND_GROUP_ATOMIC,
     DEFERRED_AMEND_TO_READ_FINDING_RULE_ID,
     DESIGNATION_STRIKE_FINDING_RULE_ID,
@@ -53,6 +54,7 @@ from lawvm.us_federal.amendatory import (
     RULE_REDESIGNATE_SUCH,
     RULE_RECONSTITUTED_TARGET_LABEL,
     RULE_STRIKE_INSERT,
+    RULE_STRIKE_INSERT_CONTEXTUAL,
     RULE_STRIKE_INSERT_END_PUNCT,
     RULE_STRIKE_INSERT_PUNCT_WORD,
     RULE_STRIKE_INSERT_TAIL,
@@ -2129,6 +2131,44 @@ def test_flat_relative_head_inherits_title_from_section_classification():
     assert instr.finding is None or instr.finding.rule_id != TARGET_UNRESOLVED_FINDING_RULE_ID
 
 
+def test_relative_of_such_title_head_inherits_classified_title_without_sibling_hijack():
+    # PL 116-283 §501(c)(2) uses the nested-list head
+    # ``Section 526(b)(3)(A) of such title is amended``.  A relative head must
+    # inherit only its title; the section/ladder comes from the head itself.  Keep
+    # the only classification ref in a non-amendatory sibling's quoted operand so
+    # the ordinary target-ref scan cannot use it as a section fallback.  The
+    # classification lane may still use that ref as evidence, proving this path is
+    # reachable through the production lowerer rather than only through the regex.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<subsection identifier="/us/pl/116/900/s1/a"><num value="a">(a) </num><content>'
+        '<quotedText><ref href="/us/usc/t26/s100">26 USC 100 classification witness</ref>'
+        '</quotedText></content></subsection>'
+        '<subsection identifier="/us/pl/116/900/s1/b"><num value="b">(b) </num><content>'
+        'Section 100(b) of such title '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new</quotedText>”.'
+        '</content></subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="26")
+    instr = report.instructions[0]
+    assert instr.instruction_status.value == "accepted"
+    assert instr.target_address is not None
+    assert instr.target_address.path == (
+        ("title", "26"),
+        ("section", "100"),
+        ("subsection", "b"),
+    )
+    assert instr.operation is not None
+    assert TARGET_TITLE_FROM_SECTION_CLASSIFICATION in instr.operation.provenance_tags
+    assert instr.operation.text_patch is not None
+    assert instr.operation.text_patch.selector.match_text == "old"
+    assert instr.operation.text_patch.replacement == "new"
+
+
 def test_relative_head_is_not_threaded_when_section_multi_classified():
     # The head names "section 100", but the section's classification refs pin
     # section 100 under TWO different titles (26 and 42). The title is ambiguous, so
@@ -2571,7 +2611,10 @@ def test_nested_subunit_children_inherit_parent_target_for_add_at_end():
     insert_f = by_id["/us/pl/112/29/s25/2"]
     assert insert_f.instruction_status == "accepted"
     assert str(insert_f.target_address) == "title:35/section:2/subsection:b/paragraph:2/subparagraph:F"
-    assert _patch(insert_f).replacement == ";and"
+    # The inserted conjunction is a fresh word after the terminal semicolon;
+    # preserve the enacted ``; and`` boundary rather than collapsing it to
+    # ``;and``.
+    assert _patch(insert_f).replacement == "; and"
 
     add_g = by_id["/us/pl/112/29/s25/3"]
     assert add_g.instruction_status == "accepted"
@@ -3240,6 +3283,102 @@ def _accepted_instr(report):
     return accepted[0]
 
 
+def test_contextual_strike_insert_binds_selector_to_quoted_after_anchor():
+    # PL 117-81 §1045(1) / 18 U.S.C. §1385: the first quoted operand is the
+    # struck "or", the second is its explicit "Army" context, and the third
+    # is the replacement phrase. The context must stay in the selector; using
+    # only the first operand previously lowered this as "or" -> "Army".
+    body = (
+        '<section identifier="/us/pl/117/81/dA/tX/stE/s1045/a/1" role="instruction">'
+        "<num>(1)</num><content>"
+        '<ref href="/us/usc/t18/s1385">Section 1385 of title 18, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        "“<quotedText>or</quotedText>” after “<quotedText>Army</quotedText>” and "
+        '<amendingAction type="insert">inserting</amendingAction> '
+        "“<quotedText>, the Navy, the Marine Corps,</quotedText>”."
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="18")
+    )
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_CONTEXTUAL
+    op = instr.operation
+    assert op is not None
+    assert op.text_patch is not None
+    assert op.text_patch.selector.match_text == "Army or"
+    assert op.text_patch.replacement == "Army, the Navy, the Marine Corps,"
+    assert RULE_STRIKE_INSERT_CONTEXTUAL in op.provenance_tags
+
+
+def test_contextual_strike_insert_before_anchor_replaces_boundary_in_place():
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num><content>'
+        '<ref href="/us/usc/t18/s1385">Section 1385 of title 18, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        "“<quotedText>old</quotedText>” before “<quotedText>anchor</quotedText>” and "
+        '<amendingAction type="insert">inserting</amendingAction> '
+        "“<quotedText>new</quotedText>”."
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="18")
+    )
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_CONTEXTUAL
+    assert instr.operation is not None
+    assert instr.operation.text_patch is not None
+    assert instr.operation.text_patch.selector.match_text == "old anchor"
+    assert instr.operation.text_patch.replacement == "new anchor"
+
+
+def test_contextual_strike_insert_surface_mismatch_stays_in_generic_family():
+    # A nearby shape with "after" attached to the INSERT clause is an ordinary
+    # two-operand strike/insert, not the contextual boundary grammar. It must keep
+    # the incumbent family and never widen the selector to a guessed context.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num><content>'
+        '<ref href="/us/usc/t18/s1385">Section 1385 of title 18, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        "“<quotedText>or</quotedText>” and "
+        '<amendingAction type="insert">inserting</amendingAction> '
+        "“<quotedText>and</quotedText>” after “<quotedText>Army</quotedText>”."
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="18")
+    )
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT
+    assert instr.operation is not None
+    assert instr.operation.text_patch is not None
+    assert instr.operation.text_patch.selector.match_text == "or"
+    assert instr.operation.text_patch.replacement == "and"
+
+
+def test_contextual_strike_insert_operand_mismatch_is_not_generic_fallback():
+    # If the surface grammar matches but extraction carries an extra quoted
+    # operand, the candidate is held as a named residual rather than silently
+    # dropping the extra source unit and emitting a corrupt two-operand patch.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num><content>'
+        '<ref href="/us/usc/t18/s1385">Section 1385 of title 18, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        "“<quotedText>or</quotedText>” after “<quotedText>Army</quotedText>” and "
+        '<amendingAction type="insert">inserting</amendingAction> '
+        "“<quotedText>, the Navy, the Marine Corps,</quotedText>” and “"
+        "<quotedText>unrelated</quotedText>”."
+        "</content></section>"
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="18")
+    instr = report.instructions[0]
+    assert instr.instruction_status == "unsupported"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == CONTEXTUAL_STRIKE_INSERT_UNPARSED_FINDING_RULE_ID
+
+
 def test_strike_period_at_the_end_and_insert_quoted_end_punct_with_list_conjunction():
     # Nested-list leaves end with "; and" — punctuation regex must consume it.
     body = (
@@ -3415,6 +3554,42 @@ def test_insert_after_comma_at_the_end_lowers_to_terminal_text_replace():
     patch = _patch(instr)
     assert patch.selector.match_text == ","
     assert patch.replacement == ", including (i)"
+
+
+def test_insert_after_terminal_semicolon_joins_word_operand_with_space():
+    # PL 117-103 §1202(b)(2) / 18 U.S.C. §2242: the enacted instruction says
+    # ``inserting "or" after the semicolon`` in paragraph (2)(B).  The
+    # terminal punctuation is the anchor, but the inserted word is a fresh
+    # token, so the lowered replacement must be ``; or`` rather than ``;or``.
+    # The explicit paragraph/subparagraph scope is kept on the operation.
+    body = (
+        '<section identifier="/us/pl/117/103/dW/tX/s1202">'
+        '<num value="1202">SEC. 1202. </num>'
+        '<chapeau><ref href="/us/usc/t18/s2242">Section 2242 of title 18, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>—'
+        '</chapeau>'
+        '<paragraph identifier="/us/pl/117/103/dW/tX/s1202/2">'
+        '<num value="2">(2) </num><content>in paragraph (2)(B), by '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>or</quotedText>” after the semicolon;</content>'
+        '</paragraph></section>'
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="18")
+    )
+    assert instr.target_address == LegalAddress(
+        path=(
+            ("title", "18"),
+            ("section", "2242"),
+            ("paragraph", "2"),
+            ("subparagraph", "B"),
+        )
+    )
+    patch = _patch(instr)
+    assert patch.selector.match_text == ";"
+    assert patch.selector.occurrence == -1
+    assert patch.selector.occurrence_mode == "Last"
+    assert patch.replacement == "; or"
 
 
 def test_insert_before_period_at_the_end_the_following_lowers_to_terminal_text_replace():

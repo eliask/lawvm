@@ -71,6 +71,11 @@ _NS = {"u": USLM_NS}
 # finding id flags anything left unlowered.
 # ---------------------------------------------------------------------------
 RULE_STRIKE_INSERT = "us_amend_strike_insert"
+# ``striking "X" after "Y" and inserting "Z"`` is a three-operand
+# boundary replacement.  The context ``Y`` is part of the selector so a repeated
+# ``X`` elsewhere in the target cannot be silently hijacked by the generic
+# two-operand strike/insert lowering.
+RULE_STRIKE_INSERT_CONTEXTUAL = "us_amend_strike_insert_contextual_anchor"
 RULE_STRIKE = "us_amend_strike"
 RULE_INSERT_AFTER = "us_amend_insert_after_anchor"
 RULE_INSERT_BEFORE = "us_amend_insert_before_anchor"
@@ -210,6 +215,12 @@ NON_TITLE_TARGET_RULE_ID = "us_amendatory_target_non_us_code"
 # compound (multiple end-of-paragraph conjunction edits + a block add) that a single
 # 2-operand text_replace cannot faithfully represent; held out as a typed residual.
 COMPOUND_STRIKE_INSERT_FINDING_RULE_ID = "us_amendatory_compound_strike_insert_node"
+# A contextual strike/insert surface matched, but its typed quoted operands did not
+# line up with the source grammar.  Keep the instruction visible rather than
+# falling through to the generic two-operand branch (§1.11 / §1.12).
+CONTEXTUAL_STRIKE_INSERT_UNPARSED_FINDING_RULE_ID = (
+    "us_amendatory_contextual_strike_insert_unparsed"
+)
 # Witness on a member op that carries the purpose-built atomic ``group_id`` for a
 # US compound instruction that lowers to >1 member op (a node-restructure
 # "striking <unit> and inserting the following new <unit>s: <block>", or a
@@ -3063,6 +3074,66 @@ _THROUGH_TAIL_STRIKE_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.through_tail_strike_re",
 )
+
+# Contextual strike/insert: ``striking "X" after/before "Y" and inserting
+# "Z"``.  This is a prefilter/shape recognizer only; the typed parser below
+# verifies that the three captures are exactly the three <quotedText> operands
+# extracted from the source element before lowering can acquire replay authority.
+# Captures are bounded because these are inline operands, not structural blocks.
+_CONTEXTUAL_STRIKE_INSERT_RE = compile_classifier_regex(
+    r"\bstriking\s+[\"“”'](?P<struck>[^\"“”']{1,400})[\"“”']\s+"
+    r"(?P<direction>after|before)\s+[\"“”'](?P<context>[^\"“”']{1,400})[\"“”']\s+"
+    # _text_of has already collapsed source whitespace, so this optional
+    # connector is intentionally literal. Keeping quantifiers out of the
+    # optional group satisfies the classifier backtracking gate.
+    r"and\s+inserting\s+(?:the following: )?"
+    r"[\"“”'](?P<inserted>[^\"“”']{1,600})[\"“”']",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.contextual_strike_insert_re",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _ContextualStrikeInsert:
+    """Typed operands for a contextual strike/insert boundary replacement."""
+
+    struck: str
+    context: str
+    inserted: str
+    direction: Literal["after", "before"]
+
+
+def _parse_contextual_strike_insert(
+    match: re.Match[str], quoted: list[str]
+) -> _ContextualStrikeInsert | None:
+    """Validate a contextual strike/insert match against extracted source operands.
+
+    The regex is deliberately only a surface prefilter.  ``quoted`` is the typed
+    operand list owned by extraction; an exact three-operand match is required
+    before the lowerer constructs a selector.  A mismatch remains a residual in
+    the caller instead of allowing the raw-text captures to smuggle authority.
+    """
+    if len(quoted) != 3:
+        return None
+    captured = tuple(
+        _collapse_inner_ws(match.group(name) or "")
+        for name in ("struck", "context", "inserted")
+    )
+    if captured != tuple(quoted):
+        return None
+    direction = (match.group("direction") or "").lower()
+    if direction == "after":
+        normalized_direction: Literal["after", "before"] = "after"
+    elif direction == "before":
+        normalized_direction = "before"
+    else:
+        return None
+    return _ContextualStrikeInsert(
+        struck=captured[0],
+        context=captured[1],
+        inserted=captured[2],
+        direction=normalized_direction,
+    )
 # Positional END anchor for the through-tail form ("striking 'X' and all that
 # follows through <positional END> and inserting..."). When the END anchor is
 # described positionally ("the period at the end", "the semicolon at the end",
@@ -4375,7 +4446,47 @@ def _lower_instruction(
         # leading target phrase resolved to. The helper returns ``None`` for quoted-
         # phrase swaps, which stay anchored on their match_text.
         structural_target = _strike_insert_unit_target(raw_text, address)
-        if _INSERT_NODE_AFTER_RE.search(raw_text) is not None:
+        contextual_match = _CONTEXTUAL_STRIKE_INSERT_RE.search(raw_text)
+        if contextual_match is not None:
+            contextual = _parse_contextual_strike_insert(contextual_match, quoted)
+            if contextual is None:
+                finding = _finding(
+                    CONTEXTUAL_STRIKE_INSERT_UNPARSED_FINDING_RULE_ID,
+                    "contextual strike-and-insert matched the surface grammar but "
+                    "its three quoted operands did not match the extracted "
+                    "<quotedText> sequence; held out instead of using the generic "
+                    "two-operand strike/insert lowering",
+                )
+            else:
+                if contextual.direction == "after":
+                    selector_text = _join_insert_after(
+                        contextual.context, contextual.struck
+                    )
+                    replacement = _join_insert_after(
+                        contextual.context, contextual.inserted
+                    )
+                else:
+                    selector_text = _join_insert_before(
+                        contextual.context, contextual.struck
+                    )
+                    replacement = _join_insert_before(
+                        contextual.context, contextual.inserted
+                    )
+                op = _make_op(
+                    StructuralAction.TEXT_PATCH,
+                    rule_id=RULE_STRIKE_INSERT_CONTEXTUAL,
+                    text_patch=TextPatchSpec(
+                        kind=TextPatchKindEnum.REPLACE,
+                        selector=_text_selector(selector_text),
+                        replacement=replacement,
+                    ),
+                    target=_text_strike_target,
+                    extra_provenance_tags=_selector_provenance(
+                        (RULE_STRIKE_INSERT_CONTEXTUAL,)
+                    ),
+                )
+                witness_rule_id = RULE_STRIKE_INSERT_CONTEXTUAL
+        elif _INSERT_NODE_AFTER_RE.search(raw_text) is not None:
             finding = _finding(
                 COMPOUND_STRIKE_INSERT_FINDING_RULE_ID,
                 "strike-and-insert is a positional compound that also splices a new "
@@ -4802,7 +4913,20 @@ def _lower_instruction(
                 ins = ins_quoted[1:-1] if len(ins_quoted) >= 2 else ins_quoted
                 punct = _end_punctuation_char(m.group("punct")) or "."
                 where = m.group("where")
-                replacement = ins + punct if where == "before" else punct + ins
+                # ``after`` edits splice a new token onto the terminal
+                # punctuation; use the same typed boundary join as the
+                # ordinary insert-after family so a word operand does not
+                # collapse into the punctuation (PL 117-103 §1202(b)(2):
+                # ``;`` + ``or`` -> ``; or``).  Punctuation-led operands and
+                # operands carrying their own edge whitespace remain byte
+                # stable under ``_join_insert_after``.  The ``before`` form
+                # keeps the terminal punctuation attached to the inserted
+                # phrase (``or`` + ``.`` -> ``or.``).
+                replacement = (
+                    ins + punct
+                    if where == "before"
+                    else _join_insert_after(punct, ins)
+                )
                 op = _make_op(
                     StructuralAction.TEXT_PATCH,
                     rule_id=RULE_INSERT_END_PUNCT,
@@ -6057,9 +6181,10 @@ def _shallow_text(
     return text
 
 
-# A unit head "Section X(...) is amended" / "Paragraph (N) of section X(...) is
-# amended" with NO "of title M" names its USC section in prose but inherits the
-# title from the enclosing Act's context. We thread that title ONLY from the
+# A unit head "Section X(...) is amended" / "Section X(...) of such title is
+# amended" / "Paragraph (N) of section X(...) is amended" with NO explicit
+# "of title M" names its USC section in prose but inherits the title from the
+# enclosing Act's context. We thread that title ONLY from the
 # section's OWN govinfo classification refs (``<ref href="/us/usc/tM/sX">``, incl.
 # the editorial ``note`` sidenote refs the OLRC stamps), and ONLY when those refs
 # pin the SAME section number the head names to exactly ONE title. This is the
@@ -6075,6 +6200,7 @@ _USC_CLASSIFY_REF_RE = re.compile(r"^/us/usc/t(?P<title>\d+)/s(?P<section>\d+[A-
 _RELATIVE_HEAD_SECTION_RE = re.compile(
     r"(?:^|\b)(?:in\s+)?[Ss]ection\s+(?P<section>\d+[A-Za-z]*)"
     r"(?:\s*\([0-9A-Za-z]+\))*"
+    r"(?:\s+of\s+such\s+title\b)?"
     r"(?:,[^.]*?)?(?:\s+is\s+amended\b|\s*[—–-])",
 )
 

@@ -123,6 +123,13 @@ _US_RULE_SPECS: Dict[str, str] = {
         "text in the target section; a quoted block payload replaces the whole struck "
         "unit."
     ),
+    "us_amend_strike_insert_contextual_anchor": (
+        "A 'strike <old> after/before <context> and insert <new>' instruction "
+        "replaces the quoted old token at the explicitly quoted context boundary; "
+        "the context remains in the selector and replacement so a repeated old token "
+        "elsewhere in the target cannot be hijacked by a generic first-occurrence "
+        "replacement."
+    ),
     "us_amend_reconstituted_target_label": (
         "A structural strike-and-insert payload that omits the repeated label of the "
         "target provision (common in SBRA redesignations) has the target's canonical "
@@ -366,6 +373,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "text_replace cannot represent; held out as a typed residual rather than "
         "lowered to a corrupt phrase swap."
     ),
+    "us_amendatory_contextual_strike_insert_unparsed": (
+        "A contextual strike-and-insert surface shape whose extracted quoted operands "
+        "do not form the required three-operand boundary grammar is held out as a "
+        "typed residual instead of falling through to the generic two-operand "
+        "strike/insert lowering."
+    ),
     "us_amendatory_chapter_analysis_insert": (
         "An 'inserting after the item relating to section N' / 'inserting the "
         "following after the item relating to section N' instruction targets the "
@@ -506,6 +519,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "The OLRC editorially pre-dated the amendment's text into the consolidation "
         "before its effective date. NOT a missing_source gap — classified as "
         "oracle_suspect (OLRC editorial-on-the-oracle)."
+    ),
+    "us_dry_run_section_partition_overlap": (
+        "The dry-run report's independent agreement, residual, sunset, and deferred "
+        "evidence lanes are projected through an explicit precedence into a disjoint "
+        "oracle-changed-section partition; shadowed lanes remain typed observations "
+        "and never inflate coverage or source-present denominators."
     ),
     "us_dry_run_residual_match_text_not_found_in_before_section": (
         "Contradiction: an op's quoted match_text was not found in the before/running "
@@ -930,6 +949,7 @@ _US_RULE_SPECS: Dict[str, str] = {
 # differently); the structural/refusal/import/skip facts are certain.
 _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_insert": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_contextual_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_reconstituted_target_label": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_tail": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_through_tail": US_CONFIDENCE_HEURISTIC,
@@ -973,6 +993,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_insert_end_punctuation": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_punctuation_word": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_materialized_text_mismatch_with_oracle": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_section_partition_overlap": US_CONFIDENCE_CERTAIN,
     "us_dry_run_residual_source_truncated_payload": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_olrc_grammar_cleanup": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_retained_title_scope_strike": US_CONFIDENCE_HEURISTIC,
@@ -982,6 +1003,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_unrecognized_redesignate_shape": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_unrecognized_form": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_insert_after_missing_operands": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_contextual_strike_insert_unparsed": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_no_quoted_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_insert_missing_operands": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_add_at_end_missing_payload": US_CONFIDENCE_HEURISTIC,
