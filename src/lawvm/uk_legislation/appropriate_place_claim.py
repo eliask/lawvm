@@ -71,6 +71,7 @@ from typing import Any, Optional, Sequence
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.uk_legislation.canonicalize import UK_SUPPLEMENTS_ROOT
 from lawvm.uk_legislation.effect_lowering_tail import (
     _looks_like_appropriate_place_insert_text,
 )
@@ -766,7 +767,10 @@ def _table_row_insert_operation(
     wrong anchor never over-applies.
     """
     container_kind, container_label = _table_container_path_part(claim)
-    target = LegalAddress(path=((container_kind, container_label),))
+    target = LegalAddress(
+        path=((container_kind, container_label),),
+        root=UK_SUPPLEMENTS_ROOT if container_kind == "schedule" else None,
+    )
     selector = {
         "selector_mode": "column_entry",
         "column_index": claim.relating_column_index,
