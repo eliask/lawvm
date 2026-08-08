@@ -93,7 +93,12 @@ from lawvm.us_federal.amendatory import (
     PLAW_METADATA_SCOPE_CONFLICT_RULE_ID,
 )
 from lawvm.us_federal.dry_run import USDryRunRefusal, _materialize_one
-from lawvm.us_federal.source_tree import synthetic_usc_section
+from lawvm.us_federal.source_tree import (
+    UscSection,
+    UscStatutoryParagraph,
+    synthetic_usc_section,
+    usc_section_address,
+)
 
 _USLM_NS = "http://schemas.gpo.gov/xml/uslm"
 
@@ -3661,6 +3666,79 @@ def test_strike_period_at_end_of_named_subunit_nested_label_lowers_to_end_punct(
     instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body)))
     assert instr.action == "strike_insert_end_punct"
     assert instr.witness_rule_id == RULE_STRIKE_INSERT_END_PUNCT
+
+
+def test_strike_semicolon_at_end_of_such_paragraph_lowers_to_end_punct():
+    # PL 116-283 §1856(e)(3)(D): the single named paragraph is referenced as
+    # ``such paragraph (6), as so redesignated`` rather than ``paragraph (6)``.
+    # The qualifier is contextual; the terminal punctuation still belongs to
+    # paragraph (6), and the secondary clause must not be discarded.
+    body = (
+        '<section identifier="/us/pl/116/283/s1856/e/3/D" role="instruction">'
+        "<num>(D)</num><content>"
+        '<ref href="/us/usc/t10/s4501/b">Section 4501(b) of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> the semicolon at the end of '
+        'such paragraph (6), as so redesignated, and '
+        '<amendingAction type="insert">inserting</amendingAction> a period;'
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(
+            _synthetic_plaw(body),
+            statute_id="PL 116-283",
+            enacted="2021-01-01",
+            proof_title="10",
+        )
+    )
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_END_PUNCT
+    assert instr.operation is not None
+    assert instr.operation.target == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "4501"),
+            ("subsection", "b"),
+            ("paragraph", "6"),
+        )
+    )
+    patch = _patch(instr)
+    assert patch.selector.match_text == ";"
+    assert patch.selector.occurrence == -1
+    assert patch.selector.occurrence_mode == "Last"
+    assert patch.replacement == "."
+
+    section = UscSection(
+        title=10,
+        section="4501",
+        heading="",
+        address=usc_section_address(10, "4501"),
+        statutory_text="(b) (6) The designated paragraph ends here; (7) Another paragraph.",
+        source_credit_raw="",
+        repealed=False,
+        paragraphs=(
+            UscStatutoryParagraph(indent_depth=0, css_class="", text="(b)"),
+            UscStatutoryParagraph(
+                indent_depth=1,
+                css_class="",
+                text="(6) The designated paragraph ends here;",
+            ),
+            UscStatutoryParagraph(
+                indent_depth=1,
+                css_class="",
+                text="(7) Another paragraph.",
+            ),
+        ),
+    )
+    outcome = _materialize_one(
+        instr.operation,
+        section.statutory_text,
+        before_section=section,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert materialized == "(b) (6) The designated paragraph ends here. (7) Another paragraph."
 
 
 def test_end_punct_regex_does_not_eat_compound_insert_after_block():

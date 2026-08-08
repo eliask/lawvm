@@ -2870,9 +2870,9 @@ _END_PUNCT_STRIKE_INSERT_RE = re.compile(
     r"(?:"
     r"striking\s+(?:the\s+)?(?P<struck_punct>period|semicolon|comma)"
     r"(?:\s+at\s+the\s+end)?"
-    r"(?:\s+of\s+(?P<punct_subunit_kind>section|subsection|paragraph|subparagraph|clause|subclause)"
+    r"(?:\s+of\s+(?:such\s+)?(?P<punct_subunit_kind>section|subsection|paragraph|subparagraph|clause|subclause)"
     r"\s+\((?P<punct_subunit_label>[0-9A-Za-z]+)\)(?P<punct_subunit_extra>(?:\([0-9A-Za-z]+\))*))?"
-    r"\s+and\s+inserting\s+"
+    r"(?:,\s+as\s+so\s+redesignated)?\s*,?\s+and\s+inserting\s+"
     r"(?:the\s+following:\s*)?(?:[\"“”'](?P<quoted_ins>[^\"“”']{0,300})[\"“”']|(?P<word_ins>a\s+(?:semicolon|comma|period)))"
     # Pattern B: the struck anchor is a QUOTED literal (e.g. ``"; and"``), not a
     # named punctuation word. We capture parallel groups ``punct_subunit_kind_b``
@@ -2881,7 +2881,7 @@ _END_PUNCT_STRIKE_INSERT_RE = re.compile(
     # prose names the sub-unit (e.g. ``striking "; and" at the end of paragraph
     # (2)`` -> op target paragraph:2, NOT the enclosing subsection b).
     r"|striking\s+[\"“”'](?P<quoted_old_end>[^\"“”']{0,300})[\"“”']\s+at\s+the\s+end"
-    r"(?:\s+of\s+(?P<punct_subunit_kind_b>section|subsection|paragraph|subparagraph|clause|subclause)"
+    r"(?:\s+of\s+(?:such\s+)?(?P<punct_subunit_kind_b>section|subsection|paragraph|subparagraph|clause|subclause)"
     r"\s+\((?P<punct_subunit_label_b>[0-9A-Za-z]+)\)(?P<punct_subunit_extra_b>(?:\([0-9A-Za-z]+\))*))?"
     r"[^\"“”']{0,400}?and\s+inserting\s+(?:[\"“”'](?P<quoted_new_end>[^\"“”']{0,300})[\"“”']|(?P<word_ins_end>a\s+(?:semicolon|comma|period)))"
     r")"
