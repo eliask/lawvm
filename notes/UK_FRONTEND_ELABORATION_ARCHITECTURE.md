@@ -3131,3 +3131,14 @@ set is 80 tests, the full schedule compiler is 1,438 tests, and targeted
 ruff/``ty`` pass. The serial full UK shard reaches 5,458 passed and 16
 skipped; the parallel xdist attempt had archive/SQLite setup failures, so the
 serial result is the authoritative gate for this checkpoint.
+
+### v246 direct UK whole-act no-ops conserve identity and side channels (2026-08-08)
+
+The apply seam already normalized an equal whole-act repeal back to the exact
+prior ``IRStatute`` and retracted its event/receipt/snapshot side channels, but
+direct ``UKReplayExecutor.apply_op`` callers could still rebuild an already
+empty forest and emit ``whole_act_repealed``. The executor now proves the
+forest has at least one body child or supplement before entering the copy-on-
+write repeal branch; an empty forest returns with exact identity and no
+mutation event or receipt. The direct executor witness and existing conserved
+whole-act/no-op tests pass (21 focused tests), with targeted ruff/``ty`` clean.
