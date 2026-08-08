@@ -16,6 +16,7 @@ analog. Exercises:
 """
 from __future__ import annotations
 
+import json
 from dataclasses import replace as dc_replace
 
 from lawvm.core.ir import (
@@ -41,6 +42,7 @@ from lawvm.uk_legislation.replay_conserved import replay_uk_ops_conserved
 from lawvm.uk_legislation.canonicalize import canonicalize_uk_address
 from lawvm.uk_legislation.uk_write_receipts import (
     UK_SECTION_RENUMBER_RELABEL_RULE_ID,
+    UK_TABLE_ENTRY_ROW_INSERT_RULE_ID,
     emit_uk_op_receipt,
 )
 from lawvm.tools.spec_ledger_uk_catalog import _UK_RULE_SPECS
@@ -145,6 +147,95 @@ def test_replay_uk_ops_is_grounding_neutral() -> None:
 
     assert with_sink.body == without_sink.body
     assert receipts  # the sink did collect (so the neutrality claim is non-vacuous)
+
+
+def test_replay_table_row_insert_receipt_tracks_physical_table_write() -> None:
+    """A typed row insert declares the table copy-on-write, not its host section."""
+    table = IRNode(
+        kind=IRNodeKind.TABLE,
+        children=(
+            IRNode(
+                kind=IRNodeKind.ROW,
+                children=(
+                    IRNode(kind=IRNodeKind.CELL, text="Anchor one"),
+                    IRNode(kind=IRNodeKind.CELL, text="Anchor two"),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.ROW,
+                children=(
+                    IRNode(kind=IRNodeKind.CELL, text="Tail one"),
+                    IRNode(kind=IRNodeKind.CELL, text="Tail two"),
+                ),
+            ),
+        ),
+    )
+    before = _statute(
+        IRNode(
+            kind=IRNodeKind.SECTION,
+            label="159",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SUBSECTION,
+                    label="5",
+                    children=(table,),
+                ),
+            ),
+        )
+    )
+    op = LegalOperation(
+        op_id="table-row-receipt",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "159"), ("subsection", "5"))),
+        payload=IRNode(
+            kind=IRNodeKind.ROW,
+            children=(
+                IRNode(kind=IRNodeKind.CELL, text="Inserted one"),
+                IRNode(kind=IRNodeKind.CELL, text="Inserted two"),
+            ),
+        ),
+        provenance_tags=(
+            "table_row_insert_selector:"
+            + json.dumps({"selector_mode": "row_number", "direction": "after", "row_number": 1}),
+        ),
+    )
+    receipts: list[WriteReceipt] = []
+    after = replay_uk_ops(
+        before,
+        [op],
+        write_receipts_out=receipts,
+        allow_oracle_alignment=False,
+    )
+
+    assert len(receipts) == 1
+    receipt = receipts[0]
+    table_path = root_statute_tree_path(
+        (("section", "159"), ("subsection", "5"), ("table", "")),
+        root=None,
+    )
+    assert receipt.bound_target_path == root_statute_tree_path(
+        (("section", "159"), ("subsection", "5")),
+        root=None,
+    )
+    assert receipt.landed_primary_path == table_path
+    assert receipt.created_paths == ()
+    assert receipt.replaced_paths == (table_path,)
+    assert receipt.recovery_rule_ids == (UK_TABLE_ENTRY_ROW_INSERT_RULE_ID,)
+    assert UK_TABLE_ENTRY_ROW_INSERT_RULE_ID in _UK_RULE_SPECS
+    assert receipt.pre_hashes["lawvm_root:body/section:159/subsection:5/table:"]
+    assert receipt.post_hashes["lawvm_root:body/section:159/subsection:5/table:"]
+
+    observed = diff_ir_statute_paths_identity_pruned(before, after)
+    audit = build_observed_write_audit(
+        before.body,
+        after.body,
+        receipt,
+        observed_paths=observed,
+    )
+    assert audit.audit_status in {"clean", "qualified"}
+    assert audit.undeclared_paths == ()
+    assert audit.unobserved_declared_paths == ()
 
 
 def test_uk_renumber_receipt_carries_named_migration_rule() -> None:
