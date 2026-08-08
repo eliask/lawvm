@@ -2978,3 +2978,17 @@ and duplicate-label ordinal witnesses. A production prepare-path regression
 drives a rooted schedule move-destination carrier; the full replay/adjudication
 shard (393 tests) and targeted ruff/`ty` pass. No current UK source producer
 emits this rider, so this closes the carrier seam without widening replay.
+
+### v236 replay target lookup honors rooted ordinal coordinates (2026-08-08)
+
+UK replay target lookup now treats `LegalAddress.ordinals` as an executable
+coordinate frame instead of resolving every duplicate `(kind, label)` by the
+first candidate. The EID fast path is bypassed when an ordinal is present;
+schedule-root selection admits the requested duplicate schedule label; direct
+child and named recovery candidates select the requested sibling occurrence;
+and the target-lookup cache key includes both the explicit compartment root and
+ordinal frame. Out-of-range ordinals remain unresolved rather than falling back
+to a different sibling. Production-path regressions replace the second of
+duplicate body sections and resolve the second of duplicate schedules through
+both rooted and legacy rootless carriers; the full replay/adjudication shard
+(395 tests), full schedule compiler (1,437 tests), and targeted ruff/`ty` pass.
