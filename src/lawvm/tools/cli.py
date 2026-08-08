@@ -10125,6 +10125,50 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--json", action="store_true", help="emit the aggregate summary as JSON instead of the headline"
     )
 
+    # --- fi-parallel-p4-select ---
+    fi_parallel_p4_select_p = sub.add_parser(
+        "fi-parallel-p4-select",
+        help="P4-0 fixture selection against the QA3 Gold/Silver/Rejected grade ladder (offline)",
+        description=(
+            "Selects the P4-0 single-whole-section-REPLACE fixture (QA3 §9 A2 / Tranche 5). "
+            "Using the compiled replay event account + observed SV snapshots it determines the "
+            "grade: Gold (consecutive SV snapshots bracket the event), Silver (original SV "
+            "pre-state + earliest observed SV snapshot post-state with a CLOSED proof that no "
+            "intervening event touched the target subtree), or Rejected. For Silver it records "
+            "the strongest payload-binding evidence — the amender's Swedish section text equals "
+            "the observed post-state section text (a binding proof, never replay authority). "
+            "Updates the tracked fixture manifest when --write-manifest. "
+            "Offline, read-only, deterministic (pro_on_fin_swe_dual_support_2026-08-07_qa3.md §10 Tranche 5)."
+        ),
+    )
+    fi_parallel_p4_select_p.add_argument(
+        "--archive", default=None,
+        help="finlex farchive name/path (default: data/finlex.farchive)",
+    )
+    fi_parallel_p4_select_p.add_argument(
+        "--out-dir", default=None,
+        help="evidence output directory (default: data/fi/evidence)",
+    )
+    fi_parallel_p4_select_p.add_argument(
+        "--work", default="2012/688",
+        help="affected work archive SID (default: 2012/688)",
+    )
+    fi_parallel_p4_select_p.add_argument(
+        "--event", default="2013/1179",
+        help="affecting amendment archive SID (default: 2013/1179)",
+    )
+    fi_parallel_p4_select_p.add_argument(
+        "--target", default="chapter:5/section:38",
+        help="target address (default: chapter:5/section:38)",
+    )
+    fi_parallel_p4_select_p.add_argument(
+        "--write-manifest", action="store_true",
+        help="update the tracked fixture manifest data/fi/fixtures/fi_sv_p4_0_v0.json",
+    )
+    fi_parallel_p4_select_p.add_argument(
+        "--json", action="store_true", help="emit the selection record as JSON instead of the headline"
+    )
+
 
     # --- fi-statute-pdf-acquire ---
     statute_acquire_p = sub.add_parser(
@@ -15688,6 +15732,11 @@ def _main_impl() -> None:
         from lawvm.tools.fi_parallel_snapshot_events import main as fi_parallel_snapshot_events_main
 
         fi_parallel_snapshot_events_main(args)
+
+    elif args.command == "fi-parallel-p4-select":
+        from lawvm.tools.fi_parallel_p4_select import main as fi_parallel_p4_select_main
+
+        fi_parallel_p4_select_main(args)
 
 
     elif args.command == "fi-statute-pdf-acquire":
