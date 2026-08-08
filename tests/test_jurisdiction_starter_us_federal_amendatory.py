@@ -4724,7 +4724,7 @@ def test_part_level_effective_date_scope_covers_only_the_enclosing_part():
         '“<quotedText>old</quotedText>”.</content></section>'
         '<section identifier="/us/pl/116/900/s1/pt1/s2"><num value="2">SEC. 2. </num>'
         '<heading>Effective Date.</heading><content>The amendments made by this part '
-        'shall take effect on the date that is 2 years after the date of the enactment '
+        'shall take effect on the date that is two years after the date of the enactment '
         'of this Act.</content></section></part>'
         '<part identifier="/us/pl/116/900/s1/pt2"><num value="2">PART 2—</num>'
         '<section identifier="/us/pl/116/900/s1/pt2/s3"><num value="3">SEC. 3. </num>'
@@ -4739,6 +4739,31 @@ def test_part_level_effective_date_scope_covers_only_the_enclosing_part():
     assert by_section["801"].source.effective == "2022-01-01"
     assert by_section["802"].source is not None
     assert by_section["802"].source.effective == ""
+
+
+def test_unknown_cardinal_effective_period_stays_pending():
+    # The parser owns a closed cardinal vocabulary.  A source phrase outside it
+    # remains a typed pending condition; it must not be guessed as an immediate
+    # date merely because it resembles the supported drafting family.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s801">Section 801 of title 10</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old</quotedText>”.</content>'
+        '<subsection identifier="/us/pl/116/900/s1/a"><num value="a">(a)</num>'
+        '<heading>Effective Date.</heading><content>The amendments made by this '
+        'section shall take effect on the date that is several years after the date '
+        'of the enactment of this Act.</content></subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body))
+    assert not report.operations()
+    findings = [instruction.finding for instruction in report.instructions]
+    assert any(
+        finding is not None
+        and "several years" in finding.raw_text
+        for finding in findings
+    )
 
 
 def test_plaw_metadata_title_fallback_resolves_bare_section_target():

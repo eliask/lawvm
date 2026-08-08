@@ -2642,7 +2642,19 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
     assert {
         refusal.rule_id for refusal in section_801_refusals
     } == {US_DRY_RUN_REFUSED_DEFERRED_OP_NOT_YET_EFFECTIVE_RULE_ID}
+    assert {refusal.detail["effective"] for refusal in section_801_refusals} == {
+        "2023-12-27"
+    }
     assert "10:801" not in {item.section_key for item in report.rows}
+
+    # PL 117-81 §621 uses the same family with a one-year period (2022-12-27),
+    # which is already in force for this after-edition.  It must not remain on
+    # the temporal-refusal lane merely because the source spells out ``one``.
+    assert not any(
+        refusal.op_id.startswith("/us/pl/117/81/dA/tVI/stC/s621/")
+        and refusal.rule_id == US_DRY_RUN_REFUSED_DEFERRED_OP_NOT_YET_EFFECTIVE_RULE_ID
+        for refusal in report.refusals
+    )
 
     # The same window carries an occupied-destination chain in §619: source
     # paragraphs (4) and (5) are mapped to (5) and (6), respectively. The live
