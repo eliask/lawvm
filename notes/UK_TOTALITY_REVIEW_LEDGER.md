@@ -138,6 +138,7 @@ reproduction assigns one of these states:
 | UK-TOT-009 | high | closed | evidence → claim promotion | A persisted manual claim whose effect id had drifted out of the refreshed feed validated in the schema-only mode and entered a claim index that could never emit a finding. Production promotion now requires an exact loaded effect subject; missing ids produce a cataloged blocking residual and cannot emit a finding. | Closed by the real `ao-2018-12-act-excl` production-path residual witness, bound/unbound authored-claim tests, full UK shard (`5411 passed, 14 skipped`), and commit `28cc806cb`. |
 | UK-TOT-010 | high | closed | source → evidence / effect acquisition | Archive-backed effect loading previously parsed every indexed page after filtering only stale pages, so a page-one `totalPages` declaration could yield a plausible but incomplete effect prefix. A typed generation certificate now requires one valid page-one witness, every declared page, unique locators, payload presence/feed roots, and consistent page-count evidence before any effect row crosses into parsing/replay. | Closed by missing-page, duplicate-page-one, absent-count, malformed-generation negatives; the real `ukpga/1961/33` page-33 gap and `asp/2010/3` pages 4–7; an archive-wide read-only audit (14,435 complete, 19 incomplete, 26 ambiguous histories); and commit `ef4b952e2`. |
 | UK-TOT-011 | high | closed | source → evidence / effect normalization | Archived feeds reused non-empty EffectId values for both semantically identical rows and competing variants, with no receipt or precedence boundary. The parser now retains one deterministic row for identical duplicates and withholds only conflicting identities while preserving unrelated rows. | Closed by synthetic identical/conflicting identity witnesses, the real `asp/2002/13` duplicate variants, and an archive-wide read-only census (1,616 identical duplicate groups/rows withheld; 579 conflicting groups across 44 statutes); commit `53e073461`. |
+| UK-TOT-012 | high | closed | source → legal-state / action-family lowering | Letter-suffix structural payloads were blanket-promoted from REPLACE to INSERT, so a literal `For … substitute—` could be replayed as an invented sibling insertion. Lowering now requires the typed scoped `after … insert` source production and an anchor matching the target's numeric stem; substitution rows remain REPLACE and any absent-target recovery stays typed and strict-visible. | Closed by synthetic explicit-insert, mismatched-anchor, and `For … substitute—` negatives; the real-shaped `ukpga/2006/52 s.132(1A)` production compiler witness; the focused lowering/replay/schedule set (1,508 passed); and the cohesive action-family checkpoint recorded in §7. |
 
 ## 7. Completed cohesive checkpoints
 
@@ -152,6 +153,7 @@ reproduction assigns one of these states:
 | `ef4b952e2` | Certifies archive-backed effect-feed generations before parsing and withholds incomplete, ambiguous, or uncertified page sets as blocking source-pathology residuals. | Archive-generation production tests: 9 passed; real missing-page witnesses for `ukpga/1961/33` and `asp/2010/3`; archive-wide certificate audit: 14,435 complete, 19 incomplete, 26 ambiguous/duplicate histories; targeted ruff and ty: clean. |
 | `53e073461` | Adjudicates duplicate EffectId identities before lowering: identical rows dedup with a receipt, conflicting variants are withheld, and unrelated rows remain usable. | Duplicate-effect and schedule suite: 413 passed; real `asp/2002/13` production witness; archive census: 1,616 dedup groups and 579 conflict groups across 44 statutes; targeted ruff and ty: clean. |
 | `f06b394ce` | Promotes three emitted UK replay rule ids to module-level constants so the spec-ledger discovery gate cannot mistake live findings for dead catalog entries. | UK catalog gate: 5 passed; focused replay/source-adjudication rules: 17 passed; targeted ruff and ty: clean. |
+| `9b4c26577` | Restricts letter-suffix REPLACE→INSERT promotion to an explicit, target-consistent `after … insert` source witness; preserves literal `For … substitute—` action families. | `tests/test_uk_schedule_compile.py` (1,435 passed) plus action-family/lowering regressions (1,508 combined passed); targeted ruff and ty: clean. |
 
 
 ## 8. Verification and comparison register
@@ -165,7 +167,7 @@ baselines around them. Relevant passing evidence at the base checkpoint:
   action-family set: 41 passed; core apply-boundary set: 61 passed.
 - Rooted migration, descendant-renumber, proof-carrier, schedule-column, and
   source-adjudication regressions: 388 passed.
-- `tests/test_uk_schedule_compile.py`: 1,425 passed.
+- `tests/test_uk_schedule_compile.py`: 1,435 passed after the substitution action-family checkpoint.
 - Archive effect-generation and production acquisition tests: 9 passed; the
   real `ukpga/1961/33` missing-page witness now returns no effect rows and a
   blocking `uk_effect_feed_generation_incomplete_rejected` residual.
@@ -173,6 +175,9 @@ baselines around them. Relevant passing evidence at the base checkpoint:
   variants are withheld while unrelated effects remain available; the
   archive-wide duplicate census found 1,616 identical groups and 579
   conflicting groups across 44 statutes.
+- Explicit after-anchor insert versus substitution-family lowering and replay:
+  1,508 combined tests passed, including the real-shaped
+  `ukpga/2006/52 s.132(1A)` REPLACE witness and mismatched-anchor negative.
 - Full `tests/test_uk*.py`: 5,411 passed, 14 skipped after the savings and
   manual-claim binding checkpoints; the archive-drift claim is now an explicit
   typed residual rather than a failing or silently non-emitting claim.
