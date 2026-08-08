@@ -545,6 +545,32 @@ def test_direct_executor_empty_whole_act_repeal_is_exact_noop() -> None:
     assert receipts == []
 
 
+def test_direct_executor_identical_replace_is_exact_noop() -> None:
+    """Direct structural replay must retract an equal replacement event."""
+    before = _statute(_section("1", "same"))
+    op = LegalOperation(
+        op_id="direct-identical-replace",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        payload=_section("1", "same"),
+    )
+    events: list = []
+    receipts: list[WriteReceipt] = []
+    executor = UKReplayExecutor(
+        before,
+        mutation_events_out=events,
+        write_receipts_out=receipts,
+    )
+
+    executor.apply_op(op)
+
+    assert executor.statute is before
+    assert executor.statute == before
+    assert events == []
+    assert receipts == []
+
+
 def test_uk_schedule_snapshot_target_keeps_supplements_root() -> None:
     schedule = IRNode(
         kind=IRNodeKind.SCHEDULE,

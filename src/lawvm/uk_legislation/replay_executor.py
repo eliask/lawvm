@@ -442,6 +442,27 @@ class UKReplayExecutor(
 
     def apply_op(self, op: LegalOperation):
         previous_mutation_op = self._current_mutation_op
+        before_statute = self.statute
+        mutation_event_start = (
+            len(self.mutation_events_out)
+            if self.mutation_events_out is not None
+            else None
+        )
+        write_receipt_start = (
+            len(self.write_receipts_out)
+            if self.write_receipts_out is not None
+            else None
+        )
+        snapshot_start = len(self.lo_ops_out) if self.lo_ops_out is not None else None
+        repealed_prefixes_before = set(self._repealed_target_prefixes)
+        text_patch_targets_before = {
+            key: list(value)
+            for key, value in self._applied_text_patch_targets.items()
+        }
+        oracle_alignment_start = len(self.oracle_alignment_events)
+        structure_serial_before = self._structure_mutation_serial
+        invariant_serial_before = self._last_invariant_structure_serial
+        invariant_violations_before = set(self._seen_invariant_violations)
         # A rootless schedule address is a legacy surface carrier, not an
         # authorization to let replay re-sniff the raw path at every lookup.
         # Normalize it once at this waist into the typed supplements
@@ -620,6 +641,39 @@ class UKReplayExecutor(
             self._apply_op_with_context(replay_op)
         finally:
             self._current_mutation_op = previous_mutation_op
+
+        # Direct executor callers are a supported production lane in addition
+        # to the higher apply seam.  Reconcile their side channels against the
+        # same typed full-statute diff: an equal CoW rebuild is an exact no-op,
+        # never a fresh state identity with a fabricated mutation event.
+        if not diff_ir_statute_paths_identity_pruned(before_statute, self.statute):
+            self.statute = before_statute
+            if mutation_event_start is not None and self.mutation_events_out is not None:
+                del self.mutation_events_out[mutation_event_start:]
+            if write_receipt_start is not None and self.write_receipts_out is not None:
+                del self.write_receipts_out[write_receipt_start:]
+            if snapshot_start is not None and self.lo_ops_out is not None:
+                del self.lo_ops_out[snapshot_start:]
+            self._repealed_target_prefixes = repealed_prefixes_before
+            self._applied_text_patch_targets = text_patch_targets_before
+            del self.oracle_alignment_events[oracle_alignment_start:]
+            self._structure_mutation_serial = structure_serial_before
+            self._last_invariant_structure_serial = invariant_serial_before
+            self._seen_invariant_violations = invariant_violations_before
+            self._eid_lookup_index = None
+            self._eid_lookup_ambiguous = set()
+            self._eid_suffix_lookup_index = None
+            self._eid_suffix_lookup_ambiguous = set()
+            self._eid_search_cache = {}
+            self._target_lookup_cache = {}
+            self._recursive_match_cache = {}
+            self._recursive_match_all_cache = {}
+            self._node_tree_path_index = None
+            self._uk_declared_recovery_paths = []
+            self._uk_declared_recovery_rule_ids = []
+            self._uk_declared_recovery_allowances = []
+            return
+
         if self.write_receipts_out is not None and before_snapshot is not None:
             after_snapshot = self.statute
             receipt = emit_uk_op_receipt(before_snapshot, after_snapshot, replay_op)
