@@ -324,6 +324,11 @@ class UKReplayExecutor(
         events = self.mutation_events_out[event_start:]
         if not events:
             return
+        source_effective = (
+            str(op.source.effective or "")
+            if op.source is not None
+            else ""
+        )
         whole_act = str(op.target.special or "") == "whole_act"
         changed = diff_ir_statute_paths_identity_pruned(before_statute, self.statute)
         root = (
@@ -370,6 +375,7 @@ class UKReplayExecutor(
             if whole_act:
                 self.mutation_events_out[index] = dc_replace(
                     event,
+                    source_effective=source_effective,
                     resolved_target_path=statute_forest_root_path(),
                     parent_path=statute_forest_root_path(),
                     consumed_paths=_whole_act_paths(event.consumed_paths),
@@ -393,6 +399,7 @@ class UKReplayExecutor(
                 continue
             self.mutation_events_out[index] = dc_replace(
                 event,
+                source_effective=source_effective,
                 resolved_target_path=_root_path(event.resolved_target_path),
                 parent_path=_root_path(event.parent_path),
                 consumed_paths=tuple(

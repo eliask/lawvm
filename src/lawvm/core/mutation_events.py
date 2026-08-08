@@ -36,6 +36,11 @@ class MutationEvent:
     action: str
     helper: str
     outcome: str
+    # Source-owned effective date carried through replay side-channel
+    # projection. Structural helpers do not interpret this value; lineage
+    # consumers may use it to order a typed MigrationEvent without reaching
+    # back to the LegalOperation that caused the write.
+    source_effective: str = ""
     intrinsic_operation_id: str = ""
     operation_parse_witness: ParseWitness | None = None
     resolved_target_path: TreePath | None = None

@@ -93,6 +93,7 @@ def test_direct_replay_projects_new_migration_events_without_rederiving_sink_his
         path=(("section", "12"), ("subsection", "1")),
         root="body",
     )
+    assert migration_events[1].effective == "2026-01-01"
 
 
 def test_conserved_replay_returns_migration_evidence_and_conserves_op() -> None:

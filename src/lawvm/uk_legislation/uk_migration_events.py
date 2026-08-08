@@ -76,8 +76,11 @@ NONE. Every ``TreePath`` carried in ``MutationEvent.renumbered_paths`` /
 ``parent_path + ((_kind_str(new_node.kind), new_node.label or ""),)``. The
 ``op.source`` field on the original ``MutationEvent`` is the source-statute
 identifier; the emitter re-uses it, never deriving semantics from rendered
-or oracle text. The emitter's `from_address`/`to_address` are pure
-``LegalAddress(path=tree_path)`` constructions — no semantic re-derivation.
+or oracle text. The emitter's ``from_address``/``to_address`` are pure typed
+constructions from the mutation-event paths — no semantic re-derivation. The
+replay seam carries the source operation's effective date as
+``MutationEvent.source_effective``; the emitter forwards that field to the
+lineage event instead of consulting a later timeline or raw source text.
 """
 from __future__ import annotations
 
@@ -168,10 +171,11 @@ def derive_uk_migration_events(
         # jurisdiction traceability (an audit consumer can group events by
         # source statute).
         source_statute = str(event.source_statute or "")
-        effective = ""  # v0: no source-carried effective date on MutationEvent
-                          # today — the structural ledger doesn't carry it. The
-                          # temporal_events axis is the right home for that
-                          # provenance (Tier B PR3/PR4 territory).
+        # The replay seam carries this source-owned date on the structural
+        # witness before projection. Do not reach back to an operation or raw
+        # source surface here; synthetic legacy events legitimately retain an
+        # empty date.
+        effective = str(event.source_effective or "")
         # 1. renumbered_paths — the canonical renumber case.
         for old_path, new_path in event.renumbered_paths:
             if not old_path or not new_path or old_path == new_path:

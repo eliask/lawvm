@@ -48,6 +48,7 @@ def _mut_event(
     *,
     op_id: str = "op-1",
     source_statute: str = "ukpga/2020/1",
+    source_effective: str = "",
     action: str = "replace",
     helper: str = "_renumber_node",
     outcome: str = "renumbered_node",
@@ -60,6 +61,7 @@ def _mut_event(
     return MutationEvent(
         op_id=op_id,
         source_statute=source_statute,
+        source_effective=source_effective,
         action=action,
         helper=helper,
         outcome=outcome,
@@ -129,6 +131,20 @@ def test_rooted_mutation_paths_decode_into_address_root() -> None:
     assert events[0].kind == "renumber"
 
 
+def test_source_effective_date_projects_to_migration_event() -> None:
+    events = derive_uk_migration_events(
+        (
+            _mut_event(
+                source_effective="2026-01-15",
+                renumbered_paths=((_SECTION_1, _SECTION_2),),
+            ),
+        )
+    )
+
+    assert len(events) == 1
+    assert events[0].effective == "2026-01-15"
+
+
 def test_production_replay_migration_event_keeps_body_root() -> None:
     statute = IRStatute(
         statute_id="ukpga/2020/1",
@@ -145,7 +161,11 @@ def test_production_replay_migration_event_keeps_body_root() -> None:
         action=StructuralAction.RENUMBER,
         target=LegalAddress(path=(("section", "9"),)),
         destination=LegalAddress(path=(("section", "8"),)),
-        source=OperationSource(statute_id="ukpga/2021/2", title="Amending Act"),
+        source=OperationSource(
+            statute_id="ukpga/2021/2",
+            title="Amending Act",
+            effective="2026-01-01",
+        ),
     )
     mutation_events: list[MutationEvent] = []
     migration_events: list[MigrationEvent] = []
@@ -167,6 +187,7 @@ def test_production_replay_migration_event_keeps_body_root() -> None:
         path=(("section", "8"),),
         root="body",
     )
+    assert migration_events[0].effective == "2026-01-01"
 
 
 def test_move_kind_for_different_parent() -> None:
