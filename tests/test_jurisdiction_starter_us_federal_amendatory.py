@@ -5160,7 +5160,6 @@ def test_sentence_strike_with_insert_lowers_to_typed_finding():
     assert instr.finding.rule_id != STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID
 
 
-@pytest.mark.skip(reason="agent feature incomplete")
 def test_strike_the_following_with_quoted_content_payload_lowers_to_text_repeal():
     # "by striking the following: '<quotedContent block>'" with no insert — the
     # struck operand lives in a <quotedContent> payload rather than a
@@ -5186,6 +5185,22 @@ def test_strike_the_following_with_quoted_content_payload_lowers_to_text_repeal(
     patch = _patch(instr)
     assert patch.kind is TextPatchKindEnum.DELETE
     assert "(a) Design of Programs.—" in patch.selector.match_text
+
+    section = synthetic_usc_section(
+        title=11,
+        section="5207",
+        text="(a) Design of Programs.—The Secretary shall act. (b) Other.",
+    )
+    outcome = _materialize_one(
+        instr.operation,
+        section.statutory_text,
+        before_section=section,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert materialized == "The Secretary shall act. (b) Other."
 
 
 def test_strike_the_following_negative_pure_strike_with_no_payload_stays_held_out():
