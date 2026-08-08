@@ -20,6 +20,7 @@ from lawvm.core.target_resolution import (
     TargetResolutionCoverage,
 )
 from lawvm.core.semantic_types import StructuralAction, legacy_text_action_value
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.core.totalization import FailureClass, Reject
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.core.quirks_disposition import QuirksDisposition
@@ -33,6 +34,14 @@ UK_REPLAY_SCHEDULE_ENTRY_REPEAL_GRANULARITY_BLOCKED_RULE_ID = (
 UK_REPLAY_UNTYPED_WHOLE_CONTAINER_STRUCTURAL_BLOCKED_RULE_ID = (
     "uk_replay_untyped_whole_container_structural_blocked"
 )
+
+
+def _target_identity_text(target: object) -> str:
+    """Render a valid address with its sparse identity, or preserve a bad witness."""
+
+    if isinstance(target, LegalAddress):
+        return legal_address_identity_token(target)
+    return str(target)
 
 
 @dataclass(frozen=True)
@@ -147,7 +156,7 @@ def uk_replay_action_target_detail(
         phase="replay",
         blocking=blocking,
         action=legacy_text_action_value(op),
-        target=str(target),
+        target=_target_identity_text(target),
         **extra,
     )
     if not explicit_rule_id:
@@ -188,13 +197,13 @@ def uk_replay_recovery_action_target_detail(
             phase="replay",
             reason=str(detail.get("reason") or "recovery_selected_alternate_target"),
             resolution_status=TARGET_RECOVERED,
-            source_target=str(op.target),
+            source_target=_target_identity_text(op.target),
             candidate_count=1,
             candidates=(
                 TargetResolutionCandidate(
                     target=recovery_target,
                     reason=str(extra.get("source_shape") or family),
-                    detail={"target_argument": str(target)},
+                    detail={"target_argument": _target_identity_text(target)},
                 ),
             ),
             selected_target=recovery_target,
