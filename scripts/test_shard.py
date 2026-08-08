@@ -27,11 +27,14 @@ TEST_DIR = REPO_ROOT / "tests"
 # suite; eight workers cut its measured wall time from 1048s to 631s under an
 # 8-core/24 GiB cgroup.  The UK source shard has the same independent,
 # corpus-backed shape and measured 259s at four workers versus 144s at eight
-# workers under the same cap.  Callers can still set LAWVM_PYTEST_WORKERS
-# explicitly (including 0 for a serial diagnostic run).
+# workers under the same cap.  The tools CLI debug shard is likewise
+# independent and measured 154s at four workers versus 85s at eight workers.
+# Callers can still set LAWVM_PYTEST_WORKERS explicitly (including 0 for a
+# serial diagnostic run).
 _DEFAULT_PYTEST_WORKERS = "4"
 _SHARD_PYTEST_WORKER_DEFAULTS: dict[str, str] = {
     "finland_sources": "8",
+    "tools_cli_debug": "8",
     "uk": "8",
 }
 
