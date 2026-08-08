@@ -2945,3 +2945,13 @@ These are evidence/projection fixes only: replay authority remains the typed
 operation and resolver. The focused target-resolution set (270 tests), full
 replay/write-receipt shard (407 tests), and metadata suite (12 tests) pass with
 targeted ruff and `ty`; the wider constructor inventory remains open.
+
+### v233 appropriate-place schedule claims emit rooted table targets (2026-08-08)
+
+The authored appropriate-place claim gate already owns a validated table-row
+container, but a `schedule-*` claim still emitted a rootless target and relied
+on replay's legacy schedule stamp. The gate now maps that typed container kind
+to `root="supplements"` at emission; body-section claims remain rootless body
+addresses. This moves the compartment proof to the claim/lowering waist while
+leaving unvalidated claims withheld. Appropriate-place claim/realization and
+source-adjudication tests (58 combined) plus targeted ruff and `ty` pass.
