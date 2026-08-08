@@ -20,6 +20,7 @@ from lawvm.core.statute_tree_paths import (
     root_statute_tree_path,
 )
 from lawvm.uk_legislation.canonicalize import uk_is_schedule_address
+from lawvm.uk_legislation.replay_executor import _uk_recovery_allowance_validator
 
 
 def _section(label: str, text: str) -> IRNode:
@@ -256,6 +257,57 @@ def test_rooted_recovery_covers_only_declared_compartment() -> None:
         for finding in unregistered.observations
         if finding.kind == MUTATION_BOUNDARY_FINDING_AT_OP_CODE
     ]
+
+
+def test_uk_recovery_validator_rejects_registered_rule_on_wrong_root() -> None:
+    """A catalogued rule cannot self-authorize a different compartment."""
+    before = _statute()
+    body_target_op = LegalOperation(
+        op_id="wrong-root-recovery-op",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        payload=_section("1", "payload"),
+    )
+
+    def wrong_root_recovery(
+        state: IRStatute, _op: LegalOperation
+    ) -> MaterializeResult[IRStatute]:
+        schedule = state.supplements[0]
+        amended = dc_replace(schedule.children[0], text="wrong-root write")
+        return MaterializeResult(
+            new_state=dc_replace(
+                state,
+                supplements=(dc_replace(schedule, children=(amended,)),),
+            ),
+            declared_recovery_allowances=(
+                DeclaredMutationAllowance(
+                    kind="recovery_path",
+                    paths=(root_statute_tree_path((), root="supplements"),),
+                    rule_id="uk_replay_body_root_fallback_insert_resolved",
+                ),
+            ),
+        )
+
+    result = apply_op(
+        before,
+        body_target_op,
+        provenance=None,
+        profile=_profile(
+            wrong_root_recovery,
+            recovery_allowance_validator=_uk_recovery_allowance_validator,
+        ),
+        source_statute=before.statute_id,
+    )
+    assert any(
+        isinstance(finding, Finding)
+        and finding.kind == "APPLY.RECOVERY_ALLOWANCE_REJECTED"
+        for finding in result.findings
+    )
+    assert any(
+        finding.kind == MUTATION_BOUNDARY_FINDING_AT_OP_CODE
+        for finding in result.observations
+    )
 
 
 def test_exact_noop_returns_original_statute_and_no_receipt() -> None:

@@ -36,6 +36,18 @@ class MutationEvent:
     action: str
     helper: str
     outcome: str
+    # Source-owned effective date carried through replay side-channel
+    # projection. Structural helpers do not interpret this value; lineage
+    # consumers may use it to order a typed MigrationEvent without reaching
+    # back to the LegalOperation that caused the write.
+    source_effective: str = ""
+    # Optional address-coordinate witnesses for the operation that produced
+    # the event. Mutation paths remain label paths on this jurisdiction-neutral
+    # carrier, so duplicate-label targets would otherwise lose their sparse
+    # ordinal frame at the replay-to-lineage seam. Frontends stamp these from
+    # typed target/destination addresses; they are evidence, not resolver input.
+    resolved_target_ordinals: tuple[tuple[int, int], ...] = ()
+    resolved_destination_ordinals: tuple[tuple[int, int], ...] = ()
     intrinsic_operation_id: str = ""
     operation_parse_witness: ParseWitness | None = None
     resolved_target_path: TreePath | None = None

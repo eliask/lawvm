@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace as dc_replace
 from typing import Any, Optional, Protocol, cast
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
@@ -146,7 +147,16 @@ class UKReplayRepealApplyMixin:
         leaf_label = str(path[-1][1] or "").strip()
         if leaf_kind not in {"paragraph", "subparagraph", "item", "point"} or not leaf_label:
             return False
-        parent_target = LegalAddress(path=path[:-1], special=None)
+        parent_target = dc_replace(
+            target,
+            path=path[:-1],
+            special=None,
+            ordinals=tuple(
+                (index, ordinal)
+                for index, ordinal in target.ordinals
+                if index < len(path) - 1
+            ),
+        )
         parent_node, _, _ = replay._find_node_by_target(parent_target)
         if parent_node is None:
             return False

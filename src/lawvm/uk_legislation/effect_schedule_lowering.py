@@ -507,6 +507,12 @@ def _try_lower_schedule_words_before_table_substitution(
         para_addr = LegalAddress(
             path=(*target.path[:-1], ("paragraph", para_label)),
             special=None,
+            ordinals=tuple(
+                (index, ordinal)
+                for index, ordinal in target.ordinals
+                if index < len(target.path) - 1
+            ),
+            root=target.root,
         )
         node = _parse_section(p1_el, "schedule", force_active=True, pit_date=None, is_eur=False)
         if node is None:
@@ -577,6 +583,12 @@ def _try_lower_schedule_words_before_table_substitution(
         insert_target = LegalAddress(
             path=(*target.path[:-1], ("paragraph", insert_label)),
             special=None,
+            ordinals=tuple(
+                (index, ordinal)
+                for index, ordinal in target.ordinals
+                if index < len(target.path) - 1
+            ),
+            root=target.root,
         )
         src = OperationSource(
             statute_id=effect.affecting_act_id,

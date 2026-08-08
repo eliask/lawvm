@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dc_replace
 from lxml import etree as ET
 from typing import Any, Optional
 
@@ -94,7 +94,16 @@ def _letter_suffix_anchor_address(target: LegalAddress) -> Optional[LegalAddress
     anchor_label = _letter_suffix_anchor_label(leaf_label)
     if not anchor_label:
         return None
-    return LegalAddress(path=(*target.path[:-1], (leaf_kind, anchor_label)), root=target.root)
+    return dc_replace(
+        target,
+        path=(*target.path[:-1], (leaf_kind, anchor_label)),
+        special=None,
+        ordinals=tuple(
+            (index, ordinal)
+            for index, ordinal in target.ordinals
+            if index < len(target.path) - 1
+        ),
+    )
 
 
 def _explicit_after_anchor_insert_witness(

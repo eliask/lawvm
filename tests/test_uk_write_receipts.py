@@ -27,6 +27,7 @@ from lawvm.core.ir import (
     TextSelector,
 )
 from lawvm.core.observed_write_audit import build_observed_write_audit
+from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.statute_tree_paths import (
     diff_ir_statute_paths_identity_pruned,
     root_statute_tree_path,
@@ -35,8 +36,9 @@ from lawvm.core.statute_tree_paths import (
 from lawvm.core.semantic_types import FacetKind
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.core.write_receipt import WriteReceipt
-from lawvm.uk_legislation.replay_executor import replay_uk_ops
+from lawvm.uk_legislation.replay_executor import UKReplayExecutor, replay_uk_ops
 from lawvm.uk_legislation.replay_conserved import replay_uk_ops_conserved
+from lawvm.uk_legislation.canonicalize import canonicalize_uk_address
 from lawvm.uk_legislation.uk_write_receipts import (
     UK_SECTION_RENUMBER_RELABEL_RULE_ID,
     emit_uk_op_receipt,
@@ -246,6 +248,38 @@ def test_uk_schedule_replace_repeal_and_insert_receipts_are_rooted() -> None:
         assert receipt.pre_hashes or receipt.post_hashes
 
 
+def test_direct_executor_mutation_events_use_the_forest_root_frame() -> None:
+    """The low-level executor must not leak rootless schedule event paths."""
+    before = _statute(
+        _section("1", "body"),
+        supplements=(_schedule("1", "old schedule"),),
+    )
+    op = LegalOperation(
+        op_id="direct-rooted-schedule-event",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        # Exercise the legacy rootless carrier: the replay waist stamps the
+        # supplements root before lookup and side-channel projection.
+        target=LegalAddress(path=(("schedule", "1"), ("section", "1"))),
+        payload=_section("1", "new schedule"),
+    )
+    events: list[MutationEvent] = []
+    executor = UKReplayExecutor(before, mutation_events_out=events)
+
+    executor.apply_op(op)
+
+    assert executor.statute.body.children[0].text == "body"
+    assert executor.statute.supplements[0].children[0].text == "new schedule"
+    assert len(events) == 1
+    event = events[0]
+    expected = root_statute_tree_path(
+        (("schedule", "1"), ("section", "1")),
+        root="supplements",
+    )
+    assert event.resolved_target_path == expected
+    assert event.replaced_paths == (expected,)
+
+
 def test_uk_whole_act_repeal_receipt_covers_body_and_supplements() -> None:
     """Whole-act evidence uses a forest identity plus both compartment hashes."""
     before = _statute(
@@ -371,15 +405,62 @@ def test_uk_replay_stamps_rootless_schedule_before_mutation() -> None:
         payload=_section("1", "new schedule"),
     )
     adjudications = []
+    mutation_events = []
+    write_receipts = []
     replayed = replay_uk_ops(
         before,
         [op],
         adjudications_out=adjudications,
+        mutation_events_out=mutation_events,
+        write_receipts_out=write_receipts,
         allow_oracle_alignment=False,
     )
     assert replayed.body.children[0].text == "body"
     assert replayed.supplements[0].children[0].text == "new schedule"
     assert all(item.kind != "uk_replay_schedule_root_stamped" for item in adjudications)
+    assert mutation_events[0].resolved_target_path == root_statute_tree_path(
+        (("schedule", "1"), ("section", "1")), root="supplements"
+    )
+    assert write_receipts[0].bound_target_path == root_statute_tree_path(
+        (("schedule", "1"), ("section", "1")), root="supplements"
+    )
+
+
+def test_uk_canonicalize_preserves_explicit_root_and_replay_rejects_mismatch() -> None:
+    """A path-shape canonicalizer must not reroute an explicit compartment."""
+    body_root = LegalAddress(
+        path=(("schedule", "1"), ("section", "1")),
+        root="body",
+    )
+    unknown_root = LegalAddress(
+        path=(("schedule", "1"), ("section", "1")),
+        root="annex",
+    )
+    assert canonicalize_uk_address(body_root) == body_root
+    assert canonicalize_uk_address(unknown_root) == unknown_root
+
+    before = _statute(
+        _section("1", "body"),
+        supplements=(_schedule("1", "old schedule"),),
+    )
+    op = LegalOperation(
+        op_id="explicit-body-schedule-root",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=canonicalize_uk_address(body_root),
+        payload=_section("1", "must not land"),
+    )
+    adjudications = []
+    assert replay_uk_ops(
+        before,
+        [op],
+        adjudications_out=adjudications,
+        allow_oracle_alignment=False,
+    ) == before
+    assert any(
+        "root_path_mismatch_body_schedule" in str(item.detail)
+        for item in adjudications
+    )
 
 
 def test_uk_noop_replay_preserves_identity_and_does_not_poison_next_write() -> None:
@@ -466,3 +547,87 @@ def test_uk_empty_whole_act_repeal_is_a_conserved_noop() -> None:
         op.op_id
     ]
     assert conserved.write_receipts == ()
+
+
+def test_direct_executor_empty_whole_act_repeal_is_exact_noop() -> None:
+    """The low-level UK executor must conserve the same no-op contract as the seam."""
+    before = _statute()
+    empty = dc_replace(
+        before,
+        body=dc_replace(before.body, children=()),
+        supplements=(),
+    )
+    op = LegalOperation(
+        op_id="direct-empty-whole-repeal",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(), special=FacetKind.WHOLE_ACT),
+    )
+    events: list = []
+    receipts: list[WriteReceipt] = []
+    executor = UKReplayExecutor(
+        empty,
+        mutation_events_out=events,
+        write_receipts_out=receipts,
+    )
+
+    executor.apply_op(op)
+
+    assert executor.statute is empty
+    assert executor.statute == empty
+    assert events == []
+    assert receipts == []
+
+
+def test_direct_executor_identical_replace_is_exact_noop() -> None:
+    """Direct structural replay must retract an equal replacement event."""
+    before = _statute(_section("1", "same"))
+    op = LegalOperation(
+        op_id="direct-identical-replace",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        payload=_section("1", "same"),
+    )
+    events: list = []
+    receipts: list[WriteReceipt] = []
+    executor = UKReplayExecutor(
+        before,
+        mutation_events_out=events,
+        write_receipts_out=receipts,
+    )
+
+    executor.apply_op(op)
+
+    assert executor.statute is before
+    assert executor.statute == before
+    assert events == []
+    assert receipts == []
+
+
+def test_uk_schedule_snapshot_target_keeps_supplements_root() -> None:
+    schedule = IRNode(
+        kind=IRNodeKind.SCHEDULE,
+        label="1",
+        children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="Schedule text."),),
+    )
+    statute = _statute(supplements=(schedule,))
+    snapshots: list[LegalOperation] = []
+    executor = UKReplayExecutor(statute, lo_ops_out=snapshots)
+    op = LegalOperation(
+        op_id="uk-schedule-snapshot-root",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(("schedule", "1"), ("section", "1")),
+            root="supplements",
+        ),
+    )
+
+    executor._emit_top_section_snapshot(op)
+
+    assert len(snapshots) == 1
+    assert snapshots[0].target == LegalAddress(
+        path=(("schedule", "1"),),
+        root="supplements",
+    )

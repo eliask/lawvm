@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from typing import Any, Optional
 
 from lawvm.core.ir import LegalAddress
@@ -698,7 +699,11 @@ def _uk_numbered_schedule_entry_repeal_target(
     label = _clean_num(match.group("label"))
     if not label:
         return None
-    return LegalAddress(path=(*target.path, ("paragraph", label)), special=None)
+    return replace(
+        target,
+        path=(*target.path, ("paragraph", label)),
+        special=None,
+    )
 
 
 def _uk_schedule_list_entry_replace_selector(

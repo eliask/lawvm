@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 import re
 from lxml import etree as ET
@@ -2105,7 +2105,11 @@ def _refine_source_carried_child_text_target(
         ("paragraph", "subparagraph"),
     }:
         return target
-    refined = LegalAddress(path=target.path + ((child_kind, child_label),), special=None)
+    refined = replace(
+        target,
+        path=target.path + ((child_kind, child_label),),
+        special=None,
+    )
     _append_uk_effect_lowering_observation(
         lowering_rejections_out,
         rule_id="uk_effect_source_carried_child_text_target_refined",

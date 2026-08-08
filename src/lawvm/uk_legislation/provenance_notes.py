@@ -644,6 +644,31 @@ def _rewrite_witness_shape_error(data: dict[str, Any]) -> str | None:
                 FacetKind(special)
             except ValueError:
                 return "invalid_typed_shape:target_special_unknown"
+    if isinstance(target_data, dict) and "root" in target_data:
+        root = target_data["root"]
+        if root is not None and (not isinstance(root, str) or not root):
+            return "invalid_typed_shape:target_root_not_nonempty_string"
+    if isinstance(target_data, dict) and "ordinals" in target_data:
+        raw_ordinals = target_data["ordinals"]
+        if not isinstance(raw_ordinals, (list, tuple)):
+            return "invalid_typed_shape:target_ordinals_not_list"
+        seen_indices: set[int] = set()
+        for pair in raw_ordinals:
+            if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+                return "invalid_typed_shape:target_ordinal_entry_not_pair"
+            index, ordinal = pair
+            if (
+                isinstance(index, bool)
+                or not isinstance(index, int)
+                or isinstance(ordinal, bool)
+                or not isinstance(ordinal, int)
+            ):
+                return "invalid_typed_shape:target_ordinal_entry_not_integer"
+            if index in seen_indices:
+                return "invalid_typed_shape:target_ordinal_duplicate_index"
+            if index < 0 or ordinal < 1:
+                return "invalid_typed_shape:target_ordinal_out_of_range"
+            seen_indices.add(index)
 
     source_data = data.get("source")
     if isinstance(source_data, dict):

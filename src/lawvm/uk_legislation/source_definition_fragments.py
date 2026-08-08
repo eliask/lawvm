@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dc_replace
 import re
 from lxml import etree as ET
 from typing import Any, NamedTuple, Optional
@@ -276,7 +276,16 @@ def _pseudo_definition_base_target(target: LegalAddress) -> Optional[LegalAddres
     )
     if pseudo_index < 0:
         return None
-    base_target = LegalAddress(path=target.path[:pseudo_index], special=None, root=target.root)
+    base_target = dc_replace(
+        target,
+        path=target.path[:pseudo_index],
+        special=None,
+        ordinals=tuple(
+            (index, ordinal)
+            for index, ordinal in target.ordinals
+            if index < pseudo_index
+        ),
+    )
     if not base_target.path:
         return None
     return base_target
@@ -314,7 +323,16 @@ def _pseudo_definition_child_target_parts(
     term = " ".join(parts[:-1]).strip()
     if not term:
         return None
-    base_target = LegalAddress(path=target.path[:pseudo_index], special=None, root=target.root)
+    base_target = dc_replace(
+        target,
+        path=target.path[:pseudo_index],
+        special=None,
+        ordinals=tuple(
+            (index, ordinal)
+            for index, ordinal in target.ordinals
+            if index < pseudo_index
+        ),
+    )
     if not base_target.path:
         return None
     return _PseudoDefinitionChildTargetParts(

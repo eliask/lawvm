@@ -100,13 +100,13 @@ _DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchi
 
 
 def _skip_if_effect_feed_incomplete(data: dict[str, object]) -> None:
-    """Do not turn an archived source-generation gap into a replay failure.
+    """Keep an archived source-generation gap out of replay-vs-oracle claims.
 
-    The archived ``ukpga/1961/33`` feed is missing page 33.  The acquisition
-    certificate deliberately withholds the incomplete generation, so a
-    replay-vs-oracle assertion about later amendments is not meaningful until
-    that source witness is refreshed.  The typed residual itself is covered by
-    the generation-certificate tests.
+    The acquisition certificate deliberately withholds an incomplete feed
+    generation, so an oracle-coverage assertion about later amendments is not
+    meaningful until that source witness is refreshed. The typed residual is
+    itself covered by the generation-certificate tests; this guard does not
+    skip a complete feed.
     """
     blocking = data.get("blocking_rejection_rule_counts")
     residual_count = (

@@ -19,7 +19,10 @@ from lawvm.uk_legislation.addressing import (
     _looks_like_roman_subitem_label,
     _make_address,
 )
-from lawvm.uk_legislation.canonicalize import canonicalize_uk_address
+from lawvm.uk_legislation.canonicalize import (
+    UK_SUPPLEMENTS_ROOT,
+    canonicalize_uk_address,
+)
 from lawvm.uk_legislation.heading_facets import (
     _expand_heading_facet_section_range_ref,
     _is_direct_section_paragraph_ref,
@@ -98,7 +101,23 @@ def _schedule_part_context_removed_target(target: LegalAddress) -> Optional[Lega
     stripped_path = tuple((kind, label) for kind, label in target.path if kind != "part")
     if stripped_path == target.path:
         return None
-    return LegalAddress(path=stripped_path, special=target.special)
+    # Removing a path segment changes the ordinal coordinate frame.  Preserve
+    # every ancestor witness, shift coordinates after the removed Part, and
+    # keep the explicit compartment root.  Rebuilding a bare address here
+    # would silently turn a supplements target into a body target and discard
+    # duplicate-label disambiguation (§1.9, §1.11).
+    part_index = next(index for index, (kind, _label) in enumerate(target.path) if kind == "part")
+    stripped_ordinals = tuple(
+        (index if index < part_index else index - 1, ordinal)
+        for index, ordinal in target.ordinals
+        if index != part_index
+    )
+    return LegalAddress(
+        path=stripped_path,
+        special=target.special,
+        ordinals=stripped_ordinals,
+        root=target.root,
+    )
 
 
 def _normalize_affected_target_ref(ref: str) -> str:
@@ -159,7 +178,11 @@ def _parse_schedule_group_note_target(ref: str) -> Optional[LegalAddress]:
     )
     if child_labels:
         path.append(("item", child_labels[0]))
-    return LegalAddress(path=tuple(path))
+    # Keep the explicit note carrier: the normal UK path canonicalizer maps
+    # ``subparagraph`` to executable ``paragraph`` for ordinary schedule
+    # targets, but this parser's modeled rejection must preserve the source
+    # carrier exactly while still selecting the schedules compartment.
+    return LegalAddress(path=tuple(path), root=UK_SUPPLEMENTS_ROOT)
 
 
 @lru_cache(maxsize=131072)

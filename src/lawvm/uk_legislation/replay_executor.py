@@ -112,16 +112,37 @@ UK_REPLAY_SCHEDULE_ROOT_STAMPED_RULE_ID = "uk_replay_schedule_root_stamped"
 
 
 def _uk_recovery_allowance_validator(
-    _op: LegalOperation,
+    op: LegalOperation,
     allowance: DeclaredMutationAllowance,
 ) -> bool:
-    """Admit only registered UK recovery rule IDs at the core seam."""
+    """Admit only rooted, registered UK recovery ownership at the seam.
 
-    return (
+    A registered rule id is necessary but not sufficient: a recovery declared
+    for a body operation cannot self-authorize a supplement path (or vice
+    versa).  The replay waist has already normalized legacy schedule targets,
+    so this check compares the allowance's rooted coordinate with the exact
+    target compartment before the core boundary audit can consume it.
+    """
+
+    if not (
         allowance.kind in {"recovery", "recovery_path"}
         and bool(allowance.paths)
         and allowance.rule_id in _UK_RULE_SPECS
-    )
+    ):
+        return False
+    if str(op.target.special or "") == "whole_act":
+        allowed_roots = {
+            root_statute_tree_path((), root=None)[0],
+            root_statute_tree_path((), root=UK_SUPPLEMENTS_ROOT)[0],
+        }
+    else:
+        target_root = op.target.root
+        if target_root is None and op.target.path:
+            first_kind = str(op.target.path[0][0]).casefold()
+            if first_kind == "schedule":
+                target_root = UK_SUPPLEMENTS_ROOT
+        allowed_roots = {root_statute_tree_path((), root=target_root)[0]}
+    return all(path and path[0] in allowed_roots for path in allowance.paths)
 
 
 def _uk_node_contains_table_shape(node: IRNode) -> bool:
@@ -303,6 +324,21 @@ class UKReplayExecutor(
         events = self.mutation_events_out[event_start:]
         if not events:
             return
+        source_effective = (
+            str(op.source.effective or "")
+            if op.source is not None
+            else ""
+        )
+        # Carry the typed operation coordinate frame alongside the relative
+        # mutation paths. Label paths alone cannot identify the second of two
+        # equal siblings; lineage projection must not reconstruct that fact
+        # from the rendered tree or operation source later.
+        target_ordinals = tuple(op.target.ordinals)
+        destination_ordinals = (
+            tuple(op.destination.ordinals)
+            if op.destination is not None
+            else ()
+        )
         whole_act = str(op.target.special or "") == "whole_act"
         changed = diff_ir_statute_paths_identity_pruned(before_statute, self.statute)
         root = (
@@ -349,6 +385,9 @@ class UKReplayExecutor(
             if whole_act:
                 self.mutation_events_out[index] = dc_replace(
                     event,
+                    source_effective=source_effective,
+                    resolved_target_ordinals=(),
+                    resolved_destination_ordinals=(),
                     resolved_target_path=statute_forest_root_path(),
                     parent_path=statute_forest_root_path(),
                     consumed_paths=_whole_act_paths(event.consumed_paths),
@@ -372,6 +411,9 @@ class UKReplayExecutor(
                 continue
             self.mutation_events_out[index] = dc_replace(
                 event,
+                source_effective=source_effective,
+                resolved_target_ordinals=target_ordinals,
+                resolved_destination_ordinals=destination_ordinals,
                 resolved_target_path=_root_path(event.resolved_target_path),
                 parent_path=_root_path(event.parent_path),
                 consumed_paths=tuple(
@@ -400,7 +442,42 @@ class UKReplayExecutor(
 
     def apply_op(self, op: LegalOperation):
         previous_mutation_op = self._current_mutation_op
-        self._current_mutation_op = op
+        before_statute = self.statute
+        mutation_event_start = (
+            len(self.mutation_events_out)
+            if self.mutation_events_out is not None
+            else None
+        )
+        write_receipt_start = (
+            len(self.write_receipts_out)
+            if self.write_receipts_out is not None
+            else None
+        )
+        snapshot_start = len(self.lo_ops_out) if self.lo_ops_out is not None else None
+        repealed_prefixes_before = set(self._repealed_target_prefixes)
+        text_patch_targets_before = {
+            key: list(value)
+            for key, value in self._applied_text_patch_targets.items()
+        }
+        oracle_alignment_start = len(self.oracle_alignment_events)
+        structure_serial_before = self._structure_mutation_serial
+        invariant_serial_before = self._last_invariant_structure_serial
+        invariant_violations_before = set(self._seen_invariant_violations)
+        # A rootless schedule address is a legacy surface carrier, not an
+        # authorization to let replay re-sniff the raw path at every lookup.
+        # Normalize it once at this waist into the typed supplements
+        # compartment; retain ``op`` below only as the source-facing witness
+        # for the normalization finding.
+        replay_op = op
+        stamped_target: LegalAddress | None = None
+        if (
+            op.target.root is None
+            and op.target.path
+            and str(op.target.path[0][0]).casefold() == "schedule"
+        ):
+            stamped_target = dc_replace(op.target, root=UK_SUPPLEMENTS_ROOT)
+            replay_op = dc_replace(op, target=stamped_target)
+        self._current_mutation_op = replay_op
         # Reset the per-op declared-recovery carrier so a recovery retarget from a
         # prior op never leaks into this op's boundary. The recovery apply branches
         # (e.g. the missing-leaf REPLACE→INSERT lane) append the resolved write
@@ -432,12 +509,7 @@ class UKReplayExecutor(
             # supplements root once at the replay waist and retain the
             # normalization as a named finding; all later lookup, boundary,
             # receipt, and event paths consume the stamped address.
-            if (
-                op.target.root is None
-                and op.target.path
-                and str(op.target.path[0][0]).casefold() == "schedule"
-            ):
-                stamped_target = dc_replace(op.target, root=UK_SUPPLEMENTS_ROOT)
+            if stamped_target is not None:
                 self._uk_materialize_findings.append(
                     _append_uk_replay_adjudication(
                         None,
@@ -447,12 +519,9 @@ class UKReplayExecutor(
                             "with the typed supplements root before lookup."
                         ),
                         # Keep the legacy surface operation in downstream
-                        # diagnostics while carrying the typed supplements
-                        # address as the normalization witness.  Replay
-                        # lookup already treats a rootless schedule as the
-                        # supplements compartment; mutating ``op`` here
-                        # would rewrite every historical target string and
-                        # lose byte-compatible source-facing diagnostics.
+                        # diagnostics while replay consumes the typed
+                        # supplements address.  This is a one-time named
+                        # normalization, not a late path-kind authorization.
                         op=op,
                         detail=uk_replay_recovery_action_target_detail(
                             op,
@@ -464,15 +533,15 @@ class UKReplayExecutor(
                         ),
                     )
                 )
-            malformed_target = _uk_target_address_shape_error(op.target)
+            malformed_target = _uk_target_address_shape_error(replay_op.target)
             if malformed_target is not None:
                 append_uk_replay_malformed_target_address_adjudication(
                     self.adjudications_out,
-                    op=op,
+                    op=replay_op,
                     error=malformed_target,
                 )
                 return
-            malformed_selector = _malformed_selector_note(op)
+            malformed_selector = _malformed_selector_note(replay_op)
             if malformed_selector is not None:
                 _append_uk_replay_adjudication(
                     self.adjudications_out,
@@ -482,10 +551,10 @@ class UKReplayExecutor(
                         "selector provenance note is malformed; the generic "
                         "target path is not an authorized substitute."
                     ),
-                    op=op,
+                    op=replay_op,
                     detail=uk_replay_blocking_action_target_detail(
-                        op,
-                        op.target,
+                        replay_op,
+                        replay_op.target,
                         family="selector_provenance_decode",
                         reason=malformed_selector.reason,
                         selector_prefix=malformed_selector.prefix,
@@ -508,10 +577,10 @@ class UKReplayExecutor(
                         "statute metadata has a malformed typed field; target "
                         "resolution cannot safely select a jurisdiction lane."
                     ),
-                    op=op,
+                    op=replay_op,
                     detail=uk_replay_blocking_action_target_detail(
-                        op,
-                        op.target,
+                        replay_op,
+                        replay_op.target,
                         family="statute_metadata_decode",
                         reason=f"invalid_typed_shape:{metadata_field}_not_boolean",
                         metadata_field=metadata_field,
@@ -521,7 +590,7 @@ class UKReplayExecutor(
                     ),
                 )
                 return
-            malformed_fragment = _malformed_fragment_substitution_note(op)
+            malformed_fragment = _malformed_fragment_substitution_note(replay_op)
             if malformed_fragment is not None:
                 _append_uk_replay_adjudication(
                     self.adjudications_out,
@@ -531,10 +600,10 @@ class UKReplayExecutor(
                         "provenance carrier is malformed; no primary or fallback "
                         "text path may reinterpret it."
                     ),
-                    op=op,
+                    op=replay_op,
                     detail=uk_replay_blocking_action_target_detail(
-                        op,
-                        op.target,
+                        replay_op,
+                        replay_op.target,
                         family="fragment_substitution_provenance_decode",
                         reason=malformed_fragment.reason,
                         raw_note_preview=malformed_fragment.raw_preview,
@@ -544,7 +613,7 @@ class UKReplayExecutor(
                     ),
                 )
                 return
-            malformed_rewrite_witness = _malformed_rewrite_witness_note(op)
+            malformed_rewrite_witness = _malformed_rewrite_witness_note(replay_op)
             if malformed_rewrite_witness is not None:
                 _append_uk_replay_adjudication(
                     self.adjudications_out,
@@ -555,10 +624,10 @@ class UKReplayExecutor(
                         "may reinterpret the operation after its typed witness "
                         "disappears."
                     ),
-                    op=op,
+                    op=replay_op,
                     detail=uk_replay_blocking_action_target_detail(
-                        op,
-                        op.target,
+                        replay_op,
+                        replay_op.target,
                         family="rewrite_witness_provenance_decode",
                         carrier=malformed_rewrite_witness.carrier,
                         reason=malformed_rewrite_witness.reason,
@@ -569,12 +638,59 @@ class UKReplayExecutor(
                     ),
                 )
                 return
-            self._apply_op_with_context(op)
+            self._apply_op_with_context(replay_op)
         finally:
             self._current_mutation_op = previous_mutation_op
+
+        # ``apply_op`` is also a supported direct executor lane, not merely an
+        # implementation detail of the higher apply seam.  Project any events
+        # emitted by the dispatch into the same collision-free statute forest
+        # frame used by receipts and seam-routed replay.  Passing the stamped
+        # ``replay_op`` matters for legacy rootless schedule addresses: the
+        # typed supplements root chosen at this waist must reach every side
+        # channel, rather than letting a direct caller receive rootless paths.
+        if mutation_event_start is not None:
+            self._root_mutation_events_for_op(
+                replay_op,
+                event_start=mutation_event_start,
+                before_statute=before_statute,
+            )
+
+        # Direct executor callers are a supported production lane in addition
+        # to the higher apply seam.  Reconcile their side channels against the
+        # same typed full-statute diff: an equal CoW rebuild is an exact no-op,
+        # never a fresh state identity with a fabricated mutation event.
+        if not diff_ir_statute_paths_identity_pruned(before_statute, self.statute):
+            self.statute = before_statute
+            if mutation_event_start is not None and self.mutation_events_out is not None:
+                del self.mutation_events_out[mutation_event_start:]
+            if write_receipt_start is not None and self.write_receipts_out is not None:
+                del self.write_receipts_out[write_receipt_start:]
+            if snapshot_start is not None and self.lo_ops_out is not None:
+                del self.lo_ops_out[snapshot_start:]
+            self._repealed_target_prefixes = repealed_prefixes_before
+            self._applied_text_patch_targets = text_patch_targets_before
+            del self.oracle_alignment_events[oracle_alignment_start:]
+            self._structure_mutation_serial = structure_serial_before
+            self._last_invariant_structure_serial = invariant_serial_before
+            self._seen_invariant_violations = invariant_violations_before
+            self._eid_lookup_index = None
+            self._eid_lookup_ambiguous = set()
+            self._eid_suffix_lookup_index = None
+            self._eid_suffix_lookup_ambiguous = set()
+            self._eid_search_cache = {}
+            self._target_lookup_cache = {}
+            self._recursive_match_cache = {}
+            self._recursive_match_all_cache = {}
+            self._node_tree_path_index = None
+            self._uk_declared_recovery_paths = []
+            self._uk_declared_recovery_rule_ids = []
+            self._uk_declared_recovery_allowances = []
+            return
+
         if self.write_receipts_out is not None and before_snapshot is not None:
             after_snapshot = self.statute
-            receipt = emit_uk_op_receipt(before_snapshot, after_snapshot, op)
+            receipt = emit_uk_op_receipt(before_snapshot, after_snapshot, replay_op)
             if receipt is not None:
                 self.write_receipts_out.append(receipt)
 
@@ -694,7 +810,9 @@ class UKReplayExecutor(
             address=op.target,
         ):
             return
-        recovery_target = str(LegalAddress(path=physical_path))
+        recovery_target = str(
+            LegalAddress(path=physical_path, root=op.target.root)
+        )
         _append_uk_replay_adjudication(
             self.adjudications_out,
             kind=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
@@ -744,7 +862,7 @@ class UKReplayExecutor(
             address=target,
         ):
             return
-        recovery_target = str(LegalAddress(path=physical_path))
+        recovery_target = str(LegalAddress(path=physical_path, root=target.root))
         _append_uk_replay_adjudication(
             self.adjudications_out,
             kind=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
@@ -1021,6 +1139,13 @@ class UKReplayExecutor(
         if str(target.special or "") == "whole_act":
             if legacy_text_action_value(op) == "repeal":
                 self._log("  EXECUTOR: repealing WHOLE ACT")
+                # An already-empty forest is an exact no-op.  The apply seam
+                # derives landed truth from the statute diff and rolls back an
+                # equal CoW result, but direct executor callers also own the
+                # mutation-event/receipt contract and must not see a fabricated
+                # whole-act repeal event or a fresh equal statute identity.
+                if not self.statute.body.children and not self.statute.supplements:
+                    return
                 # Sub-PR C+D (audit XJUR-02 / AGENTS.md §2.3): copy-on-write
                 # whole-act repeal. ``IRStatute`` is frozen, so the body
                 # rebuild assigns a NEW IRNode whose children tuple is empty
@@ -1243,6 +1368,37 @@ class UKReplayExecutor(
         elif legacy_text_action_value(op) == "renumber":
             self._apply_renumber_op(op, target)
             return
+        elif legacy_text_action_value(op) == "move":
+            # MOVE is part of the neutral operation vocabulary, but UK has no
+            # typed relocation/migration lowerer yet.  Keep the lane conserved
+            # and fail closed instead of letting an enum member escape through
+            # the programming-error arm below.
+            self._log(f"  EXECUTOR: unsupported MOVE action — skipping {op.op_id}")
+            disposition = UK_TOTALIZATION_TABLE.lookup(
+                StructuralAction.META, FailureClass.UNSUPPORTED_ACTION
+            )
+            assert isinstance(disposition, Reject)
+            _append_uk_replay_adjudication(
+                self.adjudications_out,
+                kind=disposition.code,
+                message=(
+                    "UK replay skipped MOVE: no typed UK relocation/migration "
+                    "lowerer is available."
+                ),
+                op=op,
+                detail={
+                    **uk_replay_blocking_action_target_detail(
+                        op,
+                        target,
+                        family="unsupported_or_unresolved_action",
+                        reason_code="uk_move_relocation_unlowered",
+                    ),
+                    "destination": str(op.destination)
+                    if op.destination is not None
+                    else "",
+                },
+            )
+            return
         elif legacy_text_action_value(op) == "unknown":
             self._log(f"  EXECUTOR: unknown action — skipping {op.op_id}")
             # θ (§2.3): same (META, UNSUPPORTED_ACTION) action-admissibility cell
@@ -1308,6 +1464,7 @@ def replay_uk_ops(
     replay_phase_timings_out: Optional[dict[str, float]] = None,
     applied_op_ids_out: Optional[set[str]] = None,
     applied_op_id_counts_out: Optional["Counter[str]"] = None,
+    applied_op_outcomes_out: Optional[list[bool]] = None,
     seam_observations_out: Optional[list[Finding]] = None,
     effect_records: Optional[Sequence[UKEffectRecord]] = None,
     effect_diagnostics: Optional[Sequence[Mapping[str, Any]]] = None,
@@ -1376,6 +1533,13 @@ def replay_uk_ops(
                     sink does NOT change the replayed statute (the §2.7
                     grounding-neutral invariant); with it absent
                     ``replay_uk_ops`` is byte-identical.
+        applied_op_outcomes_out:
+                    Optional list receiving one seam ``applied`` boolean for
+                    each preparation-accepted op, in exact prepared replay
+                    order. Unlike op-id keyed sinks, this positional carrier
+                    remains unambiguous when duplicate ids have different
+                    prepare/apply outcomes. Additive: passing the sink does
+                    NOT change the replayed statute.
 
     Returns:
         A new IRStatute with all ops applied (deep copy — base is not mutated).
@@ -1478,6 +1642,8 @@ def replay_uk_ops(
     if replay_phase_timings_out is None:
         for op in prepared_ops.accepted_ops:
             applied = executor.seam_apply_op(op)
+            if applied_op_outcomes_out is not None:
+                applied_op_outcomes_out.append(applied.applied)
             if applied.applied:
                 if applied_op_ids_out is not None:
                     applied_op_ids_out.add(op.op_id)
@@ -1508,6 +1674,8 @@ def replay_uk_ops(
         for op in prepared_ops.accepted_ops:
             op_t0 = time.perf_counter()
             applied = executor.seam_apply_op(op)
+            if applied_op_outcomes_out is not None:
+                applied_op_outcomes_out.append(applied.applied)
             if applied.applied:
                 if applied_op_ids_out is not None:
                     applied_op_ids_out.add(op.op_id)
