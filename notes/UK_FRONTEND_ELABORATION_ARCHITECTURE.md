@@ -3111,3 +3111,23 @@ RENUMBER regression, replay/migration/lineage set (428 tests),
 replay/adjudication/apply set (409 tests), core mutation-event set (24 tests),
 and targeted ruff/``ty`` pass. The remaining address-constructor inventory is
 still tracked under UK-TOT-001.
+
+### v245 standalone Pblock cross-heading inserts keep a typed anchor (2026-08-08)
+
+Standalone UK ``Pblock`` cross-heading payloads previously lowered to the
+empty ``crossheading:`` target. Replay correctly rejected that unlabelled
+carrier, so the source heading disappeared; combined section lists could also
+lose the heading while their ordinary section inserts survived. Lowering now
+requires the effect feed's named section/article placement anchor, preserves
+its body/supplements root, and carries the registered structural-insert rule,
+placement mode, target kind/label, and stable identity in the payload wrapper.
+When several section/article targets are named, the first numbered Pblock
+child is used only as a source-owned witness when it matches exactly one target;
+an absent or non-unique match remains a typed residual. Paragraph-only combined
+targets are not widened into a heading insertion. Production body/schedule
+duplicate-label replay, combined-list, and unmatched-witness negatives pass;
+the heading-facet set is 19 tests, the focused schedule heading/cross-heading
+set is 80 tests, the full schedule compiler is 1,438 tests, and targeted
+ruff/``ty`` pass. The serial full UK shard reaches 5,458 passed and 16
+skipped; the parallel xdist attempt had archive/SQLite setup failures, so the
+serial result is the authoritative gate for this checkpoint.
