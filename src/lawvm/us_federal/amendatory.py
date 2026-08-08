@@ -227,12 +227,14 @@ RULE_INSERT_NODE_AFTER = "us_amend_insert_node_after_unit"
 # mirror of RULE_INSERT_NODE_AFTER for the BEFORE direction. The op shape is the
 # same structural INSERT (anchor + payload + new-section target); the rule id
 # keeps the directional intent visible in the audit trail. The dry-run's
-# materializer at section-text granularity does not distinguish before/after
-# positioning of a new node (both append the payload text), so emitting the same
-# INSERT op shape is faithful at the section-text plane; the rule id records the
-# enacted directional intent for higher planes (chapter ordering, full-tree
-# materialization).
+# section-text materializer honors the direction for sub-section anchors, while
+# higher planes retain the same explicit anchor for chapter/full-tree ordering.
 RULE_INSERT_NODE_BEFORE = "us_amend_insert_node_before_unit"
+# 'inserting after the table of sections the following new section(s)' — the
+# table is an editorial chapter aggregate, but the quoted payload carries an
+# explicit section catchline. Keep the chapter as an evidence anchor while
+# addressing the newly created section by that typed catchline.
+RULE_INSERT_AFTER_TABLE_OF_SECTIONS = "us_amend_insert_after_table_of_sections"
 # 'inserting a comma/semicolon/period/em dash/closing parenthesis after "X"' —
 # a phrase-swap whose INSERTED operand is given as a punctuation WORD, not a
 # quoted literal. The anchor is the quoted text; the replacement is the anchor
@@ -429,6 +431,13 @@ DEFERRED_AMEND_TO_READ_FINDING_RULE_ID = "us_amendatory_deferred_amend_to_read"
 UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID = "us_amendatory_unrecognized_redesignate_shape"
 UNRECOGNIZED_AMENDATORY_FORM_FINDING_RULE_ID = "us_amendatory_unrecognized_form"
 INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID = "us_amendatory_insert_after_missing_operands"
+# The source names a chapter's table of sections as the placement anchor, while
+# the quoted payload is a new statutory section. A typed section catchline is
+# required to lower this safely; without it, preserve the residual instead of
+# inventing a destination section.
+INSERT_AFTER_TABLE_OF_SECTIONS_MISSING_CATCHLINE_FINDING_RULE_ID = (
+    "us_amendatory_insert_after_table_of_sections_missing_catchline"
+)
 # A chapter-analysis / table-of-sections amendment: the enacted prose amends the
 # chapter's TABLE OF SECTIONS (the analysis), not any section body. The drafting
 # form is ``"...analysis for chapter N of title N... is amended by inserting after
@@ -3227,6 +3236,15 @@ _CHAPTER_ANALYSIS_INSERT_RE = compile_classifier_regex(
     r")",
     re.IGNORECASE,
     classifier_id="us_amendatory_chapter_analysis_insert",
+)
+# "inserting after the table of sections the following new section(s)" — unlike
+# the chapter-analysis item form above, the quoted payload is statutory text. The
+# table is retained only as a typed placement anchor; the payload's explicit
+# section catchline owns the new section identity.
+_INSERT_AFTER_TABLE_OF_SECTIONS_RE = compile_classifier_regex(
+    r"\binserting\s+after\s+the\s+table\s+of\s+sections\b",
+    re.IGNORECASE,
+    classifier_id="us_amendatory_insert_after_table_of_sections",
 )
 # Sentence-anchor insert: "inserting after the first/second/third/last sentence
 # the following: '<X>'" / "inserting '<X>' before the first sentence" / "inserting
@@ -6696,6 +6714,45 @@ def _lower_instruction(
                     ),
                 )
                 witness_rule_id = RULE_INSERT_AFTER_QUOTED_CONTENT
+        elif (
+            payload_node is not None
+            and _INSERT_AFTER_TABLE_OF_SECTIONS_RE.search(raw_text) is not None
+        ):
+            # "inserting after the table of sections the following new section:
+            # <quotedContent>§ N. ...</quotedContent>" names an editorial table as
+            # the placement anchor, but the payload itself carries a statutory
+            # section identity. Keep the resolved chapter/title address as the
+            # anchor evidence and target the newly created section by its typed
+            # catchline. Do not append the block to the chapter text or guess a
+            # section number when the payload is not a single explicit section.
+            payload_text = payload_node.text or ""
+            section_slices = _split_new_section_payload(payload_text)
+            container_kind = address.path[-1][0] if address.path else ""
+            insert_title = _address_title(address) or _address_title(inherited_address)
+            new_section_number = _new_section_number_from_payload(payload_text)
+            if (
+                not insert_title
+                or container_kind not in {"title", "chapter", "subchapter", "part"}
+                or new_section_number is None
+                or len(section_slices) != 1
+            ):
+                finding = _finding(
+                    INSERT_AFTER_TABLE_OF_SECTIONS_MISSING_CATCHLINE_FINDING_RULE_ID,
+                    "table-of-sections insert requires one explicit section catchline "
+                    "in a title/chapter/subchapter/part-scoped payload; held out "
+                    "rather than inventing a statutory destination",
+                )
+            else:
+                op = _make_op(
+                    StructuralAction.INSERT,
+                    rule_id=RULE_INSERT_AFTER_TABLE_OF_SECTIONS,
+                    payload=payload_node,
+                    anchor=address,
+                    target=LegalAddress(
+                        path=(("title", insert_title), ("section", new_section_number))
+                    ),
+                )
+                witness_rule_id = RULE_INSERT_AFTER_TABLE_OF_SECTIONS
         else:
             # The branch is the missing-operands fallback. Before absorbing into
             # the generic ``insert_after_missing_operands`` bucket (erasing the

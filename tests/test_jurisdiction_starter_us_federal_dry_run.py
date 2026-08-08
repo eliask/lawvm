@@ -34,6 +34,7 @@ from lawvm.core.ir import (
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.us_federal.amendatory import (
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
+    RULE_INSERT_AFTER_TABLE_OF_SECTIONS,
     RULE_INSERT_END_PUNCT,
     RULE_RELATIVE_SIBLING_TITLE_SCOPE,
     RULE_STRIKE_INSERT_CONTEXTUAL,
@@ -2493,6 +2494,35 @@ def test_new_section_insert_after_section_materializes_in_agreement() -> None:
     assert ns["sections_materialized_in_agreement"] == 1
     assert ns["coverage_fraction"] == pytest.approx(1.0)
     assert ns["missing_source_sections"] == []
+
+
+def test_table_anchored_section_insert_projects_off_payload_catchline() -> None:
+    # The table-of-sections anchor is evidence only; the section-level target and
+    # payload catchline drive the existing whole-node INSERT materializer. This
+    # keeps the kernel path independent of the amendatory lowerer's recognizer.
+    op = LegalOperation(
+        op_id="insert-after-table-3062",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("title", "10"), ("section", "3062"))),
+        anchor=LegalAddress(path=(("title", "10"), ("chapter", "203"))),
+        witness_rule_id=RULE_INSERT_AFTER_TABLE_OF_SECTIONS,
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="3062",
+            text="§ 3062. Regulations“(a) The Secretary shall prescribe regulations.",
+        ),
+    )
+    outcome = _materialize_one(
+        op,
+        "",
+        before_section=synthetic_usc_section(title=10, section="3062", text=""),
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert materialized == "(a) The Secretary shall prescribe regulations."
 
 
 def test_title_each_place_strike_reaches_same_window_inserted_section(
