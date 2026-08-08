@@ -2728,3 +2728,18 @@ pass through unchanged.  Order-paired parser regressions and the production
 effect compiler prove that both explicit source targets lower to two typed
 operations, closing the silent-drop/conservation defect without adding a new
 target inference.
+
+### v216 archive effect generations require a complete page certificate (2026-08-08)
+
+Archive-backed effect loading now treats page one’s nonnegative
+legislation:totalPages as a generation witness, not merely stale-page cleanup
+metadata.  The loader builds a typed page certificate before parsing: every
+declared page must have exactly one locator and a payload whose root is an
+effects feed; duplicate/invalid locators, missing payloads, conflicting page
+counts, and missing declared pages remain blocking source-pathology residuals.
+The complete page-one witness is retained for an explicit totalPages=0 empty
+generation, while stale numbered history beyond the declaration remains
+withheld under the existing nonblocking receipt.  A partial or uncertified
+archive generation therefore cannot leak its valid prefix into replay.
+Production regressions cover missing pages, duplicate page-one history, absent
+page counts, and the real ukpga/1961/33 page-33 gap.

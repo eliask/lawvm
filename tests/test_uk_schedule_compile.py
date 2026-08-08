@@ -1578,6 +1578,151 @@ def test_load_effects_from_archive_ignores_pages_past_current_total_pages() -> N
     ]
 
 
+def test_load_effects_from_archive_withholds_missing_declared_page() -> None:
+    page_one_locator = (
+        "https://www.legislation.gov.uk/changes/affected/ukpga/2000/12/"
+        "data.feed?results-count=50&sort=modified"
+    )
+    page_two_locator = f"{page_one_locator}&page=2"
+    page_one = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom" '
+        b'xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata" '
+        b'xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation">'
+        b"<leg:totalPages>3</leg:totalPages><entry><ukm:Effect "
+        b'EffectId="page-one" Type="inserted" Applied="true"/>'
+        b"</entry></feed>"
+    )
+    page_two = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom" '
+        b'xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata">'
+        b"<entry><ukm:Effect EffectId=\"page-two\" Type=\"inserted\" "
+        b'Applied="true"/></entry></feed>'
+    )
+    archive = _FakeUKArchive(
+        {page_one_locator: page_one, page_two_locator: page_two},
+        locators=[page_one_locator, page_two_locator],
+    )
+    parse_rejections: list[dict[str, Any]] = []
+
+    records = load_effects_for_statute_from_archive(
+        "ukpga/2000/12",
+        archive,
+        parse_rejections_out=parse_rejections,
+    )
+
+    assert records == []
+    assert parse_rejections == [
+        {
+            "rule_id": "uk_effect_feed_generation_incomplete_rejected",
+            "family": "source_pathology",
+            "phase": "acquisition",
+            "statute_id": "ukpga/2000/12",
+            "page_one_locator": page_one_locator,
+            "declared_total_pages": 3,
+            "observed_pages": (1, 2),
+            "missing_pages": (3,),
+            "duplicate_pages": (),
+            "invalid_locators": (),
+            "missing_payload_pages": (),
+            "invalid_payload_locators": (),
+            "conflicting_page_count_locators": (),
+            "source_preview": "",
+            "reason": (
+                "UK effect feed pages did not form one complete, "
+                "internally consistent generation."
+            ),
+            "blocking": True,
+            "strict_disposition": "block",
+            "quirks_disposition": "record",
+        }
+    ]
+
+
+def test_load_effects_from_archive_rejects_duplicate_page_witnesses() -> None:
+    page_one_locator = (
+        "https://www.legislation.gov.uk/changes/affected/ukpga/2000/13/"
+        "data.feed?results-count=50&sort=modified"
+    )
+    duplicate_locator = f"{page_one_locator}&page=1"
+    page_one = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom" '
+        b'xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation">'
+        b"<leg:totalPages>1</leg:totalPages></feed>"
+    )
+    archive = _FakeUKArchive(
+        {page_one_locator: page_one, duplicate_locator: page_one},
+        locators=[page_one_locator, duplicate_locator],
+    )
+    parse_rejections: list[dict[str, Any]] = []
+
+    records = load_effects_for_statute_from_archive(
+        "ukpga/2000/13",
+        archive,
+        parse_rejections_out=parse_rejections,
+    )
+
+    assert records == []
+    assert len(parse_rejections) == 1
+    assert parse_rejections[0]["rule_id"] == "uk_effect_feed_generation_ambiguous_rejected"
+    assert parse_rejections[0]["duplicate_pages"] == (1,)
+    assert parse_rejections[0]["blocking"] is True
+
+
+def test_load_effects_from_archive_rejects_valid_feed_without_page_count() -> None:
+    locator = (
+        "https://www.legislation.gov.uk/changes/affected/ukpga/2000/14/"
+        "data.feed?results-count=50&sort=modified"
+    )
+    payload = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom" '
+        b'xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata">'
+        b"<entry><ukm:Effect EffectId=\"unbounded\" Type=\"inserted\" "
+        b'Applied="true"/></entry></feed>'
+    )
+    archive = _FakeUKArchive({locator: payload})
+    parse_rejections: list[dict[str, Any]] = []
+
+    records = load_effects_for_statute_from_archive(
+        "ukpga/2000/14",
+        archive,
+        parse_rejections_out=parse_rejections,
+    )
+
+    assert records == []
+    assert len(parse_rejections) == 1
+    assert parse_rejections[0]["rule_id"] == (
+        "uk_effect_feed_generation_page_count_missing_rejected"
+    )
+    assert parse_rejections[0]["feed_locator"] == locator
+    assert parse_rejections[0]["source_preview"].startswith("<feed")
+
+
+def test_real_archive_missing_declared_page_is_withheld_before_replay() -> None:
+    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    if not db_path.exists():
+        pytest.skip("UK farchive is not available")
+    from farchive import Farchive
+
+    parse_rejections: list[dict[str, Any]] = []
+    with Farchive(str(db_path), readonly=True) as archive:
+        records = load_effects_for_statute_from_archive(
+            "ukpga/1961/33",
+            archive,
+            parse_rejections_out=parse_rejections,
+        )
+
+    assert records == []
+    incomplete = [
+        row
+        for row in parse_rejections
+        if row["rule_id"] == "uk_effect_feed_generation_incomplete_rejected"
+    ]
+    assert len(incomplete) == 1
+    assert incomplete[0]["declared_total_pages"] == 33
+    assert incomplete[0]["missing_pages"] == (33,)
+    assert incomplete[0]["blocking"] is True
+
+
 def test_load_effects_from_archive_keeps_zero_page_empty_feed_witness() -> None:
     page_one_locator = (
         "https://www.legislation.gov.uk/changes/affected/ukpga/2000/11/"

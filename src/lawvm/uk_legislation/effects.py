@@ -60,6 +60,21 @@ _COMMENCEMENT_EFFECT_TYPES = frozenset(
     }
 )
 
+# Archive-backed feeds are immutable source history, so a page-one
+# ``totalPages`` declaration is the only authority we have for deciding which
+# numbered pages belong to one replayable generation.  Keep the residual rule
+# ids stable: they are consumed by strict mode, the evidence bundle, and the UK
+# totality ledger.
+UK_EFFECT_FEED_GENERATION_PAGE_COUNT_MISSING_RULE_ID = (
+    "uk_effect_feed_generation_page_count_missing_rejected"
+)
+UK_EFFECT_FEED_GENERATION_AMBIGUOUS_RULE_ID = (
+    "uk_effect_feed_generation_ambiguous_rejected"
+)
+UK_EFFECT_FEED_GENERATION_INCOMPLETE_RULE_ID = (
+    "uk_effect_feed_generation_incomplete_rejected"
+)
+
 
 # Affecting-class slug derivation lives in ``lawvm.uk_legislation.affecting_class``
 # (single source of truth under AGENTS.md §2.6 — duplicated ``cls.lower()`` shapes
@@ -207,6 +222,44 @@ class UKEffectsFeedAcquisitionError(RuntimeError):
         super().__init__(
             f"{failure.rule_id}: {failure.reason_code} for "
             f"{failure.statute_id} page {failure.page} ({failure.url})"
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class UKEffectFeedGenerationCertificate:
+    """Evidence about whether archived effect pages form one generation.
+
+    This carrier is deliberately separate from :class:`UKEffectRecord`: a
+    page's effect rows are not replay input until the page set itself has been
+    proven complete.  ``complete`` is therefore a derived property, never an
+    author-carried permission.
+    """
+
+    statute_id: str
+    page_one_locator: str | None
+    declared_page_count: int | None
+    observed_pages: tuple[int, ...]
+    missing_pages: tuple[int, ...]
+    duplicate_pages: tuple[int, ...]
+    invalid_locators: tuple[str, ...]
+    missing_payload_pages: tuple[int, ...]
+    invalid_payload_locators: tuple[str, ...]
+    conflicting_page_count_locators: tuple[str, ...]
+    page_one_payload_valid: bool
+    invalid_payload_source_preview: str
+
+    @property
+    def complete(self) -> bool:
+        """Return whether every required page has one valid payload."""
+        return bool(
+            self.page_one_payload_valid
+            and self.declared_page_count is not None
+            and not self.missing_pages
+            and not self.duplicate_pages
+            and not self.invalid_locators
+            and not self.missing_payload_pages
+            and not self.invalid_payload_locators
+            and not self.conflicting_page_count_locators
         )
 
 
@@ -669,6 +722,109 @@ def _effect_feed_declared_page_count(data: bytes) -> int | None:
     return page_count if page_count >= 0 else None
 
 
+def _certify_effect_feed_generation(
+    statute_id: str,
+    rows: list[tuple[str, bytes | None]],
+) -> UKEffectFeedGenerationCertificate:
+    """Build a source-only certificate for one archived feed generation.
+
+    The certificate deliberately does not emit or authorize effects.  It only
+    records the page evidence that the archive supplied.  The caller decides
+    whether an uncertified certificate is a blocking residual and withholds all
+    rows before the effect parser can hand them to replay.
+    """
+    numbered_rows: list[tuple[str, int, bytes | None]] = []
+    invalid_locators: list[str] = []
+    for locator, data in rows:
+        page_number = _effect_feed_page_number(locator)
+        if page_number is None:
+            invalid_locators.append(locator)
+            continue
+        numbered_rows.append((locator, page_number, data))
+
+    page_one_rows = [row for row in numbered_rows if row[1] == 1]
+    page_one_locator = page_one_rows[0][0] if len(page_one_rows) == 1 else None
+    page_one_data = page_one_rows[0][2] if len(page_one_rows) == 1 else None
+    page_one_payload_valid = False
+    if page_one_data:
+        _, page_one_payload_error = _parse_effects_feed_payload(page_one_data)
+        page_one_payload_valid = page_one_payload_error is None
+
+    declared_page_count = (
+        _effect_feed_declared_page_count(page_one_data)
+        if page_one_payload_valid and page_one_data
+        else None
+    )
+
+    page_counts: dict[int, int] = {}
+    for _, page_number, _ in numbered_rows:
+        page_counts[page_number] = page_counts.get(page_number, 0) + 1
+    duplicate_pages = tuple(
+        sorted(page_number for page_number, count in page_counts.items() if count > 1)
+    )
+    observed_pages = tuple(sorted(page_counts))
+
+    required_pages: set[int] = set()
+    if declared_page_count is not None:
+        # A zero-page feed still needs its page-one empty-feed witness.
+        required_pages = set(range(1, max(1, declared_page_count) + 1))
+    missing_pages = tuple(
+        sorted(page_number for page_number in required_pages if page_number not in page_counts)
+    )
+    missing_payload_pages = tuple(
+        sorted(
+            page_number
+            for page_number in required_pages
+            if any(
+                row_page == page_number and not data
+                for _, row_page, data in numbered_rows
+            )
+        )
+    )
+
+    invalid_payload_locators: list[str] = []
+    invalid_payload_source_preview = ""
+    conflicting_page_count_locators: list[str] = []
+    if (
+        page_one_locator is not None
+        and page_one_data
+        and not page_one_payload_valid
+    ):
+        invalid_payload_locators.append(page_one_locator)
+        invalid_payload_source_preview = _effects_feed_source_preview(page_one_data)
+    if page_one_locator is not None and not page_one_data:
+        missing_payload_pages = tuple(sorted(set(missing_payload_pages) | {1}))
+    if declared_page_count is not None:
+        for locator, page_number, data in numbered_rows:
+            if page_number not in required_pages or not data:
+                continue
+            _, payload_error = _parse_effects_feed_payload(data)
+            if payload_error is not None:
+                if locator not in invalid_payload_locators:
+                    invalid_payload_locators.append(locator)
+                if not invalid_payload_source_preview:
+                    invalid_payload_source_preview = _effects_feed_source_preview(data)
+                continue
+            page_count = _effect_feed_declared_page_count(data)
+            if page_count is not None and page_count != declared_page_count:
+                conflicting_page_count_locators.append(locator)
+
+    return UKEffectFeedGenerationCertificate(
+        statute_id=statute_id,
+        page_one_locator=page_one_locator,
+        declared_page_count=declared_page_count,
+        observed_pages=observed_pages,
+        missing_pages=missing_pages,
+        duplicate_pages=duplicate_pages,
+        invalid_locators=tuple(sorted(invalid_locators)),
+        missing_payload_pages=missing_payload_pages,
+        invalid_payload_locators=tuple(sorted(invalid_payload_locators)),
+        conflicting_page_count_locators=tuple(sorted(conflicting_page_count_locators)),
+        page_one_payload_valid=page_one_payload_valid,
+        invalid_payload_source_preview=invalid_payload_source_preview,
+    )
+
+
 def _filter_stale_effect_feed_rows(
     statute_id: str,
     rows: list[tuple[str, bytes | None]],
@@ -681,8 +837,9 @@ def _filter_stale_effect_feed_rows(
     whose newer response declares fewer pages. If exactly one page-one locator
     proves a nonnegative ``totalPages`` value, later numbered locators outside
     that generation are retained as evidence but withheld from parsing with a
-    nonblocking receipt. Ambiguous or malformed declarations leave all rows in
-    the parser so their existing diagnostics remain visible.
+    nonblocking receipt. Ambiguous or malformed declarations leave all rows
+    untouched here; the generation certificate immediately after this filter
+    owns whether the set can cross the parse/replay boundary.
     """
     page_one_rows = [
         (locator, data)
@@ -918,6 +1075,8 @@ def load_effects_for_statute_from_archive(
         parse_rejections_out=parse_rejections_out,
     )
 
+    generation = _certify_effect_feed_generation(statute_id, feed_rows)
+
     feed_bytes_list: list[bytes] = []
     feed_locators: list[str] = []
     for url, data in feed_rows:
@@ -936,6 +1095,109 @@ def load_effects_for_statute_from_archive(
                     feed_locator=url,
                 )
             )
+
+    generation_blocking = False
+    page_one_data = next(
+        (
+            data
+            for locator, data in feed_rows
+            if locator == generation.page_one_locator
+        ),
+        None,
+    )
+    if generation.page_one_locator is None and (
+        generation.observed_pages or generation.invalid_locators
+    ):
+        generation_blocking = True
+        if parse_rejections_out is not None:
+            parse_rejections_out.append(
+                _uk_effect_feed_diagnostic(
+                    rule_id=UK_EFFECT_FEED_GENERATION_AMBIGUOUS_RULE_ID,
+                    phase="acquisition",
+                    reason=(
+                        "UK effect feed locators did not provide exactly one "
+                        "page-one witness for a generation."
+                    ),
+                    blocking=True,
+                    statute_id=statute_id,
+                    observed_pages=generation.observed_pages,
+                    duplicate_pages=generation.duplicate_pages,
+                    invalid_locators=generation.invalid_locators,
+                )
+            )
+    elif generation.page_one_payload_valid and generation.declared_page_count is None:
+        generation_blocking = True
+        if parse_rejections_out is not None:
+            parse_rejections_out.append(
+                _uk_effect_feed_diagnostic(
+                    rule_id=UK_EFFECT_FEED_GENERATION_PAGE_COUNT_MISSING_RULE_ID,
+                    phase="acquisition",
+                    reason=(
+                        "UK effect feed page one did not prove a nonnegative "
+                        "totalPages declaration; page generation is not replayable."
+                    ),
+                    blocking=True,
+                    statute_id=statute_id,
+                    feed_locator=generation.page_one_locator,
+                    observed_pages=generation.observed_pages,
+                    source_preview=(
+                        _effects_feed_source_preview(page_one_data)
+                        if page_one_data
+                        else ""
+                    ),
+                )
+            )
+    elif (
+        not (
+            generation.page_one_locator is not None
+            and not generation.page_one_payload_valid
+            and len(feed_rows) == 1
+        )
+        and (
+        generation.duplicate_pages
+        or generation.invalid_locators
+        or generation.missing_pages
+        or generation.missing_payload_pages
+        or generation.invalid_payload_locators
+        or generation.conflicting_page_count_locators
+        )
+    ):
+        generation_blocking = True
+        if parse_rejections_out is not None:
+            parse_rejections_out.append(
+                _uk_effect_feed_diagnostic(
+                    rule_id=(
+                        UK_EFFECT_FEED_GENERATION_AMBIGUOUS_RULE_ID
+                        if generation.duplicate_pages or generation.invalid_locators
+                        else UK_EFFECT_FEED_GENERATION_INCOMPLETE_RULE_ID
+                    ),
+                    phase="acquisition",
+                    reason=(
+                        "UK effect feed pages did not form one complete, "
+                        "internally consistent generation."
+                    ),
+                    blocking=True,
+                    statute_id=statute_id,
+                    page_one_locator=generation.page_one_locator,
+                    declared_total_pages=generation.declared_page_count,
+                    observed_pages=generation.observed_pages,
+                    missing_pages=generation.missing_pages,
+                    duplicate_pages=generation.duplicate_pages,
+                    invalid_locators=generation.invalid_locators,
+                    missing_payload_pages=generation.missing_payload_pages,
+                    invalid_payload_locators=generation.invalid_payload_locators,
+                    conflicting_page_count_locators=(
+                        generation.conflicting_page_count_locators
+                    ),
+                    source_preview=generation.invalid_payload_source_preview,
+                )
+            )
+
+    # A generation residual is a pre-parse boundary: even valid rows from a
+    # partial page set must not leak into replay.  Malformed page one remains on
+    # the parser path so its established XML/root diagnostic is preserved.
+    if generation_blocking:
+        return []
 
     return parse_effects_from_bytes(
         feed_bytes_list,
