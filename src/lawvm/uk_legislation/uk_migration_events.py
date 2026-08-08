@@ -90,6 +90,19 @@ from lawvm.core.provenance import MigrationEvent
 MigrationKind = Literal["renumber", "move", "split", "merge"]
 
 
+def _address_from_mutation_path(path: tuple[tuple[str, str], ...]) -> LegalAddress:
+    """Decode the evidence-only statute-root prefix into ``LegalAddress.root``.
+
+    UK mutation events are projected through ``lawvm_root/{body,supplements}``
+    before this emitter runs.  Keeping that prefix in ``LegalAddress.path``
+    loses the compartment carrier and makes a migration event look rootless.
+    Synthetic/non-forest events retain their historical rootless shape.
+    """
+    if path and path[0][0] == "lawvm_root":
+        return LegalAddress(path=tuple(path[1:]), root=path[0][1])
+    return LegalAddress(path=tuple(path))
+
+
 def _make_event_id(
     *,
     source_statute: str,
@@ -114,8 +127,10 @@ def _classify_pair_kind(old_path: tuple, new_path: tuple) -> MigrationKind:
     distinction: same parent path → ``"renumber"`` (relabel-in-place);
     different parent → ``"move"`` (cross-parent transfer).
     """
-    old_parent = old_path[:-1] if old_path else ()
-    new_parent = new_path[:-1] if new_path else ()
+    old_address = _address_from_mutation_path(old_path)
+    new_address = _address_from_mutation_path(new_path)
+    old_parent = (old_address.root, old_address.path[:-1]) if old_address.path else (old_address.root, ())
+    new_parent = (new_address.root, new_address.path[:-1]) if new_address.path else (new_address.root, ())
     return "move" if old_parent != new_parent else "renumber"
 
 
@@ -162,8 +177,8 @@ def derive_uk_migration_events(
             if not old_path or not new_path or old_path == new_path:
                 continue
             kind = _classify_pair_kind(old_path, new_path)
-            from_address = LegalAddress(path=tuple(old_path))
-            to_address = LegalAddress(path=tuple(new_path))
+            from_address = _address_from_mutation_path(old_path)
+            to_address = _address_from_mutation_path(new_path)
             emitted.append(
                 MigrationEvent(
                     event_id=_make_event_id(
@@ -198,8 +213,8 @@ def derive_uk_migration_events(
                 if not old_path or not new_path or old_path == new_path:
                     continue
                 kind = _classify_pair_kind(old_path, new_path)
-                from_address = LegalAddress(path=tuple(old_path))
-                to_address = LegalAddress(path=tuple(new_path))
+                from_address = _address_from_mutation_path(old_path)
+                to_address = _address_from_mutation_path(new_path)
                 emitted.append(
                     MigrationEvent(
                         event_id=_make_event_id(

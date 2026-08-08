@@ -15,9 +15,17 @@ synthetic positive+negative cases, a kind-classification discrimination test
 """
 from __future__ import annotations
 
-from lawvm.core.ir import LegalAddress
+from lawvm.core.ir import (
+    IRNode,
+    IRStatute,
+    LegalAddress,
+    LegalOperation,
+    OperationSource,
+)
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.provenance import MigrationEvent
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.uk_legislation.replay_executor import replay_uk_ops
 from lawvm.uk_legislation.uk_migration_events import (
     derive_uk_migration_events,
     _classify_pair_kind,
@@ -32,6 +40,8 @@ _SECTION_2 = (("section", "2"),)
 _SUBSECTION_1A = (("section", "1"), ("subsection", "a"))
 _SUBSECTION_1B = (("section", "1"), ("subsection", "b"))
 _SECTION_1_SUBSECTION_A = (("section", "1"), ("subsection", "a"))
+_ROOTED_BODY_SECTION_1 = (("lawvm_root", "body"), ("section", "1"))
+_ROOTED_BODY_SECTION_2 = (("lawvm_root", "body"), ("section", "2"))
 
 
 def _mut_event(
@@ -96,6 +106,67 @@ def test_renumber_kind_for_same_parent() -> None:
     )
     assert len(events) == 1
     assert events[0].kind == "renumber"
+
+
+def test_rooted_mutation_paths_decode_into_address_root() -> None:
+    events = derive_uk_migration_events(
+        (
+            _mut_event(
+                renumbered_paths=((_ROOTED_BODY_SECTION_1, _ROOTED_BODY_SECTION_2),),
+            ),
+        )
+    )
+
+    assert len(events) == 1
+    assert events[0].from_address == LegalAddress(
+        path=(("section", "1"),),
+        root="body",
+    )
+    assert events[0].to_address == LegalAddress(
+        path=(("section", "2"),),
+        root="body",
+    )
+    assert events[0].kind == "renumber"
+
+
+def test_production_replay_migration_event_keeps_body_root() -> None:
+    statute = IRStatute(
+        statute_id="ukpga/2020/1",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="9", text="Nine."),),
+        ),
+        supplements=(),
+    )
+    op = LegalOperation(
+        op_id="uk-test-production-rooted-migration",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=LegalAddress(path=(("section", "9"),)),
+        destination=LegalAddress(path=(("section", "8"),)),
+        source=OperationSource(statute_id="ukpga/2021/2", title="Amending Act"),
+    )
+    mutation_events: list[MutationEvent] = []
+    migration_events: list[MigrationEvent] = []
+
+    replay_uk_ops(
+        statute,
+        [op],
+        mutation_events_out=mutation_events,
+        migration_events_out=migration_events,
+        allow_oracle_alignment=False,
+    )
+
+    assert len(migration_events) == 1
+    assert migration_events[0].from_address == LegalAddress(
+        path=(("section", "9"),),
+        root="body",
+    )
+    assert migration_events[0].to_address == LegalAddress(
+        path=(("section", "8"),),
+        root="body",
+    )
 
 
 def test_move_kind_for_different_parent() -> None:
