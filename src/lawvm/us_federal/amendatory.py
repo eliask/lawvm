@@ -2884,6 +2884,10 @@ _END_PUNCT_STRIKE_INSERT_RE = re.compile(
     r"(?:\s+of\s+(?:such\s+)?(?P<punct_subunit_kind_b>section|subsection|paragraph|subparagraph|clause|subclause)"
     r"\s+\((?P<punct_subunit_label_b>[0-9A-Za-z]+)\)(?P<punct_subunit_extra_b>(?:\([0-9A-Za-z]+\))*))?"
     r"[^\"“”']{0,400}?and\s+inserting\s+(?:[\"“”'](?P<quoted_new_end>[^\"“”']{0,300})[\"“”']|(?P<word_ins_end>a\s+(?:semicolon|comma|period)))"
+    # Variant B2: the old quoted punctuation is implicitly terminal because
+    # the inserted punctuation is explicitly described as "at the end".
+    r"|striking\s+[\"“”'](?P<quoted_old_post_end>[^\"“”']{0,300})[\"“”']\s+and\s+"
+    r"inserting\s+(?P<word_ins_post_end>a\s+(?:semicolon|comma|period))\s+at\s+the\s+end"
     r")"
     + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE,
@@ -5023,13 +5027,20 @@ def _lower_instruction(
         # the terminal punctuation of the target node, not the first occurrence.
         m = _END_PUNCT_STRIKE_INSERT_RE.search(raw_text)
         if m is not None:
-            old = m.group("quoted_old_end")
+            old = m.group("quoted_old_end") or m.group("quoted_old_post_end")
             replacement = m.group("quoted_new_end") or m.group("quoted_ins")
             if replacement is None:
                 # ``word_ins`` covers Pattern A (named-punct strike + word insert);
                 # ``word_ins_end`` covers Pattern B (quoted-literal strike at the
-                # end + word insert). Both yield a punctuation-character insert.
-                word_ins = (m.group("word_ins") or m.group("word_ins_end") or "").lstrip("a").strip()
+                # end + word insert), and ``word_ins_post_end`` covers Pattern B2
+                # (quoted-literal strike followed by an insert described as
+                # terminal). All yield a punctuation-character insert.
+                word_ins = (
+                    m.group("word_ins")
+                    or m.group("word_ins_end")
+                    or m.group("word_ins_post_end")
+                    or ""
+                ).lstrip("a").strip()
                 replacement = _punctuation_word_to_char(word_ins) or ""
             if old is None:
                 old = _end_punctuation_char(m.group("struck_punct")) or "."

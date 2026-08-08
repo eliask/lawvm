@@ -1912,6 +1912,95 @@ def test_end_punct_strike_insert_with_quoted_anchor_and_word_insert():
     assert str(op.target) == "title:11/section:364/subsection:b/paragraph:2"
 
 
+def test_end_punct_strike_insert_post_position_word_lowers_and_replays():
+    # PL 116-283 §347(a)(4)(B): the source puts the positional scope first and
+    # describes the quoted terminal conjunction before the insertion clause:
+    # ``in paragraph (2), by striking "; and" and inserting a period at the end``.
+    # This is distinct from Pattern B's ``striking "; and" at the end ...``;
+    # it must still select the LAST terminal anchor and stay scoped to paragraph
+    # (2), rather than falling into the generic first-occurrence phrase swap.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<chapeau>"
+        '<ref href="/us/usc/t10/s118">Section 118 of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction>—'
+        "</chapeau>"
+        '<subparagraph identifier="/us/pl/116/900/s1/B" role="instruction">'
+        '<num value="B">(B) </num><content>in paragraph (2), by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>; and</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        "a period at the end; and</content></subparagraph>"
+        "</section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    )
+    assert instr.action == "strike_insert_end_punct"
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_END_PUNCT
+    op = instr.operation
+    assert op is not None
+    assert op.target == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "118"),
+            ("paragraph", "2"),
+        )
+    )
+    patch = _patch(instr)
+    assert patch.selector.match_text == "; and"
+    assert patch.selector.occurrence == -1
+    assert patch.selector.occurrence_mode == "Last"
+    assert patch.replacement == "."
+
+    section = UscSection(
+        title=10,
+        section="118",
+        heading="",
+        address=usc_section_address(10, "118"),
+        statutory_text="(1) Intro. (2) The paragraph ends; and (3) Other.",
+        source_credit_raw="",
+        repealed=False,
+        paragraphs=(
+            UscStatutoryParagraph(indent_depth=0, css_class="", text="(1) Intro."),
+            UscStatutoryParagraph(
+                indent_depth=0,
+                css_class="",
+                text="(2) The paragraph ends; and",
+            ),
+            UscStatutoryParagraph(indent_depth=0, css_class="", text="(3) Other."),
+        ),
+    )
+    outcome = _materialize_one(
+        op,
+        section.statutory_text,
+        before_section=section,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert materialized == "(1) Intro. (2) The paragraph ends. (3) Other."
+
+
+def test_end_punct_post_position_shape_does_not_capture_ordinary_phrase_swap():
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t11/s101/18">Section 101(18) of title 11, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new</quotedText>”.</content></section>'
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body)))
+    assert instr.action == "strike_insert"
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT
+    patch = _patch(instr)
+    assert patch.selector.match_text == "old"
+    assert patch.replacement == "new"
+
+
 def test_quoted_strike_at_end_lowers_to_last_occurrence_delete():
     # PL 114-22 §605 witness shape: "by striking 'and' at the end" of a
     # subparagraph. The quoted token is positional; deleting the first "and" in
