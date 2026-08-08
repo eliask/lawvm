@@ -44,6 +44,8 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_AFTER_TABLE_OF_SECTIONS,
     RULE_INSERT_PUNCT_WORD_ANCHOR,
     SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
+    SUBCHAPTER_INSERT_FINDING_RULE_ID,
+    SUBPART_INSERT_FINDING_RULE_ID,
     DESIGNATION_ANCHOR_INSERT_FINDING_RULE_ID,
     RULE_REDESIGNATE_PAIRS,
     RULE_REDESIGNATE_RANGE,
@@ -3985,6 +3987,92 @@ def test_chapter_table_insert_classifier_does_not_fire_on_section_item_shape():
     instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
     assert instr.finding is not None
     assert instr.finding.rule_id != CHAPTER_TABLE_INSERT_FINDING_RULE_ID
+
+
+def test_subchapter_insert_lowers_to_typed_residual():
+    # A whole-subchapter placement cannot be represented by the section/sub-unit
+    # splice kernel. Source witness: PL 116-283 §8215(c)(2), which inserts a new
+    # subchapter after subchapter I of title 10 chapter 82.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t10/c82">Chapter 82 of title 10, United States Code</ref> '
+        'is amended by <amendingAction type="insert">inserting</amendingAction> after '
+        'subchapter I the following new subchapter: '
+        '“<quotedText>Subchapter II—Advanced matters.</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.instruction_status != "accepted"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == SUBCHAPTER_INSERT_FINDING_RULE_ID
+    assert instr.finding.rule_id != INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+def test_subpart_insert_lowers_to_typed_residual():
+    # A whole-subpart placement has the same non-section representability
+    # boundary. Source witness: PL 116-283 §1841(a)(1)(B), which inserts a new
+    # subpart after subpart D of title 10 part V.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t10/ptV">Part V of title 10, United States Code</ref> '
+        'is amended by <amendingAction type="insert">inserting</amendingAction> after '
+        'subpart D the following new subpart: '
+        '“<quotedText>Subpart E—Cyber matters.</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.instruction_status != "accepted"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == SUBPART_INSERT_FINDING_RULE_ID
+    assert instr.finding.rule_id != INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+def test_real_pl116_283_subchapter_insert_lowers_to_typed_residual():
+    report = lower_plaw_amendatory(
+        _read("PLAW-116publ283-s8215c2.xml"), proof_title="10"
+    )
+    instr = next(
+        i for i in report.instructions if i.instruction_id.endswith("/s8215/c/2")
+    )
+    assert instr.instruction_status != "accepted"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == SUBCHAPTER_INSERT_FINDING_RULE_ID
+
+
+def test_real_pl116_283_subpart_insert_lowers_to_typed_residual():
+    report = lower_plaw_amendatory(
+        _read("PLAW-116publ283-s1841a1B.xml"), proof_title="10"
+    )
+    instr = next(
+        i for i in report.instructions if i.instruction_id.endswith("/s1841/a/1/B")
+    )
+    assert instr.instruction_status != "accepted"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == SUBPART_INSERT_FINDING_RULE_ID
+
+
+def test_structural_container_classifier_does_not_fire_on_section_node_insert():
+    # NEGATIVE: an ordinary paragraph node insertion remains owned by the
+    # existing node-splice family; the new container residual must not widen it.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t11/s547/b">Section 547(b) of title 11, United States Code</ref> '
+        'is amended by <amendingAction type="insert">inserting</amendingAction> after '
+        'paragraph (1) the following new paragraph: '
+        '<quotedContent><paragraph><num value="2">“(2) New node.</num>'
+        '<content>Body.</content></paragraph></quotedContent>.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_INSERT_NODE_AFTER
 
 
 def test_insert_punct_word_anchor_lowers_comma_after_quoted_to_phrase_swap():

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pLaw xmlns="http://schemas.gpo.gov/xml/uslm"
+      xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <meta>
+    <dc:title>National Defense Authorization Act for Fiscal Year 2021</dc:title>
+    <docNumber>283</docNumber>
+    <approvedDate>2021-01-01</approvedDate>
+    <congress>116</congress>
+  </meta>
+  <main>
+    <section identifier="/us/pl/116/283/dA/tX/stG/s1841">
+      <num value="1841">SEC. 1841. </num>
+      <subsection identifier="/us/pl/116/283/dA/tX/stG/s1841/a">
+        <num value="a">(a) </num>
+        <paragraph identifier="/us/pl/116/283/dA/tX/stG/s1841/a/1">
+          <num value="1">(1) </num>
+          <subparagraph identifier="/us/pl/116/283/dA/tX/stG/s1841/a/1/B">
+            <num value="B">(B) </num>
+            <content>
+              <ref href="/us/usc/t10/ptV">Part V of title 10, United States Code</ref>
+              is amended by <amendingAction type="insert">inserting</amendingAction>
+              after subpart D the following new subpart:
+              “<quotedText>Subpart E—Cyber matters.</quotedText>”.
+            </content>
+          </subparagraph>
+        </paragraph>
+      </subsection>
+    </section>
+  </main>
+</pLaw>
