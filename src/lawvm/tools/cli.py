@@ -10169,6 +10169,52 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--json", action="store_true", help="emit the selection record as JSON instead of the headline"
     )
 
+    # --- fi-parallel-p4-replay ---
+    fi_parallel_p4_replay_p = sub.add_parser(
+        "fi-parallel-p4-replay",
+        help="P4-0 single-REPLACE replay vertical (QA3 Tranche 6, offline)",
+        description=(
+            "The P4-0 vertical: one target, one exact whole-section replacement, one exact "
+            "Swedish payload, one isolated state transition, one typed comparison result. "
+            "Replays the Tranche-5 Silver fixture (2013/1179 -> 2012/688 §38) by applying the "
+            "amender's Swedish payload through the CORE tree-op seam "
+            "(replace_at_required over a neutral IR parse) and comparing the result against the "
+            "observed SV PIT post-state with the QA3 §9 A3 P4_SINGLE_REPLACE_V0 vector "
+            "(target_address / occupancy / subtree structure / subtree text / child order / "
+            "applicability / actual_changed_paths / canonical_normative_form / whole_work). "
+            "Closed relations per A3 (semantic: exact/divergent/blocked/uncheckable; "
+            "cnf: exact/divergent/not_computed/blocked). Typed output only — never mutates "
+            "legal state (pro_on_fin_swe_dual_support_2026-08-07_qa3.md §10 Tranche 6)."
+        ),
+    )
+    fi_parallel_p4_replay_p.add_argument(
+        "--archive", default=None,
+        help="finlex farchive name/path (default: data/finlex.farchive)",
+    )
+    fi_parallel_p4_replay_p.add_argument(
+        "--out-dir", default=None,
+        help="evidence output directory (default: data/fi/evidence)",
+    )
+    fi_parallel_p4_replay_p.add_argument(
+        "--work", default="2012/688",
+        help="affected work archive SID (default: 2012/688)",
+    )
+    fi_parallel_p4_replay_p.add_argument(
+        "--event", default="2013/1179",
+        help="affecting amendment archive SID (default: 2013/1179)",
+    )
+    fi_parallel_p4_replay_p.add_argument(
+        "--target", default="chapter:5/section:38",
+        help="target address (default: chapter:5/section:38)",
+    )
+    fi_parallel_p4_replay_p.add_argument(
+        "--post-version", default="",
+        help="observed SV post-state version tag (default: earliest cached SV PIT)",
+    )
+    fi_parallel_p4_replay_p.add_argument(
+        "--json", action="store_true", help="emit the comparison vector as JSON instead of the headline"
+    )
+
 
     # --- fi-statute-pdf-acquire ---
     statute_acquire_p = sub.add_parser(
@@ -15737,6 +15783,11 @@ def _main_impl() -> None:
         from lawvm.tools.fi_parallel_p4_select import main as fi_parallel_p4_select_main
 
         fi_parallel_p4_select_main(args)
+
+    elif args.command == "fi-parallel-p4-replay":
+        from lawvm.tools.fi_parallel_p4_replay import main as fi_parallel_p4_replay_main
+
+        fi_parallel_p4_replay_main(args)
 
 
     elif args.command == "fi-statute-pdf-acquire":
