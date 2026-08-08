@@ -1061,6 +1061,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A validated application-overlay claim emits a non-replayable typed finding recording the scoped application/modification reading (target, overlay kind, scope predicate, temporal window, applying instrument), leaving the affected base text intact (the application dimension is an overlay relation, not a coordinate; the safe under-application default).",
     "uk_application_overlay_finding_withheld_unvalidated":
         "An unvalidated application-overlay claim withholds its recorded-overlay finding, so the application/modification effect stays on the manual frontier byte-unchanged.",
+    "uk_manual_claim_bound_effect_missing_rejected":
+        "An authored UK manual claim names an effect id absent from the loaded statute feed; production claim promotion is withheld and the missing source-effect binding remains a typed blocking residual.",
 
     # -- Nonstructural series admission / schedule words-before-table -----------
     "uk_effect_nonstructural_substituted_series_all_inserts_admitted":

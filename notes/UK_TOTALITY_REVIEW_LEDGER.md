@@ -134,7 +134,8 @@ reproduction assigns one of these states:
 | UK-TOT-005 | high | closed | evidence → legal-state / mutation boundary | Path-only recovery declarations let a caller self-authorize arbitrary widening. Full-statute replay now carries paired path/rule allowances and validates rule IDs against the UK catalog; malformed/unregistered declarations remain findings and do not widen the boundary. | Closed by paired-allowance, unregistered-rule, and legacy-unpaired production-path tests. |
 | UK-TOT-006 | medium | closed | evidence / mutation events | UK mutation-event paths were relative and collided across body/supplements; duplicate schedule fallback also emitted a success receipt after an occupied insert was rejected. Events now carry rooted coordinates (forest for whole-act), and rejected duplicate fallback stays conserved. | Closed by the 391-test UK adjudication shard and rooted event/migration regressions. |
 | UK-TOT-007 | high | closed | source → legal-state / table lowering | A real Finance Act first/second-column insertion selected a substantive `P1`/`InlineAmendment` source lane while the lowerer passed only the provision to the row-payload selector; the typed selector therefore withheld a source-proven row and replay lost both destination-column inserts. The lowering seam now admits exactly one nested amendment payload, and the table payload owner admits only the selected-column `InlineAmendment` text shape under the existing parent selector and unique live anchors. | Closed by the synthetic InlineAmendment production-path witness, anchor-mismatch negative, real `hist-1990-29-sch5-15-tma98-table` lowering/replay witness, typed rule-catalog entry, and commit `c84882c22`. |
-| UK-TOT-008 | high | closed | source → legal-state / savings qualification | Source-owned savings admission previously treated a whole schedule structural repeal from the UK repeal table as a bounded repeal merely because the source row and source witness matched. The savings reference may preserve the schedule or part of it, so this path now remains conservatively withheld while exact body-provision/text-delete admissions remain available. | Closed by the synthetic schedule-root admission negative, real 2012 Medicines Regulations Sch. 1A/Sch. 2 production-path witness, the `ukpga/1968/67` miss regression, focused savings/replay suites (825 passed), and commit recorded in §7. |
+| UK-TOT-008 | high | closed | source → legal-state / savings qualification | Source-owned savings admission previously treated a whole schedule structural repeal from the UK repeal table as a bounded repeal merely because the source row and source witness matched. The savings reference may preserve the schedule or part of it, so this path now remains conservatively withheld while exact body-provision/text-delete admissions remain available. | Closed by the synthetic schedule-root admission negative, real 2012 Medicines Regulations Sch. 1A/Sch. 2 production-path witness, the `ukpga/1968/67` miss regression, focused savings/replay suites (825 passed), and commit `58999d319`. |
+| UK-TOT-009 | high | closed | evidence → claim promotion | A persisted manual claim whose effect id had drifted out of the refreshed feed validated in the schema-only mode and entered a claim index that could never emit a finding. Production promotion now requires an exact loaded effect subject; missing ids produce a cataloged blocking residual and cannot emit a finding. | Closed by the real `ao-2018-12-act-excl` production-path residual witness, bound/unbound authored-claim tests, full UK shard (`5411 passed, 14 skipped`), and commit `ff01c111c`. |
 
 ## 7. Completed cohesive checkpoints
 
@@ -144,7 +145,8 @@ reproduction assigns one of these states:
 | `06c59be89` | Rejects malformed primary replay target carriers before alias canonicalization, overlap hashing, selector parsing, target lookup, or direct execution; rejection is conserved and strict-blocking. | 11 focused production/direct-path tests; 389 replay-adjudication tests; 1,425 schedule-compile tests; 51 replay seam/recursive/state/action tests; targeted ruff/ty; 102 whole-graph ratchets. |
 | `d13781fd6` | Threads full `IRStatute` through the UK apply seam; derives landed truth from the rooted diff; restores exact no-op identity and side-channel conservation; emits rooted receipts/events; validates explicit roots and paired recovery allowances; registers new UK recovery observations. | Focused seam/receipt set: 32 passed; recovery/physical-boundary set: 41 passed; core apply-boundary set: 61 passed; UK adjudications: 391 passed; rooted migration/proof/source-adjudication regressions: 388 passed; targeted ruff and ty: clean. |
 | `c84882c22` | Closes the selected-column table source-lane seam for current UK `InlineAmendment` payloads without widening target scope; records the payload-shape rule in the UK spec catalog and repins real-archive test claims only in the test lane so production hash validation remains strict. | Historical-table claim/replay module: 40 passed; UK replay/adjudication/source-adjudication shard: 809 passed; selected static rule-catalog checks: 2 passed; targeted ruff and ty: clean. |
-| pending | Withholds source-owned structural repeals of schedule-root targets when an explicit savings schedule qualifies the effect; preserves body-level source-owned admissions and emits the existing strict-block/quirks-skip savings receipt with the typed admission reason. | `test_uk_misses_ukpga_1968_67_savings_qualified_schedules_preserved` and `tests/test_uk_savings_repeal_lowering.py`: 7 passed; focused UK savings/replay/adjudication set: 825 passed; targeted ruff and ty: clean. |
+| `58999d319` | Withholds source-owned structural repeals of schedule-root targets when an explicit savings schedule qualifies the effect; preserves body-level source-owned admissions and emits the existing strict-block/quirks-skip savings receipt with the typed admission reason. | `test_uk_misses_ukpga_1968_67_savings_qualified_schedules_preserved` and `tests/test_uk_savings_repeal_lowering.py`: 7 passed; focused UK savings/replay/adjudication set: 825 passed; targeted ruff and ty: clean. |
+| `ff01c111c` | Requires all production manual-claim promotion lanes to bind an exact effect row before indexing a claim; missing effect ids remain visible as `uk_manual_claim_bound_effect_missing_rejected` residuals. | Authored claim/residual tests: 4 passed; claim/catalog set: 155 passed; full UK shard: 5411 passed, 14 skipped; targeted ruff and ty: clean. |
 
 
 ## 8. Verification and comparison register
@@ -159,6 +161,9 @@ baselines around them. Relevant passing evidence at the base checkpoint:
 - Rooted migration, descendant-renumber, proof-carrier, schedule-column, and
   source-adjudication regressions: 388 passed.
 - `tests/test_uk_schedule_compile.py`: 1,425 passed.
+- Full `tests/test_uk*.py`: 5,411 passed, 14 skipped after the savings and
+  manual-claim binding checkpoints; the archive-drift claim is now an explicit
+  typed residual rather than a failing or silently non-emitting claim.
 - UK apply-seam, recursive-descent, replay-state, and action-family set: 51 passed.
 - Module-role, shard, naming-hygiene, and UK rule-catalog ratchets: 102 passed.
 - Ruff and targeted `ty` pass for the changed UK replay files.
@@ -199,11 +204,10 @@ never marked closed merely because code was written or a local unit test passed.
 The ledger remains monotone: superseded hypotheses keep a short disposition so
 the same question is not rediscovered.
 
-The broad `tests/test_uk*.py` run remains intentionally non-green: the current
-workspace still has archive/manual-claim fixtures and authored-feed/miss rows
-that fail independently of this seam (the sibling worktree's uncommitted xfail
-lane was not imported). Those residuals are not reclassified as seam defects;
-they remain visible for the next frontend/corpus wave. `uv`/full CI was not run
-because dependency resolution is network/DNS-blocked in this environment; the
-local `.venv` ruff/ty and bounded pytest gates above are the reproducible
-evidence for this checkpoint.
+The broad UK shard is green for the current archive generation. One persisted
+overlay claim names an editorial `Commentary` id that is no longer an effect
+feed row; it remains in the authored store as evidence, while production emits
+the cataloged blocking binding residual and withholds promotion. `uv`/full CI
+was not run because dependency resolution is network/DNS-blocked in this
+environment; the local `.venv` ruff/ty and bounded pytest gates above are the
+reproducible evidence for this checkpoint.
