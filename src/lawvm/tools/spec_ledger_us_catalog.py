@@ -376,6 +376,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "An 'inserting before <unit> the following' instruction splices a new node "
         "positioned before the named anchor unit (mirrors RULE_INSERT_NODE_AFTER)."
     ),
+    "us_dry_run_refused_conflicting_whole_section_inserts_same_target": (
+        "When two source-owned whole-section INSERT candidates name the same USC "
+        "section catchline but carry incompatible typed payloads, the dry-run "
+        "refuses every candidate and preserves the payload witnesses instead of "
+        "selecting or concatenating a body by sequence order."
+    ),
     "us_amend_insert_punct_word_anchor": (
         "An 'inserting a comma/semicolon/period after/before <quoted>' instruction "
         "inserts a punctuation character at a quoted anchor without striking anything."
@@ -1173,6 +1179,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_chapter_analysis_strike": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_section_number_strike": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_node_before_unit": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_refused_conflicting_whole_section_inserts_same_target": US_CONFIDENCE_CERTAIN,
     "us_dry_run_refused_insert_destination_occupied": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_punct_word_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_designation_anchor_insert": US_CONFIDENCE_HEURISTIC,

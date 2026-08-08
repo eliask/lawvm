@@ -51,6 +51,7 @@ from lawvm.us_federal.dry_run import (
     DISPOSITION_ORACLE_SUSPECT,
     US_DRY_RUN_NOT_EFFECT_EXECUTION_AUTHORIZATION_RULE_ID,
     US_DRY_RUN_REFUSED_INSERT_DESTINATION_OCCUPIED_RULE_ID,
+    US_DRY_RUN_REFUSED_CONFLICTING_WHOLE_SECTION_INSERTS_RULE_ID,
     US_DRY_RUN_REFUSED_SECTION_NOT_IN_BEFORE_RULE_ID,
     US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID,
     US_DRY_RUN_REFUSED_TARGET_NOT_TITLE_RULE_ID,
@@ -1418,6 +1419,165 @@ def test_build_us_dry_run_carries_same_moment_findings_through_the_report(
     }
 
 
+def test_conflicting_whole_section_inserts_are_refused_before_synthetic_seed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Same-target section bodies stay an explicit ambiguity, never concatenation."""
+
+    class _LoweredReport:
+        enacted = "2024-01-01"
+        instructions = ()
+
+        def __init__(self, *ops: LegalOperation) -> None:
+            self._ops = ops
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return self._ops
+
+    def _insert_op(statute_id: str, section: str, body: str, sequence: int) -> LegalOperation:
+        return LegalOperation(
+            op_id=f"{statute_id}#insert-{section}",
+            sequence=sequence,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(path=(("title", "99"), ("section", section))),
+            payload=IRNode(
+                kind=IRNodeKind.SECTION,
+                label=section,
+                text=f"§ {section}. {body}",
+            ),
+            source=OperationSource(
+                statute_id=statute_id,
+                enacted="2024-01-01",
+                effective="",
+            ),
+        )
+
+    lowered = _LoweredReport(
+        _insert_op("PL 99-200", "30", "Alpha body.", 1),
+        _insert_op("PL 99-201", "30", "Beta body.", 1),
+    )
+
+    def _fake_lower(
+        _blob: bytes,
+        *,
+        statute_id: str,
+        enacted: str = "",
+        proof_title: str = "",
+        classification_index: object = None,
+    ) -> _LoweredReport:
+        assert enacted == ""
+        assert proof_title == "99"
+        assert classification_index is None
+        return lowered
+
+    monkeypatch.setattr("lawvm.us_federal.dry_run.lower_plaw_amendatory", _fake_lower)
+
+    report = build_us_dry_run(
+        before_htm=BEFORE_HTM,
+        after_htm=AFTER_HTM,
+        plaw_blobs={"PL 99-200": b"<plaw/>", "PL 99-201": b"<plaw/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+
+    refusals = [
+        refusal
+        for refusal in report.refusals
+        if refusal.rule_id == US_DRY_RUN_REFUSED_CONFLICTING_WHOLE_SECTION_INSERTS_RULE_ID
+    ]
+    assert {refusal.op_id for refusal in refusals} == {
+        "PL 99-200#insert-30",
+        "PL 99-201#insert-30",
+    }
+    assert all(refusal.target_address == "title:99/section:30" for refusal in refusals)
+    assert all(
+        set(refusal.detail["conflicting_op_ids"])
+        == {"PL 99-200#insert-30", "PL 99-201#insert-30"}
+        for refusal in refusals
+    )
+    # Section 30 exists only in the after fixture.  Refusing both candidates
+    # leaves the oracle change as the ordinary missing-source boundary residual;
+    # no concatenated synthetic section is claimed or materialized.
+    assert "99:30" not in report.claimed_sections
+    assert "99:30" not in {row.section_key for row in report.rows}
+    residuals = report.agreement_surface()["residuals"]
+    assert any(
+        residual["detail"]["section_key"] == "99:30"
+        and residual["detail"]["disposition"] == DISPOSITION_MISSING_SOURCE
+        for residual in residuals
+    )
+
+
+def test_whole_section_insert_conflict_guard_does_not_group_distinct_targets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Different new-section targets remain independently seedable."""
+
+    class _LoweredReport:
+        enacted = "2024-01-01"
+        instructions = ()
+
+        def __init__(self, *ops: LegalOperation) -> None:
+            self._ops = ops
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return self._ops
+
+    def _insert_op(section: str, body: str, sequence: int) -> LegalOperation:
+        return LegalOperation(
+            op_id=f"PL 99-202#insert-{section}",
+            sequence=sequence,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(path=(("title", "99"), ("section", section))),
+            payload=IRNode(
+                kind=IRNodeKind.SECTION,
+                label=section,
+                text=f"§ {section}. {body}",
+            ),
+            source=OperationSource(
+                statute_id="PL 99-202",
+                enacted="2024-01-01",
+                effective="",
+            ),
+        )
+
+    lowered = _LoweredReport(
+        _insert_op("30", "Alpha body.", 1),
+        _insert_op("31", "Beta body.", 2),
+    )
+
+    def _fake_lower(
+        _blob: bytes,
+        *,
+        statute_id: str,
+        enacted: str = "",
+        proof_title: str = "",
+        classification_index: object = None,
+    ) -> _LoweredReport:
+        assert statute_id == "PL 99-202"
+        assert enacted == ""
+        assert proof_title == "99"
+        assert classification_index is None
+        return lowered
+
+    monkeypatch.setattr("lawvm.us_federal.dry_run.lower_plaw_amendatory", _fake_lower)
+    report = build_us_dry_run(
+        before_htm=BEFORE_HTM,
+        after_htm=AFTER_HTM,
+        plaw_blobs={"PL 99-202": b"<plaw/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+
+    assert not any(
+        refusal.rule_id == US_DRY_RUN_REFUSED_CONFLICTING_WHOLE_SECTION_INSERTS_RULE_ID
+        for refusal in report.refusals
+    )
+    assert {row.section_key for row in report.rows} >= {"99:30", "99:31"}
+
+
 def test_sentence_surgery_finding_reclassifies_same_section_mismatch_as_missing_source(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2387,6 +2547,24 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
     assert sibling_refusal.target_address == (
         "title:10/section:1044f/subsection:c"
     )
+
+    # PL 117-263 separately adds two incompatible whole-section bodies under
+    # the same enacted §398 catchline.  The dry-run must preserve both source
+    # candidates as typed refusals; selecting one or concatenating both would
+    # make the result depend on source sequence order.
+    section_398_refusals = [
+        refusal
+        for refusal in report.refusals
+        if refusal.rule_id
+        == US_DRY_RUN_REFUSED_CONFLICTING_WHOLE_SECTION_INSERTS_RULE_ID
+        and refusal.target_address == "title:10/section:398"
+    ]
+    assert {refusal.op_id for refusal in section_398_refusals} == {
+        "/us/pl/117/263/dA/tX/stF/s1052/a",
+        "/us/pl/117/263/dA/tXV/stD/s1551/a",
+    }
+    assert "10:398" not in report.claimed_sections
+    assert "10:398" not in {row.section_key for row in report.rows}
 
 
 @pytest.mark.skipif(

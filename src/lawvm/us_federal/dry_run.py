@@ -278,6 +278,15 @@ US_DRY_RUN_REFUSED_DEFERRED_OP_NOT_YET_EFFECTIVE_RULE_ID = (
 US_DRY_RUN_REFUSED_INSERT_CATCHLINE_MISMATCH_RULE_ID = (
     "us_dry_run_refused_insert_payload_catchline_section_mismatch"
 )
+# Two source-owned whole-section INSERT candidates may carry the same USC
+# catchline while supplying incompatible bodies.  This is not an orderable
+# sequence: choosing one (or concatenating both) would turn a source ambiguity
+# into legal state.  Refuse every member before Phase 1a seeds a synthetic
+# section, retaining the candidate ops and a bounded payload witness on each
+# typed refusal (AGENTS.md §1.7/§1.8).
+US_DRY_RUN_REFUSED_CONFLICTING_WHOLE_SECTION_INSERTS_RULE_ID = (
+    "us_dry_run_refused_conflicting_whole_section_inserts_same_target"
+)
 # A container-scope (whole-title / whole-chapter) each-place text patch whose
 # structured exception list is unusable: the lowerer poisoned it (``unparsed``)
 # or a per-section exception unit could not be located in the running text.
@@ -513,6 +522,101 @@ def _insert_payload_catchline_section_number(payload_text: str) -> str | None:
         return uslm
     m = _INSERT_SEC_CATCHLINE_RE.match(payload_text)
     return m.group("num") if m is not None else None
+
+
+@dataclass(frozen=True, slots=True)
+class _WholeSectionInsertCandidate:
+    """Typed identity/body witness for one whole-section INSERT candidate."""
+
+    target_key: str
+    section: str
+    payload_signature: str
+
+
+def _whole_section_insert_target_key(
+    operation: LegalOperation, *, title: int
+) -> _WholeSectionInsertCandidate | None:
+    """Return a typed target/body witness for a whole-section INSERT candidate.
+
+    This is deliberately a typed-operation validator, not a replay fallback:
+    the operation already owns the ``INSERT`` action, the bare section address,
+    and the payload carrier.  The leading catchline is used only as a structural
+    identity prefilter (the same source-owned helper used by the INSERT
+    materializer); the payload text is then compared as the candidate's typed
+    body witness.  A body-less or non-catchline insert is outside this guard and
+    remains on the existing lowering/refusal lanes.
+    """
+    if operation.action is not StructuralAction.INSERT:
+        return None
+    path = operation.target.path
+    if (
+        len(path) != 2
+        or path[0][0] != "title"
+        or path[0][1] != str(title)
+        or path[1][0] != "section"
+    ):
+        return None
+    payload = operation.payload
+    if payload is None or not payload.text:
+        return None
+    section = path[1][1]
+    payload_section = _insert_payload_catchline_section_number(payload.text)
+    if payload_section is None:
+        return None
+    # Catchline/target identity is owned by the US label algebra.  Do not group
+    # a payload that names a different section here; that is the separate
+    # catchline-mismatch refusal and must retain its more specific diagnosis.
+    if not US_LABEL_ALGEBRA.collides(
+        US_LABEL_ALGEBRA.parse(payload_section),
+        (US_LABEL_ALGEBRA.parse(section),),
+    ):
+        return None
+    target_key = f"{path[0][1]}:{US_LABEL_ALGEBRA.parse(section).collision_key}"
+    # Keep the complete typed payload as the comparison witness.  Whitespace
+    # normalization only prevents line wrapping from manufacturing a conflict;
+    # quotation/punctuation/content differences remain incompatible.
+    return _WholeSectionInsertCandidate(
+        target_key=target_key,
+        section=section,
+        payload_signature=_normalize_text(payload.text),
+    )
+
+
+def _conflicting_whole_section_insert_groups(
+    operations: Iterable[LegalOperation], *, title: int
+) -> dict[str, tuple[LegalOperation, ...]]:
+    """Find same-target whole-section INSERT groups with incompatible bodies.
+
+    The result is evidence only: no winner is selected and no operation is
+    removed here.  The caller emits one refusal for *every* member before
+    materialization, so the source candidates stay conserved and strict mode can
+    reject the unresolved branch.
+    """
+    grouped: dict[str, list[tuple[LegalOperation, _WholeSectionInsertCandidate]]] = {}
+    for operation in operations:
+        candidate = _whole_section_insert_target_key(operation, title=title)
+        if candidate is None:
+            continue
+        grouped.setdefault(candidate.target_key, []).append((operation, candidate))
+
+    conflicts: dict[str, tuple[LegalOperation, ...]] = {}
+    for target_key, entries in grouped.items():
+        if len({candidate.payload_signature for _operation, candidate in entries}) < 2:
+            continue
+        ordered = tuple(
+            operation
+            for operation, _candidate in sorted(
+                entries,
+                key=lambda entry: (
+                    entry[0].source.enacted if entry[0].source else "",
+                    entry[0].source.statute_id if entry[0].source else "",
+                    entry[0].sequence,
+                    entry[0].op_id,
+                ),
+            )
+        )
+        conflicts[target_key] = ordered
+    return conflicts
 
 
 def _norm_editorial(text: str) -> str:
@@ -4138,6 +4242,27 @@ def build_us_dry_run(
     ordered_result = order_us_ops(flat_ops)
     same_moment_findings = tuple(ordered_result.findings)
 
+    # Same-target whole-section INSERTs are a distinct ambiguity from the
+    # cross-act REPLACE/REPEAL detector above.  The source can contain two
+    # section-creation candidates with one catchline (PL 117-263 §398 is the
+    # real witness), but no precedence rule tells the section materializer to
+    # choose either body.  Detect only candidates that are in force for this
+    # window; a future-effective candidate must remain on the ordinary temporal
+    # refusal lane and must not poison an otherwise active insert.
+    active_ops = tuple(
+        operation
+        for operation in ordered_result.ops
+        if _op_not_yet_in_force(operation) is None
+    )
+    conflicting_insert_groups = _conflicting_whole_section_insert_groups(
+        active_ops, title=title
+    )
+    conflicting_insert_by_op_id = {
+        operation.op_id: group
+        for group in conflicting_insert_groups.values()
+        for operation in group
+    }
+
     container_fanout_ops: list[LegalOperation] = []
     for operation in ordered_result.ops:
         # Temporal guard: skip instructions that are not yet in force, or that
@@ -4168,6 +4293,42 @@ def build_us_dry_run(
                 and int(deferred_key[0]) == int(title)
             ):
                 deferred_refusal_sections.add(deferred_key[1])
+            continue
+
+        conflict_group = conflicting_insert_by_op_id.get(operation.op_id)
+        if conflict_group is not None:
+            candidate = _whole_section_insert_target_key(operation, title=title)
+            section = candidate.section if candidate is not None else ""
+            conflict_ids = tuple(op.op_id for op in conflict_group)
+            payload_witnesses = tuple(
+                {
+                    "op_id": op.op_id,
+                    "statute_id": op.source.statute_id if op.source else "",
+                    "payload_preview": (
+                        op.payload.text[:400] if op.payload is not None else ""
+                    ),
+                }
+                for op in conflict_group
+            )
+            refusals.append(
+                USDryRunRefusal(
+                    op_id=operation.op_id,
+                    rule_id=US_DRY_RUN_REFUSED_CONFLICTING_WHOLE_SECTION_INSERTS_RULE_ID,
+                    message=(
+                        f"whole-section INSERT candidates for section {section!r} "
+                        "carry incompatible payloads; no source precedence rule "
+                        "proves a winner, so this candidate is refused rather than "
+                        "concatenated or selected by sequence order"
+                    ),
+                    target_address=str(operation.target),
+                    detail={
+                        "section": section,
+                        "conflicting_op_ids": conflict_ids,
+                        "payload_witnesses": payload_witnesses,
+                        "resolution": "same_target_payload_precedence_unproven",
+                    },
+                )
+            )
             continue
 
         key = _section_key_from_address(operation.target)
