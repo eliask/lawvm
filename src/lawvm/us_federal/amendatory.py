@@ -2808,6 +2808,10 @@ def _redesignate_destination(raw_text: str, target: LegalAddress) -> tuple[Legal
 
 
 _KIND_WORDS = "subsection|paragraph|subparagraph|clause|subclause|item"
+# A comma/"and"-separated list of parenthesised labels: ``(a), (c), (f), and
+# (g)`` or ``(B) and (C)``. A single label is handled by the singular-unit
+# recognizers; list forms are admitted only when at least two members are named.
+_LABEL_LIST = r"\((?:[0-9A-Za-z]+)\)(?:\s*(?:,\s*and\s+|,\s*|\s+and\s+)\([0-9A-Za-z]+\))+"
 # Structural-action trailing punctuation in nested conforming-amendment lists:
 # a unit's raw text is often "(A) by striking subsection (X); and" or "(B) by
 # redesignating paragraphs ...;".  The recognizers below must consume the
@@ -2888,6 +2892,14 @@ _END_PUNCT_STRIKE_INSERT_RE = re.compile(
     # the inserted punctuation is explicitly described as "at the end".
     r"|striking\s+[\"“”'](?P<quoted_old_post_end>[^\"“”']{0,300})[\"“”']\s+and\s+"
     r"inserting\s+(?P<word_ins_post_end>a\s+(?:semicolon|comma|period))\s+at\s+the\s+end"
+    # Variant C: a named punctuation anchor is applied to a list of structural
+    # siblings: ``striking the semicolon at the end of paragraphs (1), (2), and
+    # (3) ... and inserting a period``. The lowerer emits one patch per named
+    # child so the list cannot collapse into a section-wide last-occurrence edit.
+    rf"|striking\s+(?:the\s+)?(?P<struck_punct_list>period|semicolon|comma)\s+at\s+the\s+end\s+of\s+"
+    rf"(?P<punct_list_kind>section|subsection|paragraph|subparagraph|clause|subclause|item)s\s+(?P<punct_list_labels>{_LABEL_LIST})"
+    r"(?:,\s+as\s+so\s+redesignated)?\s*,?\s+and\s+inserting\s+"
+    r"(?P<word_ins_list>a\s+(?:semicolon|comma|period))"
     r")"
     + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE,
@@ -3476,10 +3488,6 @@ _INSERT_NODE_AFTER_RE = re.compile(
     r"[\s,\u2014]+(?:\(as\s+so\s+redesignated\)\s+)?the\s+following",
     re.IGNORECASE,
 )
-# A comma/"and"-separated list of parenthesised labels: "(a), (c), (f), and (g)" or
-# "(B) and (C)". One label is the single-unit form (handled by ``_STRIKE_UNIT_RE``);
-# the LIST form (>=2 members) is what these recognizers add.
-_LABEL_LIST = r"\((?:[0-9A-Za-z]+)\)(?:\s*(?:,\s*and\s+|,\s*|\s+and\s+)\([0-9A-Za-z]+\))+"
 # "by striking subsections (a), (c), (f), and (g)" — a multi-unit STRUCTURAL strike
 # (each named sub-unit is removed). The plural kind word ("subsections") + a 2+
 # member list distinguishes it from the single ``by striking subsection (X)`` form
@@ -4565,6 +4573,7 @@ def _lower_instruction(
         action: StructuralAction,
         *,
         rule_id: str,
+        operation_id: str | None = None,
         payload: IRNode | None = None,
         anchor: LegalAddress | None = None,
         destination: LegalAddress | None = None,
@@ -4583,7 +4592,7 @@ def _lower_instruction(
         if resolution_status == "sibling_title_relative":
             provenance.append(RULE_RELATIVE_SIBLING_TITLE_SCOPE)
         return LegalOperation(
-            op_id=instruction_id,
+            op_id=operation_id or instruction_id,
             sequence=sequence,
             action=action,
             target=target if target is not None else address,
@@ -5027,23 +5036,76 @@ def _lower_instruction(
         # the terminal punctuation of the target node, not the first occurrence.
         m = _END_PUNCT_STRIKE_INSERT_RE.search(raw_text)
         if m is not None:
-            old = m.group("quoted_old_end") or m.group("quoted_old_post_end")
-            replacement = m.group("quoted_new_end") or m.group("quoted_ins")
-            if replacement is None:
-                # ``word_ins`` covers Pattern A (named-punct strike + word insert);
-                # ``word_ins_end`` covers Pattern B (quoted-literal strike at the
-                # end + word insert), and ``word_ins_post_end`` covers Pattern B2
-                # (quoted-literal strike followed by an insert described as
-                # terminal). All yield a punctuation-character insert.
-                word_ins = (
-                    m.group("word_ins")
-                    or m.group("word_ins_end")
-                    or m.group("word_ins_post_end")
-                    or ""
-                ).lstrip("a").strip()
-                replacement = _punctuation_word_to_char(word_ins) or ""
-            if old is None:
-                old = _end_punctuation_char(m.group("struck_punct")) or "."
+            list_kind = m.group("punct_list_kind")
+            list_labels_text = m.group("punct_list_labels")
+            if list_kind is not None and list_labels_text is not None:
+                # Variant C names several sibling units. Lower one terminal patch
+                # per member; a section-wide last-occurrence patch would be
+                # unauthorized because it could hit an unrelated sibling.
+                labels = _SEGMENT_RE.findall(list_labels_text)
+                old = _end_punctuation_char(m.group("struck_punct_list")) or ""
+                replacement = _punctuation_word_to_char(
+                    (m.group("word_ins_list") or "").lstrip("a").strip()
+                ) or ""
+                if (
+                    len(labels) < 2
+                    or not old
+                    or not replacement
+                    or (address.path and address.path[-1][0] == list_kind.lower())
+                ):
+                    finding = _finding(
+                        STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID,
+                        "terminal punctuation list names no safe sibling scope; "
+                        "held out instead of descending from a same-level target",
+                    )
+                else:
+                    list_targets = tuple(
+                        LegalAddress(
+                            path=(*address.path, (list_kind.lower(), label))
+                        )
+                        for label in labels
+                    )
+                    for idx, list_target in enumerate(list_targets):
+                        list_op = _make_op(
+                            StructuralAction.TEXT_PATCH,
+                            rule_id=RULE_STRIKE_INSERT_END_PUNCT,
+                            operation_id=f"{instruction_id}#p{idx}",
+                            text_patch=TextPatchSpec(
+                                kind=TextPatchKindEnum.REPLACE,
+                                selector=TextSelector(
+                                    match_text=old,
+                                    occurrence=-1,
+                                    occurrence_mode="Last",
+                                ),
+                                replacement=replacement,
+                            ),
+                            target=list_target,
+                            extra_provenance_tags=(RULE_COMPOUND_GROUP_ATOMIC,),
+                        )
+                        if op is None:
+                            op = list_op
+                        else:
+                            extra_ops.append(list_op)
+                    address = list_targets[0]
+                    witness_rule_id = RULE_STRIKE_INSERT_END_PUNCT
+            else:
+                old = m.group("quoted_old_end") or m.group("quoted_old_post_end")
+                replacement = m.group("quoted_new_end") or m.group("quoted_ins")
+                if replacement is None:
+                    # ``word_ins`` covers Pattern A (named-punct strike + word insert);
+                    # ``word_ins_end`` covers Pattern B (quoted-literal strike at the
+                    # end + word insert), and ``word_ins_post_end`` covers Pattern B2
+                    # (quoted-literal strike followed by an insert described as
+                    # terminal). All yield a punctuation-character insert.
+                    word_ins = (
+                        m.group("word_ins")
+                        or m.group("word_ins_end")
+                        or m.group("word_ins_post_end")
+                        or ""
+                    ).lstrip("a").strip()
+                    replacement = _punctuation_word_to_char(word_ins) or ""
+                if old is None:
+                    old = _end_punctuation_char(m.group("struck_punct")) or "."
             # The optional "of (paragraph|subparagraph|...)(label)" clause names
             # the sub-unit whose terminal punctuation is edited. When the resolved
             # `address` is shallower than the named sub-unit (typical: prose names
@@ -5057,36 +5119,39 @@ def _lower_instruction(
             # nested-chain form (`(1)(A)`, `(3)(B)(ii)`) — multi-level drilling
             # from prose alone is ambiguous and risks the wrong-node invariant
             # (§1.3).
-            strike_target = _text_strike_target
-            sub_kind = m.group("punct_subunit_kind") or m.group("punct_subunit_kind_b")
-            sub_label = m.group("punct_subunit_label") or m.group("punct_subunit_label_b")
-            sub_extra = m.group("punct_subunit_extra") or m.group("punct_subunit_extra_b")
-            if (
-                sub_kind is not None
-                and sub_label is not None
-                and (sub_extra is None or not sub_extra)
-                and _text_strike_target is None
-                and address.path
-                and address.path[-1][0] != sub_kind.lower()
+            if op is None and not (
+                list_kind is not None and list_labels_text is not None
             ):
-                strike_target = LegalAddress(
-                    path=(*address.path, (sub_kind.lower(), sub_label))
-                )
-            op = _make_op(
-                StructuralAction.TEXT_PATCH,
-                rule_id=RULE_STRIKE_INSERT_END_PUNCT,
-                text_patch=TextPatchSpec(
-                    kind=TextPatchKindEnum.REPLACE,
-                    selector=TextSelector(
-                        match_text=old,
-                        occurrence=-1,
-                        occurrence_mode="Last",
+                strike_target = _text_strike_target
+                sub_kind = m.group("punct_subunit_kind") or m.group("punct_subunit_kind_b")
+                sub_label = m.group("punct_subunit_label") or m.group("punct_subunit_label_b")
+                sub_extra = m.group("punct_subunit_extra") or m.group("punct_subunit_extra_b")
+                if (
+                    sub_kind is not None
+                    and sub_label is not None
+                    and (sub_extra is None or not sub_extra)
+                    and _text_strike_target is None
+                    and address.path
+                    and address.path[-1][0] != sub_kind.lower()
+                ):
+                    strike_target = LegalAddress(
+                        path=(*address.path, (sub_kind.lower(), sub_label))
+                    )
+                op = _make_op(
+                    StructuralAction.TEXT_PATCH,
+                    rule_id=RULE_STRIKE_INSERT_END_PUNCT,
+                    text_patch=TextPatchSpec(
+                        kind=TextPatchKindEnum.REPLACE,
+                        selector=TextSelector(
+                            match_text=old,
+                            occurrence=-1,
+                            occurrence_mode="Last",
+                        ),
+                        replacement=replacement or "",
                     ),
-                    replacement=replacement or "",
-                ),
-                target=strike_target,
-            )
-            witness_rule_id = RULE_STRIKE_INSERT_END_PUNCT
+                    target=strike_target,
+                )
+                witness_rule_id = RULE_STRIKE_INSERT_END_PUNCT
         else:
             finding = _finding(
                 END_PUNCT_STRIKE_INSERT_REGEX_MISS_FINDING_RULE_ID,

@@ -1983,6 +1983,78 @@ def test_end_punct_strike_insert_post_position_word_lowers_and_replays():
     assert materialized == "(1) Intro. (2) The paragraph ends. (3) Other."
 
 
+def test_end_punct_strike_insert_named_paragraph_list_lowers_atomically():
+    # PL 116-283 §1846(f)(3)(G): one instruction names three sibling paragraphs.
+    # Lowering to one section-wide patch would authorize the wrong occurrence;
+    # emit one last-occurrence patch per named paragraph and keep the members in
+    # the shared atomic group.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<chapeau>"
+        '<ref href="/us/usc/t10/s4204">Section 4204 of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction>—'
+        "</chapeau>"
+        '<subparagraph identifier="/us/pl/116/900/s1/G" role="instruction">'
+        '<num value="G">(G) </num><content>by '
+        '<amendingAction type="delete">striking</amendingAction> the semicolon at the end '
+        'of paragraphs (1), (2), and (3), as so redesignated, and '
+        '<amendingAction type="insert">inserting</amendingAction> a period; and'
+        "</content></subparagraph></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    )
+    assert instr.action == "strike_insert_end_punct"
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_END_PUNCT
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 3
+    assert [str(op.target) for op in ops] == [
+        "title:10/section:4204/paragraph:1",
+        "title:10/section:4204/paragraph:2",
+        "title:10/section:4204/paragraph:3",
+    ]
+    assert {op.group_id for op in ops} == {f"us_compound_{instr.instruction_id}"}
+    assert all(RULE_COMPOUND_GROUP_ATOMIC in op.provenance_tags for op in ops)
+    for op in ops:
+        assert op.text_patch is not None
+        patch = op.text_patch
+        assert patch.selector.match_text == ";"
+        assert patch.selector.occurrence == -1
+        assert patch.selector.occurrence_mode == "Last"
+        assert patch.replacement == "."
+
+    section = UscSection(
+        title=10,
+        section="4204",
+        heading="",
+        address=usc_section_address(10, "4204"),
+        statutory_text="(1) Alpha; (2) Beta; (3) Gamma; (4) Delta.",
+        source_credit_raw="",
+        repealed=False,
+        paragraphs=tuple(
+            UscStatutoryParagraph(indent_depth=0, css_class="", text=text)
+            for text in ("(1) Alpha;", "(2) Beta;", "(3) Gamma;", "(4) Delta.")
+        ),
+    )
+    for op, expected in zip(
+        ops,
+        (
+            "(1) Alpha. (2) Beta; (3) Gamma; (4) Delta.",
+            "(1) Alpha; (2) Beta. (3) Gamma; (4) Delta.",
+            "(1) Alpha; (2) Beta; (3) Gamma. (4) Delta.",
+        ),
+        strict=True,
+    ):
+        outcome = _materialize_one(op, section.statutory_text, before_section=section)
+        assert not isinstance(outcome, USDryRunRefusal), outcome
+        materialized, signal_rule_id, disposition = outcome
+        assert signal_rule_id == ""
+        assert disposition == ""
+        assert materialized == expected
+
+
 def test_end_punct_post_position_shape_does_not_capture_ordinary_phrase_swap():
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
