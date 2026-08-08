@@ -18,6 +18,7 @@ from lawvm.core.target_resolution import (
     TargetResolutionCoverage,
 )
 from lawvm.core.semantic_types import FacetKind, legacy_text_action_value
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.addressing import _action_name, _addr_container, _addr_leaf_kind, _addr_leaf_label, _uk_kind_value
 from lawvm.uk_legislation.canonicalize import (
@@ -721,11 +722,11 @@ class UKReplayTargetLookupMixin:
                                                 "explicit_schedule_paragraph_resolved_through_partition_wrappers"
                                             ),
                                             resolution_status=TARGET_RECOVERED,
-                                            source_target=str(target),
+                                            source_target=legal_address_identity_token(target),
                                             candidate_count=1,
                                             candidates=(
                                                 TargetResolutionCandidate(
-                                                    target=str(target),
+                                                    target=legal_address_identity_token(target),
                                                     reason="schedule_partition_transparent_single_paragraph",
                                                     detail={
                                                         "paragraph_label": str(p_label),
@@ -737,7 +738,7 @@ class UKReplayTargetLookupMixin:
                                                     },
                                                 ),
                                             ),
-                                            selected_target=str(target),
+                                            selected_target=legal_address_identity_token(target),
                                             scope_confidence=(
                                                 SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT
                                             ),
@@ -802,11 +803,11 @@ class UKReplayTargetLookupMixin:
                                                         "explicit_schedule_paragraph_resolved_through_unlabeled_wrapper"
                                                     ),
                                                     resolution_status=TARGET_RECOVERED,
-                                                    source_target=str(target),
+                                                    source_target=legal_address_identity_token(target),
                                                     candidate_count=1,
                                                     candidates=(
                                                         TargetResolutionCandidate(
-                                                            target=str(target),
+                                                            target=legal_address_identity_token(target),
                                                             reason="unlabeled_p1group_single_paragraph_child",
                                                             detail={
                                                                 "paragraph_label": str(p_label),
@@ -814,7 +815,7 @@ class UKReplayTargetLookupMixin:
                                                             },
                                                         ),
                                                     ),
-                                                    selected_target=str(target),
+                                                    selected_target=legal_address_identity_token(target),
                                                     scope_confidence=(
                                                         SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT
                                                     ),
@@ -903,7 +904,7 @@ class UKReplayTargetLookupMixin:
                                                 phase="replay",
                                                 reason="unique_recursive_descendant_matched_failed_target_step",
                                                 resolution_status=TARGET_RECOVERED,
-                                                source_target=str(target),
+                                                source_target=legal_address_identity_token(target),
                                                 candidate_count=1,
                                                 candidates=(
                                                     TargetResolutionCandidate(
@@ -1003,7 +1004,7 @@ class UKReplayTargetLookupMixin:
                                                 phase="replay",
                                                 reason="multiple_recursive_descendants_matched_failed_target_step",
                                                 resolution_status=TARGET_AMBIGUOUS,
-                                                source_target=str(target),
+                                                source_target=legal_address_identity_token(target),
                                                 candidate_count=len(all_recursive),
                                                 candidates=target_resolution_candidates,
                                                 scope_confidence=SCOPE_CONFIDENCE_FALLBACK,

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Optional, cast
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, TextPatchSpec
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.semantic_types import TextPatchKindEnum
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.roman import roman_to_arabic as _shared_roman_to_arabic
 from lawvm.uk_legislation.addressing import _addr_container, _addr_leaf_kind, _uk_kind_value
@@ -858,7 +859,7 @@ class UKReplayTargetDiagnosticsMixin:
                 op,
                 target,
                 family="target_resolution_recovery",
-                recovery_target=str(parent_target),
+                recovery_target=legal_address_identity_token(parent_target),
                 text_match=match_text,
                 replacement_text=replacement,
             ),
@@ -925,7 +926,7 @@ class UKReplayTargetDiagnosticsMixin:
                 op,
                 target,
                 family="target_resolution_recovery",
-                recovery_target=str(parent_target),
+                recovery_target=legal_address_identity_token(parent_target),
                 text_match=match_text,
                 replacement_text=replacement,
                 source_shape="implicit_first_subparagraph_parent_text",
@@ -1014,7 +1015,7 @@ class UKReplayTargetDiagnosticsMixin:
                 op,
                 target,
                 family="source_carried_structured_tail_substitution",
-                recovery_target=str(parent_target),
+                recovery_target=legal_address_identity_token(parent_target),
                 source_anchor=trim_selector_context.source_anchor,
                 trim_selector=trim_selector_context.trim_selector,
                 trim_mode=trim_selector_context.trim_mode,
@@ -1399,14 +1400,14 @@ class UKReplayTargetDiagnosticsMixin:
                 op,
                 target,
                 family="target_resolution_recovery",
-                recovery_target=str(wrapper_target),
+                recovery_target=legal_address_identity_token(wrapper_target),
                 source_parent_id=str(attrs.get("source_parent_id") or ""),
                 source_parent_instruction=str(
                     attrs.get("source_parent_instruction") or ""
                 ),
                 source_range_start=source_start,
                 source_range_end="END",
-                host_section_path=str(host_target),
+                host_section_path=legal_address_identity_token(host_target),
                 source_shape="flat_section_text_with_explicit_subsection_child_range",
                 strict_disposition="proceed",
             ),
@@ -1462,7 +1463,7 @@ class UKReplayTargetDiagnosticsMixin:
                 op,
                 target,
                 family="target_resolution_recovery",
-                recovery_target=str(
+                recovery_target=legal_address_identity_token(
                     _uk_recovery_target(
                         target,
                         (
@@ -1536,7 +1537,7 @@ class UKReplayTargetDiagnosticsMixin:
         return schedule_node is None
 
     def _prior_same_target_gap_kind(self, target: LegalAddress) -> str | None:
-        want = str(target)
+        want = legal_address_identity_token(target)
         prior = getattr(self, "adjudications_out", None) or []
         preferred = {
             "uk_replay_annex_schedule_reference_gap",

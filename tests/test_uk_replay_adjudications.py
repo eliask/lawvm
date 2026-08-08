@@ -256,7 +256,11 @@ def test_replay_recovery_adjudications_preserve_duplicate_ordinal_identity() -> 
         if row.kind == "uk_replay_target_resolved_by_recursive_descent"
     ]
     assert recursive
+    assert recursive[0].detail["target"] == "section:1[ordinals:0=2]"
     assert recursive[0].detail["recovered_target"] == identity
+    assert recursive[0].detail["target_resolution"]["source_target"] == (
+        "section:1[ordinals:0=2]"
+    )
     assert recursive[0].detail["target_resolution"]["selected_target"] == identity
     physical = [
         row
@@ -6063,6 +6067,79 @@ def test_executor_recovers_implicit_first_subparagraph_parent_text_patch() -> No
     )
     assert adjudications[0].detail["target_resolution"]["selected_target"] == "@supplements schedule:6/paragraph:43A"
     assert adjudications[0].detail["target_resolution"]["scope_confidence"] == "fallback"
+
+
+def test_executor_recovery_detail_preserves_schedule_ordinal_identity() -> None:
+    """Parent-text recovery evidence remains bound to a duplicate schedule."""
+
+    def schedule(text_prefix: str) -> IRNode:
+        return IRNode(
+            kind=IRNodeKind.SCHEDULE,
+            label="6",
+            text="",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PARAGRAPH,
+                    label="43A",
+                    text=(
+                        f"{text_prefix} youth rehabilitation order imposes an "
+                        "electronic monitoring requirement, the offender must comply."
+                    ),
+                    children=(IRNode(kind=IRNodeKind.ITEM, label="i", text="item"),),
+                ),
+            ),
+        )
+
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="ukpga/2020/17",
+        title="Test Act",
+        body=IRNode(kind=IRNodeKind.BODY, label=None, text="", children=()),
+        supplements=(schedule("first"), schedule("second")),
+    )
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+    target = LegalAddress(
+        path=(
+            ("schedule", "6"),
+            ("paragraph", "43A"),
+            ("subparagraph", "1"),
+        ),
+        ordinals=((0, 2),),
+    )
+
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_duplicate_schedule_parent_text_recovery",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=target,
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(
+                    match_text="electronic monitoring requirement", occurrence=0
+                ),
+                replacement="electronic compliance monitoring requirement",
+            ),
+            source=_source(),
+        )
+    )
+
+    assert "electronic compliance monitoring requirement" not in (
+        executor.statute.supplements[0].children[0].text
+    )
+    assert "electronic compliance monitoring requirement" in (
+        executor.statute.supplements[1].children[0].text
+    )
+    assert len(adjudications) == 1
+    detail = adjudications[0].detail
+    assert detail["target"] == (
+        "@supplements schedule:6/paragraph:43A/subparagraph:1[ordinals:0=2]"
+    )
+    assert detail["recovery_target"] == (
+        "@supplements schedule:6/paragraph:43A[ordinals:0=2]"
+    )
+    assert detail["target_resolution"]["source_target"] == detail["target"]
+    assert detail["target_resolution"]["selected_target"] == detail["recovery_target"]
 
 
 def test_executor_recovers_direct_section_paragraph_text_patch_from_unique_child() -> None:
