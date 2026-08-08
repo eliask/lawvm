@@ -376,6 +376,21 @@ _US_RULE_SPECS: Dict[str, str] = {
         "An 'inserting before <unit> the following' instruction splices a new node "
         "positioned before the named anchor unit (mirrors RULE_INSERT_NODE_AFTER)."
     ),
+    "us_amend_insert_after_section_heading": (
+        "An 'inserting after the heading the following new subsection' instruction "
+        "prefixes the typed subsection payload to the named section body, preserving "
+        "the heading as an outside-text structural anchor."
+    ),
+    "us_amend_insert_after_container_heading": (
+        "An 'inserting after the heading for <container> the following new section' "
+        "instruction uses the typed container as placement evidence and the payload's "
+        "single section catchline as the created section identity."
+    ),
+    "us_amendatory_insert_after_heading_missing_proof": (
+        "A heading-anchored insert was recognized but lacked a matching typed target "
+        "or quotedContent payload proof; it remains a strict-rejectable residual "
+        "rather than widening into a section or phrase mutation."
+    ),
     "us_dry_run_refused_conflicting_whole_section_inserts_same_target": (
         "When two source-owned whole-section INSERT candidates name the same USC "
         "section catchline but carry incompatible typed payloads, the dry-run "

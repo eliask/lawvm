@@ -72,6 +72,7 @@ from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.us_federal.amendatory import (
     DEFERRED_AMEND_TO_READ_FINDING_RULE_ID,
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
+    RULE_INSERT_AFTER_SECTION_HEADING,
     RULE_INSERT_NODE_BEFORE,
     RULE_STRIKE_INSERT_TAIL,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
@@ -3947,6 +3948,70 @@ def _materialize_one(
             for key in list(node_overrides.keys()):
                 if _subsection_segments_prefix(key, target_segments):
                     del node_overrides[key]
+        return (materialized, "", "")
+
+    if (
+        action is StructuralAction.INSERT
+        and operation.witness_rule_id == RULE_INSERT_AFTER_SECTION_HEADING
+    ):
+        # The section heading is outside ``statutory_text``.  A proven
+        # ``after-the-heading`` insert therefore prefixes the typed subsection
+        # payload to the existing section body.  This is a structural sibling
+        # splice, not a raw-text fallback: the lowerer has already proved the
+        # bare section target and the payload's leading subsection marker.
+        payload_text = operation.payload.text if operation.payload is not None else ""
+        if not payload_text:
+            return USDryRunRefusal(
+                op_id=op_id,
+                rule_id=US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID,
+                message=(
+                    "section-heading insert carries no typed quotedContent payload; "
+                    "refusing rather than inventing a subsection body"
+                ),
+                target_address=str(operation.target),
+            )
+        if payload_text[0] in {'"', "“"}:
+            payload_text = payload_text[1:].lstrip()
+        if payload_text and payload_text[-1] in {'"', '”'}:
+            payload_text = payload_text[:-1].rstrip()
+        if not payload_text.lstrip().startswith("("):
+            return USDryRunRefusal(
+                op_id=op_id,
+                rule_id=US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID,
+                message=(
+                    "section-heading insert payload does not open with a structural "
+                    "subsection marker; refusing rather than widening the target"
+                ),
+                target_address=str(operation.target),
+            )
+
+        # The new subsection is inserted at the first-child position.  A live
+        # destination collision is a hard refusal (AGENTS.md §1.0/§1.4); use the
+        # typed running index, not a second scan of the section prose, so prior
+        # redesignations in the same amendment window remain authoritative.
+        payload_overrides: NodeOverrides = {}
+        _index_node_text(payload_text, (), payload_overrides, as_root=False)
+        if node_overrides is not None:
+            occupied_payload_keys = sorted(
+                key
+                for key in payload_overrides
+                if any(_subsection_segments_equal(key, occupied) for occupied in node_overrides)
+            )
+            if occupied_payload_keys:
+                return USDryRunRefusal(
+                    op_id=op_id,
+                    rule_id=US_DRY_RUN_REFUSED_INSERT_DESTINATION_OCCUPIED_RULE_ID,
+                    message=(
+                        "section-heading payload would overwrite an occupied live "
+                        f"subsection ({occupied_payload_keys[0]}); refusing rather "
+                        "than silently replacing existing text"
+                    ),
+                    target_address=str(operation.target),
+                )
+
+        materialized = f"{payload_text} {before_text}".strip()
+        if node_overrides is not None:
+            node_overrides.update(payload_overrides)
         return (materialized, "", "")
 
     if action in (StructuralAction.REPLACE, StructuralAction.INSERT):

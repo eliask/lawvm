@@ -34,7 +34,10 @@ from lawvm.core.ir import (
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.us_federal.amendatory import (
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
+    INSERT_AFTER_HEADING_MISSING_PROOF_FINDING_RULE_ID,
     RULE_INSERT_AFTER_TABLE_OF_SECTIONS,
+    RULE_INSERT_AFTER_CONTAINER_HEADING,
+    RULE_INSERT_AFTER_SECTION_HEADING,
     RULE_INSERT_END_PUNCT,
     RULE_RELATIVE_SIBLING_TITLE_SCOPE,
     RULE_STRIKE_INSERT_CONTEXTUAL,
@@ -2880,6 +2883,77 @@ def _title10_after_with_section_4502() -> bytes:
     ).encode("utf-8")
 
 
+def _title10_before_with_section_1110() -> bytes:
+    return (
+        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        '<title>T10 before</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>'
+        '<!-- expcite:TITLE 10!@!CHAPTER 55!@!Sec. 1110 -->'
+        '<!-- field-start:head --><h3 class="section-head">&sect;1110. Anthrax vaccine procedures</h3>'
+        '<!-- field-end:head --><!-- field-start:statute -->'
+        '<p class="statutory-body">(b) Existing b. (c) Existing c.</p>'
+        '<!-- field-end:statute --></div></body></html>'
+    ).encode("utf-8")
+
+
+def _title10_after_with_section_1110() -> bytes:
+    return (
+        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        '<title>T10 after</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>'
+        '<!-- expcite:TITLE 10!@!CHAPTER 55!@!Sec. 1110 -->'
+        '<!-- field-start:head --><h3 class="section-head">&sect;1110. Vaccine information and anthrax procedures</h3>'
+        '<!-- field-end:head --><!-- field-start:statute -->'
+        '<p class="statutory-body">(a) New vaccine system. (b) Existing b. (c) Existing c.</p>'
+        '<!-- field-end:statute --></div></body></html>'
+    ).encode("utf-8")
+
+
+def _title10_plaw_insert_after_section_heading() -> bytes:
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm"><meta>'
+        '<congress>117</congress><docNumber>81</docNumber>'
+        '<approvedDate>2021-12-27</approvedDate></meta><main>'
+        '<section identifier="/us/pl/117/81/dA/tVII/stB/s716/a/2">'
+        '<num value="2">(2)</num><content>'
+        '<ref href="/us/usc/t10/s1110">Section 1110 of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> after the heading '
+        'the following new subsection:<quotedContent><subsection>'
+        '<num value="a">(a) </num><content>New vaccine system.</content>'
+        '</subsection></quotedContent>.</content></section></main></lawDoc>'
+    ).encode("utf-8")
+
+
+def _title10_after_with_section_4121() -> bytes:
+    return (
+        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        '<title>T10 after</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>'
+        '<!-- expcite:TITLE 10!@!CHAPTER 303!@!Sec. 4121 -->'
+        '<!-- field-start:head --><h3 class="section-head">&sect;4121. Science and technology laboratories</h3>'
+        '<!-- field-end:head --><!-- field-start:statute -->'
+        '<p class="statutory-body">(a) The Secretary may designate a laboratory.</p>'
+        '<!-- field-end:statute --></div></body></html>'
+    ).encode("utf-8")
+
+
+def _title10_plaw_insert_after_container_heading() -> bytes:
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm"><meta>'
+        '<congress>117</congress><docNumber>81</docNumber>'
+        '<approvedDate>2021-12-27</approvedDate></meta><main>'
+        '<section identifier="/us/pl/117/81/dA/tII/stB/s215/a">'
+        '<num value="a">(a)</num><content>'
+        '<ref href="/us/usc/t10/c303/schIII">Subchapter III of chapter 303 of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> after the heading for '
+        'subchapter III the following new section:<quotedContent><section>'
+        '<num value="4121">§ 4121. Science and technology laboratories</num>'
+        '<content>(a) The Secretary may designate a laboratory.</content>'
+        '</section></quotedContent>.</content></section></main></lawDoc>'
+    ).encode("utf-8")
+
+
 def _title11_after_with_new_section_12_and_title_strike() -> bytes:
     return (
         '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
@@ -2963,6 +3037,94 @@ def test_real_nested_anchor_new_section_materializes_in_agreement() -> None:
     assert row.materialized_text == "Text."
     assert all("section:4502" not in refusal.target_address for refusal in report.refusals)
     assert report.north_star()["sections_materialized_in_agreement"] == 1
+
+
+def test_section_heading_insert_prefixes_typed_subsection_in_production_path() -> None:
+    # PL 117-81 §716(a)(2) / 10 U.S.C. §1110: the source places a new subsection
+    # after the section heading.  The heading is outside the section-text oracle,
+    # so the typed subsection must be the first body sibling, not an append to the
+    # old (b)/(c) body and not a phrase-level fallback.
+    report = build_us_dry_run(
+        before_htm=_title10_before_with_section_1110(),
+        after_htm=_title10_after_with_section_1110(),
+        plaw_blobs={
+            "PL 117-81": _title10_plaw_insert_after_section_heading()
+        },
+        title=10,
+        before_year="2020",
+        after_year="2022",
+    )
+    row = {item.section_key: item for item in report.rows}["10:1110"]
+    assert row.row_status == USDryRunRowStatus.AGREE
+    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert row.materialized_text == "(a) New vaccine system. (b) Existing b. (c) Existing c."
+    assert row.action == StructuralAction.INSERT.value
+    assert not any(
+        refusal.rule_id == US_DRY_RUN_REFUSED_INSERT_DESTINATION_OCCUPIED_RULE_ID
+        for refusal in report.refusals
+    )
+
+
+def test_container_heading_insert_seeds_payload_section_without_editorial_fallback() -> None:
+    # PL 117-81 §215(a): a statutory subchapter heading places a new section.  The
+    # typed container anchor is retained as evidence while the §4121 catchline owns
+    # the created section target, reusing the proven whole-section insert path.
+    report = build_us_dry_run(
+        before_htm=_title10_before_with_section_4501(),
+        after_htm=_title10_after_with_section_4121(),
+        plaw_blobs={
+            "PL 117-81": _title10_plaw_insert_after_container_heading()
+        },
+        title=10,
+        before_year="2020",
+        after_year="2022",
+    )
+    row = {item.section_key: item for item in report.rows}["10:4121"]
+    assert row.row_status == USDryRunRowStatus.AGREE
+    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert row.materialized_text == "(a) The Secretary may designate a laboratory."
+    assert report.claimed_sections == ("10:4121",)
+
+
+def test_heading_of_part_editorial_insert_stays_typed_residual() -> None:
+    # Editorial table/chapter placement is deliberately not the statutory
+    # section-heading family.  This nearby shape must not gain replay authority by
+    # substring similarity alone.
+    xml = (
+        '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm"><meta>'
+        '<congress>117</congress><docNumber>81</docNumber>'
+        '<approvedDate>2021-12-27</approvedDate></meta><main>'
+        '<section identifier="/us/pl/117/81/dA/tXVII/s1701/n/1/B">'
+        '<num value="B">(B)</num><content>'
+        '<ref href="/us/usc/t10/pt4">Part IV of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> after the heading of '
+        'part IV the following: <quotedContent>Chapter 1—General Provisions</quotedContent>.'
+        '</content></section></main></lawDoc>'
+    ).encode("utf-8")
+    lowered = lower_plaw_amendatory(
+        xml, statute_id="PL 117-81", enacted="2021-12-27", proof_title="10"
+    )
+    instruction = lowered.instructions[0]
+    assert instruction.operation is None
+    assert instruction.witness_rule_id != RULE_INSERT_AFTER_SECTION_HEADING
+    assert instruction.witness_rule_id != RULE_INSERT_AFTER_CONTAINER_HEADING
+    assert instruction.finding is not None
+    assert instruction.finding.rule_id != INSERT_AFTER_HEADING_MISSING_PROOF_FINDING_RULE_ID
+
+    # A recognized statutory heading form with an unstructured payload takes the
+    # named proof-residual lane and remains strict-rejectable.
+    malformed = (
+        _title10_plaw_insert_after_section_heading()
+        .replace(b"(a) ", b"New vaccine system. ")
+    )
+    malformed_report = lower_plaw_amendatory(
+        malformed, statute_id="PL 117-81", enacted="2021-12-27", proof_title="10"
+    )
+    malformed_instruction = malformed_report.instructions[0]
+    assert malformed_instruction.operation is None
+    assert malformed_instruction.finding is not None
+    assert malformed_instruction.finding.rule_id == INSERT_AFTER_HEADING_MISSING_PROOF_FINDING_RULE_ID
 
 
 def test_table_anchored_section_insert_projects_off_payload_catchline() -> None:

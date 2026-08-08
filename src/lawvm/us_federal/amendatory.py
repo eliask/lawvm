@@ -242,6 +242,16 @@ RULE_INSERT_NODE_BEFORE = "us_amend_insert_node_before_unit"
 # explicit section catchline. Keep the chapter as an evidence anchor while
 # addressing the newly created section by that typed catchline.
 RULE_INSERT_AFTER_TABLE_OF_SECTIONS = "us_amend_insert_after_table_of_sections"
+# ``inserting after the heading the following new subsection`` is a structural
+# splice at the start of an existing section body.  The heading is outside the
+# section-text surface, so the typed section target remains the mutation boundary
+# and the payload's leading subsection marker owns the newly created sibling.
+RULE_INSERT_AFTER_SECTION_HEADING = "us_amend_insert_after_section_heading"
+# ``inserting after the heading for subchapter III the following new section``
+# uses a typed container anchor while the payload's section catchline owns the
+# created section identity.  Keep this separate from the editorial table-of-
+# sections family: a statutory container heading is a legal placement anchor.
+RULE_INSERT_AFTER_CONTAINER_HEADING = "us_amend_insert_after_container_heading"
 # A nested paragraph/subsection placement phrase can still create a distinct
 # sibling section when the typed payload carries exactly one explicit catchline.
 # The recovery keeps the host section as the placement anchor and is strict-
@@ -443,6 +453,12 @@ DEFERRED_AMEND_TO_READ_FINDING_RULE_ID = "us_amendatory_deferred_amend_to_read"
 UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID = "us_amendatory_unrecognized_redesignate_shape"
 UNRECOGNIZED_AMENDATORY_FORM_FINDING_RULE_ID = "us_amendatory_unrecognized_form"
 INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID = "us_amendatory_insert_after_missing_operands"
+# A heading-anchored insert was recognized, but its typed target/payload proof did
+# not hold.  Preserve the source-shape reason instead of widening it into a phrase
+# swap or the generic missing-operands bucket.
+INSERT_AFTER_HEADING_MISSING_PROOF_FINDING_RULE_ID = (
+    "us_amendatory_insert_after_heading_missing_proof"
+)
 # The source names a chapter's table of sections as the placement anchor, while
 # the quoted payload is a new statutory section. A typed section catchline is
 # required to lower this safely; without it, preserve the residual instead of
@@ -4102,6 +4118,27 @@ _INSERT_NODE_AFTER_RE = re.compile(
     r"[\s,\u2014]+(?:\(as\s+so\s+redesignated\)\s+)?the\s+following",
     re.IGNORECASE,
 )
+# ``inserting after the heading the following new subsection`` is a section-body
+# splice, not a phrase-level insert: the heading lives outside the statutory text
+# surface and the typed quotedContent payload carries the new subsection node.
+# Keep the recognizer exact so editorial forms such as "heading of part IV" do not
+# acquire replay authority through this legal-section family.
+_INSERT_AFTER_SECTION_HEADING_RE = compile_classifier_regex(
+    r"\binserting\s+after\s+the\s+heading\s+the\s+following\s+new\s+subsection\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.insert_after_section_heading",
+)
+# A statutory container heading can place a new section.  The captured container
+# kind/label is checked against the typed target address before an INSERT is
+# emitted; the quoted payload's explicit section catchline owns the new section
+# identity.  Do not match the broader editorial "heading of part" wording.
+_INSERT_AFTER_CONTAINER_HEADING_RE = compile_classifier_regex(
+    r"\binserting\s+after\s+the\s+heading\s+for\s+"
+    r"(?P<kind>subchapter|subpart|chapter|part)\s+(?P<label>[0-9A-Za-z]{1,20})\s+"
+    r"the\s+following\s+new\s+section\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.insert_after_container_heading",
+)
 # Whole-container placement anchors outside the section/sub-unit ladder. This
 # classifier is observation-only: the lowerer routes the recognized subchapter /
 # subpart shape to a typed residual and never turns the surface match into a
@@ -6880,9 +6917,90 @@ def _lower_instruction(
                         "when duplicate labels are present (§1.1).",
                     )
     elif family == "insert_after":
+        section_heading_anchor = _INSERT_AFTER_SECTION_HEADING_RE.search(raw_text)
+        container_heading_anchor = _INSERT_AFTER_CONTAINER_HEADING_RE.search(raw_text)
         nested_anchor = _NESTED_SECTION_INSERT_RE.search(raw_text)
         node_anchor = _INSERT_NODE_AFTER_RE.search(raw_text)
-        if nested_anchor is not None:
+        if section_heading_anchor is not None:
+            # The section heading is not part of the statutory-text node.  A
+            # source-owned ``after the heading`` instruction therefore means the
+            # new subsection is the first child of the named section.  Admit it
+            # only when the target is exactly a bare section and the typed payload
+            # opens with a subsection marker; never broaden a scoped child target
+            # or infer a sibling from a later marker in the payload.
+            payload_text = payload_node.text if payload_node is not None else ""
+            payload_label = _leading_payload_label(payload_text)
+            proof_ok = (
+                payload_node is not None
+                and bool(payload_text)
+                and address.leaf_kind() == "section"
+                and payload_label is not None
+                and _label_level(payload_label, 0) == "subsection"
+            )
+            if not proof_ok:
+                finding = _finding(
+                    INSERT_AFTER_HEADING_MISSING_PROOF_FINDING_RULE_ID,
+                    "section-heading insert requires a bare section target and a "
+                    "typed quotedContent payload opening with a subsection marker; "
+                    "held out rather than widening the mutation boundary",
+                )
+            else:
+                assert payload_node is not None
+                op = _make_op(
+                    StructuralAction.INSERT,
+                    rule_id=RULE_INSERT_AFTER_SECTION_HEADING,
+                    payload=payload_node,
+                    anchor=address,
+                    target=address,
+                    extra_provenance_tags=(RULE_INSERT_AFTER_SECTION_HEADING,),
+                )
+                witness_rule_id = RULE_INSERT_AFTER_SECTION_HEADING
+        elif container_heading_anchor is not None:
+            # The container heading is a legal placement anchor, while the
+            # payload's single explicit section catchline owns the created node.
+            # This is the same typed identity proof used for table-anchored section
+            # inserts, but deliberately distinct from the editorial table family.
+            payload_text = payload_node.text if payload_node is not None else ""
+            section_slices = _split_new_section_payload(payload_text)
+            container_kind = (container_heading_anchor.group("kind") or "").lower()
+            container_label = container_heading_anchor.group("label") or ""
+            target_container = address.leaf_kind()
+            new_section_number = _new_section_number_from_payload(payload_text)
+            insert_title = _address_title(address)
+            proof_ok = (
+                payload_node is not None
+                and bool(payload_text)
+                and target_container == container_kind
+                and address.leaf_label().casefold() == container_label.casefold()
+                and bool(insert_title)
+                and len(section_slices) == 1
+                and new_section_number is not None
+            )
+            if not proof_ok:
+                finding = _finding(
+                    INSERT_AFTER_HEADING_MISSING_PROOF_FINDING_RULE_ID,
+                    "container-heading insert requires a matching typed container "
+                    "target and exactly one section catchline in quotedContent; "
+                    "held out rather than inventing a destination section",
+                )
+            else:
+                assert payload_node is not None
+                assert new_section_number is not None
+                op = _make_op(
+                    StructuralAction.INSERT,
+                    rule_id=RULE_INSERT_AFTER_CONTAINER_HEADING,
+                    payload=payload_node,
+                    anchor=address,
+                    target=LegalAddress(
+                        path=(
+                            ("title", insert_title),
+                            ("section", new_section_number),
+                        )
+                    ),
+                    extra_provenance_tags=(RULE_INSERT_AFTER_CONTAINER_HEADING,),
+                )
+                witness_rule_id = RULE_INSERT_AFTER_CONTAINER_HEADING
+        elif nested_anchor is not None:
             # The source wording places the new section after a paragraph inside
             # the existing host section.  That nested location cannot itself be a
             # section sibling, so admit the operation only when several typed
@@ -7206,7 +7324,17 @@ def _lower_instruction(
             # finding family — LawVM cannot faithfully lower it, so the
             # instruction is held out explicitly rather than mis-routed as a
             # section-body op.
-            if _CHAPTER_ANALYSIS_INSERT_RE.search(raw_text) is not None:
+            if (
+                _INSERT_AFTER_SECTION_HEADING_RE.search(raw_text) is not None
+                or _INSERT_AFTER_CONTAINER_HEADING_RE.search(raw_text) is not None
+            ):
+                finding = _finding(
+                    INSERT_AFTER_HEADING_MISSING_PROOF_FINDING_RULE_ID,
+                    "heading-anchored insert was recognized but its typed target "
+                    "and quotedContent proof did not hold; held out rather than "
+                    "widening or inventing a destination",
+                )
+            elif _CHAPTER_ANALYSIS_INSERT_RE.search(raw_text) is not None:
                 finding = _finding(
                     CHAPTER_ANALYSIS_INSERT_FINDING_RULE_ID,
                     "table-of-sections / chapter-analysis insert (LawVM has no "
