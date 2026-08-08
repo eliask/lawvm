@@ -47,6 +47,7 @@ from lawvm.us_federal.amendatory import (
     SUBCHAPTER_INSERT_FINDING_RULE_ID,
     SUBPART_INSERT_FINDING_RULE_ID,
     SUBSECTION_RANGE_INSERT_FINDING_RULE_ID,
+    NESTED_SECTION_INSERT_FINDING_RULE_ID,
     DESIGNATION_ANCHOR_INSERT_FINDING_RULE_ID,
     RULE_REDESIGNATE_PAIRS,
     RULE_REDESIGNATE_RANGE,
@@ -4126,6 +4127,59 @@ def test_unanchored_subsection_range_classifier_does_not_fire_on_single_subsecti
     instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
     assert instr.finding is None or (
         instr.finding.rule_id != SUBSECTION_RANGE_INSERT_FINDING_RULE_ID
+    )
+
+
+def test_nested_anchor_new_section_insert_lowers_to_typed_residual():
+    # The nested paragraph/subsection anchor is a placement subject; §4502 in
+    # the payload is a newly created section. Do not collapse them into a flat
+    # node insert. Source witness: PL 116-283 §1856(d).
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t10/s4501">Section 4501 of title 10, United States Code</ref> '
+        'is amended by <amendingAction type="insert">inserting</amendingAction> after '
+        'paragraph (1) of subsection (a) of section 4501 of title 10 the following new section: '
+        '<quotedContent><section><num value="4502">“§ 4502. New matter.</num>'
+        '<content>Text.</content></section></quotedContent>.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.instruction_status != "accepted"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == NESTED_SECTION_INSERT_FINDING_RULE_ID
+
+
+def test_real_pl116_283_nested_anchor_new_section_insert_lowers_to_typed_residual():
+    report = lower_plaw_amendatory(
+        _read("PLAW-116publ283-s1856d.xml"), proof_title="10"
+    )
+    instr = next(
+        i for i in report.instructions if i.instruction_id.endswith("/s1856/d")
+    )
+    assert instr.instruction_status != "accepted"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == NESTED_SECTION_INSERT_FINDING_RULE_ID
+
+
+def test_nested_anchor_classifier_does_not_fire_on_flat_section_anchor():
+    # NEGATIVE: a flat section-anchor insert is handled by the existing
+    # table/node families; the nested-anchor residual must not widen to it.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t10/c203">Chapter 203 of title 10, United States Code</ref> '
+        'is amended by <amendingAction type="insert">inserting</amendingAction> after '
+        'section 3062 the following new section: '
+        '<quotedContent><section><num value="3063">“§ 3063. New matter.</num>'
+        '<content>Text.</content></section></quotedContent>.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.finding is None or (
+        instr.finding.rule_id != NESTED_SECTION_INSERT_FINDING_RULE_ID
     )
 
 

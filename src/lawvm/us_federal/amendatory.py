@@ -398,6 +398,13 @@ SUBPART_INSERT_FINDING_RULE_ID = "us_amendatory_subpart_insert_not_section_repre
 SUBSECTION_RANGE_INSERT_FINDING_RULE_ID = (
     "us_amendatory_subsection_range_insert_not_section_representable"
 )
+# A nested paragraph/subsection anchor followed by a new section payload needs
+# two distinct subjects (the placement anchor and the created section). The
+# current section-splice kernel cannot carry both without risking a wrong
+# anchor, so keep this source shape typed and held out.
+NESTED_SECTION_INSERT_FINDING_RULE_ID = (
+    "us_amendatory_nested_anchor_section_insert_not_representable"
+)
 # Mirror of CHAPTER_ANALYSIS_INSERT_FINDING_RULE_ID for the strike form: an
 # amendment to a chapter's TABLE OF SECTIONS (an editorial aggregate), NOT to a
 # section body. Drafting shapes:
@@ -3395,6 +3402,17 @@ _UNANCHORED_SUBSECTION_RANGE_INSERT_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us_amendatory_unanchored_subsection_range_insert",
 )
+# "inserting after paragraph (1) of subsection (a) of section 4501 ... the
+# following new section" carries a nested placement anchor that is distinct
+# from the section created by the payload (source witness: PL 116-283 §1856(d)).
+_NESTED_SECTION_INSERT_RE = compile_classifier_regex(
+    r"\binserting\s(?:after|before)\s(?:the\s)?paragraph\s"
+    r"\([0-9A-Za-z]{1,20}\)\s{1,20}of\s(?:the\s)?subsection\s"
+    r"\([0-9A-Za-z]{1,20}\)\s{1,20}of\s(?:the\s)?section\s"
+    r"[0-9A-Za-z]{1,20}\b",
+    re.IGNORECASE,
+    classifier_id="us_amendatory_nested_anchor_section_insert",
+)
 # "by striking subsections (a), (c), (f), and (g)" — a multi-unit STRUCTURAL strike
 # (each named sub-unit is removed). The plural kind word ("subsections") + a 2+
 # member list distinguishes it from the single ``by striking subsection (X)`` form
@@ -5580,6 +5598,13 @@ def _lower_instruction(
                     f"{container_kind} insertion is a whole-container placement "
                     "outside the US section/sub-unit splice model; held out as a "
                     "typed residual rather than widening the enclosing target",
+                )
+            elif _NESTED_SECTION_INSERT_RE.search(raw_text) is not None:
+                finding = _finding(
+                    NESTED_SECTION_INSERT_FINDING_RULE_ID,
+                    "nested paragraph/subsection placement anchor and new-section "
+                    "payload have distinct subjects the current splice model cannot "
+                    "represent safely; held out rather than mis-anchoring the insert",
                 )
             elif _SENTENCE_ANCHOR_INSERT_RE.search(raw_text) is not None:
                 finding = _finding(

@@ -435,6 +435,16 @@ _US_RULE_SPECS: Dict[str, str] = {
         "section append; held out so the child payload does not silently escalate "
         "to its parent section."
     ),
+    "us_amendatory_nested_anchor_section_insert": (
+        "Classifier for a nested paragraph/subsection placement anchor followed by "
+        "a new-section payload. It routes only to a typed residual because the two "
+        "subjects cannot be collapsed into one safe flat splice."
+    ),
+    "us_amendatory_nested_anchor_section_insert_not_representable": (
+        "A nested paragraph-of-subsection anchor and a newly created section are "
+        "distinct mutation subjects; held out until the replay kernel can carry "
+        "both without mis-anchoring the insert."
+    ),
     "us_amendatory_insert_after_table_of_sections": (
         "Classifier id for the statutory-section form 'inserting after the table "
         "of sections'; it routes only to the typed catchline-based section INSERT "
@@ -1086,6 +1096,8 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_subpart_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_unanchored_subsection_range_insert": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_subsection_range_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_nested_anchor_section_insert": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_nested_anchor_section_insert_not_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_insert_after_table_of_sections": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_end_punct_strike_insert_regex_miss": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_punct_word_unrecognized": US_CONFIDENCE_HEURISTIC,
