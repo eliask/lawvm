@@ -15,6 +15,7 @@ from typing import Any, Mapping
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.phase_result import Finding
+from lawvm.core.projection_rows import require_mapping_rows
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 
@@ -290,8 +291,18 @@ def frontend_phase_surface_evidence_report(
     """
 
     data = surface.to_dict() if isinstance(surface, FrontendPhaseSurface) else dict(surface)
-    phase_rows = _mapping_rows(data.get("phase_rows"))
-    diagnostics = _mapping_rows(data.get("diagnostics"))
+    phase_rows = require_mapping_rows(
+        data.get("phase_rows"),
+        owner="FrontendPhaseSurface",
+        field_name="phase_rows",
+        allow_single_mapping=False,
+    )
+    diagnostics = require_mapping_rows(
+        data.get("diagnostics"),
+        owner="FrontendPhaseSurface",
+        field_name="diagnostics",
+        allow_single_mapping=False,
+    )
     rows = (
         *(_phase_row_report_row(row, data=data) for row in phase_rows),
         *(_diagnostic_report_row(row, data=data) for row in diagnostics),
@@ -446,12 +457,6 @@ def _phase_subject_id(data: Mapping[str, Any], phase: str) -> str:
     source_hash = str(data.get("source_hash") or "unknown-source")
     phase_slug = phase or "phase"
     return f"{frontend}:{source_hash}:{phase_slug}"
-
-
-def _mapping_rows(value: Any) -> tuple[Mapping[str, Any], ...]:
-    if isinstance(value, list | tuple):
-        return tuple(item for item in value if isinstance(item, Mapping))
-    return ()
 
 
 def _mapping(value: Any) -> Mapping[str, Any]:

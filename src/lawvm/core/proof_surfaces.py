@@ -11,10 +11,11 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, field
-from typing import Any, Mapping, cast
+from typing import Any, Mapping
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import require_mapping_rows
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,7 +178,12 @@ def proof_surface_from_evidence_report(
             index=index,
         )
         for index, row in enumerate(
-            _mapping_rows(data.get("rows"), field_name="rows"),
+            require_mapping_rows(
+                data.get("rows"),
+                owner="ProofSurface",
+                field_name="rows",
+                allow_single_mapping=False,
+            ),
             start=1,
         )
     )
@@ -373,22 +379,6 @@ def _stable_row_id(report_kind: str, index: int, row: Mapping[str, Any]) -> str:
 
 def _mapping(value: Any) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
-
-
-def _mapping_rows(value: object, *, field_name: str) -> tuple[Mapping[str, Any], ...]:
-    """Normalize report rows without silently dropping malformed evidence."""
-
-    subject = f"ProofSurface.{field_name}"
-    if value is None:
-        return ()
-    if not isinstance(value, (list, tuple)):
-        raise TypeError(f"{subject} must be a list/tuple of mappings")
-    rows: list[Mapping[str, Any]] = []
-    for index, row in enumerate(value):
-        if not isinstance(row, Mapping):
-            raise TypeError(f"{subject}[{index}] must be a mapping")
-        rows.append(cast(Mapping[str, Any], row))
-    return tuple(rows)
 
 
 def _report_claim_flags(data: Mapping[str, Any]) -> Mapping[str, bool]:

@@ -7,6 +7,7 @@ from typing import Any, Mapping
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import require_mapping_rows
 
 
 _PAYLOAD_ELABORATION_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
@@ -301,7 +302,12 @@ def payload_elaboration_evidence_report(
     data = result.to_dict() if isinstance(result, PayloadElaborationResult) else dict(result)
     payload_completeness = _mapping(data.get("payload_completeness"))
     slot_report = _mapping(data.get("slot_binding_report"))
-    slot_bindings = _mapping_rows(slot_report.get("bindings"))
+    slot_bindings = require_mapping_rows(
+        slot_report.get("bindings"),
+        owner="PayloadElaboration",
+        field_name="slot_binding_report.bindings",
+        allow_single_mapping=False,
+    )
     rows = (
         _payload_result_report_row(data),
         *(_payload_completeness_report_row(payload_completeness, data=data) if payload_completeness else ()),
@@ -485,12 +491,6 @@ def _string_tuple(field_name: str, values: tuple[str, ...]) -> tuple[str, ...]:
     if not all(isinstance(value, str) for value in normalized):
         raise TypeError(f"{field_name} must contain only strings")
     return normalized
-
-
-def _mapping_rows(value: Any) -> tuple[Mapping[str, Any], ...]:
-    if isinstance(value, list | tuple):
-        return tuple(item for item in value if isinstance(item, Mapping))
-    return ()
 
 
 def _mapping(value: Any) -> Mapping[str, Any]:

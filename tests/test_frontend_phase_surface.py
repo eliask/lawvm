@@ -115,6 +115,32 @@ def test_frontend_phase_surface_mapping_projection_keeps_wire_lists() -> None:
     assert report["rows"][0]["input_artifacts"] == ["source_text"]
 
 
+def test_frontend_phase_surface_projection_rejects_malformed_rows() -> None:
+    base = {
+        "jurisdiction": "fi",
+        "frontend": "finland.demo",
+        "schema": "lawvm.frontend_phase_surface.v1",
+        "truth_claim": "phase diagnostics only",
+        "source_hash": "abc123",
+        "source_length": 12,
+    }
+    with pytest.raises(TypeError, match=r"FrontendPhaseSurface.phase_rows\[1\].*mapping"):
+        frontend_phase_surface_evidence_report(
+            cast(
+                Any,
+                {
+                    **base,
+                    "phase_rows": [{"phase": "parse"}, object()],
+                },
+            )
+        )
+
+    with pytest.raises(TypeError, match="FrontendPhaseSurface.diagnostics.*list/tuple"):
+        frontend_phase_surface_evidence_report(
+            cast(Any, {**base, "diagnostics": object()})
+        )
+
+
 def test_frontend_phase_surface_keeps_valid_typed_metadata() -> None:
     surface = _surface()
     assert surface.authority_path == ("source_text", "ClauseAST")

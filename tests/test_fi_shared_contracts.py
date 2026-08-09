@@ -1504,6 +1504,42 @@ def test_payload_elaboration_projection_has_shared_report_read_model() -> None:
     }
 
 
+def test_payload_elaboration_projection_rejects_malformed_binding_rows() -> None:
+    with pytest.raises(
+        TypeError,
+        match=r"PayloadElaboration.slot_binding_report\.bindings\[1\].*mapping",
+    ):
+        payload_elaboration_evidence_report(
+            cast(
+                Any,
+                {
+                    "result_id": "fi:demo:payload",
+                    "jurisdiction": "fi",
+                    "owner_phase": "payload_elaboration",
+                    "slot_binding_report": {
+                        "bindings": [{"binding_id": "binding-1"}, object()],
+                    },
+                },
+            )
+        )
+
+    with pytest.raises(
+        TypeError,
+        match="PayloadElaboration.slot_binding_report.bindings.*list/tuple",
+    ):
+        payload_elaboration_evidence_report(
+            cast(
+                Any,
+                {
+                    "result_id": "fi:demo:payload",
+                    "jurisdiction": "fi",
+                    "owner_phase": "payload_elaboration",
+                    "slot_binding_report": {"bindings": object()},
+                },
+            )
+        )
+
+
 def test_payload_elaboration_carriers_reject_untyped_direct_metadata() -> None:
     completeness = PayloadCompletenessWitness(kind="complete", reasons=("exact",))
     with pytest.raises(TypeError, match="kind.*string"):

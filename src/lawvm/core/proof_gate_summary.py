@@ -8,9 +8,10 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Any, Mapping, cast
+from typing import Any, Mapping
 
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import require_mapping_rows
 from lawvm.core.temporal_resolution import (
     TEMPORAL_FUTURE_EFFECTIVE_DATE,
     TEMPORAL_UNKNOWN_EFFECTIVE_DATE,
@@ -651,26 +652,17 @@ def _count_values(values: Any) -> dict[str, int]:
 
 
 def _mapping_rows(value: object, *, field_name: str) -> tuple[dict[str, Any], ...]:
-    """Normalize one projection row collection without silently dropping input.
+    """Normalize one projection row collection without dropping input."""
 
-    Proof-gate accounting is a conservation surface: an unsupported row must
-    remain visible as a named boundary failure rather than disappearing from
-    the aggregate and making an open gate look closed.
-    """
-
-    subject = f"ProofGateSummary.{field_name}"
-    if value is None:
-        return ()
-    if isinstance(value, Mapping):
-        return (dict(cast(Mapping[str, Any], value)),)
-    if not isinstance(value, (list, tuple)):
-        raise TypeError(f"{subject} must be a mapping or list/tuple of mappings")
-    rows: list[dict[str, Any]] = []
-    for index, row in enumerate(value):
-        if not isinstance(row, Mapping):
-            raise TypeError(f"{subject}[{index}] must be a mapping")
-        rows.append(dict(cast(Mapping[str, Any], row)))
-    return tuple(rows)
+    return tuple(
+        dict(row)
+        for row in require_mapping_rows(
+            value,
+            owner="ProofGateSummary",
+            field_name=field_name,
+            allow_single_mapping=True,
+        )
+    )
 
 
 def _sequence(value: Any) -> tuple[Any, ...]:
