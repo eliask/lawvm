@@ -21960,6 +21960,55 @@ def test_item_insert_does_not_upsert_occupied_letter_suffix_slot() -> None:
     assert pathologies[0].detail["occupied_item_label"] == "1a"
 
 
+def test_item_insert_accepts_exact_equivalent_occupied_slot_as_typed_noop() -> None:
+    sec = _sec("5", _sub("1", _para("4a", "Already inserted payload.")))
+    body = _body(sec)
+    state = _make_state(body)
+    sec_path = [("section", "5")]
+    subsecs = [c for c in sec.children if c.kind == IRNodeKind.SUBSECTION]
+    amend_para = _para("4a", "Already inserted payload.")
+    amend_sub = _sub("1", amend_para)
+    muutos_ir = _sec("5", amend_sub)
+    op = _op(op_type=OpType.INSERT, target_section="5", target_paragraph=1, target_item="4a")
+    pathologies: list[SourcePathology] = []
+
+    result = _apply_item_insert(
+        state,
+        op,
+        sec_path,
+        sec,
+        subsecs,
+        amend_sub,
+        muutos_ir,
+        "5 § 1 mom 4a k insert",
+        source_pathologies_out=pathologies,
+    )
+
+    assert result is state
+    assert irnode_to_text(result.ir) == irnode_to_text(state.ir)
+    assert [pathology.code for pathology in pathologies] == ["ITEM_TARGET_SLOT_OCCUPIED"]
+    assert pathologies[0].detail["resolution_rule_id"] == (
+        "fi.item_insert.occupied_equivalent_payload_noop.v1"
+    )
+    strict_pathologies: list[SourcePathology] = []
+    strict_result = _apply_item_insert(
+        state,
+        op,
+        sec_path,
+        sec,
+        subsecs,
+        amend_sub,
+        muutos_ir,
+        "5 § 1 mom 4a k insert",
+        source_pathologies_out=strict_pathologies,
+        strict_profile=default_finland_strict_profile(),
+    )
+    assert strict_result is None
+    assert strict_pathologies[0].detail["resolution_rule_id"] == (
+        "fi.item_insert.occupied_equivalent_payload_noop.v1"
+    )
+
+
 def test_item_insert_compound_insert_emits_pathology() -> None:
     sec = _sec("5", _sub("1", _para("1", "Existing slot.")))
     body = _body(sec)

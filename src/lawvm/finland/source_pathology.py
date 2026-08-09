@@ -580,8 +580,19 @@ def build_item_target_slot_occupied_pathology(
     occupied_item_label: str,
     live_has_paragraphs: bool,
     amend_has_paragraphs: bool,
+    resolution_rule_id: str | None = None,
 ) -> SourcePathology:
     """Build a typed source-pathology record for an occupied item slot collision."""
+    detail = {
+        "target_section": target_section,
+        "target_paragraph": target_paragraph,
+        "target_item": target_item,
+        "occupied_item_label": occupied_item_label,
+        "live_has_paragraphs": live_has_paragraphs,
+        "amend_has_paragraphs": amend_has_paragraphs,
+    }
+    if resolution_rule_id is not None:
+        detail["resolution_rule_id"] = resolution_rule_id
     return SourcePathology.from_scope(
         code="ITEM_TARGET_SLOT_OCCUPIED",
         message=(
@@ -591,14 +602,7 @@ def build_item_target_slot_occupied_pathology(
         source_statute=source_statute,
         target_unit_kind="section",
         target_label=f"{target_section} § {target_paragraph} mom {target_item} kohta",
-        detail={
-            "target_section": target_section,
-            "target_paragraph": target_paragraph,
-            "target_item": target_item,
-            "occupied_item_label": occupied_item_label,
-            "live_has_paragraphs": live_has_paragraphs,
-            "amend_has_paragraphs": amend_has_paragraphs,
-        },
+        detail=detail,
     )
 
 

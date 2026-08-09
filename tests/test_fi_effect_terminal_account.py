@@ -303,6 +303,44 @@ def test_fi_sv_effect_terminal_account_consumes_typed_relabel_skip_as_noop() -> 
     assert rows[0].status is FiSvEffectTerminalStatus.DECLARED_NOOP
 
 
+def test_sv_replay_repeated_equivalent_item_insert_is_audited_noop() -> None:
+    """Real FI/SV witness: 1989/661 repeats item 4a from 1988/1248."""
+    from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
+    from lawvm.finland.expression_lane import FinlandExpressionLane
+    from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
+
+    failed_ops = []
+    replay = replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="1968/360",
+            mode="official_consolidation",
+            quiet=True,
+            build_full_products=True,
+            include_attachment_supplements=False,
+            oracle_selector=ConsolidatedArtifactSelector.exact_embedded_version("20260023"),
+            expression_lane=FinlandExpressionLane.fi_johtolause_sv_body(),
+        ),
+        sinks=ReplayXmlSinks(failed_ops_out=failed_ops),
+    )
+
+    row = next(
+        row
+        for row in replay.products.fi_sv_effect_terminal_account
+        if row.source_statute == "1989/661" and row.op_id == "op_20"
+    )
+    assert row.status is FiSvEffectTerminalStatus.DECLARED_NOOP
+    assert str(row.target_address) == "chapter:2/section:8/subsection:1/item:4a"
+    assert not [op for op in failed_ops if getattr(op, "amendment_id", "") == "1989/661"]
+    assert any(
+        finding.source_statute == "1989/661"
+        and finding.detail.get("code") == "ITEM_TARGET_SLOT_OCCUPIED"
+        and finding.detail.get("resolution_rule_id")
+        == "fi.item_insert.occupied_equivalent_payload_noop.v1"
+        for finding in replay.findings
+    )
+
+
 def test_canonical_structural_address_preserves_typed_address_metadata() -> None:
     address = LegalAddress(
         path=(

@@ -46,6 +46,7 @@ from lxml import etree
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.consolidated_store import pin_selection_as_of
 from lawvm.finland.corpus import get_ground_truth, get_ground_truth_bytes, get_ground_truth_tree
+from lawvm.finland.helpers import canonical_structural_label
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_timeline_diagnostics import (
     fi_bench_timeline_invariants_enabled,
@@ -778,6 +779,7 @@ def _normalize(t: str) -> str:
 
 
 _CLEAN_RE = re.compile(r"[^a-z0-9äöå]")
+_BENCH_ADDRESS_TOKEN_RE = re.compile(r"^(?P<kind>[A-Za-z]+):(?P<label>.*)$")
 
 
 def _clean(t: str) -> str:
@@ -1160,6 +1162,138 @@ def _merge_sv_attribution_diagnostics(
     return merged
 
 
+_BENCH_ADDRESS_PATH_KINDS = frozenset(
+    {"part", "chapter", "section", "subsection", "item", "subitem"}
+)
+
+
+def _terminal_target_path(address: object) -> tuple[tuple[str, str], ...]:
+    """Return the canonical section-descendant path owned by a terminal row.
+
+    Terminal-account rows carry typed ``LegalAddress`` objects.  The benchmark
+    uses only their section-and-descendant suffix for event attribution; part
+    and chapter are already resolved by the section join immediately above the
+    comparison loop.  Source-shaped labels therefore never become output
+    coordinates here.
+    """
+    raw_path = getattr(address, "path", ())
+    if not isinstance(raw_path, (tuple, list)):
+        return ()
+    started = False
+    result: list[tuple[str, str]] = []
+    for raw_step in raw_path:
+        if not isinstance(raw_step, (tuple, list)) or len(raw_step) != 2:
+            continue
+        kind = str(raw_step[0]).strip().lower()
+        label = str(raw_step[1]).strip()
+        if kind not in _BENCH_ADDRESS_PATH_KINDS:
+            continue
+        if kind == "section":
+            started = True
+        if not started:
+            continue
+        if kind in {"part", "chapter", "section"}:
+            label = canonical_structural_label(kind, label)
+        result.append((kind, label))
+    return tuple(result)
+
+
+def _event_target_path(event: Mapping[str, object]) -> tuple[tuple[str, str], ...]:
+    """Read the already-typed semantic path carried by one diff event."""
+    raw_path: object = event.get("semantic_path")
+    if raw_path is None:
+        raw_path = event.get("semantic_path_parts")
+    to_tokens = getattr(raw_path, "to_tokens", None)
+    if callable(to_tokens):
+        raw_path = to_tokens()
+    if isinstance(raw_path, str):
+        raw_path = tuple(part for part in raw_path.split("/") if part)
+    if not isinstance(raw_path, (tuple, list)):
+        return ()
+    result: list[tuple[str, str]] = []
+    started = False
+    for raw_token in raw_path:
+        if isinstance(raw_token, Mapping):
+            token_mapping = cast(Mapping[str, object], raw_token)
+            kind = str(token_mapping.get("kind") or "").strip().lower()
+            label = str(token_mapping.get("label") or "").strip()
+        else:
+            match = _BENCH_ADDRESS_TOKEN_RE.match(str(raw_token).strip())
+            if match is None:
+                continue
+            kind = match.group("kind").lower()
+            label = match.group("label").strip()
+        if kind not in _BENCH_ADDRESS_PATH_KINDS:
+            continue
+        if kind == "section":
+            started = True
+        if not started:
+            continue
+        if kind in {"part", "chapter", "section"}:
+            label = canonical_structural_label(kind, label)
+        result.append((kind, label))
+    return tuple(result)
+
+
+def _terminal_rows_for_event(
+    section_rows: tuple[object, ...], event: Mapping[str, object]
+) -> tuple[object, ...]:
+    """Join only terminal rows whose target is an ancestor of this event.
+
+    The old section-wide join let one blocked historical operation explain
+    every wording event in a section.  Ancestor-prefix matching preserves
+    legitimate section/subsection effects while preventing an item-level
+    residual from contaminating its siblings.  Ambiguous or mixed statuses are
+    handled by the evidence selector below rather than by a guessed winner.
+    """
+    event_path = _event_target_path(event)
+    if not event_path:
+        return ()
+    return tuple(
+        row
+        for row in section_rows
+        if (
+            target_path := _terminal_target_path(getattr(row, "target_address", None))
+        )
+        and len(target_path) <= len(event_path)
+        and event_path[: len(target_path)] == target_path
+    )
+
+
+def _terminal_evidence_for_event_rows(rows: tuple[object, ...]) -> dict[str, str]:
+    """Build comparison evidence only when the event join has one status."""
+    if not rows:
+        return {}
+    statuses = {
+        str(getattr(getattr(row, "status", None), "value", getattr(row, "status", "")))
+        for row in rows
+    }
+    statuses.discard("")
+    if len(statuses) != 1:
+        # A mixed applied/blocked history is real residual evidence, but no
+        # single row owns this event.  Keep the attribution UNCLASSIFIED rather
+        # than letting priority or iteration order mint a legal explanation.
+        return {}
+    status = next(iter(statuses))
+    return {
+        "fi_effect_occurrence_id": "|".join(
+            sorted({str(getattr(row, "op_id", "")) for row in rows if str(getattr(row, "op_id", ""))})
+        ),
+        "sv_source_manifestation_id": "|".join(
+            sorted(
+                {
+                    str(getattr(row, "source_statute", ""))
+                    for row in rows
+                    if str(getattr(row, "source_statute", ""))
+                }
+            )
+        ),
+        "sv_target_binding_status": "blocked" if "TARGET_BINDING" in status else "proved",
+        "sv_payload_binding_status": "blocked" if "PAYLOAD" in status else "proved",
+        "operation_terminal_status": status,
+    }
+
+
 def _semantic_section_score(
     sid: str, master: Any, *, text_scores: bool, lang: str = "fi"
 ) -> _BenchSemanticScore:
@@ -1313,52 +1447,10 @@ def _semantic_section_score(
                 matched.append(row)
         return tuple(matched)
 
-    def terminal_evidence(section_key: str) -> dict[str, str]:
-        rows = terminal_rows_for_section(section_key)
-        if not rows:
-            return {}
-        # A blocked occurrence is the load-bearing residual for this comparison
-        # slot.  If several typed rows join the same section, choose the most
-        # specific blocking status; otherwise retain the exact applied status.
-        priorities = {
-            "BLOCKED_PAYLOAD_MISSING": 70,
-            "BLOCKED_PAYLOAD_AMBIGUOUS": 65,
-            "BLOCKED_TARGET_BINDING_MISSING": 60,
-            "BLOCKED_TARGET_BINDING_AMBIGUOUS": 60,
-            "TEMPORAL_BINDING_UNRESOLVED": 55,
-            "BLOCKED_SV_SOURCE_MISSING": 50,
-            "SOURCE_EXPRESSION_CONTRADICTION": 45,
-            "UNSUPPORTED_OPERATION_FAMILY": 40,
-            "APPLIED_WITH_EXACT_SV_PAYLOAD": 10,
-            "APPLIED_PAYLOAD_FREE": 10,
-            "DECLARED_NOOP": 5,
-        }
-        ranked = sorted(
-            rows,
-            key=lambda row: priorities.get(str(row.status.value), 0),
-            reverse=True,
+    def terminal_evidence(section_key: str, event: Mapping[str, object]) -> dict[str, str]:
+        return _terminal_evidence_for_event_rows(
+            _terminal_rows_for_event(terminal_rows_for_section(section_key), event)
         )
-        winner = ranked[0]
-        status = str(winner.status.value)
-        return {
-            "fi_effect_occurrence_id": "|".join(
-                sorted({str(row.op_id) for row in rows if str(row.op_id)})
-            ),
-            "sv_source_manifestation_id": "|".join(
-                sorted({str(row.source_statute) for row in rows if str(row.source_statute)})
-            ),
-            "sv_target_binding_status": (
-                "blocked"
-                if "TARGET_BINDING" in status
-                else "proved"
-            ),
-            "sv_payload_binding_status": (
-                "blocked"
-                if "PAYLOAD" in status
-                else "proved"
-            ),
-            "operation_terminal_status": status,
-        }
 
     for key in section_keys:
         replay_node = replay_sections.get(key)
@@ -1399,26 +1491,29 @@ def _semantic_section_score(
                 raw_status = OracleCommensurabilityStatus(
                     getattr(raw_status, "value", raw_status)
                 )
-            attribution_rows = attribute_sv_difference_events(
-                evidence=SvDifferenceEvidence(
-                    work_id=sid,
-                    address=key,
-                    observed_sv_comparison_state=(
-                        getattr(commensurability, "observed_manifestation_id", "")
-                        if commensurability is not None
-                        else ""
+            for event in events:
+                if not isinstance(event, Mapping):
+                    continue
+                attribution_rows = attribute_sv_difference_events(
+                    evidence=SvDifferenceEvidence(
+                        work_id=sid,
+                        address=key,
+                        observed_sv_comparison_state=(
+                            getattr(commensurability, "observed_manifestation_id", "")
+                            if commensurability is not None
+                            else ""
+                        ),
+                        oracle_commensurability=raw_status,
+                        exact_text_relayout=bool(sd.get("exact_text_relayout")),
+                        **terminal_evidence(key, event),
                     ),
-                    oracle_commensurability=raw_status,
-                    exact_text_relayout=bool(sd.get("exact_text_relayout")),
-                    **terminal_evidence(key),
-                ),
-                events=events,
-            )
-            for row in attribution_rows:
-                cause = row.cause.value
-                sv_attribution_cause_counts[cause] += 1
-                sv_attribution_raw_edit_mass[cause] += row.raw_edit_mass
-                sv_attribution_cnf_edit_mass[cause] += row.cnf_edit_mass
+                    events=(event,),
+                )
+                for row in attribution_rows:
+                    cause = row.cause.value
+                    sv_attribution_cause_counts[cause] += 1
+                    sv_attribution_raw_edit_mass[cause] += row.raw_edit_mass
+                    sv_attribution_cnf_edit_mass[cause] += row.cnf_edit_mass
         has_diff = (
             bool(events)
             or bool(sd.get("structural", 0))

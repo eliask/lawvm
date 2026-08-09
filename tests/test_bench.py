@@ -23,6 +23,52 @@ class _DummyReplay:
         return "foo"
 
 
+def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
+    blocked_item = SimpleNamespace(
+        op_id="blocked-item",
+        source_statute="1989/661",
+        status=SimpleNamespace(value="BLOCKED_TARGET_BINDING_MISSING"),
+        target_address=LegalAddress(
+            path=(
+                ("chapter", "7"),
+                ("section", "4"),
+                ("subsection", "1"),
+                ("item", "1"),
+            )
+        ),
+    )
+    applied_item = SimpleNamespace(
+        op_id="applied-item",
+        source_statute="1988/1248",
+        status=SimpleNamespace(value="APPLIED_WITH_EXACT_SV_PAYLOAD"),
+        target_address=LegalAddress(
+            path=(
+                ("chapter", "7"),
+                ("section", "4"),
+                ("subsection", "1"),
+                ("item", "2"),
+            )
+        ),
+    )
+    rows = (blocked_item, applied_item)
+
+    item_event = {
+        "semantic_path": ["chapter:7kap", "section:4", "subsection:1", "item:1"]
+    }
+    assert bench._terminal_rows_for_event(rows, item_event) == (blocked_item,)
+    evidence = bench._terminal_evidence_for_event_rows(
+        bench._terminal_rows_for_event(rows, item_event)
+    )
+    assert evidence["operation_terminal_status"] == "BLOCKED_TARGET_BINDING_MISSING"
+    assert evidence["fi_effect_occurrence_id"] == "blocked-item"
+
+    # A parent event has no child target owner; a mixed history never gets a
+    # priority-selected winner that would smear one operation across siblings.
+    parent_event = {"semantic_path": ["chapter:7kap", "section:4"]}
+    assert bench._terminal_rows_for_event(rows, parent_event) == ()
+    assert bench._terminal_evidence_for_event_rows((blocked_item, applied_item)) == {}
+
+
 def test_bench_comparison_text_prefers_materialized_pit_ir() -> None:
     fold_ir = IRNode(kind=IRNodeKind.BODY, children=(IRNode(kind=IRNodeKind.CONTENT, text="expired"),))
     materialized_ir = IRNode(kind=IRNodeKind.BODY, children=(IRNode(kind=IRNodeKind.CONTENT, text="live"),))
