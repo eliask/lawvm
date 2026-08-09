@@ -217,6 +217,36 @@ def test_adjudication_record_requires_top_level_phase() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("record", "message"),
+    (
+        (
+            {
+                "kind": 17,
+                "blocking": False,
+                "phase": "replay",
+                "detail": {},
+            },
+            "AdjudicationEvidence.kind must be a string",
+        ),
+        (
+            {
+                "kind": "text_duplication_warning",
+                "blocking": False,
+                "phase": "replay",
+                "detail": {"rule_id": 17},
+            },
+            "AdjudicationEvidence.rule_id must be a string",
+        ),
+    ),
+)
+def test_adjudication_mapping_rejects_untyped_text_fields(
+    record: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(TypeError, match=message):
+        adjudication_record_diagnostic_detail(record)
+
+
 def test_blocking_finding_without_blocking_disposition_fails_loud() -> None:
     with pytest.raises(ValueError, match="must carry a blocking disposition"):
         adjudication_record_diagnostic_detail(
