@@ -630,7 +630,8 @@ PLAW_METADATA_SCOPE_CONFLICT_RULE_ID = "us_amend_plaw_metadata_scope_conflict"
 # scope carrier also covers a direct singular operand (``amending subsection
 # (b)`` / ``redesignating subsection (c)``) when the converter's href stops at
 # the enclosing section; the operand is still source-owned scope, not a live-tree
-# search.
+# search.  It also covers a singular child qualified by the inherited parent
+# (``Subsection (e) of such section, as redesignated by subsection (b)(2)``).
 RULE_EXPLICIT_SUBUNIT_SCOPE = "us_amend_target_explicit_subunit_scope"
 
 # A text-replace instruction whose enacted text says "each place it appears" /
@@ -2219,6 +2220,17 @@ _ANY_SUBUNIT_ANCHOR_RE = re.compile(
 # match; those are operand lists owned by the redesignation/strike parsers.
 _EXPLICIT_SUBUNIT_KINDS = frozenset(_USC_LEVELS)
 
+# A singular child may be named relative to an inherited section after a
+# redesignation clause: ``Subsection (e) of such section, as redesignated by
+# subsection (b)(2), is amended``.  The lineage citation is evidence about the
+# parent's history, not another target level.  Keep the suffix recognizer
+# narrow so arbitrary prose cannot be stripped from a scope chapeau.
+_EXPLICIT_SCOPE_REDESIGNATION_SUFFIX_RE = compile_classifier_regex(
+    r", as (?:so )?redesignated by [^,;]+(?:,|$)",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.explicit_scope_redesignation_suffix",
+)
+
 
 @dataclass(frozen=True, slots=True)
 class _ExplicitSubunitScope:
@@ -2251,7 +2263,63 @@ def _parse_explicit_subunit_scope(raw_text: str) -> _ExplicitSubunitScope | None
     if marker <= 0:
         return None
     chain = normalized[:marker].strip()
-    parts = tuple(chain.casefold().split(" of "))
+    # Converter-flattened units may prepend a local catchline before the
+    # operative scope (``Modifications ... .—Subsection (e) ...``).  Admit only
+    # the typed structural noun immediately after a dash; arbitrary prose is
+    # never allowed to become a target by searching for a later word.
+    lower_chain = chain.casefold()
+    candidate_starts = [
+        position
+        for kind in _EXPLICIT_SUBUNIT_KINDS
+        for position in (lower_chain.find(f"{kind} ("),)
+        if position > 0
+    ]
+    for candidate_start in sorted(candidate_starts):
+        preceding = chain[:candidate_start].rstrip()
+        if preceding and preceding[-1] in "—–-":
+            chain = chain[candidate_start:]
+            break
+    lineage_match = _EXPLICIT_SCOPE_REDESIGNATION_SUFFIX_RE.search(chain)
+    if lineage_match is not None:
+        lineage_suffix = chain[lineage_match.start() :]
+        lineage_lower = lineage_suffix.casefold()
+        prefix = ", as so redesignated by "
+        if lineage_lower.startswith(prefix):
+            citation = lineage_suffix[len(prefix) :].strip().rstrip(",").rstrip()
+        else:
+            prefix = ", as redesignated by "
+            if not lineage_lower.startswith(prefix):
+                return None
+            citation = lineage_suffix[len(prefix) :].strip().rstrip(",").rstrip()
+        citation_fields = citation.split()
+        if len(citation_fields) != 2:
+            return None
+        citation_kind, citation_labels = citation_fields
+        if citation_kind.casefold() not in _EXPLICIT_SUBUNIT_KINDS:
+            return None
+        cursor = 0
+        while cursor < len(citation_labels):
+            if citation_labels[cursor] != "(":
+                return None
+            close = citation_labels.find(")", cursor + 1)
+            if close <= cursor + 1:
+                return None
+            if not citation_labels[cursor + 1 : close].isalnum():
+                return None
+            cursor = close + 1
+        chain = chain[: lineage_match.start()].rstrip()
+    parts_list = list(chain.casefold().split(" of "))
+    # ``such section`` is a typed alias for the inherited section target, not a
+    # structural level that LegalAddress should materialize.  It is accepted
+    # only as the terminal parent phrase; an alias in any other position remains
+    # unresolved rather than widening the scope.
+    if parts_list and parts_list[-1].strip() == "such section":
+        parts_list.pop()
+        if not parts_list:
+            return None
+    if any(part.strip() == "such section" for part in parts_list):
+        return None
+    parts = tuple(parts_list)
     if not parts or len(parts) > len(_USC_LEVELS):
         return None
     pieces_list: list[tuple[str, str]] = []

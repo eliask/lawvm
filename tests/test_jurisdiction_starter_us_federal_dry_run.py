@@ -39,6 +39,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_AFTER_CONTAINER_HEADING,
     RULE_INSERT_AFTER_SECTION_HEADING,
     RULE_INSERT_END_PUNCT,
+    RULE_EXPLICIT_SUBUNIT_SCOPE,
     RULE_RELATIVE_SIBLING_TITLE_SCOPE,
     RULE_STRIKE_INSERT_CONTEXTUAL,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
@@ -2594,7 +2595,9 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
 
     archive = open_us_federal_farchive(readonly=True)
     try:
+        pl11781 = read_plaw_locator(archive, plaw_locator(117, 81))
         pl117263 = read_plaw_locator(archive, plaw_locator(117, 263))
+        assert pl11781 is not None
         assert pl117263 is not None
         locators = derive_window_law_locators(
             archive, title=10, before_year=2020, after_year=2022
@@ -2609,6 +2612,33 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
         )
     finally:
         archive.close()
+
+    # PL 117-81 §351(c) is the real ``Subsection (e) of such section, as
+    # redesignated by subsection (b)(2)`` witness.  The source's section-level
+    # href is refined by the typed singular scope; the lineage qualifier must
+    # not leave a whole-section REPLACE candidate behind.
+    lowered_351 = lower_plaw_amendatory(
+        pl11781,
+        statute_id="PL 117-81",
+        enacted="2021-12-27",
+        proof_title="10",
+    )
+    c351 = next(
+        instruction
+        for instruction in lowered_351.instructions
+        if instruction.instruction_id.endswith("/s351/c")
+    )
+    assert c351.target_address == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2926"),
+            ("subsection", "e"),
+        )
+    )
+    assert c351.operation is not None
+    assert c351.operation.target == c351.target_address
+    assert c351.operation.action is StructuralAction.REPLACE
+    assert RULE_EXPLICIT_SUBUNIT_SCOPE in c351.operation.provenance_tags
 
     # The same real source artifact is inspected at the lowering waist: the
     # section-level href is refined by each singular operand exactly once, while
@@ -2645,6 +2675,19 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
     # The remaining residual is the source/oracle curly-apostrophe editorial
     # difference; the structural chain itself now agrees under the projection.
     assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+
+    # §2926 no longer refuses the c/whole-section candidate as an absent
+    # ancestor.  Its remaining source-truncated payload is an honest
+    # oracle-suspect residual, not a target-resolution failure.
+    section_2926 = {item.section_key: item for item in report.rows}["10:2926"]
+    assert section_2926.row_status == USDryRunRowStatus.RESIDUAL
+    assert section_2926.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert section_2926.rule_id == US_DRY_RUN_RESIDUAL_SOURCE_TRUNCATED_PAYLOAD_RULE_ID
+    assert not any(
+        refusal.rule_id == US_DRY_RUN_RESIDUAL_TARGET_ANCESTOR_ABSENT_IN_SOURCE_TREE_RULE_ID
+        and "s351/c" in refusal.op_id
+        for refusal in report.refusals
+    )
 
     # Real-corpus heading-placement witnesses from PL 117-81 §716(a)(2) and
     # §215(a): §1110 receives the new subsection at the body start, while §4121 is

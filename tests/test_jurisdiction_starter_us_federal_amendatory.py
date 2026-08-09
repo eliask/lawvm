@@ -842,6 +842,60 @@ def test_explicit_singular_subunit_scope_refines_inherited_target_and_is_witness
     assert RULE_EXPLICIT_SUBUNIT_SCOPE in instr.operation.provenance_tags
 
 
+def test_redesignated_such_section_scope_refines_inherited_target() -> None:
+    # Real-corpus witness: PL 117-81 §351(c) says ``Subsection (e) of such
+    # section, as redesignated by subsection (b)(2), is amended``.  The
+    # converter exposes the enclosing section href on the parent instruction;
+    # the lineage clause qualifies the parent but does not authorize a
+    # whole-section replacement.  Preserve the singular subsection target.
+    body = (
+        '<section identifier="/us/pl/117/900/dA/tIII/stE/s351">'
+        '<num value="351">SEC. 351. </num>'
+        '<subsection identifier="/us/pl/117/900/dA/tIII/stE/s351/a" role="instruction">'
+        '<num value="a">(a) </num>'
+        '<chapeau><ref href="/us/usc/t10/s2926">Section 2926 of title 10, '
+        'United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction>—</chapeau>'
+        '<subsection identifier="/us/pl/117/900/dA/tIII/stE/s351/a/c" role="instruction">'
+        '<num value="c">(c) </num>'
+        '<heading>Modifications to Operational Energy Strategy.—</heading>'
+        '<content>Subsection (e) of such section, as redesignated by subsection '
+        '(b)(2), <amendingAction type="amend">is amended</amendingAction> to read '
+        'as follows: <quotedContent><subsection><num value="e">“(e) </num>'
+        '<content>New operational energy policy.</content></subsection>'
+        '</quotedContent></content>'
+        '</subsection></subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instr = report.instructions[0]
+
+    expected = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2926"),
+            ("subsection", "e"),
+        )
+    )
+    assert instr.target_address == expected
+    assert instr.operation is not None
+    assert instr.operation.action is StructuralAction.REPLACE
+    assert instr.operation.target == expected
+    assert RULE_EXPLICIT_SUBUNIT_SCOPE in instr.operation.provenance_tags
+
+
+def test_explicit_scope_does_not_strip_unowned_amendment_lineage() -> None:
+    # ``as amended by`` is not the narrow redesignation qualifier owned by this
+    # scope parser.  Keep the phrase unresolved rather than treating arbitrary
+    # historical prose as permission to refine a target.
+    assert (
+        us_amendatory._parse_explicit_subunit_scope(
+            "Subsection (e) of such section, as amended by subsection (b), "
+            "is amended"
+        )
+        is None
+    )
+
+
 def test_plural_subunit_operand_is_not_promoted_to_explicit_target_scope():
     # Negative control: plural operands belong to the redesignation/strike
     # recognizers.  They must not be collapsed to the first paragraph as a target
