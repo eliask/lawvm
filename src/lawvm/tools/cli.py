@@ -14031,6 +14031,32 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         ),
     )
 
+    # --- export-statute-family ---
+    export_family_p = sub.add_parser(
+        "export-statute-family",
+        help="join explicitly witnessed successor segments into a viewer projection",
+        description=(
+            "Build statute-family.v1 from independently exported transition graphs and "
+            "a reviewed successor-edge JSONL. Amendment-parent indexes and repeal "
+            "candidates are not family authority."
+        ),
+    )
+    export_family_p.add_argument("--family-id", required=True, metavar="ID")
+    export_family_p.add_argument(
+        "--segment",
+        action="append",
+        required=True,
+        metavar="WORK_ID=PATH",
+        help="transition-graph.v1 segment; repeat once per segment",
+    )
+    export_family_p.add_argument(
+        "--successor-edges",
+        required=True,
+        metavar="JSONL",
+        help="explicit witnessed successor-edge JSONL",
+    )
+    export_family_p.add_argument("--out", required=True, metavar="PATH")
+
     # --- export-markdown-git ---
     export_md_git_p = sub.add_parser(
         "export-markdown-git",
@@ -14728,6 +14754,7 @@ def _main_impl() -> None:
     # reject them.
     if args.command not in (
         "export-transition-graph",
+        "export-statute-family",
         "export-markdown-git",
         "certificate-bundle",
         "pack-work",
@@ -16405,6 +16432,16 @@ def _main_impl() -> None:
         from lawvm.tools.export_transition_graph import main as export_transition_graph_main
 
         export_transition_graph_main(args)
+
+    elif args.command == "export-statute-family":
+        from lawvm.tools.export_statute_family import export_statute_family, parse_segment_spec
+
+        export_statute_family(
+            family_id=args.family_id,
+            segment_specs=tuple(parse_segment_spec(value) for value in args.segment),
+            edge_path=args.successor_edges,
+            out_path=args.out,
+        )
 
     elif args.command == "export-markdown-git":
         from lawvm.tools.export_markdown_git import main as export_markdown_git_main

@@ -676,6 +676,21 @@ def test_exports_routes(client) -> None:
     assert resp.json()["code"] == "LAWVM_WORK_NOT_FOUND"
 
 
+def test_export_catalog_cors_is_explicit_and_read_only() -> None:
+    from fastapi.middleware.cors import CORSMiddleware
+
+    origin = "http://127.0.0.1:8000"
+    app = create_app(_FakeService(), cors_origins=(origin,))
+    middleware = next(item for item in app.user_middleware if item.cls is CORSMiddleware)
+    assert middleware.kwargs["allow_origins"] == [origin]
+    assert middleware.kwargs["allow_methods"] == ["GET", "OPTIONS"]
+    assert middleware.kwargs["allow_headers"] == ["X-LawVM-Release-Id"]
+    assert middleware.kwargs["expose_headers"] == ["ETag", "X-LawVM-Release-Id"]
+
+    default_app = create_app(_FakeService())
+    assert all(item.cls is not CORSMiddleware for item in default_app.user_middleware)
+
+
 # ---------------------------------------------------------------------------
 # Decision-driven (CONSULT_QUERIES.md) behaviors
 # ---------------------------------------------------------------------------

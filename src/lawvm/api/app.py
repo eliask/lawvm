@@ -106,7 +106,11 @@ def _batch_item_from_dict(item: dict[str, Any]) -> BatchItem:
     return BatchItem(key=key, op=op, query=query)
 
 
-def create_app(service: LawVMService | None = None):
+def create_app(
+    service: LawVMService | None = None,
+    *,
+    cors_origins: tuple[str, ...] = (),
+):
     """Build the FastAPI app over a service instance (defaults to LocalService)."""
     _require_fastapi()
     from fastapi import FastAPI, Request
@@ -123,6 +127,22 @@ def create_app(service: LawVMService | None = None):
             "Not legal information; every response is pinned to a release."
         ),
     )
+
+    # The browser timeline can consume the read-only export catalog and SQLite
+    # download routes directly.  CORS stays opt-in: deployments which serve the
+    # viewer from another origin name that origin explicitly, while the default
+    # API surface remains same-origin only.  Only GET/OPTIONS and the release
+    # pin header needed by that projection lane are admitted.
+    if cors_origins:
+        from fastapi.middleware.cors import CORSMiddleware
+
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=list(cors_origins),
+            allow_methods=["GET", "OPTIONS"],
+            allow_headers=["X-LawVM-Release-Id"],
+            expose_headers=["ETag", "X-LawVM-Release-Id"],
+        )
 
     def _request_id(request: Request) -> str:
         return str(request.headers.get("x-request-id") or uuid.uuid4().hex[:16])
@@ -761,6 +781,15 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--runtime-cache-size", type=int, default=50)
     parser.add_argument("--pit-cache-size", type=int, default=50)
+    parser.add_argument(
+        "--cors-origin",
+        action="append",
+        default=[],
+        help=(
+            "browser origin allowed to read API exports (repeatable; "
+            "for example http://127.0.0.1:8000)"
+        ),
+    )
     args = parser.parse_args(argv)
 
     config = LocalServiceConfig(
@@ -769,5 +798,5 @@ def main(argv: list[str] | None = None) -> None:
         pit_cache_size=args.pit_cache_size,
     )
     service = LocalService(config)
-    app = create_app(service)
+    app = create_app(service, cors_origins=tuple(args.cors_origin))
     uvicorn.run(app, host=args.host, port=args.port)

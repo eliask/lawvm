@@ -1511,6 +1511,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_certificate_stage_roots.py",
         "test_fi_export_sql.py",
         "test_fi_export_transition_graph.py",
+        "test_statute_family.py",
         "test_graph_export.py",
         "test_markdown_git_export.py",
         "test_export_markdown_git_safe_path.py",
@@ -1865,6 +1866,14 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/audit_fi_document_invariants.py": ("core_compile_projection",),
     # The viewer manifest is a re-derivable projection surface, not legal state.
     "viewer/statute-timeline-manifest.json": ("api", "core_compile_projection"),
+    # The statute timeline viewer consumes the read-only export catalog and
+    # transition-graph projection; keep its JS/i18n/CSS/docs/smoke lane on the
+    # same bounded API shard so a viewer change cannot bypass its contract.
+    "viewer/statute-timeline.js": ("api",),
+    "viewer/statute-timeline.i18n.js": ("api",),
+    "viewer/statute-timeline.css": ("api",),
+    "viewer/README.md": ("api",),
+    "viewer/test/viewer_smoke.py": ("api",),
 }
 TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
     # Finnish source-document invariant audit owns the projection test seam;
@@ -2143,6 +2152,7 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/_parallel_corpus.py",
         "src/lawvm/tools/_worker_pool.py",
         "src/lawvm/tools/corpus_sweep.py",
+        "src/lawvm/tools/export_statute_family.py",
         "src/lawvm/tools/rebuild_indexes.py",
     ),
     ("uk", "tools_cli_debug"): (

@@ -10,22 +10,121 @@ run it manually after any viewer change.
 
 from typing_extensions import override
 import glob
+import hashlib
 import importlib
+import json
 import os
 import sys
 import threading
+import urllib.parse
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 sync_playwright = importlib.import_module("playwright.sync_api").sync_playwright
 
 VIEWER_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+API_DB_NAME = "301-2004.db"
+API_DB_PATH = os.path.join(VIEWER_DIR, "data", API_DB_NAME)
+API_DB_SIZE = os.path.getsize(API_DB_PATH)
+with open(API_DB_PATH, "rb") as api_db_file:
+    API_DB_SHA256 = hashlib.file_digest(api_db_file, "sha256").hexdigest()
+API_RELEASE = "viewer-smoke-release"
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
     @override
     def log_message(self, format: str, *args: object) -> None:
         pass
+
+    def do_GET(self) -> None:
+        path = urllib.parse.urlsplit(self.path).path
+        if path == "/family-smoke-manifest.json":
+            payload = {
+                "statutes": [
+                    {"statute_id": "301/2004", "title": "Ulkomaalaislaki",
+                     "db": "data/301-2004.db", "change_count": 94,
+                     "lang": "fi", "jurisdiction": "fi"},
+                    {"statute_id": "423/2003", "title": "Kielilaki",
+                     "db": "data/423-2003.db", "change_count": 13,
+                     "lang": "fi", "jurisdiction": "fi"},
+                ],
+                "families": ["family-smoke.json"],
+            }
+            body = json.dumps(payload).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path == "/family-smoke.json":
+            payload = {
+                "schema": "statute-family.v1",
+                "family_id": "smoke:viewer-family",
+                "segments": [
+                    {"work_id": "423/2003", "title": "Kielilaki",
+                     "change_dates": ["2004-01-01", "2024-01-01"]},
+                    {"work_id": "301/2004", "title": "Ulkomaalaislaki",
+                     "effective_from": "2004-05-01",
+                     "change_dates": ["2004-05-01", "2025-01-01"]},
+                ],
+                "boundaries": [{
+                    "predecessor_work_id": "423/2003",
+                    "successor_work_id": "301/2004",
+                    "effective_from": "2004-05-01",
+                    "major_version": True,
+                    "relation": "successor_of",
+                    "witness_id": "smoke:synthetic-only",
+                    "witness_text": "synthetic viewer fixture; not a legal claim",
+                    "rule_id": "test.viewer.synthetic_family",
+                    "comparison": {"rows": []},
+                }],
+            }
+            body = json.dumps(payload).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path == "/v1/exports":
+            payload = {
+                "schema": "lawvm.exports.v1",
+                "release": {"release_id": API_RELEASE},
+                "data": {"artifacts": [{
+                    "export_id": "tg-301-2004",
+                    "kind": "transition_graph",
+                    "work_id": "301/2004",
+                    "title": "Ulkomaalaislaki",
+                    "schema": "transition-graph.v1",
+                    "media_type": "application/x-sqlite3",
+                    "size_bytes": API_DB_SIZE,
+                    "sha256": API_DB_SHA256,
+                    "download_path": "/v1/exports/tg-301-2004/download",
+                }]},
+            }
+            body = json.dumps(payload).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-LawVM-Release-Id", API_RELEASE)
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path == "/v1/exports/tg-301-2004/download":
+            pinned = self.headers.get("X-LawVM-Release-Id")
+            if pinned != API_RELEASE:
+                self.send_error(410, "release pin missing or stale")
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-sqlite3")
+            self.send_header("Content-Length", str(API_DB_SIZE))
+            self.end_headers()
+            with open(API_DB_PATH, "rb") as source:
+                while chunk := source.read(1024 * 1024):
+                    self.wfile.write(chunk)
+            return
+        super().do_GET()
 
 
 server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=VIEWER_DIR))
@@ -62,6 +161,90 @@ with sync_playwright() as p:
     page.goto(BASE)
     page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
     check("verify badge OK", True)
+
+    # The optional family lane is projection-only. Drive its production
+    # normalizer and renderers with a synthetic witnessed boundary: accepted
+    # edges draw the major marker, while an unsupported unchanged claim is
+    # preserved but downgraded to a visible candidate.
+    family_probe = page.evaluate("""() => {
+      const savedFamily = currentFamily;
+      const savedStatute = currentStatuteId;
+      const successor = currentStatuteId;
+      const firstDate = changeDates[0];
+      const family = normalizeFamilyDescriptor({
+        schema: 'statute-family.v1',
+        family_id: 'smoke:explicit-family',
+        segments: [
+          {work_id: 'SMOKE/OLD', title: 'Old smoke act', change_dates: ['1999-01-01']},
+          {work_id: successor, title: 'Current smoke act', effective_from: firstDate,
+           change_dates: [firstDate, changeDates[changeDates.length - 1]]},
+        ],
+        boundaries: [{
+          predecessor_work_id: 'SMOKE/OLD', successor_work_id: successor,
+          effective_from: firstDate, major_version: true,
+          relation: 'successor_of', witness_id: 'smoke:witness',
+          witness_text: 'explicit synthetic successor witness', rule_id: 'smoke.successor',
+          comparison: {rows: [
+            {predecessor_address: 'section:1', successor_address: 'section:1',
+             status: 'unchanged', evidence: {rule_id: 'same.hash', mapping_rule_id: 'same.address',
+             basis: 'canonical_content_hash_equal', predecessor_hash: 'abc', successor_hash: 'abc'}},
+            {predecessor_address: 'section:2', successor_address: 'section:9',
+             status: 'unchanged', evidence: {rule_id: 'bad.claim', identity_status: 'unmapped_across_works',
+             basis: 'canonical_content_hash_equal', predecessor_hash: 'def', successor_hash: 'def'}},
+            {predecessor_address: 'section:3', successor_address: 'section:3',
+             status: 'changed', predecessor_text: 'old provision text', successor_text: 'new provision text',
+             evidence: {rule_id: 'same.address.changed', mapping_rule_id: 'same.address', basis: 'exact_address_comparison'}},
+            {predecessor_address: 'section:4', successor_address: null,
+             status: 'ambiguous', candidate_addresses: ['section:4a', 'section:4b'],
+             evidence: {rule_id: 'ambiguous.content', basis: 'residual'}},
+          ]},
+        }],
+      });
+      currentFamily = family;
+      currentStatuteId = successor;
+      const rail = familyRailHtml();
+      const axis = timeAxisInnerHtml();
+      const compare = familyBoundaryComparisonsHtml();
+      currentFamily = savedFamily;
+      currentStatuteId = savedStatute;
+      const host = document.createElement('div');
+      host.innerHTML = compare;
+      return {
+        normalized: family.segments.length === 2 && family.boundaries[0].relation_status === 'accepted',
+        majorRail: rail.includes('family-boundary accepted'),
+        combinedAxis: rail.includes('family-axis-tick') && rail.includes('family-axis-major'),
+        majorAxis: axis.includes('ta-major'),
+        unchanged: host.querySelectorAll('.family-status-unchanged').length,
+        candidates: host.querySelectorAll('.family-status-candidate').length,
+        ambiguous: host.querySelectorAll('.family-status-ambiguous').length,
+        changedDiff: host.querySelectorAll('.family-status-changed .diff-unified, .family-status-changed .diff-stack').length,
+      };
+    }""")
+    check("family artifact normalizes explicit successor boundary", family_probe["normalized"], str(family_probe))
+    check("family rail marks accepted major version", family_probe["majorRail"], str(family_probe))
+    check("family rail has one continuous cross-segment axis", family_probe["combinedAxis"], str(family_probe))
+    check("time axis distinguishes major version", family_probe["majorAxis"], str(family_probe))
+    check("cross-major unchanged requires exact-address evidence", family_probe["unchanged"] == 1, str(family_probe))
+    check("cross-address unchanged claim remains candidate", family_probe["candidates"] == 1, str(family_probe))
+    check("cross-major ambiguity remains visible", family_probe["ambiguous"] == 1, str(family_probe))
+    check("cross-major changed text renders a diff", family_probe["changedDiff"] == 1, str(family_probe))
+
+    # A path-referenced statute-family.v1 sidecar goes through the complete
+    # manifest/bootstrap/load path. Switching its rail opens the other act's
+    # independently verified database rather than merging fold state.
+    family_page = browser.new_page()
+    family_page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    family_page.on("pageerror", lambda e: errors.append(str(e)))
+    family_page.goto(f"{BASE}?manifest=family-smoke-manifest.json")
+    family_page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    check("family sidecar renders continuous axis",
+          family_page.locator(".family-axis .family-axis-major").count() == 1)
+    family_page.locator(".family-segment[data-family-statute='423/2003']").click()
+    family_page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    selected_family_statute = family_page.input_value("#statute-select")
+    check("family segment switch loads independently verified act",
+          selected_family_statute == "423/2003", selected_family_statute)
+    family_page.close()
 
     # Document rendered with sections as rows, momentti as prose blocks
     n_sections = page.locator("#doc .node.kind-section").count()
@@ -725,6 +908,25 @@ with sync_playwright() as p:
         "(() => { const h = CSS.highlights && CSS.highlights.get('lawvm-search');"
         " return h ? h.size : 0; })()")
     check("q-permalink re-highlights on reload", q_ranges >= 1, f"{q_ranges} ranges; {q_url.split('#')[-1][:70]}")
+
+    # API-backed acquisition uses the real export-catalog wire shape, pins the
+    # release on the database request, validates its SHA-256, and then enters
+    # the exact same checkpoint-verified viewer path.
+    api_page = browser.new_page()
+    api_page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    api_page.on("pageerror", lambda e: errors.append(str(e)))
+    api_origin = f"http://127.0.0.1:{server.server_address[1]}"
+    api_url = f"{BASE}?api={urllib.parse.quote(api_origin, safe='')}"
+    api_page.goto(api_url)
+    api_page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    check("API catalog statute loads + checkpoint verifies", True)
+    api_options = api_page.locator("#statute-select option").count()
+    check("API catalog populates statute selector", api_options == 2, f"{api_options} options")
+    api_origin_text = api_page.text_content(".data-origin-api") or ""
+    check("API release provenance is visible", API_RELEASE in api_origin_text, api_origin_text)
+    api_hash = api_page.evaluate("manifest[0].artifact_sha256")
+    check("API artifact digest is retained", api_hash == API_DB_SHA256, str(api_hash))
+    api_page.close()
 
     browser.close()
 
