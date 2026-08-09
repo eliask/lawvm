@@ -3474,6 +3474,48 @@ def test_real_title10_407_nested_scope_and_punctuation_strike_replay() -> None:
     not _usc_editions_present((2012, 2014), 10),
     reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
 )
+def test_real_title10_491_subsection_repeal_removes_nested_paragraphs() -> None:
+    """PL 113-66 §1052(b)(1) repeals §491(c), including its child paragraphs."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:491"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.disposition == ""
+    assert "Notification of Anomalies" not in row.materialized_text
+    assert "In this subsection, the term “anomaly”" not in row.materialized_text
+    assert (
+        "(c) Reports on 2010 Nuclear Posture Review Implementation Study Decisions"
+        in row.materialized_text
+    )
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "/us/pl/113/66/dA/tX/stF/s1052/b/1" in row.op_id
+    assert not any(
+        refusal.op_id.endswith("/s1052/b/1") for refusal in report.refusals
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
 def test_real_title10_5942_nested_marker_spacing_is_oracle_suspect() -> None:
     """PL 113-291 §507's marker insertion is an OLRC spacing projection."""
     from lawvm.us_federal.bench import derive_window_law_locators
@@ -5650,6 +5692,8 @@ def test_strike_subsection_repeal_removes_the_node_and_recomposes() -> None:
     assert signal_rule_id == ""
     assert "first subsection mentions a 15-year" in materialized
     assert "second subsection has paragraphs" not in materialized
+    assert "the first paragraph mentions a 15-year" not in materialized
+    assert "the second paragraph stands alone" not in materialized
 
 
 def test_strike_subsection_of_an_absent_node_is_refused_not_a_wrong_deletion() -> None:

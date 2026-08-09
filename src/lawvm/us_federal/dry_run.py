@@ -4356,7 +4356,7 @@ def _materialize_one(
         # (handled below) is not a text edit. The node may have been introduced by an
         # earlier op in this section's composition (e.g. an insert followed by a
         # conforming strike), so resolve against the running node state.
-        node_text = _running_node_text(
+        node_text = _running_subtree_text(
             before_section,
             operation.target,
             before_text,
