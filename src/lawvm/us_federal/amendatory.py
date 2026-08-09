@@ -3902,9 +3902,16 @@ def _classify_action(actions: list[str], raw_text: str) -> str:
         or "striking" in lowered
         or re.search(r"\bstrike\b", lowered) is not None
     )
+    # A structural ``adding after/before <unit> the following`` clause carries
+    # the same typed sibling-splice construction as ``inserting after``.  The
+    # source verb is still ``add`` in USLM, so admit it only through the
+    # structural recognizer below; generic ``adding after`` prose remains in
+    # the add-at-end family unless it supplies this node-level witness.
+    has_structural_node_insert = _INSERT_NODE_AFTER_RE.search(raw_text) is not None
     has_insert = (
         "insert" in has
         or _INSERT_ACTION_PROSE_RE.search(lowered) is not None
+        or has_structural_node_insert
         or "substitute" in has
         or "substituting" in lowered
     )
@@ -5147,12 +5154,12 @@ _REDESIGNATE_SUCH_RENUMBER_RE = re.compile(
     + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE,
 )
-# "inserting after section (N) / paragraph (N) / subsection (N) the following[ new
+# "inserting/adding after section (N) / paragraph (N) / subsection (N) the following[ new
 # <kind>]: <block>" — splice the quoted block as a NEW node positioned after the
 # named anchor unit. Section anchors appear when the resolved target is a chapter/
 # subchapter/part container.
 _INSERT_NODE_AFTER_RE = re.compile(
-    rf"inserting\s*,?\s+(?P<where>after|before)\s+(?P<kind>section|{_KIND_WORDS})\s+"
+    rf"(?:inserting|adding)\s*,?\s+(?P<where>after|before)\s+(?P<kind>section|{_KIND_WORDS})\s+"
     r"(?:\((?P<label_p>[0-9A-Za-z]+)\)|(?P<label_s>[0-9A-Za-z]+))"
     r"(?:\s*\([0-9A-Za-z]+\))*"
     # Optional enacted qualifier in ONE of two drafting forms between the anchor

@@ -3868,7 +3868,11 @@ def _running_subtree_text(
                 return None
         else:
             return None
-    spans: list[tuple[int, int]] = [(running.find(own), running.find(own) + len(own))]
+    own_start = running.find(own)
+    if own_start < 0:
+        return None
+    own_end = own_start + len(own)
+    spans: list[tuple[int, int]] = [(own_start, own_end)]
     descendant_texts: set[str] = set()
     if node_overrides is not None:
         for key, text in node_overrides.items():
@@ -3910,13 +3914,26 @@ def _running_subtree_text(
             # drift): same approach as the parent-node fallback above.
             prefix_len = min(60, len(text))
             prefix = text[:prefix_len]
-            start = running.find(prefix)
+            # Search after the typed parent span.  A repeated flush-tail phrase
+            # in an earlier sibling is not the descendant of this anchor; using
+            # the first raw-text occurrence would widen the replacement across
+            # that sibling (the §2243 ``or attempts to do so`` witness).
+            start = running.find(prefix, own_end)
             if start == -1:
                 continue
             end = min(start + len(text), len(running))
             spans.append((start, end))
             continue
-        start = running.find(text)
+        # Descendant identity comes from the typed source tree, while this
+        # lookup only locates its current live span.  Bound it to the region
+        # after the typed parent occurrence so identical text in a preceding
+        # sibling cannot be selected by ``str.find``'s first-match behavior.
+        start = running.find(text, own_end)
+        if start < 0:
+            # A prior operation may have folded the descendant into the parent
+            # override.  The parent span already owns that text; do not search
+            # backwards and accidentally capture a sibling's equal tail.
+            continue
         spans.append((start, start + len(text)))
     if not spans:
         return None

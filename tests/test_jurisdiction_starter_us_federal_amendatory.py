@@ -2578,6 +2578,60 @@ def test_insert_node_after_a_paragraph_lowers_to_an_anchored_insert():
     assert op.payload.text.startswith("(11) ")
 
 
+def test_adding_after_a_subsection_lowers_to_an_anchored_insert():
+    # PL 117-103 §1202(c)(1)(C) uses the source verb ``adding`` rather than
+    # ``inserting``: ``adding after subsection (b) the following``.  The typed
+    # structural anchor, not the generic add-at-end family, owns that placement.
+    body = (
+        '<section identifier="/us/pl/117/103/dW/tXII/s1202/c/1/C"><num value="C">'
+        '(C) </num><content><ref href="/us/usc/t18/s2243">Section 2243 of title 18, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="add">adding</amendingAction> after subsection (b) '
+        'the following new subsection:<quotedContent><subsection><num value="c">'
+        '“(c) Of an Individual in Federal Custody.—</num><content>An individual in '
+        'Federal custody may assert the defense.</content></subsection></quotedContent>.'
+        '</content></section>'
+    )
+    report = lower_plaw_amendatory(
+        _synthetic_plaw_with_title(
+            "To amend title 18, United States Code, and for other purposes.", body
+        ),
+        proof_title="18",
+    )
+    instr = _accepted_instr(report)
+    assert instr.action == "insert_after"
+    assert instr.witness_rule_id == RULE_INSERT_NODE_AFTER
+    op = instr.operation
+    assert op is not None
+    assert op.action is StructuralAction.INSERT
+    assert op.anchor == LegalAddress(
+        path=(
+            ("title", "18"),
+            ("section", "2243"),
+            ("subsection", "b"),
+        )
+    )
+    assert op.target == LegalAddress(
+        path=(
+            ("title", "18"),
+            ("section", "2243"),
+            ("subsection", "c"),
+        )
+    )
+    assert RULE_INSERT_NODE_EXPLICIT_SUBUNIT_SCOPE in op.provenance_tags
+    assert op.payload is not None
+    assert "(c) Of an Individual in Federal Custody." in op.payload.text
+    at_end = lower_plaw_amendatory(
+        _synthetic_plaw_with_title(
+            "To amend title 18, United States Code, and for other purposes.",
+            body.replace("adding</amendingAction> after subsection (b)", "adding</amendingAction> at the end of subsection (b)"),
+        ),
+        proof_title="18",
+    ).instructions[0]
+    assert at_end.action == "add_at_end"
+    assert at_end.witness_rule_id == RULE_ADD_AT_END
+
+
 # ---------------------------------------------------------------------------
 # Typed finding for an unsupported / unresolvable instruction (no silent skip)
 # ---------------------------------------------------------------------------

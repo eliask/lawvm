@@ -2410,6 +2410,68 @@ def test_real_title23_insert_after_subsection_tail_is_oracle_suspect_when_archiv
     assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
 
 
+def test_real_title18_2243_adding_after_subsection_replays_before_redesignated_siblings() -> None:
+    # Real-corpus witness: PL 117-103 §1202(c)(1)(C) says ``adding after
+    # subsection (b)``.  The source placement must survive the same-wave
+    # redesignation of (c)/(d), leaving the new (c) before the migrated (d)/(e).
+    if not _usc_editions_present((2020, 2022), 18):
+        pytest.skip(
+            "USC 2020/2022 Title 18 editions not present in the canonical archive"
+        )
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        pl117103 = read_plaw_locator(archive, plaw_locator(117, 103))
+        locators = derive_window_law_locators(
+            archive, title=18, before_year=2020, after_year=2022
+        )
+        assert pl117103 is not None
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=18,
+            before_year=2020,
+            after_year=2022,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    lowered = lower_plaw_amendatory(
+        pl117103,
+        statute_id="PL 117-103",
+        enacted="2022-03-15",
+        proof_title="18",
+    )
+    added = next(
+        instruction
+        for instruction in lowered.instructions
+        if instruction.instruction_id.endswith("/s1202/c/1/C")
+    )
+    assert added.action == "insert_after"
+    assert added.witness_rule_id == RULE_INSERT_NODE_AFTER
+    assert added.operation is not None
+    assert str(added.operation.anchor) == "title:18/section:2243/subsection:b"
+    assert str(added.operation.target) == "title:18/section:2243/subsection:c"
+
+    row = {item.section_key: item for item in report.rows}["18:2243"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert row.disposition == ""
+    inserted = row.materialized_text.index("(c) Of an Individual in Federal Custody")
+    defenses = row.materialized_text.index("(d) Defenses")
+    state_of_mind = row.materialized_text.index("(e) State of Mind Proof Requirement")
+    assert inserted < defenses < state_of_mind
+    assert row.materialized_text == row.oracle_text
+
+
 def test_real_title23_section102_structural_payload_phrase_swap_agrees_when_archive_present() -> None:
     report = _build_real_title23_2020_2022_report_or_skip()
 
@@ -7482,6 +7544,64 @@ def test_build_reports_insert_after_tail_observation_on_synthetic_window() -> No
     assert len(report.to_jsonable()["insert_after_tail_observations"]) == 1
 
 
+def test_build_lowers_adding_after_subsection_as_source_ordered_insert() -> None:
+    # Full synthetic Acquire→Parse→Lower→Replay→Compare witness for the USLM
+    # ``adding after subsection`` spelling.  The after edition places the typed
+    # payload between the cited predecessor and its next sibling; a generic
+    # add-at-end lowering would leave it after that sibling.
+    def _htm(*, include_insert: bool) -> bytes:
+        inserted = (
+            '<p class="statutory-body-1em">(c) Added subsection.</p>'
+            if include_insert
+            else ""
+        )
+        return (
+            '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Title 18 '
+            'subsection placement witness</title><!-- AUTHORITIES-USC-TITLE-ENUM:18 -->'
+            '</head><body><div>'
+            '<!-- expcite:TITLE 18!@!CHAPTER 113!@!Sec. 2243 -->'
+            '<h3 class="section-head">&sect;2243. Placement witness</h3>'
+            '<!-- field-start:statute -->'
+            '<p class="statutory-body-1em">(a) Existing first subsection.</p>'
+            '<p class="statutory-body-1em">(b) Existing predecessor.</p>'
+            + inserted
+            + '<p class="statutory-body-1em">(d) Existing next sibling.</p>'
+            '<!-- field-end:statute -->'
+            '<!-- field-start:sourcecredit --><p class="source-credit">'
+            '(Synthetic source.)</p><!-- field-end:sourcecredit -->'
+            '</div></body></html>'
+        ).encode("utf-8")
+
+    plaw = (
+        '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm"><meta>'
+        '<congress>117</congress><docNumber>901</docNumber>'
+        '<approvedDate>2021-01-01</approvedDate></meta><main>'
+        '<section identifier="/us/pl/117/901/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t18/s2243">Section 2243 of title 18, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="add">adding</amendingAction> after subsection (b) '
+        'the following new subsection:<quotedContent><subsection><num value="c">'
+        '(c) </num><content>Added subsection.</content></subsection>'
+        '</quotedContent>.</content>'
+        '</section></main></lawDoc>'
+    ).encode("utf-8")
+    report = build_us_dry_run(
+        before_htm=_htm(include_insert=False),
+        after_htm=_htm(include_insert=True),
+        plaw_blobs={"PL 117-901": plaw},
+        title=18,
+        before_year="2020",
+        after_year="2021",
+    )
+    row = {item.section_key: item for item in report.rows}["18:2243"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert row.disposition == ""
+    assert row.materialized_text.index("(b) Existing predecessor.") < row.materialized_text.index(
+        "(c) Added subsection."
+    ) < row.materialized_text.index("(d) Existing next sibling.")
+
+
 def test_section_level_insert_with_plain_text_payload_still_materializes() -> None:
     # An INSERT whose target IS the section (add-at-end of the section body) remains
     # representable: the payload is appended. Only sub-section targets are refused.
@@ -7659,6 +7779,80 @@ def test_insert_node_after_a_paragraph_splices_payload_after_the_anchor_node() -
     spliced = materialized.index("(1A) a spliced paragraph;")
     two = materialized.index("second paragraph stands alone.")
     assert one < spliced < two
+
+
+def test_insert_node_after_subsection_binds_repeated_flush_tail_to_anchor() -> None:
+    # Two sibling subsections carry the same unlabeled ``or attempts`` flush
+    # continuation.  The anchor's typed source path must select the occurrence
+    # after subsection (b), not the first equal string in subsection (a).
+    paragraphs = (
+        UscStatutoryParagraph(0, "statutory-body", "(a) First subsection—"),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(1) First item;"),
+        UscStatutoryParagraph(1, "statutory-body-block", "or attempts to do so."),
+        UscStatutoryParagraph(0, "statutory-body", "(b) Second subsection—"),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(1) Second item;"),
+        UscStatutoryParagraph(1, "statutory-body-block", "or attempts to do so."),
+        UscStatutoryParagraph(0, "statutory-body", "(d) Following subsection."),
+    )
+    section = UscSection(
+        title=18,
+        section="2243-repeated-tail",
+        heading="",
+        address=LegalAddress(
+            path=(
+                ("title", "18"),
+                ("section", "2243-repeated-tail"),
+            )
+        ),
+        statutory_text=" ".join(p.text for p in paragraphs),
+        source_credit_raw="",
+        repealed=False,
+        paragraphs=paragraphs,
+    )
+    operation = LegalOperation(
+        op_id="insert-after-subsection-b-repeated-tail",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(
+            path=(
+                ("title", "18"),
+                ("section", "2243-repeated-tail"),
+                ("subsection", "c"),
+            )
+        ),
+        anchor=LegalAddress(
+            path=(
+                ("title", "18"),
+                ("section", "2243-repeated-tail"),
+                ("subsection", "b"),
+            )
+        ),
+        payload=IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label="c",
+            text="(c) Inserted subsection.",
+        ),
+        witness_rule_id=RULE_INSERT_NODE_AFTER,
+    )
+    node_overrides = {
+        _subsection_segments(node.address): node.text
+        for node in split_statutory_subsections(section)[0]
+    }
+    outcome = _materialize_one(
+        operation,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    first_tail_at = materialized.index("or attempts to do so.")
+    inserted_at = materialized.index("(c) Inserted subsection.")
+    second_tail_at = materialized.index("or attempts to do so.", first_tail_at + 1)
+    following_at = materialized.index("(d) Following subsection.")
+    assert first_tail_at < second_tail_at < inserted_at < following_at
 
 
 def test_insert_node_before_a_paragraph_prepends_payload_and_preserves_anchor_state() -> None:
