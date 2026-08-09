@@ -805,16 +805,17 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
     # SCOPE-01/02 scope-lattice totality (read-only sweep over the FINAL
     # timelines). The full disjointness lattice is PART (missing carrier: no
     # populated structured scope predicate on FI selection rows); the CHECKABLE
-    # part is the precedence-rail residual — two co-effective distinct-content
-    # rows that share the precedence rank key (lex posterior does NOT separate
-    # them) and carry no disjoint scope predicate, so the winner depends on list
+    # part is the precedence-boundary residual — co-effective distinct-content
+    # frontier rows not separated by source-local operation sequence and carrying
+    # no disjoint scope predicate, so the winner would depend on list
     # order. Non-blocking (a real co-effective tie is a source fact to surface,
     # not a crash); the apply/selection engine's own ambiguous_missing_scope arm
-    # is the complementary live-query lane. Over the FI corpus it stands at 0.
+    # is the complementary live-query lane.
     FindingSpec("SCOPE.OVERLAP_WITHOUT_DISJOINT_SCOPE", "scope_lattice_totality",
                 "source_pathology", "warn", "fi_scope_lattice_totality",
-                "two co-effective versions at one address share the precedence-rail "
-                "rank key (effective/enacted/source) with distinct content and NO "
+                "two co-effective versions at one address remain on the same "
+                "selection frontier after source-local sequence precedence, with "
+                "distinct content and NO "
                 "disjoint scope predicate admits the overlap: the selection winner "
                 "would depend on list order, not a proved legal precedence or a "
                 "scope distinction, surfaced not silently order-resolved",

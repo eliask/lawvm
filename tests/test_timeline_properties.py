@@ -1255,16 +1255,14 @@ def test_same_day_timeline_ties_use_later_apply_order() -> None:
         base_date="2000-01-01",
     )
 
-    active = select_active_version(timelines[addr], "2019-01-01")
-    assert active is not None
-    assert active.source is not None
-    assert active.source.statute_id == "2018/602"
-    assert active.content is not None
-    assert irnode_to_text(active.content) == "7 b § Oikeuspaikka."
+    selection = select_active_version_ex(timelines[addr], "2019-01-01")
+    assert selection.selection_status == "ambiguous_equal_rank"
+    assert selection.version is None
+    assert selection.precedence_conflicts[0].conflict_kind == "cross_source_same_moment"
 
 
-def test_same_day_timeline_ties_prefer_substantive_over_later_placeholder() -> None:
-    """A same-day repeal placeholder must not override substantive content."""
+def test_same_day_cross_source_placeholder_conflict_is_withheld() -> None:
+    """Content shape cannot decide precedence between same-moment source acts."""
     base = IRStatute(
         statute_id="test/2",
         title="Placeholder precedence statute",
@@ -1312,12 +1310,13 @@ def test_same_day_timeline_ties_prefer_substantive_over_later_placeholder() -> N
         base_date="2000-01-01",
     )
 
-    active = select_active_version(timelines[addr], "2025-01-01")
-    assert active is not None
-    assert active.source is not None
-    assert active.source.statute_id == "2024/1118"
-    assert active.content is not None
-    assert irnode_to_text(active.content) == "2 § Määritelmät."
+    selection = select_active_version_ex(timelines[addr], "2025-01-01")
+    assert selection.selection_status == "ambiguous_equal_rank"
+    assert selection.version is None
+    assert selection.precedence_conflicts[0].source_statutes == (
+        "2024/1118",
+        "2024/1119",
+    )
 
 
 def test_materialize_pit_records_same_source_equal_rank_selection_conflict() -> None:
@@ -1358,8 +1357,9 @@ def test_materialize_pit_records_same_source_equal_rank_selection_conflict() -> 
     result = materialize_pit_ex(timelines, "2021-01-01", base=base)
 
     assert result.materialization_status == "degraded_timeline_issues"
-    assert result.statute.body.children[0].text == "Second text"
+    assert not result.statute.body.children
     assert result.statute.metadata["materialization_status"] == "degraded_timeline_issues"
+    assert result.ambiguous_addresses == (addr,)
     issues = [issue for issue in result.issues if issue.kind == "equal_rank_same_source_selection_conflict"]
     assert len(issues) == 1
     assert issues[0].address == addr
@@ -1368,6 +1368,54 @@ def test_materialize_pit_records_same_source_equal_rank_selection_conflict() -> 
     assert issues[0].strict_disposition == "block"
     assert issues[0].quirks_disposition == "record"
     assert issues[0].rule_id == "timeline.equal_rank_same_source_selection_conflict"
+
+
+def test_materialize_pit_withholds_cross_source_same_moment_selection_conflict() -> None:
+    base = IRStatute(
+        statute_id="test/cross-source-selection-conflict",
+        title="Cross-source selection conflict",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="Base text"),),
+        ),
+    )
+    addr = LegalAddress(path=(("section", "1"),))
+    timelines = {
+        addr: ProvisionTimeline(
+            address=addr,
+            versions=(
+                ProvisionVersion(
+                    effective="2020-01-01",
+                    enacted="2020-01-01",
+                    content=IRNode(kind=IRNodeKind.SECTION, label="1", text="First act"),
+                    source=OperationSource(statute_id="2020/10"),
+                    operation_sequence=3,
+                ),
+                ProvisionVersion(
+                    effective="2020-01-01",
+                    enacted="2020-01-01",
+                    content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Second act"),
+                    source=OperationSource(statute_id="2020/11"),
+                    operation_sequence=1,
+                ),
+            ),
+        )
+    }
+
+    result = materialize_pit_ex(timelines, "2021-01-01", base=base)
+
+    assert result.materialization_status == "degraded_timeline_issues"
+    assert result.statute.body.children == ()
+    assert result.ambiguous_addresses == (addr,)
+    issues = [
+        issue
+        for issue in result.issues
+        if issue.kind == "cross_source_same_moment_selection_conflict"
+    ]
+    assert len(issues) == 1
+    assert issues[0].blocking
+    assert issues[0].witness_source_statutes == ("2020/10", "2020/11")
+    assert issues[0].rule_id == "timeline.cross_source_same_moment_selection_conflict"
 
 
 def test_materialize_pit_does_not_report_ordered_same_source_candidates_as_equal_rank() -> None:
@@ -4980,7 +5028,13 @@ def test_materialize_pit_ex_marks_occupied_destination_move_collision_ambiguous(
     assert result.certificate is not None
     assert result.certificate.selected_address_count == 0
     assert result.certificate.ambiguous_address_count == 1
-    assert result.statute.metadata["materialization_status"] == "degraded_missing_scope"
+    assert result.statute.metadata["materialization_status"] == "degraded_timeline_issues"
+    projection_issues = [
+        issue for issue in result.issues if issue.kind == "ambiguous_projection_collision"
+    ]
+    assert len(projection_issues) == 1
+    assert projection_issues[0].address == destination_addr
+    assert projection_issues[0].blocking
 
 
 def test_materialize_pit_ex_marks_equal_rank_projected_collision_ambiguous() -> None:
@@ -5048,7 +5102,13 @@ def test_materialize_pit_ex_marks_equal_rank_projected_collision_ambiguous() -> 
     assert result.certificate is not None
     assert result.certificate.selected_address_count == 0
     assert result.certificate.ambiguous_address_count == 1
-    assert result.statute.metadata["materialization_status"] == "degraded_missing_scope"
+    assert result.statute.metadata["materialization_status"] == "degraded_timeline_issues"
+    projection_issues = [
+        issue for issue in result.issues if issue.kind == "ambiguous_projection_collision"
+    ]
+    assert len(projection_issues) == 1
+    assert projection_issues[0].address == destination_addr
+    assert projection_issues[0].blocking
 
 
 def test_materialize_pit_suppresses_migrated_inactive_source_slot() -> None:
@@ -13026,6 +13086,7 @@ def test_temporary_version_replacement_inherits_expiry(
     """
     expiry = start_date + timedelta(days=lifespan_days)
     assume(expiry <= date(2030, 12, 31))
+    assume(replacement_offset > 0)
     assume(replacement_offset < lifespan_days - 1)
 
     replacement_effective = start_date + timedelta(days=replacement_offset)

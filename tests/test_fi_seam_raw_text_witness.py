@@ -132,6 +132,41 @@ def test_pure_kumotaan_repeal_injection_negative_when_already_covered() -> None:
     assert lo_ops == [existing]
 
 
+def test_pure_kumotaan_recovery_uses_explicit_source_local_precedence() -> None:
+    state = _single_section_state("7")
+    target = LegalAddress(path=(("section", "7"),))
+    existing = LegalOperation(
+        op_id="snapshot_section_7",
+        sequence=7,
+        action=StructuralAction.REPLACE,
+        target=target,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="7", text="Snapshot context"),
+        source=OperationSource(
+            statute_id="2025/900",
+            enacted="2025-01-01",
+            effective="2025-06-01",
+        ),
+    )
+    lo_ops = [existing]
+
+    result = _inject_pure_kumotaan_repeal_ops(
+        lo_ops,
+        amendment_id="2025/900",
+        source_title="Laki",
+        amendment_issue_date=dt.date(2025, 1, 1),
+        kumotaan_labels=["7"],
+        chap_map_sets=None,
+        amendment_effective_date=dt.date(2025, 6, 1),
+        state=state,
+        source_raw_text="kumotaan 7 §",
+    )
+
+    assert result.injected_count == 1
+    assert len(lo_ops) == 2
+    assert lo_ops[-1].sequence == 8
+    assert lo_ops[-1].witness_rule_id == FI_RECOVERY_PURE_KUMOTAAN_REPEAL_RULE_ID
+
+
 def test_pure_kumotaan_item_repeal_injection_is_witnessed() -> None:
     body = IRNode(
         kind=IRNodeKind.BODY,

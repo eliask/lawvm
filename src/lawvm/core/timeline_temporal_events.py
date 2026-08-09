@@ -35,6 +35,7 @@ from lawvm.core.temporal import (
 )
 from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.core.timeline_results import TimelineIssue
+from lawvm.core.timeline_selection import VersionSelectionResult
 
 
 @dataclass(frozen=True, slots=True)
@@ -440,8 +441,8 @@ class _TemporalConflictWitnessSortKey:
 
 
 IssueRecorder = Callable[..., None]
-LatestEligibleVersionPicker = Callable[[ProvisionTimeline, str], ProvisionVersion | None]
-LatestSubstantiveVersionPicker = Callable[[ProvisionTimeline, str], ProvisionVersion | None]
+LatestEligibleVersionPicker = Callable[[ProvisionTimeline, str], VersionSelectionResult]
+LatestSubstantiveVersionPicker = Callable[[ProvisionTimeline, str], VersionSelectionResult]
 
 
 def matches_prefix(address: LegalAddress, prefix: LegalAddress) -> bool:
@@ -1347,6 +1348,47 @@ def _cap_substantive_versions_at(
     return dc_replace(timeline, versions=tuple(new_versions)), capped
 
 
+def _record_standalone_selection_conflicts(
+    selection: VersionSelectionResult,
+    *,
+    event: TemporalEvent,
+    address: LegalAddress,
+    issue_sink: Any,
+    emit_warnings: bool,
+    record_issue: IssueRecorder,
+) -> bool:
+    """Record and withhold a standalone event whose source state is ambiguous."""
+    if not selection.precedence_conflicts:
+        return False
+    for conflict in selection.precedence_conflicts:
+        if conflict.conflict_kind == "same_source_equal_rank":
+            issue_kind = "equal_rank_same_source_selection_conflict"
+            conflict_summary = "same-source equal-rank"
+            source_statute = conflict.source_statutes[0]
+        else:
+            issue_kind = "cross_source_same_moment_selection_conflict"
+            conflict_summary = "cross-source same-moment"
+            source_statute = ""
+        record_issue(
+            issue_sink,
+            kind=issue_kind,
+            message=(
+                f"compile_timelines: withholding standalone temporal event "
+                f"{event.event_id!r} at {address}; its source state has "
+                f"{conflict.candidate_count} {conflict_summary} candidates from "
+                f"{conflict.source_statutes!r} at sequences "
+                f"{conflict.operation_sequences!r}, with no precedence proof"
+            ),
+            address=address,
+            source_statute=source_statute,
+            witness_event_ids=(event.event_id,),
+            witness_source_statutes=conflict.source_statutes,
+            witness_execution_dates=(conflict.effective, conflict.enacted),
+            emit_warnings=emit_warnings,
+        )
+    return True
+
+
 def apply_standalone_temporal_event(
     event: TemporalEvent,
     timelines: dict[LegalAddress, ProvisionTimeline],
@@ -1409,7 +1451,17 @@ def apply_standalone_temporal_event(
             return
         for address in target_addresses:
             timeline = timelines[address]
-            active = latest_eligible_version_without_scope(timeline, event_date)
+            active_selection = latest_eligible_version_without_scope(timeline, event_date)
+            if _record_standalone_selection_conflicts(
+                active_selection,
+                event=event,
+                address=address,
+                issue_sink=issue_sink,
+                emit_warnings=emit_warnings,
+                record_issue=record_issue,
+            ):
+                continue
+            active = active_selection.version
             if active is None or active.content is None:
                 record_issue(
                     issue_sink,
@@ -1465,7 +1517,17 @@ def apply_standalone_temporal_event(
     for address in target_addresses:
         timeline = timelines[address]
         if event.kind in {"expire", "suspend"}:
-            active = latest_eligible_version_without_scope(timeline, event_date)
+            active_selection = latest_eligible_version_without_scope(timeline, event_date)
+            if _record_standalone_selection_conflicts(
+                active_selection,
+                event=event,
+                address=address,
+                issue_sink=issue_sink,
+                emit_warnings=emit_warnings,
+                record_issue=record_issue,
+            ):
+                continue
+            active = active_selection.version
             if active is None or active.content is None:
                 record_issue(
                     issue_sink,
@@ -1494,7 +1556,17 @@ def apply_standalone_temporal_event(
             timelines[address], _capped = _cap_substantive_versions_at(timeline, event_date)
             continue
         if event.kind in {"commence", "revive"}:
-            active = latest_eligible_version_without_scope(timeline, event_date)
+            active_selection = latest_eligible_version_without_scope(timeline, event_date)
+            if _record_standalone_selection_conflicts(
+                active_selection,
+                event=event,
+                address=address,
+                issue_sink=issue_sink,
+                emit_warnings=emit_warnings,
+                record_issue=record_issue,
+            ):
+                continue
+            active = active_selection.version
             if active is not None and active.content is not None:
                 continue
             if event.kind == "commence" and any(
@@ -1516,7 +1588,17 @@ def apply_standalone_temporal_event(
                     emit_warnings=emit_warnings,
                 )
                 continue
-            source_version = latest_substantive_version_at_or_before(timeline, event_date)
+            source_selection = latest_substantive_version_at_or_before(timeline, event_date)
+            if _record_standalone_selection_conflicts(
+                source_selection,
+                event=event,
+                address=address,
+                issue_sink=issue_sink,
+                emit_warnings=emit_warnings,
+                record_issue=record_issue,
+            ):
+                continue
+            source_version = source_selection.version
             if source_version is None or source_version.content is None:
                 record_issue(
                     issue_sink,

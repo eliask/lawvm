@@ -44,6 +44,7 @@ from lawvm.core.timeline_temporal_events import (
     temporal_event_execution_date,
     temporal_overrides_for_op,
 )
+from lawvm.core.timeline_selection import VersionSelectionResult
 
 
 def _set_runtime_attr(obj: object, name: str, value: object) -> None:
@@ -245,17 +246,17 @@ def test_apply_standalone_temporal_event_commence_reuses_prior_substantive_conte
         del emit_warnings
         issue_sink.append((kind, message, address, source_statute))
 
-    def _latest_eligible(timeline: ProvisionTimeline, as_of: str) -> ProvisionVersion | None:
+    def _latest_eligible(timeline: ProvisionTimeline, as_of: str) -> VersionSelectionResult:
         for version in reversed(timeline.versions):
             if version.effective <= as_of and (not version.expires or version.expires > as_of):
-                return version
-        return None
+                return VersionSelectionResult(selection_status="selected", version=version)
+        return VersionSelectionResult(selection_status="absent")
 
-    def _latest_substantive(timeline: ProvisionTimeline, as_of: str) -> ProvisionVersion | None:
+    def _latest_substantive(timeline: ProvisionTimeline, as_of: str) -> VersionSelectionResult:
         for version in reversed(timeline.versions):
             if version.effective <= as_of and version.content is not None:
-                return version
-        return None
+                return VersionSelectionResult(selection_status="selected", version=version)
+        return VersionSelectionResult(selection_status="absent")
 
     assert scope_target_addresses_for_event(
         event,

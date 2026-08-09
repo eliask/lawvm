@@ -102,8 +102,7 @@ from lawvm.core.timeline_selection import (
     VersionSelectionResult,
     content_is_repeal_placeholder as _content_is_repeal_placeholder,
     eligible as _eligible,
-    equal_rank_same_source_conflicts_prevalidated as _equal_rank_same_source_conflicts_prevalidated,
-    pick_latest as _pick_latest,
+    resolve_latest_candidates_ex as _resolve_latest_candidates_ex,
     select_active_version as _select_active_version,
     select_active_version_ex as _select_active_version_ex,
     select_active_version_ex_prevalidated as _select_active_version_ex_prevalidated,
@@ -208,15 +207,21 @@ _TIMELINE_MATERIALIZATION_COMPAT_EXPORTS = (_sort_label_key, _apply_overlays)
 def _latest_eligible_version_without_scope(
     timeline: ProvisionTimeline,
     as_of: str,
-) -> Optional[ProvisionVersion]:
-    return _pick_latest([v for v in timeline.versions if _eligible(v, as_of, "governing")])
+) -> VersionSelectionResult:
+    return _resolve_latest_candidates_ex(
+        timeline.address,
+        [v for v in timeline.versions if _eligible(v, as_of, "governing")],
+    )
 
 
 def _latest_substantive_version_at_or_before(
     timeline: ProvisionTimeline,
     as_of: str,
-) -> Optional[ProvisionVersion]:
-    return _pick_latest([v for v in timeline.versions if v.effective <= as_of and v.content is not None])
+) -> VersionSelectionResult:
+    return _resolve_latest_candidates_ex(
+        timeline.address,
+        [v for v in timeline.versions if v.effective <= as_of and v.content is not None],
+    )
 
 
 def _record_timeline_issue(
@@ -2605,29 +2610,6 @@ def materialize_pit_ex(
             expires_as_of=expires_as_of,
         )
     for address, tl in timelines.items():
-        for conflict in _equal_rank_same_source_conflicts_prevalidated(
-            tl,
-            as_of=as_of,
-            query_type=query_type,
-            territory=territory,
-            expires_as_of=expires_as_of,
-        ):
-            _record_timeline_issue(
-                selection_issues,
-                kind="equal_rank_same_source_selection_conflict",
-                message=(
-                    "materialize_pit_ex: active version selection has "
-                    f"{conflict.candidate_count} same-source equal-rank "
-                    f"{conflict.variant_kind} candidates at effective "
-                    f"{conflict.effective} enacted {conflict.enacted} "
-                    f"operation sequence {conflict.operation_sequence}; "
-                    "preserving current deterministic winner but recording "
-                    "the unproven precedence"
-                ),
-                address=address,
-                source_statute=conflict.source_statute,
-                emit_warnings=False,
-            )
         selection = _select_active_version_ex_prevalidated(
             tl,
             as_of,
@@ -2635,6 +2617,36 @@ def materialize_pit_ex(
             territory=territory,
             expires_as_of=expires_as_of,
         )
+        for conflict in selection.precedence_conflicts:
+            if conflict.conflict_kind == "same_source_equal_rank":
+                issue_kind: TimelineIssueKind = (
+                    "equal_rank_same_source_selection_conflict"
+                )
+                conflict_summary = "same-source equal-rank"
+                source_statute = conflict.source_statutes[0]
+            else:
+                issue_kind = "cross_source_same_moment_selection_conflict"
+                conflict_summary = "cross-source same-moment"
+                source_statute = ""
+            _record_timeline_issue(
+                selection_issues,
+                kind=issue_kind,
+                message=(
+                    "materialize_pit_ex: active version selection has "
+                    f"{conflict.candidate_count} {conflict_summary} "
+                    f"{conflict.variant_kind} candidates at effective "
+                    f"{conflict.effective} enacted {conflict.enacted} "
+                    f"from sources {conflict.source_statutes!r} at source-local "
+                    f"operation sequences {conflict.operation_sequences!r}; "
+                    "withholding the address because no precedence proof owns "
+                    "a winner"
+                ),
+                address=address,
+                source_statute=source_statute,
+                witness_source_statutes=conflict.source_statutes,
+                witness_execution_dates=(conflict.effective, conflict.enacted),
+                emit_warnings=False,
+            )
         transit_selection = same_wave_transit_selections.get(address)
         if (
             transit_selection is not None
@@ -2684,10 +2696,28 @@ def materialize_pit_ex(
                 )
         if selection.selection_status == "ambiguous_missing_scope":
             degraded_dimensions.update(selection.required_dimensions)
+            _record_timeline_issue(
+                selection_issues,
+                kind="ambiguous_missing_scope",
+                message=(
+                    "materialize_pit_ex: omitted required scope prevents "
+                    f"selection for {address}"
+                ),
+                address=address,
+                emit_warnings=False,
+            )
             selection_states.append(
                 _MaterializationSelectionState(
                     address=address,
                     materialization_status="ambiguous_missing_scope",
+                )
+            )
+            continue
+        if selection.selection_status == "ambiguous_equal_rank":
+            selection_states.append(
+                _MaterializationSelectionState(
+                    address=address,
+                    materialization_status="ambiguous_equal_rank",
                 )
             )
             continue
@@ -2814,14 +2844,31 @@ def materialize_pit_ex(
     if title_content is not None:
         title = title_content.text
     ambiguous_addresses = list(ambiguous_address_tuple)
-    issues: List[TimelineIssue] = selection_issues + [
-        TimelineIssue(
-            kind="ambiguous_missing_scope",
-            message=(f"materialize_pit_ex: omitted required scope prevents selection for {address}"),
-            address=address,
+    issues: List[TimelineIssue] = selection_issues
+    owned_selection_ambiguities = {
+        issue.address
+        for issue in selection_issues
+        if issue.kind
+        in {
+            "ambiguous_missing_scope",
+            "equal_rank_same_source_selection_conflict",
+            "cross_source_same_moment_selection_conflict",
+        }
+    }
+    for address in ambiguous_addresses:
+        if address in owned_selection_ambiguities:
+            continue
+        issues.append(
+            TimelineIssue(
+                kind="ambiguous_projection_collision",
+                message=(
+                    "materialize_pit_ex: multiple selected lineages project to "
+                    f"{address} without a migration precedence proof; the "
+                    "projected address is withheld"
+                ),
+                address=address,
+            )
         )
-        for address in ambiguous_addresses
-    ]
 
     # Step 1b: Remove child-level entries superseded by a parent replacement.
     # When a section is replaced wholesale (e.g. at 2020), base-seeded child
@@ -3198,7 +3245,7 @@ def materialize_pit_ex(
     metadata: Dict[str, Any] = dict(base.metadata) if base else {}
     metadata["materialized_as_of"] = as_of
     materialization_status: MaterializationStatus = "materialized"
-    if ambiguous_addresses:
+    if degraded_dimensions:
         materialization_status = "degraded_missing_scope"
         metadata["materialization_status"] = materialization_status
         metadata["required_scope_dimensions"] = list(sorted(degraded_dimensions))

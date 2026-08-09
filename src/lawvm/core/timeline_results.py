@@ -215,6 +215,8 @@ TimelineIssueKind = Literal[
     "excluded_authority_context",
     "ambiguous_missing_scope",
     "equal_rank_same_source_selection_conflict",
+    "cross_source_same_moment_selection_conflict",
+    "ambiguous_projection_collision",
     "empty_same_day_interval",
     "missing_operation_date",
     "missing_renumber_destination",

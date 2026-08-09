@@ -393,12 +393,13 @@ class CorpusGraph:
             if as_of and e.source_statute_id in self.timelines:
                 tl_for_statute = self.timelines[e.source_statute_id]
                 candidate_statuses: list[Optional[bool]] = []
+                ambiguity_statuses: set[str] = set()
                 for addr, tl in tl_for_statute.items():
                     if any(k == "section" and v == e.source_section for k, v in addr.path):
                         selection = select_active_version_ex(tl, as_of)
-                        if selection.selection_status == "ambiguous_missing_scope":
+                        if selection.is_ambiguous:
                             candidate_statuses.append(None)
-                            selection_status = "ambiguous_missing_scope"
+                            ambiguity_statuses.add(selection.selection_status)
                         else:
                             version = selection.version
                             candidate_statuses.append(
@@ -410,7 +411,11 @@ class CorpusGraph:
                     selection_status = "absent"
                 elif any(status is None for status in candidate_statuses):
                     active_at_date = None
-                    selection_status = "ambiguous_missing_scope"
+                    selection_status = (
+                        next(iter(ambiguity_statuses))
+                        if len(ambiguity_statuses) == 1
+                        else "ambiguous_multiple_selection_reasons"
+                    )
                 elif len(set(candidate_statuses)) == 1:
                     active_at_date = candidate_statuses[0]
                     selection_status = "selected"

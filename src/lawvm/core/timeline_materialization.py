@@ -59,7 +59,12 @@ def _child_address(
 @dataclass(frozen=True, slots=True)
 class MaterializationSelectionState:
     address: LegalAddress
-    materialization_status: Literal["selected", "inactive", "ambiguous_missing_scope"]
+    materialization_status: Literal[
+        "selected",
+        "inactive",
+        "ambiguous_missing_scope",
+        "ambiguous_equal_rank",
+    ]
     version: Optional[ProvisionVersion] = None
 
 
@@ -1447,7 +1452,10 @@ def project_materialization_selection_states(
         active_versions: dict[LegalAddress, ProvisionVersion] = {}
         ambiguous_addresses: list[LegalAddress] = []
         for state in selection_states:
-            if state.materialization_status == "ambiguous_missing_scope":
+            if state.materialization_status in {
+                "ambiguous_missing_scope",
+                "ambiguous_equal_rank",
+            }:
                 active[state.address] = None
                 ambiguous_addresses.append(state.address)
                 continue
@@ -1493,7 +1501,10 @@ def project_materialization_selection_states(
         if migrated_address != state.address:
             suppressed_source_addresses.add(state.address)
         bucket = projected.setdefault(migrated_address, _ProjectedBucket())
-        if state.materialization_status == "ambiguous_missing_scope":
+        if state.materialization_status in {
+            "ambiguous_missing_scope",
+            "ambiguous_equal_rank",
+        }:
             bucket.ambiguous = True
             bucket.inactive = False
             bucket.selected_version = None

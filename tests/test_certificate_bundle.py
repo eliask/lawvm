@@ -257,6 +257,7 @@ def test_certification_mapping_core_statuses() -> None:
     assert status_for("expired") == "confirmed"
     assert status_for("expiry_unverified") == "blocked"
     assert status_for("address_not_found") == "blocked"
+    assert status_for("ambiguous_equal_rank") == "blocked"
     assert status_for("unsupported_jurisdiction") == "not_applicable"
 
 
