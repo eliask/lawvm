@@ -12,7 +12,7 @@ provenance_graph_facade.py.
 API tier
 --------
 Core provenance substrate.  This is Step 1 of the v3 provenance graph
-transition (notes_internal/UNIFIED_PROVENANCE_GRAPH_DESIGN_v3.md §13).
+transition.
 """
 from __future__ import annotations
 
@@ -243,8 +243,18 @@ class ProvenanceAttestation:
             raise TypeError("ProvenanceAttestation.subject must be an ArtifactRef")
         if not isinstance(self.materials, tuple):
             raise TypeError("ProvenanceAttestation.materials must be a tuple")
+        if not all(isinstance(material, ArtifactRef | SourceRef) for material in self.materials):
+            raise TypeError(
+                "ProvenanceAttestation.materials must contain only ArtifactRef or SourceRef"
+            )
+        if not isinstance(self.producer, Producer):
+            raise TypeError("ProvenanceAttestation.producer must be a Producer")
         if not isinstance(self.produced_at, datetime):
             raise TypeError("ProvenanceAttestation.produced_at must be a datetime")
+        if not isinstance(self.payload, Mapping):
+            raise TypeError("ProvenanceAttestation.payload must be a mapping")
+        if self.signature is not None and not isinstance(self.signature, Signature):
+            raise TypeError("ProvenanceAttestation.signature must be a Signature or None")
 
 
 # ---------------------------------------------------------------------------

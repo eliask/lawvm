@@ -319,6 +319,34 @@ def test_unknown_attestation_kind_rejected() -> None:
         )
 
 
+def test_attestation_rejects_untyped_material_and_payload_shapes() -> None:
+    subject = _make_artifact_ref()
+    producer = _make_producer()
+    produced_at = datetime(2024, 1, 1, tzinfo=timezone.utc)
+
+    with pytest.raises(TypeError, match="materials must contain only"):
+        ProvenanceAttestation(
+            attestation_id="bad_material",
+            attestation_kind="claim_submitted",
+            subject=subject,
+            materials=cast(Any, (object(),)),
+            producer=producer,
+            produced_at=produced_at,
+            payload={},
+        )
+
+    with pytest.raises(TypeError, match="payload must be a mapping"):
+        ProvenanceAttestation(
+            attestation_id="bad_payload",
+            attestation_kind="claim_submitted",
+            subject=subject,
+            materials=(),
+            producer=producer,
+            produced_at=produced_at,
+            payload=cast(Any, []),
+        )
+
+
 def test_all_registered_attestation_kinds_accepted() -> None:
     """Every registered attestation kind can construct an attestation."""
     for kind in _ATTESTATION_KIND_REGISTRY_V0:
