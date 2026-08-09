@@ -3016,6 +3016,50 @@ def test_real_title10_691_range_strike_insert_preserves_subsection_lead_in() -> 
     not _usc_editions_present((2012, 2014), 10),
     reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
 )
+def test_real_title10_9362_list_strike_insert_preserves_untouched_subsections() -> None:
+    # PL 113-291 §554 strikes only subsections (e)--(g), then supplies new
+    # subsections (e)--(i).  The typed child list must retain existing (a)--(d)
+    # and anchor the new (h)/(i) siblings after the replaced (g), rather than
+    # replacing the whole §9362 body with the quoted block.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:9362"]
+    assert row.row_status == USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    for label in "abcdefghi":
+        assert f"({label})" in row.materialized_text
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "/us/pl/113/291/dA/tV/stE/s554#r0" in row.op_id
+    assert "/us/pl/113/291/dA/tV/stE/s554#i4" in row.op_id
+    assert not any(
+        "/us/pl/113/291/dA/tV/stE/s554" in refusal.op_id
+        for refusal in report.refusals
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
 def test_real_title10_1501_named_subsection_scope_preserves_other_subsections() -> None:
     # PL 113-291 §916(a) amends only subsection (a) of §1501.  The source
     # citation names the enclosing section, so a section-wide REPLACE would

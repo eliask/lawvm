@@ -93,9 +93,11 @@ from lawvm.us_federal.amendatory import (
     RULE_STRIKE_UNIT_LIST,
     RULE_STRIKE_UNIT_EXPLICIT_PARENT_CONTEXT,
     RULE_STRIKE_INSERT_UNIT_RANGE,
+    RULE_STRIKE_INSERT_UNIT_LIST,
     RULE_STRIKE_UNIT_RANGE,
     RULE_STRIKE_UNIT_RANGE_THOUGH,
     STRIKE_INSERT_UNIT_RANGE_PAYLOAD_FINDING_RULE_ID,
+    STRIKE_INSERT_UNIT_LIST_PAYLOAD_FINDING_RULE_ID,
     RULE_STRIKE_COMPOUND_HELD_OUT,
     SECTION_NUMBER_STRIKE_FINDING_RULE_ID,
     SENTENCE_STRIKE_FINDING_RULE_ID,
@@ -2519,6 +2521,66 @@ def test_structural_strike_insert_range_missing_payload_member_stays_held_out():
     assert instr.operation is None
     assert instr.finding is not None
     assert instr.finding.rule_id == STRIKE_INSERT_UNIT_RANGE_PAYLOAD_FINDING_RULE_ID
+    assert not report.operations()
+
+
+def test_structural_strike_insert_list_replaces_struck_children_and_inserts_new_siblings():
+    # A list form may replace the named children and continue with newly created
+    # siblings in the quoted block.  The enclosing section is not a legal target:
+    # ``(a)`` and ``(b)`` are REPLACEs, while ``(c)`` is an anchored INSERT after
+    # ``(b)``.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t11/s364">Section 364 of title 11, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> subsections '
+        '(a), (b) and <amendingAction type="insert">inserting</amendingAction> '
+        'the following new subsections:<quotedContent>'
+        '<subsection><num value="a">“(a) </num><content>new a.</content></subsection>'
+        '<subsection><num value="b">“(b) </num><content>new b.</content></subsection>'
+        '<subsection><num value="c">“(c) </num><content>new c.”</content></subsection>'
+        '</quotedContent>.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body))
+    instr = report.instructions[0]
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_UNIT_LIST
+    assert instr.finding is None
+    ops = report.operations()
+    assert len(ops) == 3
+    assert [op.action for op in ops] == [
+        StructuralAction.REPLACE,
+        StructuralAction.REPLACE,
+        StructuralAction.INSERT,
+    ]
+    assert [str(op.target) for op in ops] == [
+        "title:11/section:364/subsection:a",
+        "title:11/section:364/subsection:b",
+        "title:11/section:364/subsection:c",
+    ]
+    assert ops[2].anchor == LegalAddress(
+        path=(("title", "11"), ("section", "364"), ("subsection", "b"))
+    )
+    assert {op.group_id for op in ops} == {f"us_compound_{instr.instruction_id}"}
+
+
+def test_structural_strike_insert_list_flattened_payload_stays_held_out():
+    # A flattened quotedContent block has no typed child boundary.  It must not
+    # fall back to replacing the enclosing section or inventing sibling anchors.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t11/s364">Section 364 of title 11, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> subsections '
+        '(a), (b) and <amendingAction type="insert">inserting</amendingAction> '
+        'the following new subsections:<quotedContent>(a) new a. (b) new b. (c) new c.'
+        '</quotedContent>.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body))
+    instr = report.instructions[0]
+    assert instr.operation is None
+    assert instr.extra_operations == ()
+    assert instr.finding is not None
+    assert instr.finding.rule_id == STRIKE_INSERT_UNIT_LIST_PAYLOAD_FINDING_RULE_ID
     assert not report.operations()
 
 

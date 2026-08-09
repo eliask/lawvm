@@ -117,6 +117,15 @@ RULE_STRIKE_INSERT_UNIT_RANGE = "us_amend_strike_insert_structural_unit_range"
 STRIKE_INSERT_UNIT_RANGE_PAYLOAD_FINDING_RULE_ID = (
     "us_amendatory_strike_insert_structural_unit_range_payload_unresolved"
 )
+# ``striking subsections (e), (f), and (g) and inserting the following new
+# subsections`` is the non-contiguous/list counterpart of the range family.  The
+# quoted block may continue with newly created siblings (``(h)``, ``(i)``), so
+# the lowerer emits child REPLACEs for the struck labels and anchored INSERTs for
+# the additional payload members.  It must never replace the enclosing section.
+RULE_STRIKE_INSERT_UNIT_LIST = "us_amend_strike_insert_structural_unit_list"
+STRIKE_INSERT_UNIT_LIST_PAYLOAD_FINDING_RULE_ID = (
+    "us_amendatory_strike_insert_structural_unit_list_payload_unresolved"
+)
 # A bounded historical-tolerance lane for the published ``though`` typo in a
 # contiguous range connector (e.g. ``paragraphs (2) though (5)``). The typed
 # REPEAL candidates remain visible, but the finding makes the normalization
@@ -3195,6 +3204,56 @@ def _quoted_content_structural_members(
     return None
 
 
+def _quoted_content_structural_members_for_kind(
+    source_unit: ET.Element | None,
+    *,
+    kind: str,
+) -> tuple[IRNode, ...] | None:
+    """Extract every direct typed child of one kind from ``quotedContent``.
+
+    This is the list-family counterpart to
+    :func:`_quoted_content_structural_members`, whose caller already knows an
+    expected range.  The direct-child labels are source-owned XML structure;
+    a flattened block, duplicate label, missing ``num``, or malformed member is
+    rejected instead of being reconstructed from raw prose.
+    """
+
+    if source_unit is None:
+        return None
+    for quoted_content in source_unit.iter():
+        if _localname(quoted_content.tag) != "quotedContent":
+            continue
+        members = tuple(
+            child
+            for child in quoted_content
+            if _localname(child.tag).casefold() == kind.casefold()
+        )
+        if not members:
+            continue
+        labels: list[str] = []
+        seen_labels: set[str] = set()
+        for member in members:
+            num = next(
+                (child for child in member if _localname(child.tag) == "num"),
+                None,
+            )
+            label = (num.get("value") or "").strip() if num is not None else ""
+            folded_label = label.casefold()
+            if not label or folded_label in seen_labels:
+                return None
+            labels.append(label)
+            seen_labels.add(folded_label)
+        payloads = _quoted_content_structural_members(
+            source_unit,
+            kind=kind,
+            labels=tuple(labels),
+        )
+        if payloads is not None:
+            return payloads
+        return None
+    return None
+
+
 _STRUCTURAL_QUOTE_MARKER_RE = re.compile(r"“(?=\([0-9A-Za-z]+\))")
 
 
@@ -4862,6 +4921,15 @@ _STRIKE_INSERT_UNIT_RANGE_RE = compile_classifier_regex(
     re.IGNORECASE | re.UNICODE,
     classifier_id="us.amendatory.strike_insert_structural_unit_range",
 )
+_STRIKE_INSERT_UNIT_LIST_RE = compile_classifier_regex(
+    rf"by[ \t]{{1,20}}striking[ \t]{{1,20}}(?P<kind>{_KIND_WORDS})s[ \t]{{1,20}}"
+    r"(?P<labels>(?:(?!\band inserting\b)[^.;\n]){1,240})"
+    r"[ \t]{1,20}and[ \t]{1,20}inserting[ \t]{1,20}"
+    r"the[ \t]{1,20}following[ \t]{1,20}new[ \t]{1,20}(?P<payload_kind>"
+    rf"{_KIND_WORDS})s\b",
+    re.IGNORECASE | re.UNICODE,
+    classifier_id="us.amendatory.strike_insert_structural_unit_list",
+)
 _STRIKE_UNIT_RANGE_THOUGH_RE = compile_classifier_regex(
     rf"by\s+striking\s+(?:{_KIND_WORDS})s\s+"
     r"\([0-9A-Za-z]+\)\s+though\s+\([0-9A-Za-z]+\)",
@@ -5112,6 +5180,55 @@ def _strike_insert_unit_range(
         lo=lo,
         hi=hi,
         labels=labels,
+        targets=targets,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _StrikeInsertUnitList:
+    """Typed child list for a strike-and-insert structural list.
+
+    ``struck_labels`` are the existing siblings named by the strike clause;
+    ``payload_kind`` is the source-owned kind of the following quoted block.
+    Payload member labels are deliberately read from the typed ``quotedContent``
+    tree by :func:`_quoted_content_structural_members_for_kind`, never recovered
+    from the flattened prose.
+    """
+
+    kind: str
+    struck_labels: tuple[str, ...]
+    payload_kind: str
+    targets: tuple[LegalAddress, ...]
+
+
+def _strike_insert_unit_list(
+    raw_text: str, target: LegalAddress
+) -> _StrikeInsertUnitList | None:
+    """Parse a non-contiguous child strike followed by a quoted child block.
+
+    The recognizer only supplies the explicitly named struck labels and the
+    enacted structural kinds.  It does not grant replay authority: the caller
+    must still prove that the quoted payload exposes one typed child for every
+    member and that any additional payload labels are ordered new siblings.
+    """
+
+    if _FUTURE_EFFECTIVE_RE.search(raw_text):
+        return None
+    match = _STRIKE_INSERT_UNIT_LIST_RE.search(raw_text)
+    if match is None:
+        return None
+    labels = _redesignate_label_list(match.group("labels").strip())
+    if labels is None:
+        return None
+    kind = match.group("kind").lower()
+    payload_kind = match.group("payload_kind").lower()
+    targets = tuple(
+        LegalAddress(path=(*target.path, (kind, label))) for label in labels
+    )
+    return _StrikeInsertUnitList(
+        kind=kind,
+        struck_labels=labels,
+        payload_kind=payload_kind,
         targets=targets,
     )
 
@@ -6791,6 +6908,109 @@ def _lower_instruction(
                         extra_ops.extend(lowered_group[1:])
                         address = strike_insert_range.targets[0]
                         witness_rule_id = RULE_STRIKE_INSERT_UNIT_RANGE
+        elif (strike_insert_list := _strike_insert_unit_list(raw_text, address)) is not None:
+            # ``striking subsections (e), (f), and (g) and inserting the
+            # following new subsections`` is a child-list compound.  The source
+            # payload may continue with new siblings (here ``(h)`` and ``(i)``),
+            # but it does not authorize replacing the enclosing section.  Require
+            # a typed direct child for every payload member, preserve the source
+            # order, and admit only a prefix equal to the struck list followed by
+            # genuinely new siblings.  Any other layout stays a residual instead
+            # of guessing an anchor or silently deleting an unmentioned sibling.
+            if strike_insert_list.kind != strike_insert_list.payload_kind:
+                finding = _finding(
+                    STRIKE_INSERT_UNIT_LIST_PAYLOAD_FINDING_RULE_ID,
+                    "strike-and-insert structural list names different struck and "
+                    "payload kinds; held out rather than crossing the typed USC "
+                    "level boundary",
+                )
+            else:
+                payload_members = _quoted_content_structural_members_for_kind(
+                    source_unit,
+                    kind=strike_insert_list.payload_kind,
+                )
+                payload_labels = tuple(
+                    member.label or "" for member in (payload_members or ())
+                )
+                struck_labels = strike_insert_list.struck_labels
+                payload_proof = (
+                    payload_members is not None
+                    and len(payload_labels) >= len(struck_labels)
+                    and payload_labels[: len(struck_labels)] == struck_labels
+                    and all(
+                        label not in struck_labels
+                        for label in payload_labels[len(struck_labels) :]
+                    )
+                )
+                if not payload_proof:
+                    finding = _finding(
+                        STRIKE_INSERT_UNIT_LIST_PAYLOAD_FINDING_RULE_ID,
+                        "strike-and-insert structural list requires a typed "
+                        "quotedContent child for each struck label, in source "
+                        "order, with any additional members following as new "
+                        "siblings; held out rather than replacing the enclosing "
+                        "section",
+                    )
+                else:
+                    assert payload_members is not None
+                    member_ops: list[LegalOperation] = []
+                    struck_set = set(struck_labels)
+                    for index, (label, payload) in enumerate(
+                        zip(payload_labels, payload_members, strict=True)
+                    ):
+                        member_target = LegalAddress(
+                            path=(*address.path, (strike_insert_list.kind, label))
+                        )
+                        if label in struck_set:
+                            member_ops.append(
+                                _make_op(
+                                    StructuralAction.REPLACE,
+                                    rule_id=RULE_STRIKE_INSERT_UNIT_LIST,
+                                    operation_id=f"{instruction_id}#r{index}",
+                                    payload=payload,
+                                    target=member_target,
+                                    extra_provenance_tags=(
+                                        RULE_COMPOUND_GROUP_ATOMIC,
+                                        RULE_STRIKE_INSERT_UNIT_LIST,
+                                    ),
+                                )
+                            )
+                            continue
+                        previous_label = payload_labels[index - 1]
+                        anchor = LegalAddress(
+                            path=(*address.path, (strike_insert_list.kind, previous_label))
+                        )
+                        member_ops.append(
+                            _make_op(
+                                StructuralAction.INSERT,
+                                rule_id=RULE_STRIKE_INSERT_UNIT_LIST,
+                                operation_id=f"{instruction_id}#i{index}",
+                                payload=payload,
+                                anchor=anchor,
+                                target=member_target,
+                                extra_provenance_tags=(
+                                    RULE_COMPOUND_GROUP_ATOMIC,
+                                    RULE_STRIKE_INSERT_UNIT_LIST,
+                                    RULE_INSERT_NODE_EXPLICIT_SUBUNIT_SCOPE,
+                                ),
+                            )
+                        )
+                    lowered_group = _lower_atomic_group(
+                        instruction_id,
+                        accepted_members=tuple(member_ops),
+                    )
+                    if lowered_group is None:
+                        finding = _finding(
+                            STRIKE_INSERT_UNIT_LIST_PAYLOAD_FINDING_RULE_ID,
+                            "strike-and-insert structural list could not be "
+                            "adjudicated as one atomic child replacement/insert "
+                            "group",
+                        )
+                    else:
+                        op = lowered_group[0]
+                        extra_ops.extend(lowered_group[1:])
+                        address = strike_insert_list.targets[0]
+                        witness_rule_id = RULE_STRIKE_INSERT_UNIT_LIST
         elif _INSERT_NODE_AFTER_RE.search(raw_text) is not None:
             finding = _finding(
                 COMPOUND_STRIKE_INSERT_FINDING_RULE_ID,
