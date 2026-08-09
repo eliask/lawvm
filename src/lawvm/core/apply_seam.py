@@ -140,6 +140,7 @@ __all__ = [
     "OpAcceptance",
     "ProvenanceResolver",
     "RECOVERED_OP_OBSERVED_FINDING_CODE",
+    "FAILED_OP_MUTATED_TREE_FINDING_CODE",
     "no_op_provenance",
     "RECEIPT_TOTALITY_OBSERVED_FINDING_CODE",
     "RECEIPT_TOTALITY_REQUIRED_FINDING_CODE",
@@ -153,6 +154,14 @@ __all__ = [
 RECOVERY_ALLOWANCE_REJECTED_FINDING_CODE = (
     "APPLY.RECOVERY_ALLOWANCE_REJECTED"
 )
+
+# The materializer's ``applied`` bit is a legal-state outcome claim, not a
+# hint the seam may ignore.  If the independent state metric observes a write
+# while the materializer claims that the op was skipped, this is the shared
+# replay invariant's failed-op-mutation case.  Keep the vocabulary aligned with
+# the mutation-accounting/event surfaces so one witness remains recognizable
+# across every replay projection.
+FAILED_OP_MUTATED_TREE_FINDING_CODE = "REPLAY_FAILED_OP_MUTATED_TREE"
 
 
 # ── EV-05/FW-01/OV-01 universal ExecutionAuthorization OBSERVE gate ───────────
@@ -1505,6 +1514,44 @@ def apply_op(
     if not candidate_write:
         new_state = base_state
 
+    # The state metric is the independent source of landed reality.  A
+    # materializer that reports ``applied=False`` while returning a changed
+    # candidate has described a failed/skipped op that still mutated legal
+    # state.  Never allow that contradiction to flow into replay: retain the
+    # attempted-write witness, emit the registered hard invariant finding, and
+    # let the common rejection/rollback path below restore the exact input
+    # state.  The positive-claim/no-diff contradiction remains a harmless typed
+    # no-op (there is no mutation to roll back) and is retained in the account
+    # for auditability.
+    materializer_claim_contradiction = (
+        candidate_write and not materializer_claimed_applied
+    )
+    if materializer_claim_contradiction:
+        findings.append(
+            Finding(
+                kind=FAILED_OP_MUTATED_TREE_FINDING_CODE,
+                role="violation",
+                stage="apply",
+                blocking=True,
+                source_statute=source_statute,
+                detail={
+                    "message": (
+                        "The materializer claimed that this operation did not "
+                        "apply, but the independent state metric observed a "
+                        "mutation. The failed operation is rolled back before "
+                        "leaving the universal apply seam."
+                    ),
+                    "op_id": typed_op.op_id or "",
+                    "jurisdiction": profile.jurisdiction,
+                    "action": legacy_text_action_value(typed_op)
+                    if typed_op.action
+                    else "",
+                    "observed_region": observed_region,
+                    "owner": "apply_seam_materializer_claim_accounting",
+                },
+            )
+        )
+
     write_receipt: Optional[WriteReceipt] = None
     coverage_delta = CoverageDelta()
     observations: tuple[Finding, ...] = tuple(recovery_observations)
@@ -1700,6 +1747,8 @@ def apply_op(
         and phase_local_admission_status != "admitted"
     ):
         invariant_rejection_codes.append("phase_local_admission_required")
+    if materializer_claim_contradiction:
+        invariant_rejection_codes.append("materializer_claim_contradiction")
     landed = candidate_write and not invariant_rejection_codes
     if not landed:
         new_state = base_state

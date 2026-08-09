@@ -190,6 +190,46 @@ def test_structurally_equal_fresh_tree_is_noop_and_claim_contradiction() -> None
     assert account.coverage_status == "not_applicable"
 
 
+def test_failed_materializer_claim_cannot_land_a_changed_candidate() -> None:
+    """The independent state metric wins over a false ``applied`` claim."""
+
+    def _false_skip(
+        before: IRNode, op: LegalOperation
+    ) -> MaterializeResult[IRNode]:
+        changed = _replace_target(before, op).new_state
+        return MaterializeResult(new_state=changed, applied=False)
+
+    before = _body()
+    applied = apply_op(
+        before,
+        _op("false-skip"),
+        provenance=None,
+        profile=ApplyProfile(
+            jurisdiction="syn",
+            materializer=_false_skip,
+            boundary_mode="off",
+            emit_receipts=True,
+            emit_coverage=True,
+        ),
+    )
+
+    assert not applied.applied
+    assert applied.new_state is before
+    assert applied.write_receipt is None
+    assert applied.coverage_delta.claims == ()
+    assert any(
+        getattr(finding, "kind", None) == "REPLAY_FAILED_OP_MUTATED_TREE"
+        and getattr(finding, "blocking", False)
+        for finding in applied.findings
+    )
+    account = applied.invariant_account
+    assert account.materializer_claim_status == "contradicted"
+    assert account.candidate_write
+    assert not account.landed_write
+    assert "materializer_claim_contradiction" in account.invariant_rejection_codes
+    assert account.receipt_totality_status == "proved"
+
+
 def test_recovery_skip_is_mechanically_state_preserving() -> None:
     before = _body()
     op = _op()
