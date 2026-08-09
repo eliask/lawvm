@@ -2612,6 +2612,21 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
     # difference; the structural chain itself now agrees under the projection.
     assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
 
+    # Real-corpus heading-placement witnesses from PL 117-81 §716(a)(2) and
+    # §215(a): §1110 receives the new subsection at the body start, while §4121 is
+    # seeded from the statutory subchapter-heading payload.  Both must land in
+    # agreement rather than remain generic insert-after residuals.
+    heading_insert_row = {item.section_key: item for item in report.rows}["10:1110"]
+    assert heading_insert_row.row_status == USDryRunRowStatus.AGREE
+    assert heading_insert_row.disposition == ""
+    assert "/us/pl/117/81/dA/tVII/stB/s716/a/2" in heading_insert_row.op_id
+    assert heading_insert_row.materialized_text == heading_insert_row.oracle_text
+    container_insert_row = {item.section_key: item for item in report.rows}["10:4121"]
+    assert container_insert_row.row_status == USDryRunRowStatus.AGREE
+    assert container_insert_row.disposition == ""
+    assert "/us/pl/117/81/dA/tII/stB/s215/a" in container_insert_row.op_id
+    assert container_insert_row.materialized_text == container_insert_row.oracle_text
+
     # PL 117-81 §511 is the real case-normalization witness: the lowerer emits
     # lowercase subparagraph labels (j-m), while the 2020 source tree renders
     # uppercase markers (J-M).  The four redesignations must land, retain the
