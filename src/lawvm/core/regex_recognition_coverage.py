@@ -13,6 +13,7 @@ from typing import Any, Iterable, Literal, Mapping, cast
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import require_typed_rows
 
 
 RegexRecognitionCoverageStatus = Literal[
@@ -195,23 +196,13 @@ def _coverage_sequence(
         | tuple[RegexRecognitionCoverage | Mapping[str, Any], ...]
     ),
 ) -> tuple[RegexRecognitionCoverage | Mapping[str, Any], ...]:
-    if isinstance(value, RegexRecognitionCoverage):
-        return (value,)
-    if isinstance(value, Mapping):
-        return (cast(Mapping[str, Any], value),)
-    if isinstance(value, str) or not isinstance(value, (list, tuple)):
-        raise TypeError(
-            "RegexRecognitionCoverage.coverage_rows must be a coverage row, mapping, "
-            "or list/tuple of coverage rows"
-        )
-    rows: list[RegexRecognitionCoverage | Mapping[str, Any]] = []
-    for index, row in enumerate(value):
-        if not isinstance(row, RegexRecognitionCoverage) and not isinstance(row, Mapping):
-            raise TypeError(
-                f"RegexRecognitionCoverage.coverage_rows[{index}] must be a coverage row or mapping"
-            )
-        rows.append(row)
-    return tuple(rows)
+    return require_typed_rows(
+        value,
+        owner="RegexRecognitionCoverage",
+        field_name="coverage_rows",
+        row_types=(RegexRecognitionCoverage,),
+        row_description="coverage row",
+    )
 
 
 def _coverage_mapping(value: RegexRecognitionCoverage | Mapping[str, Any]) -> Mapping[str, Any]:

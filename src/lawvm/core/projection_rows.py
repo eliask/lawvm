@@ -9,7 +9,10 @@ grant replay authority.
 
 from __future__ import annotations
 
-from typing import Any, Mapping, cast
+from typing import Any, Mapping, TypeVar, cast
+
+
+_RowT = TypeVar("_RowT")
 
 
 def require_mapping_rows(
@@ -35,6 +38,43 @@ def require_mapping_rows(
         if not isinstance(row, Mapping):
             raise TypeError(f"{subject}[{index}] must be a mapping")
         rows.append(cast(Mapping[str, Any], row))
+    return tuple(rows)
+
+
+def require_typed_rows(
+    value: object,
+    *,
+    owner: str,
+    field_name: str,
+    row_types: tuple[type[_RowT], ...],
+    row_description: str,
+) -> tuple[_RowT | Mapping[str, Any], ...]:
+    """Validate a typed-carrier or mapping row collection.
+
+    Projection adapters may accept either a native carrier or a legacy mapping,
+    but a present collection must retain that row shape.  This helper keeps the
+    boundary check shared while leaving carrier interpretation to each adapter.
+    """
+
+    subject = f"{owner}.{field_name}"
+
+    def is_typed_row(row: object) -> bool:
+        return isinstance(row, row_types)
+
+    if is_typed_row(value) or isinstance(value, Mapping):
+        return (cast(_RowT | Mapping[str, Any], value),)
+    if isinstance(value, str) or not isinstance(value, (list, tuple)):
+        raise TypeError(
+            f"{subject} must be a {row_description}, mapping, "
+            f"or list/tuple of {row_description}s"
+        )
+    rows: list[_RowT | Mapping[str, Any]] = []
+    for index, row in enumerate(value):
+        if not is_typed_row(row) and not isinstance(row, Mapping):
+            raise TypeError(
+                f"{subject}[{index}] must be a {row_description} or mapping"
+            )
+        rows.append(cast(_RowT | Mapping[str, Any], row))
     return tuple(rows)
 
 

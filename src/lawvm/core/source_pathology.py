@@ -5,11 +5,12 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, field
-from typing import Any, Mapping, cast
+from typing import Any, Mapping
 
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import require_typed_rows
 
 
 _SOURCE_PATHOLOGY_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
@@ -256,21 +257,13 @@ def _pathology_sequence(
         | tuple[SourcePathologyProjection | SourcePathology | Mapping[str, Any], ...]
     ),
 ) -> tuple[SourcePathologyProjection | SourcePathology | Mapping[str, Any], ...]:
-    if isinstance(value, SourcePathologyProjection | SourcePathology) or isinstance(value, Mapping):
-        return (cast(SourcePathologyProjection | SourcePathology | Mapping[str, Any], value),)
-    if isinstance(value, str) or not isinstance(value, (list, tuple)):
-        raise TypeError(
-            "SourcePathology.pathologies must be a pathology row, mapping, "
-            "or list/tuple of pathology rows"
-        )
-    rows: list[SourcePathologyProjection | SourcePathology | Mapping[str, Any]] = []
-    for index, row in enumerate(value):
-        if not isinstance(row, SourcePathologyProjection | SourcePathology) and not isinstance(row, Mapping):
-            raise TypeError(
-                f"SourcePathology.pathologies[{index}] must be a pathology row or mapping"
-            )
-        rows.append(row)
-    return tuple(rows)
+    return require_typed_rows(
+        value,
+        owner="SourcePathology",
+        field_name="pathologies",
+        row_types=(SourcePathologyProjection, SourcePathology),
+        row_description="pathology row",
+    )
 
 
 def _pathology_row(pathology: SourcePathology | Mapping[str, Any]) -> dict[str, Any]:

@@ -7,6 +7,7 @@ from typing import Any, Literal, Mapping, cast
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import require_typed_rows
 
 
 CandidateSetCompletenessStatus = Literal[
@@ -226,21 +227,13 @@ def _candidate_set_sequence(
         | tuple[CandidateSetCoverage | Mapping[str, Any], ...]
     ),
 ) -> tuple[CandidateSetCoverage | Mapping[str, Any], ...]:
-    if isinstance(value, CandidateSetCoverage) or isinstance(value, Mapping):
-        return (cast(CandidateSetCoverage | Mapping[str, Any], value),)
-    if isinstance(value, str) or not isinstance(value, (list, tuple)):
-        raise TypeError(
-            "CandidateSetCoverage.certificates must be a certificate, mapping, "
-            "or list/tuple of certificates"
-        )
-    rows: list[CandidateSetCoverage | Mapping[str, Any]] = []
-    for index, row in enumerate(value):
-        if not isinstance(row, CandidateSetCoverage) and not isinstance(row, Mapping):
-            raise TypeError(
-                f"CandidateSetCoverage.certificates[{index}] must be a certificate or mapping"
-            )
-        rows.append(row)
-    return tuple(rows)
+    return require_typed_rows(
+        value,
+        owner="CandidateSetCoverage",
+        field_name="certificates",
+        row_types=(CandidateSetCoverage,),
+        row_description="certificate",
+    )
 
 
 def _candidate_set_mapping(value: CandidateSetCoverage | Mapping[str, Any]) -> Mapping[str, Any]:
