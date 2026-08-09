@@ -52,6 +52,7 @@ import enum
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
+from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.ir import IRNode
 from lawvm.core import tree_ops as _tops
 from lawvm.substrate.roots import map_root
@@ -197,9 +198,11 @@ class UniverseSpec:
                     f"UniverseSpec.expected_units[{key!r}] address_text must be a string, "
                     f"got {text!r}"
                 )
-        # Freeze to a plain dict so the root is deterministic regardless of
-        # insertion order.
-        object.__setattr__(self, "expected_units", dict(self.expected_units))
+        # Freeze the committed membership map so callers cannot rewrite the
+        # universe after its root is consumed as evidence.  ``map_root`` still
+        # receives a plain snapshot at the hashing boundary, but the carrier
+        # itself remains immutable for its full lifetime.
+        object.__setattr__(self, "expected_units", freeze_mapping(self.expected_units))
 
     @property
     def universe_root(self) -> str:
@@ -228,6 +231,23 @@ class MaterializationTotalityResult:
     universe_root: str
     shortfalls: tuple[MaterializationTotalityShortfall, ...] = ()
     dispositions: Mapping[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        shortfalls = tuple(self.shortfalls)
+        if not all(
+            isinstance(shortfall, MaterializationTotalityShortfall)
+            for shortfall in shortfalls
+        ):
+            raise MaterializationTotalityError(
+                "MaterializationTotalityResult.shortfalls must contain "
+                "MaterializationTotalityShortfall records"
+            )
+        if not isinstance(self.dispositions, Mapping):
+            raise MaterializationTotalityError(
+                "MaterializationTotalityResult.dispositions must be a mapping"
+            )
+        object.__setattr__(self, "shortfalls", shortfalls)
+        object.__setattr__(self, "dispositions", freeze_mapping(self.dispositions))
 
     @property
     def present_count(self) -> int:
