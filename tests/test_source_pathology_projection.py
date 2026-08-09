@@ -63,6 +63,33 @@ def test_source_pathology_mapping_boundary_projects_a_passive_row() -> None:
     assert report.to_dict()["rows"][0]["effect_execution_authorization"] is False
 
 
+def test_source_pathology_mapping_boundary_rejects_untyped_fields() -> None:
+    base = {
+        "code": "DESTRUCTIVE_SHAPE_LOSS_RISK",
+        "message": "preserve the source witness",
+        "source_statute": "2001/1234",
+        "target_unit_kind": "subsection",
+        "target_label": "2",
+    }
+
+    with pytest.raises(TypeError, match=r"SourcePathology\.code must be a string"):
+        source_pathology_projection(
+            {**base, "code": 1},
+            jurisdiction="fi",
+            affected_phase="payload_elaboration",
+            suggested_lane="source_pathology",
+            blocks_execution=True,
+        )
+    with pytest.raises(TypeError, match=r"SourcePathology\.message must be a string"):
+        source_pathology_projection(
+            {**base, "message": object()},
+            jurisdiction="fi",
+            affected_phase="payload_elaboration",
+            suggested_lane="source_pathology",
+            blocks_execution=True,
+        )
+
+
 def test_source_pathology_report_rejects_malformed_row_collections() -> None:
     valid = _projection()
     with pytest.raises(

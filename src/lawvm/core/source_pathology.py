@@ -10,7 +10,7 @@ from typing import Any, Mapping
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
-from lawvm.core.projection_rows import require_typed_rows
+from lawvm.core.projection_rows import require_mapping_string, require_typed_rows
 
 
 _SOURCE_PATHOLOGY_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
@@ -278,11 +278,30 @@ def _pathology_row(pathology: SourcePathology | Mapping[str, Any]) -> dict[str, 
         }
     detail = pathology.get("detail", {})
     return {
-        "code": str(pathology.get("code") or ""),
-        "message": str(pathology.get("message") or ""),
-        "source_statute": str(pathology.get("source_statute") or ""),
-        "target_unit_kind": str(pathology.get("target_unit_kind") or ""),
-        "target_label": str(pathology.get("target_label") or ""),
+        "code": require_mapping_string(
+            pathology.get("code"), owner="SourcePathology", field_name="code", required=False
+        ),
+        "message": require_mapping_string(
+            pathology.get("message"), owner="SourcePathology", field_name="message", required=False
+        ),
+        "source_statute": require_mapping_string(
+            pathology.get("source_statute"),
+            owner="SourcePathology",
+            field_name="source_statute",
+            required=False,
+        ),
+        "target_unit_kind": require_mapping_string(
+            pathology.get("target_unit_kind"),
+            owner="SourcePathology",
+            field_name="target_unit_kind",
+            required=False,
+        ),
+        "target_label": require_mapping_string(
+            pathology.get("target_label"),
+            owner="SourcePathology",
+            field_name="target_label",
+            required=False,
+        ),
         "detail": _plain_jsonable(detail) if isinstance(detail, Mapping) else {},
     }
 

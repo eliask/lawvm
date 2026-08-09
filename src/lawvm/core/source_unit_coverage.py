@@ -7,7 +7,11 @@ from typing import Any, Literal, Mapping, cast
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
-from lawvm.core.projection_rows import require_string_sequence, require_typed_rows
+from lawvm.core.projection_rows import (
+    require_mapping_string,
+    require_string_sequence,
+    require_typed_rows,
+)
 
 
 SourceUnitCoverageStatus = Literal[
@@ -210,20 +214,42 @@ def _source_unit_coverage_mapping(
     if isinstance(value, SourceUnitCoverage):
         return value.to_dict()
     return SourceUnitCoverage(
-        coverage_id=_mapping_required_string("coverage_id", value.get("coverage_id")),
-        jurisdiction=_mapping_required_string("jurisdiction", value.get("jurisdiction")),
-        source_artifact_id=_mapping_required_string(
-            "source_artifact_id", value.get("source_artifact_id")
+        coverage_id=require_mapping_string(
+            value.get("coverage_id"), owner="SourceUnitCoverage", field_name="coverage_id", required=True
         ),
-        source_unit_id=_mapping_required_string("source_unit_id", value.get("source_unit_id")),
-        owner_phase=_mapping_required_string("owner_phase", value.get("owner_phase")),
+        jurisdiction=require_mapping_string(
+            value.get("jurisdiction"), owner="SourceUnitCoverage", field_name="jurisdiction", required=True
+        ),
+        source_artifact_id=require_mapping_string(
+            value.get("source_artifact_id"),
+            owner="SourceUnitCoverage",
+            field_name="source_artifact_id",
+            required=True,
+        ),
+        source_unit_id=require_mapping_string(
+            value.get("source_unit_id"), owner="SourceUnitCoverage", field_name="source_unit_id", required=True
+        ),
+        owner_phase=require_mapping_string(
+            value.get("owner_phase"), owner="SourceUnitCoverage", field_name="owner_phase", required=True
+        ),
         coverage_status=cast(
             SourceUnitCoverageStatus,
-            _mapping_required_string("coverage_status", value.get("coverage_status")),
+            require_mapping_string(
+                value.get("coverage_status"),
+                owner="SourceUnitCoverage",
+                field_name="coverage_status",
+                required=True,
+            ),
         ),
-        unit_family=_mapping_required_string("unit_family", value.get("unit_family")),
-        source_role=_mapping_optional_string("source_role", value.get("source_role")),
-        source_lane=_mapping_optional_string("source_lane", value.get("source_lane")),
+        unit_family=require_mapping_string(
+            value.get("unit_family"), owner="SourceUnitCoverage", field_name="unit_family", required=True
+        ),
+        source_role=require_mapping_string(
+            value.get("source_role"), owner="SourceUnitCoverage", field_name="source_role", required=False
+        ),
+        source_lane=require_mapping_string(
+            value.get("source_lane"), owner="SourceUnitCoverage", field_name="source_lane", required=False
+        ),
         refs=require_string_sequence(
             value.get("refs", ()),
             owner="SourceUnitCoverage",
@@ -234,7 +260,9 @@ def _source_unit_coverage_mapping(
             owner="SourceUnitCoverage",
             field_name="required_proofs",
         ),
-        safe_default=_mapping_required_string("safe_default", value.get("safe_default")),
+        safe_default=require_mapping_string(
+            value.get("safe_default"), owner="SourceUnitCoverage", field_name="safe_default", required=True
+        ),
         forbidden_shortcuts=require_string_sequence(
             value.get("forbidden_shortcuts", _SOURCE_UNIT_COVERAGE_FORBIDDEN_SHORTCUTS),
             owner="SourceUnitCoverage",
@@ -269,20 +297,6 @@ def _optional_string(field_name: str, value: Any) -> str:
     if not isinstance(value, str):
         raise TypeError(f"SourceUnitCoverage.{field_name} must be a string")
     return value
-
-
-def _mapping_required_string(field_name: str, value: Any) -> str:
-    """Validate a required legacy mapping field without stringifying it."""
-    if value is None:
-        value = ""
-    return _required_string(field_name, value)
-
-
-def _mapping_optional_string(field_name: str, value: Any) -> str:
-    """Validate an optional legacy mapping field without stringifying it."""
-    if value is None:
-        return ""
-    return _optional_string(field_name, value)
 
 
 def _string_tuple(field_name: str, value: Any) -> tuple[str, ...]:

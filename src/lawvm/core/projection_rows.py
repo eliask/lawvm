@@ -15,6 +15,33 @@ from typing import Any, Mapping, TypeVar, cast
 _RowT = TypeVar("_RowT")
 
 
+def require_mapping_string(
+    value: object,
+    *,
+    owner: str,
+    field_name: str,
+    required: bool,
+) -> str:
+    """Validate a scalar string in a legacy projection mapping.
+
+    ``None`` is the explicit absent-value representation for optional fields.
+    Required fields retain their carrier-level empty-value diagnostic instead
+    of being stringified into a plausible value.
+    """
+
+    subject = f"{owner}.{field_name}"
+    if value is None:
+        if required:
+            raise ValueError(f"{subject} is required")
+        return ""
+    if not isinstance(value, str):
+        raise TypeError(f"{subject} must be a string")
+    text = value.strip() if required else value
+    if required and not text:
+        raise ValueError(f"{subject} is required")
+    return text
+
+
 def require_mapping_rows(
     value: object,
     *,
