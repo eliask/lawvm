@@ -93,9 +93,21 @@ class SourceCompletenessStatus:
     detail: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "jurisdiction", _required_string("jurisdiction", self.jurisdiction))
-        object.__setattr__(self, "statute_id", str(self.statute_id or ""))
-        object.__setattr__(self, "owner_phase", _required_string("owner_phase", self.owner_phase))
+        object.__setattr__(
+            self,
+            "jurisdiction",
+            _required_string("jurisdiction", self.jurisdiction),
+        )
+        object.__setattr__(
+            self,
+            "statute_id",
+            _optional_string("statute_id", self.statute_id),
+        )
+        object.__setattr__(
+            self,
+            "owner_phase",
+            _required_string("owner_phase", self.owner_phase),
+        )
         object.__setattr__(self, "chain_length", _nonnegative_int("chain_length", self.chain_length))
         object.__setattr__(self, "source_available", _nonnegative_int("source_available", self.source_available))
         object.__setattr__(self, "dates_available", _nonnegative_int("dates_available", self.dates_available))
@@ -108,8 +120,11 @@ class SourceCompletenessStatus:
             "forbidden_shortcuts",
             _string_tuple("forbidden_shortcuts", self.forbidden_shortcuts),
         )
-        if not self.safe_default:
-            raise ValueError("SourceCompletenessStatus.safe_default is required")
+        object.__setattr__(
+            self,
+            "safe_default",
+            _required_string("safe_default", self.safe_default),
+        )
         if not isinstance(self.detail, Mapping):
             raise ValueError("SourceCompletenessStatus.detail must be a mapping")
         object.__setattr__(self, "detail", freeze_mapping(self.detail))
@@ -295,10 +310,18 @@ def source_completeness_evidence_report(
 
 
 def _required_string(field_name: str, value: Any) -> str:
-    text = str(value or "")
+    if not isinstance(value, str):
+        raise TypeError(f"SourceCompletenessStatus.{field_name} must be a string")
+    text = value.strip()
     if not text:
         raise ValueError(f"SourceCompletenessStatus.{field_name} is required")
     return text
+
+
+def _optional_string(field_name: str, value: Any) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"SourceCompletenessStatus.{field_name} must be a string")
+    return value
 
 
 def _nonnegative_int(field_name: str, value: Any) -> int:
@@ -333,11 +356,12 @@ def _coerce_nonnegative(field_name: str, value: Any) -> int:
 
 def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     if isinstance(values, str) or not isinstance(values, tuple):
-        raise ValueError(f"SourceCompletenessStatus.{field_name} must be a tuple")
-    result = tuple(str(value) for value in values if str(value))
-    if not result:
+        raise TypeError(f"SourceCompletenessStatus.{field_name} must be a tuple of strings")
+    if not all(isinstance(value, str) for value in values):
+        raise TypeError(f"SourceCompletenessStatus.{field_name} must contain strings")
+    if not values:
         raise ValueError(f"SourceCompletenessStatus.{field_name} must not be empty")
-    return result
+    return values
 
 
 def _plain_jsonable(value: Any) -> Any:
