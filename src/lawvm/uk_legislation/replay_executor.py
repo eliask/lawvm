@@ -381,6 +381,17 @@ class UKReplayExecutor(
                     projected.append(root_statute_tree_path(path, root=None))
             return tuple(dict.fromkeys(projected))
 
+        def _whole_act_coordinate_paths(event: MutationEvent) -> tuple[TreePath, ...]:
+            """Project exact fan-out coordinates without diff-path guessing."""
+
+            return tuple(
+                root_statute_tree_path(
+                    coordinate.path,
+                    root=coordinate.root,
+                )
+                for coordinate in event.replaced_coordinates
+            )
+
         for index in range(event_start, len(self.mutation_events_out)):
             event = self.mutation_events_out[index]
             if whole_act:
@@ -394,7 +405,11 @@ class UKReplayExecutor(
                     consumed_paths=_whole_act_paths(event.consumed_paths),
                     created_paths=_whole_act_paths(event.created_paths),
                     removed_paths=_whole_act_paths(event.removed_paths),
-                    replaced_paths=_whole_act_paths(event.replaced_paths),
+                    replaced_paths=(
+                        _whole_act_coordinate_paths(event)
+                        if event.replaced_coordinates
+                        else _whole_act_paths(event.replaced_paths)
+                    ),
                     placeholder_created_paths=_whole_act_paths(
                         event.placeholder_created_paths
                     ),
