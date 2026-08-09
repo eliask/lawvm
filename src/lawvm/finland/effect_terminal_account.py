@@ -303,19 +303,59 @@ def _rejected_occurrence_id(
 
 
 def _rejected_action(detail: Mapping[str, object]) -> str:
-    description = str(detail.get("description") or "").strip()
-    if description:
-        action = description.split(maxsplit=1)[0].strip().lower()
+    candidates = (
+        str(detail.get("description") or "").strip(),
+        str(detail.get("action") or "").strip(),
+    )
+    for candidate in candidates:
+        if not candidate:
+            continue
+        action = candidate.split(maxsplit=1)[0].strip().lower()
         if action in _KNOWN_ACTIONS:
             return action
     return "unknown"
+
+
+def _rejected_target_witness(
+    detail: Mapping[str, object],
+    *,
+    fallback: str = "<unbound-target>",
+) -> str:
+    """Return a stable non-address target witness for a rejected operation.
+
+    Unsupported top-level targets (for example ``nimike``/``appendix``) do not
+    have a ``target_section`` field.  Keep their typed path visible in the
+    terminal account instead of collapsing them to the generic unbound marker;
+    this is evidence only and never a replay coordinate.
+    """
+    for key in ("target_section", "target_norm"):
+        value = str(detail.get(key) or "").strip()
+        if value:
+            return value
+    raw_path = detail.get("target_path")
+    if isinstance(raw_path, (tuple, list)):
+        pieces: list[str] = []
+        for raw_step in raw_path:
+            if not isinstance(raw_step, (tuple, list)) or len(raw_step) != 2:
+                continue
+            kind = str(raw_step[0]).strip().lower()
+            label = str(raw_step[1]).strip()
+            if kind:
+                pieces.append(f"{kind}:{label}" if label else kind)
+        if pieces:
+            return "/".join(pieces)
+    return fallback
 
 
 def _rejected_terminal_status(
     *, detail: Mapping[str, object], residual: Residual
 ) -> tuple[FiSvEffectTerminalStatus, str, str]:
     reason_code = str(detail.get("reason_code") or "").upper()
-    reason = str(detail.get("reason") or residual.reason).strip()
+    reason = str(
+        detail.get("reason")
+        or detail.get("message")
+        or residual.reason
+    ).strip()
     if "NO_SOURCE_PAYLOAD" in reason_code or "NO_HEADING_PAYLOAD" in reason_code:
         return (
             FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_MISSING,
@@ -645,8 +685,9 @@ def build_fi_sv_effect_terminal_account(
             ).strip() or "<unbound-source>"
             action = _rejected_action(detail)
             target_address = _canonical_target_address_from_detail(detail)
-            operation_target = (
-                str(detail.get("target_section") or residual.text or "<unbound-target>")
+            operation_target = _rejected_target_witness(
+                detail,
+                fallback=str(residual.text or "<unbound-target>"),
             )
             op_id = _rejected_occurrence_id(
                 source_statute=source_statute,
@@ -668,6 +709,46 @@ def build_fi_sv_effect_terminal_account(
                 status,
                 reason,
                 payload_mode,
+            )
+        )
+
+    # Some producer paths emit the strict rejection finding before they can
+    # construct a canonical-op ``Residual`` (notably unsupported top-level
+    # ``nimike``/``appendix`` targets).  Those findings are still source-backed
+    # operation candidates and must not disappear merely because their stage
+    # partition is empty.  Give every unmatched strict finding its own stable
+    # terminal row, while preserving the typed rejection reason and keeping it
+    # non-authoritative.
+    for index, finding in enumerate(strict_findings):
+        if index in used_strict_findings:
+            continue
+        detail = finding.detail
+        source_statute = str(
+            detail.get("amendment_id") or finding.source_statute or ""
+        ).strip() or "<unbound-source>"
+        operation_target = _rejected_target_witness(detail)
+        residual = Residual(
+            kind="unowned_violation",
+            reason="strict operation rejection had no canonical-op residual",
+            scope=finding.kind,
+            source_unit_id=source_statute,
+            text=operation_target,
+            blocking=True,
+        )
+        used_strict_findings.add(index)
+        rejected_rows.append(
+            (
+                source_statute,
+                _rejected_occurrence_id(
+                    source_statute=source_statute,
+                    detail=detail,
+                    residual=residual,
+                ),
+                _rejected_action(detail),
+                False,
+                operation_target,
+                _canonical_target_address_from_detail(detail),
+                *_rejected_terminal_status(detail=detail, residual=residual),
             )
         )
 

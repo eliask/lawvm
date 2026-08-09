@@ -272,6 +272,37 @@ def test_fi_sv_effect_terminal_account_keeps_canonical_declines_visible() -> Non
     assert rows[0].target_norm == "8"
 
 
+def test_fi_sv_effect_terminal_account_keeps_unpartitioned_strict_decline_visible() -> None:
+    """A strict finding without a StageResult residual still gets a terminal row."""
+    finding = Finding(
+        kind="ELAB.STRICT_REJECTED_OPERATION",
+        role="obligation",
+        stage="frontend_compile",
+        source_statute="2011/250",
+        detail={
+            "action": "replace",
+            "target_path": (("appendix", ""),),
+            "reason_code": "ELAB.UNSUPPORTED_TOP_LEVEL_TARGET",
+            "reason": "unsupported Finland top-level appendix target",
+        },
+        blocking=True,
+    )
+
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(),
+        canonical_op_residuals=(),
+        observations=(),
+        findings=(finding,),
+    )
+
+    assert len(rows) == 1
+    assert rows[0].source_statute == "2011/250"
+    assert rows[0].action_type == "replace"
+    assert rows[0].target_norm == "appendix"
+    assert rows[0].status is FiSvEffectTerminalStatus.SOURCE_EXPRESSION_CONTRADICTION
+    assert "unsupported Finland top-level appendix target" in rows[0].reason
+
+
 def test_fi_sv_effect_terminal_account_uses_typed_lo_payload_for_recovery() -> None:
     """A recovery ROP may carry its payload only on the neutral LO shell."""
 
@@ -429,6 +460,40 @@ def test_sv_replay_repeated_equivalent_item_insert_is_audited_noop() -> None:
         and finding.detail.get("resolution_rule_id")
         == "fi.item_insert.occupied_equivalent_payload_noop.v1"
         for finding in replay.findings
+    )
+
+
+def test_sv_replay_accounts_unsupported_top_level_operation_candidates() -> None:
+    """2009/1182 keeps appendix/nimike declines in the terminal account."""
+    from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
+    from lawvm.finland.expression_lane import FinlandExpressionLane
+    from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_request import ReplayXmlRequest
+
+    replay = replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="2009/1182",
+            mode="official_consolidation",
+            quiet=True,
+            build_full_products=True,
+            include_attachment_supplements=False,
+            oracle_selector=ConsolidatedArtifactSelector.bench_comparable(),
+            expression_lane=FinlandExpressionLane.fi_johtolause_sv_body(),
+        )
+    )
+
+    strict_declines = tuple(
+        finding
+        for finding in replay.findings
+        if finding.kind == "ELAB.STRICT_REJECTED_OPERATION"
+        and finding.detail.get("reason_code") == "ELAB.UNSUPPORTED_TOP_LEVEL_TARGET"
+    )
+    assert strict_declines
+    terminal_reasons = tuple(
+        row.reason for row in replay.products.fi_sv_effect_terminal_account
+    )
+    assert len(strict_declines) <= sum(
+        "unsupported Finland top-level" in reason for reason in terminal_reasons
     )
 
 
