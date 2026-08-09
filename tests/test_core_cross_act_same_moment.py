@@ -675,6 +675,48 @@ def test_validate_same_moment_precedence_claim_accepts_well_formed_claim() -> No
     assert validation.rule_id == "ee_same_moment_precedence_claim_validated"
 
 
+def test_validate_precedence_claim_rejects_duplicate_winner_op_identity() -> None:
+    """A duplicated op id cannot identify one exact phase-local winner."""
+    original = _ee_prefix_two_replaces_same_moment()
+    ops = [
+        _replace_section_op(
+            op_id="duplicate-op-id",
+            sequence=op.sequence,
+            section_label="5",
+            source_id=op.source.statute_id if op.source else "",
+            effective=op.source.effective if op.source else "",
+            replacement_text=op.payload.text if op.payload else "",
+        )
+        for op in original
+    ]
+    conflict = _only_detected_conflict(ops)
+    claim = SameMomentPrecedenceClaim(
+        claim_id="ee-claim-duplicate-op-id",
+        claim_kind="same_moment_precedence",
+        effective_date=conflict.effective_date,
+        affected_target=conflict.affected_target,
+        conflicting_affecting_acts=conflict.conflicting_affecting_acts,
+        winner_affecting_act_id="ee/act-a/2025",
+        winner_op_id="duplicate-op-id",
+        basis=BASIS_LATER_ENACTMENT,
+    )
+
+    validation = validate_same_moment_precedence_claim(
+        claim,
+        detected_conflicts=(conflict,),
+        finder_kind_prefix="ee",
+    )
+
+    assert validation.validated is False
+    assert validation.rule_id == (
+        "ee_same_moment_precedence_claim_rejected_conflict_binding"
+    )
+    assert validation.detail == {
+        "winner_op_id": "duplicate-op-id",
+        "matching_record_count": 2,
+    }
+
+
 def test_neutral_precedence_claim_validator_preserves_record_id_field() -> None:
     """The shared kernel does not decide whether a record id is an op or effect."""
     claim = SameMomentPrecedenceClaimRecord(

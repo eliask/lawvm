@@ -118,11 +118,10 @@ _REPLACE_REPLACE_EXPECTED: dict[str, Any] = {
     "family": "temporal_recovery",
     "reason": (
         "Two or more affecting acts change the same target at the same "
-        "effective date with incompatible whole-target payloads. The "
-        "materialized winner is currently chosen by op.sequence with no "
-        "precedence rule; this is a §1.7 ambiguity until a precedence "
-        "claim proves which act prevails. Apply order is unchanged; the "
-        "finding makes the silent pick visible and strict-rejectable."
+        "effective date with incompatible whole-target payloads. "
+        "No materialized winner is authorized; this is a §1.7 ambiguity "
+        "until a precedence claim proves which act prevails. An admission "
+        "consumer must withhold every participant."
     ),
     "affected_target": "(('section', '5'),)",
     "effective_date": "2026-01-01",

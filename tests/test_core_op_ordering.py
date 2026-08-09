@@ -169,10 +169,10 @@ def test_custom_temporal_key_orders_by_effective_date_then_sequence() -> None:
 # ── same-moment detection delegates -> blocking finding + unproven order ──────
 
 
-def test_same_moment_incompatible_pair_yields_blocking_finding() -> None:
+def test_same_moment_incompatible_pair_is_withheld_with_conserved_receipts() -> None:
     """Two same-moment incompatible REPLACE ops from distinct acts -> one
-    blocking finding (delegated to the shared detector) and a deterministic
-    sequence_order_unproven order (apply order unchanged)."""
+    blocking group finding plus one rejection receipt per op. Neither operation
+    may reach replay while precedence is unresolved."""
     ops = [
         _replace_op(
             op_id="A",
@@ -190,10 +190,17 @@ def test_same_moment_incompatible_pair_yields_blocking_finding() -> None:
         ),
     ]
     result = order_ops(ops, _se_profile())
-    # Apply order is unchanged (additive detector).
-    assert [op.op_id for op in result.ops] == ["A", "B"]
-    assert len(result.findings) == 1
-    finding = result.findings[0]
+    assert result.ops == ()
+    assert result.dispositions.rejected_payloads == tuple(ops)
+    assert {
+        rejected.reason_code for rejected in result.dispositions.rejected_items
+    } == {"se_same_moment_cross_act_incompatible_payload_withheld"}
+    assert all(rejected.blocking for rejected in result.dispositions.rejected_items)
+    group_findings = [finding for finding in result.findings if not finding.op_id]
+    per_op_findings = [finding for finding in result.findings if finding.op_id]
+    assert len(group_findings) == 1
+    assert {finding.op_id for finding in per_op_findings} == {"A", "B"}
+    finding = group_findings[0]
     assert finding.kind == SAME_MOMENT_KIND
     assert finding.blocking is True
     assert finding.op_id == ""
@@ -205,7 +212,10 @@ def test_same_moment_incompatible_pair_yields_blocking_finding() -> None:
     account = result.invariant_account
     assert account is not None
     assert account.same_moment_conflict_status == "unresolved_blocking"
-    assert account.conflict_admission_status == "not_evaluated"
+    assert account.conflict_admission_status == "withheld_unresolved"
+    assert account.detected_conflict_count == 1
+    assert account.withheld_conflict_count == 1
+    assert account.resolved_conflict_count == 0
 
 
 def test_two_repeals_same_target_not_incompatible_no_finding() -> None:
@@ -296,7 +306,125 @@ def test_validated_precedence_claim_resolves_collision() -> None:
     account = result.invariant_account
     assert account is not None
     assert account.same_moment_conflict_status == "resolved_by_validated_claim"
-    assert account.conflict_admission_status == "not_applicable"
+    assert account.conflict_admission_status == "ordered_by_validated_claim"
+    assert account.detected_conflict_count == 1
+    assert account.withheld_conflict_count == 0
+    assert account.resolved_conflict_count == 1
+
+
+def test_validated_precedence_claim_places_winner_after_losing_payload() -> None:
+    ops = [
+        _replace_op(
+            op_id="A",
+            sequence=1,
+            section_label="5",
+            source_id="act-a/2025",
+            effective="2026-01-01",
+        ),
+        _replace_op(
+            op_id="B",
+            sequence=2,
+            section_label="5",
+            source_id="act-b/2025",
+            effective="2026-01-01",
+        ),
+    ]
+    claim = SameMomentPrecedenceClaim(
+        claim_id="claim-winner-a",
+        claim_kind=SAME_MOMENT_PRECEDENCE_CLAIM_KIND,
+        effective_date="2026-01-01",
+        affected_target=str((("section", "5"),)),
+        conflicting_affecting_acts=("act-a/2025", "act-b/2025"),
+        winner_affecting_act_id="act-a/2025",
+        basis=BASIS_LATER_ENACTMENT,
+    )
+
+    result = order_ops(ops, _se_profile(precedence_claims=(claim,)))
+
+    assert [op.op_id for op in result.ops] == ["B", "A"]
+    assert result.dispositions.rejected_items == ()
+    assert [decision.stage for decision in result.justification] == [
+        "validated_same_moment_precedence",
+        "validated_same_moment_precedence",
+    ]
+
+
+def test_disagreeing_validated_claims_preserve_ambiguity_and_withhold() -> None:
+    ops = [
+        _replace_op(
+            op_id="A",
+            sequence=1,
+            section_label="5",
+            source_id="act-a/2025",
+            effective="2026-01-01",
+        ),
+        _replace_op(
+            op_id="B",
+            sequence=2,
+            section_label="5",
+            source_id="act-b/2025",
+            effective="2026-01-01",
+        ),
+    ]
+    claims = tuple(
+        SameMomentPrecedenceClaim(
+            claim_id=f"claim-{winner}",
+            claim_kind=SAME_MOMENT_PRECEDENCE_CLAIM_KIND,
+            effective_date="2026-01-01",
+            affected_target=str((("section", "5"),)),
+            conflicting_affecting_acts=("act-a/2025", "act-b/2025"),
+            winner_affecting_act_id=winner,
+            basis=BASIS_LATER_ENACTMENT,
+        )
+        for winner in ("act-a/2025", "act-b/2025")
+    )
+
+    result = order_ops(ops, _se_profile(precedence_claims=claims))
+
+    assert result.ops == ()
+    assert result.dispositions.rejected_payloads == tuple(ops)
+    assert result.invariant_account.same_moment_conflict_status == "unresolved_blocking"
+
+
+def test_prospective_rejection_cannot_manufacture_live_same_moment_conflict() -> None:
+    live = _replace_op(
+        op_id="live",
+        sequence=1,
+        section_label="5",
+        source_id="act-a/2025",
+        effective="2026-01-01",
+    )
+    excluded = _replace_op(
+        op_id="excluded",
+        sequence=2,
+        section_label="5",
+        source_id="act-b/2025",
+        effective="2026-01-01",
+    )
+
+    def _gate(
+        _ordered: tuple[LegalOperation, ...], _context: str
+    ) -> FilterResult[LegalOperation]:
+        return FilterResult(
+            accepted_items=(live,),
+            rejected_items=(
+                RejectedItem(
+                    item=excluded,
+                    reason="not in selected temporal branch",
+                    reason_code="synthetic_temporal_exclusion",
+                ),
+            ),
+        )
+
+    result = order_ops(
+        (live, excluded),
+        _se_profile(prospective_gate=_gate),
+    )
+
+    assert result.ops == (live,)
+    assert result.findings == ()
+    assert result.dispositions.rejected_payloads == (excluded,)
+    assert result.invariant_account.same_moment_conflict_status == "not_present"
 
 
 def test_exact_sort_key_tie_is_reported_as_input_order_dependent() -> None:

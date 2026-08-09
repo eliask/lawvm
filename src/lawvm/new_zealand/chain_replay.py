@@ -56,7 +56,14 @@ from lawvm.core.evidence_support import (
     section_similarity,
     section_similarity_cleaned,
 )
-from lawvm.core.op_ordering import OrderingProfile, order_ops
+from lawvm.core.cross_act_same_moment import (
+    SAME_MOMENT_CONFLICT_REASON_CODE,
+    detect_same_moment_conflict_groups_generic,
+    same_moment_conflict_finding_kind,
+)
+from lawvm.core.diagnostic_records import diagnostic_detail
+from lawvm.core.ir import LegalOperation
+from lawvm.core.op_ordering import OrderingProfile
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.new_zealand.acquisition import open_farchive
@@ -130,6 +137,7 @@ SKIP_TARGET_ABSENT = "amendment_skipped_target_absent"
 SKIP_AMBIGUOUS_TARGET = "amendment_skipped_ambiguous_target"
 SKIP_ALREADY_TOMBSTONED = "amendment_skipped_already_tombstoned"
 SKIP_FUTURE = "amendment_skipped_future"
+SKIP_SAME_MOMENT_CONFLICT = "amendment_skipped_same_moment_conflict"
 # text_replace: the old_text does not occur exactly once in the CARRIED node, or
 # the literal substitution left the node text unchanged.
 SKIP_TEXT_OCCURRENCE_MISMATCH = "amendment_skipped_text_occurrence_mismatch"
@@ -196,6 +204,9 @@ _SKIP_RULE_ID: dict[str, str] = {
     SKIP_AMBIGUOUS_TARGET: "nz_chain_replay_target_ambiguous_in_evolving_tree",
     SKIP_ALREADY_TOMBSTONED: "nz_chain_replay_target_already_tombstoned_in_evolving_tree",
     SKIP_FUTURE: "nz_chain_replay_effective_date_after_latest_archived_version",
+    SKIP_SAME_MOMENT_CONFLICT: (
+        "nz_same_moment_cross_act_incompatible_payload_withheld"
+    ),
     SKIP_TEXT_OCCURRENCE_MISMATCH: "nz_chain_replay_text_old_text_not_single_occurrence_in_evolving_tree",
     SKIP_TEXT_APPLY_NO_OP: "nz_chain_replay_text_apply_left_node_unchanged",
     SKIP_AMENDING_UNRESOLVED: "nz_chain_replay_amending_work_or_provision_href_unresolved",
@@ -257,7 +268,7 @@ class NZChainOp:
     amending_work_id: str
     source_path: tuple[str, ...] | None
     target_resolution_status: str
-    operation: Any = None  # LegalOperation for repeal/text_replace; None otherwise
+    operation: LegalOperation | None = None
     amending_provision_href: str = ""  # replace/insert: cited amending provision
 
 
@@ -271,10 +282,11 @@ class NZChainTransition:
 
     amendment_date_iso: str
     ops: tuple[NZChainOp, ...]
+    same_moment_rejected_ops: tuple[NZChainOp, ...] = ()
 
     @property
     def n_ops(self) -> int:
-        return len(self.ops)
+        return len(self.ops) + len(self.same_moment_rejected_ops)
 
 
 @dataclass(frozen=True)
@@ -616,56 +628,127 @@ def nz_ordering_profile() -> OrderingProfile:
       precedence-rule registry yet, so every detected collision emits
       ``resolution: "sequence_order_unproven"``.
 
-    The routing is a LATENT no-op guarantee on today's corpus: the default
-    predicate only flags whole-target REPEAL-vs-REPLACE / REPLACE-vs-REPLACE
-    across distinct acts, but only NZ's repeal (``REPEAL``) and text_replace
-    (``TEXT_PATCH``) families carry a ``LegalOperation`` — replace/insert
-    ``NZChainOp``s carry ``operation=None`` and never enter the detector. Two
-    cross-act ``REPEAL``s are redundant (not order-determining) and ``TEXT_PATCH``
-    is fragment-level, so no collision fires. The wire still closes the capability
-    gap (a genuine cross-act REPEAL-vs-REPLACE collision, once replace ops carry
-    ops, would surface a §1.7 finding rather than being silently
-    ``amending_work_id``-order-resolved).
+    Detection is adapted at the typed ``NZChainOp`` waist because production
+    replace/insert chain records intentionally do not yet carry a lowered
+    ``LegalOperation``. The adapter delegates grouping to the shared core
+    detector and supplies only NZ's typed date/act/path/family accessors.
     """
     return OrderingProfile(finder_kind_prefix="nz")
 
 
-def _detect_nz_same_moment_findings(
+def _admit_nz_same_moment_ops(
     by_date: dict[str, list[NZChainOp]],
-) -> tuple[CompileAdjudication, ...]:
-    """Same-moment cross-act §1.7 pre-pass over the op-carrying chain ops.
-
-    Runs the unified ordering kernel (``order_ops`` + the shared
-    ``detect_cross_act_same_moment_conflicts`` delegate) per amendment-date bucket
-    — each bucket is one effective moment, so a collision within it is a
-    same-moment cross-act collision. Only ``NZChainOp``s that carry a
-    ``LegalOperation`` (repeal / text_replace) participate; replace/insert carry
-    ``operation=None`` and are outside the detector's op vocabulary.
-
-    ADDITIVE, mirroring EE/NO/SE/US: the detector never reorders or drops an op,
-    so the NZChainOp apply order below is byte-unchanged. It only emits blocking
-    findings for genuine same-moment cross-act incompatible-payload collisions
-    (there are none in today's corpus — see :func:`nz_ordering_profile`), closing
-    the capability gap latently.
-    """
-    from lawvm.core.ir import LegalOperation
-
-    profile = nz_ordering_profile()
+) -> tuple[tuple[CompileAdjudication, ...], frozenset[int]]:
+    """Return §1.7 findings and exact chain-op instances to withhold."""
     findings: list[CompileAdjudication] = []
+    rejected_instances: set[int] = set()
+
+    def _target(op: NZChainOp) -> str:
+        return "/".join(op.source_path or ())
+
+    def _op_id(op: NZChainOp) -> str:
+        return op.operation.op_id if op.operation is not None else op.row_id
+
+    def _incompatible(left: NZChainOp, right: NZChainOp) -> bool:
+        actions = {left.family, right.family}
+        if actions == {"repeal"}:
+            return False
+        return actions <= {"repeal", "replace"}
+
+    group_rule_id = same_moment_conflict_finding_kind("nz")
+    rejection_rule_id = "nz_same_moment_cross_act_incompatible_payload_withheld"
+    rejection_reason = (
+        "Same amendment date and target carry incompatible whole-target chain "
+        "operations from distinct amending works; replay is withheld until a "
+        "validated precedence claim proves the prevailing work."
+    )
     for amendment_date_iso in sorted(by_date):
-        # Only genuine ``LegalOperation`` payloads enter the shared detector: the
-        # repeal/text_replace families carry one, replace/insert carry ``None``,
-        # and the detector's op accessors (``.source``/``.action``/``.sequence``)
-        # are defined only for ``LegalOperation``.
-        moment_ops = [
-            op.operation
-            for op in by_date[amendment_date_iso]
-            if isinstance(op.operation, LegalOperation)
-        ]
-        if len(moment_ops) < 2:
-            continue
-        findings.extend(order_ops(moment_ops, profile).findings)
-    return tuple(findings)
+        moment_ops = by_date[amendment_date_iso]
+        conflicts = detect_same_moment_conflict_groups_generic(
+            moment_ops,
+            effective_date_of=lambda op: op.amendment_date_iso,
+            affecting_act_id_of=lambda op: op.amending_work_id,
+            affected_target_of=_target,
+            incompatible_payload_predicate=_incompatible,
+        )
+        for key, pairs in conflicts.items():
+            participants: list[NZChainOp] = []
+            seen_instances: set[int] = set()
+            for pair in pairs:
+                for op in pair:
+                    instance_id = id(op)
+                    if instance_id not in seen_instances:
+                        seen_instances.add(instance_id)
+                        rejected_instances.add(instance_id)
+                        participants.append(op)
+            acts = tuple(sorted({op.amending_work_id for op in participants}))
+            group_reason = (
+                "Two or more amending works change the same target at the same "
+                "amendment date with incompatible whole-target operations. "
+                + rejection_reason
+            )
+            group_detail = diagnostic_detail(
+                rule_id=group_rule_id,
+                family="temporal_recovery",
+                phase="apply",
+                reason=group_reason,
+                blocking=True,
+                detail={
+                    "affected_target": key.affected_target,
+                    "effective_date": key.effective_date,
+                    "reason_code": SAME_MOMENT_CONFLICT_REASON_CODE,
+                    "resolution": "withheld_pending_precedence_claim",
+                    "conflicting_affecting_acts": acts,
+                    "conflicting_ops": tuple(
+                        {
+                            "op_id": _op_id(op),
+                            "row_id": op.row_id,
+                            "affecting_act_id": op.amending_work_id,
+                            "action": op.family,
+                            "target": _target(op),
+                        }
+                        for op in participants
+                    ),
+                },
+            )
+            findings.append(
+                CompileAdjudication(
+                    kind=group_rule_id,
+                    message=group_reason,
+                    source_statute="",
+                    blocking=True,
+                    phase="apply",
+                    detail=group_detail,
+                )
+            )
+            for op in participants:
+                op_id = _op_id(op)
+                findings.append(
+                    CompileAdjudication(
+                        kind=rejection_rule_id,
+                        message=rejection_reason,
+                        source_statute="",
+                        op_id=op_id,
+                        blocking=True,
+                        phase="apply",
+                        detail=diagnostic_detail(
+                            rule_id=rejection_rule_id,
+                            family="temporal_recovery",
+                            phase="apply",
+                            reason=rejection_reason,
+                            blocking=True,
+                            detail={
+                                "op_id": op_id,
+                                "row_id": op.row_id,
+                                "affected_target": _target(op),
+                                "reason_code": SAME_MOMENT_CONFLICT_REASON_CODE,
+                                "resolution": "withheld_pending_precedence_claim",
+                                "replay_authorized": False,
+                            },
+                        ),
+                    )
+                )
+    return tuple(findings), frozenset(rejected_instances)
 
 
 def _bucket_ops_into_transitions(
@@ -690,16 +773,22 @@ def _bucket_ops_into_transitions(
     for op in ops:
         by_date.setdefault(op.amendment_date_iso, []).append(op)
 
-    same_moment_findings = _detect_nz_same_moment_findings(by_date)
+    same_moment_findings, rejected_instances = _admit_nz_same_moment_ops(by_date)
 
     transitions: list[NZChainTransition] = []
     for amendment_date_iso in sorted(by_date):
+        bucket = by_date[amendment_date_iso]
         ordered = sorted(
-            by_date[amendment_date_iso],
+            (op for op in bucket if id(op) not in rejected_instances),
             key=lambda op: (family_rank.get(op.family, 99), op.amending_work_id, op.row_id),
         )
+        rejected = tuple(op for op in bucket if id(op) in rejected_instances)
         transitions.append(
-            NZChainTransition(amendment_date_iso=amendment_date_iso, ops=tuple(ordered))
+            NZChainTransition(
+                amendment_date_iso=amendment_date_iso,
+                ops=tuple(ordered),
+                same_moment_rejected_ops=rejected,
+            )
         )
     return tuple(transitions), same_moment_findings
 
@@ -1169,7 +1258,10 @@ def apply_nz_transition_conserved(
         amending_root_cache = {}
 
     applied = 0
-    skips: list[NZChainSkip] = []
+    skips: list[NZChainSkip] = [
+        _skip(SKIP_SAME_MOMENT_CONFLICT, op)
+        for op in transition.same_moment_rejected_ops
+    ]
     applied_ops: list[_AppliedOp] = []
 
     for op in transition.ops:
@@ -1205,7 +1297,7 @@ def apply_nz_transition_conserved(
         applied_ops.append(result)
 
     return NZApplyTransitionConservedResult(
-        input_count=len(transition.ops),
+        input_count=transition.n_ops,
         applied_ops=tuple(applied_ops),
         skipped_items=tuple(skips),
     )
@@ -1272,7 +1364,13 @@ def _apply_repeal_op(tree: _EvolvingTree, op: NZChainOp) -> _AppliedOp | NZChain
 def _apply_text_replace_op(tree: _EvolvingTree, op: NZChainOp) -> _AppliedOp | NZChainSkip:
     assert op.source_path is not None
     operation = op.operation
-    if operation is None or operation.text_patch is None or operation.text_patch.replacement is None:
+    if operation is None:
+        return _skip(SKIP_UNEXTRACTABLE, op)
+    patch = operation.text_patch
+    if patch is None:
+        return _skip(SKIP_UNEXTRACTABLE, op)
+    new_text = patch.replacement
+    if new_text is None:
         return _skip(SKIP_UNEXTRACTABLE, op)
     if op.target_resolution_status and op.target_resolution_status != "exact_source_path":
         return _skip(SKIP_UNRESOLVED_TARGET, op)
@@ -1285,9 +1383,7 @@ def _apply_text_replace_op(tree: _EvolvingTree, op: NZChainOp) -> _AppliedOp | N
     if _occupancy(target) != "substantive":
         return _skip(SKIP_ALREADY_TOMBSTONED, op)
 
-    patch = operation.text_patch
     old_text = patch.selector.match_text
-    new_text = patch.replacement
     # Single-occurrence precondition checked against the CARRIED node text (mirror
     # the dry-run kernel, which checks the before-tree node text). Zero or many is
     # a typed skip — the kernel never guesses which occurrence to edit.

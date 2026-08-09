@@ -9819,13 +9819,9 @@ def apply_ee_ops(
     # to the pre-cutover direct path — proven by the parallel-run equality gate
     # in ``tests/test_ee_order_ops_parallel_run.py``.
     #
-    # The finding is ADDITIVE: apply order is unchanged so non-ambiguous cases
-    # are byte-identical to the pre-detection path; the finding surfaces the
-    # silent sequence-order pick so strict mode can reject. The cross-act finding
-    # carries an empty op_id so the conserved-wrapper partition (which keys
-    # per-op skips by op_id) is unaffected. EE has no validated precedence-rule
-    # registry yet, so every detected conflict emits
-    # ``resolution: "sequence_order_unproven"``.
+    # Non-ambiguous cases remain byte-identical. EE has no validated precedence
+    # registry yet, so every detected conflict is blocking and every participant
+    # is withheld with a per-op conserved rejection receipt.
     #
     # NOTE: the EE-specific longest-old-text-first text_replace run sort
     # (``_ee_text_replace_run_sort_key``, applied below to same-source
@@ -10599,6 +10595,7 @@ _EE_SKIP_ADJUDICATION_KINDS = frozenset(
         "ee_replay_target_not_found",
         "ee_replay_noop",
         "ee_replay_apply_seam_block_violation",
+        "ee_same_moment_cross_act_incompatible_payload_withheld",
     }
 )
 
@@ -10713,9 +10710,14 @@ def apply_ee_ops_conserved(
                     # on their broad carrier even though the conserved API has
                     # always classified them as ordinary recorded skips. Preserve
                     # that contract; only the enforcing apply-seam rejection is a
-                    # genuinely blocking FilterResult item.
+                    # genuinely blocking FilterResult item. Same-moment
+                    # withholding is likewise an enforcing admission rejection.
                     blocking=(
-                        reason_code == "ee_replay_apply_seam_block_violation"
+                        reason_code
+                        in {
+                            "ee_replay_apply_seam_block_violation",
+                            "ee_same_moment_cross_act_incompatible_payload_withheld",
+                        }
                     ),
                 )
             )

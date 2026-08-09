@@ -6,6 +6,13 @@ from typing import cast
 
 import pytest
 
+from lawvm.core.ir import (
+    LegalAddress,
+    LegalOperation,
+    TextPatchSpec,
+    TextSelector,
+)
+from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.new_zealand.effect_candidates import NZEffectCandidatePreflightReport
 from lawvm.new_zealand import chain_replay as chain_replay_module
@@ -87,7 +94,7 @@ def _op(
     family: str = "repeal",
     amending: str = "amend_act",
     resolution: str = "exact_source_path",
-    operation: object = None,
+    operation: LegalOperation | None = None,
     amending_provision_href: str = "",
 ) -> NZChainRepealOp:
     return NZChainRepealOp(
@@ -818,23 +825,6 @@ def test_chain_replay_all_families_beats_repeal_only_canary() -> None:
 # --- All-families: per-op kernels applied on the evolving tree ---
 
 
-class _FakeTextSelector:
-    def __init__(self, match_text: str, occurrence: int = 1) -> None:
-        self.match_text = match_text
-        self.occurrence = occurrence
-
-
-class _FakeTextPatch:
-    def __init__(self, match_text: str, replacement: str | None, occurrence: int = 1) -> None:
-        self.selector = _FakeTextSelector(match_text, occurrence)
-        self.replacement = replacement
-
-
-class _FakeTextOp:
-    def __init__(self, match_text: str, replacement: str | None, occurrence: int = 1) -> None:
-        self.text_patch = _FakeTextPatch(match_text, replacement, occurrence)
-
-
 def _text_op(
     row_id: str,
     date: str,
@@ -849,7 +839,20 @@ def _text_op(
         date,
         source_path,
         family="text_replace",
-        operation=_FakeTextOp(match_text, replacement, occurrence),
+        operation=LegalOperation(
+            op_id=f"test-{row_id}",
+            sequence=0,
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(path=(("section", "1"),)),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(
+                    match_text=match_text,
+                    occurrence=occurrence,
+                ),
+                replacement=replacement,
+            ),
+        ),
     )
 
 

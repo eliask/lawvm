@@ -91,7 +91,7 @@ def test_apply_se_ops_conserved_partitions_accepted_and_skipped() -> None:
     assert isinstance(skipped, RejectedItem)
     assert skipped.reason  # message forwarded from the bare variant's adjudication
     assert skipped.reason_code == "se_replay_target_not_found"
-    assert skipped.blocking is False  # SE conserved skips are recorded, not blocking
+    assert skipped.blocking is True
 
 
 def test_apply_se_ops_conserved_statute_matches_bare_apply() -> None:
@@ -186,7 +186,7 @@ def test_apply_se_ops_conserved_content_identical_noop_is_rejected_not_accepted(
     assert isinstance(rejected, RejectedItem)
     assert rejected.item.op_id == "se-noop"
     assert rejected.reason_code == "se_replay_noop"
-    assert rejected.blocking is False
+    assert rejected.blocking is True
 
     # Partition stays total + disjoint.
     accepted_ids = {op.op_id for op in result.filter_result.accepted_items}

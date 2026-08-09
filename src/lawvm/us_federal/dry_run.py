@@ -1174,8 +1174,9 @@ class USDryRunReport:
     # moment (``effective or enacted``) with incompatible whole-target payloads —
     # a collision the prior ``(enacted_date, statute_id)`` application order
     # silently resolved by iteration with zero finding. ADDITIVE: empty for a
-    # collision-free window (the common case), and the kernel never reorders/drops
-    # an op, so apply order — and thus the rows/refusals — stays byte-identical.
+    # collision-free window (the common case). Unresolved conflict participants
+    # are withheld with per-op findings and typed refusals; no sequence/iteration
+    # order is permitted to select a winner.
     same_moment_findings: tuple[CompileAdjudication, ...] = ()
     # F3 (lowering-time deferral): section keys ("35:103") whose future-effective
     # whole-section/whole-chapter "amended to read as follows" rewrite was WITHHELD
@@ -3886,18 +3887,30 @@ def build_us_dry_run(
     # sequence, and the sort is STABLE, so ops sharing a sequence (an instruction's
     # primary op + its ``extra_operations``) keep their ``operations()`` input
     # order. The ordered op stream is therefore byte-identical to the old sorted
-    # report × ``operations()`` iteration — the per-section routing below preserves
-    # the exact application order. The kernel ADDITIVELY emits a ``us``-prefixed
-    # same-moment cross-act finding (bucketed by ``effective or enacted`` — US
-    # amendments apply at enactment) for a genuine same-moment incompatible-payload
-    # collision the old order-dependent path silently resolved. Apply order is
-    # unchanged (the detector never reorders/drops ops), so non-colliding corpora
-    # stay byte-identical; only a real collision adds a finding.
+    # report × ``operations()`` iteration for non-conflicting ops. A genuine
+    # same-moment incompatible-payload collision (bucketed by ``effective or
+    # enacted`` — US amendments apply at enactment) emits the ``us`` finding and
+    # withholds every participant into typed dry-run refusals, so no list-order
+    # winner reaches the per-section routing below.
     flat_ops: list[LegalOperation] = []
     for _enacted, _statute_id, _blob, report in lowered_reports:
         flat_ops.extend(report.operations())
     ordered_result = order_us_ops(flat_ops)
     same_moment_findings = tuple(ordered_result.findings)
+    for rejected in ordered_result.dispositions.rejected_items:
+        operation = rejected.item
+        refusals.append(
+            USDryRunRefusal(
+                op_id=operation.op_id,
+                rule_id=rejected.reason_code,
+                message=rejected.reason,
+                target_address=str(operation.target),
+                detail={
+                    "blocking": rejected.blocking,
+                    "safe_default": "over_retain_until_precedence_claim_is_validated",
+                },
+            )
+        )
 
     container_fanout_ops: list[LegalOperation] = []
     for operation in ordered_result.ops:

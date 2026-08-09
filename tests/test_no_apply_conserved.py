@@ -93,7 +93,7 @@ def test_apply_no_ops_conserved_partitions_accepted_and_skipped() -> None:
     assert isinstance(skipped, RejectedItem)
     assert skipped.reason  # message forwarded from the bare variant's adjudication
     assert skipped.reason_code == "replay_unsupported_action"
-    assert skipped.blocking is False  # NO conserved skips are recorded, not blocking
+    assert skipped.blocking is True
 
     # Partition is total (no silent drops, no phantoms). Accepted + rejected = input.
     accepted_ids = {op.op_id for op in result.filter_result.accepted_items}
@@ -172,7 +172,7 @@ def test_apply_no_ops_conserved_content_identical_noop_is_rejected_not_accepted(
     assert isinstance(rejected, RejectedItem)
     assert rejected.item.op_id == "no-noop"
     assert rejected.reason_code == "replay_noop"
-    assert rejected.blocking is False
+    assert rejected.blocking is True
 
     # Partition stays total + disjoint.
     accepted_ids = {op.op_id for op in result.filter_result.accepted_items}
@@ -497,7 +497,7 @@ def test_replay_no_to_pit_routes_apply_through_conserved_wrapper(tmp_path, monke
     assert rejected.item.op_id == "no-skip-unsupported-heading"
     assert rejected.reason_code == "replay_unsupported_action"
     assert rejected.reason  # message forwarded from the bare variant's adjudication
-    assert rejected.blocking is False  # NO conserved skips are recorded, not blocking
+    assert rejected.blocking is True
 
     # Accepted lane carries the §2 op; conservation partition is total.
     accepted_ids = {op.op_id for op in result.apply_filter_result.accepted_items}

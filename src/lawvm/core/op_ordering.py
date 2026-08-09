@@ -23,20 +23,21 @@ v1 algebra composition (fixed precedence):
      is byte-unaffected: the ops come back in their input order.
   2. **prospective/commencement partitioning** — optional conserved
      ``FilterResult`` hook (``profile.prospective_gate``); ``None`` = no-op.
-  3. **same-moment cross-act conflict** — DELEGATES to
+  3. **same-moment cross-act conflict** — DELEGATES detection to
      ``detect_cross_act_same_moment_conflicts`` passing the profile's
      ``finder_kind_prefix`` / ``incompatible_payload_predicate`` /
      ``precedence_claims`` / ``unproven_resolution_label``. An unresolved
      collision with no validated claim yields a blocking ``CompileAdjudication``
-     in ``findings`` and a deterministic ``sequence_order_unproven`` order
-     (apply order is unchanged — preserving today's byte output, mirroring the
-     detector's ADDITIVE contract).
+     and a conserved rejection for every participating operation. A validated
+     claim produces a typed phase-local resolution; its winner is ordered last
+     among the conflicting operations so the claim, never Python order, decides
+     the materialized value.
   4. **lex posterior** — affecting-act lexical tiebreak, applied ONLY when
      ``profile.lex_posterior`` is set (UK; off for SE/EE/NO today).
   5. **structural vacate ordering** — optional hook
      (``profile.renumber_vacate``); ``False`` = no-op. (NO/UK, later waves.)
-  6. **stable sequence** — the final tiebreak is always ``op.sequence`` (already
-     folded into step 1's stable sort; re-stated here as the invariant).
+  6. **same-moment admission** — unresolved participants are withheld; validated
+     precedence is imposed after generic ordering so no later tiebreak can undo it.
 
 The kernel is grounding-neutral by construction for SE: with the default
 temporal key, ``lex_posterior=False`` and both optional hooks unset, step 1 is a
@@ -53,12 +54,19 @@ from typing import Any, Callable, Literal, Optional, Sequence
 
 from lawvm.core.cross_act_same_moment import (
     DEFAULT_UNPROVEN_RESOLUTION_LABEL,
+    SAME_MOMENT_CONFLICT_REASON_CODE,
+    DetectedSameMomentConflict,
     SameMomentPrecedenceClaim,
+    ValidatedSameMomentPrecedenceResolution,
     detect_cross_act_same_moment_conflicts,
+    detected_same_moment_conflicts_from_ops,
+    validated_same_moment_precedence_resolutions,
 )
+from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.filter_result import (
     FilterConservationReport,
     FilterResult,
+    RejectedItem,
     assert_filter_conservation_report_matches_result,
     assert_filter_result_conservation,
 )
@@ -180,23 +188,36 @@ class OrderingDecision:
     A minimal, deterministic justification carrier so the ordering is auditable
     (design §3.2: ``justification`` records why each op is ordered). v1 records
     the op id, its final 0-based position, and the stage that placed it
-    (``temporal_sequence_stable`` for the SE/default lane).
+    (``temporal_sequence_stable`` for the SE/default lane or
+    ``validated_same_moment_precedence`` when a phase-local claim proof owns
+    the participant's relative order).
     """
 
     op_id: str
     position: int
-    stage: str
+    stage: OrderingStage
 
 
 ProspectiveGateStatus = Literal["not_configured", "conserved"]
+OrderingStage = Literal[
+    "temporal_sequence_stable", "validated_same_moment_precedence"
+]
 OperationIdentityStatus = Literal[
     "not_applicable", "unique_nonempty_op_ids", "missing_or_duplicate_op_ids"
 ]
 StableInputTiebreakStatus = Literal["not_present", "present"]
 SameMomentConflictStatus = Literal[
-    "not_present", "resolved_by_validated_claim", "unresolved_blocking"
+    "not_present",
+    "resolved_by_validated_claim",
+    "unresolved_blocking",
+    "mixed_resolved_and_unresolved",
 ]
-ConflictAdmissionStatus = Literal["not_applicable", "not_evaluated"]
+ConflictAdmissionStatus = Literal[
+    "not_applicable",
+    "withheld_unresolved",
+    "ordered_by_validated_claim",
+    "withheld_and_ordered",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,6 +239,9 @@ class OrderingInvariantAccount:
     input_order_tie_op_ids: tuple[tuple[str, ...], ...]
     same_moment_conflict_status: SameMomentConflictStatus
     conflict_admission_status: ConflictAdmissionStatus
+    detected_conflict_count: int
+    withheld_conflict_count: int
+    resolved_conflict_count: int
 
     def __post_init__(self) -> None:
         if not self.conservation_report.is_conserved:
@@ -228,14 +252,35 @@ class OrderingInvariantAccount:
             raise ValueError(
                 "stable_input_tiebreak_status contradicts input_order_tie_op_ids"
             )
-        expected_admission = (
-            "not_evaluated"
-            if self.same_moment_conflict_status == "unresolved_blocking"
-            else "not_applicable"
+        counts = (
+            self.detected_conflict_count,
+            self.withheld_conflict_count,
+            self.resolved_conflict_count,
         )
-        if self.conflict_admission_status != expected_admission:
+        if any(type(count) is not int or count < 0 for count in counts):
+            raise ValueError("same-moment conflict counts must be non-negative ints")
+        if self.detected_conflict_count != (
+            self.withheld_conflict_count + self.resolved_conflict_count
+        ):
+            raise ValueError("same-moment conflict counts do not partition detections")
+        expected = {
+            (False, False): ("not_present", "not_applicable"),
+            (False, True): (
+                "resolved_by_validated_claim",
+                "ordered_by_validated_claim",
+            ),
+            (True, False): ("unresolved_blocking", "withheld_unresolved"),
+            (True, True): (
+                "mixed_resolved_and_unresolved",
+                "withheld_and_ordered",
+            ),
+        }[(self.withheld_conflict_count > 0, self.resolved_conflict_count > 0)]
+        if (
+            self.same_moment_conflict_status,
+            self.conflict_admission_status,
+        ) != expected:
             raise ValueError(
-                "conflict_admission_status contradicts same-moment conflict status"
+                "same-moment statuses contradict the conflict disposition counts"
             )
 
 
@@ -299,23 +344,14 @@ def order_ops(
         ordered = list(gated.accepted_items)
         prospective_gate_status = "conserved"
 
-    # ── Stage 3: same-moment cross-act conflict — DELEGATE verbatim. ─────────
-    # This is the orchestration boundary: ``order_ops`` does NOT reimplement the
-    # precedence rule. The detector is ADDITIVE — it never reorders or drops an
-    # op; it emits findings. So apply order stays the deterministic temporal +
-    # sequence order ("sequence_order_unproven" for an unresolved collision),
-    # preserving today's byte output while surfacing the ambiguity.
-    #
-    # The detector runs on the *input* op order (``ops_list``), not the
-    # temporally sorted ``ordered``: the SE/NO frontends ran the detector as a
-    # pre-pass over their raw ``ops`` before any ordering, and the finding *list*
-    # order follows the detector's input order (its conflict-group dict is keyed
-    # in first-seen order). Passing ``ops_list`` reproduces that byte-for-byte.
-    # For SE (identity temporal key) ``ops_list == ordered``, so this is
-    # SE-neutral; for NO (which reorders) it matches the old direct pre-pass.
+    # ── Stage 3: same-moment detection + typed precedence validation. ────────
+    # Only the prospective gate's ACCEPTED lane can participate in replay-time
+    # conflict admission. A rejected/future op cannot block a live op merely
+    # because it appeared in the pre-gate input stream.
+    conflict_input = tuple(ordered)
     adjudications_out: list[CompileAdjudication] = []
     detect_cross_act_same_moment_conflicts(
-        ops_list,
+        conflict_input,
         finder_kind_prefix=profile.finder_kind_prefix,
         precedence_claims=profile.precedence_claims,
         incompatible_payload_predicate=profile.incompatible_payload_predicate,
@@ -323,6 +359,17 @@ def order_ops(
         unproven_resolution_label=profile.unproven_resolution_label,
         adjudications_out=adjudications_out,
         effective_date_of=profile.same_moment_effective_date_of,
+    )
+    detected_conflicts = detected_same_moment_conflicts_from_ops(
+        conflict_input,
+        incompatible_payload_predicate=profile.incompatible_payload_predicate,
+        fragment_action_allowlist=profile.fragment_action_allowlist,
+        effective_date_of=profile.same_moment_effective_date_of,
+    )
+    validated_resolutions = validated_same_moment_precedence_resolutions(
+        detected_conflicts,
+        profile.precedence_claims,
+        finder_kind_prefix=profile.finder_kind_prefix,
     )
 
     # ── Stage 4: lex-posterior tiebreak (only when the profile opts in). ─────
@@ -364,20 +411,38 @@ def order_ops(
             tiebreak_key=profile.renumber_tiebreak_key,
         )
 
-    # ── Stage 6: stable sequence final tiebreak — already an invariant of the
-    # stable sorts above (every sort carries ``op.sequence`` as its last key).
+    # ── Stage 6: conflict admission is final. ────────────────────────────────
+    # Generic sorts happen first; then the validated claim ordering is imposed
+    # and unresolved participants are withheld. No later Python tiebreak may
+    # override the legal precedence proof.
+    (
+        ordered,
+        conflict_rejections,
+        conflict_findings,
+        precedence_ordered_instances,
+    ) = _admit_same_moment_conflicts(
+        ordered,
+        detected_conflicts=detected_conflicts,
+        validated_resolutions=validated_resolutions,
+        finder_kind_prefix=profile.finder_kind_prefix,
+    )
+    adjudications_out.extend(conflict_findings)
 
     justification = tuple(
         OrderingDecision(
             op_id=op.op_id,
             position=position,
-            stage="temporal_sequence_stable",
+            stage=(
+                "validated_same_moment_precedence"
+                if id(op) in precedence_ordered_instances
+                else "temporal_sequence_stable"
+            ),
         )
         for position, op in enumerate(ordered)
     )
     dispositions = FilterResult(
         accepted_items=tuple(ordered),
-        rejected_items=dispositions.rejected_items,
+        rejected_items=(*dispositions.rejected_items, *conflict_rejections),
         pending_items=dispositions.pending_items,
     )
     conservation_report = assert_filter_result_conservation(ops_list, dispositions)
@@ -389,13 +454,22 @@ def order_ops(
         if all(op_ids) and len(set(op_ids)) == len(op_ids)
         else "missing_or_duplicate_op_ids"
     )
-    same_moment_conflict_status: SameMomentConflictStatus = (
-        "not_present"
-        if not adjudications_out
-        else "unresolved_blocking"
-        if any(finding.blocking for finding in adjudications_out)
-        else "resolved_by_validated_claim"
-    )
+    resolved_conflict_count = len(validated_resolutions)
+    withheld_conflict_count = len(detected_conflicts) - resolved_conflict_count
+    same_moment_conflict_status: SameMomentConflictStatus
+    conflict_admission_status: ConflictAdmissionStatus
+    if withheld_conflict_count and resolved_conflict_count:
+        same_moment_conflict_status = "mixed_resolved_and_unresolved"
+        conflict_admission_status = "withheld_and_ordered"
+    elif withheld_conflict_count:
+        same_moment_conflict_status = "unresolved_blocking"
+        conflict_admission_status = "withheld_unresolved"
+    elif resolved_conflict_count:
+        same_moment_conflict_status = "resolved_by_validated_claim"
+        conflict_admission_status = "ordered_by_validated_claim"
+    else:
+        same_moment_conflict_status = "not_present"
+        conflict_admission_status = "not_applicable"
     invariant_account = OrderingInvariantAccount(
         conservation_report=conservation_report,
         prospective_gate_status=prospective_gate_status,
@@ -405,11 +479,10 @@ def order_ops(
         ),
         input_order_tie_op_ids=input_order_tie_op_ids,
         same_moment_conflict_status=same_moment_conflict_status,
-        conflict_admission_status=(
-            "not_evaluated"
-            if same_moment_conflict_status == "unresolved_blocking"
-            else "not_applicable"
-        ),
+        conflict_admission_status=conflict_admission_status,
+        detected_conflict_count=len(detected_conflicts),
+        withheld_conflict_count=withheld_conflict_count,
+        resolved_conflict_count=resolved_conflict_count,
     )
     return OrderedOps(
         ops=tuple(ordered),
@@ -418,6 +491,112 @@ def order_ops(
         findings=tuple(adjudications_out),
         dispositions=dispositions,
     )
+
+
+def _admit_same_moment_conflicts(
+    ordered: Sequence[LegalOperation],
+    *,
+    detected_conflicts: Sequence[DetectedSameMomentConflict],
+    validated_resolutions: Sequence[ValidatedSameMomentPrecedenceResolution],
+    finder_kind_prefix: str,
+) -> tuple[
+    list[LegalOperation],
+    tuple[RejectedItem[LegalOperation], ...],
+    tuple[CompileAdjudication, ...],
+    frozenset[int],
+]:
+    """Withhold unresolved participants and impose validated winner ordering."""
+    resolution_by_key = {
+        (resolution.effective_date, resolution.affected_target): resolution
+        for resolution in validated_resolutions
+    }
+    unresolved_instances: set[int] = set()
+    precedence_ordered_instances: set[int] = set()
+    for conflict in detected_conflicts:
+        key = (conflict.effective_date, conflict.affected_target)
+        if key not in resolution_by_key:
+            unresolved_instances.update(id(op) for op in conflict.conflicting_ops)
+
+    accepted = [op for op in ordered if id(op) not in unresolved_instances]
+    rejection_reason = (
+        "Same effective date and target carry incompatible whole-target payloads "
+        "from distinct affecting acts; replay is withheld until a validated "
+        "precedence claim proves the prevailing act."
+    )
+    rejection_rule_id = (
+        f"{finder_kind_prefix}_{SAME_MOMENT_CONFLICT_REASON_CODE}_withheld"
+    )
+    rejected = tuple(
+        RejectedItem(
+            item=op,
+            reason=rejection_reason,
+            reason_code=rejection_rule_id,
+            blocking=True,
+        )
+        for op in ordered
+        if id(op) in unresolved_instances
+    )
+    findings = tuple(
+        CompileAdjudication(
+            kind=rejection_rule_id,
+            message=rejection_reason,
+            source_statute="",
+            op_id=op.op_id,
+            blocking=True,
+            phase="apply",
+            detail=diagnostic_detail(
+                rule_id=rejection_rule_id,
+                family="temporal_recovery",
+                phase="apply",
+                reason=rejection_reason,
+                blocking=True,
+                detail={
+                    "op_id": op.op_id,
+                    "affected_target": str(op.target),
+                    "reason_code": SAME_MOMENT_CONFLICT_REASON_CODE,
+                    "resolution": "withheld_pending_precedence_claim",
+                    "replay_authorized": False,
+                    "safe_default": "over_retain_until_precedence_claim_is_validated",
+                },
+            ),
+        )
+        for op in ordered
+        if id(op) in unresolved_instances
+    )
+
+    # Reorder only exact conflict participants within their existing slots. This
+    # preserves unrelated operation order and makes the validated winner the
+    # final incompatible write. A specific winner_op_id, when supplied, is last
+    # even among other operations from the winning act.
+    for conflict in detected_conflicts:
+        resolution = resolution_by_key.get(
+            (conflict.effective_date, conflict.affected_target)
+        )
+        if resolution is None:
+            continue
+        participant_instances = {id(op) for op in conflict.conflicting_ops}
+        precedence_ordered_instances.update(participant_instances)
+        positions = [
+            index for index, op in enumerate(accepted) if id(op) in participant_instances
+        ]
+        participants = [accepted[index] for index in positions]
+        losers = [
+            op
+            for op in participants
+            if _affecting_act_id(op) != resolution.winner_affecting_act_id
+        ]
+        winners = [
+            op
+            for op in participants
+            if _affecting_act_id(op) == resolution.winner_affecting_act_id
+        ]
+        if resolution.winner_op_id:
+            winners = [op for op in winners if op.op_id != resolution.winner_op_id] + [
+                op for op in winners if op.op_id == resolution.winner_op_id
+            ]
+        for position, op in zip(positions, (*losers, *winners), strict=True):
+            accepted[position] = op
+    return accepted, rejected, findings, frozenset(precedence_ordered_instances)
 
 
 def _affecting_act_id(op: LegalOperation) -> str:

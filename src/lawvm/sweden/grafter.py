@@ -4238,17 +4238,13 @@ def apply_se_ops(
     # same-moment + sequence algebra and returns the ordered ops plus the
     # same-moment cross-act conflict findings. For SE's profile (sequence-only,
     # default predicate, no claims, no lex-posterior, hooks unset) the ordered
-    # list is byte-identical to the input order and the findings are exactly the
-    # ``CompileAdjudication``s the prior direct
-    # ``detect_cross_act_same_moment_conflicts`` call produced — proven by the
-    # parallel-run equality gate in ``tests/test_se_order_ops_parallel_run.py``.
+    # list is byte-identical to the input order when no conflict exists, proven
+    # by the parallel-run equality gate in
+    # ``tests/test_se_order_ops_parallel_run.py``.
     #
-    # The §1.7 same-moment finding is ADDITIVE (apply order is unchanged; the
-    # finding surfaces the silent sequence-order pick so strict mode can reject)
-    # and carries an empty op_id so the conserved-wrapper partition (which keys
-    # per-op skips by op_id) is unaffected. SE has no validated precedence-rule
-    # registry yet, so every detected conflict emits
-    # ``resolution: "sequence_order_unproven"``.
+    # SE has no validated precedence-rule registry yet, so every detected
+    # conflict is blocking and every participant is withheld with a per-op
+    # conserved rejection receipt.
     ordered = order_ops(ops, se_ordering_profile())
     if adjudications_out is not None:
         adjudications_out.extend(ordered.findings)
@@ -4940,6 +4936,7 @@ _SE_SKIP_ADJUDICATION_KINDS = frozenset(
         # ``se_replay_noop`` for that (object identity ``applied=True`` + empty
         # identity-pruned body diff), and the conserved partition must reject it.
         "se_replay_noop",
+        "se_same_moment_cross_act_incompatible_payload_withheld",
     }
 )
 
@@ -5044,7 +5041,7 @@ def apply_se_ops_conserved(
                     item=op,
                     reason=reason,
                     reason_code=reason_code,
-                    blocking=False,
+                    blocking=matching[0].blocking if matching else True,
                 )
             )
         else:

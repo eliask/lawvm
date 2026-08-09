@@ -3596,14 +3596,10 @@ def apply_no_ops(
     """
     # §1.7 same-moment cross-act conflict pre-pass (AGENTS.md §1.7).
     #
-    # Runs BEFORE the apply fold to emit a blocking finding for incompatible
-    # whole-target payloads from distinct affecting acts at the same
-    # (effective_date, target) moment. The finding is ADDITIVE: apply order is
-    # unchanged so non-ambiguous cases are byte-identical to the pre-detection
-    # path; the finding surfaces the silent group-order pick so strict mode can
-    # reject. The cross-act finding carries an empty op_id so the
-    # conserved-wrapper partition (which keys per-op skips by op_id) is
-    # unaffected.
+    # Runs BEFORE the apply fold for incompatible whole-target payloads from
+    # distinct affecting acts at the same (effective_date, target) moment.
+    # Non-conflicting order stays byte-identical; unresolved participants are
+    # withheld and retained in the conserved-wrapper rejection lane.
     #
     # Routed through the shared module exactly as EE/UK do (B1: NO/SE wiring of
     # the §1.7 silent-last-wins risk). NO uses the shared module's *default*
@@ -3614,14 +3610,13 @@ def apply_no_ops(
     # ``resolution: "sequence_order_unproven"``.
     # Unified ordering kernel (Wave 0). ``order_ops`` composes the temporal
     # group sort ``(effective, enacted, source_id, sequence)``, the same-moment
-    # cross-act conflict pre-pass (DELEGATED verbatim to the shared
-    # ``detect_cross_act_same_moment_conflicts`` — the §1.7 finding, ADDITIVE and
-    # carrying an empty op_id so the conserved-wrapper partition is unaffected),
+    # cross-act conflict detector (delegated to the shared detector) and its
+    # admission boundary: unresolved participants are withheld into the ordered
+    # result's conserved rejection lane,
     # and the structural-vacate stage (REPEAL-first, then topological RENUMBER
     # vacating destinations before they are occupied, then the rest by
-    # sequence). The ordered op list and the findings are byte-identical to the
-    # old group-sort + ``_ordered_renumber_group`` + direct-detector path —
-    # proven by ``tests/test_no_order_ops_parallel_run.py``.
+    # sequence). Non-conflicting operation order remains pinned by
+    # ``tests/test_no_order_ops_parallel_run.py``.
     ordered_result = order_ops(ops, no_ordering_profile())
     if adjudications_out is not None:
         adjudications_out.extend(ordered_result.findings)
@@ -4891,6 +4886,7 @@ _NO_SKIP_ADJUDICATION_KINDS = frozenset(
         "replay_unsupported_action",
         "replay_unresolved_target",
         "replay_noop",
+        "no_same_moment_cross_act_incompatible_payload_withheld",
     }
 )
 
@@ -5007,7 +5003,7 @@ def apply_no_ops_conserved(
                     item=op,
                     reason=reason,
                     reason_code=reason_code,
-                    blocking=False,
+                    blocking=matching[0].blocking if matching else True,
                 )
             )
         else:

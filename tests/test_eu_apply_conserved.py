@@ -517,7 +517,7 @@ def test_replay_statute_routes_apply_through_conserved_wrapper(monkeypatch, tmp_
     assert accepted_ids & rejected_ids == set()  # disjoint
 
 
-def test_replay_statute_orders_ops_and_surfaces_same_moment_findings(
+def test_replay_statute_withholds_same_moment_conflicts_before_apply_and_timeline(
     monkeypatch, tmp_path
 ) -> None:
     """§1.7/§2.9: production replay reaches EU ordering, not just apply.
@@ -590,10 +590,15 @@ def test_replay_statute_orders_ops_and_surfaces_same_moment_findings(
 
     result: EUReplayResult = EUReplayPipeline(cache_dir=tmp_path).replay_statute("32000R0000")
 
-    expected_order = ["act-488-replace-1", "act-489-replace-1"]
-    assert [op.op_id for op in result.ops] == expected_order
-    assert apply_inputs == [expected_order]
-    assert timeline_inputs == [expected_order]
+    assert result.ops == []
+    assert apply_inputs == [[]]
+    assert timeline_inputs == [[]]
+    assert result.apply_filter_result is not None
+    assert result.apply_filter_result.accepted_items == ()
+    assert {
+        item.item.op_id for item in result.apply_filter_result.rejected_items
+    } == {"act-488-replace-1", "act-489-replace-1"}
+    assert all(item.blocking for item in result.apply_filter_result.rejected_items)
     same_moment = [
         adjudication
         for adjudication in result.adjudications

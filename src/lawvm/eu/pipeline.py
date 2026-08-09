@@ -23,6 +23,7 @@ from lawvm.core.filter_result import (
     RejectedItem,
     assert_filter_conservation_report_matches_result,
     assert_filter_result_conservation,
+    compose_filter_results,
 )
 from lawvm.core.invariant_profiles import CORE_REPLAY_DELTA_MINIMAL_FAMILIES
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource, StructuralAction
@@ -1762,7 +1763,15 @@ class EUReplayPipeline:
                 adjudications_out=adjudications,
             )
             replayed = apply_result.statute
-            apply_filter_result = apply_result.filter_result
+            apply_filter_result = compose_filter_results(
+                compiled_ops,
+                ordered.dispositions,
+                apply_result.filter_result,
+            )
+            # Timeline compilation may consume only operations that survived
+            # BOTH ordering admission and the apply fold. Reusing the pre-apply
+            # list here would silently re-authorize a rejected op downstream.
+            ops = list(apply_filter_result.accepted_items)
         except Exception as e:
             # ``adjudications`` already carries pipeline + parser diagnostics
             # AND bare-apply's partial witnesses (appended in place before

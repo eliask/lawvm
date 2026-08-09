@@ -263,6 +263,29 @@ def filter_result_from_parts[T](
     )
 
 
+def compose_filter_results[T](
+    input_items: Sequence[T],
+    upstream: FilterResult[T],
+    downstream: FilterResult[T],
+) -> FilterResult[T]:
+    """Compose two forward-only conserved partitions without losing a lane.
+
+    ``downstream`` must partition exactly the upstream accepted lane; it may not
+    revisit or re-admit an upstream rejection/pending item. The returned result
+    retains upstream residual lanes and appends downstream residuals, then proves
+    conservation again against the original input.
+    """
+    assert_filter_result_conservation(input_items, upstream)
+    assert_filter_result_conservation(upstream.accepted_items, downstream)
+    composed = FilterResult(
+        accepted_items=downstream.accepted_items,
+        rejected_items=(*upstream.rejected_items, *downstream.rejected_items),
+        pending_items=(*upstream.pending_items, *downstream.pending_items),
+    )
+    assert_filter_result_conservation(input_items, composed)
+    return composed
+
+
 def enforce_group_atomicity[T](
     result: FilterResult[T],
     group_id_of: Callable[[T], Optional[str]],
