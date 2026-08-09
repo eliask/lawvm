@@ -228,7 +228,19 @@ def _candidate_set_sequence(
 ) -> tuple[CandidateSetCoverage | Mapping[str, Any], ...]:
     if isinstance(value, CandidateSetCoverage) or isinstance(value, Mapping):
         return (cast(CandidateSetCoverage | Mapping[str, Any], value),)
-    return tuple(value)
+    if isinstance(value, str) or not isinstance(value, (list, tuple)):
+        raise TypeError(
+            "CandidateSetCoverage.certificates must be a certificate, mapping, "
+            "or list/tuple of certificates"
+        )
+    rows: list[CandidateSetCoverage | Mapping[str, Any]] = []
+    for index, row in enumerate(value):
+        if not isinstance(row, CandidateSetCoverage) and not isinstance(row, Mapping):
+            raise TypeError(
+                f"CandidateSetCoverage.certificates[{index}] must be a certificate or mapping"
+            )
+        rows.append(row)
+    return tuple(rows)
 
 
 def _candidate_set_mapping(value: CandidateSetCoverage | Mapping[str, Any]) -> Mapping[str, Any]:
@@ -316,12 +328,9 @@ def _int_mapping(field_name: str, value: Any) -> Mapping[str, int]:
 
 
 def _mapping_str_int(value: Any) -> Mapping[str, int]:
-    if not isinstance(value, Mapping):
+    if value is None:
         return {}
-    return {
-        str(key): _required_nonnegative_int_value(f"blocker_counts.{key}", count)
-        for key, count in value.items()
-    }
+    return _int_mapping("blocker_counts", value)
 
 
 def _mapping_bool(field_name: str, value: Any) -> bool:

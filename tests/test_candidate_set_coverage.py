@@ -77,6 +77,46 @@ def test_candidate_set_mapping_projection_preserves_selection_ownership_check() 
         )
 
 
+def test_candidate_set_mapping_rejects_malformed_blocker_and_row_shapes() -> None:
+    base = {
+        "scope_id": "scope-1",
+        "candidate_set_kind": "interpretation",
+        "phase": "elaborate",
+        "rule_id": "candidate-set-test",
+        "reason": "synthetic malformed-shape witness",
+        "completeness_status": "partial",
+        "candidate_count": 0,
+        "missing_candidate_count": 0,
+    }
+    with pytest.raises(ValueError, match="blocker_counts.*mapping"):
+        candidate_set_evidence_report(
+            {**base, "blocker_counts": "not-a-mapping"},
+            jurisdiction="fi",
+        )
+
+    valid = CandidateSetCoverage(
+        scope_id="scope-1",
+        candidate_set_kind="interpretation",
+        phase="elaborate",
+        rule_id="candidate-set-test",
+        reason="synthetic malformed-shape witness",
+        completeness_status="partial",
+        candidate_count=0,
+        missing_candidate_count=0,
+    )
+    with pytest.raises(
+        TypeError,
+        match=r"CandidateSetCoverage\.certificates\[1\].*certificate or mapping",
+    ):
+        candidate_set_evidence_report(
+            cast(Any, (valid, object())),
+            jurisdiction="fi",
+        )
+
+    with pytest.raises(TypeError, match="CandidateSetCoverage.certificates.*list/tuple"):
+        candidate_set_evidence_report(cast(Any, "not-a-row-collection"), jurisdiction="fi")
+
+
 def test_candidate_set_mapping_rejects_string_promotion_flag() -> None:
     with pytest.raises(ValueError, match="next_promotion_allowed.*boolean"):
         candidate_set_evidence_report(
