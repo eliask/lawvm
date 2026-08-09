@@ -61,9 +61,24 @@ class SourcePathologyProjection:
             )
         if not isinstance(self.blocks_execution, bool):
             raise ValueError("SourcePathologyProjection.blocks_execution must be boolean")
-        object.__setattr__(self, "message", str(self.message or ""))
-        object.__setattr__(self, "target_unit_kind", str(self.target_unit_kind or ""))
-        object.__setattr__(self, "target_label", str(self.target_label or ""))
+        object.__setattr__(
+            self,
+            "message",
+            _optional_string("SourcePathologyProjection.message", self.message),
+        )
+        object.__setattr__(
+            self,
+            "target_unit_kind",
+            _optional_string(
+                "SourcePathologyProjection.target_unit_kind",
+                self.target_unit_kind,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "target_label",
+            _optional_string("SourcePathologyProjection.target_label", self.target_label),
+        )
         object.__setattr__(
             self,
             "evidence_refs",
@@ -283,19 +298,28 @@ def _stable_pathology_id(row: Mapping[str, Any], *, jurisdiction: str) -> str:
 
 
 def _required_string(field_name: str, value: Any) -> str:
-    text = str(value or "")
+    if not isinstance(value, str):
+        raise TypeError(f"{field_name} must be a string")
+    text = value.strip()
     if not text:
         raise ValueError(f"{field_name} is required")
     return text
 
 
-def _string_tuple(field_name: str, values: tuple[str, ...]) -> tuple[str, ...]:
-    if isinstance(values, str):
-        raise ValueError(f"{field_name} must be a tuple of strings, not a string")
-    normalized = tuple(str(item) for item in values)
-    if not all(normalized):
+def _optional_string(field_name: str, value: Any) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{field_name} must be a string")
+    return value
+
+
+def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
+    if isinstance(values, str) or not isinstance(values, tuple):
+        raise TypeError(f"{field_name} must be a tuple of strings")
+    if not all(isinstance(item, str) for item in values):
+        raise TypeError(f"{field_name} must contain strings")
+    if not all(values):
         raise ValueError(f"{field_name} must contain non-empty strings")
-    return normalized
+    return values
 
 
 def _counts(values: Any) -> dict[str, int]:
