@@ -500,6 +500,13 @@ def _unique_byte_run_body_records(
         local_tag = tag.split("}", 1)[1] if "}" in tag else tag
         if local_tag not in _UK_SOURCE_ANCHOR_BODY_TAGS:
             continue
+        # A non-leaf body includes literal markup bytes between its descendant
+        # text pieces, so its flattened text cannot be one contiguous byte run
+        # of the source artifact.  Only leaves can satisfy the anchor predicate;
+        # retaining this guard avoids normalizing and joining wrapper subtrees
+        # that the byte-run proof must reject anyway.
+        if len(node) != 0:
+            continue
         text = _anchor_pass_text_content(node)
         if not text or text in seen:
             seen.add(text)

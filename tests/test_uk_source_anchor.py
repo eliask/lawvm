@@ -444,6 +444,19 @@ def test_uk_unique_byte_run_bodies_include_paragraph_and_amendment_body_tags() -
     assert "Heading text is not an operative body anchor candidate." not in bodies
 
 
+def test_uk_unique_byte_run_bodies_skip_wrappers_but_keep_nested_leaf() -> None:
+    """The leaf-only proof must not drop a body nested under a wrapper."""
+    raw = b"""\
+<Legislation>
+  <P2para><Text>Nested operative body remains anchorable.</Text></P2para>
+</Legislation>
+"""
+
+    assert _unique_byte_run_bodies(raw) == [
+        "Nested operative body remains anchorable."
+    ]
+
+
 def test_uk_unique_byte_run_bodies_can_prefilter_to_op_clauses() -> None:
     raw = b"""\
 <Legislation>

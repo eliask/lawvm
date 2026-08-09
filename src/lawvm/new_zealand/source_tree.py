@@ -435,6 +435,18 @@ def _walk_source_subtree(
         )
         nodes.append(source_node)
         for child in node:
+            child_tag = child.tag
+            if not isinstance(child_tag, str):
+                continue
+            child_kind = _localname_of_tag(child_tag)
+            # A non-structural leaf cannot contain a source node, history note,
+            # or amendment-instruction candidate.  The recursive call would
+            # only repeat its tag/exclusion checks and return; skip that frame
+            # while retaining structural leaves and every non-leaf wrapper.
+            if child_kind in _TEXT_EXCLUDE_TAGS or (
+                child_kind not in _STRUCTURAL_TAGS and len(child) == 0
+            ):
+                continue
             _walk_source_subtree(
                 child,
                 current_path,
@@ -442,9 +454,17 @@ def _walk_source_subtree(
                 attached_history_note_nodes,
                 legal_text_cache,
                 amend_instruction_text_nodes_by_candidate,
-            )
+        )
         return
     for child in node:
+        child_tag = child.tag
+        if not isinstance(child_tag, str):
+            continue
+        child_kind = _localname_of_tag(child_tag)
+        if child_kind in _TEXT_EXCLUDE_TAGS or (
+            child_kind not in _STRUCTURAL_TAGS and len(child) == 0
+        ):
+            continue
         _walk_source_subtree(
             child,
             path,
