@@ -303,7 +303,14 @@ class CoverageReport:
             raise ValueError(
                 "CoverageReport.rejected_claims must contain CoverageRejectedClaim records"
             )
-        units_by_id = {unit.unit_id: unit for unit in self.units}
+        units_by_id: dict[str, CoverageUnit] = {}
+        for unit in self.units:
+            if unit.unit_id in units_by_id:
+                raise ValueError(
+                    "CoverageReport.units must have unique unit_id values: "
+                    f"{unit.unit_id!r}"
+                )
+            units_by_id[unit.unit_id] = unit
         for gap in self.gaps:
             observed_unit = units_by_id.get(gap.unit.unit_id)
             if observed_unit is None:

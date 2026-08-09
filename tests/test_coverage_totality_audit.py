@@ -150,6 +150,19 @@ def test_coverage_report_rejects_dangling_or_mismatched_gap_units() -> None:
         )
 
 
+def test_coverage_report_rejects_duplicate_unit_ids() -> None:
+    """Duplicate source identities must not be collapsed by the gap index."""
+    first = _unit("section_1", label="1")
+    duplicate = _unit("section_1", label="different")
+
+    with pytest.raises(ValueError, match="unique unit_id values"):
+        CoverageReport(
+            units=(first, duplicate),
+            claims=(),
+            gaps=(),
+        )
+
+
 # --- covered -----------------------------------------------------------------
 
 
