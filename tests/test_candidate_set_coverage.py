@@ -134,3 +134,55 @@ def test_candidate_set_mapping_rejects_string_promotion_flag() -> None:
             },
             jurisdiction="fi",
         )
+
+
+def test_candidate_set_mapping_rejects_untyped_required_metadata() -> None:
+    base = {
+        "scope_id": "scope-1",
+        "candidate_set_kind": "interpretation",
+        "phase": "elaborate",
+        "rule_id": "candidate-set-test",
+        "reason": "synthetic typed-boundary witness",
+        "completeness_status": "partial",
+        "candidate_count": 0,
+        "missing_candidate_count": 0,
+    }
+
+    with pytest.raises(
+        TypeError,
+        match=r"CandidateSetCoverage\.scope_id must be a string",
+    ):
+        candidate_set_evidence_report(
+            {**base, "scope_id": 1},
+            jurisdiction="fi",
+        )
+
+
+def test_candidate_set_mapping_rejects_untyped_sequence_members() -> None:
+    base = {
+        "scope_id": "scope-1",
+        "candidate_set_kind": "interpretation",
+        "phase": "elaborate",
+        "rule_id": "candidate-set-test",
+        "reason": "synthetic typed-sequence witness",
+        "completeness_status": "partial",
+        "candidate_count": 1,
+        "missing_candidate_count": 0,
+    }
+
+    with pytest.raises(
+        TypeError,
+        match=r"CandidateSetCoverage\.candidate_ids\[0\] must be a string",
+    ):
+        candidate_set_evidence_report(
+            {**base, "candidate_ids": [1]},
+            jurisdiction="fi",
+        )
+    with pytest.raises(
+        TypeError,
+        match=r"CandidateSetCoverage\.blocker_families\[0\] must be a string",
+    ):
+        candidate_set_evidence_report(
+            {**base, "blocker_families": [object()]},
+            jurisdiction="fi",
+        )

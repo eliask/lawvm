@@ -7,7 +7,7 @@ from typing import Any, Literal, Mapping, cast
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
-from lawvm.core.projection_rows import require_typed_rows
+from lawvm.core.projection_rows import require_string_sequence, require_typed_rows
 
 
 CandidateSetCompletenessStatus = Literal[
@@ -241,29 +241,43 @@ def _candidate_set_mapping(value: CandidateSetCoverage | Mapping[str, Any]) -> M
         return value.to_dict()
     # Rehydrate through the dataclass so mapping rows get the same validation.
     return CandidateSetCoverage(
-        scope_id=str(value.get("scope_id") or ""),
-        candidate_set_kind=str(value.get("candidate_set_kind") or ""),
-        phase=str(value.get("phase") or ""),
-        rule_id=str(value.get("rule_id") or ""),
-        reason=str(value.get("reason") or ""),
+        scope_id=_required_string("scope_id", value.get("scope_id")),
+        candidate_set_kind=_required_string(
+            "candidate_set_kind", value.get("candidate_set_kind")
+        ),
+        phase=_required_string("phase", value.get("phase")),
+        rule_id=_required_string("rule_id", value.get("rule_id")),
+        reason=_required_string("reason", value.get("reason")),
         completeness_status=cast(CandidateSetCompletenessStatus, value.get("completeness_status")),
         candidate_count=_required_nonnegative_int_value("candidate_count", value.get("candidate_count")),
-        candidate_ids=tuple(str(item) for item in _sequence(value.get("candidate_ids"))),
+        candidate_ids=require_string_sequence(
+            value.get("candidate_ids"),
+            owner="CandidateSetCoverage",
+            field_name="candidate_ids",
+        ),
         missing_candidate_count=_required_nonnegative_int_value(
             "missing_candidate_count",
             value.get("missing_candidate_count", 0),
         ),
-        selected_candidate_ids=tuple(
-            str(item) for item in _sequence(value.get("selected_candidate_ids"))
+        selected_candidate_ids=require_string_sequence(
+            value.get("selected_candidate_ids"),
+            owner="CandidateSetCoverage",
+            field_name="selected_candidate_ids",
         ),
         blocker_counts=_mapping_str_int(value.get("blocker_counts")),
-        blocker_families=tuple(str(item) for item in _sequence(value.get("blocker_families"))),
+        blocker_families=require_string_sequence(
+            value.get("blocker_families"),
+            owner="CandidateSetCoverage",
+            field_name="blocker_families",
+        ),
         next_promotion_allowed=_mapping_bool(
             "next_promotion_allowed",
             value.get("next_promotion_allowed"),
         ),
-        next_promotion_requires=tuple(
-            str(item) for item in _sequence(value.get("next_promotion_requires"))
+        next_promotion_requires=require_string_sequence(
+            value.get("next_promotion_requires"),
+            owner="CandidateSetCoverage",
+            field_name="next_promotion_requires",
         ),
         detail=_mapping_detail_without_certificate_keys(value),
     ).to_dict()
