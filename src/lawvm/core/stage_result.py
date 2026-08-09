@@ -158,6 +158,18 @@ class Residual:
             )
         for field_name in ("char_start", "char_end"):
             _optional_int(f"Residual.{field_name}", getattr(self, field_name))
+        if self.char_start is not None and self.char_start < 0:
+            raise ValueError("Residual.char_start must be non-negative")
+        if self.char_end is not None and self.char_end < 0:
+            raise ValueError("Residual.char_end must be non-negative")
+        if (
+            self.char_start is not None
+            and self.char_end is not None
+            and self.char_end < self.char_start
+        ):
+            raise ValueError(
+                "Residual.char_end must be >= Residual.char_start"
+            )
         _require_bool("Residual.blocking", self.blocking)
 
 

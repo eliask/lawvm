@@ -151,6 +151,10 @@ def test_residual_rejects_untyped_direct_metadata() -> None:
         replace(residual, char_start=cast(Any, "1"))
     with pytest.raises(TypeError, match="char_end.*integer"):
         replace(residual, char_end=cast(Any, True))
+    with pytest.raises(ValueError, match="char_start must be non-negative"):
+        replace(residual, char_start=-1)
+    with pytest.raises(ValueError, match="char_end must be >= Residual.char_start"):
+        replace(residual, char_end=0)
     with pytest.raises(TypeError, match="text.*string"):
         replace(residual, text=cast(Any, 1))
     with pytest.raises(TypeError, match="blocking.*boolean"):
