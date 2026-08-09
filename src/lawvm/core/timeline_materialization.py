@@ -36,6 +36,9 @@ _ActiveChildOverrides = dict[
     LegalAddress,
     dict[LegalAddress, Optional[IRNode]],
 ]
+_MATERIALIZATION_SELECTION_STATUSES = frozenset(
+    {"selected", "inactive", "ambiguous_missing_scope"}
+)
 
 
 def _child_address(
@@ -61,6 +64,26 @@ class MaterializationSelectionState:
     address: LegalAddress
     materialization_status: Literal["selected", "inactive", "ambiguous_missing_scope"]
     version: Optional[ProvisionVersion] = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.address, LegalAddress):
+            raise TypeError("MaterializationSelectionState.address must be LegalAddress")
+        if self.materialization_status not in _MATERIALIZATION_SELECTION_STATUSES:
+            raise ValueError(
+                "MaterializationSelectionState.materialization_status is not supported"
+            )
+        if self.version is not None and not isinstance(self.version, ProvisionVersion):
+            raise TypeError(
+                "MaterializationSelectionState.version must be ProvisionVersion or None"
+            )
+        if self.materialization_status == "selected" and self.version is None:
+            raise ValueError(
+                "MaterializationSelectionState selected status requires a version"
+            )
+        if self.materialization_status != "selected" and self.version is not None:
+            raise ValueError(
+                "MaterializationSelectionState non-selected status cannot carry a version"
+            )
 
 
 def is_strip_node(node: IRNode) -> bool:
