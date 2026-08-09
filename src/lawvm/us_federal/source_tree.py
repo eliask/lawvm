@@ -243,6 +243,7 @@ def _resolve_marker_level_with_score(
     stack: list[tuple[int, int]],
     *,
     run_in_child: bool,
+    preferred_level: int | None = None,
 ) -> tuple[int, int, int] | None:
     """Resolve an enumerator token to ``(score, level, ordinal)``.
 
@@ -292,6 +293,20 @@ def _resolve_marker_level_with_score(
         scored.append((score, level, ordinal))
     if not scored:
         return None
+    if preferred_level == _LEVEL_SUBSECTION and stack:
+        # A marker at the start of a separately indented source paragraph carries
+        # one local level of evidence.  Use it only when that level is one of the
+        # token's legal interpretations and an ancestor stack exists; a bare
+        # ambiguous opener remains unresolved.  Run-in children and deeper levels
+        # still rely on the typed ladder below.  This disambiguates a new subsection
+        # ``(i)`` after a flattened `(A)` list from a clause ``(i)`` inside that
+        # list without overriding a deep ``(I)`` subclause.
+        preferred = [entry for entry in scored if entry[1] == preferred_level]
+        if preferred:
+            scored = [
+                (score - 3 if level == preferred_level else score, level, ordinal)
+                for score, level, ordinal in scored
+            ]
     scored.sort()
     best_score = scored[0][0]
     best_levels = {lvl for sc, lvl, _o in scored if sc == best_score}
@@ -305,6 +320,7 @@ def _resolve_marker_level(
     stack: list[tuple[int, int]],
     *,
     run_in_child: bool,
+    preferred_level: int | None = None,
 ) -> tuple[int, int] | None:
     """Resolve an enumerator token to one ``(level, ordinal)`` against the open stack.
 
@@ -316,7 +332,12 @@ def _resolve_marker_level(
     recognised enumerator OR is genuinely ambiguous between two levels that score
     equally (the caller flags it and never guesses).
     """
-    scored = _resolve_marker_level_with_score(token, stack, run_in_child=run_in_child)
+    scored = _resolve_marker_level_with_score(
+        token,
+        stack,
+        run_in_child=run_in_child,
+        preferred_level=preferred_level,
+    )
     if scored is None:
         return None
     return scored[1], scored[2]
@@ -1058,14 +1079,14 @@ def split_statutory_subsections(
             m = _MARKER_RE.match(rest)
 
         # The OLRC also renders the parent and child markers separated by a short
-        # catchline and an em/en-dash: ``(c) Structure.—(1) The Service ...``.  When
-        # the first marker is followed by such a dash + marker, treat the second as
-        # a run-in child structural opener so amendments targeting ``paragraph:(1)``
-        # can be located.  Conservatively require the parent marker to resolve as
-        # a clean structural container: either it is unambiguous about its level,
-        # or it is the natural next sibling/first-child of the deepest open level.
-        # Ambiguous letters that only fit as a shallower reopen (e.g. the trailing
-        # ``(i)`` in a deep ladder) keep their dash child as prose.
+        # catchline and an em/en-dash: ``(c) Structure.—(1)(A) The Service ...``.
+        # When the first marker is followed by such a dash + marker, treat the
+        # complete directly-adjacent marker run as structural openers so amendments
+        # targeting ``paragraph:(1)`` or ``subparagraph:(A)`` can be located.
+        # Conservatively require the parent marker to resolve as a clean structural
+        # container: either it is unambiguous about its level, or it is the natural
+        # next sibling/first-child of the deepest open level. Ambiguous letters that
+        # only fit as a shallower reopen keep their dash child as prose.
         if run_tokens and not rest.lstrip().startswith("("):
             dash_m = _MARKER_AFTER_DASH_RE.match(rest)
             if dash_m is not None:
@@ -1084,6 +1105,30 @@ def split_statutory_subsections(
                         child_level = child_interps[0][0]
                         if child_level > parent_level:
                             run_tokens.append(child_token)
+                            # A run-in catchline may open several adjacent levels
+                            # (``(1)(A)`` / ``(A)(i)``).  Only admit the next marker
+                            # when it has exactly one interpretation at the next
+                            # ladder level; a competing level remains a typed
+                            # ambiguity for the normal resolver below.
+                            nested_tail = rest[dash_m.end() :]
+                            expected_level = child_level + 1
+                            while True:
+                                nested_marker = _MARKER_RE.match(nested_tail)
+                                if nested_marker is None:
+                                    break
+                                nested_token = nested_marker.group("token")
+                                nested_interps = tuple(
+                                    level
+                                    for level, _ordinal in _marker_interpretations(
+                                        nested_token
+                                    )
+                                    if level == expected_level
+                                )
+                                if len(nested_interps) != 1:
+                                    break
+                                run_tokens.append(nested_token)
+                                expected_level += 1
+                                nested_tail = nested_tail[nested_marker.end() :]
 
         if not run_tokens:
             # A flush, unindented block paragraph (e.g. ``Paragraph (4) shall not
@@ -1133,7 +1178,10 @@ def split_statutory_subsections(
         opened_any = False
         for index, token in enumerate(run_tokens):
             resolved = _resolve_marker_level(
-                token, stack, run_in_child=(index > 0)
+                token,
+                stack,
+                run_in_child=(index > 0),
+                preferred_level=(para.indent_depth if index == 0 else None),
             )
             if resolved is None:
                 findings.append(

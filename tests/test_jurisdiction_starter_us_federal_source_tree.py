@@ -138,6 +138,72 @@ def test_subsection_split_maps_pinned_convention(fixture_bytes: bytes) -> None:
     assert {"subsection", "paragraph", "subparagraph", "clause"} <= kinds
 
 
+def test_split_run_in_dash_marker_chain_preserves_nested_levels() -> None:
+    # OLRC run-in heads commonly flatten ``(1)(A)`` after a catchline dash into
+    # one source paragraph.  The complete marker chain is still typed structure;
+    # dropping (A) makes the following ``(i)`` look like a new subsection and
+    # loses later paragraph targets (the real Title 10 §2484 shape).
+    paragraphs = (
+        UscStatutoryParagraph(
+            indent_depth=0,
+            css_class="statutory-body",
+            text="(h) Head.—(1)(A) Alpha.",
+        ),
+        UscStatutoryParagraph(
+            indent_depth=1,
+            css_class="statutory-body-1em",
+            text="(i) First clause.",
+        ),
+        UscStatutoryParagraph(
+            indent_depth=1,
+            css_class="statutory-body-1em",
+            text="(ii) Second clause.",
+        ),
+        UscStatutoryParagraph(
+            indent_depth=0,
+            css_class="statutory-body",
+            text="(B) Beta.",
+        ),
+        UscStatutoryParagraph(
+            indent_depth=0,
+            css_class="statutory-body",
+            text="(2)(A) Second paragraph.",
+        ),
+    )
+    section = UscSection(
+        title=10,
+        section="2484",
+        heading="",
+        address=usc_section_address(10, "2484"),
+        statutory_text=" ".join(paragraph.text for paragraph in paragraphs),
+        source_credit_raw="",
+        repealed=False,
+        paragraphs=paragraphs,
+    )
+    nodes, findings = split_statutory_subsections(section)
+    assert findings == []
+    addresses = {node.address for node in nodes}
+    assert LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2484"),
+            ("subsection", "h"),
+            ("paragraph", "1"),
+            ("subparagraph", "A"),
+            ("clause", "i"),
+        )
+    ) in addresses
+    assert LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2484"),
+            ("subsection", "h"),
+            ("paragraph", "2"),
+            ("subparagraph", "A"),
+        )
+    ) in addresses
+
+
 def test_indent_class_histogram_excludes_editorial(fixture_bytes: bytes) -> None:
     doc = parse_usc_title_document(fixture_bytes, year="2023")
     classes = summarize_indent_classes(doc)

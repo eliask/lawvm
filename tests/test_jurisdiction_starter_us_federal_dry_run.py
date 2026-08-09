@@ -2689,6 +2689,17 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
         for refusal in report.refusals
     )
 
+    # PL 117-81 §631 is the real run-in ``(1)(A)`` source-tree witness.  The
+    # nested marker chain now locates paragraph (5), so both §631 operations
+    # compose.  The remaining residual is the source-truncated quoted payload,
+    # not a parser ambiguity that blocks an unrelated node.
+    section_2484 = {item.section_key: item for item in report.rows}["10:2484"]
+    assert section_2484.row_status == USDryRunRowStatus.RESIDUAL
+    assert section_2484.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert section_2484.rule_id == US_DRY_RUN_RESIDUAL_SOURCE_TRUNCATED_PAYLOAD_RULE_ID
+    assert "/us/pl/117/81/dA/tVI/stD/s631/1" in section_2484.op_id
+    assert "/us/pl/117/81/dA/tVI/stD/s631/2" in section_2484.op_id
+
     # Real-corpus heading-placement witnesses from PL 117-81 §716(a)(2) and
     # §215(a): §1110 receives the new subsection at the body start, while §4121 is
     # seeded from the statutory subchapter-heading payload.  Their structure is
