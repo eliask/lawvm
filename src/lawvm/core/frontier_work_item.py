@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, fields
-from typing import TYPE_CHECKING, Any, Mapping, cast
+from typing import TYPE_CHECKING, Any, Mapping
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.phase_replay_gate import PhaseLocalReplayGate
+from lawvm.core.projection_rows import require_typed_rows
 
 if TYPE_CHECKING:
     from lawvm.core.typed_carrier_protocols import (
@@ -671,9 +672,13 @@ def _frontier_sequence(
         | tuple[FrontierWorkItem | Mapping[str, Any], ...]
     ),
 ) -> tuple[FrontierWorkItem | Mapping[str, Any], ...]:
-    if isinstance(value, FrontierWorkItem) or isinstance(value, Mapping):
-        return (cast(FrontierWorkItem | Mapping[str, Any], value),)
-    return tuple(value)
+    return require_typed_rows(
+        value,
+        owner="FrontierWorkItem",
+        field_name="work_items",
+        row_types=(FrontierWorkItem,),
+        row_description="frontier work item",
+    )
 
 
 def _frontier_mapping(value: FrontierWorkItem | Mapping[str, Any]) -> Mapping[str, Any]:

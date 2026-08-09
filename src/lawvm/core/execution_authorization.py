@@ -13,6 +13,7 @@ from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.phase_result import Finding, VIOLATION_ROLE
+from lawvm.core.projection_rows import require_typed_rows
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.substrate.canonical_json import CanonicalJsonError, JsonValue, canonical_json_bytes
 
@@ -401,9 +402,13 @@ def _authorization_sequence(
         | tuple[ExecutionAuthorization | Mapping[str, Any], ...]
     ),
 ) -> tuple[ExecutionAuthorization | Mapping[str, Any], ...]:
-    if isinstance(value, ExecutionAuthorization) or isinstance(value, Mapping):
-        return (cast(ExecutionAuthorization | Mapping[str, Any], value),)
-    return tuple(value)
+    return require_typed_rows(
+        value,
+        owner="ExecutionAuthorization",
+        field_name="authorizations",
+        row_types=(ExecutionAuthorization,),
+        row_description="authorization row",
+    )
 
 
 def _authorization_mapping(value: ExecutionAuthorization | Mapping[str, Any]) -> Mapping[str, Any]:

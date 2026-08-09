@@ -765,6 +765,35 @@ def test_execution_authorization_report_validates_mapping_rows() -> None:
         )
 
 
+def test_execution_authorization_report_rejects_malformed_row_collections() -> None:
+    authorization = ExecutionAuthorization(
+        executable=False,
+        effect_execution_authorization=False,
+        authorization_status="blocked",
+        authorization_rule_id="rule",
+        owner_phase="typed_elaboration",
+        strict_disposition="block",
+        required_proofs=("phase_local_replay_authorization",),
+        safe_default="block",
+        forbidden_shortcuts=("authorization_as_replay_authority",),
+    )
+
+    with pytest.raises(
+        TypeError,
+        match=r"ExecutionAuthorization\.authorizations\[1\].*authorization row or mapping",
+    ):
+        execution_authorization_evidence_report(
+            cast(Any, (authorization, object())),
+            jurisdiction="fi",
+        )
+
+    with pytest.raises(TypeError, match="ExecutionAuthorization.authorizations.*list/tuple"):
+        execution_authorization_evidence_report(
+            cast(Any, "not-an-authorization-collection"),
+            jurisdiction="fi",
+        )
+
+
 def test_execution_authorization_report_preserves_distinct_same_rule_rows() -> None:
     base = {
         "executable": False,
@@ -2133,6 +2162,33 @@ def test_frontier_work_item_report_rejects_invalid_mapping_rows() -> None:
                 "authorization_status": "blocked",
             }
         )
+
+
+def test_frontier_work_item_report_rejects_malformed_row_collections() -> None:
+    item = FrontierWorkItem(
+        work_item_id="fi-frontier-valid",
+        jurisdiction="fi",
+        source_artifact_id="2020/1",
+        source_unit_id="section:2",
+        owner_phase="typed_elaboration",
+        frontier_family="fi_manual_frontier",
+        frontier_status="manual_claim_needed",
+        required_claim_kind="fi.v1.SPARSE_SLOT_PAYLOAD_RESOLUTION",
+        safe_default="block_until_validated_claim_authorizes_replay",
+        candidate_targets=("section:2",),
+        required_proofs=("mutation_boundary_proof",),
+        forbidden_shortcuts=("manual_claim_as_replay_authorization",),
+        authorization_status="blocked_manual_claim_required",
+    )
+
+    with pytest.raises(
+        TypeError,
+        match=r"FrontierWorkItem\.work_items\[1\].*frontier work item or mapping",
+    ):
+        frontier_work_item_evidence_report(cast(Any, (item, object())))
+
+    with pytest.raises(TypeError, match="FrontierWorkItem.work_items.*list/tuple"):
+        frontier_work_item_evidence_report(cast(Any, "not-a-frontier-collection"))
 
 
 def test_frontier_work_item_report_enforces_canonical_report_edge_fields() -> None:
