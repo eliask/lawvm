@@ -100,7 +100,9 @@ class EvidenceSurfaceReport:
 
 
 def _required_string(field_name: str, value: Any) -> str:
-    text = str(value or "")
+    if not isinstance(value, str):
+        raise TypeError(f"EvidenceSurfaceReport.{field_name} must be a string")
+    text = value.strip()
     if not text:
         raise ValueError(f"EvidenceSurfaceReport.{field_name} is required")
     return text

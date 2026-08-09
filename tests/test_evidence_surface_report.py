@@ -1,0 +1,59 @@
+"""Typed identity validation for the shared evidence-report envelope."""
+
+from __future__ import annotations
+
+from typing import Any, cast
+
+import pytest
+
+from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
+
+
+def _report(
+    *,
+    jurisdiction: str = "fi",
+    report_kind: str = "test_report",
+    schema: str = "lawvm.test_report.v1",
+    truth_claim: str = "passive evidence only",
+) -> EvidenceSurfaceReport:
+    return EvidenceSurfaceReport(
+        jurisdiction=jurisdiction,
+        report_kind=report_kind,
+        schema=schema,
+        truth_claim=truth_claim,
+        replay_claims=False,
+        canonical_effect_claims=False,
+        candidate_effect_claims=False,
+        dry_run_claims=False,
+        agreement_claims=False,
+    )
+
+
+def test_report_rejects_untyped_identity_fields_instead_of_stringifying() -> None:
+    with pytest.raises(TypeError, match="jurisdiction.*string"):
+        _report(jurisdiction=cast(Any, 42))
+    with pytest.raises(TypeError, match="report_kind.*string"):
+        _report(report_kind=cast(Any, 42))
+    with pytest.raises(TypeError, match="schema.*string"):
+        _report(schema=cast(Any, 42))
+    with pytest.raises(TypeError, match="truth_claim.*string"):
+        _report(truth_claim=cast(Any, 42))
+
+
+def test_report_rejects_blank_identity_fields() -> None:
+    with pytest.raises(ValueError, match="schema is required"):
+        _report(schema="  ")
+
+
+def test_report_normalizes_identity_whitespace_without_mutating_claim_flags() -> None:
+    report = _report(
+        jurisdiction=" fi ",
+        report_kind=" test_report ",
+        schema=" lawvm.test_report.v1 ",
+        truth_claim=" passive evidence only ",
+    )
+    assert report.jurisdiction == "fi"
+    assert report.report_kind == "test_report"
+    assert report.schema == "lawvm.test_report.v1"
+    assert report.truth_claim == "passive evidence only"
+    assert report.replay_claims is False
