@@ -1,3 +1,5 @@
+from typing import Any, cast
+
 from lawvm.finland.sv_source_corrections import (
     SvSourceCorrectionKind,
     SvSourceUnitDisposition,
@@ -22,7 +24,7 @@ def _comparison(**overrides):
         "correction_reason": "ocr_fix",
     }
     fields.update(overrides)
-    return SvUntouchedSourceComparison(**fields)
+    return SvUntouchedSourceComparison(**cast(Any, fields))
 
 
 def test_untouched_keeper_difference_emits_append_only_event_and_hashes() -> None:

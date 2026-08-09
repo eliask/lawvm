@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import cast
+
 from lawvm.finland.uncovered_recovery_state import (
     FI_RECOVERY_UNCOVERED_BODY_RULE_ID,
     UncoveredCandidateAudit,
@@ -158,4 +160,6 @@ def test_sv_effect_terminal_observation_remains_in_elaboration_account() -> None
 
     rows = replay_meta["elaboration_observations"]
     assert isinstance(rows, list)
-    assert rows[0]["kind"] == "APPLY.SV_EFFECT_TERMINAL"
+    assert isinstance(rows[0], dict)
+    row = cast(dict[str, object], rows[0])
+    assert row["kind"] == "APPLY.SV_EFFECT_TERMINAL"

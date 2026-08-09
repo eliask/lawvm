@@ -167,7 +167,7 @@ def test_expression_lane_preserves_sv_payload_subtree_shape() -> None:
     assert chapter.findtext("num") == "7 luku"
     subsections = chapter.findall(".//subsection")
     assert [sub.findtext("num") for sub in subsections] == ["1 mom.", "2 mom."]
-    assert ["".join(sub.itertext()).strip() for sub in subsections] == [
+    assert ["".join(str(fragment) for fragment in sub.itertext()).strip() for sub in subsections] == [
         "1 mom.första svenska delen",
         "2 mom.andra svenska delen",
     ]

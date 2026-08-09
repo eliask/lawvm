@@ -751,6 +751,22 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_se_coverage_universe.py",
         # SE archive-write monotonicity ledger (KNOW-01 + §1.6).
         "test_se_overwrite_event_ledger.py",
+        # Shared evidence/projection contract tests must remain explicitly
+        # owned so the shard validator cannot silently route them to misc.
+        "test_agreement_residual.py",
+        "test_candidate_set_coverage.py",
+        "test_evidence_surface_report.py",
+        "test_execution_authorization.py",
+        "test_frontend_phase_surface.py",
+        "test_frontier_work_item.py",
+        "test_potential_operation.py",
+        "test_regex_recognition_coverage_metadata.py",
+        "test_source_completeness_status.py",
+        "test_source_locator.py",
+        "test_source_pathology_projection.py",
+        "test_source_unit_coverage.py",
+        "test_source_witness.py",
+        "test_proof_surface_metadata.py",
     ),
     "evidence_reports": (
         "test_fi_explain_facade.py",
