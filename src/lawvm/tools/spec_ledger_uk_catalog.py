@@ -668,6 +668,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A legacy rootless schedule-shaped address is stamped with the typed supplements compartment before replay lookup; the surface path alone does not authorize routing.",
     "uk_replay_top_level_schedule_insert_recovered":
         "A top-level schedule insertion is recovered into the supplements root only when the typed payload is a schedule node.",
+    "uk_replay_insertion_anchor_root_mismatch":
+        "An insertion anchor EID resolved outside the operation's explicit UK compartment root is ignored and recorded so a side-channel anchor cannot reroute the insertion across the body/supplements forest.",
     "uk_replay_body_root_fallback_insert_resolved":
         "A missing parent insertion is recovered at the explicitly selected body or supplements root and retained as a boundary witness.",
     "uk_replay_source_parent_flattened_child_range_recovered":

@@ -41,7 +41,10 @@ from lawvm.uk_legislation.replay_target_gaps import (
     uk_existing_target_insert_conflict_detail,
     uk_existing_target_insert_gap,
 )
-from lawvm.uk_legislation.replay_target_lookup import _uk_statute_is_eur_metadata
+from lawvm.uk_legislation.replay_target_lookup import (
+    _uk_node_in_target_root,
+    _uk_statute_is_eur_metadata,
+)
 from lawvm.uk_legislation.target_anchors import _body_target_eid_suffixes, uk_match_kind_label
 from lawvm.uk_legislation.source_definition_structural_insert import (
     UK_DEFINITION_CHILD_STRUCTURAL_INSERT_BEFORE_TAIL_CONNECTOR_RULE_ID,
@@ -70,6 +73,9 @@ UK_CROSSHEADING_STRUCTURAL_WRAPPER_PARENT_RECOVERY_RULE_ID = (
 )
 UK_REPLAY_TOP_LEVEL_SCHEDULE_INSERT_RECOVERY_RULE_ID = (
     "uk_replay_top_level_schedule_insert_recovered"
+)
+UK_REPLAY_INSERTION_ANCHOR_ROOT_MISMATCH_RULE_ID = (
+    "uk_replay_insertion_anchor_root_mismatch"
 )
 _UK_CROSSHEADING_PARENT_KINDS = frozenset(
     {
@@ -1115,6 +1121,52 @@ class UKReplayInsertApplyMixin:
 
         prec_eid = _preceding_eid(op)
         following_eid = _following_eid(op)
+
+        anchor_root_mismatch_reported = False
+
+        def _find_root_scoped_anchor(eid: str) -> NodeLookupResult:
+            """Resolve an insertion anchor only inside the target compartment.
+
+            Anchor EIDs are historical side-channel hints and are not globally
+            unique across the UK body/supplements forest.  A body anchor with
+            the same EID shape as a schedule operation must never win before
+            the explicit target root is consulted.  Keep the mismatch visible
+            as a typed adjudication, then let the explicit target/path resolver
+            choose the parent or fail closed.
+            """
+
+            nonlocal anchor_root_mismatch_reported
+            result = self._find_node_and_parent_statute(eid)
+            if result.node is None or _uk_node_in_target_root(
+                self.statute,
+                target,
+                result.node,
+            ):
+                return result
+            if not anchor_root_mismatch_reported:
+                anchor_root_mismatch_reported = True
+                _append_uk_replay_adjudication(
+                    replay.adjudications_out,
+                    kind=UK_REPLAY_INSERTION_ANCHOR_ROOT_MISMATCH_RULE_ID,
+                    message=(
+                        "UK replay ignored an insertion anchor resolved outside "
+                        "the operation's explicit compartment root; the anchor "
+                        "cannot reroute the target into another forest root."
+                    ),
+                    op=op,
+                    detail=uk_replay_blocking_action_target_detail(
+                        op,
+                        target,
+                        family="target_resolution_recovery",
+                        reason_code="insertion_anchor_root_mismatch",
+                        anchor_eid=eid,
+                        anchor_target=legal_address_identity_token(target),
+                        target_root=target.root,
+                        strict_disposition="record",
+                    ),
+                )
+            return NodeLookupResult(node=None, parent=None, index=None)
+
         parent_node, insert_idx = uk_resolve_insertion_parent(
             target=target,
             body_root=self.statute.body,
@@ -1123,7 +1175,7 @@ class UKReplayInsertApplyMixin:
             preceding_eid=prec_eid,
             following_eid=following_eid,
             find_node_by_target=replay._find_node_by_target,
-            find_node_and_parent_statute=self._find_node_and_parent_statute,
+            find_node_and_parent_statute=_find_root_scoped_anchor,
             label_sort_key=uk_label_sort_key,
         )
         replay._declare_uk_insert_parent_boundary(op, target, parent_node)
