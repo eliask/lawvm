@@ -7,6 +7,7 @@
     "title20:2018->2020",
     "title21:2023->2024",
     "title23:2016->2018",
+    "title23:2020->2022",
     "title28:2014->2016",
     "title28:2016->2018",
     "title35:2010->2012",
@@ -30,7 +31,7 @@
     "replay_bug",
     "unknown"
   ],
-  "total_residuals": 110,
+  "total_residuals": 172,
   "residuals": {
     "title11:2023->2024": {
       "temporal_mismatch": 2
@@ -43,9 +44,14 @@
     "title23:2016->2018": {
       "oracle_editorial_pathology": 3
     },
+    "title23:2020->2022": {
+      "cnf_unsupported": 7,
+      "oracle_editorial_pathology": 61,
+      "temporal_mismatch": 1
+    },
     "title28:2014->2016": {
       "cnf_unsupported": 1,
-      "oracle_editorial_pathology": 2,
+      "oracle_editorial_pathology": 1,
       "temporal_mismatch": 1
     },
     "title28:2016->2018": {
@@ -53,9 +59,9 @@
       "oracle_editorial_pathology": 1
     },
     "title35:2010->2012": {
-      "cnf_unsupported": 17,
-      "oracle_editorial_pathology": 16,
-      "temporal_mismatch": 42
+      "cnf_unsupported": 23,
+      "oracle_editorial_pathology": 5,
+      "temporal_mismatch": 41
     },
     "title35:2020->2022": {
       "oracle_editorial_pathology": 1
