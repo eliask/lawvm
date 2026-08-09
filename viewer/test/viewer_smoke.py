@@ -647,12 +647,15 @@ with sync_playwright() as p:
       const text = panel ? panel.textContent : '';
       return {
         baseline: !!(panel && panel.querySelector('.change.baseline')),
+        originAdded: !!(panel && panel.querySelector('.change.baseline .op-origin')),
         source: text.includes('840/2023'),
         firstChanged: !!(panel && panel.querySelector('.change-op .op-kind')),
       };
     }""")
     check("9/2023 history shows unamended baseline card",
           baseline_history.get("baseline"), str(baseline_history))
+    check("9/2023 baseline renders original content as added",
+          baseline_history.get("originAdded"), str(baseline_history))
     check("9/2023 first dated version cites 840/2023",
           baseline_history.get("source") and baseline_history.get("firstChanged"),
           str(baseline_history))

@@ -503,7 +503,9 @@ select {
 .cur-tag { font-size: 0.66rem; font-weight: 700; color: var(--accent); background: #dde9f4; border-radius: 3px; padding: 0.05rem 0.3rem; }
 .future-tag { color: var(--amber); font-weight: 600; font-size: 0.72rem; margin-left: 0.2rem; }
 .change-op { font-size: 0.82rem; margin: 0.15rem 0; }
+.origin-op { color: var(--green); }
 .op-kind { font-family: var(--mono); font-size: 0.72rem; background: #eceae5; padding: 0.05rem 0.35rem; border-radius: 3px; color: var(--muted); }
+.op-kind.op-origin { background: var(--ins-bg); color: var(--green); }
 .op-unknown { background: var(--changed-bg); color: var(--changed); }
 .op-kind.op-exp { background: #f7e3b6; color: #8a5a00; }
 .change-summary { font-size: 0.82rem; color: var(--fg); margin: 0.2rem 0; line-height: 1.45; }

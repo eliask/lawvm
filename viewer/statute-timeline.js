@@ -3465,21 +3465,20 @@ function jumpFirstTocMatch() {
 function versionTrail(addr) {
   const folds = allFolds();
   const versions = [];
-  // The original body is a replay baseline, not a dated checkpoint. When it
-  // differs from the first displayed fold, retain it as an explicit baseline
-  // history entry so the first amendment can show a real before/after pair.
-  // If it is identical, the first dated version remains the single original
-  // version and no duplicate baseline card is manufactured.
+  // The original body is a replay baseline, not a dated checkpoint. Keep it as
+  // an explicit history entry even when it is byte-identical to the first
+  // displayed fold: the history view is also the place where a reader can see
+  // the original act as a complete "everything added" version. This is a
+  // presentation-only origin entry; it never becomes an in-force date and is
+  // deliberately excluded from amendment counts/lifecycle ticks below.
   if (initialStateAvailable && changeDates.length) {
     // Use the first date's exported scaffold metadata when the baseline is
     // subsection-granular and this history address is an ancestor. The date is
     // presentation metadata only; the baseline content still comes solely
     // from ``initial_state`` blobs.
     const baseNode = nodeAtAddress(initialLive, addr, changeDates[0]);
-    const firstNode = nodeAtAddress(folds[changeDates[0]].live, addr, changeDates[0]);
     const baseFp = baseNode ? subtreeFingerprint(baseNode) : '';
-    const firstFp = firstNode ? subtreeFingerprint(firstNode) : '';
-    if (baseFp !== firstFp && baseNode) {
+    if (baseNode) {
       versions.push({
         baseline: true,
         startIdx: -1,
@@ -3881,6 +3880,12 @@ function historyHtml(addr) {
         + ` <span class="ver-tag">${escHtml(tr('originalAct'))}</span>`
         + ` <span class="validity-inline">${escHtml(tr('baselineOnly'))}</span>`
         + `</div>`;
+      // The origin is rendered as a complete insertion for this history
+      // projection. It is not an amendment operation and carries no dated
+      // replay authority; the explicit origin class keeps that distinction
+      // visible while making the reader's requested "everything added"
+      // interpretation unambiguous.
+      html += `<div class="change-op origin-op"><span class="op-kind op-origin">${escHtml(tr('originAdded'))}</span></div>`;
       html += diffNodeDetailsHtml(addr, null, v.node, /*open*/ false);
       prevPresentNode = v.node;
       html += `</div>`;
