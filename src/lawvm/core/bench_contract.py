@@ -26,6 +26,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Mapping
 
+from lawvm.core.frozen_values import freeze_mapping
+
 
 class BenchStatus(str, Enum):
     """Uniform per-unit benchmark status.
@@ -98,6 +100,30 @@ class BenchUnitResult:
     witnesses: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
+        if not isinstance(self.unit_id, str) or not self.unit_id.strip():
+            raise BenchContractError("unit_id must be a non-empty string")
+        if not isinstance(self.bench_unit_status, BenchStatus):
+            raise BenchContractError(
+                "bench_unit_status must be a BenchStatus value, not an untyped string"
+            )
+        if not isinstance(self.residue_buckets, Mapping):
+            raise BenchContractError("residue_buckets must be a mapping")
+        residue_buckets: dict[str, int] = {}
+        for family, count in self.residue_buckets.items():
+            if not isinstance(family, str) or not family.strip():
+                raise BenchContractError(
+                    "residue_buckets keys must be non-empty strings"
+                )
+            if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+                raise BenchContractError(
+                    f"residue_buckets[{family!r}] must be a non-negative integer"
+                )
+            residue_buckets[family] = count
+        object.__setattr__(self, "residue_buckets", freeze_mapping(residue_buckets))
+        witnesses = tuple(self.witnesses)
+        if not all(isinstance(witness, str) for witness in witnesses):
+            raise BenchContractError("witnesses must contain only strings")
+        object.__setattr__(self, "witnesses", witnesses)
         _validate_axis("structural_err", self.structural_err)
         _validate_axis("text_err", self.text_err)
         if self.bench_unit_status is not BenchStatus.SCORED:
