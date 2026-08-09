@@ -20,13 +20,22 @@ from enum import StrEnum
 import hashlib
 import json
 from pathlib import Path
+import re
 from typing import Any, Iterable, Mapping, Sequence
 
 from rapidfuzz.distance import Indel
 
-from lawvm.core.ctsf import CTSFNode, to_ctsf
+from lawvm.core.ctsf import (
+    CTSFElisionWitness,
+    CTSFNode,
+    CTSFResidual,
+    collect_elisions,
+    to_ctsf,
+)
+from lawvm.core.agreement_residual import AgreementResidualFamily
 from lawvm.core.ctsf_residual_report import CTSFResidualReport, residual_set_report
 from lawvm.core.ctsf_state_index import StateIndex, StateIndexResidual
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.semantic.model import SemanticDiffEvent, SemanticPath
 from lawvm.tools.structural_review import StructuralSectionComparison
@@ -34,6 +43,24 @@ from lawvm.tools.structural_review import StructuralSectionComparison
 
 FI_FI_ATTRIBUTION_RULE_ID = "fi.fi.difference_attribution.v1"
 FI_FI_EXPORT_VERSION = "fi-fi-ledger-v1"
+
+_NEGATION_SALIENCE_RE = compile_classifier_regex(
+    r"\b(?:ei|eikä|ainoastaan|vain|kielletty|kielletään|ilman)\b",
+    classifier_id="fi.fi.salience.negation_prefilter",
+)
+_QUANTITY_SALIENCE_RE = compile_classifier_regex(
+    r"\b\d{1,9}\b",
+    classifier_id="fi.fi.salience.quantity_prefilter",
+)
+_DATE_SALIENCE_RE = compile_classifier_regex(
+    r"\b\d{1,2}\.\d{1,2}\.\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b",
+    classifier_id="fi.fi.salience.date_prefilter",
+)
+_MODALITY_SALIENCE_RE = compile_classifier_regex(
+    r"\b(?:saa|on oikeus|tulee|on velvollinen|voidaan|on noudatettava)\b",
+    flags=re.IGNORECASE,
+    classifier_id="fi.fi.salience.modality_prefilter",
+)
 
 
 class FiFiCause(StrEnum):
@@ -48,6 +75,19 @@ class FiFiCause(StrEnum):
     CNF_UNSUPPORTED = "CNF_UNSUPPORTED"
     REPLAY_BUG = "REPLAY_BUG"
     UNCLASSIFIED = "UNCLASSIFIED"
+
+
+_CAUSE_TO_FAMILY: dict[FiFiCause, AgreementResidualFamily] = {
+    FiFiCause.AGREEMENT: "agreement",
+    FiFiCause.REPRESENTATION_ONLY: "topology_granularity_mismatch",
+    FiFiCause.ORACLE_EDITORIAL_PATHOLOGY: "oracle_editorial_pathology",
+    FiFiCause.SOURCE_FOOTING_GAP: "source_footing_gap",
+    FiFiCause.TEMPORAL_MISMATCH: "temporal_mismatch",
+    FiFiCause.STATE_INDEX: "temporal_mismatch",
+    FiFiCause.CNF_UNSUPPORTED: "accepted_non_executable_frontier",
+    FiFiCause.REPLAY_BUG: "replay_bug",
+    FiFiCause.UNCLASSIFIED: "unknown",
+}
 
 
 class FiFiStatuteStatus(StrEnum):
@@ -106,9 +146,31 @@ class FiFiEventRow:
     section_ctsf_equal: bool | None
     commensurable: bool
     ctsf_verdict: tuple[tuple[str, int], ...]
+    replay_ctsf_residuals: tuple[CTSFResidual, ...]
+    oracle_ctsf_residuals: tuple[CTSFResidual, ...]
+    replay_ctsf_elisions: tuple[CTSFElisionWitness, ...]
+    oracle_ctsf_elisions: tuple[CTSFElisionWitness, ...]
     state_index_residuals: tuple[StateIndexResidual, ...]
     cause: FiFiCause
+    agreement_family: AgreementResidualFamily
     coordinate: FiFiStateCoordinate
+    replay_manifestation_id: str = ""
+    oracle_manifestation_id: str = ""
+    source_bundle_version_id: str = ""
+    account_head: str = ""
+    operation_occurrence_id: str = ""
+    operation_terminal_status: str = ""
+    finding_ids: tuple[str, ...] = ()
+    migration_ids: tuple[str, ...] = ()
+    first_divergent_transition_id: str = ""
+    missing_proofs: tuple[str, ...] = (
+        "source_manifestation_join",
+        "operation_receipt_join",
+        "first_divergent_transition",
+    )
+    owner_phase: str = "fi.fi.compare.attribute"
+    safe_default: str = "preserve_residual_without_replay_mutation"
+    legal_salience_flags: tuple[str, ...] = ()
     exact_text_relayout: bool = False
     amb_alternate_match: bool = False
     seg_displacement_match: bool = False
@@ -125,6 +187,11 @@ class FiFiEventRow:
             raise TypeError("cause must be FiFiCause")
         if not isinstance(self.coordinate, FiFiStateCoordinate):
             raise TypeError("coordinate must be FiFiStateCoordinate")
+        if self.agreement_family != _CAUSE_TO_FAMILY[self.cause]:
+            raise ValueError(
+                "agreement_family must be the existing AgreementResidual projection "
+                f"for {self.cause.value}: expected {_CAUSE_TO_FAMILY[self.cause]!r}"
+            )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -146,9 +213,27 @@ class FiFiEventRow:
             "section_ctsf_equal": self.section_ctsf_equal,
             "commensurable": self.commensurable,
             "ctsf_verdict": dict(self.ctsf_verdict),
+            "replay_ctsf_residuals": [r.to_dict() for r in self.replay_ctsf_residuals],
+            "oracle_ctsf_residuals": [r.to_dict() for r in self.oracle_ctsf_residuals],
+            "replay_ctsf_elisions": [e.to_dict() for e in self.replay_ctsf_elisions],
+            "oracle_ctsf_elisions": [e.to_dict() for e in self.oracle_ctsf_elisions],
             "state_index_residuals": [r.to_dict() for r in self.state_index_residuals],
             "cause": self.cause.value,
+            "agreement_family": self.agreement_family,
             "coordinate": self.coordinate.to_dict(),
+            "replay_manifestation_id": self.replay_manifestation_id,
+            "oracle_manifestation_id": self.oracle_manifestation_id,
+            "source_bundle_version_id": self.source_bundle_version_id,
+            "account_head": self.account_head,
+            "operation_occurrence_id": self.operation_occurrence_id,
+            "operation_terminal_status": self.operation_terminal_status,
+            "finding_ids": list(self.finding_ids),
+            "migration_ids": list(self.migration_ids),
+            "first_divergent_transition_id": self.first_divergent_transition_id,
+            "missing_proofs": list(self.missing_proofs),
+            "owner_phase": self.owner_phase,
+            "safe_default": self.safe_default,
+            "legal_salience_flags": list(self.legal_salience_flags),
             "exact_text_relayout": self.exact_text_relayout,
             "amb_alternate_match": self.amb_alternate_match,
             "seg_displacement_match": self.seg_displacement_match,
@@ -264,6 +349,21 @@ def _event_path(event: SemanticDiffEvent) -> tuple[str, ...]:
     if isinstance(path, SemanticPath):
         return tuple(path.to_tokens())
     return tuple(str(part) for part in path)
+
+
+def _surface_salience_flags(left_text: str, right_text: str) -> tuple[str, ...]:
+    """Return prioritization hints only; these predicates never classify cause."""
+    text = f"{left_text}\n{right_text}"
+    flags: list[str] = []
+    if _NEGATION_SALIENCE_RE.search(text):
+        flags.append("negation_candidate")
+    if _QUANTITY_SALIENCE_RE.search(text):
+        flags.append("quantity_candidate")
+    if _DATE_SALIENCE_RE.search(text):
+        flags.append("date_candidate")
+    if _MODALITY_SALIENCE_RE.search(text):
+        flags.append("modality_candidate")
+    return tuple(flags)
 
 
 def _event_id(statute_id: str, section_key: str, event: SemanticDiffEvent) -> str:
@@ -400,12 +500,22 @@ def attribute_fi_fi_comparisons(
                     section_ctsf_equal=report.ctsf_equal,
                     commensurable=report.commensurable,
                     ctsf_verdict=verdict,
+                    replay_ctsf_residuals=report.replay_cnf_residuals,
+                    oracle_ctsf_residuals=report.oracle_cnf_residuals,
+                    replay_ctsf_elisions=collect_elisions(replay_ctsf)
+                    if replay_ctsf is not None
+                    else (),
+                    oracle_ctsf_elisions=collect_elisions(oracle_ctsf)
+                    if oracle_ctsf is not None
+                    else (),
                     state_index_residuals=report.state_index_residuals,
-                    cause=_classify_event(event, comparison=comparison, report=report),
+                    cause=(cause := _classify_event(event, comparison=comparison, report=report)),
+                    agreement_family=_CAUSE_TO_FAMILY[cause],
                     coordinate=coordinate,
                     exact_text_relayout=comparison.exact_text_relayout,
                     amb_alternate_match=comparison.amb_alternate_match,
                     seg_displacement_match=comparison.seg_displacement_match,
+                    legal_salience_flags=_surface_salience_flags(left_text, right_text),
                 )
             )
     status = FiFiStatuteStatus.DIVERGENCE if events else FiFiStatuteStatus.AGREEMENT

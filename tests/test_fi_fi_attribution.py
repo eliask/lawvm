@@ -11,6 +11,7 @@ from lawvm.finland.fi_fi_attribution import (
     attribute_fi_fi_comparisons,
     default_fi_fi_statute_ids,
 )
+from lawvm.finland.fi_fi_dossiers import build_first_divergence_dossiers
 from lawvm.semantic.diff import semantic_diff, semantic_diff_events
 from lawvm.semantic.model import SemanticDiffEvent, SemanticStructureNode
 from lawvm.tools.structural_review import StructuralSectionComparison
@@ -148,3 +149,27 @@ def test_default_ids_are_the_fi_fi_bench_and_not_sv() -> None:
     assert len(ids) == 3546
     assert ids[0] == "1925/34"
     assert all("sv" not in sid.casefold() for sid in ids)
+
+
+def test_first_divergence_dossier_links_cascade_without_claiming_transition() -> None:
+    left = _section("one")
+    right = _section("two")
+    coordinate = FiFiStateCoordinate(mode="official_consolidation", selector_mode="bench_comparable")
+    statute, events = attribute_fi_fi_comparisons(
+        "2006/395",
+        {
+            "1": _comparison(left, right),
+            "2": _comparison(left, right, key="2"),
+        },
+        coordinate=coordinate,
+    )
+    ledger = FiFiCorpusLedger(
+        statute_rows=(statute,),
+        event_rows=events,
+        expected_statute_ids=("2006/395",),
+    )
+    dossiers = build_first_divergence_dossiers(ledger)
+    assert len(dossiers) == 2
+    assert all(d.status == "candidate_unresolved" for d in dossiers)
+    assert all(not d.first_divergent_transition_id for d in dossiers)
+    assert all(d.candidate_root_event_id in d.event_ids for d in dossiers)
