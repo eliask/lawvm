@@ -36,6 +36,7 @@ unaccounted (untyped), and no op may be unwarranted (phantom).
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import Enum
 from typing import Mapping, Sequence
@@ -111,6 +112,18 @@ class EffectReceipt:
     warrant: str = ""
 
     def __post_init__(self) -> None:
+        if not isinstance(self.effect_id, str):
+            raise ReplayConservationError("EffectReceipt.effect_id must be a string")
+        if not isinstance(self.disposition, EffectDisposition):
+            raise ReplayConservationError(
+                "EffectReceipt.disposition must be an EffectDisposition"
+            )
+        if type(self.op_count) is not int or isinstance(self.op_count, bool):
+            raise ReplayConservationError("EffectReceipt.op_count must be an integer")
+        if not isinstance(self.finding_kind, str):
+            raise ReplayConservationError("EffectReceipt.finding_kind must be a string")
+        if not isinstance(self.warrant, str):
+            raise ReplayConservationError("EffectReceipt.warrant must be a string")
         if not self.effect_id:
             raise ReplayConservationError(
                 "EffectReceipt.effect_id must be non-empty — an effect with no "
@@ -177,6 +190,32 @@ class EffectLedger:
     unit_id: str
     source_effect_ids: tuple[str, ...]
     receipts: tuple[EffectReceipt, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.unit_id, str):
+            raise ReplayConservationError("EffectLedger.unit_id must be a string")
+        if isinstance(self.source_effect_ids, (str, bytes)) or not isinstance(
+            self.source_effect_ids, Iterable
+        ):
+            raise ReplayConservationError(
+                "EffectLedger.source_effect_ids must be an iterable of strings"
+            )
+        source_effect_ids = tuple(self.source_effect_ids)
+        if not all(isinstance(effect_id, str) for effect_id in source_effect_ids):
+            raise ReplayConservationError(
+                "EffectLedger.source_effect_ids must contain strings"
+            )
+        if isinstance(self.receipts, (str, bytes)) or not isinstance(self.receipts, Iterable):
+            raise ReplayConservationError(
+                "EffectLedger.receipts must be an iterable of EffectReceipt records"
+            )
+        receipts = tuple(self.receipts)
+        if not all(isinstance(receipt, EffectReceipt) for receipt in receipts):
+            raise ReplayConservationError(
+                "EffectLedger.receipts must contain EffectReceipt records"
+            )
+        object.__setattr__(self, "source_effect_ids", source_effect_ids)
+        object.__setattr__(self, "receipts", receipts)
 
     @property
     def emitted_op_total(self) -> int:

@@ -114,6 +114,30 @@ def test_empty_effect_id_is_rejected() -> None:
         EffectReceipt(effect_id="", disposition=EffectDisposition.OP_EMITTED, op_count=1, warrant="w")
 
 
+def test_effect_receipt_rejects_untyped_field_shapes() -> None:
+    with pytest.raises(ReplayConservationError, match="effect_id must be a string"):
+        EffectReceipt(
+            effect_id=cast(Any, 1),
+            disposition=EffectDisposition.OP_EMITTED,
+            op_count=1,
+            warrant="w",
+        )
+    with pytest.raises(ReplayConservationError, match="disposition must be an EffectDisposition"):
+        EffectReceipt(
+            effect_id="e1",
+            disposition=cast(Any, "op_emitted"),
+            op_count=1,
+            warrant="w",
+        )
+    with pytest.raises(ReplayConservationError, match="op_count must be an integer"):
+        EffectReceipt(
+            effect_id="e1",
+            disposition=EffectDisposition.OP_EMITTED,
+            op_count=cast(Any, True),
+            warrant="w",
+        )
+
+
 # ---------------------------------------------------------------------------
 # Ledger-level partition invariants.
 # ---------------------------------------------------------------------------
@@ -126,6 +150,36 @@ def _ok_receipt(eid: str) -> EffectReceipt:
         op_count=1,
         warrant=f"warrant:{eid}",
     )
+
+
+def test_effect_ledger_normalizes_iterables_without_aliasing_them() -> None:
+    source_effect_ids = ["e1"]
+    receipts = [_ok_receipt("e1")]
+    ledger = EffectLedger(
+        unit_id="2024/1",
+        source_effect_ids=cast(Any, source_effect_ids),
+        receipts=cast(Any, receipts),
+    )
+
+    source_effect_ids.append("e2")
+    receipts.clear()
+
+    assert ledger.source_effect_ids == ("e1",)
+    assert ledger.receipts == (_ok_receipt("e1"),)
+
+
+def test_effect_ledger_rejects_untyped_members() -> None:
+    with pytest.raises(ReplayConservationError, match="source_effect_ids must contain strings"):
+        EffectLedger(
+            unit_id="2024/1",
+            source_effect_ids=cast(Any, ("e1", 2)),
+        )
+    with pytest.raises(ReplayConservationError, match="receipts must contain EffectReceipt"):
+        EffectLedger(
+            unit_id="2024/1",
+            source_effect_ids=("e1",),
+            receipts=cast(Any, ("not-a-receipt",)),
+        )
 
 
 def test_clean_ledger_has_no_violations() -> None:
