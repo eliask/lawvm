@@ -28,6 +28,7 @@ from lawvm.core.legal_surface_graph import (
     SurfaceEdge,
     SurfaceGraphSubject,
     SurfaceLensRun,
+    LegalSurfaceGraph,
     SurfaceNode,
 )
 from lawvm.core.legal_surface_lens import (
@@ -151,6 +152,38 @@ def test_subject_and_lens_run_snapshot_mapping_evidence() -> None:
     assert run.coverage["nested"]["seen"] == 1
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
         run.coverage["new"] = "blocked"
+
+
+def test_graph_node_index_is_a_snapshot() -> None:
+    node = SurfaceNode(
+        node_id="n1",
+        node_kind="reference_expr",
+        authority_role="surface_fact",
+        jurisdiction="fi",
+        source_ref=_span(),
+        lens_id="fi.test.v0",
+        rule_id="fi.test.v0",
+        node_status="resolved",
+        payload_hash="payload-hash",
+        payload={},
+    )
+    nodes = {node.node_id: node}
+    graph = LegalSurfaceGraph(
+        schema="lawvm.legal_surface_graph.v0",
+        graph_id="graph-id",
+        subject=_subject(),
+        source_units=_source_units(),
+        lens_runs=(),
+        nodes=nodes,
+        edges=(),
+        build_diagnostics=(),
+    )
+    nodes["n2"] = node
+
+    assert isinstance(graph.nodes, FrozenDict)
+    assert tuple(graph.nodes) == ("n1",)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        graph.nodes["n2"] = node
 
 
 # ── (1) node_id stable under rerun ───────────────────────────────────────────

@@ -472,3 +472,11 @@ class LegalSurfaceGraph:
     nodes: Mapping[str, SurfaceNode]
     edges: tuple[SurfaceEdge, ...]
     build_diagnostics: tuple[SurfaceDiagnostic, ...]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.nodes, Mapping):
+            raise TypeError("LegalSurfaceGraph.nodes must be a mapping")
+        # ``graph_id`` commits to the node set. Snapshot the index at graph
+        # construction so a retained builder dict cannot add/remove nodes
+        # behind the graph's identity and accounting.
+        object.__setattr__(self, "nodes", freeze_mapping(self.nodes))
