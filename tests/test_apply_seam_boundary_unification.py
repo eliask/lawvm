@@ -30,10 +30,16 @@ the deleted in-fold probes projected — because both call the one core producer
 """
 from __future__ import annotations
 
+from typing import Any, cast
+
+import pytest
+
 from lawvm.core import tree_ops
 from lawvm.core.apply_seam import (
+    ApplyFailure,
     ApplyProfile,
     MaterializeResult,
+    RecoveryDecision,
     apply_op,
 )
 from lawvm.core.ir import (
@@ -100,6 +106,51 @@ def _profile(materializer) -> ApplyProfile[IRNode]:
         emit_receipts=False,
         emit_coverage=False,
     )
+
+
+def test_recovery_decision_rejects_unknown_or_incomplete_dispositions() -> None:
+    with pytest.raises(ValueError, match="action"):
+        RecoveryDecision(action=cast(Any, "python_order_won"))
+    with pytest.raises(ValueError, match="requires rewritten_op"):
+        RecoveryDecision(action="rewrite")
+
+
+def test_apply_seam_does_not_silently_skip_malformed_recovery_decision() -> None:
+    body = _body(_section("1", "orig"))
+    op = _text_replace("1", op_id="recovery-contract")
+
+    def _signals_failure(
+        before: IRNode, operation: LegalOperation
+    ) -> MaterializeResult[IRNode]:
+        return MaterializeResult(
+            new_state=before,
+            failure=ApplyFailure(
+                op=operation,
+                reason_code="target_missing",
+                message="synthetic failure",
+                state=before,
+            ),
+        )
+
+    def _malformed_recover(_failure: ApplyFailure) -> RecoveryDecision[IRNode]:
+        return RecoveryDecision(action=cast(Any, "python_order_won"))
+
+    profile = ApplyProfile(
+        jurisdiction="x",
+        materializer=_signals_failure,
+        recover=_malformed_recover,
+        boundary_mode="off",
+        emit_receipts=False,
+        emit_coverage=False,
+    )
+    with pytest.raises(ValueError, match="RecoveryDecision.action"):
+        apply_op(
+            body,
+            op,
+            provenance=op.source,
+            profile=profile,
+            source_statute="x/recovery-contract",
+        )
 
 
 # ── (1) the always-on observer FIRES on every landed write ────────────────────

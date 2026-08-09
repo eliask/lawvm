@@ -541,6 +541,7 @@ class ApplyFailure:
 
 
 RecoveryAction = Literal["skip", "rewrite", "raise"]
+_RECOVERY_ACTIONS = frozenset({"skip", "rewrite", "raise"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -559,6 +560,26 @@ class RecoveryDecision(Generic[State]):
 
     action: RecoveryAction
     rewritten_op: Optional[LegalOperation] = None
+
+    def __post_init__(self) -> None:
+        if self.action not in _RECOVERY_ACTIONS:
+            raise ValueError(
+                "RecoveryDecision.action must be one of: skip, rewrite, raise"
+            )
+        if self.rewritten_op is not None and not isinstance(
+            self.rewritten_op, LegalOperation
+        ):
+            raise TypeError(
+                "RecoveryDecision.rewritten_op must be LegalOperation or None"
+            )
+        if self.action == "rewrite" and self.rewritten_op is None:
+            raise ValueError(
+                "RecoveryDecision rewrite action requires rewritten_op"
+            )
+        if self.action != "rewrite" and self.rewritten_op is not None:
+            raise ValueError(
+                "RecoveryDecision rewritten_op is allowed only for rewrite action"
+            )
 
 
 def default_recover(failure: ApplyFailure) -> RecoveryDecision[State]:
