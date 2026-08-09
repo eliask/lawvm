@@ -636,6 +636,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "node's heading, not its body; structural at sub-section granularity, not a "
         "section-text patch."
     ),
+    "us_amendatory_heading_insert_not_section_representable": (
+        "A 'the heading of such section is amended by inserting' instruction edits "
+        "the heading surface, not the statutory body; hold it out rather than "
+        "applying the heading operand to a matching body phrase."
+    ),
     "us_amendatory_tail_strike_not_section_representable": (
         "A 'strike <anchor> and all that follows' instruction is an open-ended tail "
         "deletion not representable as a bounded text patch."

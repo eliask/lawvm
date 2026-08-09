@@ -484,6 +484,7 @@ NEW_SECTION_INSERT_FINDING_RULE_ID = "us_amendatory_new_section_insert"
 SENTENCE_STRIKE_FINDING_RULE_ID = "us_amendatory_sentence_strike_not_section_representable"
 HEADING_STRIKE_FINDING_RULE_ID = "us_amendatory_heading_strike_not_section_representable"
 HEADING_REPLACE_FINDING_RULE_ID = "us_amendatory_heading_replace_not_section_representable"
+HEADING_INSERT_FINDING_RULE_ID = "us_amendatory_heading_insert_not_section_representable"
 TAIL_STRIKE_FINDING_RULE_ID = "us_amendatory_tail_strike_not_section_representable"
 DESIGNATION_STRIKE_FINDING_RULE_ID = "us_amendatory_designation_strike_not_section_representable"
 # Inserting relative to a SENTENCE anchor ("after the first sentence",
@@ -4434,6 +4435,19 @@ _HEADING_AMEND_TO_READ_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.heading_amend_to_read",
 )
+# A heading-only ``amended by inserting`` clause carries a section target for
+# placement, but its insertion subject is the heading surface rather than the
+# statutory body.  Keep it out of the generic insert-after lowering, whose
+# phrase selector would otherwise apply the heading operand to the first body
+# occurrence (the PL 117-263 §1022(b)(1) witness).  This is a bounded classifier
+# prefilter only; the branch below owns the typed finding and emits no operation.
+_HEADING_INSERT_RE = compile_classifier_regex(
+    r"\b(?:section|subsection|paragraph|subparagraph|clause|subclause)\s+heading\b"
+    r".{0,260}?\bheading\s+of\b"
+    r".{0,260}?\bamended\s+by\s+inserting\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.heading_insert",
+)
 # Exact source-family prefilter; the typed branch below owns the heading finding,
 # so this predicate never authorizes a body mutation (§1.11).
 _IN_HEADING_STRIKE_RE = re.compile(
@@ -7183,7 +7197,18 @@ def _lower_instruction(
     # the precise quoted string is the strike's real, unambiguous anchor.
     _text_strike_target = _section_scoped(address) if _has_roman_ambiguous_subsection_head(address) else None
 
-    if family == "strike_insert" and _STRIKE_PUNCT_WORD_ANCHOR_RE.search(raw_text) is not None:
+    if _HEADING_INSERT_RE.search(raw_text) is not None:
+        # ``the heading of such section is amended by inserting ...`` edits the
+        # heading surface, which is outside the statutory body text owned by this
+        # dry-run.  Preserve the source clause as a typed residual rather than
+        # letting the generic insert-after parser patch the first matching body
+        # phrase and duplicate the enacted change.
+        finding = _finding(
+            HEADING_INSERT_FINDING_RULE_ID,
+            "heading-only insert is not section-representable; held out rather "
+            "than applying its operand to statutory text",
+        )
+    elif family == "strike_insert" and _STRIKE_PUNCT_WORD_ANCHOR_RE.search(raw_text) is not None:
         # The punctuation-anchor parser found a recognizable prefix, but its
         # deterministic suffix check rejected the instruction because another
         # action follows.  Keep the whole compound visible rather than letting

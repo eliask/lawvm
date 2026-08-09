@@ -35,6 +35,7 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKin
 from lawvm.us_federal.amendatory import (
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
     HEADING_REPLACE_FINDING_RULE_ID,
+    HEADING_INSERT_FINDING_RULE_ID,
     NAMED_ACT_TARGET_UNRESOLVED_FINDING_RULE_ID,
     INSERT_AFTER_HEADING_MISSING_PROOF_FINDING_RULE_ID,
     RULE_INSERT_AFTER_TABLE_OF_SECTIONS,
@@ -4574,15 +4575,16 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
     # section-level href is refined by each singular operand exactly once, while
     # the quoted ``in subparagraph (A)—`` payload in b/1 cannot hijack the prior-
     # sibling section target.
-    lowered_716 = lower_plaw_amendatory(
+    lowered_263 = lower_plaw_amendatory(
         pl117263,
         statute_id="PL 117-263",
         enacted="2022-12-23",
         proof_title="10",
     )
-    a1 = next(i for i in lowered_716.instructions if i.instruction_id.endswith("/s716/a/1"))
-    a2 = next(i for i in lowered_716.instructions if i.instruction_id.endswith("/s716/a/2"))
-    b1 = next(i for i in lowered_716.instructions if i.instruction_id.endswith("/s716/b/1"))
+    a1 = next(i for i in lowered_263.instructions if i.instruction_id.endswith("/s716/a/1"))
+    a2 = next(i for i in lowered_263.instructions if i.instruction_id.endswith("/s716/a/2"))
+    b1 = next(i for i in lowered_263.instructions if i.instruction_id.endswith("/s716/b/1"))
+    heading_1022 = next(i for i in lowered_263.instructions if i.instruction_id.endswith("/s1022/b/1"))
     assert a1.operation is not None
     assert a2.operation is not None
     assert b1.operation is not None
@@ -4595,6 +4597,20 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
     assert "subparagraph:A" not in str(b1.operation.target)
     assert b1.finding is not None
     assert b1.finding.rule_id == "us_amend_target_inherited_from_prior_sibling"
+    assert heading_1022.operation is None
+    assert heading_1022.instruction_status.value == "unsupported"
+    assert heading_1022.finding is not None
+    assert heading_1022.finding.rule_id == HEADING_INSERT_FINDING_RULE_ID
+
+    # The paired §1022(a) body insertion remains the sole legal-state mutation.
+    # The heading-only sibling must not patch the first body occurrence a second
+    # time; this node-level witness prevents the old duplicated phrase from
+    # returning under a later parser refactor.
+    section_8026 = {item.section_key: item for item in report.rows}["10:8026"]
+    assert section_8026.row_status is USDryRunRowStatus.AGREE
+    phrase = "or amphibious force structure and capability"
+    assert section_8026.materialized_text.count(phrase) == 1
+    assert section_8026.materialized_text == section_8026.oracle_text
 
     row = {item.section_key: item for item in report.rows}["10:482"]
     assert row.row_status == USDryRunRowStatus.RESIDUAL

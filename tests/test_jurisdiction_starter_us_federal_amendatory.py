@@ -33,6 +33,7 @@ from lawvm.us_federal.amendatory import (
     DESIGNATION_STRIKE_FINDING_RULE_ID,
     HEADING_STRIKE_FINDING_RULE_ID,
     HEADING_REPLACE_FINDING_RULE_ID,
+    HEADING_INSERT_FINDING_RULE_ID,
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
     INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
     INSERT_AFTER_TABLE_OF_SECTIONS_MISSING_CATCHLINE_FINDING_RULE_ID,
@@ -8353,6 +8354,45 @@ def test_heading_strike_emits_typed_not_section_representable_finding():
     assert instr.operation is None
     assert instr.finding is not None
     assert instr.finding.rule_id == HEADING_STRIKE_FINDING_RULE_ID
+
+
+def test_heading_insert_emits_typed_not_section_representable_finding():
+    body = (
+        '<section identifier="/us/pl/117/263/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t10/s8026">Section 8026 of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        'the following after the heading: '
+        '“<quotedText>or amphibious force structure and capability</quotedText>”. '
+        'Section heading.—The heading of such section is amended by inserting '
+        '“<quotedText>or amphibious force structure and capability</quotedText>” '
+        'after “<quotedText>aviation</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.action == "insert_after"
+    assert instr.operation is None
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert instr.finding is not None
+    assert instr.finding.rule_id == HEADING_INSERT_FINDING_RULE_ID
+
+
+def test_heading_insert_finding_does_not_hold_out_body_insert():
+    body = (
+        '<section identifier="/us/pl/117/263/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t10/s8026">Section 8026 of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new phrase</quotedText>” after “<quotedText>aviation</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.operation is not None
+    assert instr.operation.text_patch is not None
+    assert instr.operation.text_patch.selector.match_text == "aviation"
+    assert instr.operation.text_patch.replacement == "aviation new phrase"
 
 
 def test_designation_strike_emits_typed_not_section_representable_finding():
