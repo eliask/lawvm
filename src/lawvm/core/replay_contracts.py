@@ -11,6 +11,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Callable, Mapping, Protocol
 
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.ir import IRNode
 
 
 @dataclass(frozen=True)
@@ -174,7 +175,7 @@ class ReplayCheckpoint:
     step_index: int
     total_steps: int
     serialize_text: Callable[[], str]
-    ir_snapshot: Callable[[], Any] | None = None
+    ir_snapshot: Callable[[], IRNode] | None = None
 
     def __post_init__(self) -> None:
         _require_non_empty(self.parent_id, "ReplayCheckpoint.parent_id")
@@ -195,6 +196,29 @@ class ReplayCheckpoint:
             raise ValueError("ReplayCheckpoint.serialize_text must be callable")
         if self.ir_snapshot is not None and not callable(self.ir_snapshot):
             raise ValueError("ReplayCheckpoint.ir_snapshot must be callable or None")
+
+    def require_ir_snapshot(self) -> IRNode:
+        """Return the authoritative IR snapshot, validating the lazy result.
+
+        The callback is intentionally lazy because checkpoint consumers may
+        need only text or progress metadata.  Once a structural consumer asks
+        for the snapshot, however, the replay contract must not let an
+        arbitrary object cross the typed waist: invariant detectors operate on
+        the authoritative ``IRNode`` tree, not on a dynamically shaped value.
+        """
+
+        provider = self.ir_snapshot
+        if provider is None:
+            raise ValueError(
+                "ReplayCheckpoint.ir_snapshot is required for structural consumers"
+            )
+        snapshot = provider()
+        if not isinstance(snapshot, IRNode):
+            raise TypeError(
+                "ReplayCheckpoint.ir_snapshot must return an IRNode; "
+                f"got {type(snapshot).__name__}"
+            )
+        return snapshot
 
 
 class ReplayCheckpointCallback(Protocol):

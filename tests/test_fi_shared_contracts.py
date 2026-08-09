@@ -134,7 +134,9 @@ from lawvm.core.source_unit_coverage import (
 )
 from lawvm.core.token_tape import AnnotatedTokenView, TokenAnnotation, TokenLexeme, TokenTape
 from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, to_wire_jsonable
+from lawvm.core.ir import IRNode
 from lawvm.core.replay_contracts import ReplayAmendmentStep, ReplayCheckpoint, ReplaySummary, ReplayTextView
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.verification_contracts import (
     CoverageAttribution,
     CurrentTextVerificationMatrix,
@@ -3726,6 +3728,41 @@ def test_replay_contracts_reject_untyped_scalar_metadata() -> None:
             as_of="2026-01-01",
             error=cast(Any, 1),
         )
+
+
+def test_replay_checkpoint_requires_typed_ir_snapshot() -> None:
+    root = IRNode(kind=IRNodeKind.BODY)
+    checkpoint = ReplayCheckpoint(
+        parent_id="base",
+        amendment_id="amending",
+        step_index=0,
+        total_steps=1,
+        serialize_text=lambda: "",
+        ir_snapshot=lambda: root,
+    )
+
+    assert checkpoint.require_ir_snapshot() is root
+
+    without_snapshot = ReplayCheckpoint(
+        parent_id="base",
+        amendment_id="amending",
+        step_index=0,
+        total_steps=1,
+        serialize_text=lambda: "",
+    )
+    with pytest.raises(ValueError, match="ir_snapshot.*required"):
+        without_snapshot.require_ir_snapshot()
+
+    malformed = ReplayCheckpoint(
+        parent_id="base",
+        amendment_id="amending",
+        step_index=0,
+        total_steps=1,
+        serialize_text=lambda: "",
+        ir_snapshot=cast(Any, lambda: object()),
+    )
+    with pytest.raises(TypeError, match="ir_snapshot.*IRNode"):
+        malformed.require_ir_snapshot()
 
 
 def test_replay_contracts_freeze_detail_and_normalize_steps() -> None:
