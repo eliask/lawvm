@@ -44,6 +44,7 @@ import hashlib
 import json
 import os
 import re
+from functools import lru_cache
 from pathlib import Path
 
 import pytest
@@ -87,17 +88,29 @@ def _data_root() -> Path:
     return Path(root) if root else Path(__file__).resolve().parent.parent
 
 
-def _compile_sample() -> list[tuple[str, list[LegalOperation]]]:
-    """Compile the canonical UK sample exactly as the provenance sampler does."""
+@lru_cache(maxsize=1)
+def _compile_sample_cached() -> tuple[tuple[str, tuple[LegalOperation, ...]], ...]:
+    """Compile the canonical UK sample once for this test module.
+
+    ``LegalOperation`` is a frozen carrier and every caller treats the sample as
+    read-only (tests that need a modified operation use ``dataclasses.replace``).
+    Keeping the cached representation immutable makes sharing across the four
+    evidence tests explicit while avoiding repeated archive-backed UK compiles.
+    """
     from farchive import Farchive
 
     pipeline = UKReplayPipeline(_data_root())
-    out: list[tuple[str, list[LegalOperation]]] = []
+    out: list[tuple[str, tuple[LegalOperation, ...]]] = []
     with Farchive(str(_ARCHIVE_PATH), readonly=True) as archive:
         for statute_id in _SAMPLE_IDS:
             ops = pipeline.compile_ops_for_statute(statute_id, archive=archive)
-            out.append((statute_id, list(ops)))
-    return out
+            out.append((statute_id, tuple(ops)))
+    return tuple(out)
+
+
+def _compile_sample() -> list[tuple[str, list[LegalOperation]]]:
+    """Return a fresh container view of the cached canonical UK sample."""
+    return [(statute_id, list(ops)) for statute_id, ops in _compile_sample_cached()]
 
 
 def _raw_xml_by_artifact(
