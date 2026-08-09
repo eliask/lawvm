@@ -30,6 +30,7 @@ the deleted in-fold probes projected — because both call the one core producer
 """
 from __future__ import annotations
 
+import lawvm.core.apply_seam as apply_seam_module
 from lawvm.core import tree_ops
 from lawvm.core.apply_seam import (
     ApplyProfile,
@@ -124,6 +125,51 @@ def test_seam_emits_boundary_observation_on_clean_landed_write() -> None:
     assert boundary_obs == []
     # Section 2 untouched (the materializer is within-boundary by construction).
     assert applied.new_state.children[1].text == "keep"
+
+
+def test_landed_tree_diff_is_shared_by_candidate_boundary_and_receipt(
+    monkeypatch,
+) -> None:
+    """The exact identity-pruned witness is computed once per landed write.
+
+    Candidate detection, boundary verification, and receipt synthesis must all
+    consume that same tuple.  This is a performance assertion over the
+    production seam, not a replacement for the existing boundary/receipt
+    semantic assertions below.
+    """
+    original = apply_seam_module.diff_ir_paths_identity_pruned
+    calls = 0
+
+    def _counted(before, after):
+        nonlocal calls
+        calls += 1
+        return original(before, after)
+
+    monkeypatch.setattr(
+        apply_seam_module,
+        "diff_ir_paths_identity_pruned",
+        _counted,
+    )
+    body = _body(_section("1", "orig"), _section("2", "keep"))
+    op = _text_replace("1", op_id="shared-diff")
+    applied = apply_op(
+        body,
+        op,
+        provenance=op.source,
+        profile=ApplyProfile(
+            jurisdiction="x",
+            materializer=_clean_replace_materializer,
+            boundary_mode="off",
+            emit_receipts=True,
+            emit_coverage=False,
+        ),
+        source_statute="x/boundary/test",
+    )
+
+    assert applied.applied
+    assert applied.write_receipt is not None
+    assert applied.invariant_account.mutation_boundary_status == "proved"
+    assert calls == 1
 
 
 def test_seam_emits_boundary_observation_on_sibling_escape() -> None:

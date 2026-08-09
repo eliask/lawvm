@@ -54,7 +54,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Generic, Literal, Optional, Protocol, TypeVar
+from typing import Generic, Literal, Optional, Protocol, TypeVar, cast
 
 from lawvm.core.char_span_metric import (
     CharSpanBoundaryVerdict,
@@ -1472,7 +1472,35 @@ def apply_op(
     # distinct from the write that is ultimately admitted to the returned state:
     # an enforcing invariant gate may reject the candidate and restore the exact
     # input head without losing the attempted-write proof.
-    observed_region = profile.region_metric.observed_region(base_state, new_state)
+    # The tree metrics expose a stable path tuple that is consumed by all
+    # three landed-write accounts below (candidate reality, boundary proof,
+    # and receipt synthesis).  Compute it once and retain that exact witness;
+    # re-diffing the same persistent trees in each consumer was redundant and
+    # made the accounting cost scale with the number of proof surfaces rather
+    # than with the touched region.  Custom metrics keep their original
+    # protocol path and are not coerced through this optimization.
+    observed_paths: TreePaths | None = None
+    if (
+        isinstance(profile.region_metric, _IRPathMetric)
+        and isinstance(base_state, IRNode)
+        and isinstance(new_state, IRNode)
+    ):
+        observed_paths = diff_ir_paths_identity_pruned(base_state, new_state)
+        observed_region = frozenset(observed_paths)
+    elif (
+        isinstance(profile.region_metric, _IRStatutePathMetric)
+        and type(base_state) is IRStatute
+        and type(new_state) is IRStatute
+    ):
+        statute_base = cast(IRStatute, base_state)
+        statute_new = cast(IRStatute, new_state)
+        observed_paths = diff_ir_statute_paths_identity_pruned(
+            statute_base,
+            statute_new,
+        )
+        observed_region = frozenset(observed_paths)
+    else:
+        observed_region = profile.region_metric.observed_region(base_state, new_state)
     candidate_write = not profile.region_metric.is_empty(observed_region)
     if not candidate_write:
         new_state = base_state
@@ -1596,6 +1624,7 @@ def apply_op(
             declared_recovery_prefixes=admitted_recovery_prefixes,
             declared_recovery_rule_ids=admitted_recovery_rule_ids,
             is_strict=(profile.boundary_mode == "block"),
+            observed_paths=observed_paths,
         )
         mutation_boundary_status = boundary_evaluation.status
         mutation_boundary_proof = boundary_evaluation.proof
@@ -1681,6 +1710,7 @@ def apply_op(
                 new_state,
                 typed_op,
                 profile=profile,
+                observed_paths=observed_paths,
             )
         if profile.emit_coverage:
             coverage_delta = _coverage_delta_for_op(typed_op, profile=profile)
@@ -1826,6 +1856,7 @@ def _evaluate_mutation_boundary(
     declared_recovery_prefixes: tuple[TreePath, ...],
     declared_recovery_rule_ids: tuple[str, ...],
     is_strict: bool,
+    observed_paths: TreePaths | None = None,
 ) -> _BoundaryInvariantEvaluation:
     """Evaluate the profile metric once and retain its exact typed proof."""
     if _is_tree_metric(profile.region_metric):
@@ -1838,6 +1869,7 @@ def _evaluate_mutation_boundary(
             declared_recovery_prefixes=declared_recovery_prefixes,
             declared_recovery_rule_ids=declared_recovery_rule_ids,
             is_strict=is_strict,
+            observed_paths=observed_paths,
         )
         return _BoundaryInvariantEvaluation(
             status="proved" if audit.within_boundary else "violated",
@@ -1878,6 +1910,7 @@ def _tree_mutation_boundary_audit(
     declared_recovery_prefixes: tuple[TreePath, ...],
     declared_recovery_rule_ids: tuple[str, ...],
     is_strict: bool,
+    observed_paths: TreePaths | None = None,
 ) -> PerOpMutationBoundaryAudit:
     """Audit one tree-state transition in its metric's exact coordinate frame."""
     if (
@@ -1893,6 +1926,7 @@ def _tree_mutation_boundary_audit(
             source_statute=source_statute,
             is_strict=is_strict,
             declared_recovery_prefixes=declared_recovery_prefixes,
+            observed_paths=observed_paths,
         )
     if (
         isinstance(profile.region_metric, _IRStatutePathMetric)
@@ -1908,10 +1942,11 @@ def _tree_mutation_boundary_audit(
             else ()
         )
         rooted_op = rooted_operation_for_statute_audit(op)
-        observed_paths = diff_ir_statute_paths_identity_pruned(
-            before_state,
-            after_state,
-        )
+        if observed_paths is None:
+            observed_paths = diff_ir_statute_paths_identity_pruned(
+                before_state,
+                after_state,
+            )
         # ``audit_op_mutation_boundary`` consumes supplied ``observed_paths``
         # without re-diffing these IRNode arguments.  The body nodes are honest
         # typed carriers for the existing verifier API; every observed path and
@@ -2244,6 +2279,7 @@ def _synthesize_receipt(
     op: LegalOperation,
     *,
     profile: ApplyProfile[State],
+    observed_paths: TreePaths | None = None,
 ) -> Optional[WriteReceipt]:
     """Synthesize the per-op :class:`WriteReceipt` from the landed IR diff.
 
@@ -2280,7 +2316,11 @@ def _synthesize_receipt(
             )
         statute_before = before_state
         statute_after = after_state
-        changed = diff_ir_statute_paths_identity_pruned(statute_before, statute_after)
+        changed = (
+            observed_paths
+            if observed_paths is not None
+            else diff_ir_statute_paths_identity_pruned(statute_before, statute_after)
+        )
     elif isinstance(profile.region_metric, _IRPathMetric):
         if not isinstance(before_state, IRNode) or not isinstance(after_state, IRNode):
             raise TypeError(
@@ -2288,7 +2328,11 @@ def _synthesize_receipt(
             )
         node_before = before_state
         node_after = after_state
-        changed = diff_ir_paths_identity_pruned(node_before, node_after)
+        changed = (
+            observed_paths
+            if observed_paths is not None
+            else diff_ir_paths_identity_pruned(node_before, node_after)
+        )
     else:
         raise TypeError(
             "_synthesize_receipt requires a matching IRNode/IRStatute tree metric"
