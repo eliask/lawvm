@@ -978,6 +978,24 @@ def execute_replay_plan(
                 },
             )
         )
+        for section_label in (
+            plan.base_expression_source_pair.divergent_structure_section_labels
+        ):
+            signals.findings.append(
+                Finding(
+                    kind="SOURCE.EXPRESSION_BASE_STRUCTURE_DIVERGENCE",
+                    role=OBSERVATION_ROLE,
+                    stage="base_source_acquisition",
+                    blocking=False,
+                    source_statute=plan.parent_id,
+                    detail={
+                        **plan.base_expression_source_pair.as_detail(),
+                        "target_path": (("section", section_label),),
+                        "structure_witness_role": "direct_source_unit_shape",
+                        "source_role": "base_statute_body_xml",
+                    },
+                )
+            )
 
     chapter_seed_diagnostics: list[ChapterSeedDiagnostic] = []
     seeded_ir, chapter_seed_skip = seed_missing_chapters(

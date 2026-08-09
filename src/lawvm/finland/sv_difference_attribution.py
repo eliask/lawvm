@@ -278,6 +278,12 @@ def _cause_from_source_pathology(
     upper_codes = tuple(code.upper() for code in codes)
     if any("ABRIDGED_BASE" in code or "SOURCE_INCOMPLETE" in code for code in upper_codes):
         return SvDifferenceCause.SV_SOURCE_INCOMPLETE
+    if any(
+        "EXPRESSION_PAIR_STRUCTURE_DIVERGENCE" in code
+        or "EXPRESSION_BASE_STRUCTURE_DIVERGENCE" in code
+        for code in upper_codes
+    ):
+        return SvDifferenceCause.SV_SOURCE_EXPRESSION_CONTRADICTION
     has_shape = any(
         code.startswith("BASE_")
         or "DUPLICATE_" in code

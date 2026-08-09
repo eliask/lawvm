@@ -81,6 +81,34 @@ def test_expression_lane_witnesses_missing_payload_section_coverage() -> None:
     assert pair.as_detail()["pair_status"] == "SOURCE_EXPRESSION_CONTRADICTION"
 
 
+def test_expression_lane_witnesses_direct_structure_without_inventing_labels() -> None:
+    """A source-only unit-count mismatch is evidence, not a replay coordinate."""
+
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    fi = b"""
+    <akomaNtoso><act><body><section><num>2 \xc2\xa7</num>
+      <subsection eId="sec_2__subsec_1"><content><p>ett</p></content></subsection>
+      <subsection eId="sec_2__subsec_2"><content><p>tva</p></content></subsection>
+    </section></body></act></akomaNtoso>
+    """
+    sv = b"""
+    <akomaNtoso><act><body><section><num>2 \xc2\xa7</num>
+      <subsection eId="sec_2__subsec_1"><content><p>ett</p></content></subsection>
+    </section></body></act></akomaNtoso>
+    """
+
+    pair = lane.source_pair_from_bytes(
+        "104/1991", operation_bytes=fi, payload_bytes=sv
+    )
+
+    assert pair.operation_section_labels == ("2",)
+    assert pair.payload_section_labels == ("2",)
+    assert pair.missing_payload_section_labels == ()
+    assert pair.divergent_structure_section_labels == ("2",)
+    assert pair.as_detail()["divergent_structure_section_labels"] == ["2"]
+    assert pair.as_detail()["pair_status"] == "BOUND"
+
+
 def test_expression_lane_does_not_count_structural_marker_as_section() -> None:
     lane = FinlandExpressionLane.fi_johtolause_sv_body()
     fi = b"<akomaNtoso><act><body><section><num>3 luku</num></section></body></act></akomaNtoso>"
@@ -285,6 +313,44 @@ def test_real_replay_uses_fi_johto_and_sv_materialized_text() -> None:
         )
         assert "Administrativ ställning" in text
         assert "Hallinnollinen asema" not in text
+    finally:
+        store.close()
+
+
+def test_real_replay_records_base_structure_witness_for_sv_2006_1052() -> None:
+    """The missing Swedish section-2 unit stays an owned source residual."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        try:
+            pair = lane.source_pair(store, "2006/1052")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2006/1052 expression pair")
+        assert pair.divergent_structure_section_labels == ("2",)
+
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2006/1052",
+                mode="legal_pit",
+                quiet=True,
+                build_full_products=False,
+                expression_lane=lane,
+            )
+        )
+        witnesses = [
+            finding
+            for finding in result.findings
+            if finding.kind == "SOURCE.EXPRESSION_BASE_STRUCTURE_DIVERGENCE"
+        ]
+        assert any(
+            finding.detail.get("target_path") == (("section", "2"),)
+            for finding in witnesses
+        )
     finally:
         store.close()
 

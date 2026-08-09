@@ -556,6 +556,24 @@ class ProcessAcquisitionContext:
             role=("obligation" if pair_kind == "SOURCE.EXPRESSION_PAIR_CONTRADICTION" else "observation"),
             blocking=pair_kind == "SOURCE.EXPRESSION_PAIR_CONTRADICTION",
         )
+        for section_label in pair.divergent_structure_section_labels:
+            structure_detail = {
+                **detail,
+                "target_path": (("section", section_label),),
+                "structure_witness_role": "direct_source_unit_shape",
+            }
+            self.record_finding(
+                kind="SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE",
+                message=(
+                    "Paired expressions have matching section coverage but "
+                    "diverge in typed direct-unit structure; the payload "
+                    "realization remains qualified evidence."
+                ),
+                source_statute=self.amendment_id,
+                detail=structure_detail,
+                role="observation",
+                blocking=False,
+            )
 
     def _record_expression_pair_citation_finding(
         self,

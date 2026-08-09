@@ -1500,6 +1500,11 @@ def _source_pathology_finding_projection(
         or kind.startswith("SCAN.XML_INGEST")
         or kind == "LABEL_EID_DIVERGENCE"
         or kind == "SOURCE.ABRIDGED_BASE_CHAPTER_UNRECONSTRUCTABLE"
+        or kind
+        in {
+            "SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE",
+            "SOURCE.EXPRESSION_BASE_STRUCTURE_DIVERGENCE",
+        }
     ):
         return "", (), "", ()
     source_statute = str(getattr(finding, "source_statute", "") or "").strip()
@@ -1608,6 +1613,7 @@ def _source_pathology_codes_for_event(
                 "SCAN.XML_INGEST",
                 "LABEL_EID_DIVERGENCE",
                 "SOURCE.ABRIDGED_BASE",
+                "SOURCE.EXPRESSION_BASE_STRUCTURE_DIVERGENCE",
             )
         )
         # A finding's source identity is load-bearing.  If this event has no
@@ -1791,6 +1797,11 @@ def _semantic_section_score(
                 or str(getattr(finding, "kind", "")) == "LABEL_EID_DIVERGENCE"
                 or str(getattr(finding, "kind", ""))
                 == "SOURCE.ABRIDGED_BASE_CHAPTER_UNRECONSTRUCTABLE"
+                or str(getattr(finding, "kind", ""))
+                in {
+                    "SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE",
+                    "SOURCE.EXPRESSION_BASE_STRUCTURE_DIVERGENCE",
+                }
             )
         )
         if lang == "sv"
