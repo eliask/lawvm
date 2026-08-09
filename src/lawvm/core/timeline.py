@@ -72,6 +72,7 @@ from lawvm.core.timeline_lineage import (
     modified_by_act as _modified_by_act,
     provision_lineage as _provision_lineage,
     same_wave_renumber_transit_selections as _same_wave_renumber_transit_selections,
+    same_wave_renumber_vacated_destination_selections as _same_wave_renumber_vacated_destination_selections,
 )
 from lawvm.core.timeline_materialization import (
     MaterializationSelectionState as _MaterializationSelectionState,
@@ -2596,6 +2597,15 @@ def materialize_pit_ex(
         if selection_migration_events
         else {}
     )
+    same_wave_vacated_destination_selections = (
+        _same_wave_renumber_vacated_destination_selections(
+            timelines,
+            selection_migration_events,
+            as_of_date=as_of,
+        )
+        if selection_migration_events
+        else {}
+    )
     # The winning (latest-expiring) expired-temporary version per address, kept so
     # a §0 ``temporary_expiry`` tombstone can be minted for an address that
     # silently dropped out of the materialized state because every version it
@@ -2617,41 +2627,20 @@ def materialize_pit_ex(
             territory=territory,
             expires_as_of=expires_as_of,
         )
-        for conflict in selection.precedence_conflicts:
-            if conflict.conflict_kind == "same_source_equal_rank":
-                issue_kind: TimelineIssueKind = (
-                    "equal_rank_same_source_selection_conflict"
-                )
-                conflict_summary = "same-source equal-rank"
-                source_statute = conflict.source_statutes[0]
-            else:
-                issue_kind = "cross_source_same_moment_selection_conflict"
-                conflict_summary = "cross-source same-moment"
-                source_statute = ""
-            _record_timeline_issue(
-                selection_issues,
-                kind=issue_kind,
-                message=(
-                    "materialize_pit_ex: active version selection has "
-                    f"{conflict.candidate_count} {conflict_summary} "
-                    f"{conflict.variant_kind} candidates at effective "
-                    f"{conflict.effective} enacted {conflict.enacted} "
-                    f"from sources {conflict.source_statutes!r} at source-local "
-                    f"operation sequences {conflict.operation_sequences!r}; "
-                    "withholding the address because no precedence proof owns "
-                    "a winner"
-                ),
-                address=address,
-                source_statute=source_statute,
-                witness_source_statutes=conflict.source_statutes,
-                witness_execution_dates=(conflict.effective, conflict.enacted),
-                emit_warnings=False,
-            )
         transit_selection = same_wave_transit_selections.get(address)
         if (
             transit_selection is not None
-            and selection.version is transit_selection.outgoing_tombstone
+            and (
+                selection.version is transit_selection.outgoing_tombstone
+                or selection.selection_status == "ambiguous_equal_rank"
+            )
         ):
+            # The typed migration events prove that these two same-wave rows
+            # belong to different lineages: the tombstone closes the pre-wave
+            # occupant while the snapshot arrives from another address.  Apply
+            # that exact proof before reporting generic equal-rank ambiguity so
+            # the precedence guard remains live even when both structural rows
+            # carry the same source-local operation sequence.
             selection_timeline = dc_replace(
                 tl,
                 versions=tuple(
@@ -2694,6 +2683,95 @@ def materialize_pit_ex(
                     ),
                     emit_warnings=False,
                 )
+        vacated_destination_selection = (
+            same_wave_vacated_destination_selections.get(address)
+            if transit_selection is None
+            else None
+        )
+        if (
+            vacated_destination_selection is not None
+            and (
+                selection.version
+                is vacated_destination_selection.vacating_tombstone
+                or selection.selection_status == "ambiguous_equal_rank"
+            )
+        ):
+            selection_timeline = dc_replace(
+                tl,
+                versions=tuple(
+                    version
+                    for version in tl.versions
+                    if version
+                    is not vacated_destination_selection.vacating_tombstone
+                ),
+            )
+            incoming_selection = _select_active_version_ex_prevalidated(
+                selection_timeline,
+                as_of,
+                query_type=query_type,
+                territory=territory,
+                expires_as_of=expires_as_of,
+            )
+            if (
+                incoming_selection.version
+                is vacated_destination_selection.incoming_snapshot
+            ):
+                selection = incoming_selection
+                _record_timeline_issue(
+                    selection_issues,
+                    kind="same_wave_renumber_vacated_destination_selected",
+                    message=(
+                        "materialize_pit_ex: selected the exact incoming "
+                        f"renumber snapshot at {address}; the other same-wave "
+                        "row is the vacancy tombstone from the same source-local "
+                        "operation group proved by event "
+                        f"{vacated_destination_selection.incoming_event.event_id!r}"
+                    ),
+                    address=address,
+                    source_statute=(
+                        vacated_destination_selection.incoming_event.source_statute
+                    ),
+                    witness_event_ids=(
+                        vacated_destination_selection.incoming_event.event_id,
+                    ),
+                    witness_source_statutes=(
+                        vacated_destination_selection.incoming_event.source_statute,
+                    ),
+                    witness_execution_dates=(
+                        vacated_destination_selection.incoming_event.effective,
+                    ),
+                    emit_warnings=False,
+                )
+        for conflict in selection.precedence_conflicts:
+            if conflict.conflict_kind == "same_source_equal_rank":
+                issue_kind: TimelineIssueKind = (
+                    "equal_rank_same_source_selection_conflict"
+                )
+                conflict_summary = "same-source equal-rank"
+                source_statute = conflict.source_statutes[0]
+            else:
+                issue_kind = "cross_source_same_moment_selection_conflict"
+                conflict_summary = "cross-source same-moment"
+                source_statute = ""
+            _record_timeline_issue(
+                selection_issues,
+                kind=issue_kind,
+                message=(
+                    "materialize_pit_ex: active version selection has "
+                    f"{conflict.candidate_count} {conflict_summary} "
+                    f"{conflict.variant_kind} candidates at effective "
+                    f"{conflict.effective} enacted {conflict.enacted} "
+                    f"from sources {conflict.source_statutes!r} at source-local "
+                    f"operation sequences {conflict.operation_sequences!r}; "
+                    "withholding the address because no precedence proof owns "
+                    "a winner"
+                ),
+                address=address,
+                source_statute=source_statute,
+                witness_source_statutes=conflict.source_statutes,
+                witness_execution_dates=(conflict.effective, conflict.enacted),
+                emit_warnings=False,
+            )
         if selection.selection_status == "ambiguous_missing_scope":
             degraded_dimensions.update(selection.required_dimensions)
             _record_timeline_issue(

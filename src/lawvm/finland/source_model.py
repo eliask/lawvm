@@ -1083,13 +1083,22 @@ class AmendmentSourceModel:
     def body_section_wrapper_scope(
         self,
         target_norm: str,
+        *,
+        target_chapter: str | None = None,
     ) -> tuple[str | None, str | None] | None:
-        """Return the unique XML-wrapper body scope for a section."""
+        """Return the unique XML-wrapper scope consistent with typed selectors."""
         wanted = _norm_num_token(target_norm)
         scopes = self._body_section_wrapper_index().section_scopes_by_label.get(
             wanted,
             frozenset(),
         )
+        if target_chapter is not None:
+            wanted_chapter = _norm_num_token(target_chapter)
+            scopes = frozenset(
+                (part, chapter)
+                for part, chapter in scopes
+                if chapter is not None and _norm_num_token(chapter) == wanted_chapter
+            )
         if len(scopes) != 1:
             return None
         return next(iter(scopes))

@@ -88,6 +88,7 @@ from lawvm.core.timeline_lineage import (
     prove_exact_expired_temporary_destination_handoff,
     rekey_timelines_with_migration_events,
     same_wave_renumber_transit_selections,
+    same_wave_renumber_vacated_destination_selections,
 )
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.timeline_results import MaterializationLineagePlan
@@ -3595,7 +3596,179 @@ def test_current_address_with_prefix_migrations_uses_pre_act_wave_frame() -> Non
     assert migrated == LegalAddress(path=(("section", "10"),))
 
 
-def test_materialize_rekeyed_same_wave_renumber_chain_selects_incoming_lineages() -> None:
+def test_materialize_rekeyed_same_wave_renumber_selects_incoming_after_exact_vacancy() -> None:
+    """An exact migration fills the slot its operation group just vacated."""
+    effective = "2001-01-01"
+    source = OperationSource(
+        statute_id="2001/1",
+        enacted="2000-12-15",
+        effective=effective,
+    )
+    source_address = LegalAddress(path=(("section", "1"),))
+    destination_address = LegalAddress(path=(("section", "2"),))
+    source_tombstone = ProvisionVersion(
+        effective=effective,
+        enacted=source.enacted,
+        content=None,
+        source=source,
+        operation_sequence=3,
+    )
+    vacating_tombstone = ProvisionVersion(
+        effective=effective,
+        enacted=source.enacted,
+        content=None,
+        source=source,
+        operation_sequence=3,
+    )
+    incoming_snapshot = ProvisionVersion(
+        effective=effective,
+        enacted=source.enacted,
+        content=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="2",
+            text="incoming section 1",
+            attrs={STRUCTURAL_RENUMBER_SNAPSHOT_ATTR: "1"},
+        ),
+        source=source,
+        operation_sequence=3,
+    )
+    timelines = {
+        source_address: ProvisionTimeline(
+            address=source_address,
+            versions=(source_tombstone,),
+        ),
+        destination_address: ProvisionTimeline(
+            address=destination_address,
+            versions=(vacating_tombstone, incoming_snapshot),
+        ),
+    }
+    event = MigrationEvent(
+        event_id="mig:test:1->2:after-repeal",
+        kind="renumber",
+        from_address=source_address,
+        to_address=destination_address,
+        effective=effective,
+        source_statute=source.statute_id,
+    )
+    base = IRStatute(
+        statute_id="test/same-wave-vacated-destination",
+        title="Same-wave vacated destination",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="old section 1"),
+                IRNode(kind=IRNodeKind.SECTION, label="2", text="old section 2"),
+            ),
+        ),
+    )
+
+    result = materialize_pit_ex(
+        timelines,
+        "2002-01-01",
+        base=base,
+        lineage_plan=MaterializationLineagePlan(
+            mode="rekeyed_only",
+            migration_events=(event,),
+        ),
+    )
+
+    selected = _find_node_by_label(result.statute.body, IRNodeKind.SECTION, "2")
+    assert selected is not None and selected.text == "incoming section 1"
+    assert not any(
+        issue.kind == "equal_rank_same_source_selection_conflict"
+        for issue in result.issues
+    )
+    handoff_issue = next(
+        issue
+        for issue in result.issues
+        if issue.kind == "same_wave_renumber_vacated_destination_selected"
+    )
+    assert handoff_issue.blocking is False
+    assert handoff_issue.witness_event_ids == (event.event_id,)
+
+
+def test_same_wave_renumber_vacated_destination_refuses_extra_same_wave_row() -> None:
+    """The vacancy proof cannot select through an unowned third write."""
+    effective = "2001-01-01"
+    source = OperationSource(
+        statute_id="2001/1",
+        enacted="2000-12-15",
+        effective=effective,
+    )
+    source_address = LegalAddress(path=(("section", "1"),))
+    destination_address = LegalAddress(path=(("section", "2"),))
+    source_tombstone = ProvisionVersion(
+        effective=effective,
+        enacted=source.enacted,
+        content=None,
+        source=source,
+        operation_sequence=3,
+    )
+    destination_snapshot = ProvisionVersion(
+        effective=effective,
+        enacted=source.enacted,
+        content=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="2",
+            text="incoming",
+            attrs={STRUCTURAL_RENUMBER_SNAPSHOT_ATTR: "1"},
+        ),
+        source=source,
+        operation_sequence=3,
+    )
+    timelines = {
+        source_address: ProvisionTimeline(
+            address=source_address,
+            versions=(source_tombstone,),
+        ),
+        destination_address: ProvisionTimeline(
+            address=destination_address,
+            versions=(
+                ProvisionVersion(
+                    effective=effective,
+                    enacted=source.enacted,
+                    content=None,
+                    source=source,
+                    operation_sequence=3,
+                ),
+                destination_snapshot,
+                ProvisionVersion(
+                    effective=effective,
+                    enacted=source.enacted,
+                    content=IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="2",
+                        text="unowned third write",
+                    ),
+                    source=source,
+                    operation_sequence=3,
+                ),
+            ),
+        ),
+    }
+    event = MigrationEvent(
+        event_id="mig:test:1->2:ambiguous",
+        kind="renumber",
+        from_address=source_address,
+        to_address=destination_address,
+        effective=effective,
+        source_statute=source.statute_id,
+    )
+
+    assert (
+        same_wave_renumber_vacated_destination_selections(
+            timelines,
+            (event,),
+            as_of_date="2002-01-01",
+        )
+        == {}
+    )
+
+
+@pytest.mark.parametrize("operation_sequences", [(0, 1, 2), (3, 3, 3)])
+def test_materialize_rekeyed_same_wave_renumber_chain_selects_incoming_lineages(
+    operation_sequences: tuple[int, int, int],
+) -> None:
     """A transit tombstone closes the old occupant, not the incoming provision."""
     effective = "2001-01-01"
     source = OperationSource(
@@ -3649,27 +3822,29 @@ def test_materialize_rekeyed_same_wave_renumber_chain_selects_incoming_lineages(
     raw_timelines = {
         addresses["9"]: ProvisionTimeline(
             address=addresses["9"],
-            versions=(_base_version("9"), _tombstone(0)),
+            versions=(_base_version("9"), _tombstone(operation_sequences[0])),
         ),
         addresses["10"]: ProvisionTimeline(
             address=addresses["10"],
             versions=(
                 _base_version("10"),
-                _snapshot("10", "old section 9", 0),
-                _tombstone(1),
+                _snapshot("10", "old section 9", operation_sequences[0]),
+                _tombstone(operation_sequences[1]),
             ),
         ),
         addresses["11"]: ProvisionTimeline(
             address=addresses["11"],
             versions=(
                 _base_version("11"),
-                _snapshot("11", "old section 10", 1),
-                _tombstone(2),
+                _snapshot("11", "old section 10", operation_sequences[1]),
+                _tombstone(operation_sequences[2]),
             ),
         ),
         addresses["12"]: ProvisionTimeline(
             address=addresses["12"],
-            versions=(_snapshot("12", "old section 11", 2),),
+            versions=(
+                _snapshot("12", "old section 11", operation_sequences[2]),
+            ),
         ),
     }
     migration_events = (

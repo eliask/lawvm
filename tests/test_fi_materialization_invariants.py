@@ -848,25 +848,21 @@ class TestNoDuplicatesInPIT:
             for child in ir.children
         )
 
-    def test_2017_320_no_duplicate_sections_or_dedup_warning(
+    def test_2017_320_no_duplicate_sections_or_blocking_duplicate_finding(
         self,
         replay_2017_320_legal_pit_with_meta: tuple[ReplayResult, dict[str, object]],
     ) -> None:
-        """2017/320 materialized PIT must not have final duplicates.
-
-        The replay-fold dedup backstop may fire due to a conflict between
-        individual RENUMBER ops (from johtolause, now enabled by Roman numeral
-        normalization in find_section_path) and the StructuralTransformPlan
-        relabel ops for 2019/371.  The backstop resolves the conflict correctly,
-        so the final PIT must still be clean even if the warning fires.
-        """
+        """2017/320 must be duplicate-free without authorityless cleanup."""
         replay, _replay_meta = replay_2017_320_legal_pit_with_meta
         ir = replay.ir
         dups = _find_duplicates(ir)
         assert not dups, f"Found duplicates in materialized PIT: {dups[:5]}"
-        # NOTE: structural_dedup_warnings may fire for 2017/320 due to a known
-        # interaction between individual RENUMBER ops and the StructuralTransformPlan
-        # relabel for 2019/371 — tracked as a future improvement.
+        assert not [
+            finding
+            for finding in replay.findings
+            if finding.kind == "APPLY.TREE_INVARIANT_VIOLATION"
+            and "duplicate" in str(finding.detail.get("violation") or "").lower()
+        ]
 
     def test_2017_320_part_2_chapter_1_keeps_section_5(
         self,

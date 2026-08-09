@@ -1400,11 +1400,11 @@ _SORT_TARGET_KINDS: FrozenSet[str] = frozenset(
 
 
 def has_dedup_label_duplicates(tree: IRNode) -> bool:
-    """Return True when ``dedup_children_by_label`` would have duplicate work.
+    """Return whether a governed structural container has duplicate labels.
 
-    This is a cheap predicate for hot replay paths that only need to decide
-    whether the owned same-kind+label dedup backstop is relevant.  It uses the
-    exact same container and target-kind policy as ``dedup_children_by_label``.
+    This is the cheap exact predicate used by hot replay invariant gates. It
+    shares the canonical container and target-kind policy with the typed tree
+    invariant detector.
     """
     stack: list[IRNode] = [tree]
     while stack:
@@ -1427,13 +1427,9 @@ def has_dedup_label_duplicates(tree: IRNode) -> bool:
                 if not child.label:
                     continue
                 # Use the same total kind->string + target-membership policy as
-                # ``dedup_children_by_label`` so the cheap predicate cannot drift
-                # from the function it predicts.  Mapping enum members through a
-                # hand-rolled if/elif (the prior form) silently excluded any
-                # dedup-target kind whose enum branch was forgotten -- a new
-                # member of _DEDUP_TARGET_KINDS would then be dropped here while
-                # still deduped by dedup_children_by_label, making this predicate
-                # wrongly report "no duplicates".
+                # the canonical detector. Mapping enum members through a
+                # hand-rolled if/elif (the prior form) silently excluded target
+                # kinds whose enum branch was forgotten.
                 child_kind = _kind_str(child.kind)
                 if child_kind not in _DEDUP_TARGET_KINDS:
                     # Defensive coherence guard: an IRNodeKind enum member whose
@@ -1459,63 +1455,26 @@ def has_dedup_label_duplicates(tree: IRNode) -> bool:
 
 
 def dedup_children_by_label(tree: IRNode) -> IRNode:
-    """Recursively remove duplicate same-kind+label children, keeping last occurrence.
+    """Reject the legacy authorityless duplicate-label deletion operation.
 
-    When omission-merges expand master sections AND amendments also provide
-    explicit replacements for those same labels, the merged child list at body
-    or chapter level can contain duplicate section labels.  The last occurrence
-    is preferred because it is the amendment-provided (authoritative) version.
+    A repeated label is an ambiguity, not proof that either sibling is stale.
+    The old implementation kept the last sibling by list position, violating
+    the no-sibling-deletion and no-Python-order-precedence invariants. Callers
+    must preserve both nodes and surface the duplicate-label invariant, or use
+    a separately named proof-carrying migration/recovery operation.
 
-    Only nodes whose kind is in ``_DEDUP_TARGET_KINDS`` and that carry a label
-    are subject to deduplication.  Other children are always kept.  The
-    deduplication is applied recursively at every ``_SECTION_DEDUP_CONTAINER_KINDS``
-    level of the tree.
+    The duplicate-free identity case remains a no-op for compatibility.
     """
-    # Recurse into children first (bottom-up so we don't double-process).
-    new_children_list: List[IRNode] = []
-    changed = False
-    for child in tree.children:
-        deduped = dedup_children_by_label(child)
-        if deduped is not child:
-            changed = True
-        new_children_list.append(deduped)
-
-    # Apply dedup at this level only for container kinds that host sections.
-    if _kind_str(tree.kind) in _SECTION_DEDUP_CONTAINER_KINDS:
-        # Find which (kind, label) pairs appear more than once among target kinds.
-        pair_counts: Dict[Tuple[str, str], int] = {}
-        for child in new_children_list:
-            ck = _kind_str(child.kind)
-            if ck in _DEDUP_TARGET_KINDS and child.label:
-                key = (ck, child.label)
-                pair_counts[key] = pair_counts.get(key, 0) + 1
-        dup_pairs = {p for p, cnt in pair_counts.items() if cnt > 1}
-        if dup_pairs:
-            # Find last position for each dup pair.
-            last_pos: Dict[Tuple[str, str], int] = {}
-            for i, child in enumerate(new_children_list):
-                ck = _kind_str(child.kind)
-                if ck in _DEDUP_TARGET_KINDS and child.label:
-                    key = (ck, child.label)
-                    if key in dup_pairs:
-                        last_pos[key] = i
-            result: List[IRNode] = []
-            for i, child in enumerate(new_children_list):
-                ck = _kind_str(child.kind)
-                if ck in _DEDUP_TARGET_KINDS and child.label:
-                    key = (ck, child.label)
-                    if key in dup_pairs:
-                        if i == last_pos[key]:
-                            result.append(child)
-                        # else: skip earlier duplicate
-                        changed = True
-                        continue
-                result.append(child)
-            new_children_list = result
-
-    if changed:
-        return _with_children(tree, new_children_list)
+    if has_dedup_label_duplicates(tree):
+        raise UnprovedDuplicateLabelDedupError(
+            "GLOBAL_LABEL_DEDUP_AUTHORIZATION_REQUIRED: duplicate labels do "
+            "not prove which legal sibling may be deleted"
+        )
     return tree
+
+
+class UnprovedDuplicateLabelDedupError(RuntimeError):
+    """A caller attempted to delete a duplicate-labelled sibling without proof."""
 
 
 def resort_children(

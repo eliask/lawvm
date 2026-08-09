@@ -18171,6 +18171,88 @@ def test_typed_insert_subsection_uses_unique_live_section_path_in_nested_tree() 
     )
 
 
+def test_typed_whole_section_replace_uses_same_wave_migration_destination() -> None:
+    """A migrated whole section is replaced in place, never bootstrapped beside itself."""
+    migrated_path = (
+        ("part", "2"),
+        ("chapter", "8"),
+        ("section", "18"),
+    )
+    state = _make_state(
+        _body(
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="2",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CHAPTER,
+                        label="8",
+                        children=(_sec("18", _content("old migrated text")),),
+                    ),
+                ),
+            )
+        )
+    )
+    payload = _sec("18", _content("replacement text"))
+    op = _op(
+        op_type=OpType.REPLACE,
+        target_part="2",
+        target_chapter="7",
+        target_section="18",
+    )
+    rop = _make_rop(op, _make_replace_intent("18", payload), muutos_ir=payload)
+    ledger = MigrationLedger()
+    ledger.record_renumber(
+        LegalAddress(path=(("part", "2"), ("chapter", "7"))),
+        LegalAddress(path=(("part", "2"), ("chapter", "8"))),
+        source_statute="2020/1256",
+    )
+    mutation_events: List[ApplyMutationEvent] = []
+    pathologies: List[SourcePathology] = []
+
+    result = _apply_intent_section_level(
+        state,
+        rop,
+        "replace migrated section",
+        _ctx(_body()),
+        _LEGAL_PIT,
+        "replace migrated section",
+        payload,
+        section_attempt=_section_attempt(
+            state,
+            rop,
+            payload,
+            "replace migrated section",
+        ),
+        source_pathologies_out=pathologies,
+        mutation_events_out=mutation_events,
+        migration_ledger=ledger,
+    )
+
+    result = _modified(state, result)
+    migrated_chapter = result.resolve(migrated_path[:-1])
+    assert migrated_chapter is not None
+    sections = [
+        child
+        for child in migrated_chapter.children
+        if child.kind is IRNodeKind.SECTION and child.label == "18"
+    ]
+    assert len(sections) == 1
+    assert irnode_to_text(sections[0]) == "replacement text"
+    assert not [
+        pathology
+        for pathology in pathologies
+        if pathology.detail.get("recovery_kind")
+        == "section_replace_bootstrap_gap_establish"
+    ]
+    assert len(mutation_events) == 1
+    event = mutation_events[0]
+    assert event.outcome == "applied"
+    assert event.resolved_target_path == migrated_path
+    assert event.replaced_paths == (migrated_path,)
+    assert event.created_paths == ()
+
+
 def test_resolved_op_preserves_subsection_scope_when_lo_target_names_only_section() -> None:
     lo = LegalOperation(
         op_id="lo_145f",
