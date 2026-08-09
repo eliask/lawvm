@@ -37,6 +37,12 @@ SOURCE_COMPLETENESS_ORACLE_SUSPECT_FAMILIES = frozenset({
 SOURCE_COMPLETENESS_PENDING_FAMILIES = frozenset({
     "pending_future_effect_after_cutoff",
 })
+SOURCE_COMPLETENESS_COUNT_RULE_ID = "source_completeness.typed_count_mapping"
+_SOURCE_COMPLETENESS_COUNT_FIELDS = (
+    "chain_length",
+    "source_available",
+    "dates_available",
+)
 
 
 def format_source_completeness_issue_detail(
@@ -190,12 +196,40 @@ def source_completeness_status_from_mapping(
 ) -> SourceCompletenessStatus | None:
     """Build a status object from report payload source-completeness counts."""
 
-    source_completeness = payload.get("source_completeness")
-    if not isinstance(source_completeness, Mapping):
+    if not isinstance(payload, Mapping):
+        raise ValueError(
+            "SourceCompletenessStatus.payload must be a mapping; "
+            f"rule_id={SOURCE_COMPLETENESS_COUNT_RULE_ID}"
+        )
+    if "source_completeness" not in payload or payload["source_completeness"] is None:
         return None
-    chain_length = _coerce_nonnegative(source_completeness.get("chain_length"))
-    source_available = _coerce_nonnegative(source_completeness.get("source_available"))
-    dates_available = _coerce_nonnegative(source_completeness.get("dates_available"))
+    source_completeness = payload["source_completeness"]
+    if not isinstance(source_completeness, Mapping):
+        raise ValueError(
+            "SourceCompletenessStatus.source_completeness must be a mapping; "
+            f"rule_id={SOURCE_COMPLETENESS_COUNT_RULE_ID}"
+        )
+    if not source_completeness:
+        return None
+    missing_fields = tuple(
+        field_name
+        for field_name in _SOURCE_COMPLETENESS_COUNT_FIELDS
+        if field_name not in source_completeness
+    )
+    if missing_fields:
+        raise ValueError(
+            "SourceCompletenessStatus.source_completeness is missing required count fields: "
+            f"{', '.join(missing_fields)}; rule_id={SOURCE_COMPLETENESS_COUNT_RULE_ID}"
+        )
+    chain_length = _coerce_nonnegative(
+        "chain_length", source_completeness["chain_length"]
+    )
+    source_available = _coerce_nonnegative(
+        "source_available", source_completeness["source_available"]
+    )
+    dates_available = _coerce_nonnegative(
+        "dates_available", source_completeness["dates_available"]
+    )
     if chain_length == 0 and source_available == 0 and dates_available == 0:
         return None
     return SourceCompletenessStatus(
@@ -273,12 +307,28 @@ def _nonnegative_int(field_name: str, value: Any) -> int:
     return value
 
 
-def _coerce_nonnegative(value: Any) -> int:
-    try:
-        numeric = int(value or 0)
-    except (TypeError, ValueError):
-        numeric = 0
-    return max(numeric, 0)
+def _coerce_nonnegative(field_name: str, value: Any) -> int:
+    if isinstance(value, bool):
+        raise ValueError(
+            f"SourceCompletenessStatus.source_completeness.{field_name} must be a "
+            f"non-negative integer; got bool; rule_id={SOURCE_COMPLETENESS_COUNT_RULE_ID}"
+        )
+    if isinstance(value, int):
+        numeric = value
+    elif isinstance(value, str) and value.strip().isdigit():
+        numeric = int(value.strip())
+    else:
+        raise ValueError(
+            f"SourceCompletenessStatus.source_completeness.{field_name} must be a "
+            f"non-negative integer; got {type(value).__name__}; "
+            f"rule_id={SOURCE_COMPLETENESS_COUNT_RULE_ID}"
+        )
+    if numeric < 0:
+        raise ValueError(
+            f"SourceCompletenessStatus.source_completeness.{field_name} must be a "
+            f"non-negative integer; got {numeric}; rule_id={SOURCE_COMPLETENESS_COUNT_RULE_ID}"
+        )
+    return numeric
 
 
 def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:

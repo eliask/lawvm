@@ -514,6 +514,35 @@ def test_source_completeness_report_projects_proof_surface_rows() -> None:
     )
 
 
+def test_source_completeness_projector_rejects_malformed_populated_payload() -> None:
+    with pytest.raises(ValueError, match="source_completeness\\.typed_count_mapping"):
+        source_completeness_status_from_mapping(
+            {
+                "statute_id": "2001/1234",
+                "source_completeness": {
+                    "chain_length": "not-a-count",
+                    "source_available": 1,
+                    "dates_available": 1,
+                },
+            },
+            jurisdiction="fi",
+        )
+
+
+def test_source_completeness_projector_rejects_partial_populated_payload() -> None:
+    with pytest.raises(ValueError, match="missing required count fields.*dates_available"):
+        source_completeness_status_from_mapping(
+            {
+                "statute_id": "2001/1234",
+                "source_completeness": {
+                    "chain_length": 1,
+                    "source_available": 1,
+                },
+            },
+            jurisdiction="fi",
+        )
+
+
 def test_current_text_verification_matrix_marks_email_safe_candidate() -> None:
     matrix = CurrentTextVerificationMatrix(
         current_body_text_contains_target_phrase="yes",
