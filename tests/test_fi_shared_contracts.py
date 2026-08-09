@@ -2499,6 +2499,38 @@ def test_mutation_boundary_report_rejects_invalid_mapping_rows() -> None:
         )
 
 
+def test_mutation_boundary_report_rejects_malformed_row_collections() -> None:
+    proof = MutationBoundaryProof(
+        proof_id="proof-valid",
+        jurisdiction="fi",
+        materialization_surface="finland_strict_report",
+        operation_id="op-1",
+        owner_phase="replay_apply",
+        rule_id="mutation_boundary_path_set_proved",
+        boundary_proof_status="proved",
+        selected_target_paths=((("section", "1"),),),
+        changed_paths=((("section", "1"),),),
+        covered_changed_paths=((("section", "1"),),),
+        safe_default="preserve_report_as_passive_boundary_evidence_not_replay_authorization",
+        forbidden_shortcuts=("mutation_boundary_report_as_replay_authorization",),
+    )
+
+    with pytest.raises(
+        TypeError,
+        match=r"MutationBoundaryProof\.proofs\[1\].*proof or mapping",
+    ):
+        mutation_boundary_evidence_report(
+            cast(Any, (proof, object())),
+            jurisdiction="fi",
+        )
+
+    with pytest.raises(TypeError, match="MutationBoundaryProof.proofs.*list/tuple"):
+        mutation_boundary_evidence_report(
+            cast(Any, "not-a-proof-collection"),
+            jurisdiction="fi",
+        )
+
+
 def test_mutation_boundary_proof_requires_safe_default_and_forbidden_shortcuts() -> None:
     with pytest.raises(ValueError, match="MutationBoundaryProof.safe_default"):
         MutationBoundaryProof(

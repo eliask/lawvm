@@ -33,6 +33,7 @@ from lawvm.core.mutation_boundary import (
     tree_path_to_diagnostic_string,
     validate_tree_path,
 )
+from lawvm.core.projection_rows import require_typed_rows
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.substrate.canonical_json import JsonValue
@@ -835,9 +836,13 @@ def _proof_sequence(
         | tuple[MutationBoundaryProof | Mapping[str, Any], ...]
     ),
 ) -> tuple[MutationBoundaryProof | Mapping[str, Any], ...]:
-    if isinstance(value, MutationBoundaryProof) or isinstance(value, Mapping):
-        return (cast(MutationBoundaryProof | Mapping[str, Any], value),)
-    return tuple(value)
+    return require_typed_rows(
+        value,
+        owner="MutationBoundaryProof",
+        field_name="proofs",
+        row_types=(MutationBoundaryProof,),
+        row_description="proof",
+    )
 
 
 def _mutation_boundary_proof(value: MutationBoundaryProof | Mapping[str, Any]) -> MutationBoundaryProof:
