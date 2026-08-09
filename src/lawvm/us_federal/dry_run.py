@@ -432,6 +432,13 @@ US_DRY_RUN_RECOVERED_TEXT_ANCHOR_ARTICLE_VARIANT_RULE_ID = (
 US_DRY_RUN_RECOVERED_TEXT_ANCHOR_APOSTROPHE_VARIANT_RULE_ID = (
     "us_dry_run_recovered_text_anchor_apostrophe_variant"
 )
+# A run-in annual-edition node may carry its ancestor marker in the same source
+# span as the targeted child (``(b)(1) ...``).  A child REPLACE payload repeats
+# only its own marker (``(1)(A) ...``); preserve the source-owned ancestor prefix
+# instead of deleting the subsection designation from the section surface.
+US_DRY_RUN_PRESERVED_RUN_IN_PARENT_MARKER_RULE_ID = (
+    "us_dry_run_preserved_run_in_parent_marker"
+)
 
 
 def _norm(text: str) -> str:
@@ -1725,6 +1732,34 @@ class USDryRunTextAnchorRecovery:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class USDryRunStructuralProjection:
+    """One source-owned structural projection observation.
+
+    The section-text surface preserves a run-in ancestor marker that is present
+    in the before-edition node span but omitted from a child replacement payload.
+    This is a projection observation only; it never changes the typed operation
+    or authorizes legal-state replay.
+    """
+
+    op_id: str
+    target_address: str
+    preserved_prefix: str
+    payload_marker: str
+    family: str = "structural_projection"
+    rule_id: str = US_DRY_RUN_PRESERVED_RUN_IN_PARENT_MARKER_RULE_ID
+
+    def to_jsonable(self) -> dict[str, Any]:
+        return {
+            "op_id": self.op_id,
+            "rule_id": self.rule_id,
+            "target_address": self.target_address,
+            "preserved_prefix": self.preserved_prefix,
+            "payload_marker": self.payload_marker,
+            "family": self.family,
+        }
+
+
 @dataclass(frozen=True)
 class USDryRunReport:
     """Section-level dry-run report for one (before-edition, PL window) pair.
@@ -1764,6 +1799,8 @@ class USDryRunReport:
     # source-text variant in the located target node. Non-authoritative; surfaced
     # for audit only.
     text_anchor_recoveries: tuple[USDryRunTextAnchorRecovery, ...] = ()
+    # Source-owned run-in marker projections used by child structural replaces.
+    structural_projections: tuple[USDryRunStructuralProjection, ...] = ()
     # task #105: same-moment cross-act conflict findings from the unified ordering
     # kernel. A blocking ``CompileAdjudication`` (kind
     # ``us_same_moment_cross_act_incompatible_payload_ambiguous``) is emitted
@@ -2191,6 +2228,7 @@ class USDryRunReport:
             "target_recovery_count": len(self.target_recoveries),
             "migration_observation_count": len(self.migration_observations),
             "text_anchor_recovery_count": len(self.text_anchor_recoveries),
+            "structural_projection_count": len(self.structural_projections),
             "lowering_sentence_strike_sections": list(
                 self.lowering_sentence_strike_sections
             ),
@@ -2227,6 +2265,9 @@ class USDryRunReport:
         ]
         payload["text_anchor_recoveries"] = [
             r.to_jsonable() for r in self.text_anchor_recoveries
+        ]
+        payload["structural_projections"] = [
+            projection.to_jsonable() for projection in self.structural_projections
         ]
         payload["same_moment_findings"] = [
             {
@@ -2353,12 +2394,81 @@ def _refuse_absent_text_target(
 _LEADING_STRUCTURAL_MARKER_RE = re.compile(
     r"^\s*\((?P<label>[0-9A-Za-z]+)\)"
 )
+_LEADING_STRUCTURAL_MARKER_RUN_RE = re.compile(
+    r"^\s*(?P<run>(?:\([0-9A-Za-z]+\)\s*)+)"
+)
+_STRUCTURAL_MARKER_TOKEN_RE = re.compile(r"\((?P<label>[0-9A-Za-z]+)\)")
 
 
 def _leading_structural_marker_label(text: str) -> str | None:
     """Return the source-spelled leading marker of one typed node."""
     match = _LEADING_STRUCTURAL_MARKER_RE.match(text)
     return match.group("label") if match is not None else None
+
+
+def _preserve_run_in_parent_marker(
+    node_text: str,
+    payload_text: str,
+    target: LegalAddress,
+) -> tuple[str, str, str] | None:
+    """Prefix a child replacement with its source-owned run-in ancestors.
+
+    Annual USC editions may flatten a subsection and its first paragraph into
+    one statutory-body span, so the paragraph node text starts ``(b)(1)`` even
+    though a typed paragraph replacement payload starts ``(1)``.  The payload
+    owns the child; the existing node span owns the ancestor marker.  Preserve
+    only the exact leading marker prefix proven by the target path and return a
+    witness for the projection ledger.  If either side does not expose the
+    expected marker chain, leave the payload untouched.
+    """
+    target_segments = _subsection_segments(target)
+    if not target_segments or not node_text or not payload_text:
+        return None
+    node_match = _LEADING_STRUCTURAL_MARKER_RUN_RE.match(node_text)
+    payload_leading = payload_text.lstrip()
+    payload_match = _LEADING_STRUCTURAL_MARKER_RUN_RE.match(payload_leading)
+    if node_match is None or payload_match is None:
+        return None
+
+    node_markers = tuple(
+        _STRUCTURAL_MARKER_TOKEN_RE.finditer(node_match.group("run"))
+    )
+    payload_markers = tuple(
+        _STRUCTURAL_MARKER_TOKEN_RE.finditer(payload_match.group("run"))
+    )
+    target_depth = len(target_segments)
+    if len(node_markers) < target_depth or not payload_markers:
+        return None
+    # The source node's marker at the typed leaf depth and the payload's first
+    # marker must identify the same child.  A same-label marker at another level
+    # is not enough evidence to manufacture a parent prefix.
+    node_leaf = node_markers[target_depth - 1].group("label")
+    payload_root = payload_markers[0].group("label")
+    target_leaf = target_segments[-1][1]
+    if (
+        node_leaf.casefold() != target_leaf.casefold()
+        or payload_root.casefold() != target_leaf.casefold()
+    ):
+        return None
+    # A payload that already carries the complete run-in chain needs no prefix.
+    if len(payload_markers) >= target_depth and all(
+        payload_markers[index].group("label").casefold()
+        == node_markers[index].group("label").casefold()
+        for index in range(target_depth)
+    ):
+        return None
+    if target_depth == 1:
+        return None
+
+    prefix_end = node_match.start("run") + node_markers[target_depth - 1].start()
+    prefix = node_text[:prefix_end]
+    if not prefix.strip():
+        return None
+    return (
+        prefix + payload_leading,
+        prefix.strip(),
+        f"({payload_root})",
+    )
 
 
 def _preserve_marker_label_case(source_label: str, destination_label: str) -> str:
@@ -3754,6 +3864,7 @@ def _materialize_one(
     node_overrides: NodeOverrides | None = None,
     recoveries: list[USDryRunTargetRecovery] | None = None,
     text_anchor_recoveries: list[USDryRunTextAnchorRecovery] | None = None,
+    structural_projections: list[USDryRunStructuralProjection] | None = None,
     pending_rekeys: list[_PendingNodeRekey] | None = None,
     migration_observations: list[USDryRunMigrationObservation] | None = None,
     rekey_destination: bool = True,
@@ -3801,6 +3912,10 @@ def _materialize_one(
     lands on an occupied destination. The composition loop supplies this typed
     carrier across operations; direct callers may omit it when no later operation
     needs the newly named node.
+
+    ``structural_projections`` (mutated in place, optional) collects source-owned
+    run-in ancestor-marker observations when a child REPLACE payload is projected
+    onto a flattened annual-edition span.
     """
     action = operation.action
     op_id = operation.op_id
@@ -4517,6 +4632,22 @@ def _materialize_one(
                 # stale descendant overrides before indexing the new payload so a
                 # later sibling op cannot re-admit children from the before edition.
                 new_node_text = payload_text
+                preserved = _preserve_run_in_parent_marker(
+                    node_text,
+                    new_node_text,
+                    operation.target,
+                )
+                if preserved is not None:
+                    new_node_text, preserved_prefix, payload_marker = preserved
+                    if structural_projections is not None:
+                        structural_projections.append(
+                            USDryRunStructuralProjection(
+                                op_id=op_id,
+                                target_address=str(operation.target),
+                                preserved_prefix=preserved_prefix,
+                                payload_marker=payload_marker,
+                            )
+                        )
             else:  # INSERT after a sub-section node -> append the payload to the node.
                 new_node_text = f"{node_text} {payload_text}".strip()
             materialized = before_text.replace(node_text, new_node_text, 1)
@@ -5004,6 +5135,7 @@ def build_us_dry_run(
     target_recoveries: list[USDryRunTargetRecovery] = []
     migration_observations: list[USDryRunMigrationObservation] = []
     text_anchor_recoveries: list[USDryRunTextAnchorRecovery] = []
+    structural_projections: list[USDryRunStructuralProjection] = []
     claimed_sections: set[str] = set()
 
     # Phase 1: lower each Public Law, then route every op to its section's
@@ -5503,6 +5635,7 @@ def build_us_dry_run(
                 node_overrides=node_overrides,
                 recoveries=target_recoveries,
                 text_anchor_recoveries=text_anchor_recoveries,
+                structural_projections=structural_projections,
                 pending_rekeys=pending_rekeys,
                 migration_observations=migration_observations,
                 rekey_destination=_renumber_destination_used_later(
@@ -5976,6 +6109,7 @@ def build_us_dry_run(
         target_recoveries=tuple(target_recoveries),
         migration_observations=tuple(migration_observations),
         text_anchor_recoveries=tuple(text_anchor_recoveries),
+        structural_projections=tuple(structural_projections),
         same_moment_findings=same_moment_findings,
         lowering_deferred_sections=tuple(
             sorted(f"{title}:{s}" for s in lowering_deferred_sections)

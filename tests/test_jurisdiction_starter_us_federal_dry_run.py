@@ -75,6 +75,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_RESIDUAL_TARGET_ANCESTOR_ABSENT_IN_SOURCE_TREE_RULE_ID,
     US_DRY_RUN_RESIDUAL_TARGET_LEVEL_ABSENT_IN_SOURCE_TREE_RULE_ID,
     US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID,
+    US_DRY_RUN_PRESERVED_RUN_IN_PARENT_MARKER_RULE_ID,
     US_DRY_RUN_SECTION_RENUMBER_VACATED_DESTINATION_RULE_ID,
     US_DRY_RUN_SECTION_AGREES_RULE_ID,
     US_DRY_RUN_RECOVERED_BARE_LEAF_TARGET_VIA_UNIQUE_SUFFIX_RULE_ID,
@@ -3755,6 +3756,22 @@ def test_real_title10_638a_nested_such_section_scope_replays_both_subparagraphs(
     assert row.disposition == ""
     assert "/us/pl/113/66/dA/tV/stA/s503/a/2" in row.op_id
 
+    # The same 2012→2014 window carries PL 113-291 §502(b)'s paragraph
+    # replacement on §638.  Its run-in source node starts ``(b)(1)`` while the
+    # quoted child payload starts ``(1)(A)``; preserve the parent marker and
+    # classify the remaining quote/spacing projection on the oracle side.
+    row638 = {item.section_key: item for item in report.rows}["10:638"]
+    assert row638.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "(b)(1)(A)" in row638.materialized_text
+    assert _norm_editorial(row638.materialized_text) == _norm_editorial(row638.oracle_text)
+    projections = {
+        observation.target_address: observation
+        for observation in report.structural_projections
+    }
+    projection = projections["title:10/section:638/subsection:b/paragraph:1"]
+    assert projection.rule_id == US_DRY_RUN_PRESERVED_RUN_IN_PARENT_MARKER_RULE_ID
+    assert projection.preserved_prefix == "(b)"
+
 
 @pytest.mark.skipif(
     not _usc_editions_present((2020, 2022), 10),
@@ -5145,6 +5162,52 @@ def test_subsection_replace_op_materializes_at_the_target_node() -> None:
     assert "the second paragraph stands alone." not in materialized
     # The other nodes are preserved verbatim.
     assert "first subsection mentions a 15-year" in materialized
+
+
+def test_subsection_replace_preserves_run_in_parent_marker_projection() -> None:
+    # Annual-edition run-in text can expose paragraph (1) as ``(b)(1)`` on the
+    # same source span. A child payload repeats ``(1)`` but must not erase the
+    # source-owned subsection marker when projected back to section text.
+    section = synthetic_usc_section(
+        title=11,
+        section="78",
+        text="(a) first. (b)(1) old paragraph. (2) other.",
+    )
+    op = LegalOperation(
+        op_id="synthetic-run-in-parent-marker",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(
+                ("title", "11"),
+                ("section", "78"),
+                ("subsection", "b"),
+                ("paragraph", "1"),
+            )
+        ),
+        payload=IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            label="1",
+            text="(1)(A) rewritten paragraph.",
+        ),
+    )
+    projections = []
+    outcome = _materialize_one(
+        op,
+        section.statutory_text,
+        before_section=section,
+        structural_projections=projections,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert "(b)(1)(A) rewritten paragraph." in materialized
+    assert "(b)(1) old paragraph." not in materialized
+    assert len(projections) == 1
+    assert projections[0].rule_id == US_DRY_RUN_PRESERVED_RUN_IN_PARENT_MARKER_RULE_ID
+    assert projections[0].preserved_prefix == "(b)"
+    assert projections[0].payload_marker == "(1)"
 
 
 def test_structural_subsection_replace_consumes_target_descendant_subtree() -> None:
