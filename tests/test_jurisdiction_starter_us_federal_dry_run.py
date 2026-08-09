@@ -75,6 +75,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_RESIDUAL_TARGET_ANCESTOR_ABSENT_IN_SOURCE_TREE_RULE_ID,
     US_DRY_RUN_RESIDUAL_TARGET_LEVEL_ABSENT_IN_SOURCE_TREE_RULE_ID,
     US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID,
+    US_DRY_RUN_RESIDUAL_HEADING_NOT_SECTION_REPRESENTABLE_RULE_ID,
     US_DRY_RUN_PRESERVED_RUN_IN_PARENT_MARKER_RULE_ID,
     US_DRY_RUN_SECTION_RENUMBER_VACATED_DESTINATION_RULE_ID,
     US_DRY_RUN_SECTION_AGREES_RULE_ID,
@@ -3645,6 +3646,60 @@ def test_real_title10_7306_nested_such_section_edits_replay() -> None:
     assert "/us/pl/113/66/dA/tX/stC/s1022/c/1/B" in row.op_id
     assert "/us/pl/113/66/dA/tX/stC/s1022/c/2" in row.op_id
     assert "/us/pl/113/66/dA/tX/stC/s1022/e/1" not in row.op_id
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_846_prefix_insert_composes_before_heading_gap() -> None:
+    """PL 113-66 §1704's adjacent quote boundary must preserve the anchor.
+
+    The first operation is serialized as ``</quotedText>”before “`` and was
+    previously misclassified as add-at-end, dropping ``The trial counsel`` and
+    leaving the later subsection-(b) insert after ``(c)``.  The typed phrase
+    patch now composes all three source operations in order.  PL 113-291's
+    heading-only change remains an explicit, strict-rejectable capability gap;
+    it is carried as a heading projection rather than guessed into body text.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:846"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_MISSING_SOURCE
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_HEADING_NOT_SECTION_REPRESENTABLE_RULE_ID
+    assert row.materialized_text.startswith(
+        "(a) Opportunity To Obtain Witnesses and Other Evidence.—The counsel"
+    )
+    assert row.materialized_text.find("(b) Defense Counsel Interview") < row.materialized_text.find(
+        "(c) Process"
+    )
+    assert "/us/pl/113/66/dA/tXVII/stA/s1704/1" in row.op_id
+    assert "/us/pl/113/66/dA/tXVII/stA/s1704/3" in row.op_id
+    heading = [
+        item for item in report.heading_projections if item.section_key == "10:846"
+    ]
+    assert len(heading) == 1
+    assert heading[0].old_text == "Defense Counsel"
+    assert heading[0].new_text == "Counsel for Accused"
 
 
 @pytest.mark.skipif(

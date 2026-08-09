@@ -1438,6 +1438,33 @@ def test_insert_before_word_anchor_places_payload_before_anchor():
     assert op.text_patch.replacement == "the Veterans Health Administration"
 
 
+def test_insert_before_word_anchor_without_markup_space_still_uses_phrase_patch():
+    # USLM's inline quotedText serialization can place the direction immediately
+    # after the closing quote (``</quotedText>\u201dbefore\u201c``).  That spacing is
+    # editorial XML surface, not a different legal construction: the typed
+    # insertion must still preserve the anchor and lower to a phrase patch.
+    body = (
+        '<section identifier="/us/pl/113/66/dA/tXVII/stA/s1704/1">'
+        '<num value="1">(1) </num><content>'
+        'Section 846 of title 10, United States Code is amended by '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>(a) Opportunity To Obtain Witnesses and Other Evidence.—'
+        '</quotedText>”before “<quotedText>The trial counsel</quotedText>”.'
+        '</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instr = report.instructions[0]
+    assert instr.action == "insert_after"
+    assert instr.witness_rule_id == RULE_INSERT_BEFORE
+    assert instr.finding is None
+    op = instr.operation
+    assert op is not None and op.text_patch is not None
+    assert op.text_patch.selector.match_text == "The trial counsel"
+    assert op.text_patch.replacement == (
+        "(a) Opportunity To Obtain Witnesses and Other Evidence.—The trial counsel"
+    )
+
+
 def test_join_insert_before_uses_insert_lead_boundary():
     # The boundary rule applies to (inserted text) + (anchor text), so attaching
     # punctuation on the inserted side stays attached and wordword still gets one

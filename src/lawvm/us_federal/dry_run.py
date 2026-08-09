@@ -72,6 +72,8 @@ from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.us_federal.amendatory import (
     DEFERRED_AMEND_TO_READ_FINDING_RULE_ID,
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
+    HEADING_REPLACE_FINDING_RULE_ID,
+    HEADING_STRIKE_FINDING_RULE_ID,
     RULE_INSERT_AFTER_SECTION_HEADING,
     RULE_INSERT_NODE_BEFORE,
     RULE_STRIKE_INSERT_TAIL,
@@ -126,6 +128,9 @@ from lawvm.us_federal.us_write_receipts import emit_us_op_receipt
 # so the scanner recognizes the nested marker without treating cross-references
 # such as ``section 761(a)`` as structural children.
 _BOUNDARY_MARKER_RE = re.compile(r"(?<![^\s)])\((?P<token>[0-9A-Za-z]+)\)")
+_HEADING_QUOTED_OPERAND_RE = re.compile(
+    r"[\"\u201c](?P<text>[^\"\u201c\u201d]{1,400})[\"\u201d]"
+)
 
 # --- Stable rule-id vocabulary (agreement / residual / refusal). --------------
 
@@ -170,6 +175,13 @@ US_DRY_RUN_RESIDUAL_MATCH_TEXT_NOT_FOUND_RULE_ID = "us_dry_run_residual_match_te
 # rather than fall back to an unscoped whole-section string replace.
 US_DRY_RUN_RESIDUAL_SUBSECTION_NODE_NOT_LOCATED_RULE_ID = (
     "us_dry_run_residual_subsection_target_node_not_located_in_before_section"
+)
+# A typed heading-only source finding explains the remaining difference, but the
+# section-text waist cannot safely mutate a heading without a heading-owned
+# operation carrier. Preserve the body and classify the exact heading projection
+# as a capability/source gap rather than billing the landed body edits as wrong.
+US_DRY_RUN_RESIDUAL_HEADING_NOT_SECTION_REPRESENTABLE_RULE_ID = (
+    "us_dry_run_residual_heading_not_section_representable"
 )
 # A compound amendment chain (insert+replace+renumber+repeal, source order) carried
 # ONE mid-chain op whose sub-section target could not be located against the running
@@ -713,6 +725,37 @@ def _norm_olrc_grammar_cleanup(text: str) -> str:
         "issue a certificate correcting such error",
     )
     return _norm_editorial(respaced)
+
+
+def _heading_projection_operands(raw_text: str) -> tuple[str, str] | None:
+    """Extract the two quoted operands from a typed heading finding witness."""
+    operands = tuple(
+        match.group("text")
+        for match in _HEADING_QUOTED_OPERAND_RE.finditer(raw_text)
+    )
+    if len(operands) < 2:
+        return None
+    return operands[0], operands[1]
+
+
+def _heading_projection_matches(
+    materialized: str,
+    oracle_text: str,
+    projections: Iterable[USDryRunHeadingProjection],
+) -> bool:
+    """Prove a mismatch is exactly a held-out heading projection.
+
+    The candidate substitution is made only from the quoted operands carried by
+    the typed heading finding, and is used for comparison classification—not to
+    mutate or authorize the materialized text.
+    """
+    for projection in projections:
+        if not projection.old_text or projection.old_text not in materialized:
+            continue
+        projected = materialized.replace(projection.old_text, projection.new_text, 1)
+        if _norm_editorial(projected) == _norm_editorial(oracle_text):
+            return True
+    return False
 
 
 _SECTION_REFERENCE_REKEY_RE = re.compile(
@@ -1760,6 +1803,36 @@ class USDryRunStructuralProjection:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class USDryRunHeadingProjection:
+    """One typed heading-only finding carried to the comparison surface.
+
+    The lowerer deliberately withholds heading-only surgery from the body-text
+    operation waist.  This witness keeps the source finding and its exact quoted
+    operands visible, and lets the row classifier distinguish that capability gap
+    from a wrong materialization of the body operations that did land.
+    """
+
+    section_key: str
+    source_instruction_id: str
+    source_rule_id: str
+    old_text: str
+    new_text: str
+    raw_text: str
+    family: str = "heading_projection"
+
+    def to_jsonable(self) -> dict[str, Any]:
+        return {
+            "section_key": self.section_key,
+            "source_instruction_id": self.source_instruction_id,
+            "source_rule_id": self.source_rule_id,
+            "old_text": self.old_text,
+            "new_text": self.new_text,
+            "raw_text": self.raw_text,
+            "family": self.family,
+        }
+
+
 @dataclass(frozen=True)
 class USDryRunReport:
     """Section-level dry-run report for one (before-edition, PL window) pair.
@@ -1801,6 +1874,9 @@ class USDryRunReport:
     text_anchor_recoveries: tuple[USDryRunTextAnchorRecovery, ...] = ()
     # Source-owned run-in marker projections used by child structural replaces.
     structural_projections: tuple[USDryRunStructuralProjection, ...] = ()
+    # Typed heading-only findings held out by the body-text waist.  These are
+    # comparison witnesses only; they never authorize heading mutation.
+    heading_projections: tuple[USDryRunHeadingProjection, ...] = ()
     # task #105: same-moment cross-act conflict findings from the unified ordering
     # kernel. A blocking ``CompileAdjudication`` (kind
     # ``us_same_moment_cross_act_incompatible_payload_ambiguous``) is emitted
@@ -2229,6 +2305,7 @@ class USDryRunReport:
             "migration_observation_count": len(self.migration_observations),
             "text_anchor_recovery_count": len(self.text_anchor_recoveries),
             "structural_projection_count": len(self.structural_projections),
+            "heading_projection_count": len(self.heading_projections),
             "lowering_sentence_strike_sections": list(
                 self.lowering_sentence_strike_sections
             ),
@@ -2268,6 +2345,9 @@ class USDryRunReport:
         ]
         payload["structural_projections"] = [
             projection.to_jsonable() for projection in self.structural_projections
+        ]
+        payload["heading_projections"] = [
+            projection.to_jsonable() for projection in self.heading_projections
         ]
         payload["same_moment_findings"] = [
             {
@@ -2696,6 +2776,64 @@ def _index_section_payload_nodes(
             continue
         seen.add(key)
         _index_node_text(node.text, (), node_overrides, as_root=False)
+
+
+def _refresh_structural_text_patch_index(
+    operation: LegalOperation,
+    materialized: str,
+    node_overrides: NodeOverrides | None,
+) -> None:
+    """Expose typed structural markers introduced by a section text patch.
+
+    Some USLM amendments encode a new subsection heading as a phrase insertion
+    before the section's first unlabelled sentence.  The resulting TEXT_PATCH is
+    authoritative; this helper only updates the running node index so a following
+    typed operation such as ``insert after subsection (a)`` can resolve the node
+    that the preceding patch just introduced.  It never creates an operation or
+    chooses a target from raw prose.
+    """
+    if node_overrides is None or not materialized:
+        return
+    if operation.target.leaf_kind() != "section":
+        return
+    patch = operation.text_patch
+    if patch is None or patch.kind is not TextPatchKindEnum.REPLACE:
+        return
+    replacement = (patch.replacement or "").lstrip()
+    if not replacement:
+        return
+    scan_surface = (
+        replacement.replace('"', " ")
+        .replace("“", " ")
+        .replace("”", " ")
+        .replace("‘", " ")
+        .replace("’", " ")
+    )
+    if _BOUNDARY_MARKER_RE.match(scan_surface) is None:
+        return
+    # ``materialized`` is the typed patch result.  Indexing it is bookkeeping for
+    # later typed target resolution, not semantic re-derivation from a lossy
+    # representation (§1.12).  Use the typed USC section splitter when the
+    # address supplies a title/section so same-level labels such as ``(a)`` and
+    # ``(c)`` remain siblings; the generic marker index deliberately treats an
+    # ambiguous ``(c)`` as unresolved without that section context.
+    title_labels = tuple(
+        label for kind, label in operation.target.path if kind == "title"
+    )
+    section_number = _section_target_number(operation.target)
+    if (
+        len(title_labels) == 1
+        and title_labels[0].isdigit()
+        and section_number is not None
+    ):
+        _index_section_payload_nodes(
+            materialized,
+            title=int(title_labels[0]),
+            section_number=section_number,
+            node_overrides=node_overrides,
+        )
+    else:
+        _index_node_text(materialized, (), node_overrides, as_root=False)
 
 
 NodeOverrides = dict[tuple[tuple[str, str], ...], str]
@@ -4276,6 +4414,9 @@ def _materialize_one(
                         ),
                         target_address=str(operation.target),
                     )
+                _refresh_structural_text_patch_index(
+                    operation, materialized, node_overrides
+                )
                 return (materialized, "", "")
         materialized = _apply_text_patch_with_tail_dispatch(
             operation,
@@ -4293,6 +4434,7 @@ def _materialize_one(
             return _refuse_absent_text_target(
                 operation, absent_kind="through end anchor", absent_text=end_match
             )
+        _refresh_structural_text_patch_index(operation, materialized, node_overrides)
         return (materialized, "", "")
 
     if (
@@ -5136,6 +5278,7 @@ def build_us_dry_run(
     migration_observations: list[USDryRunMigrationObservation] = []
     text_anchor_recoveries: list[USDryRunTextAnchorRecovery] = []
     structural_projections: list[USDryRunStructuralProjection] = []
+    heading_projections: list[USDryRunHeadingProjection] = []
     claimed_sections: set[str] = set()
 
     # Phase 1: lower each Public Law, then route every op to its section's
@@ -5211,6 +5354,23 @@ def build_us_dry_run(
             if ta is None:
                 continue
             fkey = _section_key_from_address(ta)
+            if f.rule_id in (
+                HEADING_STRIKE_FINDING_RULE_ID,
+                HEADING_REPLACE_FINDING_RULE_ID,
+            ):
+                operands = _heading_projection_operands(f.raw_text)
+                if fkey is not None and operands is not None:
+                    heading_projections.append(
+                        USDryRunHeadingProjection(
+                            section_key=f"{fkey[0]}:{fkey[1]}",
+                            source_instruction_id=f.instruction_id,
+                            source_rule_id=f.rule_id,
+                            old_text=operands[0],
+                            new_text=operands[1],
+                            raw_text=f.raw_text,
+                        )
+                    )
+                continue
             if f.rule_id in (
                 SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
                 SENTENCE_STRIKE_FINDING_RULE_ID,
@@ -5774,6 +5934,36 @@ def build_us_dry_run(
                     oracle_changed=oracle_changed_here,
                 )
             )
+        elif _heading_projection_matches(
+            materialized,
+            oracle_text,
+            tuple(
+                projection
+                for projection in heading_projections
+                if projection.section_key == section_key
+            ),
+        ):
+            # A typed heading-only source finding explains the exact remaining
+            # delta.  The body-text waist intentionally held that operation out;
+            # classify the capability gap as missing_source and preserve every
+            # source-faithful body edit rather than inventing a heading mutation.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_HEADING_NOT_SECTION_REPRESENTABLE_RULE_ID,
+                    disposition=DISPOSITION_MISSING_SOURCE,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
         elif _has_source_truncated_clause_payload(materialized, oracle_text):
             # The source XML supplied a truncated structural redesignation payload
             # (e.g., a clause introduced as "(i) any member"); our materialization
@@ -6110,6 +6300,7 @@ def build_us_dry_run(
         migration_observations=tuple(migration_observations),
         text_anchor_recoveries=tuple(text_anchor_recoveries),
         structural_projections=tuple(structural_projections),
+        heading_projections=tuple(heading_projections),
         same_moment_findings=same_moment_findings,
         lowering_deferred_sections=tuple(
             sorted(f"{title}:{s}" for s in lowering_deferred_sections)

@@ -3015,8 +3015,13 @@ _PUNCTUATION_WORD_MAP: dict[str, str] = {
 _INSERT_WORD_ANCHOR_DIRECTION_RE = compile_classifier_regex(
     r"inserting\s+["
     "\"\u201c\u201d"
-    r"][^\"\u201d]{0,400}[\"\u201d]\s+"
-    r"(?P<where>before|after)\s+"
+    r"][^\"\u201d]{0,400}[\"\u201d]\s*"
+    # The closing/opening quote may be the text boundary of adjacent USLM
+    # ``<quotedText>`` elements, so publisher serialization can omit the
+    # presentational spaces around the direction word.  ``\s*`` is safe here:
+    # the typed quoted operands still have to be extracted and matched before
+    # the lowerer emits replay authority.
+    r"(?P<where>before|after)\s*"
     r"[\"\u201c][^\"\u201d]{0,400}[\"\u201d]",
     re.IGNORECASE,
     classifier_id="us.amendatory.insert_word_anchor_direction_re",
@@ -3703,7 +3708,18 @@ def _classify_action(actions: list[str], raw_text: str) -> str:
         or "substitute" in has
         or "substituting" in lowered
     )
-    has_anchor = " after " in lowered or " before " in lowered
+    # USLM may serialize adjacent quoted operands without a literal space at the
+    # quote boundary (``\u201d before`` becomes ``\u201d before`` in ordinary prose, but
+    # ``\u201d before`` can arrive as ``\u201dbefore`` when the closing quote belongs to
+    # the ``<quotedText>`` element).  The typed insert-word recognizer owns the
+    # direction/operand proof; use it as the classifier prefilter so a phrase
+    # insertion is not misrouted to the generic add-at-end family merely because
+    # publisher markup elided that presentational space.
+    has_anchor = (
+        " after " in lowered
+        or " before " in lowered
+        or _INSERT_WORD_ANCHOR_DIRECTION_RE.search(raw_text) is not None
+    )
     # Strike-and-insert has priority over redesignate when BOTH verbs are present
     # in the raw_text: a subsection that says "as so redesignated, by striking X
     # and inserting Y" is a strike_insert follow-on on a redesigned subsection,
