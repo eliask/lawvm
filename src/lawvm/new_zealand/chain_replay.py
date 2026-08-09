@@ -1913,6 +1913,8 @@ def _cached_section_similarity_cleaned(
     lhs: str,
     rhs: str,
     cache: dict[tuple[str, str], float] | None,
+    *,
+    score_cutoff: float | None = None,
 ) -> float:
     """Memoized :func:`section_similarity_cleaned` over already-cleaned strings.
 
@@ -1927,7 +1929,9 @@ def _cached_section_similarity_cleaned(
     """
 
     if cache is None:
-        return section_similarity_cleaned(lhs, rhs)
+        if score_cutoff is None:
+            return section_similarity_cleaned(lhs, rhs)
+        return section_similarity_cleaned(lhs, rhs, score_cutoff=score_cutoff)
     # Equality is the dominant cache-hit case on carry-forward versions.  Check
     # it before forming/hashing the tuple key: the exact score is 1.0, so this
     # is equivalent to the shared similarity kernel without a dict lookup.
@@ -1937,8 +1941,16 @@ def _cached_section_similarity_cleaned(
     cached = cache.get(key)
     if cached is not None:
         return cached
-    score = section_similarity_cleaned(lhs, rhs)
-    cache[key] = score
+    if score_cutoff is None:
+        score = section_similarity_cleaned(lhs, rhs)
+    else:
+        score = section_similarity_cleaned(lhs, rhs, score_cutoff=score_cutoff)
+    # A cutoff can turn an unknown below-threshold ratio into 0.0.  Do not
+    # memoize that sentinel as an exact score: a later max may use a lower
+    # cutoff and needs the real ratio.  Scores meeting the cutoff are exact;
+    # calls without a cutoff are exact by definition.
+    if score_cutoff is None or score >= score_cutoff:
+        cache[key] = score
     return score
 
 
@@ -1962,7 +1974,20 @@ def _cached_best_section_similarity_cleaned(
     best = -1.0
     for lhs in cleaned_replay:
         for rhs in cleaned_oracle:
-            score = _cached_section_similarity_cleaned(lhs, rhs, cache)
+            lhs_len = len(lhs)
+            rhs_len = len(rhs)
+            if lhs_len and rhs_len:
+                shorter = lhs_len if lhs_len < rhs_len else rhs_len
+                length_bound = (2.0 * shorter) / (lhs_len + rhs_len)
+                if length_bound < best:
+                    continue
+            cutoff = best if best > 0.0 else None
+            score = _cached_section_similarity_cleaned(
+                lhs,
+                rhs,
+                cache,
+                score_cutoff=cutoff,
+            )
             if score > best:
                 best = score
                 if best >= 1.0:

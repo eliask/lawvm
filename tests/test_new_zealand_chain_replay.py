@@ -401,6 +401,50 @@ def test_cached_section_similarity_short_circuits_exact_text(
     assert calls == 1
 
 
+def test_cached_best_similarity_prunes_without_caching_cutoff_sentinel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, str, float | None]] = []
+    original = chain_replay_module.section_similarity_cleaned
+
+    def record(
+        lhs: str,
+        rhs: str,
+        *,
+        score_cutoff: float | None = None,
+    ) -> float:
+        calls.append((lhs, rhs, score_cutoff))
+        return original(lhs, rhs, score_cutoff=score_cutoff)
+
+    monkeypatch.setattr(chain_replay_module, "section_similarity_cleaned", record)
+    cache: dict[tuple[str, str], float] = {}
+
+    # The first pair establishes a high best score.  The second pair is too
+    # long to beat it and must be skipped before the ratio call.  The final
+    # pair is below the cutoff; its 0.0 sentinel must not poison the exact
+    # ratio cache when the same pair is later scored without a cutoff.
+    got = chain_replay_module._cached_best_section_similarity_cleaned(
+        ["abcdefghij", "same"],
+        ["abcdefghik", "same"],
+        cache,
+    )
+    assert got == 1.0
+    assert ("abcdefghij", "abcdefghik", None) in calls
+    assert ("same", "same", None) not in calls
+
+    cache.clear()
+    assert _cached_section_similarity_cleaned(
+        "abcdefghij",
+        "abcdefghik",
+        cache,
+        score_cutoff=0.99,
+    ) == 0.0
+    assert ("abcdefghij", "abcdefghik") not in cache
+    exact = _cached_section_similarity_cleaned("abcdefghij", "abcdefghik", cache)
+    assert exact == original("abcdefghij", "abcdefghik")
+    assert cache[("abcdefghij", "abcdefghik")] == exact
+
+
 def test_similarity_point_reuses_oracle_path_index(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
