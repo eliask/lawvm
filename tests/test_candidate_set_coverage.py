@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+from typing import Any, cast
+
 import pytest
 
 from lawvm.core.candidate_set_coverage import (
@@ -28,6 +31,19 @@ def _coverage(
         missing_candidate_count=0,
         selected_candidate_ids=selected_candidate_ids,
     )
+
+
+def test_candidate_set_rejects_untyped_direct_metadata() -> None:
+    coverage = _coverage()
+
+    with pytest.raises(TypeError, match="scope_id.*string"):
+        replace(coverage, scope_id=cast(Any, 1))
+    with pytest.raises(TypeError, match="candidate_ids.*strings"):
+        replace(coverage, candidate_ids=cast(Any, ("candidate-1", 1)))
+    with pytest.raises(TypeError, match="blocker_families.*tuple"):
+        replace(coverage, blocker_families=cast(Any, ["candidate_set_gap"]))
+    with pytest.raises(TypeError, match="blocker_counts.*keys.*strings"):
+        replace(coverage, blocker_counts=cast(Any, {1: 1}))
 
 
 def test_candidate_set_rejects_selected_id_without_enumerated_owner() -> None:

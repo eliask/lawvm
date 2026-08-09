@@ -277,7 +277,9 @@ def _candidate_set_report_row(row: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _required_string(field_name: str, value: Any) -> str:
-    text = str(value or "").strip()
+    if not isinstance(value, str):
+        raise TypeError(f"CandidateSetCoverage.{field_name} must be a string")
+    text = value.strip()
     if not text:
         raise ValueError(f"CandidateSetCoverage.{field_name} is required")
     return text
@@ -292,8 +294,10 @@ def _require_nonnegative_int(field_name: str, value: Any) -> None:
 
 def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     if isinstance(values, str) or not isinstance(values, tuple):
-        raise ValueError(f"CandidateSetCoverage.{field_name} must be a tuple")
-    return tuple(str(value) for value in values if str(value))
+        raise TypeError(f"CandidateSetCoverage.{field_name} must be a tuple of strings")
+    if not all(isinstance(value, str) for value in values):
+        raise TypeError(f"CandidateSetCoverage.{field_name} must contain strings")
+    return values
 
 
 def _int_mapping(field_name: str, value: Any) -> Mapping[str, int]:
@@ -301,11 +305,13 @@ def _int_mapping(field_name: str, value: Any) -> Mapping[str, int]:
         raise ValueError(f"CandidateSetCoverage.{field_name} must be a mapping")
     normalized: dict[str, int] = {}
     for key, count in value.items():
+        if not isinstance(key, str):
+            raise TypeError(f"CandidateSetCoverage.{field_name} keys must be strings")
         if not isinstance(count, int) or isinstance(count, bool):
             raise ValueError(f"CandidateSetCoverage.{field_name} values must be integers")
         if count < 0:
             raise ValueError(f"CandidateSetCoverage.{field_name} values must be non-negative")
-        normalized[str(key)] = count
+        normalized[key] = count
     return freeze_mapping(normalized)
 
 
