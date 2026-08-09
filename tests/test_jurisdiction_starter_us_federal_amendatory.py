@@ -42,6 +42,7 @@ from lawvm.us_federal.amendatory import (
     RULE_RELATIVE_SIBLING_TITLE_SCOPE,
     RULE_EXPLICIT_SUBUNIT_TARGET_LIST,
     RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING,
+    PRIOR_SIBLING_TARGET_AMBIGUOUS_FINDING_RULE_ID,
     RULE_INSERT_AFTER,
     RULE_INSERT_AFTER_QUOTED_CONTENT,
     RULE_INSERT_BEFORE,
@@ -419,6 +420,43 @@ def test_prior_sibling_recovery_does_not_scan_quoted_payload_for_scope() -> None
     assert RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING in recovered.operation.provenance_tags
     assert recovered.finding is not None
     assert recovered.finding.rule_id == RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING
+
+
+def test_nested_prior_sibling_scope_conflict_stays_unresolved() -> None:
+    # NEGATIVE: direct nested-sibling recovery must not let XML order choose a
+    # target when the preceding children name different sections.  The alias is
+    # conserved as the typed ambiguity finding instead of widening to either
+    # sibling's address.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<subsection identifier="/us/pl/116/900/s1/a" role="instruction">'
+        '<num value="a">(a) </num>'
+        '<paragraph identifier="/us/pl/116/900/s1/a/1" role="instruction">'
+        '<num value="1">(1) </num><content><ref href="/us/usc/t10/s100">Section 100 of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> “<quotedText>old ten</quotedText>”.'
+        '</content></paragraph>'
+        '<paragraph identifier="/us/pl/116/900/s1/a/2" role="instruction">'
+        '<num value="2">(2) </num><content><ref href="/us/usc/t11/s100">Section 100 of title 11, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> “<quotedText>old eleven</quotedText>”.'
+        '</content></paragraph>'
+        '<paragraph identifier="/us/pl/116/900/s1/a/3" role="instruction">'
+        '<num value="3">(3) </num><content>Such section is further amended by '
+        '<amendingAction type="delete">striking</amendingAction> “<quotedText>old alias</quotedText>”.'
+        '</content></paragraph>'
+        '</subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    ambiguous = next(
+        instruction
+        for instruction in report.instructions
+        if instruction.instruction_id.endswith("/s1/a/3")
+    )
+    assert ambiguous.target_address is None
+    assert ambiguous.operation is None
+    assert ambiguous.finding is not None
+    assert ambiguous.finding.rule_id == PRIOR_SIBLING_TARGET_AMBIGUOUS_FINDING_RULE_ID
 
 
 def test_quoted_anchor_is_not_a_direct_target_scope_negative() -> None:
@@ -876,6 +914,39 @@ def test_explicit_singular_subunit_scope_accepts_named_parent_section() -> None:
     assert instr.target_address == expected
     assert instr.operation is not None
     assert instr.operation.action is StructuralAction.REPLACE
+    assert instr.operation.target == expected
+    assert RULE_EXPLICIT_SUBUNIT_SCOPE in instr.operation.provenance_tags
+
+
+def test_explicit_singular_subunit_scope_accepts_compact_parent_chain() -> None:
+    # PL 113-66 §503(a)(1) names ``Subparagraph (A) of section 638a(b)(2)``.
+    # The compact parenthesized citation is a typed subsection/paragraph chain,
+    # not a flat section label; preserve the final subparagraph target so the
+    # bounded replacement cannot leave the old tail in its parent paragraph.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>(1) </num>'
+        "<content>"
+        'Subparagraph (A) of <ref href="/us/usc/t10/s638a">section 638a(b)(2) of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction> by striking '
+        '“<quotedText>would be subject to</quotedText>” and all that follows through '
+        '“<quotedText>two or more times)</quotedText>” and inserting '
+        '“<quotedText>have failed of selection for promotion at least one time</quotedText>”.'
+        "</content></section>"
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    assert len(report.instructions) == 1
+    instr = report.instructions[0]
+    expected = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "638a"),
+            ("subsection", "b"),
+            ("paragraph", "2"),
+            ("subparagraph", "a"),
+        )
+    )
+    assert instr.target_address == expected
+    assert instr.operation is not None
     assert instr.operation.target == expected
     assert RULE_EXPLICIT_SUBUNIT_SCOPE in instr.operation.provenance_tags
 

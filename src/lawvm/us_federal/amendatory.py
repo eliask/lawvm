@@ -2341,18 +2341,26 @@ def _parse_explicit_subunit_scope(raw_text: str) -> _ExplicitSubunitScope | None
     # only as the terminal parent phrase; an alias in any other position remains
     # unresolved rather than widening the scope.
     parent_section: str | None = None
+    compact_parent_segments: tuple[tuple[str, str], ...] = ()
     if parts_list and parts_list[-1].strip() == "such section":
         parts_list.pop()
         if not parts_list:
             return None
     elif parts_list and parts_list[-1].strip().startswith("section "):
-        section_fields = parts_list.pop().strip().split()
-        if (
-            len(section_fields) != 2
-            or not re.fullmatch(r"[0-9A-Za-z]+", section_fields[1])
-        ):
+        section_text = parts_list.pop().strip()
+        section_match = re.fullmatch(
+            r"section\s+(?P<section>[0-9A-Za-z]+)"
+            r"(?P<segments>(?:\([0-9A-Za-z]+\))*)",
+            section_text,
+            flags=re.IGNORECASE,
+        )
+        if section_match is None:
             return None
-        parent_section = section_fields[1]
+        parent_section = section_match.group("section")
+        compact_labels = _SEGMENT_RE.findall(section_match.group("segments"))
+        compact_parent_segments = tuple(
+            _type_usc_segment_chain(compact_labels, start_frontier=-1)
+        )
         if not parts_list:
             return None
     if any(part.strip() == "such section" for part in parts_list):
@@ -2378,7 +2386,7 @@ def _parse_explicit_subunit_scope(raw_text: str) -> _ExplicitSubunitScope | None
         pieces_list.append((kind, label_token[1:-1]))
     pieces = tuple(pieces_list)
 
-    ordered = tuple(reversed(pieces))
+    ordered = (*compact_parent_segments, *tuple(reversed(pieces)))
     levels = tuple(_USC_LEVELS.index(kind) for kind, _ in ordered)
     if any(
         previous >= current
@@ -2416,16 +2424,31 @@ def _refine_with_explicit_subunit_scope(
             return address, False
 
     path = list(address.path)
-    frontier = -1
-    for kind, label in path:
-        if kind in _USC_LEVELS:
-            frontier = _USC_LEVELS.index(kind)
+    existing_start = next(
+        (index for index, (kind, _label) in enumerate(path) if kind in _USC_LEVELS),
+        len(path),
+    )
+    existing = path[existing_start:]
+    frontier = _USC_LEVELS.index(existing[-1][0]) if existing else -1
+    existing_index = 0
     changed = False
     for kind, label in scope.segments:
         level = _USC_LEVELS.index(kind)
-        if path and path[-1] == (kind, label):
+        if existing_index < len(existing) and existing[existing_index] == (
+            kind,
+            label,
+        ):
+            existing_index += 1
             frontier = level
             continue
+        if (
+            existing_index < len(existing)
+            and existing[existing_index][0] == kind
+            and existing[existing_index][1] != label
+        ):
+            # A same-level, different-label scope conflicts with the already
+            # resolved target; never overwrite the inherited node.
+            return address, False
         if level <= frontier:
             # A same-level, different-label scope conflicts with the already
             # resolved target; never overwrite the inherited node.
@@ -9278,13 +9301,13 @@ def _prior_sibling_target_resolution(
 ) -> _PriorSiblingTargetResolution:
     """Resolve ``Such section`` from a unique prior amendatory sibling.
 
-    The USLM source sometimes puts an explicit USC reference on one top-level
-    amendatory subsection and then opens the next subsection with ``Such section
-    is further amended``.  The latter is a legal reference to the immediately
-    preceding subject, not a license to search the live USC tree.  We therefore
-    collect only the outermost amendatory branches in source order and admit the
-    recovery when every prior explicit branch names exactly one address.  Conflicting
-    prior addresses remain an ambiguity finding; no address is selected by order.
+    The USLM source sometimes puts an explicit USC reference on one amendatory
+    sibling and then opens the next sibling with ``Such section is further
+    amended``.  The latter is a legal reference to the immediately preceding
+    subject, not a license to search the live USC tree.  This occurs both between
+    top-level subsections and between nested paragraphs in one amendatory branch.
+    Admit recovery only when the relevant prior sibling set proves exactly one
+    address; conflicting prior addresses remain an ambiguity finding.
     """
     parent_of: dict[ET.Element, ET.Element | None] = {section: None}
     for parent in section.iter():
@@ -9299,6 +9322,60 @@ def _prior_sibling_target_resolution(
                 branch = current
             current = parent_of.get(current)
         return branch
+
+    def _resolve_candidates(
+        prior_units: list[ET.Element],
+    ) -> _PriorSiblingTargetResolution:
+        candidates: list[LegalAddress] = []
+        for prior in prior_units:
+            target = _unit_own_target(
+                prior,
+                exclude=_amendatory_unit_children(prior),
+            )
+            if target is not None and target not in candidates:
+                candidates.append(target)
+        if len(candidates) == 1:
+            return _PriorSiblingTargetResolution(
+                target=candidates[0],
+                candidate_targets=tuple(candidates),
+            )
+        if len(candidates) > 1:
+            return _PriorSiblingTargetResolution(
+                candidate_targets=tuple(candidates),
+                ambiguous=True,
+            )
+        return _PriorSiblingTargetResolution()
+
+    # Nested amendatory children can carry the alias in their own prose while
+    # their enclosing unit's chapeau contains no target text.  Resolve against
+    # direct prior siblings under that same source parent first; this is the
+    # narrowest source-owned scope and avoids broadening to unrelated branches.
+    unit_head = _shallow_text(
+        unit,
+        exclude=_amendatory_unit_children(unit),
+    )
+    if _SUCH_SECTION_TARGET_RE.search(unit_head) is not None:
+        direct_parent = parent_of.get(unit)
+        if direct_parent is not None:
+            siblings = [
+                child
+                for child in direct_parent
+                if _localname(child.tag) in _UNIT_TAGS
+                and _amending_actions(child)
+            ]
+            try:
+                sibling_index = siblings.index(unit)
+            except ValueError:
+                sibling_index = -1
+            if sibling_index > 0:
+                direct_resolution = _resolve_candidates(
+                    siblings[:sibling_index]
+                )
+                if (
+                    direct_resolution.target is not None
+                    or direct_resolution.ambiguous
+                ):
+                    return direct_resolution
 
     branch = _outermost_branch(unit)
     if branch is None:
@@ -9321,25 +9398,7 @@ def _prior_sibling_target_resolution(
     except ValueError:
         return _PriorSiblingTargetResolution()
 
-    candidates: list[LegalAddress] = []
-    for prior in branches[:branch_index]:
-        target = _unit_own_target(
-            prior,
-            exclude=_amendatory_unit_children(prior),
-        )
-        if target is not None and target not in candidates:
-            candidates.append(target)
-    if len(candidates) == 1:
-        return _PriorSiblingTargetResolution(
-            target=candidates[0],
-            candidate_targets=tuple(candidates),
-        )
-    if len(candidates) > 1:
-        return _PriorSiblingTargetResolution(
-            candidate_targets=tuple(candidates),
-            ambiguous=True,
-        )
-    return _PriorSiblingTargetResolution()
+    return _resolve_candidates(branches[:branch_index])
 
 
 # A unit head "Section X(...) is amended" / "Section X(...) of such title is

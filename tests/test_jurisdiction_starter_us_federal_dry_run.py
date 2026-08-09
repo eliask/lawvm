@@ -41,6 +41,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_END_PUNCT,
     RULE_EXPLICIT_SUBUNIT_SCOPE,
     RULE_RELATIVE_SIBLING_TITLE_SCOPE,
+    RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING,
     RULE_STRIKE_INSERT_CONTEXTUAL,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
     SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
@@ -2993,6 +2994,83 @@ def test_real_title10_437_bare_insert_preserves_through_tail_replacement() -> No
     row = {item.section_key: item for item in report.rows}["10:437"]
     assert row.disposition == DISPOSITION_ORACLE_SUSPECT
     assert "(b) Current Information.—The Secretary of Defense shall ensure" in row.materialized_text
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_638a_nested_such_section_scope_replays_both_subparagraphs() -> None:
+    # PL 113-66 §503(a)(2) says ``Subparagraph (B) of such section`` inside the
+    # same amendatory branch whose prior sibling explicitly targets §638a(b)(2).
+    # The source-owned direct-sibling recovery and compact §638a(b)(2) scope keep
+    # both child replacements inside their named subparagraphs.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+        pl11366 = read_plaw(archive, 113, 66)
+    finally:
+        archive.close()
+
+    assert pl11366 is not None
+    lowered = lower_plaw_amendatory(
+        pl11366,
+        statute_id="PL 113-66",
+        enacted="2013-12-26",
+        proof_title="10",
+    )
+    a1 = next(
+        item for item in lowered.instructions if item.instruction_id.endswith("/s503/a/1")
+    )
+    a2 = next(
+        item for item in lowered.instructions if item.instruction_id.endswith("/s503/a/2")
+    )
+    expected_a1 = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "638a"),
+            ("subsection", "b"),
+            ("paragraph", "2"),
+            ("subparagraph", "a"),
+        )
+    )
+    expected_a2 = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "638a"),
+            ("subsection", "b"),
+            ("paragraph", "2"),
+            ("subparagraph", "b"),
+        )
+    )
+    assert a1.target_address == expected_a1
+    assert a2.target_address == expected_a2
+    assert a1.operation is not None
+    assert a2.operation is not None
+    assert a1.operation.target == expected_a1
+    assert a2.operation.target == expected_a2
+    assert RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING in a2.operation.provenance_tags
+    assert a2.finding is not None
+    assert a2.finding.rule_id == RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING
+
+    row = {item.section_key: item for item in report.rows}["10:638a"]
+    assert row.row_status == USDryRunRowStatus.AGREE
+    assert row.disposition == ""
+    assert "/us/pl/113/66/dA/tV/stA/s503/a/2" in row.op_id
 
 
 @pytest.mark.skipif(
