@@ -122,6 +122,13 @@ __all__ = [
     "REPLAY_AUTHORIZATION_PROOF_OBSERVED_FINDING_CODE",
     "no_op_execution_authorization",
     "read_op_execution_authorization",
+    "PhaseLocalAdmissionMode",
+    "PhaseLocalAdmissionRequest",
+    "PhaseLocalAdmissionDecision",
+    "PhaseLocalAdmissionValidator",
+    "no_phase_local_admission",
+    "PHASE_LOCAL_ADMISSION_OBSERVED_FINDING_CODE",
+    "PHASE_LOCAL_ADMISSION_REQUIRED_FINDING_CODE",
     "OccupancyResolver",
     "OccupancyMode",
     "OCCUPANCY_TRANSITION_OBSERVED_FINDING_CODE",
@@ -393,6 +400,72 @@ def no_op_provenance(_op: LegalOperation) -> Optional[OpAcceptance]:
 State = TypeVar("State")
 
 ValidatorState = TypeVar("ValidatorState", contravariant=True)
+
+
+PhaseLocalAdmissionMode = Literal["off", "observe", "block"]
+
+PHASE_LOCAL_ADMISSION_OBSERVED_FINDING_CODE = (
+    "APPLY.PHASE_LOCAL_ADMISSION_OBSERVED"
+)
+PHASE_LOCAL_ADMISSION_REQUIRED_FINDING_CODE = (
+    "APPLY.PHASE_LOCAL_ADMISSION_REQUIRED"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class PhaseLocalAdmissionRequest(Generic[State]):
+    """Ephemeral exact-subject, exact-state request presented to a validator.
+
+    The seam creates this after the immutable candidate and mutation-boundary
+    proof exist. It is never serialized or carried by the operation. A validator
+    must return this exact request object in its decision, so a decision for one
+    op/state transition cannot become a portable capability for another.
+    """
+
+    op: LegalOperation
+    before_state: State
+    candidate_state: State
+    authorization_assessment: ExecutionAuthorization | None
+    mutation_boundary_status: Literal[
+        "not_applicable", "proved", "violated", "uncheckable"
+    ]
+    mutation_boundary_proof: PerOpMutationBoundaryAudit | CharSpanBoundaryVerdict | None
+
+
+@dataclass(frozen=True, slots=True)
+class PhaseLocalAdmissionDecision(Generic[State]):
+    """One validator's decision for exactly one active apply request."""
+
+    request: PhaseLocalAdmissionRequest[State]
+    admitted: bool
+    rule_id: str
+    reason_code: str
+    required_proofs: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.rule_id.strip():
+            raise ValueError("phase-local admission decision requires a rule_id")
+        if not self.reason_code.strip():
+            raise ValueError("phase-local admission decision requires a reason_code")
+        if not self.admitted and not self.required_proofs:
+            raise ValueError(
+                "rejected phase-local admission requires missing required_proofs"
+            )
+        if any(not proof.strip() for proof in self.required_proofs):
+            raise ValueError("phase-local admission required proofs must be non-empty")
+
+
+PhaseLocalAdmissionValidator = Callable[
+    [PhaseLocalAdmissionRequest[State]],
+    Optional[PhaseLocalAdmissionDecision[State]],
+]
+
+
+def no_phase_local_admission(
+    _request: PhaseLocalAdmissionRequest[State],
+) -> Optional[PhaseLocalAdmissionDecision[State]]:
+    """Honest compatibility default: no exact-state admission owner is wired."""
+    return None
 
 
 class RecoveryAllowanceValidator(Protocol[ValidatorState]):
@@ -671,6 +744,14 @@ class ApplyProfile(Generic[State]):
     * ``receipt_totality_mode`` — whether a broken landed-write↔receipt
       bijection is observed or blocks and rolls back the candidate. Defaults to
       ``"block"`` for every receipt-emitting profile.
+    * ``phase_local_admission_validator`` — exact-operation, exact-state
+      validator invoked after the candidate and boundary proof exist. Its
+      decision is bound to the ephemeral request object and cannot be carried as
+      a portable permit.
+    * ``phase_local_admission_mode`` — ``off``/``observe``/``block`` disposition
+      for a missing, stale, or negative phase-local decision. Existing profiles
+      remain explicitly migratable; a profile may claim enforced admission only
+      in ``block`` mode.
     * ``emit_coverage`` — whether to synthesize the additive per-op
       :class:`CoverageDelta`. Default ``True``.
     * ``renumber_migration_rule_ids`` — the named migration rule that explains a
@@ -712,6 +793,10 @@ class ApplyProfile(Generic[State]):
     #: :func:`no_op_execution_authorization` (no op carries a proof today — the
     #: honest ~100% firewall-hole default). Universal: all 6 profiles inherit it.
     authorization_resolver: AuthorizationResolver = no_op_execution_authorization
+    phase_local_admission_validator: PhaseLocalAdmissionValidator[State] = (
+        no_phase_local_admission
+    )
+    phase_local_admission_mode: PhaseLocalAdmissionMode = "off"
     #: LS-03 occupancy-transition OBSERVE gate resolver. Answers ``(op,
     #: before_state, after_state) -> OccupancyClass | None``: the CURRENT
     #: (before) occupancy of the slot the op targets, or ``None`` when the
@@ -769,7 +854,7 @@ AuthorizationAssessmentStatus = Literal[
     "not_applicable", "positive_assessment", "missing_or_nonpositive_assessment"
 ]
 PhaseLocalAdmissionStatus = Literal[
-    "not_applicable", "not_evaluated", "rejected_by_invariant_gate"
+    "not_applicable", "not_evaluated", "admitted", "rejected"
 ]
 OccupancyAccountStatus = Literal[
     "not_applicable", "not_evaluated", "not_modeled", "valid", "invalid"
@@ -791,8 +876,9 @@ def _is_positive_execution_assessment(
     This predicate is deliberately named *assessment*, not authorization or
     admission.  ``ExecutionAuthorization`` is an evidence/reporting carrier;
     AGENTS.md §2.10 forbids treating it as a portable replay permit.  The actual
-    phase-local admission remains a separate, explicitly unevaluated field in
-    :class:`ApplyInvariantAccount` until a frontend wires its exact-state gate.
+    phase-local admission remains a separate field in
+    :class:`ApplyInvariantAccount`; a profile must explicitly wire its exact-state
+    validator and select ``phase_local_admission_mode="block"`` to enforce it.
     """
     return bool(
         assessment is not None
@@ -840,7 +926,10 @@ class ApplyInvariantAccount:
     receipt_totality_report: ReceiptTotalityReport
     authorization_assessment_status: AuthorizationAssessmentStatus
     authorization_assessment: ExecutionAuthorization | None
+    phase_local_admission_mode: PhaseLocalAdmissionMode
     phase_local_admission_status: PhaseLocalAdmissionStatus
+    phase_local_admission_rule_id: str
+    phase_local_admission_reason_code: str
     occupancy_status: OccupancyAccountStatus
     current_occupancy: OccupancyClass | None
     provenance_status: ProvenanceAccountStatus
@@ -927,6 +1016,8 @@ class ApplyInvariantAccount:
                 raise ValueError("a no-candidate result cannot carry an authorization assessment")
             if self.phase_local_admission_status != "not_applicable":
                 raise ValueError("a no-candidate phase-local admission must be not_applicable")
+            if self.phase_local_admission_rule_id or self.phase_local_admission_reason_code:
+                raise ValueError("a no-candidate result cannot carry admission detail")
         else:
             expected_assessment_status: AuthorizationAssessmentStatus = (
                 "positive_assessment"
@@ -937,15 +1028,26 @@ class ApplyInvariantAccount:
                 raise ValueError(
                     "authorization_assessment_status contradicts its carrier"
                 )
-            expected_admission_status: PhaseLocalAdmissionStatus = (
-                "not_evaluated"
-                if self.landed_write
-                else "rejected_by_invariant_gate"
-            )
-            if self.phase_local_admission_status != expected_admission_status:
+            if self.phase_local_admission_status == "not_applicable":
                 raise ValueError(
-                    "phase-local admission status contradicts candidate disposition"
+                    "a candidate write requires phase-local admission accounting"
                 )
+            if self.phase_local_admission_status == "admitted":
+                if not self.phase_local_admission_rule_id:
+                    raise ValueError("admitted phase-local decision requires its rule id")
+            elif self.phase_local_admission_rule_id and self.phase_local_admission_status == "not_evaluated":
+                raise ValueError("an unevaluated admission cannot carry an admission rule")
+            if self.phase_local_admission_mode == "block":
+                if self.phase_local_admission_status != "admitted" and self.landed_write:
+                    raise ValueError("block mode cannot land an unadmitted candidate")
+                if (
+                    self.phase_local_admission_status != "admitted"
+                    and "phase_local_admission_required"
+                    not in self.invariant_rejection_codes
+                ):
+                    raise ValueError(
+                        "blocked phase-local admission requires its rejection code"
+                    )
 
         occupancy_has_carrier = self.occupancy_status in {"valid", "invalid"}
         if occupancy_has_carrier != (self.current_occupancy is not None):
@@ -984,6 +1086,115 @@ class ApplyInvariantAccount:
                 )
         else:
             raise ValueError("a landed write requires explicit coverage accounting")
+
+
+@dataclass(frozen=True, slots=True)
+class _PhaseLocalAdmissionEvaluation:
+    """Internal result of the exact-request admission seam."""
+
+    status: PhaseLocalAdmissionStatus
+    rule_id: str = ""
+    reason_code: str = ""
+    findings: tuple[Finding, ...] = ()
+
+
+def _evaluate_phase_local_admission(
+    op: LegalOperation,
+    before_state: State,
+    candidate_state: State,
+    *,
+    authorization_assessment: ExecutionAuthorization | None,
+    mutation_boundary_status: MutationBoundaryAccountStatus,
+    mutation_boundary_proof: MutationBoundaryProof | None,
+    profile: ApplyProfile[State],
+    source_statute: str,
+) -> _PhaseLocalAdmissionEvaluation:
+    """Run the profile's exact-subject/exact-state admission validator.
+
+    ``ExecutionAuthorization`` is deliberately only an input witness. The
+    validator receives a fresh request containing the exact op and immutable
+    before/candidate states, and its decision is accepted only when it points to
+    that same request object. A missing validator decision is typed as
+    ``not_evaluated`` instead of being mistaken for a positive assessment.
+    """
+    mode = profile.phase_local_admission_mode
+    if mode not in {"off", "observe", "block"}:
+        raise ValueError("phase-local admission mode must be off, observe, or block")
+    if mode == "off":
+        return _PhaseLocalAdmissionEvaluation(status="not_evaluated")
+
+    request = PhaseLocalAdmissionRequest(
+        op=op,
+        before_state=before_state,
+        candidate_state=candidate_state,
+        authorization_assessment=authorization_assessment,
+        mutation_boundary_status=mutation_boundary_status,
+        mutation_boundary_proof=mutation_boundary_proof,
+    )
+    decision = profile.phase_local_admission_validator(request)
+    rule_id = ""
+    if decision is None:
+        status: PhaseLocalAdmissionStatus = "not_evaluated"
+        reason_code = "phase_local_validator_returned_no_decision"
+        required_proofs = ("phase_local_exact_subject_exact_state_admission",)
+    elif decision.request is not request:
+        status = "rejected"
+        rule_id = decision.rule_id
+        reason_code = "phase_local_decision_not_bound_to_exact_request"
+        required_proofs = ("phase_local_exact_subject_exact_state_admission",)
+    elif decision.admitted:
+        return _PhaseLocalAdmissionEvaluation(
+            status="admitted",
+            rule_id=decision.rule_id,
+            reason_code=decision.reason_code,
+        )
+    else:
+        status = "rejected"
+        rule_id = decision.rule_id
+        reason_code = decision.reason_code
+        required_proofs = decision.required_proofs
+
+    kind = (
+        PHASE_LOCAL_ADMISSION_REQUIRED_FINDING_CODE
+        if mode == "block"
+        else PHASE_LOCAL_ADMISSION_OBSERVED_FINDING_CODE
+    )
+    finding = Finding(
+        kind=kind,
+        role="violation" if mode == "block" else "observation",
+        stage="apply",
+        blocking=mode == "block",
+        source_statute=source_statute,
+        detail={
+            "message": (
+                "A state-mutating op reached the universal apply seam without "
+                "an admitted exact-subject, exact-state phase-local decision. "
+                + (
+                    "The profile blocks the candidate before return."
+                    if mode == "block"
+                    else "This remains an explicit admission residual."
+                )
+            ),
+            "op_id": op.op_id or "",
+            "jurisdiction": profile.jurisdiction,
+            "rule_id": rule_id,
+            "reason_code": reason_code,
+            "required_proofs": required_proofs,
+            "mutation_boundary_status": mutation_boundary_status,
+            "authorization_assessment_status": (
+                "positive_assessment"
+                if _is_positive_execution_assessment(authorization_assessment)
+                else "missing_or_nonpositive_assessment"
+            ),
+            "owner": "apply_seam_phase_local_admission",
+        },
+    )
+    return _PhaseLocalAdmissionEvaluation(
+        status=status,
+        rule_id=rule_id,
+        reason_code=reason_code,
+        findings=(finding,),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1068,6 +1279,8 @@ def apply_op(
     place; the only mutation is the materializer's CoW. Deterministic: the
     output is a pure function of the inputs.
     """
+    if profile.phase_local_admission_mode not in {"off", "observe", "block"}:
+        raise ValueError("phase-local admission mode must be off, observe, or block")
     result = profile.materializer(base_state, typed_op)
     recovery_disposition: RecoveryDisposition = "not_invoked"
     recovery_reason_code = ""
@@ -1204,6 +1417,8 @@ def apply_op(
     authorization_assessment: ExecutionAuthorization | None = None
     authorization_assessment_status: AuthorizationAssessmentStatus = "not_applicable"
     phase_local_admission_status: PhaseLocalAdmissionStatus = "not_applicable"
+    phase_local_admission_rule_id = ""
+    phase_local_admission_reason_code = ""
     occupancy_status: OccupancyAccountStatus = "not_applicable"
     current_occupancy: OccupancyClass | None = None
     provenance_status: ProvenanceAccountStatus = "not_applicable"
@@ -1226,9 +1441,8 @@ def apply_op(
             if _is_positive_execution_assessment(authorization_assessment)
             else "missing_or_nonpositive_assessment"
         )
-        # The universal seam does not yet own a frontend's exact-subject,
-        # exact-state phase-local admission gate.  Record that absence
-        # explicitly; never infer it from the non-granting assessment above.
+        # Keep the non-granting assessment separate from the exact-state admission
+        # validator below. A positive carrier alone never admits this candidate.
         phase_local_admission_status = "not_evaluated"
         observations = (
             *observations,
@@ -1342,6 +1556,33 @@ def apply_op(
             # recovery retarget reads as within-boundary, exactly as the probes do.
             observations = (*observations, *boundary_findings)
 
+    phase_local_admission_evaluation = _PhaseLocalAdmissionEvaluation(
+        status="not_applicable"
+    )
+    if candidate_write:
+        phase_local_admission_evaluation = _evaluate_phase_local_admission(
+            typed_op,
+            base_state,
+            new_state,
+            authorization_assessment=authorization_assessment,
+            mutation_boundary_status=mutation_boundary_status,
+            mutation_boundary_proof=mutation_boundary_proof,
+            profile=profile,
+            source_statute=source_statute,
+        )
+        phase_local_admission_status = phase_local_admission_evaluation.status
+        phase_local_admission_rule_id = phase_local_admission_evaluation.rule_id
+        phase_local_admission_reason_code = (
+            phase_local_admission_evaluation.reason_code
+        )
+        if profile.phase_local_admission_mode == "block":
+            findings.extend(phase_local_admission_evaluation.findings)
+        elif profile.phase_local_admission_mode == "observe":
+            observations = (
+                *observations,
+                *phase_local_admission_evaluation.findings,
+            )
+
     # Enforcing gates reject the candidate before it can leave the canonical
     # seam. A blocking finding without this state rollback is guard theatre: the
     # caller would still receive and potentially publish the illegal mutation.
@@ -1358,14 +1599,13 @@ def apply_op(
         and occupancy_status == "invalid"
     ):
         invariant_rejection_codes.append("invalid_occupancy_transition")
+    if (
+        candidate_write
+        and profile.phase_local_admission_mode == "block"
+        and phase_local_admission_status != "admitted"
+    ):
+        invariant_rejection_codes.append("phase_local_admission_required")
     landed = candidate_write and not invariant_rejection_codes
-    phase_local_admission_status = (
-        "not_applicable"
-        if not candidate_write
-        else "not_evaluated"
-        if landed
-        else "rejected_by_invariant_gate"
-    )
     if not landed:
         new_state = base_state
     else:
@@ -1430,7 +1670,6 @@ def apply_op(
         new_state = base_state
         write_receipt = None
         coverage_delta = CoverageDelta()
-        phase_local_admission_status = "rejected_by_invariant_gate"
     materializer_claim_status: MaterializerClaimStatus = (
         "consistent"
         if materializer_claimed_applied == candidate_write
@@ -1462,7 +1701,10 @@ def apply_op(
         receipt_totality_report=receipt_report,
         authorization_assessment_status=authorization_assessment_status,
         authorization_assessment=authorization_assessment,
+        phase_local_admission_mode=profile.phase_local_admission_mode,
         phase_local_admission_status=phase_local_admission_status,
+        phase_local_admission_rule_id=phase_local_admission_rule_id,
+        phase_local_admission_reason_code=phase_local_admission_reason_code,
         occupancy_status=occupancy_status,
         current_occupancy=current_occupancy,
         provenance_status=provenance_status,

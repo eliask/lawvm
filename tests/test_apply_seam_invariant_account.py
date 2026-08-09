@@ -262,7 +262,7 @@ def test_block_gate_rejects_candidate_and_preserves_its_typed_proof() -> None:
     assert account.invariant_rejection_codes == ("mutation_boundary_violation",)
     assert account.mutation_boundary_status == "violated"
     assert isinstance(account.mutation_boundary_proof, PerOpMutationBoundaryAudit)
-    assert account.phase_local_admission_status == "rejected_by_invariant_gate"
+    assert account.phase_local_admission_status == "not_evaluated"
     assert account.receipt_totality_status == "proved"
     assert account.coverage_status == "not_applicable"
 

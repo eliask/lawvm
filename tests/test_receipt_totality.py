@@ -326,9 +326,7 @@ def test_seam_missing_receipt_blocks_and_rolls_back_by_default(
     assert applied.invariant_account.invariant_rejection_codes == (
         "receipt_totality_violation",
     )
-    assert applied.invariant_account.phase_local_admission_status == (
-        "rejected_by_invariant_gate"
-    )
+    assert applied.invariant_account.phase_local_admission_status == "not_evaluated"
 
 
 def test_seam_skipped_op_is_silent() -> None:

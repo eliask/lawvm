@@ -1418,6 +1418,18 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 "observation in the universal apply-seam observe lane (the receipt-"
                 "totality witness), never promoted to authority",
                 ("safety_invariant", "provenance"), role="observation"),
+    FindingSpec("APPLY.PHASE_LOCAL_ADMISSION_REQUIRED", "apply",
+                "violation", "hard_fail", "apply_seam",
+                "a state-mutating op reached apply without a decision from the "
+                "profile's exact-subject, exact-state phase-local admission "
+                "validator; the candidate is rejected before return",
+                ("safety_invariant", "provenance"), role="violation"),
+    FindingSpec("APPLY.PHASE_LOCAL_ADMISSION_OBSERVED", "apply",
+                "audit", "warn", "apply_seam",
+                "a state-mutating op reached apply without an admitted exact-subject, "
+                "exact-state phase-local decision; surfaced as an explicit migration "
+                "residual and never treated as replay authority",
+                ("safety_invariant", "provenance"), role="observation"),
     # XP-06 cross-jurisdiction invariant-parity audit (registry's self-flagged
     # thinnest axis). The READ-MOSTLY analysis in
     # ``core/cross_jurisdiction_parity.py`` builds the invariant x frontend

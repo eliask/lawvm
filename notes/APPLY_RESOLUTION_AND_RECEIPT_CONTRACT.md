@@ -1,4 +1,4 @@
-> **Status (2026-08-09):** Current. Kind: Normative draft (the semantic apply waist; vertical slice landed for chapter/part INSERT + FI typed relabel). The FI resolved-op audit and universal receipt-totality gate now reject unproved writes. OccupancyTransitionPolicy §6 remains un-unified vs canonical_intent.OccupancyPolicy, and receipt persistence/exporter consumption remains open. No stale PEG3/§1.13 refs.
+> **Status (2026-08-09):** Current. Kind: Normative draft (the semantic apply waist; vertical slice landed for chapter/part INSERT + FI typed relabel). The FI resolved-op audit and universal receipt-totality gate now reject unproved writes. The core seam now exposes an exact-subject/exact-state phase-local admission contract; existing profiles remain explicitly staged until they wire a validator and select block mode. OccupancyTransitionPolicy §6 remains un-unified vs canonical_intent.OccupancyPolicy, and receipt persistence/exporter consumption remains open. No stale PEG3/§1.13 refs.
 
 ---
 title: LawVM Apply Resolution and Receipt Contract — the Semantic Apply Waist
@@ -7,7 +7,9 @@ status: normative draft; vertical slice landed for the chapter/part INSERT
   WriteReceipt §4 with receipt-derived mutation events). ObservedWriteAudit
   (§5) is mandatory and blocking on the FI resolved-op lane. WriteReceipt has a
   strict core projection into CertifiedTreeTransition certified-core rows (§9);
-  the universal apply seam blocks receipt-totality violations by default.
+  the universal apply seam blocks receipt-totality violations by default and
+  provides a bound phase-local admission validator (profiles must opt into its
+  blocking disposition after owning the validator).
   Receipt persistence/exporter consumption and occupancy-policy vocabulary
   unification (§6) remain future work.
 ---
@@ -48,6 +50,7 @@ These are one architecture, not independent helper refactors:
 Semantic Apply Plane
   target binding            ScopedTargetResolver → ResolverBinding   (§2, §3)
   occupancy                 OccupancyTransitionPolicy                (§6)
+  phase-local admission     ApplyProfile validator + bound request            (§3)
   write receipt             WriteReceipt                             (§4)
   mutation-boundary proof   ObservedWriteAudit / MutationBoundaryProof (§5, §8)
   temporal effect           TemporalBoundExpr lane (separate doc)
@@ -59,6 +62,7 @@ One source operation flows through the waist as:
 ```text
 source operation
 → scoped binding / target resolution     (ResolverBinding)
+→ exact-subject/exact-state admission    (bound phase-local validator)
 → canonical write                        (tree patch)
 → write receipt                          (WriteReceipt: landed footprint)
 → observed mutation-boundary proof       (independent before/after diff)
