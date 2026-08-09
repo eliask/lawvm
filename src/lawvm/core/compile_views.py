@@ -17,6 +17,7 @@ from lawvm.core.phase_result import (
     OBLIGATION_ROLE,
     VIOLATION_ROLE,
 )
+from lawvm.core.projection_rows import require_mapping_string
 
 _QUIRKS_OBS_KINDS: frozenset[str] = frozenset({
     "APPLY.LEGACY_DISPATCH_FALLBACK",
@@ -69,10 +70,15 @@ def source_pathology_rows_from_findings(
 
     def _projected_kind(finding: Finding) -> str:
         if finding.kind == "RUNTIME.VIOLATION":
-            barrier_code = str(finding.detail.get("barrier_code") or "").strip()
+            barrier_code = require_mapping_string(
+                finding.detail.get("barrier_code"),
+                owner="CompileViews",
+                field_name="barrier_code",
+                required=False,
+            ).strip()
             if barrier_code:
                 return barrier_code
-        return str(finding.kind or "").strip()
+        return finding.kind.strip()
 
     for finding in findings:
         kind = str(finding.kind or "").strip()
@@ -80,17 +86,50 @@ def source_pathology_rows_from_findings(
         detail = dict(finding.detail)
         nested_detail = detail.get("detail")
         pathology_detail = dict(nested_detail) if isinstance(nested_detail, dict) else {}
-        code = str(detail.get("code") or pathology_detail.get("code") or "").strip()
+        code = require_mapping_string(
+            detail.get("code"),
+            owner="CompileViews",
+            field_name="code",
+            required=False,
+        ).strip()
+        if not code:
+            code = require_mapping_string(
+                pathology_detail.get("code"),
+                owner="CompileViews",
+                field_name="code",
+                required=False,
+            ).strip()
         if not code and kind not in {
             "ELAB.SOURCE_PATHOLOGY",
             "ELAB.STRICT_REJECTED_SOURCE_PATHOLOGY",
             "APPLY.SOURCE_PATHOLOGY_DETECTED",
         }:
             continue
-        source_statute = str(finding.source_statute or detail.get("source_statute") or "").strip()
-        message = str(detail.get("message") or "").strip()
-        target_unit_kind = str(detail.get("target_unit_kind") or "").strip()
-        target_label = str(detail.get("target_label") or "").strip()
+        source_statute_detail = require_mapping_string(
+            detail.get("source_statute"),
+            owner="CompileViews",
+            field_name="source_statute",
+            required=False,
+        ).strip()
+        source_statute = str(finding.source_statute or source_statute_detail).strip()
+        message = require_mapping_string(
+            detail.get("message"),
+            owner="CompileViews",
+            field_name="message",
+            required=False,
+        ).strip()
+        target_unit_kind = require_mapping_string(
+            detail.get("target_unit_kind"),
+            owner="CompileViews",
+            field_name="target_unit_kind",
+            required=False,
+        ).strip()
+        target_label = require_mapping_string(
+            detail.get("target_label"),
+            owner="CompileViews",
+            field_name="target_label",
+            required=False,
+        ).strip()
         key = (
             code,
             source_statute,
