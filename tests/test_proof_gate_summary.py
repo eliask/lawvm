@@ -1,11 +1,37 @@
 from __future__ import annotations
 
+from dataclasses import replace
+from typing import Any, cast
+
 import pytest
 
 from lawvm.core.proof_gate_summary import (
     ProofGateSummary,
     proof_gate_summary_from_surfaces,
 )
+
+
+def _summary() -> ProofGateSummary:
+    return ProofGateSummary(
+        schema="lawvm.test.proof_gate_summary.v1",
+        scope="unit-test",
+        closed=False,
+        open_gate_signal_count=0,
+        ownership_failed_gate_count=0,
+    )
+
+
+def test_proof_gate_summary_rejects_untyped_direct_metadata() -> None:
+    summary = _summary()
+
+    with pytest.raises(TypeError, match="schema.*string"):
+        replace(summary, schema=cast(Any, 1))
+    with pytest.raises(TypeError, match="safe_default.*string"):
+        replace(summary, safe_default=cast(Any, 1))
+    with pytest.raises(TypeError, match="does_not_claim.*strings"):
+        replace(summary, does_not_claim=cast(Any, ("replay_authorization", 1)))
+    with pytest.raises(TypeError, match="count keys.*strings"):
+        replace(summary, unowned_counts=cast(Any, {1: 1}))
 
 
 def test_proof_gate_summary_buckets_frontiers_without_replay_authority() -> None:
@@ -202,6 +228,35 @@ def test_proof_gate_summary_accepts_single_mapping_inputs() -> None:
     assert summary["manual_claim_frontier_count"] == 1
     assert summary["incomplete_candidate_set_count"] == 1
     assert summary["open_gate_signal_count"] == 2
+
+
+def test_proof_gate_summary_rejects_unowned_projection_rows() -> None:
+    with pytest.raises(
+        TypeError,
+        match=r"manual_or_other_frontier_work_items\[1\].*mapping",
+    ):
+        proof_gate_summary_from_surfaces(
+            schema="lawvm.test.proof_gate_summary.v1",
+            scope="unit-test",
+            closed=False,
+            failed_gates=(),
+            manual_or_other_frontier_work_items=cast(
+                Any,
+                [{"required_claim_kind": "manual"}, object()],
+            ),
+        )
+
+    with pytest.raises(
+        TypeError,
+        match="candidate_set_coverages.*list/tuple",
+    ):
+        proof_gate_summary_from_surfaces(
+            schema="lawvm.test.proof_gate_summary.v1",
+            scope="unit-test",
+            closed=False,
+            failed_gates=(),
+            candidate_set_coverages=cast(Any, object()),
+        )
 
 
 def test_proof_gate_summary_counts_frontier_claim_closure_phase_gates() -> None:

@@ -34,6 +34,7 @@ from lawvm.core.ir import (
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.us_federal.amendatory import (
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
+    RULE_INSERT_AFTER_TABLE_OF_SECTIONS,
     RULE_INSERT_END_PUNCT,
     RULE_STRIKE_INSERT_CONTEXTUAL,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
@@ -48,6 +49,7 @@ from lawvm.us_federal.dry_run import (
     DISPOSITION_MISSING_SOURCE,
     DISPOSITION_ORACLE_SUSPECT,
     US_DRY_RUN_NOT_EFFECT_EXECUTION_AUTHORIZATION_RULE_ID,
+    US_DRY_RUN_REFUSED_INSERT_DESTINATION_OCCUPIED_RULE_ID,
     US_DRY_RUN_REFUSED_SECTION_NOT_IN_BEFORE_RULE_ID,
     US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID,
     US_DRY_RUN_REFUSED_TARGET_NOT_TITLE_RULE_ID,
@@ -2181,6 +2183,56 @@ def test_real_title10_526_strike_is_node_scoped_and_section_stays_a_typed_residu
 
 
 @pytest.mark.skipif(
+    not _usc_editions_present((2020, 2022), 10),
+    reason="USC 2020/2022 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -> None:
+    # Real-corpus witness: PL 117-81 redesignates paragraph (10) of §482(b) as
+    # paragraph (11), then inserts a new paragraph (10). PL 117-263 subsequently
+    # redesignates that newly named paragraph (11) as paragraph (12). Resolving
+    # every RENUMBER against the pristine 2020 tree left ``(11)`` in materialized
+    # text and was typed lawvm_wrong; the running-node index now carries the chain.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.sources import open_us_federal_farchive
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2020, after_year=2022
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2020,
+            after_year=2022,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:482"]
+    assert row.row_status == USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert "(12) Such other information" in row.materialized_text
+    assert "/us/pl/117/263/dA/tIII/stE/s353/1" in row.op_id
+    # The remaining residual is the source/oracle curly-apostrophe editorial
+    # difference; the structural chain itself now agrees under the projection.
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+
+    # The same window carries an occupied-destination chain in §619: source
+    # paragraphs (4) and (5) are mapped to (5) and (6), respectively. The live
+    # crosswalk must not overwrite the original paragraph (5), and the complete
+    # chain remains source-faithful against the 2022 edition.
+    occupied_row = {item.section_key: item for item in report.rows}["10:619"]
+    assert occupied_row.row_status == USDryRunRowStatus.AGREE
+    assert "/us/pl/117/81/dA/tV/stA/s502/2#p0" in occupied_row.op_id
+    assert "/us/pl/117/81/dA/tV/stA/s502/2#p1" in occupied_row.op_id
+
+
+@pytest.mark.skipif(
     not _usc_editions_present((2022, 2023), 7),
     reason="USC 2022/2023 Title 7 editions not present in the canonical archive",
 )
@@ -2365,6 +2417,35 @@ def test_new_section_insert_after_section_materializes_in_agreement() -> None:
     assert ns["sections_materialized_in_agreement"] == 1
     assert ns["coverage_fraction"] == pytest.approx(1.0)
     assert ns["missing_source_sections"] == []
+
+
+def test_table_anchored_section_insert_projects_off_payload_catchline() -> None:
+    # The table-of-sections anchor is evidence only; the section-level target and
+    # payload catchline drive the existing whole-node INSERT materializer. This
+    # keeps the kernel path independent of the amendatory lowerer's recognizer.
+    op = LegalOperation(
+        op_id="insert-after-table-3062",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("title", "10"), ("section", "3062"))),
+        anchor=LegalAddress(path=(("title", "10"), ("chapter", "203"))),
+        witness_rule_id=RULE_INSERT_AFTER_TABLE_OF_SECTIONS,
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="3062",
+            text="§ 3062. Regulations“(a) The Secretary shall prescribe regulations.",
+        ),
+    )
+    outcome = _materialize_one(
+        op,
+        "",
+        before_section=synthetic_usc_section(title=10, section="3062", text=""),
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert materialized == "(a) The Secretary shall prescribe regulations."
 
 
 def test_title_each_place_strike_reaches_same_window_inserted_section(
@@ -2556,6 +2637,21 @@ def test_effective_date_is_parsed_from_ancestor_chapeau() -> None:
         "2024-01-01",
         "15-year",
         effective_prefix="Effective on the date that is 1 year after the date of enactment of this Act, ",
+    )
+    report = lower_plaw_amendatory(pl, statute_id="PL 99-4", enacted="2024-01-01")
+    ops = list(report.operations())
+    assert len(ops) == 1
+    assert ops[0].source is not None
+    assert ops[0].source.effective == "2025-01-01"
+
+
+def test_cardinal_effective_date_is_parsed_from_ancestor_chapeau() -> None:
+    pl = _plaw_bytes_with_effective_prefix(
+        99,
+        "10",
+        "2024-01-01",
+        "15-year",
+        effective_prefix="Effective on the date that is one year after the date of enactment of this Act, ",
     )
     report = lower_plaw_amendatory(pl, statute_id="PL 99-4", enacted="2024-01-01")
     ops = list(report.operations())
@@ -3571,6 +3667,102 @@ def test_insert_node_after_a_paragraph_splices_payload_after_the_anchor_node() -
     assert one < spliced < two
 
 
+def test_insert_node_before_a_paragraph_prepends_payload_and_preserves_anchor_state() -> None:
+    # BEFORE is a sibling splice, not an append to the anchor node. The inserted
+    # payload must land ahead of paragraph (2), and a subsequent patch targeting
+    # paragraph (2) must still see only that node's original span.
+    section = _section77_before()
+    anchor = LegalAddress(
+        path=(
+            ("title", "11"),
+            ("section", "77"),
+            ("subsection", "b"),
+            ("paragraph", "2"),
+        )
+    )
+    insert_op = LegalOperation(
+        op_id="insert-before-b2",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("title", "11"), ("section", "77"), ("subsection", "b"))),
+        anchor=anchor,
+        payload=IRNode(
+            kind=IRNodeKind.CONTENT,
+            text="(1A) inserted before the second paragraph.",
+        ),
+        witness_rule_id="us_amend_insert_node_before_unit",
+    )
+    node_overrides: dict[tuple[tuple[str, str], ...], str] = {}
+    first = _materialize_one(
+        insert_op,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(first, USDryRunRefusal), first
+    running, signal_rule_id, disposition = first
+    assert signal_rule_id == ""
+    assert disposition == ""
+    inserted = running.index("(1A) inserted before the second paragraph.")
+    anchor_pos = running.index("(2) the second paragraph stands alone.")
+    assert inserted < anchor_pos
+
+    patch_op = LegalOperation(
+        op_id="patch-b2-after-before-insert",
+        sequence=2,
+        action=StructuralAction.TEXT_PATCH,
+        target=anchor,
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="the second paragraph stands alone."),
+            replacement="the second paragraph was patched.",
+        ),
+    )
+    second = _materialize_one(
+        patch_op,
+        running,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(second, USDryRunRefusal), second
+    patched, signal_rule_id, disposition = second
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert "(1A) inserted before the second paragraph." in patched
+    assert "(2) the second paragraph was patched." in patched
+
+
+def test_insert_node_before_refuses_an_occupied_payload_label() -> None:
+    # An INSERT must not overwrite an existing sibling merely because the payload
+    # reuses its label. This is a visible typed refusal, not a replacement.
+    section = _section77_before()
+    op = LegalOperation(
+        op_id="insert-before-occupied-b1",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("title", "11"), ("section", "77"), ("subsection", "b"))),
+        anchor=LegalAddress(
+            path=(
+                ("title", "11"),
+                ("section", "77"),
+                ("subsection", "b"),
+                ("paragraph", "2"),
+            )
+        ),
+        payload=IRNode(kind=IRNodeKind.CONTENT, text="(1) replacement-looking payload."),
+        witness_rule_id="us_amend_insert_node_before_unit",
+    )
+    outcome = _materialize_one(
+        op,
+        section.statutory_text,
+        before_section=section,
+        node_overrides={},
+    )
+    assert isinstance(outcome, USDryRunRefusal)
+    assert outcome.rule_id == US_DRY_RUN_REFUSED_INSERT_DESTINATION_OCCUPIED_RULE_ID
+    assert "paragraph', '1'" in outcome.message
+
+
 def test_index_node_text_ignores_cross_reference_markers_and_indexes_true_children() -> None:
     # A replaced paragraph may cite other paragraphs with ``(1)``, ``(2)``, ``(3)``
     # markers.  Those are cross-references, not structural children.  The indexer must
@@ -3707,6 +3899,165 @@ def test_renumber_subsection_relabels_only_the_leading_enumerator() -> None:
     assert "(1A) the first paragraph mentions a 15-year window;" in materialized
     # Subsection (a)'s leading "(a)" and paragraph (2) are untouched.
     assert "(2) the second paragraph stands alone." in materialized
+
+
+def test_sequential_renumberings_compose_on_the_running_node_index() -> None:
+    # A later redesignation may name the destination created by an earlier one.
+    # The live index must follow 10 -> 11 -> 12, including descendants, rather
+    # than resolving both operations against the pristine before edition.
+    section = synthetic_usc_section(
+        title=11,
+        section="9999",
+        text="(b) Duties. (10) original paragraph— (A) child text.",
+    )
+    node_overrides = {
+        _subsection_segments(node.address): node.text
+        for node in split_statutory_subsections(section)[0]
+    }
+    def paragraph_address(label: str) -> LegalAddress:
+        return LegalAddress(
+            path=(
+                ("title", "11"),
+                ("section", "9999"),
+                ("subsection", "b"),
+                ("paragraph", label),
+            )
+        )
+    first = LegalOperation(
+        op_id="renumber-10-to-11",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=paragraph_address("10"),
+        destination=paragraph_address("11"),
+    )
+    outcome = _materialize_one(
+        first,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    running, signal, disposition = outcome
+    assert signal == ""
+    assert disposition == ""
+    assert "(11) original paragraph" in running
+
+    second = LegalOperation(
+        op_id="renumber-11-to-12",
+        sequence=2,
+        action=StructuralAction.RENUMBER,
+        target=paragraph_address("11"),
+        destination=paragraph_address("12"),
+    )
+    outcome = _materialize_one(
+        second,
+        running,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    running, signal, disposition = outcome
+    assert signal == ""
+    assert disposition == ""
+    assert "(12) original paragraph" in running
+    assert "(11) original paragraph" not in running
+
+    # The child follows the rekeyed destination, proving that the source-tree
+    # index did not regress to the old paragraph path after the second rename.
+    child_patch = LegalOperation(
+        op_id="patch-renumbered-child",
+        sequence=3,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(
+                ("title", "11"),
+                ("section", "9999"),
+                ("subsection", "b"),
+                ("paragraph", "12"),
+                ("subparagraph", "A"),
+            )
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="child text."),
+            replacement="patched child text.",
+        ),
+    )
+    outcome = _materialize_one(
+        child_patch,
+        running,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    running, signal, disposition = outcome
+    assert signal == ""
+    assert disposition == ""
+    assert "(12) original paragraph— (A) patched child text." in running
+
+
+def test_renumber_chain_preserves_an_occupied_source_destination() -> None:
+    # A redesignation span can map existing source siblings simultaneously:
+    # (4)->(5), then (5)->(6). The first destination is occupied in the before
+    # tree, so the second operation must act on the original paragraph (5), not
+    # the paragraph just relabelled from (4).
+    section = synthetic_usc_section(
+        title=11,
+        section="9998",
+        text="(a) Duties. (4) original four. (5) original five.",
+    )
+    node_overrides = {
+        _subsection_segments(node.address): node.text
+        for node in split_statutory_subsections(section)[0]
+    }
+
+    def paragraph_address(label: str) -> LegalAddress:
+        return LegalAddress(
+            path=(
+                ("title", "11"),
+                ("section", "9998"),
+                ("subsection", "a"),
+                ("paragraph", label),
+            )
+        )
+
+    first = LegalOperation(
+        op_id="renumber-4-to-5",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=paragraph_address("4"),
+        destination=paragraph_address("5"),
+    )
+    outcome = _materialize_one(
+        first,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    running, signal, disposition = outcome
+    assert signal == ""
+    assert disposition == ""
+
+    second = LegalOperation(
+        op_id="renumber-5-to-6",
+        sequence=2,
+        action=StructuralAction.RENUMBER,
+        target=paragraph_address("5"),
+        destination=paragraph_address("6"),
+    )
+    outcome = _materialize_one(
+        second,
+        running,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    running, signal, disposition = outcome
+    assert signal == ""
+    assert disposition == ""
+    assert "(5) original four." in running
+    assert "(6) original five." in running
 
 
 def test_index_node_text_indexes_run_in_heads() -> None:

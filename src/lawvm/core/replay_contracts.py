@@ -11,6 +11,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Callable, Mapping, Protocol
 
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.ir import IRNode
 
 
 @dataclass(frozen=True)
@@ -31,8 +32,7 @@ class ReplayAmendmentStep:
             ("amendment_status", self.amendment_status),
             ("effective_date", self.effective_date),
         ):
-            if not isinstance(value, str):
-                raise ValueError(f"ReplayAmendmentStep.{field_name} must be a string")
+            _require_string(value, f"ReplayAmendmentStep.{field_name}")
         if not isinstance(self.op_count, int) or isinstance(self.op_count, bool):
             raise ValueError("ReplayAmendmentStep.op_count must be an integer")
         if self.op_count < 0:
@@ -56,8 +56,7 @@ class ReplayTextView:
 
     def __post_init__(self) -> None:
         _require_non_empty(self.format, "ReplayTextView.format")
-        if not isinstance(self.content, str):
-            raise ValueError("ReplayTextView.content must be a string")
+        _require_string(self.content, "ReplayTextView.content")
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -91,6 +90,12 @@ class ReplaySummary:
         _require_non_empty(self.base_id, "ReplaySummary.base_id")
         _require_non_empty(self.as_of, "ReplaySummary.as_of")
         _require_non_empty(self.replay_status, "ReplaySummary.replay_status")
+        for field_name, value in (
+            ("title", self.title),
+            ("oracle_id", self.oracle_id),
+            ("source_id", self.source_id),
+        ):
+            _require_string(value, f"ReplaySummary.{field_name}")
         count_fields = (
             ("amendment_count", self.amendment_count),
             ("applied_count", self.applied_count),
@@ -108,8 +113,8 @@ class ReplaySummary:
                 raise ValueError("ReplaySummary.divergence_count must be an integer")
             if self.divergence_count < 0:
                 raise ValueError("ReplaySummary.divergence_count must be non-negative")
-        if self.error is not None and not isinstance(self.error, str):
-            raise ValueError("ReplaySummary.error must be a string or None")
+        if self.error is not None:
+            _require_string(self.error, "ReplaySummary.error")
         if self.consistent is not None and not isinstance(self.consistent, bool):
             raise ValueError("ReplaySummary.consistent must be a bool or None")
         steps = tuple(self.steps)
@@ -170,11 +175,17 @@ class ReplayCheckpoint:
     step_index: int
     total_steps: int
     serialize_text: Callable[[], str]
-    ir_snapshot: Callable[[], Any] | None = None
+    ir_snapshot: Callable[[], IRNode] | None = None
 
     def __post_init__(self) -> None:
         _require_non_empty(self.parent_id, "ReplayCheckpoint.parent_id")
         _require_non_empty(self.amendment_id, "ReplayCheckpoint.amendment_id")
+        for field_name, value in (
+            ("step_index", self.step_index),
+            ("total_steps", self.total_steps),
+        ):
+            if type(value) is not int or isinstance(value, bool):
+                raise ValueError(f"ReplayCheckpoint.{field_name} must be an integer")
         if self.step_index < 0:
             raise ValueError("ReplayCheckpoint.step_index must be non-negative")
         if self.total_steps < 0:
@@ -185,6 +196,40 @@ class ReplayCheckpoint:
             raise ValueError("ReplayCheckpoint.serialize_text must be callable")
         if self.ir_snapshot is not None and not callable(self.ir_snapshot):
             raise ValueError("ReplayCheckpoint.ir_snapshot must be callable or None")
+
+    def require_ir_snapshot(self) -> IRNode:
+        """Return the authoritative IR snapshot, validating the lazy result.
+
+        The callback is intentionally lazy because checkpoint consumers may
+        need only text or progress metadata.  Once a structural consumer asks
+        for the snapshot, however, the replay contract must not let an
+        arbitrary object cross the typed waist: invariant detectors operate on
+        the authoritative ``IRNode`` tree, not on a dynamically shaped value.
+        """
+
+        provider = self.ir_snapshot
+        if provider is None:
+            raise ValueError(
+                "ReplayCheckpoint.ir_snapshot is required for structural consumers"
+            )
+        snapshot = provider()
+        if not isinstance(snapshot, IRNode):
+            raise TypeError(
+                "ReplayCheckpoint.ir_snapshot must return an IRNode; "
+                f"got {type(snapshot).__name__}"
+            )
+        return snapshot
+
+    def require_serialized_text(self) -> str:
+        """Return checkpoint text, rejecting an untyped lazy result."""
+
+        text = self.serialize_text()
+        if not isinstance(text, str):
+            raise TypeError(
+                "ReplayCheckpoint.serialize_text must return a string; "
+                f"got {type(text).__name__}"
+            )
+        return text
 
 
 class ReplayCheckpointCallback(Protocol):
@@ -197,6 +242,13 @@ class ReplayCheckpointCallback(Protocol):
     def __call__(self, checkpoint: ReplayCheckpoint) -> None: ...
 
 
-def _require_non_empty(value: str, name: str) -> None:
-    if not isinstance(value, str) or not value:
+def _require_string(value: object, name: str) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{name} must be a string")
+    return value
+
+
+def _require_non_empty(value: object, name: str) -> None:
+    typed_value = _require_string(value, name)
+    if not typed_value.strip():
         raise ValueError(f"{name} must be non-empty")

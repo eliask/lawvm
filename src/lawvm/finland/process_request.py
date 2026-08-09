@@ -30,6 +30,7 @@ from lawvm.core.temporal import TemporalEvent
 from lawvm.finland.future_repeal import RepealTargetRef
 from lawvm.finland.chapter_seed_targets import ChapterSeedSkipInput
 from lawvm.finland.source_model import SourceMetadataSeed
+from lawvm.finland.expression_lane import FinlandExpressionSourcePair
 from lawvm.finland.statute import ReplayState, StatuteContext
 
 
@@ -56,6 +57,7 @@ class ProcessAmendmentRequest:
     prior_temporal_events: tuple[TemporalEvent, ...] = ()
     processed_amendment_titles: Optional[Dict[str, str]] = None
     selection_metadata: Optional[SourceMetadataSeed] = None
+    expression_source_pair: Optional[FinlandExpressionSourcePair] = None
     amendment_edge_kind: str = "oracle_amendedBy"
     # Detached manual evidence inputs for the one pinned FI reliance pilot.
     # They are evidence-plane inputs only; the process path verifies and reports

@@ -388,6 +388,104 @@ def test_align_semantic_children_unmatched_explicit_vs_ordinal_fallback_non_nume
     ]
 
 
+def test_align_semantic_children_uses_content_anchor_before_fallback_labels() -> None:
+    """An inserted fallback sibling must not cascade every later ordinal pair."""
+
+    left = (
+        SemanticStructureNode(
+            kind="subsection", label="1", label_basis="ordinal_fallback", text="Alpha"
+        ),
+        SemanticStructureNode(
+            kind="subsection", label="2", label_basis="ordinal_fallback", text="Beta"
+        ),
+        SemanticStructureNode(
+            kind="subsection", label="3", label_basis="ordinal_fallback", text="Gamma"
+        ),
+    )
+    right = (
+        SemanticStructureNode(
+            kind="subsection", label="1", label_basis="ordinal_fallback", text="Inserted"
+        ),
+        SemanticStructureNode(
+            kind="subsection", label="2", label_basis="ordinal_fallback", text="Alpha"
+        ),
+        SemanticStructureNode(
+            kind="subsection", label="3", label_basis="ordinal_fallback", text="Beta"
+        ),
+        SemanticStructureNode(
+            kind="subsection", label="4", label_basis="ordinal_fallback", text="Gamma"
+        ),
+    )
+
+    got = align_semantic_children(left, right)
+
+    assert got[:3] == [
+        (left[0], right[1], "content_anchor"),
+        (left[1], right[2], "content_anchor"),
+        (left[2], right[3], "content_anchor"),
+    ]
+    assert got[3] == (None, right[0], "right_only")
+
+
+def test_align_semantic_children_cross_basis_insertion_does_not_cascade() -> None:
+    """Explicit replay labels must align to a numeric ordinal oracle list by content."""
+
+    left = (
+        SemanticStructureNode(kind="item", label="1", text="Alpha"),
+        SemanticStructureNode(kind="item", label="2", text="Beta"),
+        SemanticStructureNode(kind="item", label="3", text="Gamma"),
+    )
+    right = (
+        SemanticStructureNode(
+            kind="item", label="1", label_basis="ordinal_fallback", text="Inserted"
+        ),
+        SemanticStructureNode(
+            kind="item", label="2", label_basis="ordinal_fallback", text="Alpha"
+        ),
+        SemanticStructureNode(
+            kind="item", label="3", label_basis="ordinal_fallback", text="Beta"
+        ),
+        SemanticStructureNode(
+            kind="item", label="4", label_basis="ordinal_fallback", text="Gamma"
+        ),
+    )
+
+    assert align_semantic_children(left, right) == [
+        (left[0], right[1], "content_anchor"),
+        (left[1], right[2], "content_anchor"),
+        (left[2], right[3], "content_anchor"),
+        (None, right[0], "right_only"),
+    ]
+
+
+def test_align_semantic_children_does_not_pair_unrelated_fallback_siblings_by_ordinal() -> None:
+    left = (
+        SemanticStructureNode(
+            kind="item", label="1", label_basis="ordinal_fallback", text="first legal unit"
+        ),
+        SemanticStructureNode(
+            kind="item", label="2", label_basis="ordinal_fallback", text="second legal unit"
+        ),
+    )
+    right = (
+        SemanticStructureNode(
+            kind="item", label="1", label_basis="ordinal_fallback", text="unrelated wording"
+        ),
+        SemanticStructureNode(
+            kind="item", label="2", label_basis="ordinal_fallback", text="different wording"
+        ),
+    )
+
+    got = align_semantic_children(left, right)
+
+    assert got == [
+        (left[0], None, "left_only"),
+        (left[1], None, "left_only"),
+        (None, right[0], "right_only"),
+        (None, right[1], "right_only"),
+    ]
+
+
 def test_align_semantic_trees_preserves_semantic_matches_and_missing_nodes() -> None:
     left = SemanticStructureNode(
         kind="section",
@@ -929,6 +1027,26 @@ def test_oracle_projection_marks_kumottu_subsection_with_named_source_title_as_e
     sub = got.children[0]
     assert sub.kind == IRNodeKind.SUBSECTION.value
     assert sub.label_basis == "editorial_repeal_notice"
+
+
+def test_oracle_projection_marks_swedish_repeal_subsection_as_editorial() -> None:
+    node = etree.fromstring(
+        """
+        <section xmlns="urn:akn">
+          <num>36 §</num>
+          <subsection>
+            <content>
+              <p>36 § har upphävts genom L 4.5.2018/355.</p>
+            </content>
+          </subsection>
+        </section>
+        """
+    )
+
+    got = semantic_structure_from_oracle(node)
+
+    assert got is not None
+    assert got.children[0].label_basis == "editorial_repeal_notice"
 
 
 def test_oracle_projection_does_not_mark_normal_subsection_as_editorial_repeal_notice() -> None:

@@ -1197,6 +1197,7 @@ def process_muutoslaki_resolved(
                 tree_title=_tree_title,
                 amendment_lacks_operative_structure=_amendment_lacks_operative_structure,
                 selection_metadata=process_call.selection_metadata,
+                expression_source_pair=process_call.expression_source_pair,
                 source_read_witness=source_read_witness,
                 source_admission=source_admission,
             ).acquire(),
@@ -1792,6 +1793,7 @@ def process_muutoslaki_resolved(
             ApplyOpsSinks(
                 compiled_ops_out=compiled_ops_out,
                 lo_ops_out=amendment_timeline_candidates,
+                canonical_op_stages_out=canonical_op_stages_out,
                 failed_ops_out=compat_failed_ops,
                 source_pathologies_out=compat_source_pathologies,
                 mutation_events_out=apply_mutation_events,

@@ -101,6 +101,40 @@ def test_finland_proof_surface_required_claim_kinds_are_registered() -> None:
     assert missing == set()
 
 
+def test_proof_surface_projection_rejects_malformed_report_rows() -> None:
+    with pytest.raises(TypeError, match=r"ProofSurface.rows\[1\].*mapping"):
+        proof_surface_from_evidence_report(
+            cast(
+                Any,
+                {
+                    "jurisdiction": "fi",
+                    "report_kind": "test_report",
+                    "rows": [
+                        {
+                            "row_id": "row-1",
+                            "subject_id": "subject-1",
+                            "row_kind": "test",
+                            "status": "reported",
+                        },
+                        object(),
+                    ],
+                },
+            )
+        )
+
+    with pytest.raises(TypeError, match="ProofSurface.rows.*list/tuple"):
+        proof_surface_from_evidence_report(
+            cast(
+                Any,
+                {
+                    "jurisdiction": "fi",
+                    "report_kind": "test_report",
+                    "rows": object(),
+                },
+            )
+        )
+
+
 def test_static_finland_source_pathology_codes_are_explicitly_registered() -> None:
     source_pathology_path = Path("src/lawvm/finland/source_pathology.py")
     tree = ast.parse(source_pathology_path.read_text(encoding="utf-8"))
@@ -1878,6 +1912,20 @@ def test_source_completeness_status_row_records_counts_without_authority() -> No
     assert incomplete["counts"]["missing_dates"] == 0
     assert complete["row_status"] == "complete"
     assert source_completeness_status_row({"source_completeness": {}}) == {}
+
+
+def test_source_completeness_status_row_does_not_hide_malformed_counts() -> None:
+    with pytest.raises(ValueError, match="source_completeness\\.typed_count_mapping"):
+        source_completeness_status_row(
+            {
+                "statute_id": "2001/1234",
+                "source_completeness": {
+                    "chain_length": 1.5,
+                    "source_available": 1,
+                    "dates_available": 1,
+                },
+            }
+        )
 
 
 def test_finland_strict_report_ownership_closure_can_close_declared_slice() -> None:

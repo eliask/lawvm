@@ -25,6 +25,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal, Mapping
 
+from lawvm.core.frozen_values import freeze_mapping
+
 # ── Schema tags (stable identity prefixes; §D1) ──────────────────────────────
 
 SCHEMA_TAG = "lawvm.legal_surface_graph.v0"
@@ -336,6 +338,20 @@ class SourceSpanRef:
     char_end: int
     text_hash: str
 
+    def __post_init__(self) -> None:
+        if not self.source_unit_id:
+            raise ValueError("SourceSpanRef.source_unit_id must be non-empty")
+        if not self.source_hash:
+            raise ValueError("SourceSpanRef.source_hash must be non-empty")
+        if not self.text_hash:
+            raise ValueError("SourceSpanRef.text_hash must be non-empty")
+        if self.char_start < 0:
+            raise ValueError("SourceSpanRef.char_start must be >= 0")
+        # Zero-width spans are intentional for typed unlocatable witnesses;
+        # inverted spans are never a valid source anchor.
+        if self.char_end < self.char_start:
+            raise ValueError("SourceSpanRef.char_end must be >= char_start")
+
 
 @dataclass(frozen=True, slots=True)
 class SourceUnitRef:
@@ -345,6 +361,14 @@ class SourceUnitRef:
     work_id: str
     address: str | None
     source_hash: str
+
+    def __post_init__(self) -> None:
+        if not self.source_unit_id:
+            raise ValueError("SourceUnitRef.source_unit_id must be non-empty")
+        if not self.work_id:
+            raise ValueError("SourceUnitRef.work_id must be non-empty")
+        if not self.source_hash:
+            raise ValueError("SourceUnitRef.source_hash must be non-empty")
 
 
 # ── Graph subject (§D1) ──────────────────────────────────────────────────────
@@ -366,6 +390,14 @@ class SurfaceGraphSubject:
     source_bundle_hash: str
     language: str
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.scope, Mapping):
+            raise TypeError("SurfaceGraphSubject.scope must be a mapping")
+        # The subject is the graph's declared slice. Snapshot its scope at the
+        # graph boundary so later caller-side mutation cannot silently change
+        # which surface was analyzed.
+        object.__setattr__(self, "scope", freeze_mapping(self.scope))
+
 
 # ── Provenance of lens execution (§D1) ───────────────────────────────────────
 
@@ -381,6 +413,12 @@ class SurfaceLensRun:
     produced_edge_kinds: tuple[str, ...]
     coverage: Mapping[str, object] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.coverage, Mapping):
+            raise TypeError("SurfaceLensRun.coverage must be a mapping")
+        # Preserve the per-lens accounting as evidence, not mutable state.
+        object.__setattr__(self, "coverage", freeze_mapping(self.coverage))
+
 
 @dataclass(frozen=True, slots=True)
 class SurfaceDiagnostic:
@@ -391,6 +429,16 @@ class SurfaceDiagnostic:
     message: str
     lens_id: str | None = None
     source_ref: SourceSpanRef | None = None
+
+    def __post_init__(self) -> None:
+        if not self.code.strip():
+            raise ValueError("SurfaceDiagnostic.code must be non-empty")
+        if self.severity not in {"info", "warning", "error"}:
+            raise ValueError(
+                "SurfaceDiagnostic.severity must be one of: info, warning, error"
+            )
+        if not self.message.strip():
+            raise ValueError("SurfaceDiagnostic.message must be non-empty")
 
 
 # ── Core graph elements (§D1, §D8) ───────────────────────────────────────────
@@ -456,3 +504,11 @@ class LegalSurfaceGraph:
     nodes: Mapping[str, SurfaceNode]
     edges: tuple[SurfaceEdge, ...]
     build_diagnostics: tuple[SurfaceDiagnostic, ...]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.nodes, Mapping):
+            raise TypeError("LegalSurfaceGraph.nodes must be a mapping")
+        # ``graph_id`` commits to the node set. Snapshot the index at graph
+        # construction so a retained builder dict cannot add/remove nodes
+        # behind the graph's identity and accounting.
+        object.__setattr__(self, "nodes", freeze_mapping(self.nodes))

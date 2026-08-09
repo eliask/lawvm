@@ -26,7 +26,17 @@ from lawvm.core.semantic_types import IRNodeKind
 
 AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 LAWVM_AKN_NS = "https://lawvm.org/schema/akn"
-AKN_PROFILE_URI = "https://lawvm.org/profiles/akn-finlex-v1"
+AKN_CANONICAL_PROFILE_URI = "https://lawvm.org/profiles/akn-canonical-v1"
+AKN_SOURCE_PROFILE = "lawvm.source"
+AKN_SOURCE_PROFILE_URI = "https://lawvm.org/profiles/lawvm.source"
+AKN_CANONICAL_PROFILE = "lawvm.akn.canonical.v1"
+AKN_DISPLAY_FI_PROFILE = "lawvm.akn.display.fi.v1"
+AKN_DISPLAY_SV_PROFILE = "lawvm.akn.display.sv.v1"
+AKN_DISPLAY_FI_PROFILE_URI = "https://lawvm.org/profiles/akn-display-fi-v1"
+AKN_DISPLAY_SV_PROFILE_URI = "https://lawvm.org/profiles/akn-display-sv-v1"
+# Public compatibility name for callers that imported the old default; it now
+# deliberately denotes the standards-oriented canonical profile.
+AKN_PROFILE_URI = AKN_CANONICAL_PROFILE_URI
 
 ProjectionKind = Literal["source", "pit"]
 ProjectionStatus = Literal["complete", "qualified"]
@@ -190,6 +200,24 @@ _CONTAINER_KINDS = frozenset(
     }
 )
 
+# These semantic structural kinds require a canonical coordinate before a
+# canonical AKN projection can represent them.  Source-only realizations such
+# as ``NUM`` are deliberately not in this set: they are skipped from the
+# canonical tree and regenerated from the owning structural node's label.
+_REQUIRED_CANONICAL_LABEL_KINDS = frozenset(
+    {
+        IRNodeKind.PART,
+        IRNodeKind.CHAPTER,
+        IRNodeKind.SECTION,
+        IRNodeKind.SUBSECTION,
+        IRNodeKind.PARAGRAPH,
+        IRNodeKind.SUBPARAGRAPH,
+        IRNodeKind.ITEM,
+        IRNodeKind.DIVISION,
+        IRNodeKind.SUBDIVISION,
+    }
+)
+
 _IDENTITY_ATTRS = frozenset({"eId", "eid", "id"})
 _LAYOUT_ATTRS = frozenset({"rowspan", "colspan"})
 _WITNESS_ONLY_ATTRS = frozenset(
@@ -218,8 +246,8 @@ def project_akn_statute(
     kind: ProjectionKind = "source",
     as_of: str | None = None,
     release_id: str = "dev",
-    profile: str = "akn-finlex-v1",
-    profile_uri: str = AKN_PROFILE_URI,
+    profile: str = AKN_CANONICAL_PROFILE,
+    profile_uri: str = AKN_CANONICAL_PROFILE_URI,
     diagnostics: Sequence[AknProjectionDiagnostic] = (),
     lifecycle: Sequence[AknLifecycleEvent] = (),
     diagnostic_mode: AknDiagnosticMode | None = None,
@@ -239,6 +267,8 @@ def project_akn_statute(
         raise ValueError(f"unsupported AKN projection kind: {kind!r}")
     if kind == "pit" and not as_of:
         raise ValueError("PIT AKN projection requires an as_of date")
+    if profile == AKN_SOURCE_PROFILE and kind == "pit":
+        raise ValueError("lawvm.source is a source-expression profile, not a PIT profile")
     if query_type not in {"governing", "in_force"}:
         raise ValueError(f"unsupported AKN query type: {query_type!r}")
     if kind == "source" and (query_type != "governing" or territory is not None):
@@ -308,8 +338,11 @@ class _ProjectionContext:
         self.territory = territory
         self.node_count = 0
         self._eids: set[str] = set()
+        self._eid_ordinals: dict[str, int] = {}
+        self.profile = ""
 
     def build_root(self, *, profile: str, profile_uri: str) -> etree._Element:
+        self.profile = profile
         root = etree.Element(
             _akn("akomaNtoso"),
             nsmap=cast(dict[str, str], {None: AKN_NS, "lawvm": LAWVM_AKN_NS}),
@@ -493,6 +526,8 @@ class _ProjectionContext:
             if node.text:
                 self._emit_text_block(node.text, parent)
             for child in node.children:
+                if child.kind is IRNodeKind.NUM:
+                    continue
                 self._emit_node(child, parent, parent_eid=parent_eid)
             return
         self._emit_node(node, parent, parent_eid=parent_eid)
@@ -510,6 +545,8 @@ class _ProjectionContext:
             if node.text:
                 self._emit_text_block(node.text, element)
             for child in node.children:
+                if child.kind is IRNodeKind.NUM:
+                    continue
                 self._emit_node(child, element, parent_eid=parent_eid)
             return element
 
@@ -528,7 +565,7 @@ class _ProjectionContext:
             name = _attr_text(node, "name") or kind_name
             element = etree.SubElement(parent, _akn("hcontainer"), name=name)
             eid = self._set_eid(element, node, parent_eid)
-            self._emit_num_if_needed(node, element)
+            self._emit_canonical_num(node, element)
             self._emit_text_and_children(node, element, parent_eid=eid)
             if kind is not IRNodeKind.HCONTAINER:
                 self.diagnostics.append(
@@ -560,7 +597,7 @@ class _ProjectionContext:
         element = etree.SubElement(parent, _akn(tag))
         eid = self._set_eid(element, node, parent_eid) if kind not in {IRNodeKind.HEADING, IRNodeKind.NUM, IRNodeKind.P, IRNodeKind.I, IRNodeKind.INTRO, IRNodeKind.WRAP_UP, IRNodeKind.OMISSION} else parent_eid
         if isinstance(kind, IRNodeKind) and kind in _CONTAINER_KINDS:
-            self._emit_num_if_needed(node, element)
+            self._emit_canonical_num(node, element)
         self._emit_layout_attrs(node, element)
         if kind is IRNodeKind.OMISSION:
             self.diagnostics.append(
@@ -590,6 +627,11 @@ class _ProjectionContext:
             else:
                 self._emit_text_block(node.text, parent)
         for child in node.children:
+            # A source NUM is evidence for the parent coordinate, not a
+            # second semantic owner.  Canonical AKN emits exactly one NUM from
+            # the parent's normalized label.
+            if child.kind is IRNodeKind.NUM:
+                continue
             self._emit_node(child, parent, parent_eid=parent_eid)
 
     def _emit_text_block(self, text: str, parent: etree._Element) -> etree._Element:
@@ -635,33 +677,72 @@ class _ProjectionContext:
                 )
             )
 
-    def _emit_num_if_needed(self, node: IRNode, parent: etree._Element) -> None:
+    def _emit_canonical_num(self, node: IRNode, parent: etree._Element) -> None:
         if not node.label:
-            return
-        if any(child.kind is IRNodeKind.NUM for child in node.children):
+            if node.kind in _REQUIRED_CANONICAL_LABEL_KINDS:
+                self.diagnostics.append(
+                    AknProjectionDiagnostic(
+                        code="AKN.MISSING_CANONICAL_LABEL",
+                        path=_node_path(node),
+                        detail=(
+                            "canonical AKN requires a normalized label for this "
+                            "addressable structural node; source NUM text is not "
+                            "a permitted source-text recovery"
+                        ),
+                        blocking=True,
+                    )
+                )
             return
         num = etree.SubElement(parent, _akn("num"))
-        num.text = _num_text(node)
+        num.text = _render_num_for_profile(node, self.metadata.language, self.profile)
+        if not _has_known_num_style(node, self.metadata.language, self.profile):
+            self.diagnostics.append(
+                AknProjectionDiagnostic(
+                    code="AKN.NUM_STYLE_UNMAPPED",
+                    path=_node_path(node),
+                    detail=(
+                        f"profile {self.profile!r} has no declared numbering style "
+                        f"for language {self.metadata.language!r}; emitted the bare "
+                        "canonical label instead"
+                    ),
+                    blocking=False,
+                )
+            )
 
     def _set_eid(self, element: etree._Element, node: IRNode, parent_eid: str) -> str:
-        requested = _attr_text(node, "eId") or _attr_text(node, "eid") or _attr_text(node, "id")
-        eid = requested or _generated_eid(node, parent_eid)
+        # Source eIds identify one occurrence in one manifestation.  They are
+        # not semantic identity and therefore never enter canonical AKN
+        # output.  Generate the projection id solely from the normalized kind,
+        # label, and canonical parent path.
+        base = _generated_eid(node, parent_eid)
+        ordinal = self._eid_ordinals.get(base, 0) + 1
+        self._eid_ordinals[base] = ordinal
+        eid = base if ordinal == 1 else f"{base}__{ordinal}"
         if eid in self._eids:
-            suffix = hashlib.sha256(_node_signature(node).encode("utf-8")).hexdigest()[:8]
-            replacement = f"{eid}__{suffix}"
-            ordinal = 2
-            while replacement in self._eids:
-                replacement = f"{eid}__{suffix}_{ordinal}"
-                ordinal += 1
+            # This can only happen if an independently generated base already
+            # contains the same ordinal suffix.  Keep the repair deterministic
+            # without using source text/content as identity.
+            candidate = ordinal + 1
+            while f"{base}__{candidate}" in self._eids:
+                candidate += 1
+            eid = f"{base}__{candidate}"
             self.diagnostics.append(
                 AknProjectionDiagnostic(
                     code="AKN.DUPLICATE_EID_REPAIRED",
-                    path=eid,
-                    detail=f"duplicate projected eId repaired to {replacement!r}",
+                    path=base,
+                    detail=f"duplicate projected eId repaired to {eid!r}",
                     blocking=True,
                 )
             )
-            eid = replacement
+        elif ordinal > 1:
+            self.diagnostics.append(
+                AknProjectionDiagnostic(
+                    code="AKN.DUPLICATE_EID_REPAIRED",
+                    path=base,
+                    detail=f"duplicate projected eId repaired to {eid!r}",
+                    blocking=True,
+                )
+            )
         self._eids.add(eid)
         element.set("eId", eid)
         return eid
@@ -693,14 +774,60 @@ def _work_uri(jurisdiction: str, statute_id: str) -> str:
     return f"/akn/{_slug(jurisdiction)}/act/statute/{_slug(statute_id)}"
 
 
-def _num_text(node: IRNode) -> str:
+def _render_num_for_profile(node: IRNode, language: str, profile: str) -> str:
+    """Render a projection-only ``<num>`` from a canonical IR label.
+
+    ``IRNode.label`` is the language-neutral coordinate.  A source ``NUM``
+    child, when present, remains source evidence but is not emitted by the
+    canonical serializer.  This function is the sole projection owner for the
+    AKN ``<num>`` value; putting the generated spelling back into legal-state
+    IR would make presentation affect identity and tree hashes.  The explicit
+    ``lawvm.akn.canonical.v1`` uses the bare label.  The repaired source
+    profile and the explicit display profiles may use language-rich spelling;
+    unknown profiles/languages deliberately use the bare canonical label
+    rather than guessing a suffix.
+    """
+
+    if profile == AKN_CANONICAL_PROFILE:
+        return node.label or ""
+    language_key = language.strip().lower()
+    display_language = {
+        AKN_DISPLAY_FI_PROFILE: "fi",
+        AKN_DISPLAY_SV_PROFILE: "sv",
+    }.get(profile)
+    if profile == AKN_SOURCE_PROFILE:
+        display_language = language_key if language_key in {"fi", "sv"} else None
+    if display_language is None or language_key != display_language:
+        return node.label or ""
     if node.kind is IRNodeKind.SECTION:
         return f"{node.label} §"
     if node.kind is IRNodeKind.CHAPTER:
-        return f"{node.label} luku"
+        suffix = {"fi": "luku", "sv": "kap."}.get(language_key)
+        return f"{node.label} {suffix}" if suffix else (node.label or "")
+    if node.kind is IRNodeKind.PART:
+        suffix = {
+            "fi": "osa",
+            "sv": "avdelningen",
+        }.get(language_key)
+        return f"{node.label} {suffix}" if suffix else (node.label or "")
     if node.kind is IRNodeKind.ITEM:
         return f"{node.label})"
     return node.label or ""
+
+
+def _has_known_num_style(node: IRNode, language: str, profile: str) -> bool:
+    """Return whether the projection knows the language style for ``node``."""
+
+    if profile == AKN_CANONICAL_PROFILE:
+        return True
+    if node.kind not in {IRNodeKind.CHAPTER, IRNodeKind.PART}:
+        return True
+    if profile == AKN_SOURCE_PROFILE:
+        return language.strip().lower() in {"fi", "sv"}
+    return {
+        AKN_DISPLAY_FI_PROFILE: "fi",
+        AKN_DISPLAY_SV_PROFILE: "sv",
+    }.get(profile) == language.strip().lower()
 
 
 def _node_signature(node: IRNode) -> str:
@@ -731,8 +858,16 @@ def _comment_value(value: str) -> str:
 
 
 __all__ = [
+    "AKN_CANONICAL_PROFILE",
+    "AKN_CANONICAL_PROFILE_URI",
+    "AKN_DISPLAY_FI_PROFILE",
+    "AKN_DISPLAY_FI_PROFILE_URI",
+    "AKN_DISPLAY_SV_PROFILE",
+    "AKN_DISPLAY_SV_PROFILE_URI",
+    "AKN_SOURCE_PROFILE",
     "AKN_NS",
     "AKN_PROFILE_URI",
+    "AKN_SOURCE_PROFILE_URI",
     "AknDiagnosticMode",
     "AknDocumentMetadata",
     "AknLifecycleEvent",

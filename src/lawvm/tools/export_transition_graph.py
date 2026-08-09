@@ -54,6 +54,7 @@ from lawvm.tools.transition_graph_overlays import (
 from lawvm.tools.transition_graph_profile import TransitionGraphExportProfile
 
 SCHEMA_VERSION = "transition-graph.v1"
+ADDRESS_NAMESPACE_RULE_ID = "transition_graph.address_namespace.transparent_wrapper"
 
 # Base-version sentinel effective date used by compile_timelines for the
 # original (unamended) provision content. It is not a real calendar change-date.
@@ -145,6 +146,36 @@ class ActiveAtRow:
 
     def sql_values(self) -> tuple[object, ...]:
         return (self.date, self.address, self.content_hash, self.transition_id)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class InitialStateRow:
+    """One covering unit in the unamended replay baseline.
+
+    This is deliberately a separate lane from ``checkpoints``/``active_at``:
+    the original tree is the engine's replay baseline, not an invented
+    in-force calendar instant.  Keeping the sentinel and provenance explicit
+    lets a consumer compare the first dated checkpoint/history with the real
+    pre-amendment text without pretending that there is a day before
+    commencement in the statute's displayed date axis.  The v1 certified
+    transition stream remains empty-seeded for compatibility; this table is
+    the explicit baseline lane consumed by history/localization projections.
+    """
+
+    address: str
+    content_hash: str
+    source_id: str
+    effective_date: str = _BASE_SENTINEL_DATE
+    document_order: int = 0  # display order only; address remains the identity
+
+    def sql_values(self) -> tuple[object, ...]:
+        return (
+            self.address,
+            self.content_hash,
+            self.source_id,
+            self.effective_date,
+            self.document_order,
+        )
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -289,7 +320,19 @@ def _unique_child_label(child: IRNode, kind: str, label: str, used: Dict[Tuple[s
     if seen == 0:
         return label
     source_key = str(child.attrs.get("eId") or child.attrs.get("id") or "").strip()
-    return f"{label}#{source_key or seen + 1}"
+    candidate = f"{label}#{source_key or seen + 1}"
+    # A malformed source can repeat the same eId/id as well as the printed
+    # label.  Keep suffixing until the rendered label itself is unused; the
+    # base-label counter alone would otherwise hand two nodes the same address
+    # and the exporter would overwrite one in its address-keyed state.
+    candidate_key = (kind, candidate)
+    if candidate_key in used:
+        ordinal = seen + 1
+        while (kind, f"{candidate}#{ordinal}") in used:
+            ordinal += 1
+        candidate = f"{candidate}#{ordinal}"
+    used[(kind, candidate)] = 1
+    return candidate
 
 
 def _iter_addressed_nodes(
@@ -305,17 +348,27 @@ def _iter_addressed_nodes(
     source.
     """
     out: List[Tuple[str, IRNode]] = []
-    used: Dict[Tuple[str, str], int] = {}
-    for child in root.children:
-        kind = str(child.kind)
-        label = child.label or ""
-        if label:
-            path = prefix + ((kind, _unique_child_label(child, kind, label, used)),)
-            out.append((_node_address_string(path), child))
-            out.extend(_iter_addressed_nodes(child, path))
-        else:
-            # Unlabeled wrapper (e.g. heading prose): descend without extending.
-            out.extend(_iter_addressed_nodes(child, prefix))
+
+    def _walk(
+        node: IRNode,
+        path_prefix: Tuple[Tuple[str, str], ...],
+        used: Dict[Tuple[str, str], int],
+    ) -> None:
+        for child in node.children:
+            kind = str(child.kind)
+            label = child.label or ""
+            if label:
+                path = path_prefix + ((kind, _unique_child_label(child, kind, label, used)),)
+                out.append((_node_address_string(path), child))
+                # A labeled node starts a new sibling namespace.  In contrast,
+                # an unlabeled wrapper is transparent and must keep the parent
+                # namespace (otherwise duplicate labels separated by a wrapper
+                # silently reuse the bare address).
+                _walk(child, path, {})
+            else:
+                _walk(child, path_prefix, used)
+
+    _walk(root, prefix, {})
     return out
 
 
@@ -395,13 +448,17 @@ def covering_units(
             return
         _walk(node, path)
 
-    def _walk(node: IRNode, prefix: Tuple[Tuple[str, str], ...]) -> None:
-        used: Dict[Tuple[str, str], int] = {}
+    def _walk(
+        node: IRNode,
+        prefix: Tuple[Tuple[str, str], ...],
+        used: Dict[Tuple[str, str], int] | None = None,
+    ) -> None:
+        sibling_uses = used if used is not None else {}
         for child in node.children:
             kind = str(child.kind)
             label = child.label or ""
             if label:
-                path = prefix + ((kind, _unique_child_label(child, kind, label, used)),)
+                path = prefix + ((kind, _unique_child_label(child, kind, label, sibling_uses)),)
                 addr = _node_address_string(path)
                 if not slice_prefix:
                     _emit_or_descend(child, path, addr)
@@ -413,7 +470,10 @@ def covering_units(
                     _walk(child, path)
                 # else: outside slice, skip
             else:
-                _walk(child, prefix)
+                # Unlabeled wrappers are transparent for address scope.  Keep
+                # the same sibling ledger so duplicate labels cannot collapse
+                # when a wrapper separates the nodes.
+                _walk(child, prefix, sibling_uses)
 
     _walk(root, ())
     return out
@@ -1141,6 +1201,13 @@ CREATE TABLE content_blobs (
     content_hash TEXT PRIMARY KEY,  -- sha256 of canonical subtree JSON
     content_json BLOB
 );
+CREATE TABLE initial_state (
+    address        TEXT PRIMARY KEY,
+    content_hash   TEXT NOT NULL,
+    source_id      TEXT NOT NULL,   -- the base statute that supplied the baseline
+    effective_date TEXT NOT NULL,   -- always the engine sentinel here
+    document_order INTEGER NOT NULL  -- display order only; address is identity
+);
 CREATE TABLE transitions (
     transition_id   TEXT PRIMARY KEY,
     sequence        INTEGER,
@@ -1301,6 +1368,7 @@ class ExportStats:
     n_content_blob_inserts_attempted: int
     n_checkpoints: int
     n_active_at_rows: int
+    n_initial_state_rows: int
     n_display_nodes: int
     n_source_artifacts: int
     n_edges: int
@@ -1466,11 +1534,20 @@ def export_transition_graph(
         #
         # ``cur_state`` maps covering-address -> subtree_hash.
         # ``cur_order`` is the document-ordered covering-address list.
+        #
+        # Keep the v1 certified fold seeded from {}. The original, unamended
+        # tree is exported separately below so history/localization consumers
+        # can compare it with the first dated checkpoint. This preserves the
+        # existing transition/checkpoint contract while making the baseline
+        # explicit; it is not added to ``change_dates`` and never invents an
+        # in-force calendar instant.
+        base_body = _sidecar_base_body(bundle.result)
         prev_state: Dict[str, str] = {}
         cur_order: List[str] = []
         checkpoint_rows: List[CheckpointRow] = []
         # active_rows are appended in document order so SQLite rowid preserves it.
         active_rows: List[ActiveAtRow] = []
+        initial_rows: List[InitialStateRow] = []
         display_rows: List[DisplayNodeRow] = []
         transition_rows: List[TransitionRow] = []
         segments_by_date: dict[str, list[RenderedTextSegment]] = {}
@@ -1484,6 +1561,21 @@ def export_transition_graph(
         address_collisions: set[str] = set()
         seq = 0
 
+        initial_units = covering_units(base_body, slice_prefix, granularity)
+        initial_state: Dict[str, str] = {}
+        for document_order, (addr, node) in enumerate(initial_units):
+            h = _store_blob(node)
+            if addr in initial_state:
+                address_collisions.add(addr)
+            initial_state[addr] = h
+            initial_rows.append(
+                InitialStateRow(
+                    address=addr,
+                    content_hash=h,
+                    source_id=canonical_id,
+                    document_order=document_order,
+                )
+            )
         for date in bundle.change_dates:
             tree = materialize_tree(bundle, date)
             segments_by_date[date] = rendered_text_segments(date, tree, slice_prefix)
@@ -1722,6 +1814,13 @@ def export_transition_graph(
             [row.sql_values() for row in source_rows],
         )
 
+        conn.executemany(
+            "INSERT OR REPLACE INTO initial_state"
+            "(address, content_hash, source_id, effective_date, document_order) "
+            "VALUES (?, ?, ?, ?, ?)",
+            [row.sql_values() for row in initial_rows],
+        )
+
         # Backfill jurisdiction-owned source references onto transition rows.
         # ``he_ref`` is kept as a legacy mirror for existing FI viewer data.
         transition_rows = [
@@ -1867,10 +1966,19 @@ def export_transition_graph(
             # Node addresses come from engine-exported labels/nums, never from
             # positional counters in the consumer.
             "node_address_source": "exported",
+            "address_namespace_rule_id": ADDRESS_NAMESPACE_RULE_ID,
             "jurisdiction": export_profile.jurisdiction,
             "lang": export_profile.lang,
             "schema_version": SCHEMA_VERSION,
             "change_dates": bundle.change_dates,
+            # ``initial_state`` is the original unamended replay baseline. It is
+            # intentionally outside the displayed date axis: consumers may
+            # compare it with the first checkpoint, but must not call it an
+            # in-force version at a fabricated pre-commencement date.
+            "initial_state_kind": "original_unamended_baseline",
+            "initial_state_effective": _BASE_SENTINEL_DATE,
+            "initial_state_source_id": canonical_id,
+            "initial_state_count": len(initial_rows),
             # Placement-v0 regression signal: per-status counts over distinct
             # source occurrences (range/coordination grouped to ONE occurrence).
             "interlink_placement_summary": interlink_placement_summary,
@@ -1910,6 +2018,7 @@ def export_transition_graph(
         n_content_blob_inserts_attempted=blob_inserts_attempted,
         n_checkpoints=len(checkpoint_rows),
         n_active_at_rows=len(active_rows),
+        n_initial_state_rows=len(initial_rows),
         n_display_nodes=len(display_rows),
         n_source_artifacts=len(source_rows),
         n_edges=len(edge_rows),
@@ -1975,6 +2084,7 @@ def main(args: Any) -> None:
         flush=True,
     )
     print(f"  checkpoints:      {stats.n_checkpoints}", flush=True)
+    print(f"  initial_state rows:{stats.n_initial_state_rows}", flush=True)
     print(f"  active_at rows:   {stats.n_active_at_rows}", flush=True)
     print(f"  display_nodes:    {stats.n_display_nodes}", flush=True)
     print(f"  source_artifacts: {stats.n_source_artifacts}", flush=True)

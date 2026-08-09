@@ -14,7 +14,7 @@ from typing import Any, Callable, Dict, Iterable, Optional, Tuple, cast
 from lxml import etree
 
 from lawvm.core.timeline import _iter_nodes_with_address
-from lawvm.finland.helpers import _norm_num_token
+from lawvm.finland.helpers import _norm_num_token, canonical_structural_label
 from lawvm.finland.oracle_versioned_children import (
     _sequence_ratio_at_least,
     dedup_versioned_children as _dedup_versioned_children,
@@ -60,7 +60,11 @@ def normalize_address_filter(address: str) -> str:
         kind = kind.strip().lower()
         if kind not in (*_CONTAINER_KINDS, "section"):
             continue
-        norm = norm_section_label(label.strip())
+        norm = (
+            _normalize_container_label(kind, label.strip())
+            if kind != "section"
+            else norm_section_label(label.strip())
+        )
         if not norm:
             continue
         parts.append(f"{kind}:{norm}")
@@ -74,7 +78,11 @@ def section_key_from_path(path: Iterable[Tuple[str, str]]) -> str:
     for kind, label in path:
         if kind not in (*_CONTAINER_KINDS, "section"):
             continue
-        norm = norm_section_label(label)
+        norm = (
+            _normalize_container_label(kind, label)
+            if kind != "section"
+            else norm_section_label(label)
+        )
         if not norm:
             continue
         parts.append(f"{kind}:{norm}")
@@ -84,11 +92,11 @@ def section_key_from_path(path: Iterable[Tuple[str, str]]) -> str:
 
 
 def _normalize_container_label(kind: str, label: str) -> str:
-    if kind == "chapter":
-        label = re.sub(r"\s+luku\s*$", "", label, flags=re.IGNORECASE)
-    elif kind == "part":
-        label = re.sub(r"\s+(?:osa|osasto)\s*$", "", label, flags=re.IGNORECASE)
-    return norm_section_label(label)
+    # Keep comparison keys on the same language-neutral structural waist as
+    # FI replay.  ``kap``/``luku``/``avdelning`` are source presentation, never
+    # a legal address component; raw spellings remain available on source
+    # evidence rows rather than being admitted as keys.
+    return canonical_structural_label(kind, _norm_num_token(label))
 
 
 def section_key_from_target_dict(target: dict[str, Any]) -> str:
@@ -98,7 +106,7 @@ def section_key_from_target_dict(target: dict[str, Any]) -> str:
     for kind in _CONTAINER_KINDS:
         label = target.get(kind)
         if label:
-            parts.append(f"{kind}:{norm_section_label(str(label))}")
+            parts.append(f"{kind}:{_normalize_container_label(kind, str(label))}")
     section = target.get("section")
     if not section:
         return ""
@@ -143,7 +151,7 @@ def section_key_from_compile_failure(failure: Any) -> str:
     parts = []
     chapter = getattr(failure, "target_chapter", "") or ""
     if chapter:
-        parts.append(f"chapter:{norm_section_label(str(chapter))}")
+        parts.append(f"chapter:{_normalize_container_label('chapter', str(chapter))}")
     section = getattr(failure, "target_section", "") or ""
     if not section:
         return ""
@@ -278,7 +286,8 @@ def _choose_oracle_section_candidate(secs: list[etree._Element]) -> etree._Eleme
 
 
 _KUMOTTU_NOTICE_RE = re.compile(
-    r"\d+(?:\s+[a-z])?\s*§\s+on kumottu\b",
+    r"(?:\d+(?:\s+[a-zåäö])?\s*§\s+on kumottu\b|"
+    r"\d+(?:\s+[a-zåäö])?\s*§\s+har upphävts\b)",
     re.IGNORECASE,
 )
 

@@ -82,12 +82,13 @@ def test_source_expression_language_reads_unique_direct_act_metadata(
     assert witness is not None
     assert witness.language is expected
     assert witness.rule_id == FI_SOURCE_EXPRESSION_LANGUAGE_RULE_ID
+    assert witness.attribute_value == language
     assert (
         witness.source_path
         == "act/meta/identification/FRBRExpression/FRBRlanguage"
     )
     assert witness.attribute_name == "language"
-    assert witness.attribute_value == language
+    assert witness.to_dict()["language"] == expected.value
 
 
 @pytest.mark.parametrize(
@@ -828,6 +829,33 @@ def test_source_model_payload_lookup_matches_direct_xml_lookup() -> None:
     assert inventory_payload_lookup.payload_basis == "body_inventory"
     assert inventory_payload_lookup.payload_ir == direct_ir
     assert inventory_payload_lookup.cross_heading_ir == direct_cross_ir
+
+
+def test_source_model_payload_lookup_canonicalizes_swedish_chapter_marker() -> None:
+    tree = etree.fromstring(
+        b"""
+        <akomaNtoso>
+          <act>
+            <body>
+              <chapter>
+                <num>7 kap.</num>
+                <section>
+                  <num>4 \xc2\xa7</num>
+                  <content><p>Svensk text.</p></content>
+                </section>
+              </chapter>
+            </body>
+          </act>
+        </akomaNtoso>
+        """
+    )
+
+    model = AmendmentSourceModel.from_tree(tree, source_ref="2000/7")
+    lookup = model.lookup_payload_ir("section", "4", target_chapter="7kap")
+
+    assert lookup.lookup_status == "unique"
+    assert lookup.query.chapter == "7"
+    assert lookup.body_candidates[0].chapter_label == "7"
 
 
 def test_source_model_payload_lookup_keeps_chapter_scope_after_plain_cross_heading() -> None:

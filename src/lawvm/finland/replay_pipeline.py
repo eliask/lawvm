@@ -53,7 +53,7 @@ from lawvm.finland.future_repeal_prescan import (
     PreScanRepealTargetsRequest,
     PreScanRepealTargetsSinks,
 )
-from lawvm.finland.helpers import _parse_iso_date
+from lawvm.finland.helpers import _fi_label_postprocessor, _parse_iso_date
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.pilot_text_occurrence import FI_PILOT_AMENDING_WORK_ID
@@ -69,6 +69,11 @@ from lawvm.finland.corrigendum import (
 from lawvm.finland.vts import VtsSkippedTarget, VtsSourceDiagnostic
 
 from lawvm.finland.statute import ReplayState, StatuteContext, _serialize_text_node as _serialize_text
+from lawvm.finland.expression_lane import (
+    FinlandExpressionLane,
+    FinlandExpressionSourcePair,
+    require_expression_source_reader,
+)
 from lawvm.finland.statute_id import (
     bind_fi_base_work_identity,
     engine_statute_id,
@@ -92,6 +97,20 @@ class ReplayPlan:
     oracle_suspect: str
     base_source_correction_op_ids: tuple[str, ...] = ()
     amendment_selection_residuals: tuple[AmendmentSourcePathology, ...] = ()
+    expression_lane: FinlandExpressionLane | None = None
+    base_expression_source_pair: FinlandExpressionSourcePair | None = None
+
+
+def _sv_label_postprocessor_for_expression_lane(
+    lane: FinlandExpressionLane,
+    default: Callable[[str, str], str],
+) -> Callable[[str, str], str]:
+    if lane.payload_language.value == "sv":
+        # ``FinlandExpressionLane`` canonicalizes the Swedish structural
+        # spellings in its compiler projection, so the ordinary FI label
+        # postprocessor remains the single structural normalizer.
+        return _fi_label_postprocessor
+    return default
 
 
 class BlockingAmendmentSelectionResiduals(ValueError):
@@ -444,6 +463,7 @@ def prepare_replay_plan(
     get_consolidated_oracle_suspect: Callable[..., Optional[str]],
     extract_inline_corrections: Callable[[bytes, str], tuple[list[Any], bytes]],
     include_attachment_supplements: bool = True,
+    expression_lane: FinlandExpressionLane | None = None,
 ) -> ReplayPlan:
     """Build the typed replay plan and initial state for one statute.
 
@@ -495,6 +515,20 @@ def prepare_replay_plan(
     else:
         base_source_correction_op_ids = []
 
+    base_expression_source_pair: FinlandExpressionSourcePair | None = None
+    if expression_lane is not None:
+        # The FI source remains the metadata/operation witness.  The base legal
+        # text is the exact SV expression, joined through the same read-only
+        # body projection used for amendment payloads.
+        base_expression_source_pair = expression_lane.source_pair(
+            require_expression_source_reader(corpus),
+            parent_id,
+            operation_bytes=orig_bytes,
+        )
+        orig_bytes = expression_lane.compose_document_bytes(base_expression_source_pair)
+        label_postprocessor = _sv_label_postprocessor_for_expression_lane(
+            expression_lane, label_postprocessor
+        )
     ctx = StatuteContext.from_xml(orig_bytes, label_postprocessor)
     ctx = dataclasses_replace(
         ctx,
@@ -571,7 +605,18 @@ def prepare_replay_plan(
             amendment_records = truncated_records
             amendment_ids = [str(record["statute_id"]) for record in amendment_records]
 
-    oracle_suspect = get_consolidated_oracle_suspect(parent_id)
+    if expression_lane is None:
+        # Preserve the long-standing injected callback contract for the native
+        # FI lane; callers in tests/tools may intentionally provide a tiny
+        # one-argument witness function.
+        oracle_suspect = get_consolidated_oracle_suspect(parent_id)
+    else:
+        expression_language = expression_lane.payload_language.value
+        oracle_suspect = get_consolidated_oracle_suspect(
+            parent_id,
+            corpus=corpus,
+            lang=expression_language,
+        )
     return ReplayPlan(
         parent_id=parent_id,
         replay_mode=mode,
@@ -585,6 +630,8 @@ def prepare_replay_plan(
         oracle_suspect=oracle_suspect or "",
         base_source_correction_op_ids=tuple(base_source_correction_op_ids),
         amendment_selection_residuals=tuple(amendment_selection_residuals),
+        expression_lane=expression_lane,
+        base_expression_source_pair=base_expression_source_pair,
     )
 
 
@@ -908,6 +955,29 @@ def execute_replay_plan(
         )
         for op_id in plan.base_source_correction_op_ids
     )
+    if plan.base_expression_source_pair is not None:
+        pair_kind = (
+            "SOURCE.EXPRESSION_BASE_PAIR_CONTRADICTION"
+            if plan.base_expression_source_pair.missing_payload_section_labels
+            else "SOURCE.EXPRESSION_BASE_PAIR_BOUND"
+        )
+        signals.findings.append(
+            Finding(
+                kind=pair_kind,
+                role=(
+                    OBLIGATION_ROLE
+                    if pair_kind == "SOURCE.EXPRESSION_BASE_PAIR_CONTRADICTION"
+                    else OBSERVATION_ROLE
+                ),
+                stage="base_source_acquisition",
+                blocking=pair_kind == "SOURCE.EXPRESSION_BASE_PAIR_CONTRADICTION",
+                source_statute=plan.parent_id,
+                detail={
+                    **plan.base_expression_source_pair.as_detail(),
+                    "source_role": "base_statute_body_xml",
+                },
+            )
+        )
 
     chapter_seed_diagnostics: list[ChapterSeedDiagnostic] = []
     seeded_ir, chapter_seed_skip = seed_missing_chapters(
@@ -991,6 +1061,14 @@ def execute_replay_plan(
         )
         lo_ops_start = len(lo_ops_out) if lo_ops_out is not None else 0
         future_repeals = repeal_suffix[idx] if idx < len(repeal_suffix) else set()
+        expression_source_pair = (
+            plan.expression_lane.source_pair(
+                require_expression_source_reader(corpus),
+                mid,
+            )
+            if plan.expression_lane is not None
+            else None
+        )
         _pm_result = process_muutoslaki(
             ProcessAmendmentRequest(
                 amendment_id=mid,
@@ -1006,6 +1084,7 @@ def execute_replay_plan(
                 prior_temporal_events=tuple(signals.temporal_events),
                 processed_amendment_titles=processed_amendment_titles,
                 selection_metadata=record_metadata.get(str(mid)),
+                expression_source_pair=expression_source_pair,
                 amendment_edge_kind=record_edge_kinds.get(str(mid), "oracle_amendedBy"),
                 pilot_label_trust_policy=(
                     pilot_evidence_inputs.label_trust_policy

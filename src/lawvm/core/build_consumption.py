@@ -43,6 +43,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Sequence
 
 from lawvm.core.evidence_kernel import BuildTaintFinding, query_retraction_taint
+from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.provenance_graph import (
     ArtifactRef,
     GraphBuilder,
@@ -219,6 +220,39 @@ class BuildConsumptionEdgePayload:
     source_bundle_hash: str = ""
     scope: Mapping[str, object] = field(default_factory=dict)
     time_scope: Mapping[str, object] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        for field_name, values in (
+            ("composition_decision_ids", self.composition_decision_ids),
+            ("authorization_result_ids", self.authorization_result_ids),
+            ("policy_ids", self.policy_ids),
+        ):
+            if isinstance(values, str):
+                raise BuildConsumptionError(
+                    f"BuildConsumptionEdgePayload.{field_name} must be a sequence of strings"
+                )
+            try:
+                normalized = tuple(values)
+            except TypeError as exc:
+                raise BuildConsumptionError(
+                    f"BuildConsumptionEdgePayload.{field_name} must be a sequence of strings"
+                ) from exc
+            if not all(isinstance(value, str) for value in normalized):
+                raise BuildConsumptionError(
+                    f"BuildConsumptionEdgePayload.{field_name} must contain only strings"
+                )
+            object.__setattr__(self, field_name, normalized)
+        if not isinstance(self.scope, Mapping):
+            raise BuildConsumptionError("BuildConsumptionEdgePayload.scope must be a mapping")
+        if not isinstance(self.time_scope, Mapping):
+            raise BuildConsumptionError(
+                "BuildConsumptionEdgePayload.time_scope must be a mapping"
+            )
+        # The payload is frozen and later hashed into a graph edge.  Freeze both
+        # mappings (including nested containers) so post-construction mutation
+        # cannot change the evidence represented by an already-derived edge.
+        object.__setattr__(self, "scope", freeze_mapping(self.scope))
+        object.__setattr__(self, "time_scope", freeze_mapping(self.time_scope))
 
 
 def edge_payload_to_mapping(payload: BuildConsumptionEdgePayload) -> dict[str, Any]:

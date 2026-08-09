@@ -47,7 +47,10 @@ from lawvm.finland.helpers import (
     _normalize_source_part_num,
     _normalize_source_section_num,
     _norm_num_token,
+    _norm_row_anchor_text,
+    canonical_structural_label,
 )
+from lawvm.finland.xml_ir import fi_xml_to_ir_node
 from lawvm.finland.source_language import (
     SourceExpressionLanguageWitness,
     source_expression_language_witness,
@@ -118,9 +121,38 @@ class SourcePayloadLookupResult:
     query: SourceBodyUnitQuery
     body_lookup_status: Literal["unique", "missing", "ambiguous"]
     body_candidates: tuple[ObservedBodyUnit, ...]
-    payload_basis: Literal["body_inventory", "coverage_payload_ref", "none"]
+    payload_basis: Literal[
+        "body_inventory",
+        "coverage_payload_ref",
+        "sectionless_body_root",
+        "none",
+    ]
     payload_ir: IRNode | None
     cross_heading_ir: IRNode | None
+
+
+@dataclass(frozen=True, slots=True)
+class ExpressionRowAnchorAlias:
+    """One source-proven row-anchor correspondence across paired expressions.
+
+    The alias is a bounded payload-source witness, not a translation table and
+    not a legal address.  It is admitted only when the FI and payload-language
+    table rows share a unique exact non-anchor signature (or an exact anchor),
+    then is consumed solely by the named-row lowering seam.
+    """
+
+    operation_anchor: str
+    payload_anchor: str
+    match_kind: Literal["exact_anchor", "shared_tail_signature"]
+    shared_tail_signature: tuple[str, ...] = ()
+
+    def as_detail(self) -> dict[str, object]:
+        return {
+            "operation_anchor": self.operation_anchor,
+            "payload_anchor": self.payload_anchor,
+            "match_kind": self.match_kind,
+            "shared_tail_signature": list(self.shared_tail_signature),
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,7 +162,12 @@ class SourcePayloadTextLookupResult:
     lookup_status: Literal["unique", "missing", "ambiguous"]
     query: SourceBodyUnitQuery
     payload_lookup_status: Literal["unique", "missing", "ambiguous"]
-    payload_basis: Literal["body_inventory", "coverage_payload_ref", "none"]
+    payload_basis: Literal[
+        "body_inventory",
+        "coverage_payload_ref",
+        "sectionless_body_root",
+        "none",
+    ]
     text: str
 
 
@@ -392,7 +429,7 @@ def _xml_num_text(el: etree._Element) -> str | None:
 def _is_pseudo_chapter_marker(el: etree._Element) -> bool:
     """Return true for section-shaped source markers such as ``16 b luku``."""
     return _xml_localname(el) == "section" and bool(
-        _norm_num_token(_xml_num_text(el) or "").endswith("luku")
+        _norm_num_token(_xml_num_text(el) or "").endswith(("luku", "kap"))
     )
 
 
@@ -419,7 +456,11 @@ def _source_body_inventory_index(
     for unit in inventory:
         kind = str(unit.kind or "")
         label = _norm_num_token(unit.label)
-        chapter = _norm_num_token(unit.chapter_label) if unit.chapter_label else None
+        chapter = (
+            canonical_structural_label("chapter", unit.chapter_label)
+            if unit.chapter_label
+            else None
+        )
         part = _norm_num_token(unit.part_label) if unit.part_label else None
         keys = {
             (kind, label, None, None),
@@ -498,7 +539,7 @@ def _source_body_section_wrapper_index(
                 chapter_num = _xml_num_text(parent)
                 if not chapter_num:
                     return None
-                return _norm_num_token(chapter_num).removesuffix("luku") or None
+                return canonical_structural_label("chapter", chapter_num) or None
             parent = parent.getparent()
         return None
 
@@ -621,7 +662,9 @@ def _source_payload_ir_index(muutos_tree: etree._Element) -> SourcePayloadIrInde
             if kind == "chapter":
                 raw_num = _xml_num_text(child)
                 if raw_num:
-                    chapter_label = _norm_num_token(raw_num).removesuffix("luku")
+                    chapter_label = canonical_structural_label(
+                        "chapter", _norm_num_token(raw_num)
+                    )
                     if chapter_label:
                         append_payload("chapter", chapter_label, "", child)
                         walk_children(child, chapter_label)
@@ -630,8 +673,10 @@ def _source_payload_ir_index(muutos_tree: etree._Element) -> SourcePayloadIrInde
             if kind == "section":
                 raw_num = _xml_num_text(child)
                 if raw_num:
-                    if _norm_num_token(raw_num).endswith("luku"):
-                        pseudo_chapter = _norm_num_token(raw_num).removesuffix("luku")
+                    if _norm_num_token(raw_num).endswith(("luku", "kap")):
+                        pseudo_chapter = canonical_structural_label(
+                            "chapter", _norm_num_token(raw_num)
+                        )
                         if pseudo_chapter:
                             append_payload("chapter", pseudo_chapter, "", child)
                             walk_children(child, pseudo_chapter)
@@ -702,12 +747,29 @@ class AmendmentSourceModel:
     source_digest: DigestWitness | None = None
     pre_correction_digest: DigestWitness | None = None
     metadata_seed: SourceMetadataSeed | None = None
+    # Optional parallel-expression body.  ``muutos_tree`` remains the
+    # operation/metadata witness (Finnish in the FI-SV lane); payload-facing
+    # indexes and compiler projections read this separate body tree.
+    payload_tree: etree._Element | None = None
+    payload_source_bytes: bytes | None = None
+    payload_source_digest: DigestWitness | None = None
+    payload_pre_correction_digest: DigestWitness | None = None
+    _expression_row_anchor_alias_cache: dict[
+        SourceUnitLookup, tuple[ExpressionRowAnchorAlias, ...]
+    ] = field(default_factory=dict, init=False, repr=False)
 
     def __post_init__(self) -> None:
         # Intrinsic content identity: present whenever bytes are present.
         # content_digest_witness fails loud if a digest cannot be computed.
         if self.source_bytes is not None and self.source_digest is None:
             self.source_digest = content_digest_witness(self.source_bytes)
+        if (
+            self.payload_source_bytes is not None
+            and self.payload_source_digest is None
+        ):
+            self.payload_source_digest = content_digest_witness(
+                self.payload_source_bytes
+            )
     _observed_body_inventory: tuple[ObservedBodyUnit, ...] | None = field(
         default=None,
         init=False,
@@ -744,6 +806,17 @@ class AmendmentSourceModel:
         repr=False,
     )
     _payload_ir_cache: dict[SourceUnitLookup, SourcePayloadLookupResult] = field(
+        default_factory=dict,
+        init=False,
+        repr=False,
+    )
+    # Sectionless-root recovery is a distinct source shape, not ordinary body
+    # inventory membership. Keep its cache separate so a successful recovery
+    # can never make ``lookup_payload_ir`` report a structural body node that
+    # the source did not contain.
+    _sectionless_body_payload_ir_cache: dict[
+        SourceUnitLookup, SourcePayloadLookupResult
+    ] = field(
         default_factory=dict,
         init=False,
         repr=False,
@@ -818,6 +891,9 @@ class AmendmentSourceModel:
         source_bytes: bytes | None = None,
         pre_correction_bytes: bytes | None = None,
         metadata_seed: SourceMetadataSeed | None = None,
+        payload_tree: etree._Element | None = None,
+        payload_source_bytes: bytes | None = None,
+        payload_pre_correction_bytes: bytes | None = None,
     ) -> "AmendmentSourceModel":
         """Build a source model and bind intrinsic content digests.
 
@@ -834,24 +910,68 @@ class AmendmentSourceModel:
             and pre_correction_bytes != source_bytes
         ):
             pre_correction_digest = content_digest_witness(pre_correction_bytes)
+        payload_pre_correction_digest: DigestWitness | None = None
+        if (
+            payload_pre_correction_bytes is not None
+            and payload_source_bytes is not None
+            and payload_pre_correction_bytes != payload_source_bytes
+        ):
+            payload_pre_correction_digest = content_digest_witness(
+                payload_pre_correction_bytes
+            )
         return cls(
             muutos_tree=muutos_tree,
             source_ref=source_ref,
             source_bytes=source_bytes,
             pre_correction_digest=pre_correction_digest,
             metadata_seed=metadata_seed,
+            payload_tree=payload_tree,
+            payload_source_bytes=payload_source_bytes,
+            payload_pre_correction_digest=payload_pre_correction_digest,
         )
+
+    @property
+    def _payload_muutos_tree(self) -> etree._Element:
+        """Return the body-bearing expression tree owned by this model."""
+        return self.payload_tree if self.payload_tree is not None else self.muutos_tree
+
+    def compiler_tree(self) -> etree._Element:
+        """Return the read-only FI-johto/SV-body compiler projection.
+
+        The operation tree remains the source/metadata witness.  Only the body
+        subtree is projected from ``payload_tree``; all downstream compilation
+        still runs through the existing Finland structural code.
+        """
+        if self.payload_tree is None:
+            return self.muutos_tree
+        from lawvm.finland.expression_lane import FinlandExpressionLane
+
+        # The lane's structural projection is intentionally pure and returns a
+        # fresh tree, so callers cannot mutate either parsed source witness.
+        lane = FinlandExpressionLane.fi_johtolause_sv_body()
+        operation_bytes = self.source_xml_bytes()
+        payload_bytes = (
+            self.payload_source_bytes
+            if self.payload_source_bytes is not None
+            else etree.tostring(self.payload_tree, encoding="utf-8")
+        )
+        pair = lane.source_pair_from_bytes(
+            self.source_ref,
+            operation_bytes=operation_bytes,
+            payload_bytes=payload_bytes,
+        )
+        return etree.fromstring(lane.compose_document_bytes(pair))
 
     @property
     def has_body(self) -> bool:
         if self._has_body_cache is None:
-            self._has_body_cache = self.muutos_tree.find(".//{*}body") is not None
+            self._has_body_cache = self._payload_muutos_tree.find(".//{*}body") is not None
         return self._has_body_cache
 
     def has_eid_free_body_sections(self) -> bool:
         """Return True when the source body has sections and none carry eIds."""
         if self._has_eid_free_body_sections_cache is None:
-            sections = self.muutos_tree.findall(".//{*}section")
+            sections = self._payload_muutos_tree.findall(".//{*}section")
             self._has_eid_free_body_sections_cache = bool(sections) and not any(
                 section.get("eId") for section in sections
             )
@@ -861,7 +981,7 @@ class AmendmentSourceModel:
         """Return cached body-pairing inventory units."""
         if self._observed_body_inventory is None:
             self._observed_body_inventory = tuple(
-                build_observed_body_inventory(self.muutos_tree)
+                build_observed_body_inventory(self._payload_muutos_tree)
             )
         return self._observed_body_inventory
 
@@ -875,7 +995,7 @@ class AmendmentSourceModel:
     def _body_section_wrapper_index(self) -> SourceBodySectionWrapperIndex:
         if self._body_section_wrapper_index_cache is None:
             self._body_section_wrapper_index_cache = _source_body_section_wrapper_index(
-                self.muutos_tree
+                self._payload_muutos_tree
             )
         return self._body_section_wrapper_index_cache
 
@@ -893,7 +1013,7 @@ class AmendmentSourceModel:
             ignored_units: list[CoverageIgnoredUnit] = []
             self._coverage_units = tuple(
                 extract_body_coverage(
-                    self.muutos_tree,
+                    self._payload_muutos_tree,
                     ignored_units_out=ignored_units,
                 )
             )
@@ -943,24 +1063,24 @@ class AmendmentSourceModel:
 
     def body_has_pseudo_chapter_marker(self, chapter_label: str) -> bool:
         """Return True if the observed body has a section-shaped chapter marker."""
-        wanted = _norm_num_token(chapter_label)
+        wanted = canonical_structural_label("chapter", chapter_label)
         return wanted in self._body_inventory_index().pseudo_chapter_labels
 
     def body_has_real_chapter_container(self, chapter_label: str) -> bool:
         """Return True if the observed body has a real chapter container."""
-        wanted = _norm_num_token(chapter_label)
+        wanted = canonical_structural_label("chapter", chapter_label)
         return wanted in self._body_inventory_index().real_chapter_labels
 
     def body_real_chapter_section_labels(self, chapter_label: str) -> tuple[str, ...]:
         """Return section labels observed under one real source chapter wrapper."""
-        wanted = _norm_num_token(chapter_label)
+        wanted = canonical_structural_label("chapter", chapter_label)
         if wanted not in self._body_inventory_index().real_chapter_labels:
             return ()
         labels: list[str] = []
         for unit in self.observed_body_inventory():
             if unit.kind != "section":
                 continue
-            if _norm_num_token(unit.chapter_label or "") != wanted:
+            if canonical_structural_label("chapter", unit.chapter_label or "") != wanted:
                 continue
             labels.append(_norm_num_token(unit.label))
         return tuple(labels)
@@ -977,7 +1097,7 @@ class AmendmentSourceModel:
         topology defect, not reliable chapter-scope evidence for every
         contained section.
         """
-        body_chapter_norm = _norm_num_token(chapter_label)
+        body_chapter_norm = canonical_structural_label("chapter", chapter_label)
         real_chapter_labels = {
             _norm_num_token(unit.label)
             for unit in self.observed_body_inventory()
@@ -990,7 +1110,8 @@ class AmendmentSourceModel:
         for unit in self.observed_body_inventory():
             if (
                 unit.kind != "section"
-                or _norm_num_token(unit.chapter_label) != body_chapter_norm
+                or canonical_structural_label("chapter", unit.chapter_label)
+                != body_chapter_norm
             ):
                 continue
             section_label = _norm_num_token(unit.label)
@@ -1013,8 +1134,12 @@ class AmendmentSourceModel:
                 (label for kind, label in section_path if kind == "chapter"),
                 "",
             )
-            if live_chapter and _norm_num_token(live_chapter) != body_chapter_norm:
-                foreign_live_chapters.add(_norm_num_token(live_chapter))
+            if live_chapter and canonical_structural_label(
+                "chapter", live_chapter
+            ) != body_chapter_norm:
+                foreign_live_chapters.add(
+                    canonical_structural_label("chapter", live_chapter)
+                )
         return len(foreign_live_chapters) >= 2
 
     def lookup_body_unit(
@@ -1029,7 +1154,11 @@ class AmendmentSourceModel:
         query = SourceBodyUnitQuery(
             unit_kind=str(target_unit_kind or ""),
             label=_norm_num_token(target_norm),
-            chapter=_norm_num_token(target_chapter or "") if target_chapter else None,
+            chapter=(
+                canonical_structural_label("chapter", target_chapter)
+                if target_chapter
+                else None
+            ),
             part=_norm_num_token(target_part or "") if target_part else None,
         )
         candidates = self._body_inventory_index().units_by_lookup_key.get(
@@ -1164,7 +1293,9 @@ class AmendmentSourceModel:
 
     def _source_payload_ir_index(self) -> SourcePayloadIrIndex:
         if self._source_payload_ir_index_cache is None:
-            self._source_payload_ir_index_cache = _source_payload_ir_index(self.muutos_tree)
+            self._source_payload_ir_index_cache = _source_payload_ir_index(
+                self._payload_muutos_tree
+            )
         return self._source_payload_ir_index_cache
 
     def has_source_node(
@@ -1196,7 +1327,11 @@ class AmendmentSourceModel:
         key = SourceUnitLookup(
             unit_kind=str(target_unit_kind or ""),
             label=_norm_num_token(target_norm),
-            chapter=_norm_num_token(target_chapter or "") if target_chapter else None,
+            chapter=(
+                canonical_structural_label("chapter", target_chapter)
+                if target_chapter
+                else None
+            ),
             part=_norm_num_token(target_part or "") if target_part else None,
         )
         if key not in self._payload_ir_cache:
@@ -1241,6 +1376,286 @@ class AmendmentSourceModel:
             )
         return self._payload_ir_cache[key]
 
+    def lookup_expression_row_anchor_aliases(
+        self,
+        target_unit_kind: TargetUnitKind | str,
+        target_norm: str,
+        target_chapter: Optional[str] = None,
+        target_part: Optional[str] = None,
+    ) -> tuple[ExpressionRowAnchorAlias, ...]:
+        """Return uniquely witnessed FI→payload row-anchor aliases.
+
+        The FI leading expression and the payload expression can publish the
+        same structural table with different row names (for example ``Oulu``
+        versus ``Uleåborg``).  This seam pairs only the exact target section's
+        row IR.  An alias is admitted when either the normalized anchor is
+        shared or the text remaining after removing each row's own anchor is a
+        unique exact signature.  No ordinal or address-based fitting occurs;
+        unresolved or ambiguous rows simply produce no alias and remain
+        visible to the named-row resolver as an unresolved operation.
+        """
+        if self.payload_tree is None or str(target_unit_kind or "") != "section":
+            return ()
+        key = SourceUnitLookup(
+            unit_kind="section",
+            label=_norm_num_token(target_norm),
+            chapter=(
+                canonical_structural_label("chapter", target_chapter)
+                if target_chapter
+                else None
+            ),
+            part=_norm_num_token(target_part or "") if target_part else None,
+        )
+        cached = self._expression_row_anchor_alias_cache.get(key)
+        if cached is not None:
+            return cached
+
+        payload_lookup = self.lookup_payload_ir(
+            "section",
+            key.label,
+            target_chapter=key.chapter,
+            target_part=key.part,
+        )
+        operation_section = self._unique_source_section_element(
+            key.label,
+            target_chapter=key.chapter,
+            target_part=key.part,
+        )
+        if operation_section is None or payload_lookup.payload_ir is None:
+            self._expression_row_anchor_alias_cache[key] = ()
+            return ()
+
+        operation_ir = fi_xml_to_ir_node(operation_section)
+        operation_rows = self._row_anchor_paragraphs(operation_ir)
+        payload_rows = self._row_anchor_paragraphs(payload_lookup.payload_ir)
+        if not operation_rows or not payload_rows:
+            self._expression_row_anchor_alias_cache[key] = ()
+            return ()
+
+        payload_by_anchor: dict[str, list[IRNode]] = {}
+        payload_by_signature: dict[tuple[str, ...], list[tuple[str, IRNode]]] = {}
+        for paragraph in payload_rows:
+            anchor = _norm_row_anchor_text(
+                str(paragraph.attrs.get("row_anchor", ""))
+            )
+            if not anchor or anchor.startswith("-"):
+                continue
+            payload_by_anchor.setdefault(anchor, []).append(paragraph)
+            signature = self._row_anchor_tail_signature(paragraph, anchor)
+            if signature:
+                payload_by_signature.setdefault(signature, []).append(
+                    (anchor, paragraph)
+                )
+
+        aliases: list[ExpressionRowAnchorAlias] = []
+        for paragraph in operation_rows:
+            operation_anchor = _norm_row_anchor_text(
+                str(paragraph.attrs.get("row_anchor", ""))
+            )
+            if not operation_anchor or operation_anchor.startswith("-"):
+                continue
+            direct = payload_by_anchor.get(operation_anchor, [])
+            if len(direct) == 1:
+                payload_anchor = _norm_row_anchor_text(
+                    str(direct[0].attrs.get("row_anchor", ""))
+                )
+                if payload_anchor != operation_anchor:
+                    aliases.append(
+                        ExpressionRowAnchorAlias(
+                            operation_anchor=operation_anchor,
+                            payload_anchor=payload_anchor,
+                            match_kind="exact_anchor",
+                        )
+                    )
+                continue
+
+            signature = self._row_anchor_tail_signature(paragraph, operation_anchor)
+            if len(signature) < 2:
+                continue
+            candidates = payload_by_signature.get(signature, [])
+            if len(candidates) != 1:
+                continue
+            payload_anchor, _payload_paragraph = candidates[0]
+            if payload_anchor == operation_anchor:
+                continue
+            aliases.append(
+                ExpressionRowAnchorAlias(
+                    operation_anchor=operation_anchor,
+                    payload_anchor=payload_anchor,
+                    match_kind="shared_tail_signature",
+                    shared_tail_signature=signature,
+                )
+            )
+
+        # The source seam must never hand a later phase two aliases for one
+        # operation anchor or one payload anchor.  Keep only a fully unique
+        # correspondence; ambiguity remains a typed unresolved residual.
+        by_operation: dict[str, list[ExpressionRowAnchorAlias]] = {}
+        by_payload: dict[str, list[ExpressionRowAnchorAlias]] = {}
+        for alias in aliases:
+            by_operation.setdefault(alias.operation_anchor, []).append(alias)
+            by_payload.setdefault(alias.payload_anchor, []).append(alias)
+        unique_aliases = tuple(
+            alias
+            for alias in aliases
+            if len(by_operation[alias.operation_anchor]) == 1
+            and len(by_payload[alias.payload_anchor]) == 1
+        )
+        self._expression_row_anchor_alias_cache[key] = unique_aliases
+        return unique_aliases
+
+    def _unique_source_section_element(
+        self,
+        target_norm: str,
+        *,
+        target_chapter: str | None,
+        target_part: str | None,
+    ) -> etree._Element | None:
+        """Resolve one operation-language section without broadening scope."""
+        body = (
+            self.muutos_tree
+            if self._local_name(self.muutos_tree) == "body"
+            else self.muutos_tree.find(".//{*}body")
+        )
+        if body is None:
+            return None
+        candidates: list[etree._Element] = []
+        for element in body.iter():
+            if self._local_name(element) != "section":
+                continue
+            num = next(
+                (child for child in element if self._local_name(child) == "num"),
+                None,
+            )
+            raw_label = (
+                ""
+                if num is None
+                else " ".join(
+                    "".join(str(text) for text in num.itertext()).split()
+                )
+            )
+            label = _normalize_source_section_num(raw_label)
+            if label != target_norm:
+                continue
+            chapter, part = self._source_scope_for_element(element)
+            if target_chapter is not None and chapter != target_chapter:
+                continue
+            if target_part is not None and part != target_part:
+                continue
+            candidates.append(element)
+        return candidates[0] if len(candidates) == 1 else None
+
+    @staticmethod
+    def _local_name(element: etree._Element) -> str:
+        tag = element.tag
+        return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+
+    @classmethod
+    def _source_scope_for_element(
+        cls,
+        element: etree._Element,
+    ) -> tuple[str | None, str | None]:
+        chapter: str | None = None
+        part: str | None = None
+        for ancestor in element.iterancestors():
+            local = cls._local_name(ancestor)
+            if local == "chapter" and chapter is None:
+                num = next(
+                    (child for child in ancestor if cls._local_name(child) == "num"),
+                    None,
+                )
+                raw = (
+                    ""
+                    if num is None
+                    else " ".join(
+                        "".join(str(text) for text in num.itertext()).split()
+                    )
+                )
+                if raw:
+                    chapter = canonical_structural_label("chapter", _norm_num_token(raw))
+            elif local == "part" and part is None:
+                num = next(
+                    (child for child in ancestor if cls._local_name(child) == "num"),
+                    None,
+                )
+                raw = (
+                    ""
+                    if num is None
+                    else " ".join(
+                        "".join(str(text) for text in num.itertext()).split()
+                    )
+                )
+                if raw:
+                    part = _normalize_source_part_num(raw)
+        return chapter, part
+
+    @staticmethod
+    def _row_anchor_paragraphs(section: IRNode | None) -> tuple[IRNode, ...]:
+        if section is None or section.kind is not IRNodeKind.SECTION:
+            return ()
+        subsections = tuple(
+            child for child in section.children if child.kind is IRNodeKind.SUBSECTION
+        )
+        if len(subsections) != 1:
+            return ()
+        return tuple(
+            child
+            for child in subsections[0].children
+            if child.kind is IRNodeKind.PARAGRAPH
+            and str(child.attrs.get("row_anchor", "")).strip()
+        )
+
+    @staticmethod
+    def _row_anchor_tail_signature(
+        paragraph: IRNode,
+        anchor: str,
+    ) -> tuple[str, ...]:
+        anchor_tokens = set(_norm_row_anchor_text(anchor).split())
+        return tuple(
+            token
+            for token in _norm_row_anchor_text(irnode_to_text(paragraph)).split()
+            if token not in anchor_tokens
+        )
+
+    def lookup_sectionless_body_payload_ir(
+        self,
+        target_norm: str,
+    ) -> SourcePayloadLookupResult:
+        """Return a conservative payload for a sectionless body wrapper.
+
+        This is separate from ordinary section inventory resolution: the source
+        has no observed section node, so it must not masquerade as ordinary body
+        membership or widen a target search. Callers may admit it only for an
+        explicitly single whole-section operation.
+        """
+        key = SourceUnitLookup(unit_kind="section", label=_norm_num_token(target_norm))
+        cached = self._sectionless_body_payload_ir_cache.get(key)
+        if cached is not None:
+            return cached
+        from lawvm.finland.amendment_payload_lookup import (
+            _sectionless_body_root_payload_ir,
+        )
+
+        payload_ir, cross_heading_ir = _sectionless_body_root_payload_ir(
+            self._payload_muutos_tree,
+            target_unit_kind="section",
+            target_norm=key.label,
+        )
+        result = SourcePayloadLookupResult(
+            lookup_status="unique" if payload_ir is not None else "missing",
+            query=SourceBodyUnitQuery(unit_kind="section", label=key.label),
+            body_lookup_status="missing",
+            body_candidates=(),
+            payload_basis=(
+                "sectionless_body_root" if payload_ir is not None else "none"
+            ),
+            payload_ir=payload_ir,
+            cross_heading_ir=cross_heading_ir,
+        )
+        if payload_ir is not None:
+            self._sectionless_body_payload_ir_cache[key] = result
+        return result
+
     def lookup_payload_ir_for_coverage_ref(
         self,
         source_ref: BodyCoveragePayloadRef,
@@ -1249,7 +1664,11 @@ class AmendmentSourceModel:
         query = SourceBodyUnitQuery(
             unit_kind=source_ref.unit_kind,
             label=_norm_num_token(source_ref.label),
-            chapter=_norm_num_token(source_ref.chapter or "") if source_ref.chapter else None,
+            chapter=(
+                canonical_structural_label("chapter", source_ref.chapter)
+                if source_ref.chapter
+                else None
+            ),
             part=_norm_num_token(source_ref.part or "") if source_ref.part else None,
         )
         matching_units = self._coverage_units_by_payload_ref_id().get(source_ref.unit_id, ())
@@ -1310,7 +1729,11 @@ class AmendmentSourceModel:
         key = SourceUnitLookup(
             unit_kind="section",
             label=_norm_num_token(section_label),
-            chapter=_norm_num_token(target_chapter or "") if target_chapter else None,
+            chapter=(
+                canonical_structural_label("chapter", target_chapter)
+                if target_chapter
+                else None
+            ),
             part=_norm_num_token(target_part or "") if target_part else None,
         )
         cached = self._section_payload_text_cache.get(key)
@@ -1387,7 +1810,9 @@ class AmendmentSourceModel:
         if self._source_chapters_cache is None:
             from lawvm.finland.amendment_chapter_precreate import source_chapters_from_tree
 
-            self._source_chapters_cache = source_chapters_from_tree(self.muutos_tree)
+            self._source_chapters_cache = source_chapters_from_tree(
+                self._payload_muutos_tree
+            )
         return self._source_chapters_cache
 
     def source_pseudo_chapters(self) -> tuple["SourcePseudoChapter", ...]:
@@ -1395,7 +1820,9 @@ class AmendmentSourceModel:
         if self._source_pseudo_chapters_cache is None:
             from lawvm.finland.amendment_chapter_precreate import source_pseudo_chapters_from_tree
 
-            self._source_pseudo_chapters_cache = source_pseudo_chapters_from_tree(self.muutos_tree)
+            self._source_pseudo_chapters_cache = source_pseudo_chapters_from_tree(
+                self._payload_muutos_tree
+            )
         return self._source_pseudo_chapters_cache
 
     def precreate_apply_chapters(
@@ -1822,7 +2249,7 @@ class AmendmentSourceModel:
         with muutos_node_lookup_cache_scope():
             return compile_ops(
                 johto=johto,
-                muutos_tree=self.muutos_tree,
+                muutos_tree=self.compiler_tree(),
                 master=master,
                 base_ir=base_ir,
                 amendment_id=amendment_id,
@@ -1852,7 +2279,7 @@ class AmendmentSourceModel:
         return enrich_ops(
             ops,
             amendment_id,
-            self.muutos_tree,
+            self.compiler_tree(),
             master,
             johto,
             base_ir=base_ir,

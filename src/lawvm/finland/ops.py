@@ -44,7 +44,12 @@ from lawvm.core.target_selector import (
     TargetScope,
     TargetSelector,
 )
-from lawvm.finland.helpers import _expand_section_range, _norm_num_token
+from lawvm.finland.helpers import (
+    _expand_section_range,
+    _norm_num_token,
+    canonical_structural_address,
+    canonical_structural_label,
+)
 from lawvm.finland.op_provenance import (
     OpProvenance,
     ProvenanceBag,
@@ -2617,7 +2622,12 @@ def _synthesize_target_address(
     def _canonical_part(label: str | None) -> str | None:
         if not label:
             return None
-        return _norm_num_token(str(label))
+        return canonical_structural_label("part", _norm_num_token(str(label)))
+
+    def _canonical_chapter(label: str | None) -> str | None:
+        if not label:
+            return None
+        return canonical_structural_label("chapter", _norm_num_token(str(label)))
 
     if target_unit_kind == "chapter":
         canonical_part = _canonical_part(target_part)
@@ -2625,7 +2635,7 @@ def _synthesize_target_address(
             path_parts.append(("part", canonical_part))
         if not target_norm:
             return None
-        path_parts.append(("chapter", str(target_norm)))
+        path_parts.append(("chapter", _canonical_chapter(target_norm) or str(target_norm)))
     elif target_unit_kind == "part":
         part_label = _canonical_part(target_part or target_norm)
         if not part_label:
@@ -2636,7 +2646,9 @@ def _synthesize_target_address(
         if canonical_part:
             path_parts.append(("part", canonical_part))
         if target_chapter:
-            path_parts.append(("chapter", str(target_chapter)))
+            path_parts.append(
+                ("chapter", _canonical_chapter(target_chapter) or str(target_chapter))
+            )
         if not target_norm:
             return None
         path_parts.append(("section", str(target_norm)))
@@ -2679,21 +2691,7 @@ def _canonicalize_replay_address(address: LegalAddress | None) -> LegalAddress |
     surfaces may still expose source-shaped labels, but the late execution waist
     must canonicalize them before grouping or path resolution.
     """
-    if address is None or not address.path:
-        return address
-    changed = False
-    canonical_path: list[tuple[str, str]] = []
-    for kind, label in address.path:
-        if kind == "part":
-            canonical_label = _norm_num_token(label)
-            if canonical_label != label:
-                changed = True
-            canonical_path.append((kind, canonical_label))
-            continue
-        canonical_path.append((kind, label))
-    if not changed:
-        return address
-    return LegalAddress(path=tuple(canonical_path), special=address.special)
+    return canonical_structural_address(address)
 
 
 def _augment_replay_address_with_op_descendant_scope(

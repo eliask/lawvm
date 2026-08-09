@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pLaw xmlns="http://schemas.gpo.gov/xml/uslm"
+      xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <meta>
+    <dc:title>National Defense Authorization Act for Fiscal Year 2021</dc:title>
+    <docNumber>283</docNumber>
+    <approvedDate>2021-01-01</approvedDate>
+    <congress>116</congress>
+  </meta>
+  <main>
+    <section identifier="/us/pl/116/283/dA/tX/stG/s1081">
+      <num value="1081">SEC. 1081. </num>
+      <subsection identifier="/us/pl/116/283/dA/tX/stG/s1081/a">
+        <num value="a">(a) </num>
+        <heading>Title 10, United States Code</heading>
+        <chapeau>
+          <ref href="/us/usc/t10">Title 10, United States Code, is amended as follows:</ref>
+        </chapeau>
+        <paragraph identifier="/us/pl/116/283/dA/tX/stG/s1081/a/1">
+          <num value="1">(1) </num>
+          <content>
+            <ref href="/us/usc/t10/c203">The table of chapters at the beginning of subtitle A of title 10, United States Code</ref>
+            is amended by <amendingAction type="insert">inserting</amendingAction>
+            before the item relating to chapter 20 the following new item:
+            “<quotedText>19. Cyber Matters 391.</quotedText>”.
+          </content>
+        </paragraph>
+      </subsection>
+    </section>
+  </main>
+</pLaw>

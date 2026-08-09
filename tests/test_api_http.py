@@ -406,6 +406,22 @@ class _FakeService:
         # AKN projection tests, not by the canned HTTP routes here.
         raise AssertionError("akn_document is not exercised by the canned HTTP fake")
 
+    def source_akn(self, *args: Any, **kwargs: Any) -> Any:
+        # Canned fake: source AKN is exercised by the LocalService/API
+        # projection tests, not by these generic HTTP route fixtures.
+        raise AssertionError("source_akn is not exercised by the canned HTTP fake")
+
+    def source_xml(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+    ) -> bytes:
+        # Canned fake: exact source XML is exercised by the LocalService/API
+        # projection tests, not by these generic HTTP route fixtures.
+        raise AssertionError("source_xml is not exercised by the canned HTTP fake")
+
 
 @pytest.fixture()
 def client():
@@ -658,6 +674,21 @@ def test_exports_routes(client) -> None:
     resp = client.get("/v1/exports/tg-9-2023")
     assert resp.status_code == 404
     assert resp.json()["code"] == "LAWVM_WORK_NOT_FOUND"
+
+
+def test_export_catalog_cors_is_explicit_and_read_only() -> None:
+    from fastapi.middleware.cors import CORSMiddleware
+
+    origin = "http://127.0.0.1:8000"
+    app = create_app(_FakeService(), cors_origins=(origin,))
+    middleware = next(item for item in app.user_middleware if item.cls is CORSMiddleware)
+    assert middleware.kwargs["allow_origins"] == [origin]
+    assert middleware.kwargs["allow_methods"] == ["GET", "OPTIONS"]
+    assert middleware.kwargs["allow_headers"] == ["X-LawVM-Release-Id"]
+    assert middleware.kwargs["expose_headers"] == ["ETag", "X-LawVM-Release-Id"]
+
+    default_app = create_app(_FakeService())
+    assert all(item.cls is not CORSMiddleware for item in default_app.user_middleware)
 
 
 # ---------------------------------------------------------------------------

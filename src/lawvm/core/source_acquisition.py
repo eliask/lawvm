@@ -14,6 +14,7 @@ from typing import Any, Iterable, Mapping
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import require_typed_sequence
 from lawvm.core.source_witness import SourceWitness
 from lawvm.core.quirks_disposition import QuirksDisposition
 
@@ -317,27 +318,50 @@ def source_bundle_evidence_report(
 ) -> EvidenceSurfaceReport:
     """Project source-bundle policy results without granting replay authority."""
 
+    admission_rows_input = require_typed_sequence(
+        admissions,
+        owner="source_bundle_evidence_report",
+        field_name="admissions",
+        row_type=SourceBundleAdmission,
+        row_description="source bundle admission",
+    )
+    assertion_rows_input = require_typed_sequence(
+        assertions,
+        owner="source_bundle_evidence_report",
+        field_name="assertions",
+        row_type=SourceAcquisitionAssertion,
+        row_description="source acquisition assertion",
+    )
+    attestation_rows_input = require_typed_sequence(
+        attestations,
+        owner="source_bundle_evidence_report",
+        field_name="attestations",
+        row_type=SourceAcquisitionAttestation,
+        row_description="source acquisition attestation",
+    )
     admission_rows = tuple(
         _source_bundle_admission_row(admission)
-        for admission in admissions
+        for admission in admission_rows_input
     )
     assertion_rows = tuple(
         _source_acquisition_assertion_row(assertion)
-        for assertion in assertions
+        for assertion in assertion_rows_input
     )
     attestation_rows = tuple(
         _source_acquisition_attestation_row(attestation)
-        for attestation in attestations
+        for attestation in attestation_rows_input
     )
-    status_counts = _count_by(admission.admission_status for admission in admissions)
-    lane_counts = _count_by(admission.source_lane for admission in admissions)
-    admitted_count = sum(1 for admission in admissions if admission.admitted)
+    status_counts = _count_by(
+        admission.admission_status for admission in admission_rows_input
+    )
+    lane_counts = _count_by(admission.source_lane for admission in admission_rows_input)
+    admitted_count = sum(1 for admission in admission_rows_input if admission.admitted)
     summary = {
-        "assertion_count": len(assertions),
-        "attestation_count": len(attestations),
-        "admission_count": len(admissions),
+        "assertion_count": len(assertion_rows_input),
+        "attestation_count": len(attestation_rows_input),
+        "admission_count": len(admission_rows_input),
         "admitted_count": admitted_count,
-        "blocked_count": len(admissions) - admitted_count,
+        "blocked_count": len(admission_rows_input) - admitted_count,
         "status_counts": status_counts,
         "source_lane_counts": lane_counts,
     }

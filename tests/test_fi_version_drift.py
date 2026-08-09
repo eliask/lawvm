@@ -1,7 +1,10 @@
 """Tests for content-based version drift detection."""
 from __future__ import annotations
 
+from typing import Any, cast
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 from lawvm.core.replay_contracts import ReplayCheckpoint
 from lawvm.tools.version_drift import (
@@ -22,6 +25,20 @@ def test_clean_strips_non_alnum():
 
 def test_clean_empty():
     assert _clean("") == ""
+
+
+def test_collector_rejects_non_string_checkpoint_text() -> None:
+    collector = VersionDriftCollector("oracle text")
+    checkpoint = ReplayCheckpoint(
+        parent_id="1999/1",
+        amendment_id="2020/1",
+        step_index=0,
+        total_steps=2,
+        serialize_text=cast(Any, lambda: 7),
+    )
+
+    with pytest.raises(TypeError, match="serialize_text.*string"):
+        collector(checkpoint)
 
 
 # ---------------------------------------------------------------------------

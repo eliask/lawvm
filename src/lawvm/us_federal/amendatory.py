@@ -79,6 +79,10 @@ RULE_STRIKE_INSERT_CONTEXTUAL = "us_amend_strike_insert_contextual_anchor"
 RULE_STRIKE = "us_amend_strike"
 RULE_INSERT_AFTER = "us_amend_insert_after_anchor"
 RULE_INSERT_BEFORE = "us_amend_insert_before_anchor"
+# A phrase insertion whose anchor is one quotedText operand and whose inserted
+# text is carried by a typed quotedContent block. The exact quoted anchor and
+# payload are both required before replay authority is emitted.
+RULE_INSERT_AFTER_QUOTED_CONTENT = "us_amend_insert_after_quoted_content"
 RULE_ADD_AT_END = "us_amend_add_at_end"
 RULE_ADD_AT_END_NEW_SECTIONS = "us_amend_add_at_end_new_sections"
 RULE_AMEND_TO_READ = "us_amend_to_read"
@@ -168,12 +172,14 @@ RULE_INSERT_NODE_AFTER = "us_amend_insert_node_after_unit"
 # mirror of RULE_INSERT_NODE_AFTER for the BEFORE direction. The op shape is the
 # same structural INSERT (anchor + payload + new-section target); the rule id
 # keeps the directional intent visible in the audit trail. The dry-run's
-# materializer at section-text granularity does not distinguish before/after
-# positioning of a new node (both append the payload text), so emitting the same
-# INSERT op shape is faithful at the section-text plane; the rule id records the
-# enacted directional intent for higher planes (chapter ordering, full-tree
-# materialization).
+# section-text materializer honors the direction for sub-section anchors, while
+# higher planes retain the same explicit anchor for chapter/full-tree ordering.
 RULE_INSERT_NODE_BEFORE = "us_amend_insert_node_before_unit"
+# 'inserting after the table of sections the following new section(s)' — the
+# table is an editorial chapter aggregate, but the quoted payload carries an
+# explicit section catchline. Keep the chapter as an evidence anchor while
+# addressing the newly created section by that typed catchline.
+RULE_INSERT_AFTER_TABLE_OF_SECTIONS = "us_amend_insert_after_table_of_sections"
 # 'inserting a comma/semicolon/period/em dash/closing parenthesis after "X"' —
 # a phrase-swap whose INSERTED operand is given as a punctuation WORD, not a
 # quoted literal. The anchor is the quoted text; the replacement is the anchor
@@ -207,6 +213,12 @@ RULE_STRIKE_INSERT_TAIL = "us_amend_strike_insert_tail"
 # survives. Pure-strike form ("striking 'OLD' and all that follows through 'END'.")
 # lowers to the same shape with replacement="".
 RULE_STRIKE_INSERT_THROUGH_TAIL = "us_amend_strike_insert_through_tail"
+# Bounded through-tail variant whose replacement is a typed ``quotedContent``
+# block rather than a third ``quotedText`` operand. Both old/end anchors remain
+# explicit, so the payload does not widen the deletion boundary.
+RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD = (
+    "us_amend_strike_insert_through_tail_payload"
+)
 
 UNLOWERED_FINDING_RULE_ID = "us_amendatory_unlowered"
 TARGET_UNRESOLVED_FINDING_RULE_ID = "us_amendatory_target_unresolved"
@@ -350,6 +362,13 @@ DEFERRED_AMEND_TO_READ_FINDING_RULE_ID = "us_amendatory_deferred_amend_to_read"
 UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID = "us_amendatory_unrecognized_redesignate_shape"
 UNRECOGNIZED_AMENDATORY_FORM_FINDING_RULE_ID = "us_amendatory_unrecognized_form"
 INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID = "us_amendatory_insert_after_missing_operands"
+# The source names a chapter's table of sections as the placement anchor, while
+# the quoted payload is a new statutory section. A typed section catchline is
+# required to lower this safely; without it, preserve the residual instead of
+# inventing a destination section.
+INSERT_AFTER_TABLE_OF_SECTIONS_MISSING_CATCHLINE_FINDING_RULE_ID = (
+    "us_amendatory_insert_after_table_of_sections_missing_catchline"
+)
 # A chapter-analysis / table-of-sections amendment: the enacted prose amends the
 # chapter's TABLE OF SECTIONS (the analysis), not any section body. The drafting
 # form is ``"...analysis for chapter N of title N... is amended by inserting after
@@ -362,6 +381,30 @@ INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID = "us_amendatory_insert_after_miss
 # §603 ("analysis for chapter 110... inserting after the item relating to
 # section 2252A the following new item: '2252B. Misleading domain names…'").
 CHAPTER_ANALYSIS_INSERT_FINDING_RULE_ID = "us_amendatory_chapter_analysis_insert"
+# A table-of-chapters amendment is the parallel editorial aggregate form: the
+# source changes the chapter-list apparatus at a title/subtitle head, not a
+# statutory section body. Keep it distinct from the section-item analysis rule
+# so residual accounting names the exact publisher surface.
+CHAPTER_TABLE_INSERT_FINDING_RULE_ID = "us_amendatory_chapter_table_insert"
+# Structural insertions anchored on a whole SUBCHAPTER or SUBPART are not
+# section-text edits. The US frontend's node-splice IR has no representable
+# placement for these container kinds, so preserve each source family as a
+# typed residual instead of appending the payload to the enclosing chapter.
+SUBCHAPTER_INSERT_FINDING_RULE_ID = "us_amendatory_subchapter_insert_not_section_representable"
+SUBPART_INSERT_FINDING_RULE_ID = "us_amendatory_subpart_insert_not_section_representable"
+# A range of new subsections without an explicit positional anchor cannot be
+# safely treated as an append to the host section. Preserve the child-range
+# placement question instead of escalating an unanchored payload to its parent.
+SUBSECTION_RANGE_INSERT_FINDING_RULE_ID = (
+    "us_amendatory_subsection_range_insert_not_section_representable"
+)
+# A nested paragraph/subsection anchor followed by a new section payload needs
+# two distinct subjects (the placement anchor and the created section). The
+# current section-splice kernel cannot carry both without risking a wrong
+# anchor, so keep this source shape typed and held out.
+NESTED_SECTION_INSERT_FINDING_RULE_ID = (
+    "us_amendatory_nested_anchor_section_insert_not_representable"
+)
 # Mirror of CHAPTER_ANALYSIS_INSERT_FINDING_RULE_ID for the strike form: an
 # amendment to a chapter's TABLE OF SECTIONS (an editorial aggregate), NOT to a
 # section body. Drafting shapes:
@@ -696,7 +739,9 @@ def _maybe_retarget_title_scope_each_place(
 # is in force for the requested point-in-time.
 _EFFECTIVE_OR_TAKE_EFFECT_AFTER_RE = re.compile(
     r"(?:effective|take\s+effect)\s+(?:on\s+)?(?:the\s+date\s+that\s+is\s+)?"
-    r"(?P<n>\d+)\s+(?P<unit>year|month|day)s?\s+after\s+"
+    r"(?P<n>\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|"
+    r"eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|"
+    r"eighteen|nineteen|twenty)\s+(?P<unit>year|month|day)s?\s+after\s+"
     r"(?:the\s+date\s+of\s+(?:the\s+)?enactment\s+of\s+this\s+Act|\b(?P<base_month>[A-Z][a-z]+)\s+"
     r"(?P<base_day>\d{1,2}),?\s+(?P<base_year>\d{4}))",
     re.IGNORECASE,
@@ -727,7 +772,9 @@ _EFFECTIVE_ABSOLUTE_RE = re.compile(
 # dry-run temporal guard (#220: the title35 2010→2012 systematic class).
 _EFFECTIVE_UPON_EXPIRATION_RE = re.compile(
     r"(?:effective|take\s+effect)\s+upon\s+the\s+expiration\s+of\s+the\s+"
-    r"(?P<n>\d+)[-\s](?P<unit>year|month|day)\s+period\s+beginning\s+on\s+"
+    r"(?P<n>\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|"
+    r"eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|"
+    r"eighteen|nineteen|twenty)[-\s](?P<unit>year|month|day)\s+period\s+beginning\s+on\s+"
     r"(?:the\s+date\s+of\s+(?:the\s+)?enactment\s+of\s+this\s+Act|(?P<base_month>[A-Z][a-z]+)\s+"
     r"(?P<base_day>\d{1,2}),?\s+(?P<base_year>\d{4}))",
     re.IGNORECASE,
@@ -739,7 +786,9 @@ _EFFECTIVE_UPON_EXPIRATION_RE = re.compile(
 # the *expires* value.
 _SUNSET_AFTER_ENACTMENT_RE = re.compile(
     r"effective\s+on\s+(?:the\s+date\s+that\s+is\s+)?"
-    r"(?P<n>\d+)\s+(?P<unit>year|month|day)s?\s+after\s+"
+    r"(?P<n>\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|"
+    r"eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|"
+    r"eighteen|nineteen|twenty)\s+(?P<unit>year|month|day)s?\s+after\s+"
     r"(?:the\s+date\s+of\s+(?:the\s+)?enactment\s+of\s+this\s+Act)",
     re.IGNORECASE,
 )
@@ -761,6 +810,31 @@ _MONTHS = {
     "october": 10,
     "november": 11,
     "december": 12,
+}
+
+_LEGAL_PERIOD_NUMBER_WORDS = {
+    "a": 1,
+    "an": 1,
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
+    "thirteen": 13,
+    "fourteen": 14,
+    "fifteen": 15,
+    "sixteen": 16,
+    "seventeen": 17,
+    "eighteen": 18,
+    "nineteen": 19,
+    "twenty": 20,
 }
 
 
@@ -808,6 +882,20 @@ def _parse_iso_date_or_none(enacted: str) -> date | None:
         return datetime.strptime(enacted, "%Y-%m-%d").date()
     except ValueError:
         return None
+
+
+def _parse_legal_period_count(raw: str) -> int | None:
+    """Parse a bounded cardinal period count from enacted drafting prose.
+
+    Effective-date clauses use both digits (``2 years``) and ordinary cardinal
+    words (``two years`` / ``a year``).  The closed vocabulary is deliberate:
+    an unrecognised phrase remains an unresolved pending condition instead of
+    being guessed or silently treated as an immediate date.
+    """
+    stripped = raw.strip().lower()
+    if stripped.isdigit():
+        return int(stripped)
+    return _LEGAL_PERIOD_NUMBER_WORDS.get(stripped)
 
 
 # ---------------------------------------------------------------------------
@@ -876,7 +964,9 @@ def _has_effective_date_phrase(text: str) -> bool:
 
 def _parse_after_enactment_match(m: re.Match[str], enacted: str) -> str:
     """Return ISO date for a "N unit(s) after (base/enactment)" regex match."""
-    n = int(m.group("n"))
+    n = _parse_legal_period_count(m.group("n"))
+    if n is None:
+        return ""
     unit = m.group("unit").lower()
     if m.group("base_year") is not None:
         month = _MONTHS.get(m.group("base_month").lower())
@@ -975,7 +1065,9 @@ def _parse_sunset_expiry(text: str, enacted: str) -> str:
         return ""
     m = _SUNSET_AFTER_ENACTMENT_RE.search(text)
     if m is not None:
-        n = int(m.group("n"))
+        n = _parse_legal_period_count(m.group("n"))
+        if n is None:
+            return ""
         unit = m.group("unit").lower()
         if not enacted:
             return ""
@@ -2883,6 +2975,26 @@ _CHAPTER_ANALYSIS_INSERT_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us_amendatory_chapter_analysis_insert",
 )
+# "inserting after the table of sections the following new section(s)" — unlike
+# the chapter-analysis item form above, the quoted payload is statutory text. The
+# table is retained only as a typed placement anchor; the payload's explicit
+# section catchline owns the new section identity.
+_INSERT_AFTER_TABLE_OF_SECTIONS_RE = compile_classifier_regex(
+    r"\binserting\s+after\s+the\s+table\s+of\s+sections\b",
+    re.IGNORECASE,
+    classifier_id="us_amendatory_insert_after_table_of_sections",
+)
+# "inserting before/after the item relating to chapter N" at the beginning of
+# a title/subtitle is an editorial TABLE OF CHAPTERS amendment, not a statutory
+# section insertion. The core IR has no chapter-list node; this classifier only
+# routes a recognized shape to the named residual below and never authorizes a
+# replay operation. Keep it separate from the table-of-sections classifier above
+# because the two publisher aggregates have different residual families.
+_CHAPTER_TABLE_INSERT_RE = compile_classifier_regex(
+    r"\btable\s+of\s+chapters\b",
+    re.IGNORECASE,
+    classifier_id="us_amendatory_chapter_table_insert",
+)
 # Sentence-anchor insert: "inserting after the first/second/third/last sentence
 # the following: '<X>'" / "inserting '<X>' before the first sentence" / "inserting
 # between the third and fourth sentences the following: '<X>'" / "in the third
@@ -2970,6 +3082,17 @@ _INSERT_TERM_ANCHOR_RE = re.compile(
     r"(?:\s+each\s+place\s+such\s+term\s+appears)?"
     + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE,
+)
+# ``inserting after "OLD" the following: <quotedContent>NEW</quotedContent>`` —
+# the inserted block is a typed payload, not a second quotedText operand. This
+# is a prefilter only; the lowerer verifies that the capture exactly equals the
+# extracted quotedText operand before constructing a TEXT_PATCH.
+_INSERT_AFTER_QUOTED_CONTENT_RE = compile_classifier_regex(
+    r"\binserting\s+after\s+"
+    r"[\"\u201c\u201d'](?P<anchor>[^\"\u201c\u201d']{1,800})[\"\u201c\u201d']\s+"
+    r"the\s+following\s*:",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.insert_after_quoted_content",
 )
 _UNDESIGNATED_PARAGRAPH_SCOPE_RE = re.compile(
     r"\bin\s+the\s+"
@@ -3333,6 +3456,37 @@ _INSERT_NODE_AFTER_RE = re.compile(
 # "(B) and (C)". One label is the single-unit form (handled by ``_STRIKE_UNIT_RE``);
 # the LIST form (>=2 members) is what these recognizers add.
 _LABEL_LIST = r"\((?:[0-9A-Za-z]+)\)(?:\s*(?:,\s*and\s+|,\s*|\s+and\s+)\([0-9A-Za-z]+\))+"
+# Whole-container placement anchors outside the section/sub-unit ladder. This
+# classifier is observation-only: the lowerer routes the recognized subchapter /
+# subpart shape to a typed residual and never turns the surface match into a
+# replay operation. Source witnesses: PL 116-283 §§1841(a)(1)(B), 8215(c)(2).
+_STRUCTURAL_CONTAINER_INSERT_RE = compile_classifier_regex(
+    r"\binserting\s(?:after|before)\s(?:the\s)?"
+    r"(?P<kind>subchapter|subpart)\s(?P<label>[0-9A-Za-z]{1,20})\b",
+    re.IGNORECASE,
+    classifier_id="us_amendatory_structural_container_insert",
+)
+# "inserting the following new subsections (a) through (e)" names a child
+# range but no anchor (source witness: PL 116-283 §1055(b)(1)(B)). The classifier
+# is observation-only; add-at-end routes the matched source to a typed residual.
+_UNANCHORED_SUBSECTION_RANGE_INSERT_RE = compile_classifier_regex(
+    r"\binserting\s{1,20}(?:the )?following\s{1,20}new\s{1,20}"
+    r"subsections?\s{1,20}\([0-9A-Za-z]{1,20}\)\s{1,20}through\s{1,20}"
+    r"\([0-9A-Za-z]{1,20}\)",
+    re.IGNORECASE,
+    classifier_id="us_amendatory_unanchored_subsection_range_insert",
+)
+# "inserting after paragraph (1) of subsection (a) of section 4501 ... the
+# following new section" carries a nested placement anchor that is distinct
+# from the section created by the payload (source witness: PL 116-283 §1856(d)).
+_NESTED_SECTION_INSERT_RE = compile_classifier_regex(
+    r"\binserting\s(?:after|before)\s(?:the\s)?paragraph\s"
+    r"\([0-9A-Za-z]{1,20}\)\s{1,20}of\s(?:the\s)?subsection\s"
+    r"\([0-9A-Za-z]{1,20}\)\s{1,20}of\s(?:the\s)?section\s"
+    r"[0-9A-Za-z]{1,20}\b",
+    re.IGNORECASE,
+    classifier_id="us_amendatory_nested_anchor_section_insert",
+)
 # "by striking subsections (a), (c), (f), and (g)" — a multi-unit STRUCTURAL strike
 # (each named sub-unit is removed). The plural kind word ("subsections") + a 2+
 # member list distinguishes it from the single ``by striking subsection (X)`` form
@@ -4634,6 +4788,32 @@ def _lower_instruction(
                         ),
                     )
                     witness_rule_id = RULE_STRIKE_INSERT_THROUGH_TAIL
+                elif (
+                    through_match is not None
+                    and len(quoted) == 2
+                    and payload_node is not None
+                    and payload_node.text
+                ):
+                    # Bounded through-tail with a typed replacement block:
+                    # ``striking OLD ... through END and inserting the
+                    # following: <quotedContent>NEW</quotedContent>``. The
+                    # two quoted operands remain the deletion bounds; only the
+                    # replacement channel differs from the three-quoted form.
+                    old, end = quoted
+                    op = _make_op(
+                        StructuralAction.TEXT_PATCH,
+                        rule_id=RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD,
+                        text_patch=TextPatchSpec(
+                            kind=TextPatchKindEnum.REPLACE,
+                            selector=_text_selector(old, end_match_text=end),
+                            replacement=payload_node.text,
+                        ),
+                        target=_text_strike_target,
+                        extra_provenance_tags=_selector_provenance(
+                            (RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD,)
+                        ),
+                    )
+                    witness_rule_id = RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD
                 elif through_match is None and len(quoted) >= 2:
                     old, new = quoted[0], quoted[1]
                     op = _make_op(
@@ -5239,11 +5419,9 @@ def _lower_instruction(
             # "inserting [after|before] section/paragraph/subsection (N) the
             # following: <block>" — splice the quoted block as a NEW node positioned
             # relative to the named anchor unit. Both drafting directions are
-            # recognized; ``where`` records which. The BEFORE direction is only
-            # lowered at the SECTION level (a chapter-container insert), where the
-            # dry-run's chapter-text append is faithful — at sub-section granularity
-            # a "before" would be APPENDED to the anchor node (wrong
-            # materialization), so it is held out as a typed finding instead.
+            # recognized; ``where`` records which. The dry-run owns both directions
+            # at sub-section granularity: BEFORE prepends the payload to the located
+            # anchor span, while AFTER appends it after the full anchor subtree.
             anchor_label = node_anchor.group("label_p") or node_anchor.group("label_s")
             anchor_kind = node_anchor.group("kind").lower()
             where = (node_anchor.group("where") or "after").lower()
@@ -5270,45 +5448,34 @@ def _lower_instruction(
             else:
                 typed_kind = _label_level(anchor_label, max(address.depth() - 1, 0))
                 anchor_addr = LegalAddress(path=(*address.path, (typed_kind, anchor_label)))
-            # Sub-section "before" is unrepresentable — the dry-run would append
-            # instead of prepend. Hold it out as a typed finding rather than emit
-            # a structurally wrong op (AGENTS.md §0 — preserve the uncertainty).
-            if where == "before" and anchor_kind != "section":
-                finding = _finding(
-                    INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
-                    "insert-before a sub-section anchor has no faithful "
-                    "section-text materialization (the dry-run would append "
-                    "rather than prepend); held out as a typed residual",
-                )
-            else:
-                rule_id = (
-                    RULE_INSERT_NODE_BEFORE
-                    if where == "before"
-                    else RULE_INSERT_NODE_AFTER
-                )
-                op = _make_op(
-                    StructuralAction.INSERT,
-                    rule_id=rule_id,
-                    payload=payload_node,
-                    anchor=anchor_addr,
-                )
-                # A section-level insert creates a new section node. Address the
-                # operation by the enacted section number in the payload so
-                # downstream phases (including the dry-run oracle comparison) can
-                # compare the new section directly against its after-edition
-                # witness.
-                if anchor_kind == "section":
-                    new_section_number = _new_section_number_from_payload(payload_node.text or "")
-                    if new_section_number is not None:
-                        insert_title = _address_title(address) or _address_title(anchor_addr)
-                        op = _make_op(
-                            StructuralAction.INSERT,
-                            rule_id=rule_id,
-                            payload=payload_node,
-                            anchor=anchor_addr,
-                            target=LegalAddress(path=(("title", insert_title), ("section", new_section_number))),
-                        )
-                witness_rule_id = rule_id
+            rule_id = (
+                RULE_INSERT_NODE_BEFORE
+                if where == "before"
+                else RULE_INSERT_NODE_AFTER
+            )
+            op = _make_op(
+                StructuralAction.INSERT,
+                rule_id=rule_id,
+                payload=payload_node,
+                anchor=anchor_addr,
+            )
+            # A section-level insert creates a new section node. Address the
+            # operation by the enacted section number in the payload so
+            # downstream phases (including the dry-run oracle comparison) can
+            # compare the new section directly against its after-edition
+            # witness.
+            if anchor_kind == "section":
+                new_section_number = _new_section_number_from_payload(payload_node.text or "")
+                if new_section_number is not None:
+                    insert_title = _address_title(address) or _address_title(anchor_addr)
+                    op = _make_op(
+                        StructuralAction.INSERT,
+                        rule_id=rule_id,
+                        payload=payload_node,
+                        anchor=anchor_addr,
+                        target=LegalAddress(path=(("title", insert_title), ("section", new_section_number))),
+                    )
+            witness_rule_id = rule_id
         elif _SENTENCE_ANCHOR_INSERT_RE.search(raw_text) is not None:
             finding = _finding(
                 SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
@@ -5392,6 +5559,78 @@ def _lower_instruction(
                 extra_provenance_tags=_selector_provenance(),
             )
             witness_rule_id = rule_id
+        elif (
+            payload_node is not None
+            and payload_node.text
+            and len(quoted) == 1
+            and (quoted_content_match := _INSERT_AFTER_QUOTED_CONTENT_RE.search(raw_text))
+            is not None
+        ):
+            # Phrase-level insertion with a typed replacement block. The
+            # surface recognizer only routes the shape; the extracted
+            # quotedText operand must exactly match its anchor capture, so a
+            # payload cannot smuggle a different target into replay.
+            anchor_text = _collapse_inner_ws(quoted_content_match.group("anchor") or "")
+            if anchor_text != _collapse_inner_ws(quoted[0]):
+                finding = _finding(
+                    INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
+                    "quoted-content insert anchor did not match the extracted "
+                    "quotedText operand; held out rather than using raw-text "
+                    "captures as replay authority",
+                )
+            else:
+                op = _make_op(
+                    StructuralAction.TEXT_PATCH,
+                    rule_id=RULE_INSERT_AFTER_QUOTED_CONTENT,
+                    text_patch=TextPatchSpec(
+                        kind=TextPatchKindEnum.REPLACE,
+                        selector=_text_selector(quoted[0]),
+                        replacement=_join_insert_after(quoted[0], payload_node.text),
+                    ),
+                    extra_provenance_tags=_selector_provenance(
+                        (RULE_INSERT_AFTER_QUOTED_CONTENT,)
+                    ),
+                )
+                witness_rule_id = RULE_INSERT_AFTER_QUOTED_CONTENT
+        elif (
+            payload_node is not None
+            and _INSERT_AFTER_TABLE_OF_SECTIONS_RE.search(raw_text) is not None
+        ):
+            # "inserting after the table of sections the following new section:
+            # <quotedContent>§ N. ...</quotedContent>" names an editorial table as
+            # the placement anchor, but the payload itself carries a statutory
+            # section identity. Keep the resolved chapter/title address as the
+            # anchor evidence and target the newly created section by its typed
+            # catchline. Do not append the block to the chapter text or guess a
+            # section number when the payload is not a single explicit section.
+            payload_text = payload_node.text or ""
+            section_slices = _split_new_section_payload(payload_text)
+            container_kind = address.path[-1][0] if address.path else ""
+            insert_title = _address_title(address) or _address_title(inherited_address)
+            new_section_number = _new_section_number_from_payload(payload_text)
+            if (
+                not insert_title
+                or container_kind not in {"title", "chapter", "subchapter", "part"}
+                or new_section_number is None
+                or len(section_slices) != 1
+            ):
+                finding = _finding(
+                    INSERT_AFTER_TABLE_OF_SECTIONS_MISSING_CATCHLINE_FINDING_RULE_ID,
+                    "table-of-sections insert requires one explicit section catchline "
+                    "in a title/chapter/subchapter/part-scoped payload; held out "
+                    "rather than inventing a statutory destination",
+                )
+            else:
+                op = _make_op(
+                    StructuralAction.INSERT,
+                    rule_id=RULE_INSERT_AFTER_TABLE_OF_SECTIONS,
+                    payload=payload_node,
+                    anchor=address,
+                    target=LegalAddress(
+                        path=(("title", insert_title), ("section", new_section_number))
+                    ),
+                )
+                witness_rule_id = RULE_INSERT_AFTER_TABLE_OF_SECTIONS
         else:
             # The branch is the missing-operands fallback. Before absorbing into
             # the generic ``insert_after_missing_operands`` bucket (erasing the
@@ -5404,6 +5643,42 @@ def _lower_instruction(
                     CHAPTER_ANALYSIS_INSERT_FINDING_RULE_ID,
                     "table-of-sections / chapter-analysis insert (LawVM has no "
                     "chapter-analysis node); held out as a typed residual",
+                )
+            elif (
+                _CHAPTER_TABLE_INSERT_RE.search(raw_text) is not None
+                and (
+                    "item relating to chapter" in raw_text.lower()
+                    or "items relating to chapter" in raw_text.lower()
+                )
+            ):
+                finding = _finding(
+                    CHAPTER_TABLE_INSERT_FINDING_RULE_ID,
+                    "table-of-chapters insert targets the USC editorial chapter-list "
+                    "apparatus, not a statutory node; LawVM has no table node and "
+                    "holds it out as a typed residual",
+                )
+            elif (
+                structural_container_match := _STRUCTURAL_CONTAINER_INSERT_RE.search(
+                    raw_text
+                )
+            ) is not None:
+                container_kind = structural_container_match.group("kind").lower()
+                finding = _finding(
+                    (
+                        SUBCHAPTER_INSERT_FINDING_RULE_ID
+                        if container_kind == "subchapter"
+                        else SUBPART_INSERT_FINDING_RULE_ID
+                    ),
+                    f"{container_kind} insertion is a whole-container placement "
+                    "outside the US section/sub-unit splice model; held out as a "
+                    "typed residual rather than widening the enclosing target",
+                )
+            elif _NESTED_SECTION_INSERT_RE.search(raw_text) is not None:
+                finding = _finding(
+                    NESTED_SECTION_INSERT_FINDING_RULE_ID,
+                    "nested paragraph/subsection placement anchor and new-section "
+                    "payload have distinct subjects the current splice model cannot "
+                    "represent safely; held out rather than mis-anchoring the insert",
                 )
             elif _SENTENCE_ANCHOR_INSERT_RE.search(raw_text) is not None:
                 finding = _finding(
@@ -5435,6 +5710,13 @@ def _lower_instruction(
                 "first/second/.../last sentence, or between two sentence "
                 "ordinals); a sentence's offset is editorial, not enacted "
                 "(AGENTS.md §2.1); held out as a typed residual",
+            )
+        elif _UNANCHORED_SUBSECTION_RANGE_INSERT_RE.search(raw_text) is not None:
+            finding = _finding(
+                SUBSECTION_RANGE_INSERT_FINDING_RULE_ID,
+                "unanchored insertion of a subsection range cannot be represented "
+                "as a safe section append; held out rather than escalating the "
+                "child payload to its host section",
             )
         else:
             add_payload_text = (

@@ -1751,7 +1751,22 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     bench_p.add_argument(
         "--corpus",
         metavar="CSV_PATH",
-        help="path to corpus CSV (default: data/finland/bench_corpus.csv; fallback: .tmp/batch_test_list.csv)",
+        help=(
+            "path to corpus CSV (default: data/finland/bench_corpus.csv; with "
+            "--lang sv: data/finland/bench_corpus_sv.csv; fallback: "
+            ".tmp/batch_test_list.csv)"
+        ),
+    )
+    bench_p.add_argument(
+        "--lang",
+        default="fi",
+        choices=["fi", "sv"],
+        help=(
+            "expression lane: fi (default) runs the usual Finnish bench; sv runs the "
+            "FI-operation/SV-body lane — Finnish johtolause-derived operations with "
+            "Swedish base and amendment body payloads, compared against the latest SV "
+            "PIT oracle (default corpus: data/finland/bench_corpus_sv.csv)"
+        ),
     )
     bench_p.add_argument(
         "--top",
@@ -9842,6 +9857,23 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--json", action="store_true", help="emit the aggregate census as JSON instead of the headline"
     )
 
+    # --- fi-pilot-scope-manifest ---
+    fi_pilot_scope_p = sub.add_parser(
+        "fi-pilot-scope-manifest",
+        help="print the FI pilot DRAFT source-instruction scope manifest (evidence-only)",
+        description=(
+            "Build and print the DRAFT pilot scope manifest for amending act 1021/2000 "
+            "targeting 283/1995 section 2 (lawvm.finland.fi_pilot_scope_manifest). Prints the "
+            "source-owned SourceInstructionOccurrence identities, the omission-honest "
+            "declared-universe/row-map reconciliation, and the per-axis scoped tally. READ-ONLY: "
+            "mints no authority, freezes no schema; the counts are scoped accounting relative to a "
+            "DRAFT curated slice, NEVER coverage or '% of law'."
+        ),
+    )
+    fi_pilot_scope_p.add_argument(
+        "--json", action="store_true", help="emit the manifest as JSON instead of the headline"
+    )
+
     # --- fi-he-rx-audit-packet ---
     he_rxpkt_p = sub.add_parser(
         "fi-he-rx-audit-packet",
@@ -13999,6 +14031,32 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         ),
     )
 
+    # --- export-statute-family ---
+    export_family_p = sub.add_parser(
+        "export-statute-family",
+        help="join explicitly witnessed successor segments into a viewer projection",
+        description=(
+            "Build statute-family.v1 from independently exported transition graphs and "
+            "a reviewed successor-edge JSONL. Amendment-parent indexes and repeal "
+            "candidates are not family authority."
+        ),
+    )
+    export_family_p.add_argument("--family-id", required=True, metavar="ID")
+    export_family_p.add_argument(
+        "--segment",
+        action="append",
+        required=True,
+        metavar="WORK_ID=PATH",
+        help="transition-graph.v1 segment; repeat once per segment",
+    )
+    export_family_p.add_argument(
+        "--successor-edges",
+        required=True,
+        metavar="JSONL",
+        help="explicit witnessed successor-edge JSONL",
+    )
+    export_family_p.add_argument("--out", required=True, metavar="PATH")
+
     # --- export-markdown-git ---
     export_md_git_p = sub.add_parser(
         "export-markdown-git",
@@ -14696,6 +14754,7 @@ def _main_impl() -> None:
     # reject them.
     if args.command not in (
         "export-transition-graph",
+        "export-statute-family",
         "export-markdown-git",
         "certificate-bundle",
         "pack-work",
@@ -15829,6 +15888,11 @@ def _main_impl() -> None:
 
         fi_he_op_census_main(args)
 
+    elif args.command == "fi-pilot-scope-manifest":
+        from lawvm.tools.fi_pilot_scope_manifest import main as fi_pilot_scope_manifest_main
+
+        fi_pilot_scope_manifest_main(args)
+
     elif args.command == "fi-he-rx-audit-packet":
         from lawvm.tools.fi_he_rx_audit_packet import main as fi_he_rx_audit_packet_main
 
@@ -16368,6 +16432,16 @@ def _main_impl() -> None:
         from lawvm.tools.export_transition_graph import main as export_transition_graph_main
 
         export_transition_graph_main(args)
+
+    elif args.command == "export-statute-family":
+        from lawvm.tools.export_statute_family import export_statute_family, parse_segment_spec
+
+        export_statute_family(
+            family_id=args.family_id,
+            segment_specs=tuple(parse_segment_spec(value) for value in args.segment),
+            edge_path=args.successor_edges,
+            out_path=args.out,
+        )
 
     elif args.command == "export-markdown-git":
         from lawvm.tools.export_markdown_git import main as export_markdown_git_main

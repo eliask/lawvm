@@ -119,6 +119,7 @@ class TestExportParquet:
         monkeypatch,
     ) -> None:
         from lawvm.tools.export_parquet import (
+            PROJECTION_FINDING_EMISSION_FAILED_RULE_ID,
             SECTION_DIFF_FAILED_RULE_ID,
             _project_one_statute,
         )
@@ -174,6 +175,34 @@ class TestExportParquet:
         assert finding["section_diff_status"] == "section_diff_failed"
         assert finding["error_type"] == "RuntimeError"
         assert "synthetic section diff failure" in finding["detail"]
+
+        # The later finding-emission boundary must also retain an unexpected
+        # failure as a typed residual rather than silently dropping it.
+        from lawvm.tools import export_parquet
+
+        section_keys_patch.extract_ir_sections = lambda _ir: {}
+        section_keys_patch.extract_oracle_sections = lambda _root: {}
+        corpus_patch.get_ground_truth_tree = lambda _statute_id: object()
+
+        def fail_finding_emission(_statute_id: str, _section_rows: object) -> object:
+            raise RuntimeError("synthetic finding emission failure")
+
+        monkeypatch.setattr(
+            export_parquet, "_emit_section_diff_findings", fail_finding_emission
+        )
+        result = _project_one_statute("2099/1", 3)
+
+        assert result["statute"][0]["run_status"] == "OK"
+        assert len(result["findings"]) == 1
+        finding = result["findings"][0]
+        assert finding["rule_id"] == PROJECTION_FINDING_EMISSION_FAILED_RULE_ID
+        assert finding["claim_kind"] == PROJECTION_FINDING_EMISSION_FAILED_RULE_ID
+        assert finding["phase"] == "projection"
+        assert finding["blocking"] is False
+        assert finding["strict_disposition"] == "record"
+        assert finding["quirks_disposition"] == "record"
+        assert finding["error_type"] == "RuntimeError"
+        assert "synthetic finding emission failure" in finding["detail"]
 
 
 class TestSqlQuery:

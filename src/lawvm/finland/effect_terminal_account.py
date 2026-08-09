@@ -1,0 +1,838 @@
+"""Total FI→SV effect-terminal accounting for the expression lane.
+
+The bilingual lane must never make a missing apply audit look like a successful
+Swedish realization.  This module is deliberately a read-only projection over
+the existing ``LegalOperation`` and ``APPLY.RESOLVED_OP_AUDIT`` seams.  It does
+not select targets or authorize replay; it records what the apply boundary
+proved (or failed to prove) for every source-backed operation.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+import hashlib
+from typing import cast
+
+from lawvm.core.ir import LegalAddress, LegalOperation
+from lawvm.core.phase_result import Finding
+from lawvm.core.stage_result import Residual
+from lawvm.finland.ops import ResolvedOp
+from lawvm.finland.helpers import (
+    canonical_structural_address,
+    canonical_structural_label,
+)
+
+
+FI_SV_EFFECT_TERMINAL_KIND = "APPLY.SV_EFFECT_TERMINAL"
+FI_SV_EFFECT_TERMINAL_RULE_ID = "fi.sv.effect_terminal_account.v1"
+
+
+class FiSvEffectTerminalStatus(StrEnum):
+    """Closed terminal statuses for one FI operation on the SV rail."""
+
+    APPLIED_WITH_EXACT_SV_PAYLOAD = "APPLIED_WITH_EXACT_SV_PAYLOAD"
+    APPLIED_PAYLOAD_FREE = "APPLIED_PAYLOAD_FREE"
+    DECLARED_NOOP = "DECLARED_NOOP"
+    BLOCKED_SV_SOURCE_MISSING = "BLOCKED_SV_SOURCE_MISSING"
+    BLOCKED_TARGET_BINDING_MISSING = "BLOCKED_TARGET_BINDING_MISSING"
+    BLOCKED_TARGET_BINDING_AMBIGUOUS = "BLOCKED_TARGET_BINDING_AMBIGUOUS"
+    BLOCKED_PAYLOAD_MISSING = "BLOCKED_PAYLOAD_MISSING"
+    BLOCKED_PAYLOAD_AMBIGUOUS = "BLOCKED_PAYLOAD_AMBIGUOUS"
+    UNSUPPORTED_OPERATION_FAMILY = "UNSUPPORTED_OPERATION_FAMILY"
+    TEMPORAL_BINDING_UNRESOLVED = "TEMPORAL_BINDING_UNRESOLVED"
+    SOURCE_EXPRESSION_CONTRADICTION = "SOURCE_EXPRESSION_CONTRADICTION"
+
+
+_PAYLOAD_ACTIONS = frozenset({"insert", "replace"})
+_PAYLOAD_FREE_ACTIONS = frozenset({"repeal", "renumber", "move", "meta", "text_patch"})
+_KNOWN_ACTIONS = _PAYLOAD_ACTIONS | _PAYLOAD_FREE_ACTIONS | frozenset({"heading_replace"})
+
+
+@dataclass(frozen=True, slots=True)
+class FiSvEffectTerminal:
+    """One source-backed FI operation's terminal evidence row."""
+
+    source_statute: str
+    op_id: str
+    action_type: str
+    target_norm: str
+    disposition: str
+    status: FiSvEffectTerminalStatus
+    payload_mode: str
+    reason: str
+    witness_rule_id: str = FI_SV_EFFECT_TERMINAL_RULE_ID
+    # The bare ``target_norm`` is retained for compatibility with the apply
+    # audit, but it is not a legal address.  Resolved occurrences carry their
+    # typed full path here so comparison tooling never has to guess a chapter
+    # or section from a bare label.
+    target_address: LegalAddress | None = None
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "source_statute",
+            "op_id",
+            "action_type",
+            "target_norm",
+            "disposition",
+            "payload_mode",
+            "reason",
+            "witness_rule_id",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"{field_name} must be non-empty text")
+        if type(self.status) is not FiSvEffectTerminalStatus:
+            raise TypeError("status must be FiSvEffectTerminalStatus")
+        if self.target_address is not None and type(self.target_address) is not LegalAddress:
+            raise TypeError("target_address must be LegalAddress or None")
+        if len(self.reason) > 400:
+            raise ValueError("reason must be at most 400 characters")
+
+    def to_observation(self) -> dict[str, object]:
+        """Project the typed row into the replay evidence observation plane."""
+
+        return {
+            "kind": FI_SV_EFFECT_TERMINAL_KIND,
+            "source_statute": self.source_statute,
+            "detail": {
+                "rule_id": self.witness_rule_id,
+                "op_id": self.op_id,
+                "action_type": self.action_type,
+                "target_norm": self.target_norm,
+                "disposition": self.disposition,
+                "status": self.status.value,
+                "payload_mode": self.payload_mode,
+                "reason": self.reason,
+                "target_address": (
+                    str(self.target_address) if self.target_address is not None else ""
+                ),
+            },
+        }
+
+
+def _action_name(operation: LegalOperation) -> str:
+    return str(operation.action.value).strip().lower()
+
+
+def _resolved_action_name(operation: ResolvedOp) -> str:
+    return str(operation.resolved_action_type.value).strip().lower()
+
+
+def _canonical_target_address(address: LegalAddress | None) -> LegalAddress | None:
+    """Project a structural address into the FI live-tree identity form.
+
+    A legacy source-shaped label such as ``7kap`` may arrive as an acquisition
+    witness, but it is never a legal/comparison coordinate.  Canonicalize it at
+    this typed evidence boundary; source text itself remains untouched.
+    """
+
+    return canonical_structural_address(address)
+
+
+def _resolved_payload_present(operation: ResolvedOp) -> bool:
+    """Return whether the canonical resolved op owns a source payload subtree."""
+
+    return (
+        operation.muutos_ir is not None
+        or operation.cross_ir is not None
+        or operation.amend_sub_ir is not None
+        # Recovery lowering keeps the same typed payload on the neutral
+        # LegalOperation carried by the compatibility shell.  A few recovery
+        # families intentionally leave the late-waist IR slots empty while the
+        # ``lo.payload`` carrier is still the source-owned subtree consumed by
+        # replay.  Do not mistake that representation split for a missing
+        # payload (or re-scan source text to recover one).
+        or (operation.op.lo is not None and operation.op.lo.payload is not None)
+    )
+
+
+def _observation_detail(observation: Mapping[str, object]) -> Mapping[str, object]:
+    nested = observation.get("detail")
+    if isinstance(nested, Mapping):
+        return cast(Mapping[str, object], nested)
+    return observation
+
+
+def _finding_mentions_op(finding: Finding, *, source_statute: str, op_id: str) -> bool:
+    if finding.source_statute and finding.source_statute != source_statute:
+        return False
+    detail = finding.detail
+    if not isinstance(detail, Mapping):
+        return False
+    nested = detail.get("detail")
+    if isinstance(nested, Mapping):
+        detail = nested
+    return str(detail.get("op_id") or detail.get("unit_id") or "") == op_id
+
+
+def _binding_ambiguous(findings: Sequence[Finding], *, source_statute: str, op_id: str) -> bool:
+    return any(
+        _finding_mentions_op(finding, source_statute=source_statute, op_id=op_id)
+        and (
+            "AMBIGUOUS" in finding.kind.upper()
+            or "AMBIGUOUS" in str(finding.detail).upper()
+        )
+        for finding in findings
+    )
+
+
+def _payload_ambiguous(findings: Sequence[Finding], *, source_statute: str, op_id: str) -> bool:
+    return any(
+        _finding_mentions_op(finding, source_statute=source_statute, op_id=op_id)
+        and "PAYLOAD" in (
+            finding.kind.upper() + " " + str(finding.detail).upper()
+        )
+        and "AMBIGU" in (
+            finding.kind.upper() + " " + str(finding.detail).upper()
+        )
+        for finding in findings
+    )
+
+
+def _finding_text(finding: Finding) -> str:
+    return f"{finding.kind} {finding.detail}".upper()
+
+
+def _canonical_target_address_from_detail(
+    detail: Mapping[str, object],
+) -> LegalAddress | None:
+    """Build the rejected candidate's address from typed scope fields.
+
+    Rejected operations have no ``ResolvedOp`` (and therefore no late-waist
+    address), but their constraint finding carries the explicit target scope.
+    This is a projection of those fields, not a parse of the human description.
+    A missing section/part/chapter is deliberately left unresolved.
+    """
+
+    unit_kind = str(detail.get("target_unit_kind") or "section").strip().lower()
+    if unit_kind not in {"section", "chapter", "part"}:
+        return None
+    path: list[tuple[str, str]] = []
+
+    def append(kind: str, key: str) -> None:
+        raw = str(detail.get(key) or "").strip()
+        if not raw:
+            return
+        label = raw
+        if kind in {"chapter", "part"}:
+            label = canonical_structural_label(kind, raw)
+        if label:
+            path.append((kind, label))
+
+    append("part", "target_part")
+    append("chapter", "target_chapter")
+    if unit_kind == "part":
+        if not any(kind == "part" for kind, _ in path):
+            raw_part = str(
+                detail.get("target_section") or detail.get("target_norm") or ""
+            ).strip()
+            if raw_part:
+                path.append(("part", canonical_structural_label("part", raw_part)))
+    elif unit_kind == "chapter":
+        if not any(kind == "chapter" for kind, _ in path):
+            raw_chapter = str(
+                detail.get("target_section") or detail.get("target_norm") or ""
+            ).strip()
+            if raw_chapter:
+                path.append(
+                    ("chapter", canonical_structural_label("chapter", raw_chapter))
+                )
+    else:
+        raw_section = str(
+            detail.get("target_section") or detail.get("target_norm") or ""
+        ).strip()
+        if raw_section:
+            path.append(("section", raw_section))
+        append("subsection", "target_subsection")
+        if not any(kind == "subsection" for kind, _ in path):
+            append("subsection", "target_paragraph")
+        append("item", "target_item")
+    return LegalAddress(path=tuple(path)) if path else None
+
+
+def _audit_target_identity(detail: Mapping[str, object]) -> str:
+    """Return the canonical target identity carried by an apply audit.
+
+    One source operation may intentionally lower to several target occurrences
+    (for example a single Finnish named-row clause replacing four table rows).
+    ``op_id`` is the operation identity, not the occurrence identity.  Audits
+    therefore join on the typed target path as well; treating repeated
+    ``(source_statute, op_id)`` as a duplicate would turn valid multi-target
+    effects into Swedish target-binding failures.
+    """
+    address = _canonical_target_address_from_detail(detail)
+    if address is not None:
+        return str(address)
+    target_norm = str(detail.get("target_norm") or "").strip()
+    if target_norm:
+        unit_kind = str(detail.get("target_unit_kind") or "section").strip().lower()
+        if unit_kind in {"section", "chapter", "part"}:
+            label = target_norm
+            if unit_kind in {"chapter", "part"}:
+                label = canonical_structural_label(unit_kind, label)
+            return f"{unit_kind}:{label}"
+    return "<unbound-target>"
+
+
+def _rejected_occurrence_id(
+    *,
+    source_statute: str,
+    detail: Mapping[str, object],
+    residual: Residual,
+) -> str:
+    """Derive an intrinsic id for a declined candidate without ordinal ids."""
+
+    pieces = (
+        source_statute,
+        str(detail.get("description") or ""),
+        str(detail.get("reason_code") or ""),
+        str(detail.get("target_unit_kind") or ""),
+        str(detail.get("target_section") or residual.text or ""),
+        str(detail.get("target_chapter") or ""),
+        str(detail.get("target_part") or ""),
+        str(detail.get("target_subsection") or ""),
+        str(detail.get("target_item") or ""),
+        str(detail.get("source_snippet") or ""),
+        residual.scope,
+        residual.reason,
+    )
+    digest = hashlib.sha256("\x1f".join(pieces).encode("utf-8")).hexdigest()[:20]
+    return f"rejected:{digest}"
+
+
+def _rejected_action(detail: Mapping[str, object]) -> str:
+    description = str(detail.get("description") or "").strip()
+    if description:
+        action = description.split(maxsplit=1)[0].strip().lower()
+        if action in _KNOWN_ACTIONS:
+            return action
+    return "unknown"
+
+
+def _rejected_terminal_status(
+    *, detail: Mapping[str, object], residual: Residual
+) -> tuple[FiSvEffectTerminalStatus, str, str]:
+    reason_code = str(detail.get("reason_code") or "").upper()
+    reason = str(detail.get("reason") or residual.reason).strip()
+    if "NO_SOURCE_PAYLOAD" in reason_code or "NO_HEADING_PAYLOAD" in reason_code:
+        return (
+            FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_MISSING,
+            reason or "source payload was absent at canonical-op lowering",
+            "missing",
+        )
+    if "PAYLOAD" in reason_code or "PAYLOAD" in residual.scope.upper():
+        return (
+            FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_AMBIGUOUS,
+            reason or "canonical-op lowering rejected an unsafe payload shape",
+            "ambiguous",
+        )
+    return (
+        FiSvEffectTerminalStatus.SOURCE_EXPRESSION_CONTRADICTION,
+        reason or "canonical operation was rejected before apply",
+        "unknown",
+    )
+
+
+def _temporal_binding_unresolved(
+    findings: Sequence[Finding], *, source_statute: str, op_id: str
+) -> bool:
+    return any(
+        _finding_mentions_op(finding, source_statute=source_statute, op_id=op_id)
+        and ("TEMPORAL" in _finding_text(finding) or "TIME." in _finding_text(finding))
+        and "UNRESOLVED" in _finding_text(finding)
+        for finding in findings
+    )
+
+
+def _sv_source_missing(
+    findings: Sequence[Finding], *, source_statute: str, op_id: str
+) -> bool:
+    """Return whether a typed finding explicitly blocks the SV source rail.
+
+    Do not search the rendered finding repr: unrelated diagnostics commonly
+    carry ``source_statute`` plus a nested ``*_missing`` reason (for example a
+    missing scope witness), which is not a missing Swedish manifestation.
+    """
+
+    return any(
+        _finding_mentions_op(finding, source_statute=source_statute, op_id=op_id)
+        and _finding_is_explicit_sv_source_missing(finding)
+        for finding in findings
+    )
+
+
+def _finding_is_explicit_sv_source_missing(finding: Finding) -> bool:
+    """Recognize only source-owned, Swedish-manifestation missing evidence."""
+
+    detail = finding.detail
+    nested = detail.get("detail") if isinstance(detail, Mapping) else None
+    candidates: list[str] = [finding.kind]
+    for mapping in (detail, nested):
+        if not isinstance(mapping, Mapping):
+            continue
+        for key in ("code", "reason_code", "reason", "message", "diagnostic_id"):
+            value = mapping.get(key)
+            if isinstance(value, str):
+                candidates.append(value)
+    upper = " ".join(candidates).upper()
+    return (
+        "SV_SOURCE_MISSING" in upper
+        or "SV SOURCE MISSING" in upper
+        or "SOURCE_MANIFESTATION_MISSING" in upper
+        or "EXPRESSION_SOURCE_MISSING" in upper
+    )
+
+
+def _source_expression_contradiction(
+    findings: Sequence[Finding], *, source_statute: str
+) -> bool:
+    """Return whether the paired source seam rejected this amendment's payload."""
+
+    return any(
+        finding.kind == "SOURCE.EXPRESSION_PAIR_CONTRADICTION"
+        and (not finding.source_statute or finding.source_statute == source_statute)
+        for finding in findings
+    )
+
+
+def _explicit_noop_skip(
+    findings: Sequence[Finding], *, source_statute: str, op_id: str
+) -> bool:
+    """Recognize a typed, governed skip as a declared no-write outcome.
+
+    Relabel/renumber operations can legitimately produce no write when the
+    destination already exists or the source is already at the requested
+    label.  The apply boundary owns that decision and emits a skip finding;
+    the terminal account must consume that typed witness rather than turning a
+    non-write into an unexplained target-binding failure.
+    """
+
+    no_op_reasons = frozenset(
+        {
+            "destination_exists",
+            "destination_already_exists",
+            "self_relabel_noop",
+            "already_relabelled",
+        }
+    )
+    for finding in findings:
+        if not _finding_mentions_op(
+            finding, source_statute=source_statute, op_id=op_id
+        ):
+            continue
+        kind = finding.kind.upper()
+        if "SKIP" not in kind:
+            continue
+        detail = finding.detail
+        reason_code = str(detail.get("reason_code") or "").strip().lower()
+        if reason_code in no_op_reasons:
+            return True
+    return False
+
+
+def _status_for_audit(
+    *,
+    action: str,
+    disposition: str,
+    payload_present: bool,
+    findings: Sequence[Finding],
+    source_statute: str,
+    op_id: str,
+) -> tuple[FiSvEffectTerminalStatus, str, str]:
+    if action not in _KNOWN_ACTIONS:
+        return (
+            FiSvEffectTerminalStatus.UNSUPPORTED_OPERATION_FAMILY,
+            "not in the FI-SV terminal-account operation vocabulary",
+            "not_applicable",
+        )
+    if _temporal_binding_unresolved(
+        findings, source_statute=source_statute, op_id=op_id
+    ):
+        return (
+            FiSvEffectTerminalStatus.TEMPORAL_BINDING_UNRESOLVED,
+            "typed findings leave the operation's effective-date binding unresolved",
+            "unknown",
+        )
+    if _sv_source_missing(findings, source_statute=source_statute, op_id=op_id):
+        return (
+            FiSvEffectTerminalStatus.BLOCKED_SV_SOURCE_MISSING,
+            "typed findings mark the Swedish source manifestation missing",
+            "missing",
+        )
+    if _source_expression_contradiction(findings, source_statute=source_statute):
+        return (
+            FiSvEffectTerminalStatus.SOURCE_EXPRESSION_CONTRADICTION,
+            "typed source-pair coverage witness rejects the Swedish payload realization",
+            "contradictory",
+        )
+    if _explicit_noop_skip(findings, source_statute=source_statute, op_id=op_id):
+        return (
+            FiSvEffectTerminalStatus.DECLARED_NOOP,
+            "apply boundary emitted a typed governed skip with no legal-state write",
+            "payload_free" if not payload_present else "payload_bound",
+        )
+    if disposition == "NO_APPLY_PASS":
+        return (
+            FiSvEffectTerminalStatus.DECLARED_NOOP,
+            "apply boundary emitted an explicit no-write terminal",
+            "payload_free" if not payload_present else "payload_bound",
+        )
+    if disposition == "APPLIED":
+        if action in _PAYLOAD_ACTIONS and payload_present:
+            return (
+                FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD,
+                "apply boundary landed the source-owned payload subtree",
+                "exact_sv_payload",
+            )
+        if action in _PAYLOAD_FREE_ACTIONS or action == "heading_replace":
+            return (
+                FiSvEffectTerminalStatus.APPLIED_PAYLOAD_FREE,
+                "operation family has no required Swedish replacement subtree",
+                "payload_free",
+            )
+        return (
+            FiSvEffectTerminalStatus.SOURCE_EXPRESSION_CONTRADICTION,
+            "apply reported APPLIED but the payload-bearing operation has no payload",
+            "missing",
+        )
+    if disposition == "APPLY_FAILED":
+        if _payload_ambiguous(findings, source_statute=source_statute, op_id=op_id):
+            return (
+                FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_AMBIGUOUS,
+                "typed findings mark the Swedish payload binding ambiguous",
+                "ambiguous",
+            )
+        if action in _PAYLOAD_ACTIONS and not payload_present:
+            return (
+                FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_MISSING,
+                "payload-bearing operation reached apply without a payload",
+                "missing",
+            )
+        if _binding_ambiguous(findings, source_statute=source_statute, op_id=op_id):
+            return (
+                FiSvEffectTerminalStatus.BLOCKED_TARGET_BINDING_AMBIGUOUS,
+                "typed findings mark the target binding ambiguous",
+                "unknown",
+            )
+        return (
+            FiSvEffectTerminalStatus.BLOCKED_TARGET_BINDING_MISSING,
+            "apply emitted a failure without a proved target binding",
+            "unknown",
+        )
+    return (
+        FiSvEffectTerminalStatus.SOURCE_EXPRESSION_CONTRADICTION,
+        f"unrecognized apply disposition {disposition!r}",
+        "unknown",
+    )
+
+
+def build_fi_sv_effect_terminal_account(
+    *,
+    legal_operations: Sequence[LegalOperation],
+    resolved_operations: Sequence[ResolvedOp] = (),
+    canonical_op_residuals: Sequence[Residual] = (),
+    observations: Sequence[Mapping[str, object]],
+    findings: Sequence[Finding],
+) -> tuple[FiSvEffectTerminal, ...]:
+    """Build one terminal row for every source-backed legal operation.
+
+    A missing audit is itself a blocking accounting status.  Orphan audits are
+    retained as contradiction rows rather than silently discarded.
+    """
+
+    audits: dict[tuple[str, str], list[Mapping[str, object]]] = {}
+    for observation in observations:
+        if str(observation.get("kind") or "") != "APPLY.RESOLVED_OP_AUDIT":
+            continue
+        detail = _observation_detail(observation)
+        source = str(observation.get("source_statute") or "").strip()
+        op_id = str(detail.get("op_id") or "").strip()
+        if source and op_id:
+            audits.setdefault((source, op_id), []).append(detail)
+
+    # ``LegalOperation`` is the replay/timeline projection and may contain
+    # synthetic landed/snapshot rows whose ids intentionally differ from the
+    # source apply audit.  When the canonical resolved-op stage is available,
+    # it is the source-backed occurrence owner; fall back to LegalOperation
+    # only for callers that do not expose that stage yet.
+    occurrence_rows: list[tuple[str, str, str, bool, str, LegalAddress | None]] = []
+    if resolved_operations:
+        for operation in resolved_operations:
+            source_ref = operation.resolved_op_source
+            source_statute = (
+                operation.resolved_source_statute
+                or (source_ref.statute_id if source_ref is not None else "")
+                or "<unbound-source>"
+            )
+            op_id = str(operation.op_id or "").strip() or "<unbound-op>"
+            target = _canonical_target_address(operation.resolved_target_address)
+            occurrence_rows.append(
+                (
+                    source_statute,
+                    op_id,
+                    _resolved_action_name(operation),
+                    _resolved_payload_present(operation),
+                    str(target) if target is not None else operation.target_norm or "<unbound-target>",
+                    target,
+                )
+            )
+    else:
+        for operation in legal_operations:
+            source = operation.source
+            if operation.op_id.startswith("snapshot_"):
+                continue
+            target = _canonical_target_address(operation.target)
+            occurrence_rows.append(
+                (
+                    source.statute_id if source is not None and source.statute_id else "<unbound-source>",
+                    str(operation.op_id or "").strip() or "<unbound-op>",
+                    _action_name(operation),
+                    operation.payload is not None,
+                    str(target) if target is not None else "<unbound-target>",
+                    target,
+                )
+            )
+
+    # The canonical-op StageResult is the producer-owned inventory for
+    # candidates that were rejected before a ResolvedOp could exist.  Keep one
+    # terminal row for every such residual; selecting only ``resolved_operations``
+    # would silently turn a non-empty violation partition into an apparently
+    # complete SV rail.
+    strict_findings = [
+        finding
+        for finding in findings
+        if finding.kind == "ELAB.STRICT_REJECTED_OPERATION"
+    ]
+    used_strict_findings: set[int] = set()
+    rejected_rows: list[tuple[str, str, str, bool, str, LegalAddress | None, FiSvEffectTerminalStatus, str, str]] = []
+    for residual in canonical_op_residuals:
+        match_index: int | None = None
+        for index, finding in enumerate(strict_findings):
+            if index in used_strict_findings:
+                continue
+            detail = finding.detail
+            source = str(detail.get("amendment_id") or finding.source_statute or "").strip()
+            if residual.source_unit_id and source != residual.source_unit_id:
+                continue
+            if residual.scope and finding.kind != residual.scope:
+                continue
+            residual_section = str(residual.text or "").strip()
+            finding_section = str(detail.get("target_section") or "").strip()
+            if residual_section and finding_section and residual_section != finding_section:
+                continue
+            match_index = index
+            break
+        detail: Mapping[str, object]
+        if match_index is None:
+            detail = {}
+            source_statute = residual.source_unit_id.strip() or "<unbound-source>"
+            action = "unknown"
+            operation_target = "<unbound-target>"
+            target_address = None
+            op_id = _rejected_occurrence_id(
+                source_statute=source_statute,
+                detail=detail,
+                residual=residual,
+            )
+        else:
+            used_strict_findings.add(match_index)
+            finding = strict_findings[match_index]
+            detail = finding.detail
+            source_statute = str(
+                detail.get("amendment_id") or finding.source_statute or residual.source_unit_id
+            ).strip() or "<unbound-source>"
+            action = _rejected_action(detail)
+            target_address = _canonical_target_address_from_detail(detail)
+            operation_target = (
+                str(detail.get("target_section") or residual.text or "<unbound-target>")
+            )
+            op_id = _rejected_occurrence_id(
+                source_statute=source_statute,
+                detail=detail,
+                residual=residual,
+            )
+        status, reason, payload_mode = _rejected_terminal_status(
+            detail=detail,
+            residual=residual,
+        )
+        rejected_rows.append(
+            (
+                source_statute,
+                op_id,
+                action,
+                False,
+                operation_target,
+                target_address,
+                status,
+                reason,
+                payload_mode,
+            )
+        )
+
+    expected = {
+        (source_statute, op_id, operation_target)
+        for source_statute, op_id, _action, _payload, operation_target, _target in occurrence_rows
+    }
+    occurrence_counts: dict[tuple[str, str, str], int] = {}
+    for source_statute, op_id, _action, _payload, operation_target, _target in occurrence_rows:
+        key = (source_statute, op_id, operation_target)
+        occurrence_counts[key] = occurrence_counts.get(key, 0) + 1
+    rows: list[FiSvEffectTerminal] = []
+    for (
+        source_statute,
+        op_id,
+        action,
+        payload_present,
+        operation_target,
+        target_address,
+    ) in occurrence_rows:
+        occurrence_key = (source_statute, op_id, operation_target)
+        audit_key = (source_statute, op_id)
+        if source_statute == "<unbound-source>":
+            rows.append(
+                FiSvEffectTerminal(
+                    source_statute=source_statute,
+                    op_id=op_id,
+                    action_type=action,
+                    target_norm=operation_target,
+                    disposition="SOURCE_MISSING",
+                    status=FiSvEffectTerminalStatus.BLOCKED_SV_SOURCE_MISSING,
+                    payload_mode="unknown",
+                    reason="source-backed occurrence has no bound source statute",
+                    target_address=target_address,
+                )
+            )
+            continue
+        if occurrence_counts[occurrence_key] > 1:
+            rows.append(
+                FiSvEffectTerminal(
+                    source_statute=source_statute,
+                    op_id=op_id,
+                    action_type=action,
+                    target_norm=operation_target,
+                    disposition="DUPLICATE_SOURCE_OCCURRENCE",
+                    status=FiSvEffectTerminalStatus.BLOCKED_TARGET_BINDING_AMBIGUOUS,
+                    payload_mode="unknown",
+                    reason="more than one source-backed operation occurrence has the same identity",
+                    target_address=target_address,
+                )
+            )
+            continue
+        audit_candidates = audits.get(audit_key, [])
+        matching = [
+            detail
+            for detail in audit_candidates
+            if _audit_target_identity(detail) == operation_target
+        ]
+        # Older callers may expose an audit without typed target columns.  A
+        # single candidate is still a safe exact join; two or more candidates
+        # remain ambiguous rather than falling back to list order.
+        if not matching and len(audit_candidates) == 1:
+            matching = audit_candidates
+        if len(matching) != 1:
+            status = (
+                FiSvEffectTerminalStatus.BLOCKED_TARGET_BINDING_MISSING
+                if not matching
+                else FiSvEffectTerminalStatus.BLOCKED_TARGET_BINDING_AMBIGUOUS
+            )
+            rows.append(
+                FiSvEffectTerminal(
+                    source_statute=source_statute,
+                    op_id=op_id,
+                    action_type=action,
+                    target_norm=operation_target,
+                    disposition="MISSING_AUDIT" if not matching else "DUPLICATE_AUDIT",
+                    status=status,
+                    payload_mode="unknown",
+                    reason=(
+                        "no APPLY.RESOLVED_OP_AUDIT terminal was emitted"
+                        if not matching
+                        else "more than one APPLY.RESOLVED_OP_AUDIT matched the operation"
+                    ),
+                    target_address=target_address,
+                )
+            )
+            continue
+        detail = matching[0]
+        disposition = str(detail.get("disposition") or "").strip()
+        status, reason, payload_mode = _status_for_audit(
+            action=action,
+            disposition=disposition,
+            payload_present=payload_present,
+            findings=findings,
+            source_statute=source_statute,
+            op_id=op_id,
+        )
+        rows.append(
+            FiSvEffectTerminal(
+                source_statute=source_statute,
+                op_id=op_id,
+                action_type=action,
+                target_norm=str(detail.get("target_norm") or operation_target),
+                disposition=disposition or "UNKNOWN",
+                status=status,
+                payload_mode=payload_mode,
+                reason=reason,
+                target_address=target_address,
+            )
+        )
+
+    for (
+        source_statute,
+        op_id,
+        action,
+        _payload_present,
+        operation_target,
+        target_address,
+        status,
+        reason,
+        payload_mode,
+    ) in rejected_rows:
+        rows.append(
+            FiSvEffectTerminal(
+                source_statute=source_statute,
+                op_id=op_id,
+                action_type=action,
+                target_norm=operation_target,
+                disposition="CANONICAL_OP_REJECTED",
+                status=status,
+                payload_mode=payload_mode,
+                reason=reason,
+                target_address=target_address,
+            )
+        )
+
+    for key, matching in sorted(audits.items()):
+        unmatched = [
+            detail
+            for detail in matching
+            if (key[0], key[1], _audit_target_identity(detail)) not in expected
+        ]
+        if not unmatched:
+            continue
+        detail = unmatched[0]
+        rows.append(
+            FiSvEffectTerminal(
+                source_statute=key[0],
+                op_id=key[1],
+                action_type=str(detail.get("action_type") or "unknown").strip().lower(),
+                target_norm=str(detail.get("target_norm") or "unknown"),
+                disposition=str(detail.get("disposition") or "UNKNOWN"),
+                status=FiSvEffectTerminalStatus.SOURCE_EXPRESSION_CONTRADICTION,
+                payload_mode="unknown",
+                reason="apply audit has no matching source-backed legal operation",
+                target_address=None,
+            )
+        )
+    return tuple(rows)
+
+
+__all__ = [
+    "FI_SV_EFFECT_TERMINAL_KIND",
+    "FI_SV_EFFECT_TERMINAL_RULE_ID",
+    "FiSvEffectTerminal",
+    "FiSvEffectTerminalStatus",
+    "build_fi_sv_effect_terminal_account",
+]

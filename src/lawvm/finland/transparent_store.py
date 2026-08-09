@@ -565,7 +565,7 @@ class TransparentCorpusStore(CorpusStore):
         self._oracle_index_cache: dict[str, str] | None = None
         self._selected_pit_cache: dict[
             tuple[str, ConsolidatedArtifactSelector | None, str],
-            tuple[bytes, str] | None,
+            tuple[str, str] | None,
         ] = {}
         # Registry validation runs before every corpus-wide source scan. Keep
         # the successful check cheap on repeated scans, while retaining exact
@@ -575,6 +575,19 @@ class TransparentCorpusStore(CorpusStore):
             tuple[str, str], ...
         ] | None = None
         self._known_missing_validation_registry: frozenset[str] | None = None
+
+    def clear_replay_caches(self) -> None:
+        """Release selected PIT locators retained by one replay's path.
+
+        ``_selected_pit_cache`` is deliberately a per-store read-through cache
+        so repeated oracle reads during one replay do not rescan the archive.
+        Its values are now only small locator/version pairs, but the replay
+        boundary still owns their lifetime so a worker does not accumulate one
+        entry for every statute.  The archive remains the durable cache and no
+        semantic state is lost.
+        """
+
+        self._selected_pit_cache.clear()
 
     # ------------------------------------------------------------------
     # Rate limiting
@@ -662,11 +675,28 @@ class TransparentCorpusStore(CorpusStore):
         selector: ConsolidatedArtifactSelector | None = None,
         lang: str = "fin",
     ) -> tuple[bytes, str] | None:
-        """Return (xml_bytes, embedded_version_tag) for the selected cached PIT."""
+        """Return (xml_bytes, embedded_version_tag) for the selected cached PIT.
+
+        The cache stores only the selected archive locator and version tag.
+        Keeping the XML bytes here made a long-lived benchmark worker retain
+        one full consolidated document per statute; reading the selected
+        locator on a cache hit preserves selection reuse without retaining
+        source payloads across replay/scoring boundaries.
+        """
         sid = f"{year}/{num}"
         cache_key = (sid, selector, lang)
         if cache_key in self._selected_pit_cache:
-            return self._selected_pit_cache[cache_key]
+            cached = self._selected_pit_cache[cache_key]
+            if cached is None:
+                return None
+            locator, version_tag = cached
+            xml = self._archive.get(locator)
+            if xml is not None:
+                return xml, version_tag
+            # The archive changed underneath the process; discard the stale
+            # locator and reselect so a missing read cannot become a silent
+            # oracle absence.
+            self._selected_pit_cache.pop(cache_key, None)
         artifact = select_cached_consolidated_artifact(
             self._archive,
             sid,
@@ -676,9 +706,9 @@ class TransparentCorpusStore(CorpusStore):
         if artifact is None:
             self._selected_pit_cache[cache_key] = None
             return None
-        selected = (artifact.xml, artifact.version_tag)
+        selected = (artifact.locator, artifact.version_tag)
         self._selected_pit_cache[cache_key] = selected
-        return selected
+        return artifact.xml, artifact.version_tag
 
     def _refresh_oracle(self, sid: str) -> bytes | None:
         """Run the refresh cascade for one statute.

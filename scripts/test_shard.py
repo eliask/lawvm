@@ -308,6 +308,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_label_algebra_us.py",
     ),
     "finland_sources": (
+        # P0 FI pilot DRAFT scope manifest (1021/2000 → 283/1995 §2): the
+        # source-owned occurrence enumeration + honest pre-D2 per-axis statuses.
+        "test_fi_pilot_scope_manifest.py",
         "test_fi_amendment_index.py",
         "test_fi_effective_date_authority.py",
         "test_fi_pilot_candidate_account.py",
@@ -486,6 +489,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # drives TransparentCorpusStore expression reads through the production
         # path, so it rides the finland_sources shard with its store sibling.
         "test_fi_expression_source_access.py",
+        # Explicit FI-johto/SV-body source pairing seam: exact expression
+        # witnesses, no-Finnish-fallback residual, and typed store admission.
+        "test_fi_expression_lane.py",
         "test_fi_vts.py",
     ),
     "finland_parse_payload": (
@@ -542,6 +548,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_source_syntax_stage.py",
         "test_fi_token_partition_coverage.py",
         "test_fi_union_ownership_census.py",
+        # FI/SV source-correction census is source-plane evidence and must not
+        # become an unowned test merely because its module is comparison-only.
+        "test_fi_sv_source_corrections.py",
         "test_payload_surface.py",
         "test_fi_peg_audit.py",
         "test_fi_peg_curated.py",
@@ -560,6 +569,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_source_group_binding.py",
         "test_fi_base_final_provisions_allowance.py",
         "test_fi_seam_raw_text_witness.py",
+        "test_fi_effect_terminal_account.py",
+        "test_fi_source_adjudication.py",
+        "test_fi_sv_difference_attribution.py",
         # Duplicate pure-kumotaan REPEAL suppression regression (kumotaan_replay.py:406 +
         # PureKumotaanInjectedRepeal witness for §2.10 monotone evidence).
         "test_fi_duplicate_repeal_suppression.py",
@@ -742,6 +754,22 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_se_coverage_universe.py",
         # SE archive-write monotonicity ledger (KNOW-01 + §1.6).
         "test_se_overwrite_event_ledger.py",
+        # Shared evidence/projection contract tests must remain explicitly
+        # owned so the shard validator cannot silently route them to misc.
+        "test_agreement_residual.py",
+        "test_candidate_set_coverage.py",
+        "test_evidence_surface_report.py",
+        "test_execution_authorization.py",
+        "test_frontend_phase_surface.py",
+        "test_frontier_work_item.py",
+        "test_potential_operation.py",
+        "test_regex_recognition_coverage_metadata.py",
+        "test_source_completeness_status.py",
+        "test_source_locator.py",
+        "test_source_pathology_projection.py",
+        "test_source_unit_coverage.py",
+        "test_source_witness.py",
+        "test_proof_surface_metadata.py",
     ),
     "evidence_reports": (
         "test_fi_explain_facade.py",
@@ -984,8 +1012,12 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_ingest_model_io_log.py",
         # D1 coverage metric + owned-content quality detectors.
         "test_source_document_coverage.py",
+        # P0 source-owned occurrence identity + omission-honest pilot scope
+        # manifest (jurisdiction-neutral core carrier; off the authority waist).
+        "test_source_instruction_scope.py",
         # Producer-neutral adjudication layer: assurance_for + Adjudicator.
         "test_source_document_adjudication.py",
+        "test_source_document_proposal.py",
         # Workflow-LLM adjudicator: reconcile candidates → composed node + tier.
         "test_source_document_llm_adjudicator.py",
         # Draft-HE → ConditionalBranch ("if enacted, then …") extraction.
@@ -1483,6 +1515,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_certificate_stage_roots.py",
         "test_fi_export_sql.py",
         "test_fi_export_transition_graph.py",
+        "test_statute_family.py",
         "test_graph_export.py",
         "test_markdown_git_export.py",
         "test_export_markdown_git_safe_path.py",
@@ -1844,12 +1877,26 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/audit_fi_document_invariants.py": ("core_compile_projection",),
     # The viewer manifest is a re-derivable projection surface, not legal state.
     "viewer/statute-timeline-manifest.json": ("api", "core_compile_projection"),
+    # The statute timeline viewer consumes the read-only export catalog and
+    # transition-graph projection; keep its JS/i18n/CSS/docs/smoke lane on the
+    # same bounded API shard so a viewer change cannot bypass its contract.
+    "viewer/statute-timeline.js": ("api",),
+    "viewer/statute-timeline.i18n.js": ("api",),
+    "viewer/statute-timeline.css": ("api",),
+    "viewer/README.md": ("api",),
+    "viewer/test/viewer_smoke.py": ("api",),
 }
 TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
     # Finnish source-document invariant audit owns the projection test seam;
     # keep the tool on the same bounded compile/projection shard.
     ("core_compile_projection",): (
         "src/lawvm/tools/fi_document_invariant_audit.py",
+    ),
+    # P0 FI pilot DRAFT scope manifest tool — a thin read-only printer over the
+    # finland/core builder; exercised by the finland_sources shard's
+    # test_fi_pilot_scope_manifest.py.
+    ("finland_sources",): (
+        "src/lawvm/tools/fi_pilot_scope_manifest.py",
     ),
     ("estonia", "tools_cli_debug"): (
         "src/lawvm/tools/ee_anchor_manifest.py",
@@ -2116,6 +2163,7 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/_parallel_corpus.py",
         "src/lawvm/tools/_worker_pool.py",
         "src/lawvm/tools/corpus_sweep.py",
+        "src/lawvm/tools/export_statute_family.py",
         "src/lawvm/tools/rebuild_indexes.py",
     ),
     ("uk", "tools_cli_debug"): (
@@ -2303,6 +2351,11 @@ TOOLING_BLOCKED_PREFIXES = (
     "src/lawvm/tools/",
 )
 SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
+    # This shared projection carrier is imported by every frontend and by the
+    # core/evidence/tooling consumers that serialize adjudication.  Keep its
+    # affected closure explicit: without this exact mapping a change to the
+    # module is rejected as unknown and cannot receive a bounded CI gate.
+    "src/lawvm/replay_adjudication.py": ("frontends", "modules"),
     # Helper modules imported wholesale by test_promotion_chain_integrity.py.
     # They intentionally do not use the test_ prefix, so affected selection
     # needs an explicit owner instead of silently treating them as unknown.
@@ -2326,6 +2379,13 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # same hermetic census test; keep it on that exact bounded shard as well.
     "tests/data/fi_scope_confidence_producer_map_golden.json": ("tools_cli_debug",),
     "tests/data/module_roles_baseline.json": ("core_ir_contracts",),
+    "tests/data/naming_hygiene_ratchet_baseline.json": ("core_ir_contracts",),
+    # FI↔SV bench-corpus curation is a source census input and a bench input;
+    # keep both bounded owners explicit when the generator changes.
+    "scripts/curate_sv_bench_corpus.py": (
+        "finland_sources",
+        "tools_bench_inventory",
+    ),
     "tests/data/replay_coverage_snapshot.json": ("core_ir_contracts",),
     "tests/data/regex_ratchet_baseline.json": ("core_ir_contracts",),
     # The Finland evidence-policy registry is read by both the evidence-kernel

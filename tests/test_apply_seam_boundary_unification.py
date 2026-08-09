@@ -31,10 +31,16 @@ the deleted in-fold probes projected — because both call the one core producer
 from __future__ import annotations
 
 import lawvm.core.apply_seam as apply_seam_module
+from typing import Any, cast
+
+import pytest
 from lawvm.core import tree_ops
 from lawvm.core.apply_seam import (
+    ApplyFailure,
     ApplyProfile,
+    ApplySeamRecoveryContractViolation,
     MaterializeResult,
+    RecoveryDecision,
     apply_op,
 )
 from lawvm.core.ir import (
@@ -102,6 +108,147 @@ def _profile(materializer) -> ApplyProfile[IRNode]:
         emit_receipts=False,
         emit_coverage=False,
     )
+
+
+def test_recovery_decision_rejects_unknown_or_incomplete_dispositions() -> None:
+    with pytest.raises(ValueError, match="action"):
+        RecoveryDecision(action=cast(Any, "python_order_won"))
+    with pytest.raises(ValueError, match="requires rewritten_op"):
+        RecoveryDecision(action="rewrite")
+
+
+def test_apply_seam_does_not_silently_skip_malformed_recovery_decision() -> None:
+    body = _body(_section("1", "orig"))
+    op = _text_replace("1", op_id="recovery-contract")
+
+    def _signals_failure(
+        before: IRNode, operation: LegalOperation
+    ) -> MaterializeResult[IRNode]:
+        return MaterializeResult(
+            new_state=before,
+            failure=ApplyFailure(
+                op=operation,
+                reason_code="target_missing",
+                message="synthetic failure",
+                state=before,
+            ),
+        )
+
+    def _malformed_recover(_failure: ApplyFailure) -> RecoveryDecision[IRNode]:
+        return RecoveryDecision(action=cast(Any, "python_order_won"))
+
+    profile = ApplyProfile(
+        jurisdiction="x",
+        materializer=_signals_failure,
+        recover=_malformed_recover,
+        boundary_mode="off",
+        emit_receipts=False,
+        emit_coverage=False,
+    )
+    with pytest.raises(ValueError, match="RecoveryDecision.action"):
+        apply_op(
+            body,
+            op,
+            provenance=op.source,
+            profile=profile,
+            source_statute="x/recovery-contract",
+        )
+
+
+def test_apply_failure_rejects_unowned_metadata() -> None:
+    with pytest.raises(TypeError, match="ApplyFailure.op"):
+        ApplyFailure(
+            op=cast(Any, object()),
+            reason_code="target_missing",
+            message="synthetic failure",
+            state=None,
+        )
+    op = _text_replace("1", op_id="failure-contract")
+    with pytest.raises(ValueError, match="reason_code"):
+        ApplyFailure(op=op, reason_code=" ", message="synthetic failure", state=None)
+    with pytest.raises(ValueError, match="message"):
+        ApplyFailure(op=op, reason_code="target_missing", message=" ", state=None)
+
+
+def test_apply_seam_rejects_failed_materialization_that_changed_state() -> None:
+    body = _body(_section("1", "orig"))
+    op = _text_replace("1", op_id="partial-failure")
+
+    def _partial_failure(
+        before: IRNode, operation: LegalOperation
+    ) -> MaterializeResult[IRNode]:
+        changed = tree_ops.replace_at(
+            before,
+            (("section", "1"),),
+            IRNode(kind=IRNodeKind.SECTION, label="1", text="MUTATED"),
+        )
+        return MaterializeResult(
+            new_state=changed,
+            failure=ApplyFailure(
+                op=operation,
+                reason_code="target_missing",
+                message="synthetic partial write",
+                state=before,
+            ),
+        )
+
+    with pytest.raises(
+        ApplySeamRecoveryContractViolation,
+        match="skip disposition requires failed materialization",
+    ) as caught:
+        apply_op(
+            body,
+            op,
+            provenance=op.source,
+            profile=_profile(_partial_failure),
+            source_statute="x/recovery-contract",
+        )
+    assert caught.value.action == "skip"
+    assert caught.value.failure.op is op
+
+
+def test_apply_seam_rejects_second_failure_after_rewrite() -> None:
+    body = _body(_section("1", "orig"))
+    op = _text_replace("1", op_id="first-failure")
+    rewritten = _text_replace("1", op_id="rewritten-failure")
+
+    def _fails(
+        before: IRNode, operation: LegalOperation
+    ) -> MaterializeResult[IRNode]:
+        return MaterializeResult(
+            new_state=before,
+            failure=ApplyFailure(
+                op=operation,
+                reason_code="target_missing",
+                message="synthetic repeated failure",
+                state=before,
+            ),
+        )
+
+    def _rewrite(_failure: ApplyFailure) -> RecoveryDecision[IRNode]:
+        return RecoveryDecision(action="rewrite", rewritten_op=rewritten)
+
+    profile = ApplyProfile(
+        jurisdiction="x",
+        materializer=_fails,
+        recover=_rewrite,
+        boundary_mode="off",
+        emit_receipts=False,
+        emit_coverage=False,
+    )
+    with pytest.raises(
+        ApplySeamRecoveryContractViolation,
+        match="second failure",
+    ) as caught:
+        apply_op(
+            body,
+            op,
+            provenance=op.source,
+            profile=profile,
+            source_statute="x/recovery-contract",
+        )
+    assert caught.value.action == "rewrite"
+    assert caught.value.failure.op is rewritten
 
 
 # ── (1) the always-on observer FIRES on every landed write ────────────────────

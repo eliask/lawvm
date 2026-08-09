@@ -89,6 +89,23 @@ def test_parse_named_table_row_single_clauses_parses_single_replace_clause() -> 
     assert clause.rows.targets == ("iisalmen",)
 
 
+def test_parse_named_table_row_single_clauses_parses_coordinated_rows_with_version_qualifier() -> None:
+    got = parse_named_table_row_single_clauses(
+        (
+            "muutetaan käräjäoikeuksien kanslioiden ja istuntopaikkojen sijainnista "
+            "annetun päätöksen (821/1993) 1 §:n Kauhavan käräjäoikeutta koskeva kohta "
+            "sellaisena kuin se on asetuksessa 558/2003 sekä Oulun käräjäoikeutta "
+            "koskeva kohta seuraavasti:"
+        )
+    )
+
+    assert len(got) == 1
+    clause = got[0]
+    assert clause.section == "1"
+    assert clause.action == "replace"
+    assert clause.rows.targets == ("kauhavan", "oulun")
+
+
 def test_parse_named_table_row_single_clauses_skips_mixed_clauses() -> None:
     got = parse_named_table_row_single_clauses(
         (

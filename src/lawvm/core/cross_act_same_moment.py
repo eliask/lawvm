@@ -124,9 +124,10 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence as AbcSequence
 from dataclasses import dataclass, field
-from typing import Any, Callable, NamedTuple, Optional, Sequence, TypeVar
+from typing import Any, Callable, Mapping, NamedTuple, Optional, Sequence, TypeVar
 
 from lawvm.core.diagnostic_records import diagnostic_detail
+from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.ir import LegalOperation
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import StructuralAction, legacy_text_action_value
@@ -253,12 +254,15 @@ class DetectedSameMomentConflict:
     affected_target: str
     conflicting_affecting_acts: tuple[str, ...]
     conflicting_op_ids: tuple[str, ...]
-    op_ids_by_act: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    op_ids_by_act: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     # Exact phase-local carriers participating in the conflict.  Runtime object
     # identity is used only while composing the ordering partition; it is never
     # serialized or treated as legal identity.  Keeping the carriers here avoids
     # re-identifying operations through possibly blank/duplicate ``op_id`` values.
     conflicting_ops: tuple[LegalOperation, ...] = ()
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "op_ids_by_act", freeze_mapping(self.op_ids_by_act))
 
 
 @dataclass(frozen=True, slots=True)
@@ -359,7 +363,10 @@ class DetectedSameMomentConflictRecord:
     affected_target: str
     conflicting_affecting_acts: tuple[str, ...]
     conflicting_record_ids: tuple[str, ...]
-    record_ids_by_act: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    record_ids_by_act: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "record_ids_by_act", freeze_mapping(self.record_ids_by_act))
 
 
 @dataclass(frozen=True, slots=True)

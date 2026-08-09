@@ -5101,15 +5101,16 @@ def test_real_2020_904_finnish_wording_replaces_section_three() -> None:
         )
         for candidate in admissions[0].detail["candidate_bindings"]
     } == {
-        ("2012/372", "swe", (9, 16)),
-        ("2015/1688", "fin", (17, 21)),
+        ("2012/372", "sv", (9, 16)),
+        ("2015/1688", "fi", (17, 21)),
     }
     assert len(amendment_stages[0].evidence.witnesses) == 1
     source_witness = amendment_stages[0].evidence.witnesses[0]
     assert type(source_witness) is SourceWitness
     assert source_witness.source_role == "fi_source_expression_language"
     assert source_witness.artifact_id == "2020/904"
-    assert source_witness.metadata["language"] == "fin"
+    assert source_witness.metadata["language"] == "fi"
+    assert source_witness.metadata["attribute_value"] == "fin"
     assert (
         source_witness.metadata["admission_rule_id"]
         == FI_TARGET_VERSION_LANGUAGE_ADMISSION_RULE_ID

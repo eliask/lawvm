@@ -1,3 +1,4 @@
+from dataclasses import replace
 from typing_extensions import override
 from typing import Any, cast
 
@@ -133,7 +134,9 @@ from lawvm.core.source_unit_coverage import (
 )
 from lawvm.core.token_tape import AnnotatedTokenView, TokenAnnotation, TokenLexeme, TokenTape
 from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, to_wire_jsonable
+from lawvm.core.ir import IRNode
 from lawvm.core.replay_contracts import ReplayAmendmentStep, ReplayCheckpoint, ReplaySummary, ReplayTextView
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.verification_contracts import (
     CoverageAttribution,
     CurrentTextVerificationMatrix,
@@ -376,6 +379,37 @@ def test_ownership_closure_coverage_rejects_false_closed_claims() -> None:
         )
 
 
+def test_ownership_closure_coverage_rejects_untyped_metadata_instead_of_stringifying() -> None:
+    """Proof metadata must retain its declared string carrier types."""
+    base = dict(
+        certificate_id="closure-fi-typed",
+        corpus_slice_id="fi-demo-slice",
+        source_bundle_hash="sha256:source",
+        profile_id="strict",
+        interpretation_policy_id="fi-policy",
+        graph_snapshot_hash="sha256:graph",
+        phase_report_ids={"source": "report-source"},
+        closed=False,
+    )
+
+    with pytest.raises(TypeError, match="certificate_id must be a string"):
+        OwnershipClosureCoverage(
+            **cast(Any, {**base, "certificate_id": cast(Any, 1)})
+        )
+    with pytest.raises(TypeError, match="phase_report_ids keys must be strings"):
+        OwnershipClosureCoverage(
+            **cast(Any, {**base, "phase_report_ids": {cast(Any, 1): "report-source"}})
+        )
+    with pytest.raises(TypeError, match=r"failed_gates\[0\] must be a string"):
+        OwnershipClosureCoverage(
+            **cast(Any, {**base, "failed_gates": (cast(Any, 1),)})
+        )
+    with pytest.raises(TypeError, match="unowned_counts keys must be strings"):
+        OwnershipClosureCoverage(
+            **cast(Any, {**base, "unowned_counts": {cast(Any, 1): 0}})
+        )
+
+
 def test_ownership_closure_report_summarizes_open_slices_without_replay_claims() -> None:
     certificate = OwnershipClosureCoverage(
         certificate_id="closure-fi-open",
@@ -409,6 +443,35 @@ def test_ownership_closure_report_summarizes_open_slices_without_replay_claims()
     assert proof_surface["rows"][0]["subject_id"] == "fi-demo-slice"
     assert proof_surface["rows"][0]["row_kind"] == "ownership_closure_coverage"
     assert proof_surface["rows"][0]["proof_status"] == "open"
+
+
+def test_ownership_closure_report_rejects_malformed_row_collections() -> None:
+    certificate = OwnershipClosureCoverage(
+        certificate_id="closure-fi-valid",
+        corpus_slice_id="fi-demo-slice",
+        source_bundle_hash="sha256:source",
+        profile_id="strict",
+        interpretation_policy_id="fi-policy",
+        graph_snapshot_hash="sha256:graph",
+        phase_report_ids={"potential_operation_coverage": "report-potentials"},
+        closed=False,
+        unowned_counts={"potential_ops_without_status": 1},
+    )
+
+    with pytest.raises(
+        TypeError,
+        match=r"OwnershipClosureCoverage\.certificates\[1\].*ownership closure certificate",
+    ):
+        ownership_closure_evidence_report(
+            cast(Any, (certificate, object())),
+            jurisdiction="fi",
+        )
+
+    with pytest.raises(TypeError, match="OwnershipClosureCoverage.certificates.*list/tuple"):
+        ownership_closure_evidence_report(
+            cast(Any, "not-a-closure-collection"),
+            jurisdiction="fi",
+        )
 
 
 def test_source_pathology_projection_is_passive_proof_surface_row() -> None:
@@ -512,6 +575,60 @@ def test_source_completeness_report_projects_proof_surface_rows() -> None:
     assert proof_surface["rows"][0]["authorization_ref"] == (
         "fi:2001/1234:source-completeness:source-chain-completeness"
     )
+
+
+def test_source_completeness_projector_rejects_malformed_populated_payload() -> None:
+    with pytest.raises(ValueError, match="source_completeness\\.typed_count_mapping"):
+        source_completeness_status_from_mapping(
+            {
+                "statute_id": "2001/1234",
+                "source_completeness": {
+                    "chain_length": "not-a-count",
+                    "source_available": 1,
+                    "dates_available": 1,
+                },
+            },
+            jurisdiction="fi",
+        )
+
+
+def test_source_completeness_report_rejects_malformed_row_collections() -> None:
+    status = SourceCompletenessStatus(
+        jurisdiction="fi",
+        statute_id="2001/1234",
+        chain_length=2,
+        source_available=1,
+        dates_available=2,
+    )
+
+    with pytest.raises(
+        TypeError,
+        match=r"SourceCompletenessStatus\.statuses\[1\].*source completeness status",
+    ):
+        source_completeness_evidence_report(
+            cast(Any, (status, object())),
+            jurisdiction="fi",
+        )
+
+    with pytest.raises(TypeError, match="SourceCompletenessStatus.statuses.*list/tuple"):
+        source_completeness_evidence_report(
+            cast(Any, "not-a-completeness-collection"),
+            jurisdiction="fi",
+        )
+
+
+def test_source_completeness_projector_rejects_partial_populated_payload() -> None:
+    with pytest.raises(ValueError, match="missing required count fields.*dates_available"):
+        source_completeness_status_from_mapping(
+            {
+                "statute_id": "2001/1234",
+                "source_completeness": {
+                    "chain_length": 1,
+                    "source_available": 1,
+                },
+            },
+            jurisdiction="fi",
+        )
 
 
 def test_current_text_verification_matrix_marks_email_safe_candidate() -> None:
@@ -733,6 +850,35 @@ def test_execution_authorization_report_validates_mapping_rows() -> None:
         )
 
 
+def test_execution_authorization_report_rejects_malformed_row_collections() -> None:
+    authorization = ExecutionAuthorization(
+        executable=False,
+        effect_execution_authorization=False,
+        authorization_status="blocked",
+        authorization_rule_id="rule",
+        owner_phase="typed_elaboration",
+        strict_disposition="block",
+        required_proofs=("phase_local_replay_authorization",),
+        safe_default="block",
+        forbidden_shortcuts=("authorization_as_replay_authority",),
+    )
+
+    with pytest.raises(
+        TypeError,
+        match=r"ExecutionAuthorization\.authorizations\[1\].*authorization row or mapping",
+    ):
+        execution_authorization_evidence_report(
+            cast(Any, (authorization, object())),
+            jurisdiction="fi",
+        )
+
+    with pytest.raises(TypeError, match="ExecutionAuthorization.authorizations.*list/tuple"):
+        execution_authorization_evidence_report(
+            cast(Any, "not-an-authorization-collection"),
+            jurisdiction="fi",
+        )
+
+
 def test_execution_authorization_report_preserves_distinct_same_rule_rows() -> None:
     base = {
         "executable": False,
@@ -926,6 +1072,34 @@ def test_source_bundle_evidence_report_projects_passive_admissions() -> None:
     )
 
 
+def test_source_bundle_evidence_report_rejects_malformed_row_collections() -> None:
+    malformed_inputs = (
+        (
+            "admissions",
+            [object()],
+            "source_bundle_evidence_report.admissions[0] must be a source bundle admission",
+        ),
+        (
+            "assertions",
+            [object()],
+            "source_bundle_evidence_report.assertions[0] must be a source acquisition assertion",
+        ),
+        (
+            "attestations",
+            [object()],
+            "source_bundle_evidence_report.attestations[0] must be a source acquisition attestation",
+        ),
+    )
+    for field_name, value, expected_detail in malformed_inputs:
+        with pytest.raises(TypeError) as exc_info:
+            source_bundle_evidence_report(
+                cast(Any, value) if field_name == "admissions" else (),
+                jurisdiction="fi",
+                **({field_name: cast(Any, value)} if field_name != "admissions" else {}),
+            )
+        assert expected_detail in str(exc_info.value)
+
+
 def test_frontend_phase_surface_marks_compatibility_output_without_replay_claims() -> None:
     diagnostic = FrontendDiagnostic(
         diagnostic_id="fi-demo-residual",
@@ -1086,6 +1260,32 @@ def test_frontend_capability_declares_supported_waists_without_replay_authority(
     assert proof_surface["rows"][0]["row_kind"] == "frontend_capability"
 
 
+def test_frontend_contract_carriers_reject_untyped_direct_metadata() -> None:
+    capability = FrontendCapability(
+        frontend_id="fi.demo",
+        jurisdiction="fi",
+        scope="clause_compiler_spine",
+        capability_status="reference_clause_compiler",
+    )
+    with pytest.raises(TypeError, match="FrontendCapability.frontend_id.*string"):
+        replace(capability, frontend_id=cast(Any, 1))
+    with pytest.raises(TypeError, match="compatibility_outputs.*strings"):
+        replace(capability, compatibility_outputs=cast(Any, (1,)))
+
+    result = SurfaceParseResult(
+        frontend_id="fi.demo",
+        jurisdiction="fi",
+        source_hash="abc123",
+        parse_status="parsed",
+        original_surface_kind="SurfaceClause",
+        original_produced=True,
+    )
+    with pytest.raises(TypeError, match="enriched_surface_kind.*string"):
+        replace(result, enriched_surface_kind=cast(Any, 1))
+    with pytest.raises(ValueError, match="consumed_count.*non-negative"):
+        replace(result, consumed_count=cast(Any, True))
+
+
 def test_frontend_capability_matrix_projects_multiple_declarations() -> None:
     finland = FrontendCapability(
         frontend_id="fi.clause",
@@ -1129,6 +1329,18 @@ def test_frontend_capability_matrix_projects_multiple_declarations() -> None:
     assert data["rows"][0]["effect_execution_authorization"] is False
     assert proof_surface["surface_kind"] == "frontend_capability_matrix"
     assert proof_surface["rows"][0]["row_kind"] == "frontend_capability"
+
+
+def test_frontend_capability_matrix_rejects_malformed_row_collections() -> None:
+    with pytest.raises(TypeError) as exc_info:
+        frontend_capability_matrix_evidence_report(
+            cast(Any, [object()]),
+            jurisdiction="fi",
+        )
+    assert (
+        "frontend_capability_matrix_evidence_report.capabilities[0] must be a frontend capability or mapping"
+        in str(exc_info.value)
+    )
 
 
 def test_derived_compatibility_artifact_declares_non_authority_boundary() -> None:
@@ -1444,6 +1656,87 @@ def test_payload_elaboration_projection_has_shared_report_read_model() -> None:
         "slot_binding_report",
         "slot_binding",
     }
+
+
+def test_payload_elaboration_projection_rejects_malformed_binding_rows() -> None:
+    with pytest.raises(
+        TypeError,
+        match=r"PayloadElaboration.slot_binding_report\.bindings\[1\].*mapping",
+    ):
+        payload_elaboration_evidence_report(
+            cast(
+                Any,
+                {
+                    "result_id": "fi:demo:payload",
+                    "jurisdiction": "fi",
+                    "owner_phase": "payload_elaboration",
+                    "slot_binding_report": {
+                        "bindings": [{"binding_id": "binding-1"}, object()],
+                    },
+                },
+            )
+        )
+
+    with pytest.raises(
+        TypeError,
+        match="PayloadElaboration.slot_binding_report.bindings.*list/tuple",
+    ):
+        payload_elaboration_evidence_report(
+            cast(
+                Any,
+                {
+                    "result_id": "fi:demo:payload",
+                    "jurisdiction": "fi",
+                    "owner_phase": "payload_elaboration",
+                    "slot_binding_report": {"bindings": object()},
+                },
+            )
+        )
+
+
+def test_payload_elaboration_carriers_reject_untyped_direct_metadata() -> None:
+    completeness = PayloadCompletenessWitness(kind="complete", reasons=("exact",))
+    with pytest.raises(TypeError, match="kind.*string"):
+        replace(completeness, kind=cast(Any, 1))
+    with pytest.raises(TypeError, match="reasons.*strings"):
+        replace(completeness, reasons=cast(Any, (1,)))
+
+    binding = SlotBinding(
+        binding_id="binding-1",
+        source_slot_id="source-1",
+        target_slot_id="target-1",
+        binding_status="bound",
+    )
+    with pytest.raises(TypeError, match="operation_id.*string"):
+        replace(binding, operation_id=cast(Any, 1))
+    with pytest.raises(TypeError, match="binding_rule_id.*string"):
+        replace(binding, binding_rule_id=cast(Any, 1))
+
+    report = SlotBindingReport(
+        subject_id="fi:demo",
+        jurisdiction="fi",
+        owner_phase="payload_elaboration",
+        binding_status="complete",
+        completeness_kind="complete",
+        bindings=(binding,),
+    )
+    with pytest.raises(TypeError, match="subject_id.*string"):
+        replace(report, subject_id=cast(Any, 1))
+
+    result = PayloadElaborationResult(
+        result_id="fi:demo:payload",
+        jurisdiction="fi",
+        owner_phase="payload_elaboration",
+        elaboration_status="elaborated",
+        payload_surface_kind="IRNode",
+        completeness_kind="complete",
+        payload_completeness=completeness,
+        slot_binding_report=report,
+    )
+    with pytest.raises(TypeError, match="result_id.*string"):
+        replace(result, result_id=cast(Any, 1))
+    with pytest.raises(ValueError, match="elaborated_op_count.*non-negative"):
+        replace(result, elaborated_op_count=cast(Any, True))
 
 
 def test_execution_authorization_rejects_hidden_promotion() -> None:
@@ -1996,6 +2289,33 @@ def test_frontier_work_item_report_rejects_invalid_mapping_rows() -> None:
         )
 
 
+def test_frontier_work_item_report_rejects_malformed_row_collections() -> None:
+    item = FrontierWorkItem(
+        work_item_id="fi-frontier-valid",
+        jurisdiction="fi",
+        source_artifact_id="2020/1",
+        source_unit_id="section:2",
+        owner_phase="typed_elaboration",
+        frontier_family="fi_manual_frontier",
+        frontier_status="manual_claim_needed",
+        required_claim_kind="fi.v1.SPARSE_SLOT_PAYLOAD_RESOLUTION",
+        safe_default="block_until_validated_claim_authorizes_replay",
+        candidate_targets=("section:2",),
+        required_proofs=("mutation_boundary_proof",),
+        forbidden_shortcuts=("manual_claim_as_replay_authorization",),
+        authorization_status="blocked_manual_claim_required",
+    )
+
+    with pytest.raises(
+        TypeError,
+        match=r"FrontierWorkItem\.work_items\[1\].*frontier work item or mapping",
+    ):
+        frontier_work_item_evidence_report(cast(Any, (item, object())))
+
+    with pytest.raises(TypeError, match="FrontierWorkItem.work_items.*list/tuple"):
+        frontier_work_item_evidence_report(cast(Any, "not-a-frontier-collection"))
+
+
 def test_frontier_work_item_report_enforces_canonical_report_edge_fields() -> None:
     report = frontier_work_item_evidence_report(
         {
@@ -2356,6 +2676,38 @@ def test_mutation_boundary_report_rejects_invalid_mapping_rows() -> None:
                 "safe_default": "classify",
                 "forbidden_shortcuts": ["shortcut"],
             },
+            jurisdiction="fi",
+        )
+
+
+def test_mutation_boundary_report_rejects_malformed_row_collections() -> None:
+    proof = MutationBoundaryProof(
+        proof_id="proof-valid",
+        jurisdiction="fi",
+        materialization_surface="finland_strict_report",
+        operation_id="op-1",
+        owner_phase="replay_apply",
+        rule_id="mutation_boundary_path_set_proved",
+        boundary_proof_status="proved",
+        selected_target_paths=((("section", "1"),),),
+        changed_paths=((("section", "1"),),),
+        covered_changed_paths=((("section", "1"),),),
+        safe_default="preserve_report_as_passive_boundary_evidence_not_replay_authorization",
+        forbidden_shortcuts=("mutation_boundary_report_as_replay_authorization",),
+    )
+
+    with pytest.raises(
+        TypeError,
+        match=r"MutationBoundaryProof\.proofs\[1\].*proof or mapping",
+    ):
+        mutation_boundary_evidence_report(
+            cast(Any, (proof, object())),
+            jurisdiction="fi",
+        )
+
+    with pytest.raises(TypeError, match="MutationBoundaryProof.proofs.*list/tuple"):
+        mutation_boundary_evidence_report(
+            cast(Any, "not-a-proof-collection"),
             jurisdiction="fi",
         )
 
@@ -2728,6 +3080,34 @@ def test_evidence_surface_report_declares_non_replay_claims() -> None:
     assert data["agreement_claims"] is False
     assert data["rows"] == [{"effect_id": "eff-1"}]
     assert data["statute_id"] == "ukpga/2000/1"
+
+
+def test_evidence_surface_report_rows_are_immutable_snapshots() -> None:
+    row = {
+        "effect_id": "eff-1",
+        "witness": {"source_units": ["section:1"]},
+    }
+    report = EvidenceSurfaceReport(
+        jurisdiction="uk",
+        report_kind="uk_effects_frontier_report",
+        schema="lawvm.uk_effects_frontier_report.v1",
+        truth_claim="evidence rows are committed snapshots",
+        replay_claims=False,
+        canonical_effect_claims=False,
+        candidate_effect_claims=False,
+        dry_run_claims=False,
+        agreement_claims=False,
+        rows=(row,),
+    )
+
+    row["effect_id"] = "mutated"
+    row["witness"]["source_units"].append("section:2")
+
+    assert report.rows[0]["effect_id"] == "eff-1"
+    assert report.rows[0]["witness"]["source_units"] == ("section:1",)
+    assert isinstance(report.rows[0], FrozenDict)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        report.rows[0]["effect_id"] = "rewritten"
 
 
 def test_proof_surface_rows_are_queryable_without_replay_authority() -> None:
@@ -3549,6 +3929,108 @@ def test_replay_contracts_reject_invalid_envelope_shapes() -> None:
             total_steps=1,
             serialize_text=lambda: "",
         )
+
+    with pytest.raises(ValueError, match="ReplayCheckpoint.step_index must be an integer"):
+        ReplayCheckpoint(
+            parent_id="base",
+            amendment_id="amending",
+            step_index=cast(Any, True),
+            total_steps=0,
+            serialize_text=lambda: "",
+        )
+
+    with pytest.raises(ValueError, match="ReplayCheckpoint.total_steps must be an integer"):
+        ReplayCheckpoint(
+            parent_id="base",
+            amendment_id="amending",
+            step_index=0,
+            total_steps=cast(Any, 1.5),
+            serialize_text=lambda: "",
+        )
+
+
+def test_replay_contracts_reject_untyped_scalar_metadata() -> None:
+    with pytest.raises(TypeError, match="ReplayAmendmentStep.action.*string"):
+        ReplayAmendmentStep(source_id="source", action=cast(Any, 1))
+    with pytest.raises(ValueError, match="ReplayAmendmentStep.source_id"):
+        ReplayAmendmentStep(source_id="   ")
+    with pytest.raises(TypeError, match="ReplayTextView.content.*string"):
+        ReplayTextView(content=cast(Any, 1))
+    with pytest.raises(TypeError, match="ReplaySummary.title.*string"):
+        ReplaySummary(
+            jurisdiction="no",
+            base_id="base",
+            as_of="2026-01-01",
+            title=cast(Any, 1),
+        )
+    with pytest.raises(TypeError, match="ReplaySummary.oracle_id.*string"):
+        ReplaySummary(
+            jurisdiction="no",
+            base_id="base",
+            as_of="2026-01-01",
+            oracle_id=cast(Any, False),
+        )
+    with pytest.raises(TypeError, match="ReplaySummary.error.*string"):
+        ReplaySummary(
+            jurisdiction="no",
+            base_id="base",
+            as_of="2026-01-01",
+            error=cast(Any, 1),
+        )
+
+
+def test_replay_checkpoint_requires_typed_ir_snapshot() -> None:
+    root = IRNode(kind=IRNodeKind.BODY)
+    checkpoint = ReplayCheckpoint(
+        parent_id="base",
+        amendment_id="amending",
+        step_index=0,
+        total_steps=1,
+        serialize_text=lambda: "",
+        ir_snapshot=lambda: root,
+    )
+
+    assert checkpoint.require_ir_snapshot() is root
+
+    without_snapshot = ReplayCheckpoint(
+        parent_id="base",
+        amendment_id="amending",
+        step_index=0,
+        total_steps=1,
+        serialize_text=lambda: "",
+    )
+    with pytest.raises(ValueError, match="ir_snapshot.*required"):
+        without_snapshot.require_ir_snapshot()
+
+    malformed = ReplayCheckpoint(
+        parent_id="base",
+        amendment_id="amending",
+        step_index=0,
+        total_steps=1,
+        serialize_text=lambda: "",
+        ir_snapshot=cast(Any, lambda: object()),
+    )
+    with pytest.raises(TypeError, match="ir_snapshot.*IRNode"):
+        malformed.require_ir_snapshot()
+
+    text_checkpoint = ReplayCheckpoint(
+        parent_id="base",
+        amendment_id="amending",
+        step_index=0,
+        total_steps=1,
+        serialize_text=lambda: "text",
+    )
+    assert text_checkpoint.require_serialized_text() == "text"
+
+    malformed_text = ReplayCheckpoint(
+        parent_id="base",
+        amendment_id="amending",
+        step_index=0,
+        total_steps=1,
+        serialize_text=cast(Any, lambda: 7),
+    )
+    with pytest.raises(TypeError, match="serialize_text.*string"):
+        malformed_text.require_serialized_text()
 
 
 def test_replay_contracts_freeze_detail_and_normalize_steps() -> None:

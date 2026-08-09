@@ -2152,6 +2152,7 @@ def test_replay_xml_projects_apply_mutation_boundary_violations(monkeypatch) -> 
         cutoff_date=None,
         oracle_version_amendment_id="",
         oracle_suspect="",
+        expression_lane=None,
         amendment_selection_residuals=(),
     )
 
@@ -2250,6 +2251,7 @@ def test_replay_xml_projects_legacy_apply_mutation_boundary_findings_without_met
         cutoff_date=None,
         oracle_version_amendment_id="",
         oracle_suspect="",
+        expression_lane=None,
         amendment_selection_residuals=(),
     )
 
@@ -2353,6 +2355,7 @@ def test_replay_xml_projects_base_tail_prose_absorb_fact() -> None:
         cutoff_date=None,
         oracle_version_amendment_id="",
         oracle_suspect="",
+        expression_lane=None,
         amendment_selection_residuals=(),
     )
 
@@ -2421,6 +2424,7 @@ def test_replay_xml_projects_base_num_in_intro_normalization_facts() -> None:
         cutoff_date=None,
         oracle_version_amendment_id="",
         oracle_suspect="",
+        expression_lane=None,
         amendment_selection_residuals=(),
     )
 
@@ -2511,6 +2515,7 @@ def test_replay_xml_projects_shape_rewrite_normalization_facts() -> None:
         cutoff_date=None,
         oracle_version_amendment_id="",
         oracle_suspect="",
+        expression_lane=None,
         amendment_selection_residuals=(),
     )
 
@@ -2596,6 +2601,7 @@ def test_replay_xml_projects_editorial_and_numbering_family_facts() -> None:
         cutoff_date=None,
         oracle_version_amendment_id="",
         oracle_suspect="",
+        expression_lane=None,
         amendment_selection_residuals=(),
     )
 
@@ -20614,17 +20620,17 @@ def test_attach_target_version_selectors_chooses_exact_source_language() -> None
         admission.detail["rule_id"]
         == FI_TARGET_VERSION_LANGUAGE_ADMISSION_RULE_ID
     )
-    assert admission.detail["source_language_witness"]["language"] == "fin"
+    assert admission.detail["source_language_witness"]["language"] == "fi"
     assert admission.detail["candidate_bindings"] == (
         {
             "cited_statute_id": "2012/372",
-            "language": "swe",
+            "language": "sv",
             "rule_id": "fi.target_version_binding",
             "source_span": (8, 15),
         },
         {
             "cited_statute_id": "2015/1688",
-            "language": "fin",
+            "language": "fi",
             "rule_id": "fi.target_version_binding",
             "source_span": (16, 20),
         },

@@ -4512,7 +4512,50 @@ def apply_no_ops(
         # (carrying paired ``declared_recovery_allowances`` via the
         # ``MaterializeResult`` below, so the recovery-aware verdict is identical).
         _dispatch()
-        applied = body is not before_body
+
+        # A resolved operation can still be a content-identical no-op: the
+        # persistent tree kernel rebuilds a fresh path even when the payload
+        # equals the live node.  ``core.apply_seam.apply_op`` deliberately
+        # normalizes that equal state back to the exact input identity, so the
+        # conservation wrapper cannot recover the materializer's attempted
+        # write from the seam's ``applied`` bit.  Emit the typed skip witness at
+        # this owning frontend boundary, before the seam normalizes the state.
+        # Existing unresolved/unsupported paths already emitted their own
+        # skip adjudication; do not mint a second reason for those operations.
+        materialized_changed = bool(
+            diff_ir_paths_identity_pruned(before_body, body)
+        )
+        if not materialized_changed and adjudications_out is not None:
+            has_skip_adjudication = any(
+                adjudication.op_id == op.op_id
+                and adjudication.kind
+                in {
+                    "replay_unsupported_action",
+                    "replay_unresolved_target",
+                    "replay_noop",
+                }
+                for adjudication in adjudications_out
+            )
+            if not has_skip_adjudication:
+                disposition = NO_TOTALIZATION_TABLE.lookup(
+                    StructuralAction.REPLACE, FailureClass.CONTENT_IDENTICAL
+                )
+                assert isinstance(disposition, NoopIdempotent)
+                _append_no_replay_adjudication(
+                    adjudications_out,
+                    kind=disposition.code,
+                    message=(
+                        "Norway replay resolved the operation but its payload "
+                        "was content-identical to the live state."
+                    ),
+                    op=op,
+                    detail={
+                        "action": legacy_text_action_value(op),
+                        "target": str(op.target),
+                    },
+                )
+
+        applied = materialized_changed
         return MaterializeResult(
             new_state=body,
             applied=applied,

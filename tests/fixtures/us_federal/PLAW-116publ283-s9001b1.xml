@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pLaw xmlns="http://schemas.gpo.gov/xml/uslm"
+      xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <meta>
+    <dc:title>National Defense Authorization Act for Fiscal Year 2021</dc:title>
+    <docNumber>283</docNumber>
+    <approvedDate>2021-01-01</approvedDate>
+    <congress>116</congress>
+  </meta>
+  <main>
+    <section identifier="/us/pl/116/283/dH/tXC/s9001">
+      <num value="9001">SEC. 9001. </num>
+      <subsection identifier="/us/pl/116/283/dH/tXC/s9001/b">
+        <num value="b">(b) </num>
+        <chapeau>
+          <ref href="/us/usc/t5/ch53/schII">Subchapter II of chapter 53 of title 5, United States Code</ref>,
+          <amendingAction type="amend">is amended</amendingAction>—
+        </chapeau>
+        <paragraph identifier="/us/pl/116/283/dH/tXC/s9001/b/1">
+          <num value="1">(1) </num>
+          <content>in section 5313, by <amendingAction type="insert">inserting</amendingAction> after
+            “<quotedText>Administrator of the Transportation Security Administration.</quotedText>”
+            the following: <quotedContent>“Director, Cybersecurity and Infrastructure Security Agency.”</quotedContent>;
+          </content>
+        </paragraph>
+      </subsection>
+    </section>
+  </main>
+</pLaw>

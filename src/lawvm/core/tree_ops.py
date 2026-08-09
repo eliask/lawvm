@@ -2580,8 +2580,56 @@ def find_label_sequence_gap_warnings(
     """
     warnings: List[Dict[str, object]] = []
 
-    def _missing_labels(family: str, start: int, end: int) -> list[str]:
-        return [_render_sequence_label(family, ordinal) for ordinal in range(start, min(end, start + max_missing_labels))]
+    def _gap_summary(
+        family: str,
+        start: int,
+        end: int,
+        present_ordinals: set[int],
+    ) -> tuple[int, list[str]]:
+        """Return an exact gap count and bounded missing-label sample.
+
+        A malformed source can contain a label with an enormous ordinal.  The
+        previous implementation materialized ``range(start, end)`` to count
+        missing labels, turning this diagnostic-only lint into an unbounded
+        memory/CPU sink (and, in the SV bench, a blank ``MemoryError`` crash).
+        Count the interval arithmetically and inspect only the small occupied
+        set plus the bounded sample window.
+        """
+
+        if end <= start:
+            return 0, []
+        occupied = sorted(
+            ordinal for ordinal in present_ordinals if start <= ordinal < end
+        )
+        missing_count = (end - start) - len(occupied)
+        if missing_count <= 0 or max_missing_labels <= 0:
+            return max(0, missing_count), []
+
+        sample: list[str] = []
+        cursor = start
+        sample_limit = max_missing_labels
+        for occupied_ordinal in occupied:
+            if occupied_ordinal > cursor:
+                take = min(
+                    sample_limit - len(sample), occupied_ordinal - cursor
+                )
+                sample.extend(
+                    _render_sequence_label(family, ordinal)
+                    for ordinal in range(cursor, cursor + take)
+                )
+                if len(sample) >= sample_limit:
+                    break
+            cursor = max(cursor, occupied_ordinal + 1)
+            if cursor >= end:
+                break
+        if len(sample) < sample_limit and cursor < end:
+            sample.extend(
+                _render_sequence_label(family, ordinal)
+                for ordinal in range(
+                    cursor, min(end, cursor + sample_limit - len(sample))
+                )
+            )
+        return missing_count, sample
 
     def _walk(node: IRNode, path: str) -> None:
         by_kind: Dict[str, List[tuple[IRNode, str, str, int]]] = {}
@@ -2624,8 +2672,10 @@ def find_label_sequence_gap_warnings(
 
             first = ordinals[0]
             if child_kind in _LOCAL_SEQUENCE_START_KINDS and first > 1:
-                missing_ordinals = [ordinal for ordinal in range(1, first) if ordinal not in present_ordinals]
-                if missing_ordinals:
+                missing_count, missing_labels = _gap_summary(
+                    family, 1, first, present_ordinals
+                )
+                if missing_count:
                     warnings.append(
                         {
                             "kind": "label_sequence_starts_late",
@@ -2634,8 +2684,8 @@ def find_label_sequence_gap_warnings(
                             "family": family,
                             "previous_label": None,
                             "next_label": labels[0],
-                            "missing_labels": _missing_labels(family, missing_ordinals[0], first),
-                            "missing_label_count": len(missing_ordinals),
+                            "missing_labels": missing_labels,
+                            "missing_label_count": missing_count,
                             "label_sample": labels[:14],
                             "tombstone_labels_present": tombstone_labels,
                         }
@@ -2644,10 +2694,12 @@ def find_label_sequence_gap_warnings(
             for index, (left, right) in enumerate(pairwise(ordinals)):
                 if right <= left + 1:
                     continue
-                missing_ordinals = [ordinal for ordinal in range(left + 1, right) if ordinal not in present_ordinals]
-                if not missing_ordinals:
+                missing_count, missing_labels = _gap_summary(
+                    family, left + 1, right, present_ordinals
+                )
+                if not missing_count:
                     continue
-                if child_kind == "section" and len(missing_ordinals) == 1:
+                if child_kind == "section" and missing_count == 1:
                     continue
                 warnings.append(
                     {
@@ -2657,8 +2709,8 @@ def find_label_sequence_gap_warnings(
                         "family": family,
                         "previous_label": labels[index],
                         "next_label": labels[index + 1],
-                        "missing_labels": _missing_labels(family, missing_ordinals[0], right),
-                        "missing_label_count": len(missing_ordinals),
+                        "missing_labels": missing_labels,
+                        "missing_label_count": missing_count,
                         "label_sample": labels[:14],
                         "tombstone_labels_present": tombstone_labels,
                     }

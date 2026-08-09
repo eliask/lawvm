@@ -92,11 +92,18 @@ def build_canonical_op_stage(
     evidence_witnesses = []
     carriers: list[_CanonicalOpResidualCarrier] = []
     for finding in findings:
-        if finding.role == "observation":
+        # A non-blocking obligation is an evidence/diagnostic row, not a
+        # declined candidate operation.  Only blocking obligations/violations
+        # belong in the candidate-op violation partition; treating every
+        # non-observation as a residual inflated the canonical inventory with
+        # source-free ``ELAB.SPARSE_PAYLOAD_LEFTOVER`` rows and made the SV
+        # terminal account invent duplicate unbound operations.
+        if finding.role == "observation" or not finding.blocking:
             observations.append(finding)
-            source_witness = language_admission_source_witness(finding)
-            if source_witness is not None:
-                evidence_witnesses.append(source_witness)
+            if finding.role == "observation":
+                source_witness = language_admission_source_witness(finding)
+                if source_witness is not None:
+                    evidence_witnesses.append(source_witness)
             continue
         detail = finding.detail
         message = str(detail.get("message", "") or "")

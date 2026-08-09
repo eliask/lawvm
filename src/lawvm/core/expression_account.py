@@ -9,12 +9,11 @@ QA3 amendments (pro_on_fin_swe_dual_support_2026-08-07_qa3.md Tranche 0) applied
 
 * **Language is an open value, not a closed enum.** ``LanguageTag`` carries any
   BCP-47/ISO-shaped value; the Finland ``fi|sv`` vocabulary and Finlex adapters live
-  in ``lawvm.finland.language`` (jurisdiction-specific vocabularies do not belong in
-  core).
+  in the frontend concept ``fi.frontend.language_adapter`` (jurisdiction-specific
+  vocabularies do not belong in core).
 * **Work identity is unified.** ``LegalWorkRef`` separates jurisdiction / work kind /
   local ID / canonical ID; expressions bind to a work ref, never to a bare SID
-  string. ``lawvm.finland.language.finland_sid_to_work_ref`` is the archive-SID
-  adapter.
+  string. ``fi.frontend.work_identity_adapter`` is the archive-SID adapter.
 * **``ParallelEffectProjectionRC0`` is a comparison projection, not an operation.**
   It derives from an existing typed canonical intent; its supported universe is
   REPLACEs of exactly one whole node with EXACT coverage — anything else raises
@@ -33,8 +32,8 @@ QA3 amendments (pro_on_fin_swe_dual_support_2026-08-07_qa3.md Tranche 0) applied
 * **``ParallelAddressBinding`` enforces cardinality/work/language invariants and
   carries a temporal ``binding_scope``.**
 * **No strong defaults on load-bearing fields.** Policy rules and evaluated results
-  are separate types living in the Finland policy registry (``lawvm.finland.
-  expected_expression``), not in core.
+  are separate types living in the Finland policy registry
+  (``fi.frontend.expected_expression_registry``), not in core.
 
 Three load-bearing distinctions remain (QA2 §1): expression identity excludes build
 provenance; address equality is proved (``ParallelAddressBinding``), never a
@@ -69,7 +68,7 @@ class LanguageTag:
     Core is deliberately NOT restricted to Finnish/Swedish — it must be able to
     represent English, Welsh, Estonian, Norwegian, Sámi, EU co-authentic
     languages, etc. The Finland ``fi|sv`` convenience enum and Finlex adapter live
-    in ``lawvm.finland.language``.
+    in the frontend concept ``fi.frontend.language_adapter``.
     """
 
     value: str
@@ -94,7 +93,7 @@ class LegalWorkRef:
     The canonical ID is the jurisdiction-prefixed work (``fi:act:301/2004``); the
     local ID is the jurisdiction-local form (``301/2004``). Archive SIDs
     (``2004/301``) are LOCATOR/STORAGE keys and must be adapted via the frontend
-    (``lawvm.finland.language.finland_sid_to_work_ref``), never stored as identity.
+    (``fi.frontend.work_identity_adapter``), never stored as identity.
     """
 
     jurisdiction: str

@@ -27,6 +27,9 @@ from lawvm.finland.helpers import (
     _norm_num_token,
     _roman_label_to_arabic,
 )
+from lawvm.finland.source_pathology import (
+    SECTIONLESS_BODY_ROOT_PAYLOAD_ATTR,
+)
 from lawvm.finland.xml_ir import fi_xml_to_ir_node
 
 
@@ -463,3 +466,80 @@ def _payload_ir_from_muutos_node(
         else None
     )
     return muutos_ir, cross_ir
+
+
+def _sectionless_body_root_payload_ir(
+    muutos_tree: etree._Element,
+    *,
+    target_unit_kind: str,
+    target_norm: str,
+) -> Tuple[Optional[IRNode], Optional[IRNode]]:
+    """Project one sectionless statute-text wrapper into a section payload.
+
+    A small historical Finlex family publishes a whole-section amendment as a
+    single ``statuteTextWrapper`` containing ``content``/``table`` nodes and no
+    ``section`` element. The operation parser still owns the explicit target;
+    this adapter only supplies the body payload through the normal FI section
+    IR waist. It is deliberately conservative: exactly one operative wrapper
+    is required and no structural unit may occur anywhere in the body.
+    """
+    if target_unit_kind != "section" or not target_norm:
+        return None, None
+    body = (
+        muutos_tree
+        if _tag(muutos_tree) == "body"
+        else muutos_tree.find(".//{*}body")
+    )
+    if body is None:
+        return None, None
+
+    carriers = [
+        child
+        for child in body
+        if _tag(child) == "hcontainer"
+        and child.get("name") in {"statuteTextWrapper", "statuteProvisionsWrapper"}
+    ]
+    if len(carriers) != 1:
+        return None, None
+    if body.xpath(
+        ".//*[local-name()='section' or local-name()='chapter' or "
+        "local-name()='part' or local-name()='article']"
+    ):
+        return None, None
+
+    wrapper = carriers[0]
+    content_children = [child for child in wrapper if _tag(child) == "content"]
+    if not content_children:
+        return None, None
+    target_label = _norm_num_token(target_norm)
+    wrapper_tag = wrapper.tag
+    namespace = (
+        wrapper_tag[1:].split("}", 1)[0]
+        if isinstance(wrapper_tag, str) and wrapper_tag.startswith("{")
+        else ""
+    )
+    qualified = (lambda local: f"{{{namespace}}}{local}") if namespace else (lambda local: local)
+    synthetic_section = etree.Element(qualified("section"))
+    synthetic_num = etree.SubElement(synthetic_section, qualified("num"))
+    synthetic_num.text = f"{target_label} §"
+    synthetic_subsection = etree.SubElement(synthetic_section, qualified("subsection"))
+    for content in content_children:
+        synthetic_subsection.append(copy.deepcopy(content))
+    payload_ir, cross_heading_ir = _payload_ir_from_muutos_node(
+        synthetic_section,
+        target_unit_kind="section",
+        target_norm=target_label,
+    )
+    if payload_ir is None or payload_ir.kind is not IRNodeKind.SECTION:
+        return None, None
+    payload_ir = IRNode(
+        kind=payload_ir.kind,
+        label=payload_ir.label,
+        text=payload_ir.text,
+        attrs={**dict(payload_ir.attrs), SECTIONLESS_BODY_ROOT_PAYLOAD_ATTR: True},
+        children=payload_ir.children,
+    )
+    return (
+        payload_ir,
+        cross_heading_ir,
+    )

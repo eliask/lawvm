@@ -58,14 +58,30 @@ class SourceAnchor:
     quote_hash: str  # "sha256:" + hexdigest of raw_bytes[byte_offset:byte_offset+byte_len]
 
     def __post_init__(self) -> None:
-        if not self.source_artifact_id:
+        if not isinstance(self.source_artifact_id, str):
+            raise TypeError("SourceAnchor.source_artifact_id must be a string")
+        if not self.source_artifact_id.strip():
             raise ValueError("SourceAnchor.source_artifact_id must be non-empty")
+        if type(self.byte_offset) is not int:
+            raise TypeError("SourceAnchor.byte_offset must be an int")
         if self.byte_offset < 0:
             raise ValueError("SourceAnchor.byte_offset must be >= 0")
+        if type(self.byte_len) is not int:
+            raise TypeError("SourceAnchor.byte_len must be an int")
         if self.byte_len <= 0:
             raise ValueError("SourceAnchor.byte_len must be > 0")
-        if not self.quote_hash.startswith("sha256:"):
-            raise ValueError("SourceAnchor.quote_hash must be a 'sha256:'-prefixed digest")
+        if not isinstance(self.quote_hash, str):
+            raise TypeError("SourceAnchor.quote_hash must be a string")
+        hash_prefix = "sha256:"
+        digest = self.quote_hash[len(hash_prefix) :]
+        if (
+            len(digest) != 64
+            or not self.quote_hash.startswith(hash_prefix)
+            or any(char not in "0123456789abcdef" for char in digest)
+        ):
+            raise ValueError(
+                "SourceAnchor.quote_hash must be a 'sha256:'-prefixed lowercase 64-hex digest"
+            )
 
     def as_jsonable(self) -> dict[str, object]:
         """Stable JSON projection for certificate transition rows (§5.1)."""

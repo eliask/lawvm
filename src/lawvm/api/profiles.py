@@ -7,15 +7,23 @@ the ``fi`` adapter, never in the API contract. New jurisdictions add an adapter
 without reshaping the API (AGENTS.md §2.3: a frontend must not grow a hidden
 kernel; the API must not grow jurisdiction-shaped types).
 
-The ``eId`` carried by each source node is the language-neutral provision
-identifier (Finlex eIds are identical across languages); the ``address`` is the
-jurisdiction-canonical ``kind:label`` form the adapter's label normalizer
-produces.
+The ``eId`` carried by each source node identifies one occurrence in the
+selected source manifestation.  It is retained as source evidence only and
+must not be assumed to align Finnish and Swedish expressions.  The
+``address`` is the jurisdiction-canonical ``kind:label`` form the adapter's
+label normalizer produces and is the semantic comparison waist.
 """
 
 from __future__ import annotations
 
 from typing import Any, Protocol
+
+from lawvm.core.expression_account import LanguageTag
+from lawvm.finland.language import (
+    FinlandExpressionLanguage,
+    finlex_language_to_tag,
+    language_tag_to_finlex,
+)
 
 # Keep the versioned consolidated-snapshot locator parsing in the adapter: the
 # ``sd-cons/{sid}/fin@{version}/main.xml`` shape is a Finlex convention.
@@ -52,7 +60,10 @@ class _FiAdapter:
 
     jurisdiction = "fi"
     default_language = "fi"
-    _LOCATOR_LANG: dict[str, str] = {"fi": "fin", "sv": "swe"}
+    _LANGUAGES: tuple[str, ...] = tuple(
+        language.value
+        for language in (FinlandExpressionLanguage.FI, FinlandExpressionLanguage.SV)
+    )
 
     def canonical_work_id(self, work_id: str) -> str:
         from lawvm.finland.statute_id import canonical_statute_id
@@ -65,13 +76,13 @@ class _FiAdapter:
         return engine_statute_id(work_id)
 
     def source_locator(self, engine_id: str, language: str) -> str | None:
-        code = self._LOCATOR_LANG.get(language)
-        if code is None:
+        if language not in self._LANGUAGES:
             return None
+        code = language_tag_to_finlex(LanguageTag(value=language))
         return f"finlex://sd/{engine_id}/{code}/main.xml"
 
     def language_codes(self) -> tuple[str, ...]:
-        return tuple(self._LOCATOR_LANG)
+        return self._LANGUAGES
 
     def label_postprocessor(self, language: str) -> Any:
         from lawvm.finland.helpers import _fi_label_postprocessor, _sv_label_postprocessor
@@ -85,10 +96,10 @@ class _FiAdapter:
         return None
 
     def parse_document(self, xml: bytes, language: str) -> Any:
-        import lxml.etree as ET
+        from lawvm.core.xml_parse import parse_corpus_xml
         from lawvm.finland.xml_ir import fi_xml_to_ir_node
 
-        root = ET.fromstring(xml)
+        root = parse_corpus_xml(xml)
         body = root.find(".//{*}body")
         if body is None:
             body = root
@@ -113,8 +124,12 @@ class _FiAdapter:
         parts = parse_versioned_consolidated_main_locator(locator)
         if parts is None:
             return None
-        wire = {"fin": "fi", "swe": "sv"}.get(parts.lang)
-        if wire is None:
+        try:
+            wire = finlex_language_to_tag(parts.lang).value
+        except ValueError:
+            # Unsupported external locator language: this parser's contract is
+            # an optional locator match, so an unknown code is a typed miss,
+            # not a guessed language or a propagated archive exception.
             return None
         # Wire id uses the API language code (fi/sv), never the archive's fin/swe.
         return wire, f"{wire}@{parts.version}", _snapshot_date_best_effort(parts.version)

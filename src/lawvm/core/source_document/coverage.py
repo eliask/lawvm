@@ -9,7 +9,7 @@ deterministic extraction cannot own.
 A residual is valuable BEFORE any vision lane exists: it is the honest output
 of the determinism firewall — the core runs complete with every enricher off
 and still produces typed residuals instead of silent holes
-(``notes_internal/pro_on_unstructured_input_ingest.md`` §1.3).
+.
 
 Discipline (AGENTS.md §1.9, §1.10): typed frozen carrier; a residual carries
 the offending snippet so triaging never requires re-running extraction.
@@ -24,6 +24,7 @@ from typing_extensions import override
 
 from lawvm.core.source_document.anchors import SourceAnchor
 from lawvm.core.source_document.ir import SourceDocumentNode, SourceDocumentNodeKind
+from lawvm.core.projection_rows import require_typed_sequence
 
 
 class RegionOwnership(Enum):
@@ -176,6 +177,20 @@ def coverage_report(
     quality_issues: Tuple[QualityIssue, ...] = (),
 ) -> CoverageReport:
     """Compute the coverage + partition metric over one ingest result."""
+    residual_rows = require_typed_sequence(
+        residuals,
+        owner="coverage_report",
+        field_name="residuals",
+        row_type=Residual,
+        row_description="residual",
+    )
+    quality_issue_rows = require_typed_sequence(
+        quality_issues,
+        owner="coverage_report",
+        field_name="quality_issues",
+        row_type=QualityIssue,
+        row_description="quality issue",
+    )
     owned_pages = tuple(
         sorted({n.anchor.page_num for n in _walk(root) if n.anchor.page_num is not None})
     )
@@ -183,7 +198,7 @@ def coverage_report(
         sorted(
             {
                 r.anchor.page_num
-                for r in residuals
+                for r in residual_rows
                 if r.ownership is RegionOwnership.RESIDUAL and r.anchor.page_num is not None
             }
         )
@@ -192,13 +207,13 @@ def coverage_report(
         sorted(
             {
                 r.anchor.page_num
-                for r in residuals
+                for r in residual_rows
                 if r.ownership is RegionOwnership.BLOCKED and r.anchor.page_num is not None
             }
         )
     )
     by_family: dict[str, int] = {}
-    for r in residuals:
+    for r in residual_rows:
         key = str(r.family)
         by_family[key] = by_family.get(key, 0) + 1
     owned_node_count = sum(1 for _ in _walk(root))
@@ -211,7 +226,7 @@ def coverage_report(
         residual_count_by_family=by_family,
         page_coverage_ratio=ratio,
         owned_node_count=owned_node_count,
-        quality_issue_count=len(quality_issues),
+        quality_issue_count=len(quality_issue_rows),
     )
 
 

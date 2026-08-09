@@ -40,6 +40,10 @@ _LETTER_SUFFIX_SECTION_RE = re.compile(r"(?P<stem>\d+)[a-z]", flags=re.I)
 _LETTER_SUFFIX_CONTINUATION_PREVIOUS_RE = re.compile(r"(\d+)([a-z]?)", flags=re.I)
 _LETTER_SUFFIX_CONTINUATION_CURRENT_RE = re.compile(r"(\d+)([a-z])", flags=re.I)
 
+_NAMED_TABLE_ROW_SINGLE_ROOT_SCOPE_RULE_ID = (
+    "fi.named_table_row_single_live_unique_root_scope.v1"
+)
+
 if TYPE_CHECKING:
     from lawvm.core.provenance import SourceAnchor
     from lawvm.finland.source_model import AmendmentSourceModel
@@ -65,6 +69,7 @@ from lawvm.core.compile_result import StrictProfile
 from lawvm.core.phase_result import Finding
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.statute_validity import expires_on_from_valid_until
+from lawvm.core.target_selector import ScopeStatus, TargetScope
 from lawvm.core.temporal import (
     ActivationRule,
     TemporalEvent,
@@ -115,6 +120,7 @@ from lawvm.finland.johtolause.totality import (
     ParseTotalityPolicy,
 )
 from lawvm.finland.johtolause_supplements import (
+    _NAMED_TABLE_ROW_SINGLE_RECOVERY_RULE_ID,
     _tag_explicit_item_shift_after_repeal_hints,
     _tag_numbered_table_target_clause_ops,
     _supplement_mixed_explicit_clause_ops,
@@ -4633,6 +4639,57 @@ def _enrich_ops_from_amendment_tree(
                         ),
                         lo=retargeted_lo,
                     )
+        # A named-row recovery op has a complete section focus but the legacy
+        # selector intentionally starts with an unspecified enclosing scope.
+        # When the live structural index proves exactly one section at the
+        # statute root (the common flat-table shape), make that root scope
+        # explicit before composing the canonical LegalOperation.  This keeps
+        # the recovery on the typed structural path; it never guesses a
+        # chapter or broadens to a sibling with the same label.
+        if (
+            scoped_op.lo is None
+            and "named_table_row_single_recovery"
+            in scoped_op.extraction_provenance_tags
+            and master is not None
+            and scoped_op.target_cols.target_unit_kind == "section"
+            and scoped_op.target_cols.target_section
+            and scoped_op.target_cols.target_chapter is None
+            and scoped_op.target_cols.target_part is None
+        ):
+            target_norm = _norm_num_token(scoped_op.target_cols.target_section)
+            live_path = master.find_section_path(target_norm, None, None)
+            structural_path = (
+                tuple(
+                    (kind, label)
+                    for kind, label in live_path
+                    if kind in {"part", "chapter", "section"}
+                )
+                if live_path is not None
+                else ()
+            )
+            if structural_path == (("section", target_norm),):
+                scoped_op = dc_replace(
+                    scoped_op,
+                    target_selector=dc_replace(
+                        scoped_op.target_selector,
+                        scope=TargetScope(
+                            scope_status=ScopeStatus.EXPLICIT_ROOT,
+                        ),
+                    ),
+                    scope_confidence=ScopeConfidence(
+                        tag=_NAMED_TABLE_ROW_SINGLE_ROOT_SCOPE_RULE_ID,
+                        source=ScopeResolutionSource.LIVE_UNIQUE_SECTION,
+                        confidence=ScopeResolutionConfidence.INFERRED,
+                    ),
+                    scope_provenance_tags=tuple(
+                        dict.fromkeys(
+                            (
+                                *scoped_op.scope_provenance_tags,
+                                _NAMED_TABLE_ROW_SINGLE_ROOT_SCOPE_RULE_ID,
+                            )
+                        )
+                    ),
+                )
         # Identity-renumber-of-absent-section -> whole-section INSERT.
         # A move verb group (``... siirretään ... §, sekä N-M § seuraavasti``)
         # can over-extend across the ``sekä`` coordination and emit identity
@@ -4710,6 +4767,19 @@ def _enrich_ops_from_amendment_tree(
             in enriched[-1].extraction_provenance_tags
         ):
             canonical_fallback_rule_id = FI_FALLBACK_EXTRACTION_RECOVERY_RULE_ID
+        elif (
+            "named_table_row_single_recovery"
+            in enriched[-1].extraction_provenance_tags
+        ):
+            # The named-row parser may be the only typed structural owner when
+            # ClauseAST deliberately leaves a named descriptor as residual.
+            # Promote that complete section + row claim into the same
+            # canonical LegalOperation carrier used by other fallback seams;
+            # do not leave it as an unbound AmendmentOp for the later cited
+            # version selector stage to reject.
+            canonical_fallback_rule_id = (
+                _NAMED_TABLE_ROW_SINGLE_RECOVERY_RULE_ID
+            )
         if enriched[-1].lo is None and canonical_fallback_rule_id is not None:
             enriched[-1] = _bind_fallback_canonical_operation(
                 enriched[-1],
@@ -6253,12 +6323,38 @@ def normalize_and_compile_ops(
             scope_id=amendment_id,
             findings_out=frontend_findings_out,
         )
-        ops = _supplement_named_table_row_mixed_clause_ops(ops, johto)
-        ops = _tag_named_table_row_single_clause_ops(
+        sectionless_body_payload = None
+        if source_model is not None and len(ops) == 1:
+            candidate = ops[0]
+            if (
+                candidate.op_type in {OpType.REPLACE, OpType.INSERT}
+                and candidate.target_cols.target_unit_kind == "section"
+                and candidate.target_cols.target_section
+                and candidate.target_cols.target_paragraph is None
+                and not candidate.target_cols.target_item
+                and not candidate.target_cols.target_special
+            ):
+                # Bind the mixed-row recognizer to the typed source payload
+                # carrier.  The FI lane may expose a sectionless wrapper,
+                # while FI-leading/SV-body exposes the same table under a
+                # normal section node; both are the same structural proof and
+                # neither should require a language-specific replay lookup.
+                sectionless_body_payload = source_model.lookup_payload_ir(
+                    candidate.target_cols.target_unit_kind,
+                    candidate.target_cols.target_section,
+                    candidate.target_cols.target_chapter,
+                    candidate.target_cols.target_part,
+                )
+                if sectionless_body_payload.payload_ir is None:
+                    sectionless_body_payload = (
+                        source_model.lookup_sectionless_body_payload_ir(
+                            candidate.target_cols.target_section
+                        )
+                    )
+        ops = _supplement_named_table_row_mixed_clause_ops(
             ops,
             johto,
-            amendment_id=amendment_id,
-            findings_out=frontend_findings_out,
+            sectionless_body_payload=sectionless_body_payload,
         )
         ops = _tag_numbered_table_target_clause_ops(ops, johto)
         ops = _supplement_item_and_moment_clause_ops(ops, johto)
@@ -6266,6 +6362,20 @@ def normalize_and_compile_ops(
         ops = _supplement_jolloin_moment_renumber_ops(ops, johto)
     else:
         ops = []
+    # A named table-row clause can be the only structural claim in a formula
+    # whose surface parser deliberately leaves the prose descriptor as a
+    # typed lowering residual (for example ``Kauhavan käräjäoikeutta koskeva
+    # kohta``).  Let the canonical named-row parser recover that claim even
+    # when the ordinary ClauseAST stream is empty; the recovered op still
+    # carries its named-row witness and must pass the normal payload/target
+    # elaboration seams below.  This is not a broad raw-text fallback: the
+    # recognizer owns exactly the named-table-row construction family.
+    ops = _tag_named_table_row_single_clause_ops(
+        ops,
+        johto,
+        amendment_id=amendment_id,
+        findings_out=frontend_findings_out,
+    )
     ops, osalta_findings = _supplement_sparse_osalta_row_omission_repeals(
         ops,
         johto,

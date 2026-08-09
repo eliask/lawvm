@@ -120,6 +120,39 @@ def test_branch_impact_row_requires_status_and_mapping_detail() -> None:
         )
 
 
+def test_branch_impact_projection_rejects_untyped_and_blank_scalars() -> None:
+    with pytest.raises(TypeError, match="BranchImpactRow.row_id.*string"):
+        BranchImpactRow(
+            row_id=cast(Any, 1),
+            branch_id="proposal:example:2026-1",
+            edge_kind="would_amend",
+            target_statute_id="base/1",
+        )
+    with pytest.raises(ValueError, match="BranchImpactRow.scenario_id.*empty or non-blank"):
+        BranchImpactRow(
+            row_id="row-1",
+            branch_id="proposal:example:2026-1",
+            edge_kind="would_amend",
+            target_statute_id="base/1",
+            scenario_id=" ",
+        )
+    with pytest.raises(TypeError, match="BranchImpactRow.current_text.*string"):
+        BranchImpactRow(
+            row_id="row-1",
+            branch_id="proposal:example:2026-1",
+            edge_kind="would_amend",
+            target_statute_id="base/1",
+            current_text=cast(Any, False),
+        )
+    branch = LegalBranch(
+        branch_id="proposal:example:2026-1",
+        authority_layer="proposal",
+        source_artifact_id="proposal/example/2026/1",
+    )
+    with pytest.raises(TypeError, match="BranchImpactProjection.message.*string"):
+        BranchImpactProjection(branch=branch, message=cast(Any, 1))
+
+
 def test_branch_impact_projection_validates_envelope() -> None:
     branch = LegalBranch(
         branch_id="proposal:example:2026-1",

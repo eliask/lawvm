@@ -7,13 +7,21 @@ from typing import Any, cast
 
 import httpx
 import lxml.etree as etree
+import pytest
 
 from lawvm.api.app import create_app
 from lawvm.api.profiles import adapter_for
 from lawvm.api.sdk import RemoteService
 from lawvm.api.service import LocalService, LocalServiceConfig, SourceDocumentReader
 from lawvm.core.akn_projection import (
+    AKN_CANONICAL_PROFILE,
+    AKN_CANONICAL_PROFILE_URI,
+    AKN_DISPLAY_FI_PROFILE,
+    AKN_DISPLAY_FI_PROFILE_URI,
+    AKN_DISPLAY_SV_PROFILE,
+    AKN_DISPLAY_SV_PROFILE_URI,
     AKN_NS,
+    AKN_SOURCE_PROFILE,
     LAWVM_AKN_NS,
     AknDocumentMetadata,
     AknLifecycleEvent,
@@ -21,6 +29,7 @@ from lawvm.core.akn_projection import (
 )
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.xml_parse import parse_corpus_xml
 from tests.api_support import make_transition_dir, serve_app
 
 def _akn_find(root: etree._Element, xpath: str) -> etree._Element:
@@ -87,6 +96,155 @@ def test_core_source_and_pit_projection_have_distinct_akn_versions() -> None:
     assert source.content_sha256 != pit.content_sha256
     assert source.status == "complete"
     assert pit.status == "complete"
+
+
+def test_generated_number_is_projection_only_and_language_aware() -> None:
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="3",
+                attrs={"eId": "ch_3"},
+                children=(IRNode(kind=IRNodeKind.SECTION, label="1", attrs={"eId": "sec_1"}),),
+            ),
+        ),
+    )
+    statute = IRStatute(statute_id="9/2023", title="Test law", body=body)
+
+    fi = project_akn_statute(
+        statute,
+        metadata=AknDocumentMetadata(language="fi"),
+        profile=AKN_DISPLAY_FI_PROFILE,
+        profile_uri=AKN_DISPLAY_FI_PROFILE_URI,
+    )
+    sv = project_akn_statute(
+        statute,
+        metadata=AknDocumentMetadata(language="sv"),
+        profile=AKN_DISPLAY_SV_PROFILE,
+        profile_uri=AKN_DISPLAY_SV_PROFILE_URI,
+    )
+
+    fi_root = etree.fromstring(fi.xml)
+    sv_root = etree.fromstring(sv.xml)
+    assert _akn_find(fi_root, ".//{%s}chapter/{%s}num" % (AKN_NS, AKN_NS)).text == "3 luku"
+    assert _akn_find(sv_root, ".//{%s}chapter/{%s}num" % (AKN_NS, AKN_NS)).text == "3 kap."
+    assert not any(d.code == "AKN.NUM_GENERATED_FROM_LABEL" for d in fi.diagnostics)
+    assert not any(d.code == "AKN.NUM_GENERATED_FROM_LABEL" for d in sv.diagnostics)
+    assert not any(child.kind is IRNodeKind.NUM for child in body.children[0].children)
+
+
+def test_unknown_generated_number_style_does_not_guess_a_language_suffix() -> None:
+    result = project_akn_statute(
+        IRStatute(
+            statute_id="9/2023",
+            title="Test law",
+            body=IRNode(
+                kind=IRNodeKind.BODY,
+                children=(IRNode(kind=IRNodeKind.CHAPTER, label="3"),),
+            ),
+        ),
+        metadata=AknDocumentMetadata(language="und"),
+        profile=AKN_DISPLAY_FI_PROFILE,
+        profile_uri=AKN_DISPLAY_FI_PROFILE_URI,
+    )
+    root = etree.fromstring(result.xml)
+    assert _akn_find(root, ".//{%s}chapter/{%s}num" % (AKN_NS, AKN_NS)).text == "3"
+    assert any(d.code == "AKN.NUM_STYLE_UNMAPPED" for d in result.diagnostics)
+
+
+def test_explicit_canonical_profile_uses_bare_machine_numbering() -> None:
+    result = project_akn_statute(
+        IRStatute(
+            statute_id="9/2023",
+            title="Test law",
+            body=IRNode(
+                kind=IRNodeKind.BODY,
+                children=(IRNode(kind=IRNodeKind.CHAPTER, label="3"),),
+            ),
+        ),
+        metadata=AknDocumentMetadata(language="fi"),
+        profile=AKN_CANONICAL_PROFILE,
+        profile_uri=AKN_CANONICAL_PROFILE_URI,
+    )
+    root = etree.fromstring(result.xml)
+    assert _akn_find(root, ".//{%s}chapter/{%s}num" % (AKN_NS, AKN_NS)).text == "3"
+    assert not any(d.code == "AKN.NUM_STYLE_UNMAPPED" for d in result.diagnostics)
+
+
+def test_lawvm_source_profile_cannot_be_used_for_pit_state() -> None:
+    with pytest.raises(ValueError, match="source-expression profile"):
+        project_akn_statute(
+            IRStatute(
+                statute_id="9/2023",
+                title="Test law",
+                body=IRNode(
+                    kind=IRNodeKind.BODY,
+                    children=(IRNode(kind=IRNodeKind.CHAPTER, label="3"),),
+                ),
+            ),
+            kind="pit",
+            as_of="2024-01-01",
+            profile=AKN_SOURCE_PROFILE,
+        )
+
+
+def test_canonical_projection_replaces_source_num_and_eid_realizations() -> None:
+    result = project_akn_statute(
+        IRStatute(
+            statute_id="9/2023",
+            title="Test law",
+            body=IRNode(
+                kind=IRNodeKind.BODY,
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CHAPTER,
+                        label="3",
+                        attrs={"eId": "publisher_chapter_name"},
+                        children=(
+                            IRNode(kind=IRNodeKind.NUM, text="THREE LUKU."),
+                            IRNode(
+                                kind=IRNodeKind.SECTION,
+                                label="1",
+                                attrs={"eId": "publisher_section_name"},
+                                children=(IRNode(kind=IRNodeKind.NUM, text="1 §"),),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        metadata=AknDocumentMetadata(language="fi"),
+    )
+    root = etree.fromstring(result.xml)
+    chapter = _akn_find(root, ".//{%s}chapter" % AKN_NS)
+    section = _akn_find(root, ".//{%s}section" % AKN_NS)
+    assert chapter.get("eId") == "chapter_3"
+    assert section.get("eId") == "chapter_3__section_1"
+    chapter_num = chapter.find(f"{{{AKN_NS}}}num")
+    section_num = section.find(f"{{{AKN_NS}}}num")
+    assert chapter_num is not None
+    assert section_num is not None
+    assert chapter_num.text == "3"
+    assert section_num.text == "1"
+    assert "THREE LUKU." not in result.xml.decode()
+    assert "publisher_" not in result.xml.decode()
+
+
+def test_missing_required_canonical_label_blocks_projection() -> None:
+    result = project_akn_statute(
+        IRStatute(
+            statute_id="9/2023",
+            title="Test law",
+            body=IRNode(
+                kind=IRNodeKind.BODY,
+                children=(IRNode(kind=IRNodeKind.SECTION, text="unowned"),),
+            ),
+        ),
+        metadata=AknDocumentMetadata(language="fi"),
+    )
+    assert result.status == "qualified"
+    assert any(d.code == "AKN.MISSING_CANONICAL_LABEL" and d.blocking for d in result.diagnostics)
 
 
 def test_unknown_ir_kind_is_retained_as_a_qualified_projection_residual() -> None:
@@ -166,6 +324,7 @@ def test_duplicate_eids_are_repaired_until_the_projected_ids_are_unique() -> Non
     root = etree.fromstring(result.xml)
     eids = [node.get("eId") for node in root.findall(f".//{{{AKN_NS}}}section")]
     assert len(eids) == len(set(eids)) == 3
+    assert eids == ["section_1", "section_1__2", "section_1__3"]
     assert sum(d.code == "AKN.DUPLICATE_EID_REPAIRED" for d in result.diagnostics) == 2
 
 
@@ -196,9 +355,60 @@ def test_local_service_source_akn_projection_uses_parsed_source_ir(tmp_path: Pat
     result = service.akn_document("9/2023", jurisdiction="fi", language="fi")
     root = etree.fromstring(result.xml)
     assert result.kind == "source"
-    assert _akn_find(root, ".//{%s}section" % AKN_NS).get("eId") == "sec_1"
+    assert _akn_find(root, ".//{%s}section" % AKN_NS).get("eId") == "section_1"
     assert "Source text" in "".join(map(str, root.itertext()))
     assert _akn_find(root, ".//{%s}projection" % LAWVM_AKN_NS).get("kind") == "source"
+
+
+def test_local_service_source_xml_returns_lawvm_source_projection(tmp_path: Path) -> None:
+    service = LocalService(
+        LocalServiceConfig(transition_dir=make_transition_dir(tmp_path)),
+        source_reader=_synthetic_source_reader(),
+    )
+    source = service.source_xml("9/2023", jurisdiction="fi", language="fi")
+    assert source.startswith(b"<?xml")
+    assert b'eId="section_1"' in source
+    assert b"<num>1 \xc2\xa7</num>" in source
+    assert b'eId="sec_1"' not in source
+
+
+def test_api_source_xml_parse_preserves_unresolved_entities() -> None:
+    payload = (
+        b'<!DOCTYPE law [<!ENTITY marker "should-not-expand">]>'
+        b'<akomaNtoso><body><section eId="s1"><num>1</num>'
+        b'<content>&marker;</content></section></body></akomaNtoso>'
+    )
+    root = parse_corpus_xml(payload)
+    content = root.find(".//{*}content")
+    assert content is not None
+    assert content.text is None
+    assert len(content) == 1
+    parsed = adapter_for("fi").parse_document(payload, "fi")
+    assert parsed.children[0].children[-1].text == "&marker;"
+
+
+def test_local_service_raw_source_xml_is_explicitly_source_evidence(tmp_path: Path) -> None:
+    service = LocalService(
+        LocalServiceConfig(transition_dir=make_transition_dir(tmp_path)),
+        source_reader=_synthetic_source_reader(),
+    )
+    source = service.raw_source_xml("9/2023", jurisdiction="fi", language="fi")
+    assert source.startswith(b"<?xml")
+    assert b'<section eId="sec_1">' in source
+    assert b"<num>1 \xc2\xa7</num>" in source
+
+
+def test_local_service_source_akn_is_lawvm_source_projection(tmp_path: Path) -> None:
+    service = LocalService(
+        LocalServiceConfig(transition_dir=make_transition_dir(tmp_path)),
+        source_reader=_synthetic_source_reader(),
+    )
+    result = service.source_akn("9/2023", jurisdiction="fi", language="fi")
+    root = etree.fromstring(result.xml)
+    assert result.profile == "lawvm.source"
+    assert result.profile_uri.endswith("/lawvm.source")
+    assert _akn_find(root, ".//{%s}section" % AKN_NS).get("eId") == "section_1"
+    assert _akn_find(root, ".//{%s}section/{%s}num" % (AKN_NS, AKN_NS)).text == "1 §"
 
 
 def test_local_service_pit_akn_projection_materializes_runtime(monkeypatch, tmp_path: Path) -> None:
@@ -275,6 +485,58 @@ def test_http_content_negotiation_serves_source_and_pit_akn(monkeypatch, tmp_pat
         assert source.headers["x-lawvm-projection-kind"] == "source"
         assert _akn_find(etree.fromstring(source.content), ".//{%s}act" % AKN_NS).get("contains") == "originalVersion"
 
+        source_bytes = client.get(
+            "/v1/works/9-2023/document",
+            params={"jurisdiction": "fi", "language": "fi", "format": "source"},
+            headers={"Accept": "application/vnd.lawvm.source+xml"},
+        )
+        assert source_bytes.status_code == 200
+        assert source_bytes.headers["content-type"].startswith("application/vnd.lawvm.source+xml")
+        assert source_bytes.headers["x-lawvm-representation"] == "lawvm.source"
+        assert source_bytes.headers["x-lawvm-projection-profile"] == "lawvm.source"
+        assert source_bytes.content.startswith(b"<?xml")
+        assert b"publisher" not in source_bytes.content
+
+        diagnostic_source_bytes = client.get(
+            "/v1/works/9-2023/document",
+            params={"jurisdiction": "fi", "language": "fi", "format": "source", "diagnostics": "all"},
+            headers={"Accept": "application/vnd.lawvm.source+xml"},
+        )
+        assert diagnostic_source_bytes.status_code == 200
+        assert diagnostic_source_bytes.headers["x-lawvm-representation"] == "lawvm.source"
+        assert diagnostic_source_bytes.headers["x-lawvm-projection-diagnostics-mode"] == "all"
+        assert diagnostic_source_bytes.content.count(b"<!-- lawvm diagnostic") == int(
+            diagnostic_source_bytes.headers["x-lawvm-projection-diagnostics"]
+        )
+
+        pit_source = client.get(
+            "/v1/works/9-2023/document",
+            params={"jurisdiction": "fi", "language": "fi", "format": "source", "as_of": "2024-01-01"},
+            headers={"Accept": "application/vnd.lawvm.source+xml"},
+        )
+        assert pit_source.status_code == 422
+
+        source_query_type = client.get(
+            "/v1/works/9-2023/document",
+            params={"jurisdiction": "fi", "language": "fi", "format": "source", "query_type": "in_force"},
+            headers={"Accept": "application/vnd.lawvm.source+xml"},
+        )
+        assert source_query_type.status_code == 422
+
+        source_territory = client.get(
+            "/v1/works/9-2023/document",
+            params={"jurisdiction": "fi", "language": "fi", "format": "source", "territory": "Åland"},
+            headers={"Accept": "application/vnd.lawvm.source+xml"},
+        )
+        assert source_territory.status_code == 422
+
+        conflicting_source_negotiation = client.get(
+            "/v1/works/9-2023/document",
+            params={"jurisdiction": "fi", "language": "fi", "format": "json"},
+            headers={"Accept": "application/vnd.lawvm.source+xml"},
+        )
+        assert conflicting_source_negotiation.status_code == 422
+
         diagnostic_source = client.get(
             "/v1/works/9-2023/document",
             params={"jurisdiction": "fi", "language": "fi", "diagnostics": "all"},
@@ -316,5 +578,15 @@ def test_http_content_negotiation_serves_source_and_pit_akn(monkeypatch, tmp_pat
             )
             assert remote_pit_diagnostic.diagnostic_mode == "all"
             assert remote_pit_diagnostic.content_sha256 != remote_pit.content_sha256
+            remote_source = remote.source_akn(
+                "9/2023",
+                jurisdiction="fi",
+                language="fi",
+            )
+            assert remote_source.kind == "source"
+            assert remote_source.profile == AKN_SOURCE_PROFILE
+            assert remote_source.profile_uri.endswith("/lawvm.source")
+            assert remote_source.xml == source_bytes.content
+            assert remote.source_xml("9/2023", jurisdiction="fi", language="fi") == source_bytes.content
         finally:
             remote._http.close()

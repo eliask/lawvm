@@ -149,6 +149,18 @@ _US_RULE_SPECS: Dict[str, str] = {
         "TextSelector.end_match_text; the materializer refuses when either anchor is "
         "absent or out of order in the running node text."
     ),
+    "us_amend_strike_insert_through_tail_payload": (
+        "A bounded through-tail strike whose old/end bounds are two extracted quotedText "
+        "operands and whose replacement is a quotedContent block deletes only the "
+        "inclusive bounded span and replaces it with that typed payload; missing bounds "
+        "remain a residual rather than widening to an open-ended delete."
+    ),
+    "us_amend_insert_after_quoted_content": (
+        "An insert-after phrase with one extracted quotedText anchor and a quotedContent "
+        "replacement lowers to a bounded TEXT_PATCH only when the surface anchor "
+        "matches that typed operand; an anchor mismatch remains a residual rather than "
+        "granting raw-text capture replay authority."
+    ),
     "us_amend_strike_insert_end_punctuation": (
         "A 'striking the period/semicolon/comma at the end and inserting <punct>' "
         "instruction replaces the terminal punctuation of the target node with the "
@@ -351,6 +363,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "An 'insert after <anchor> the following: <block>' instruction splices the quoted "
         "payload node immediately after the anchor node in the section body."
     ),
+    "us_amend_insert_after_table_of_sections": (
+        "An 'insert after the table of sections the following new section' instruction "
+        "retains the chapter/table as an evidence anchor but targets the newly created "
+        "section by its single explicit payload catchline; multi-section or catchline-"
+        "less payloads remain typed residuals."
+    ),
     # --- Amendatory findings: the coverage frontier (no materialization) --------------
     "us_amendatory_unlowered": (
         "A classified amendatory instruction whose shape the lowerer does not yet "
@@ -385,6 +403,52 @@ _US_RULE_SPECS: Dict[str, str] = {
         "chapter-analysis table of contents (a USC editorial apparatus LawVM does "
         "not represent); recognized by a named compile_classifier_regex (AGENTS.md "
         "§2.4) and held out as a typed finding rather than lowered."
+    ),
+    "us_amendatory_chapter_table_insert": (
+        "An 'inserting before/after the item relating to chapter N' instruction "
+        "against a title/subtitle table of chapters targets the USC editorial "
+        "chapter-list apparatus, not a statutory node; held out as a typed residual "
+        "because the core IR has no table-of-chapters node."
+    ),
+    "us_amendatory_structural_container_insert": (
+        "Classifier for a whole-container 'inserting after/before subchapter or "
+        "subpart N' placement. It only routes the construction to a typed residual; "
+        "the surface predicate never authorizes replay."
+    ),
+    "us_amendatory_subchapter_insert_not_section_representable": (
+        "A subchapter placement insert is a whole-container mutation that the US "
+        "section/sub-unit splice model cannot represent safely; held out rather "
+        "than appending the new subchapter to its enclosing chapter text."
+    ),
+    "us_amendatory_subpart_insert_not_section_representable": (
+        "A subpart placement insert is a whole-container mutation that the US "
+        "section/sub-unit splice model cannot represent safely; held out rather "
+        "than appending the new subpart to its enclosing part text."
+    ),
+    "us_amendatory_unanchored_subsection_range_insert": (
+        "Classifier for an unanchored 'inserting the following new subsections "
+        "(a) through (e)' range. It only routes the child-range placement to a "
+        "typed residual and never authorizes a host-section append."
+    ),
+    "us_amendatory_subsection_range_insert_not_section_representable": (
+        "An unanchored insertion of a subsection range cannot be lowered as a safe "
+        "section append; held out so the child payload does not silently escalate "
+        "to its parent section."
+    ),
+    "us_amendatory_nested_anchor_section_insert": (
+        "Classifier for a nested paragraph/subsection placement anchor followed by "
+        "a new-section payload. It routes only to a typed residual because the two "
+        "subjects cannot be collapsed into one safe flat splice."
+    ),
+    "us_amendatory_nested_anchor_section_insert_not_representable": (
+        "A nested paragraph-of-subsection anchor and a newly created section are "
+        "distinct mutation subjects; held out until the replay kernel can carry "
+        "both without mis-anchoring the insert."
+    ),
+    "us_amendatory_insert_after_table_of_sections": (
+        "Classifier id for the statutory-section form 'inserting after the table "
+        "of sections'; it routes only to the typed catchline-based section INSERT "
+        "branch and never authorizes replay by the surface predicate alone."
     ),
     "us_amendatory_new_section_insert": (
         "An 'add at the end the following: <block>' instruction whose block opens with "
@@ -440,6 +504,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "An 'inserting after <anchor>' instruction matched the insert_after family but "
         "the operand extractor could not surface both the inserted text and the anchor "
         "text. Held out rather than guessed."
+    ),
+    "us_amendatory_insert_after_table_of_sections_missing_catchline": (
+        "A table-of-sections anchored insert carried no single explicit section "
+        "catchline in a title/chapter/subchapter/part-scoped payload, so the new "
+        "statutory destination could not be authorized without guessing."
     ),
     "us_amendatory_strike_no_quoted_anchor": (
         "A 'strike ...' instruction without a quoted anchor or recognizable structural "
@@ -623,6 +692,11 @@ _US_RULE_SPECS: Dict[str, str] = {
     "us_dry_run_refused_structural_op_not_representable_at_section_granularity": (
         "Refusal: a structural op (e.g. a sub-section redesignation) cannot be "
         "represented at the section-text granularity the dry-run materializes."
+    ),
+    "us_dry_run_refused_insert_destination_occupied": (
+        "Refusal: an insert-before payload names a structural sibling already "
+        "occupied in the running source tree; the dry-run refuses instead of "
+        "silently overwriting that node."
     ),
     "us_dry_run_refused_text_op_missing_text_patch": (
         "Refusal: a text op carries no text patch (no match/replacement) — nothing to "
@@ -953,6 +1027,8 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_reconstituted_target_label": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_tail": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_through_tail": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_through_tail_payload": US_CONFIDENCE_HEURISTIC,
+    "us_amend_insert_after_quoted_content": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_quoted_at_end": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_anchor": US_CONFIDENCE_HEURISTIC,
@@ -974,6 +1050,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_chapter_analysis_strike": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_section_number_strike": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_node_before_unit": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_refused_insert_destination_occupied": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_punct_word_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_designation_anchor_insert": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_designation_anchor_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
@@ -989,6 +1066,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_compound_held_out": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_compound_other_action_held_out": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_node_after_unit": US_CONFIDENCE_HEURISTIC,
+    "us_amend_insert_after_table_of_sections": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_end_punctuation": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_end_punctuation": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_punctuation_word": US_CONFIDENCE_HEURISTIC,
@@ -1003,6 +1081,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_unrecognized_redesignate_shape": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_unrecognized_form": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_insert_after_missing_operands": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_insert_after_table_of_sections_missing_catchline": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_contextual_strike_insert_unparsed": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_no_quoted_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_insert_missing_operands": US_CONFIDENCE_HEURISTIC,
@@ -1011,6 +1090,15 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_tail_strike_insert_missing_operands": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_end_punct_insert_no_quoted_capture": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_chapter_analysis_insert": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_chapter_table_insert": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_structural_container_insert": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_subchapter_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_subpart_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_unanchored_subsection_range_insert": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_subsection_range_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_nested_anchor_section_insert": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_nested_anchor_section_insert_not_representable": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_insert_after_table_of_sections": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_end_punct_strike_insert_regex_miss": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_punct_word_unrecognized": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_table_redesignate_ambiguous_title": US_CONFIDENCE_HEURISTIC,

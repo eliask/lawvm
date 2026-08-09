@@ -65,6 +65,27 @@ def test_irnode_from_dict_rejects_unknown_kind_strings() -> None:
         irnode_from_dict({"kind": "not-a-tag"})
 
 
+def test_irnode_from_dict_requires_kind() -> None:
+    with pytest.raises(ValueError, match="missing required field 'kind'"):
+        irnode_from_dict({})
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("label", 7, "field 'label' must be a string or null"),
+        ("text", 7, "field 'text' must be a string"),
+        ("attrs", [], "field 'attrs' must be a mapping"),
+        ("children", {}, "field 'children' must be a sequence"),
+    ],
+)
+def test_irnode_from_dict_rejects_wrong_field_shapes(
+    field: str, value: object, message: str
+) -> None:
+    with pytest.raises(TypeError, match=message):
+        irnode_from_dict({"kind": "body", field: value})
+
+
 def test_irnode_from_dict_rejects_artifact_envelopes() -> None:
     with pytest.raises(ValueError, match="unpack the artifact envelope first"):
         irnode_from_dict(
@@ -89,6 +110,40 @@ def test_ir_statute_from_dict_rejects_artifact_envelopes() -> None:
                 "status": {"kind": "complete"},
             }
         )
+
+
+@pytest.mark.parametrize("missing", ["statute_id", "title", "body"])
+def test_ir_statute_from_dict_rejects_missing_required_fields(missing: str) -> None:
+    payload: dict[str, object] = {
+        "statute_id": "1/2000",
+        "title": "Test statute",
+        "body": {"kind": "body"},
+    }
+    del payload[missing]
+
+    with pytest.raises(ValueError, match=f"missing required field '{missing}'"):
+        ir_statute_from_dict(payload)
+
+
+def test_ir_statute_from_dict_rejects_wrong_identity_types() -> None:
+    with pytest.raises(TypeError, match="field 'statute_id' must be a string"):
+        ir_statute_from_dict(
+            {"statute_id": 2000, "title": "Test statute", "body": {"kind": "body"}}
+        )
+    with pytest.raises(TypeError, match="field 'body' must be a mapping"):
+        ir_statute_from_dict(
+            {"statute_id": "1/2000", "title": "Test statute", "body": None}
+        )
+
+
+def test_ir_statute_from_dict_rejects_wrong_nested_shapes() -> None:
+    base = {"statute_id": "1/2000", "title": "Test statute", "body": {"kind": "body"}}
+    with pytest.raises(TypeError, match="field 'supplements' must be a sequence"):
+        ir_statute_from_dict({**base, "supplements": {}})
+    with pytest.raises(TypeError, match="field 'metadata' must be a mapping"):
+        ir_statute_from_dict({**base, "metadata": []})
+    with pytest.raises(TypeError, match=r"supplements\[0\].*must be a mapping"):
+        ir_statute_from_dict({**base, "supplements": ["not-a-node"]})
 
 
 def test_is_zombie_matches_irnode_method_semantics() -> None:

@@ -26,6 +26,7 @@ from typing import Mapping, Optional, Tuple
 
 from typing_extensions import override
 
+from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.source_document.anchors import SourceAnchor
 
 
@@ -129,5 +130,17 @@ class SourceDocumentNode:
             raise TypeError("SourceDocumentNode.assurance_tier must be an AssuranceTier")
         if not isinstance(self.anchor, SourceAnchor):
             raise TypeError("SourceDocumentNode.anchor must be a SourceAnchor")
+        if self.label is not None and not isinstance(self.label, str):
+            raise TypeError("SourceDocumentNode.label must be a string or None")
+        if not isinstance(self.text, str):
+            raise TypeError("SourceDocumentNode.text must be a string")
         if not isinstance(self.children, tuple):
             raise TypeError("SourceDocumentNode.children must be a tuple")
+        if not all(isinstance(child, SourceDocumentNode) for child in self.children):
+            raise TypeError("SourceDocumentNode.children must contain SourceDocumentNode values")
+        if not isinstance(self.attrs, Mapping):
+            raise TypeError("SourceDocumentNode.attrs must be a mapping")
+        for key, value in self.attrs.items():
+            if not isinstance(key, str) or not isinstance(value, str):
+                raise TypeError("SourceDocumentNode.attrs keys and values must be strings")
+        object.__setattr__(self, "attrs", freeze_mapping(self.attrs))

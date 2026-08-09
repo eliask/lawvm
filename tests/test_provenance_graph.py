@@ -248,6 +248,44 @@ def test_source_ref_valid_construction() -> None:
     assert ref.structural_locator == "/akn/fi/act/2002/738/sec_1"
 
 
+def test_source_ref_rejects_untyped_identity_and_byte_coordinates() -> None:
+    with pytest.raises(TypeError, match="artifact_digest must be a string"):
+        SourceRef(
+            artifact_digest=cast(Any, object()),
+            structural_locator="section:1",
+            bounded_quote_hash="deadbeef",
+            normalization_policy_id="fi.akn.v1",
+            byte_range=(0, 100),
+        )
+    with pytest.raises(ValueError, match="structural_locator must be non-empty"):
+        SourceRef(
+            artifact_digest="abc123",
+            structural_locator="  ",
+            bounded_quote_hash="deadbeef",
+            normalization_policy_id="fi.akn.v1",
+            byte_range=(0, 100),
+        )
+    with pytest.raises(TypeError, match="byte_range values must be ints"):
+        SourceRef(
+            artifact_digest="abc123",
+            structural_locator="section:1",
+            bounded_quote_hash="deadbeef",
+            normalization_policy_id="fi.akn.v1",
+            byte_range=(0, cast(Any, True)),
+        )
+
+
+def test_artifact_ref_rejects_untyped_or_blank_identity() -> None:
+    with pytest.raises(TypeError, match="artifact_type must be a string"):
+        ArtifactRef(
+            artifact_type=cast(Any, object()),
+            artifact_id="artifact-1",
+            content_hash="hash-1",
+        )
+    with pytest.raises(ValueError, match="artifact_id must be non-empty"):
+        ArtifactRef(artifact_type="assertion", artifact_id="  ", content_hash="hash-1")
+
+
 # ---------------------------------------------------------------------------
 # test_graph_builder_finalize_is_idempotent
 # ---------------------------------------------------------------------------
@@ -313,6 +351,58 @@ def test_unknown_attestation_kind_rejected() -> None:
             attestation_kind="invented_kind_not_in_registry",
             subject=_make_artifact_ref(),
             materials=(),
+            producer=_make_producer(),
+            produced_at=datetime(2024, 1, 1, tzinfo=timezone.utc),
+            payload={},
+        )
+
+
+def test_attestation_rejects_untyped_material_and_payload_shapes() -> None:
+    subject = _make_artifact_ref()
+    producer = _make_producer()
+    produced_at = datetime(2024, 1, 1, tzinfo=timezone.utc)
+
+    with pytest.raises(TypeError, match="materials must contain only"):
+        ProvenanceAttestation(
+            attestation_id="bad_material",
+            attestation_kind="claim_submitted",
+            subject=subject,
+            materials=cast(Any, (object(),)),
+            producer=producer,
+            produced_at=produced_at,
+            payload={},
+        )
+
+    with pytest.raises(TypeError, match="payload must be a mapping"):
+        ProvenanceAttestation(
+            attestation_id="bad_payload",
+            attestation_kind="claim_submitted",
+            subject=subject,
+            materials=(),
+            producer=producer,
+            produced_at=produced_at,
+            payload=cast(Any, []),
+        )
+
+
+def test_attestation_rejects_untyped_identity_and_tuple_shapes() -> None:
+    with pytest.raises(TypeError, match="attestation_id must be a string"):
+        ProvenanceAttestation(
+            attestation_id=cast(Any, 7),
+            attestation_kind="claim_submitted",
+            subject=_make_artifact_ref(),
+            materials=(),
+            producer=_make_producer(),
+            produced_at=datetime(2024, 1, 1, tzinfo=timezone.utc),
+            payload={},
+        )
+
+    with pytest.raises(TypeError, match="materials must be a tuple"):
+        ProvenanceAttestation(
+            attestation_id="bad_materials_container",
+            attestation_kind="claim_submitted",
+            subject=_make_artifact_ref(),
+            materials=cast(Any, []),
             producer=_make_producer(),
             produced_at=datetime(2024, 1, 1, tzinfo=timezone.utc),
             payload={},
@@ -391,7 +481,7 @@ def test_producer_kind_validated() -> None:
 
 
 def test_graph_builder_deduplicates_nodes() -> None:
-    """Adding the same node_id twice results in only one node."""
+    """Adding the same node twice remains idempotent."""
     n = _make_graph_node("dup_node")
     builder = GraphBuilder(ATTESTATION_KIND_REGISTRY_V0_HASH)
     builder.add_node(n)
@@ -400,14 +490,34 @@ def test_graph_builder_deduplicates_nodes() -> None:
     assert len(graph.nodes) == 1
 
 
+def test_graph_builder_rejects_conflicting_duplicate_nodes() -> None:
+    node = _make_graph_node("dup_node")
+    conflicting = _make_graph_node("dup_node", node_type="attestation")
+    builder = GraphBuilder(ATTESTATION_KIND_REGISTRY_V0_HASH)
+    builder.add_node(node)
+
+    with pytest.raises(ValueError, match="conflicting node"):
+        builder.add_node(conflicting)
+
+
 def test_graph_builder_deduplicates_edges() -> None:
-    """Adding the same edge_id twice results in only one edge."""
+    """Adding the same edge twice remains idempotent."""
     e = _make_graph_edge("dup_edge", "cites_source", "n1", "n2")
     builder = GraphBuilder(ATTESTATION_KIND_REGISTRY_V0_HASH)
     builder.add_edge(e)
     builder.add_edge(e)  # duplicate
     graph = builder.finalize()
     assert len(graph.edges) == 1
+
+
+def test_graph_builder_rejects_conflicting_duplicate_edges() -> None:
+    edge = _make_graph_edge("dup_edge", "cites_source", "n1", "n2")
+    conflicting = _make_graph_edge("dup_edge", "depends_on", "n1", "n2")
+    builder = GraphBuilder(ATTESTATION_KIND_REGISTRY_V0_HASH)
+    builder.add_edge(edge)
+
+    with pytest.raises(ValueError, match="conflicting edge"):
+        builder.add_edge(conflicting)
 
 
 def test_empty_graph_has_deterministic_hash() -> None:
@@ -431,6 +541,102 @@ def test_provenance_assertion_kind_required() -> None:
             source_refs=(),
             dependency_refs=(),
             valid_at=_make_interval(),
+        )
+
+
+def test_provenance_assertion_rejects_untyped_carrier_shapes() -> None:
+    with pytest.raises(TypeError, match="scope must be a mapping"):
+        ProvenanceAssertion(
+            assertion_id="assertion-shape",
+            schema_version="v0",
+            jurisdiction="fi",
+            kind="fi.v1.TEST",
+            layer="extraction",
+            scope=cast(Any, []),
+            target={"section": "1"},
+            value={"text": "ok"},
+            source_refs=(),
+            dependency_refs=(),
+            valid_at=_make_interval(),
+        )
+
+    with pytest.raises(TypeError, match="source_refs must contain only SourceRef"):
+        ProvenanceAssertion(
+            assertion_id="assertion-shape",
+            schema_version="v0",
+            jurisdiction="fi",
+            kind="fi.v1.TEST",
+            layer="extraction",
+            scope={"stage": "elab"},
+            target={"section": "1"},
+            value={"text": "ok"},
+            source_refs=cast(Any, (object(),)),
+            dependency_refs=(),
+            valid_at=_make_interval(),
+        )
+
+    with pytest.raises(TypeError, match="dependency_refs must contain only ArtifactRef"):
+        ProvenanceAssertion(
+            assertion_id="assertion-shape",
+            schema_version="v0",
+            jurisdiction="fi",
+            kind="fi.v1.TEST",
+            layer="extraction",
+            scope={"stage": "elab"},
+            target={"section": "1"},
+            value={"text": "ok"},
+            source_refs=(),
+            dependency_refs=cast(Any, (object(),)),
+            valid_at=_make_interval(),
+        )
+
+
+def test_provenance_assertion_rejects_untyped_identity_and_lineage_shapes() -> None:
+    with pytest.raises(TypeError, match="jurisdiction must be a string"):
+        ProvenanceAssertion(
+            assertion_id="assertion-shape",
+            schema_version="v0",
+            jurisdiction=cast(Any, 7),
+            kind="fi.v1.TEST",
+            layer="extraction",
+            scope={},
+            target={},
+            value={},
+            source_refs=(),
+            dependency_refs=(),
+            valid_at=_make_interval(),
+        )
+
+    with pytest.raises(TypeError, match="supersedes must be a tuple"):
+        ProvenanceAssertion(
+            assertion_id="assertion-shape",
+            schema_version="v0",
+            jurisdiction="fi",
+            kind="fi.v1.TEST",
+            layer="extraction",
+            scope={},
+            target={},
+            value={},
+            source_refs=(),
+            dependency_refs=(),
+            valid_at=_make_interval(),
+            supersedes=cast(Any, ["prior"]),
+        )
+
+    with pytest.raises(TypeError, match="disputes must contain only strings"):
+        ProvenanceAssertion(
+            assertion_id="assertion-shape",
+            schema_version="v0",
+            jurisdiction="fi",
+            kind="fi.v1.TEST",
+            layer="extraction",
+            scope={},
+            target={},
+            value={},
+            source_refs=(),
+            dependency_refs=(),
+            valid_at=_make_interval(),
+            disputes=cast(Any, (object(),)),
         )
 
 

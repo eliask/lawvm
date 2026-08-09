@@ -12,7 +12,7 @@ provenance_graph_facade.py.
 API tier
 --------
 Core provenance substrate.  This is Step 1 of the v3 provenance graph
-transition (notes_internal/UNIFIED_PROVENANCE_GRAPH_DESIGN_v3.md §13).
+transition.
 """
 from __future__ import annotations
 
@@ -123,17 +123,25 @@ class SourceRef:
     byte_range: tuple[int, int]
 
     def __post_init__(self) -> None:
-        if not self.structural_locator:
+        for field_name, value in (
+            ("artifact_digest", self.artifact_digest),
+            ("structural_locator", self.structural_locator),
+            ("bounded_quote_hash", self.bounded_quote_hash),
+            ("normalization_policy_id", self.normalization_policy_id),
+        ):
+            if not isinstance(value, str):
+                raise TypeError(f"SourceRef.{field_name} must be a string")
+        if not self.structural_locator.strip():
             raise ValueError(
                 "SourceRef.structural_locator must be non-empty; "
                 "byte offsets alone are fragile — provide an xpath / akn-locator"
             )
-        if not self.artifact_digest:
+        if not self.artifact_digest.strip():
             raise ValueError("SourceRef.artifact_digest must be non-empty")
-        if not isinstance(self.byte_range, tuple) or len(self.byte_range) != 2:
+        if type(self.byte_range) is not tuple or len(self.byte_range) != 2:
             raise TypeError("SourceRef.byte_range must be a 2-tuple of ints")
         start, end = self.byte_range
-        if not isinstance(start, int) or not isinstance(end, int):
+        if type(start) is not int or type(end) is not int:
             raise TypeError("SourceRef.byte_range values must be ints")
         if start < 0 or end < start:
             raise ValueError("SourceRef.byte_range must satisfy 0 <= start <= end")
@@ -148,11 +156,18 @@ class ArtifactRef:
     content_hash: str
 
     def __post_init__(self) -> None:
-        if not self.artifact_type:
+        for field_name, value in (
+            ("artifact_type", self.artifact_type),
+            ("artifact_id", self.artifact_id),
+            ("content_hash", self.content_hash),
+        ):
+            if not isinstance(value, str):
+                raise TypeError(f"ArtifactRef.{field_name} must be a string")
+        if not self.artifact_type.strip():
             raise ValueError("ArtifactRef.artifact_type must be non-empty")
-        if not self.artifact_id:
+        if not self.artifact_id.strip():
             raise ValueError("ArtifactRef.artifact_id must be non-empty")
-        if not self.content_hash:
+        if not self.content_hash.strip():
             raise ValueError("ArtifactRef.content_hash must be non-empty")
 
 
@@ -190,20 +205,60 @@ class ProvenanceAssertion:
     rationale: str = ""
 
     def __post_init__(self) -> None:
-        if not self.assertion_id:
-            raise ValueError("ProvenanceAssertion.assertion_id must be non-empty")
-        if not self.schema_version:
-            raise ValueError("ProvenanceAssertion.schema_version must be non-empty")
-        if not self.kind:
-            raise ValueError("ProvenanceAssertion.kind must be non-empty")
-        if not self.layer:
-            raise ValueError("ProvenanceAssertion.layer must be non-empty")
+        for field_name, value in (
+            ("assertion_id", self.assertion_id),
+            ("schema_version", self.schema_version),
+            ("jurisdiction", self.jurisdiction),
+            ("kind", self.kind),
+            ("layer", self.layer),
+            ("rationale", self.rationale),
+        ):
+            if not isinstance(value, str):
+                raise TypeError(f"ProvenanceAssertion.{field_name} must be a string")
+        for field_name, value in (
+            ("assertion_id", self.assertion_id),
+            ("schema_version", self.schema_version),
+            ("jurisdiction", self.jurisdiction),
+            ("kind", self.kind),
+            ("layer", self.layer),
+        ):
+            if not value.strip():
+                raise ValueError(
+                    f"ProvenanceAssertion.{field_name} must be non-empty"
+                )
+        for field_name, value in (
+            ("scope", self.scope),
+            ("target", self.target),
+            ("value", self.value),
+        ):
+            if not isinstance(value, Mapping):
+                raise TypeError(f"ProvenanceAssertion.{field_name} must be a mapping")
         if not isinstance(self.valid_at, Interval):
             raise TypeError("ProvenanceAssertion.valid_at must be an Interval")
-        if not isinstance(self.source_refs, tuple):
+        if type(self.source_refs) is not tuple:
             raise TypeError("ProvenanceAssertion.source_refs must be a tuple")
-        if not isinstance(self.dependency_refs, tuple):
+        if not all(isinstance(source_ref, SourceRef) for source_ref in self.source_refs):
+            raise TypeError("ProvenanceAssertion.source_refs must contain only SourceRef")
+        if type(self.dependency_refs) is not tuple:
             raise TypeError("ProvenanceAssertion.dependency_refs must be a tuple")
+        if not all(isinstance(dependency_ref, ArtifactRef) for dependency_ref in self.dependency_refs):
+            raise TypeError(
+                "ProvenanceAssertion.dependency_refs must contain only ArtifactRef"
+            )
+        for field_name, value in (
+            ("supersedes", self.supersedes),
+            ("disputes", self.disputes),
+        ):
+            if type(value) is not tuple:
+                raise TypeError(f"ProvenanceAssertion.{field_name} must be a tuple")
+            if not all(isinstance(ref, str) for ref in value):
+                raise TypeError(
+                    f"ProvenanceAssertion.{field_name} must contain only strings"
+                )
+            if not all(ref.strip() for ref in value):
+                raise ValueError(
+                    f"ProvenanceAssertion.{field_name} must contain non-empty strings"
+                )
 
 
 # ---------------------------------------------------------------------------
@@ -230,10 +285,16 @@ class ProvenanceAttestation:
     signature: Signature | None = None
 
     def __post_init__(self) -> None:
-        if not self.attestation_id:
-            raise ValueError("ProvenanceAttestation.attestation_id must be non-empty")
-        if not self.attestation_kind:
-            raise ValueError("ProvenanceAttestation.attestation_kind must be non-empty")
+        for field_name, value in (
+            ("attestation_id", self.attestation_id),
+            ("attestation_kind", self.attestation_kind),
+        ):
+            if not isinstance(value, str):
+                raise TypeError(f"ProvenanceAttestation.{field_name} must be a string")
+            if not value.strip():
+                raise ValueError(
+                    f"ProvenanceAttestation.{field_name} must be non-empty"
+                )
         if self.attestation_kind not in _ATTESTATION_KIND_REGISTRY_V0:
             raise ValueError(
                 f"ProvenanceAttestation.attestation_kind={self.attestation_kind!r} "
@@ -241,10 +302,20 @@ class ProvenanceAttestation:
             )
         if not isinstance(self.subject, ArtifactRef):
             raise TypeError("ProvenanceAttestation.subject must be an ArtifactRef")
-        if not isinstance(self.materials, tuple):
+        if type(self.materials) is not tuple:
             raise TypeError("ProvenanceAttestation.materials must be a tuple")
+        if not all(isinstance(material, ArtifactRef | SourceRef) for material in self.materials):
+            raise TypeError(
+                "ProvenanceAttestation.materials must contain only ArtifactRef or SourceRef"
+            )
+        if not isinstance(self.producer, Producer):
+            raise TypeError("ProvenanceAttestation.producer must be a Producer")
         if not isinstance(self.produced_at, datetime):
             raise TypeError("ProvenanceAttestation.produced_at must be a datetime")
+        if not isinstance(self.payload, Mapping):
+            raise TypeError("ProvenanceAttestation.payload must be a mapping")
+        if self.signature is not None and not isinstance(self.signature, Signature):
+            raise TypeError("ProvenanceAttestation.signature must be a Signature or None")
 
 
 # ---------------------------------------------------------------------------
@@ -695,20 +766,43 @@ class GraphBuilder:
         self._attestation_kind_registry_hash = attestation_kind_registry_hash_val
         self._nodes: list[GraphNode] = []
         self._edges: list[GraphEdge] = []
-        self._node_ids: set[str] = set()
-        self._edge_ids: set[str] = set()
+        self._nodes_by_id: dict[str, GraphNode] = {}
+        self._edges_by_id: dict[str, GraphEdge] = {}
 
     def add_node(self, node: GraphNode) -> None:
-        """Add a node.  Duplicate node_ids are silently deduplicated (idempotent)."""
-        if node.node_id not in self._node_ids:
-            self._nodes.append(node)
-            self._node_ids.add(node.node_id)
+        """Add a node, rejecting conflicting reuse of a node ID.
+
+        Re-adding an equal node is idempotent.  A second payload under the
+        same intrinsic ID is not a duplicate: silently retaining the first
+        value would make graph construction order decide provenance state.
+        """
+        existing = self._nodes_by_id.get(node.node_id)
+        if existing is not None:
+            if existing != node:
+                raise ValueError(
+                    "GraphBuilder.add_node: conflicting node for "
+                    f"node_id={node.node_id!r}"
+                )
+            return
+        self._nodes.append(node)
+        self._nodes_by_id[node.node_id] = node
 
     def add_edge(self, edge: GraphEdge) -> None:
-        """Add an edge.  Duplicate edge_ids are silently deduplicated (idempotent)."""
-        if edge.edge_id not in self._edge_ids:
-            self._edges.append(edge)
-            self._edge_ids.add(edge.edge_id)
+        """Add an edge, rejecting conflicting reuse of an edge ID.
+
+        Re-adding an equal edge is idempotent.  A second edge payload under
+        the same ID must not be discarded based on insertion order.
+        """
+        existing = self._edges_by_id.get(edge.edge_id)
+        if existing is not None:
+            if existing != edge:
+                raise ValueError(
+                    "GraphBuilder.add_edge: conflicting edge for "
+                    f"edge_id={edge.edge_id!r}"
+                )
+            return
+        self._edges.append(edge)
+        self._edges_by_id[edge.edge_id] = edge
 
     def add_assertion(self, assertion: ProvenanceAssertion) -> ArtifactRef:
         """Wrap a ProvenanceAssertion as a graph node and return its ArtifactRef."""

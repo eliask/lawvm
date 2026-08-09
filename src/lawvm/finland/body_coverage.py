@@ -37,7 +37,12 @@ from lawvm.core.filter_result import FilterResult
 from lawvm.core.stage_result import PartitionResult, Residual
 from lawvm.finland.op_provenance import Recovered, RecognizerId, has_recognizer
 from lawvm.finland.ops import AmendmentOp
-from lawvm.finland.helpers import _normalize_source_part_num, _normalize_source_section_num, _norm_num_token
+from lawvm.finland.helpers import (
+    _normalize_source_part_num,
+    _normalize_source_section_num,
+    _norm_num_token,
+    canonical_structural_label,
+)
 
 
 @dataclass(frozen=True)
@@ -101,8 +106,8 @@ def _normalize_section_label(raw: str) -> str:
 
 
 def _normalize_chapter_label(raw: str) -> str:
-    """Normalize a chapter <num> text, stripping 'luku' suffix."""
-    return _norm_num_token(raw).removesuffix("luku")
+    """Normalize a chapter ``<num>`` into the live FI structural label."""
+    return canonical_structural_label("chapter", _norm_num_token(raw))
 
 
 def _normalize_part_label(raw: str) -> str:
@@ -135,7 +140,7 @@ def _part_label_from_cross_heading(el: etree._Element) -> str:
 
 def _is_pseudo_chapter_marker_section(raw_num: str) -> bool:
     """Return True when a malformed section num acts as a chapter marker."""
-    return _norm_num_token(raw_num).endswith("luku")
+    return _norm_num_token(raw_num).endswith(("luku", "kap"))
 
 
 def _heading_lower(el: etree._Element) -> str:
@@ -532,7 +537,9 @@ def collect_coverage_claims_partition(
             label = _norm_num_token(cols.target_section)
             kind = "section"
         elif cols.target_unit_kind == "chapter":
-            label = _norm_num_token(cols.target_section).removesuffix("luku")
+            label = canonical_structural_label(
+                "chapter", _norm_num_token(cols.target_section)
+            )
             kind = "chapter"
         elif cols.target_unit_kind == "part":
             label = _norm_num_token(cols.target_section)
@@ -562,7 +569,9 @@ def collect_coverage_claims_partition(
         # Build the candidate unit_id(s) this op might cover
         chapter_label: Optional[str] = None
         if cols.target_chapter:
-            chapter_label = _norm_num_token(cols.target_chapter).removesuffix("luku")
+            chapter_label = canonical_structural_label(
+                "chapter", _norm_num_token(cols.target_chapter)
+            )
 
         if chapter_label:
             base_unit_id = f"{kind}_{chapter_label}_{label}"

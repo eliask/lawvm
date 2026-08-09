@@ -123,10 +123,22 @@ class CoverageUnit:
     tags: FrozenSet[str] = frozenset()
 
     def __post_init__(self) -> None:
-        if not self.unit_id:
+        if not isinstance(self.unit_id, str):
+            raise TypeError("CoverageUnit.unit_id must be a string")
+        if not self.unit_id.strip():
             raise ValueError("CoverageUnit.unit_id must be non-empty")
-        if not self.kind:
+        if not isinstance(self.kind, str):
+            raise TypeError("CoverageUnit.kind must be a string")
+        if not self.kind.strip():
             raise ValueError("CoverageUnit.kind must be non-empty")
+        if self.observed_label is not None and not isinstance(
+            self.observed_label, str
+        ):
+            raise TypeError("CoverageUnit.observed_label must be a string or None")
+        if self.parent_label is not None and not isinstance(self.parent_label, str):
+            raise TypeError("CoverageUnit.parent_label must be a string or None")
+        if isinstance(self.tags, str):
+            raise TypeError("CoverageUnit.tags must be an iterable of strings")
         tags = frozenset(self.tags)
         if not all(isinstance(tag, str) for tag in tags):
             raise ValueError("CoverageUnit.tags must contain strings")
@@ -291,6 +303,26 @@ class CoverageReport:
             raise ValueError(
                 "CoverageReport.rejected_claims must contain CoverageRejectedClaim records"
             )
+        units_by_id: dict[str, CoverageUnit] = {}
+        for unit in self.units:
+            if unit.unit_id in units_by_id:
+                raise ValueError(
+                    "CoverageReport.units must have unique unit_id values: "
+                    f"{unit.unit_id!r}"
+                )
+            units_by_id[unit.unit_id] = unit
+        for gap in self.gaps:
+            observed_unit = units_by_id.get(gap.unit.unit_id)
+            if observed_unit is None:
+                raise ValueError(
+                    "CoverageReport.gaps must reference units present in report.units: "
+                    f"{gap.unit.unit_id!r}"
+                )
+            if observed_unit != gap.unit:
+                raise ValueError(
+                    "CoverageReport.gap unit must match the observed unit record: "
+                    f"{gap.unit.unit_id!r}"
+                )
 
     @property
     def uncovered_count(self) -> int:

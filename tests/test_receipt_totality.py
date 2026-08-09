@@ -27,16 +27,17 @@ receipt per landed write on the same ``landed`` seam branch, so the contract is
 silent for them; the non-emitting profiles set ``emit_receipts=False``
 (``receipts_expected=False``), so a landed write with no receipt is a declared
 no-receipt fold, not a broken bijection. This test asserts the CONTRACT MECHANISM
-on a synthetic profile — receipt present → quiet; receipt missing for a landed
-write under emit_receipts → exactly one observation; spurious receipt → exactly
-one observation — NOT any frontend's transient receipt count (EE, which a sibling
-lane is concurrently making emit receipts, would change).
+on a synthetic profile — receipt present → quiet; spurious receipt → exactly
+one observation — and separately pins the seam's content-identical no-op
+normalization. It does not depend on any frontend's transient receipt count
+(EE, which a sibling lane is concurrently making emit receipts, would change).
 """
 from __future__ import annotations
 
-import pytest
-
 import lawvm.core.apply_seam as apply_seam_module
+from typing import Any, cast
+
+import pytest
 from lawvm.core import tree_ops
 from lawvm.core.apply_seam import (
     RECEIPT_TOTALITY_OBSERVED_FINDING_CODE,
@@ -132,6 +133,37 @@ def _wr(op_id: str = "r") -> WriteReceipt:
     )
 
 
+def test_write_receipt_rejects_malformed_footprint_paths() -> None:
+    """Receipt footprints cannot smuggle invalid or mutable path shapes."""
+    with pytest.raises(ValueError, match="created_paths"):
+        WriteReceipt(
+            op_id="bad-kind",
+            helper="test",
+            action="replace",
+            bound_target_path=None,
+            landed_primary_path=None,
+            created_paths=((("", "1"),),),
+        )
+    with pytest.raises(TypeError, match="replaced_paths"):
+        WriteReceipt(
+            op_id="mutable-paths",
+            helper="test",
+            action="replace",
+            bound_target_path=None,
+            landed_primary_path=None,
+            replaced_paths=cast(Any, [(('section', '1'),)]),
+        )
+    with pytest.raises(TypeError, match="renumbered_paths"):
+        WriteReceipt(
+            op_id="mutable-renumber",
+            helper="test",
+            action="renumber",
+            bound_target_path=None,
+            landed_primary_path=None,
+            renumbered_paths=cast(Any, []),
+        )
+
+
 # ── The registry contract for the new codes (fresh observation + STAGED twin) ──
 
 
@@ -216,6 +248,30 @@ def test_missing_receipt_is_silent_when_receipts_not_expected() -> None:
     assert report.findings == ()
 
 
+def test_receipt_ledger_entry_rejects_non_boolean_landed() -> None:
+    """A truthy non-bool must not masquerade as a landed write."""
+    with pytest.raises(TypeError, match="landed must be a boolean"):
+        ReceiptLedgerEntry(op_id="bad", landed=cast(Any, 1), receipt=None)
+
+
+def test_receipt_ledger_entry_rejects_non_receipt_payload() -> None:
+    """An arbitrary non-None object must not masquerade as a WriteReceipt."""
+    with pytest.raises(TypeError, match="receipt must be a WriteReceipt"):
+        ReceiptLedgerEntry(op_id="bad", landed=False, receipt=cast(Any, object()))
+
+
+def test_receipt_totality_rejects_non_ledger_entries_at_the_typed_waist() -> None:
+    """Look-alike rows fail explicitly instead of incidental attribute access."""
+    with pytest.raises(TypeError, match="receipt ledger entries must be ReceiptLedgerEntry"):
+        check_receipt_totality((cast(Any, object()),), receipts_expected=True)
+
+
+def test_receipt_totality_requires_boolean_expectation_flag() -> None:
+    """The profile contract must not branch on truthiness of a malformed flag."""
+    with pytest.raises(TypeError, match="receipts_expected must be a boolean"):
+        check_receipt_totality((), receipts_expected=cast(Any, 1))
+
+
 # ── The seam runs the contract per-op and routes the witness to observations ───
 
 
@@ -262,7 +318,7 @@ def test_seam_landed_write_missing_receipt_fires_observation(
         _body(), op, provenance=op.source, profile=profile, source_statute="act/2025"
     )
     assert applied.applied
-    assert applied.write_receipt is None  # synthesis found no diff
+    assert applied.write_receipt is None
     obs = [
         f
         for f in applied.observations
@@ -271,6 +327,46 @@ def test_seam_landed_write_missing_receipt_fires_observation(
     assert len(obs) == 1
     assert obs[0].detail["arm"] == "missing_receipt"
     assert obs[0].detail["op_id"] == "noisediff"
+
+
+def test_seam_content_identical_write_is_normalized_to_noop() -> None:
+    """A structurally-identical replacement cannot masquerade as a landed write.
+
+    The materializer deliberately returns a fresh-but-identical body and claims
+    ``applied=True``. The typed IR metric owns landed reality, so the seam
+    normalizes the result back to the exact input identity and emits neither a
+    receipt nor a receipt-totality witness.
+    """
+    op = _op("noisediff", "1", StructuralAction.REPLACE)
+
+    def _identity_landing_materializer(
+        before: IRNode, _op: LegalOperation
+    ) -> MaterializeResult[IRNode]:
+        # ``applied=True`` but ``new_state`` is a fresh-but-structurally-identical
+        # body: the typed IR metric must own the resulting no-op classification.
+        return MaterializeResult(
+            new_state=IRNode(kind=before.kind, label=before.label, children=before.children),
+            applied=True,
+        )
+
+    profile = ApplyProfile(
+        jurisdiction="syn",
+        materializer=_identity_landing_materializer,
+        boundary_mode="off",
+        emit_receipts=True,
+        receipt_totality_mode="observe",
+    )
+    base = _body()
+    applied: AppliedOp[IRNode] = apply_op(
+        base, op, provenance=op.source, profile=profile, source_statute="act/2025"
+    )
+    assert not applied.applied
+    assert applied.new_state is base
+    assert applied.write_receipt is None
+    assert not any(
+        f.kind == RECEIPT_TOTALITY_OBSERVED_FINDING_CODE
+        for f in applied.observations
+    )
 
 
 def test_seam_non_emitting_profile_is_zero_delta() -> None:
@@ -350,7 +446,6 @@ def test_seam_skipped_op_is_silent() -> None:
 
 # ── The witness NEVER leaks into the production findings lane ──────────────────
 
-
 def test_observation_never_leaks_into_findings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -369,6 +464,8 @@ def test_observation_never_leaks_into_findings(
     applied: AppliedOp[IRNode] = apply_op(
         _body(), op, provenance=op.source, profile=profile, source_statute="act/2025"
     )
+    assert applied.applied
+    assert applied.write_receipt is None
     assert any(
         f.kind == RECEIPT_TOTALITY_OBSERVED_FINDING_CODE for f in applied.observations
     )

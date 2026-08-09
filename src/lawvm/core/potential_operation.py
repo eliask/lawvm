@@ -12,6 +12,7 @@ from typing import Any, Literal, Mapping, cast
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import require_typed_rows
 
 
 PotentialOperationClassification = Literal[
@@ -84,16 +85,27 @@ class PotentialOperation:
                 "PotentialOperation.classification must be one of "
                 f"{sorted(_VALID_CLASSIFICATIONS)}"
             )
-        object.__setattr__(self, "action", str(self.action or ""))
-        object.__setattr__(self, "target", str(self.target or ""))
+        object.__setattr__(
+            self,
+            "action",
+            _optional_string("action", self.action),
+        )
+        object.__setattr__(
+            self,
+            "target",
+            _optional_string("target", self.target),
+        )
         object.__setattr__(self, "refs", _string_tuple("refs", self.refs))
         object.__setattr__(
             self,
             "required_proofs",
             _string_tuple("required_proofs", self.required_proofs),
         )
-        if not self.safe_default:
-            raise ValueError("PotentialOperation.safe_default is required")
+        object.__setattr__(
+            self,
+            "safe_default",
+            _required_string("safe_default", self.safe_default),
+        )
         object.__setattr__(
             self,
             "forbidden_shortcuts",
@@ -189,9 +201,13 @@ def _operation_sequence(
         | tuple[PotentialOperation | Mapping[str, Any], ...]
     ),
 ) -> tuple[PotentialOperation | Mapping[str, Any], ...]:
-    if isinstance(value, PotentialOperation) or isinstance(value, Mapping):
-        return (cast(PotentialOperation | Mapping[str, Any], value),)
-    return tuple(value)
+    return require_typed_rows(
+        value,
+        owner="PotentialOperation",
+        field_name="operations",
+        row_types=(PotentialOperation,),
+        row_description="potential operation",
+    )
 
 
 def _potential_operation_mapping(
@@ -210,10 +226,12 @@ def _potential_operation_mapping(
         operation_family=str(value.get("operation_family") or ""),
         action=str(value.get("action") or ""),
         target=str(value.get("target") or ""),
-        refs=_string_tuple("refs", value.get("refs", ())),
-        required_proofs=_string_tuple("required_proofs", value.get("required_proofs", ())),
+        refs=_mapping_string_tuple("refs", value.get("refs", ())),
+        required_proofs=_mapping_string_tuple(
+            "required_proofs", value.get("required_proofs", ())
+        ),
         safe_default=str(value.get("safe_default") or ""),
-        forbidden_shortcuts=_string_tuple(
+        forbidden_shortcuts=_mapping_string_tuple(
             "forbidden_shortcuts",
             value.get("forbidden_shortcuts", _POTENTIAL_OPERATION_REPORT_FORBIDDEN_SHORTCUTS),
         ),
@@ -234,18 +252,38 @@ def _potential_operation_report_row(row: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _required_string(field_name: str, value: Any) -> str:
-    text = str(value or "").strip()
+    if not isinstance(value, str):
+        raise TypeError(f"PotentialOperation.{field_name} must be a string")
+    text = value.strip()
     if not text:
         raise ValueError(f"PotentialOperation.{field_name} is required")
     return text
 
 
+def _optional_string(field_name: str, value: Any) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"PotentialOperation.{field_name} must be a string")
+    return value
+
+
 def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
-    if isinstance(values, str):
-        raise ValueError(f"PotentialOperation.{field_name} must be a sequence")
-    if not isinstance(values, (list, tuple)):
-        raise ValueError(f"PotentialOperation.{field_name} must be a sequence")
-    return tuple(str(value) for value in values if str(value))
+    if isinstance(values, str) or not isinstance(values, tuple):
+        raise TypeError(f"PotentialOperation.{field_name} must be a tuple of strings")
+    if not all(isinstance(value, str) for value in values):
+        raise TypeError(f"PotentialOperation.{field_name} must contain strings")
+    return values
+
+
+def _mapping_string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
+    """Normalize legacy report mappings before they cross the typed carrier."""
+    if value is None:
+        return ()
+    if isinstance(value, str):
+        return (value,) if value else ()
+    try:
+        return tuple(str(item) for item in value if str(item))
+    except TypeError as exc:
+        raise ValueError(f"PotentialOperation.{field_name} must be iterable") from exc
 
 
 def _mapping_or_empty(value: Any) -> Mapping[str, Any]:

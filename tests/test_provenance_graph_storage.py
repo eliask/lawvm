@@ -25,11 +25,20 @@ from lawvm.core.provenance_graph import (
     ProvenanceAssertion,
     ProvenanceAttestation,
     ProvenanceGraph,
+    SourceRef,
     _sha256,
     assertion_canonical_payload,
     attestation_canonical_payload,
 )
-from lawvm.core.provenance_graph_storage import GraphStore
+from lawvm.core.provenance_graph_storage import (
+    PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID,
+    PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID,
+    GraphStore,
+    _deserialize_assertion,
+    _deserialize_attestation,
+    _serialize_assertion,
+    _serialize_attestation,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -240,6 +249,24 @@ def test_assertion_roundtrip_via_store(tmp_path: Path) -> None:
     assert dict(recovered.value) == dict(assertion.value)
 
 
+def test_assertion_deserializer_rejects_missing_required_mapping_field() -> None:
+    """Missing assertion structure must not become an empty default carrier."""
+    payload = _serialize_assertion(_make_valid_assertion())
+    del payload["scope"]
+
+    with pytest.raises(ValueError, match=PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID):
+        _deserialize_assertion(payload)
+
+
+def test_assertion_deserializer_rejects_wrong_required_field_shape() -> None:
+    """A persisted JSON list cannot masquerade as an assertion mapping."""
+    payload = _serialize_assertion(_make_valid_assertion())
+    payload["source_refs"] = {}
+
+    with pytest.raises(TypeError, match=PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID):
+        _deserialize_assertion(payload)
+
+
 def test_attestation_roundtrip_via_store(tmp_path: Path) -> None:
     """Write and read a ProvenanceAttestation; content is preserved."""
     store = GraphStore(tmp_path)
@@ -249,6 +276,24 @@ def test_attestation_roundtrip_via_store(tmp_path: Path) -> None:
     assert recovered.attestation_id == attestation.attestation_id
     assert recovered.attestation_kind == attestation.attestation_kind
     assert dict(recovered.payload) == dict(attestation.payload)
+
+
+def test_attestation_deserializer_rejects_missing_required_payload() -> None:
+    """Missing attestation payload must not become an empty mapping."""
+    payload = _serialize_attestation(_make_valid_attestation())
+    del payload["payload"]
+
+    with pytest.raises(ValueError, match=PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID):
+        _deserialize_attestation(payload)
+
+
+def test_attestation_deserializer_rejects_wrong_required_material_shape() -> None:
+    """A persisted object cannot masquerade as the materials list."""
+    payload = _serialize_attestation(_make_valid_attestation())
+    payload["materials"] = {}
+
+    with pytest.raises(TypeError, match=PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID):
+        _deserialize_attestation(payload)
 
 
 def test_store_read_missing_raises_file_not_found(tmp_path: Path) -> None:
@@ -268,3 +313,54 @@ def test_registry_write(tmp_path: Path) -> None:
     assert "_registry_hash" in data
     assert "kinds" in data
     assert len(data["kinds"]) == 20
+
+
+def _attestation_with_source_material() -> ProvenanceAttestation:
+    subject = ArtifactRef(
+        artifact_type="assertion",
+        artifact_id="assertion-1",
+        content_hash="assertion-1",
+    )
+    source = SourceRef(
+        artifact_digest="a" * 64,
+        structural_locator="section:1",
+        bounded_quote_hash="b" * 64,
+        normalization_policy_id="test.v1",
+        byte_range=(0, 12),
+    )
+    producer = Producer(producer_id="test.producer", producer_kind="script")
+    temp = ProvenanceAttestation(
+        attestation_id="__placeholder__",
+        attestation_kind="reviewed",
+        subject=subject,
+        materials=(source,),
+        producer=producer,
+        produced_at=datetime(2024, 1, 1, tzinfo=timezone.utc),
+        payload={"accepted": True},
+    )
+    attestation_id = _sha256(attestation_canonical_payload(temp))
+    return ProvenanceAttestation(
+        attestation_id=attestation_id,
+        attestation_kind=temp.attestation_kind,
+        subject=temp.subject,
+        materials=temp.materials,
+        producer=temp.producer,
+        produced_at=temp.produced_at,
+        payload=temp.payload,
+    )
+
+
+def test_graph_store_rejects_unknown_attestation_material_discriminator(
+    tmp_path: Path,
+) -> None:
+    store = GraphStore(tmp_path / "provenance_graph")
+    attestation = _attestation_with_source_material()
+    store.write_attestation(attestation)
+
+    path = store._objects_dir() / f"{attestation.attestation_id}.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["materials"][0]["_type"] = "NotAReference"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="provenance_graph\\.material_discriminator"):
+        store.read_attestation(attestation.attestation_id)

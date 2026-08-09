@@ -169,6 +169,24 @@ class TestBuildObservedBodyInventory:
         sec10 = next(s for s in sections if s.label == "10")
         assert sec10.chapter_label == "5"
 
+    def test_swedish_chapter_marker_is_source_syntax_only(self) -> None:
+        xml = _make_amendment_xml(
+            """
+      <chapter>
+        <num>7 kap.</num>
+        <section><num>4 §</num><content><p>Svensk text.</p></content></section>
+      </chapter>
+            """
+        )
+
+        inventory = build_observed_body_inventory(xml)
+
+        chapters = [unit for unit in inventory if unit.kind == IRNodeKind.CHAPTER.value]
+        sections = [unit for unit in inventory if unit.kind == IRNodeKind.SECTION.value]
+        assert [unit.label for unit in chapters] == ["7"]
+        assert sections[0].chapter_label == "7"
+        assert sections[0].unit_id == "section:7/4"
+
     def test_unit_ids_are_unique(self) -> None:
         xml = _make_amendment_xml(_make_section("1") + "\n" + _make_section("1"))
         inventory = build_observed_body_inventory(xml)
@@ -299,6 +317,14 @@ class TestBuildClauseClaimsFromOps:
         claims = build_clause_claims_from_ops(ops, "1994/1280")
         assert len(claims) == 1
         assert claims[0].chapter == "2"
+
+    def test_source_shaped_chapter_context_is_canonicalized(self) -> None:
+        ops = [_make_parsed_op("M", "P", "5", chapter="7kap")]
+
+        claims = build_clause_claims_from_ops(ops, "1994/1280")
+
+        assert len(claims) == 1
+        assert claims[0].chapter == "7"
 
     def test_empty_number_skipped(self) -> None:
         ops = [_make_parsed_op("M", "P", "")]

@@ -97,6 +97,34 @@ def test_branch_context_rejects_scenario_without_branch_id() -> None:
         BranchContext(scenario_id="if_enacted_as_introduced")
 
 
+def test_branch_authority_carriers_reject_untyped_and_blank_scalars() -> None:
+    with pytest.raises(TypeError, match="authority_layer.*string"):
+        BranchContext(authority_layer=cast(Any, 1))
+    with pytest.raises(TypeError, match="branch_id.*string"):
+        BranchContext(branch_id=cast(Any, False))
+    with pytest.raises(ValueError, match="scenario_id.*empty or non-blank"):
+        BranchContext(scenario_id=" ")
+    with pytest.raises(TypeError, match="LegalBranch.title.*string"):
+        LegalBranch(
+            branch_id="proposal:example:1",
+            authority_layer=PROPOSAL_AUTHORITY,
+            title=cast(Any, 1),
+        )
+    with pytest.raises(TypeError, match="BranchGraphEdge.target_address.*string"):
+        BranchGraphEdge(
+            branch_id="proposal:example:1",
+            edge_kind="would_amend",
+            target_address=cast(Any, 1),
+        )
+    with pytest.raises(TypeError, match="BranchLifecycleEvent.event_date.*string"):
+        BranchLifecycleEvent(
+            event_id="event-1",
+            branch_id="proposal:example:1",
+            event_kind="introduced",
+            event_date=cast(Any, 1),
+        )
+
+
 def test_operation_source_validates_branch_context_at_provenance_boundary() -> None:
     with pytest.raises(ValueError, match="requires a branch_id"):
         OperationSource(

@@ -116,6 +116,7 @@ __all__ = [
     "RecoveryAction",
     "RecoveryDecision",
     "ApplySeamRecoveryRaised",
+    "ApplySeamRecoveryContractViolation",
     "default_recover",
     "CoverageDelta",
     "AuthorizationResolver",
@@ -708,8 +709,17 @@ class ApplyFailure:
     message: str
     state: object
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.op, LegalOperation):
+            raise TypeError("ApplyFailure.op must be LegalOperation")
+        if not isinstance(self.reason_code, str) or not self.reason_code.strip():
+            raise ValueError("ApplyFailure.reason_code must be a non-empty string")
+        if not isinstance(self.message, str) or not self.message.strip():
+            raise ValueError("ApplyFailure.message must be a non-empty string")
+
 
 RecoveryAction = Literal["skip", "rewrite", "raise"]
+_RECOVERY_ACTIONS = frozenset({"skip", "rewrite", "raise"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -730,8 +740,16 @@ class RecoveryDecision(Generic[State]):
     rewritten_op: Optional[LegalOperation] = None
 
     def __post_init__(self) -> None:
-        if self.action not in {"skip", "rewrite", "raise"}:
-            raise ValueError(f"unknown RecoveryDecision.action: {self.action!r}")
+        if self.action not in _RECOVERY_ACTIONS:
+            raise ValueError(
+                "RecoveryDecision.action must be one of: skip, rewrite, raise"
+            )
+        if self.rewritten_op is not None and not isinstance(
+            self.rewritten_op, LegalOperation
+        ):
+            raise TypeError(
+                "RecoveryDecision.rewritten_op must be LegalOperation or None"
+            )
         if self.action == "rewrite" and self.rewritten_op is None:
             raise ValueError(
                 "RecoveryDecision(action='rewrite') requires rewritten_op"
@@ -768,6 +786,33 @@ class ApplySeamRecoveryRaised(RuntimeError):
             f"{failure.reason_code}: {failure.message}"
         )
         self.failure = failure
+
+
+class ApplySeamRecoveryContractViolation(RuntimeError):
+    """Raised when recovery lets a failed materialization cross the seam.
+
+    A materializer failure is a pre-authorization state: ``skip`` must preserve
+    the exact input state, and a rewritten operation may not leave a second
+    failure for the normal landed-write path to interpret.  This exception is
+    intentionally distinct from :class:`ApplySeamRecoveryRaised`, which is the
+    profile's explicit strict disposition.
+    """
+
+    def __init__(
+        self,
+        failure: ApplyFailure,
+        *,
+        action: RecoveryAction,
+        detail: str,
+    ) -> None:
+        self.failure = failure
+        self.action = action
+        self.detail = detail
+        super().__init__(
+            "apply_op recovery contract violation "
+            f"({action}): {detail}; "
+            f"{failure.reason_code}: {failure.message}"
+        )
 
 
 BoundaryMode = Literal["off", "observe", "block"]
@@ -1378,6 +1423,8 @@ def apply_op(
     if profile.phase_local_admission_mode not in {"off", "observe", "block"}:
         raise ValueError("phase-local admission mode must be off, observe, or block")
     result = profile.materializer(base_state, typed_op)
+    if not isinstance(result, MaterializeResult):
+        raise TypeError("profile.materializer must return MaterializeResult")
     recovery_disposition: RecoveryDisposition = "not_invoked"
     recovery_reason_code = ""
     failed_candidate_write = False
@@ -1388,9 +1435,13 @@ def apply_op(
     # case (frontend handled its own inline recovery and reported it via
     # findings) leaves ``failure is None`` and the kernel proceeds.
     if result.failure is not None:
+        if not isinstance(result.failure, ApplyFailure):
+            raise TypeError("MaterializeResult.failure must be ApplyFailure or None")
         failure = result.failure
         recovery_reason_code = failure.reason_code
         decision = profile.recover(failure)
+        if not isinstance(decision, RecoveryDecision):
+            raise TypeError("profile.recover must return RecoveryDecision")
         if decision.action == "raise":
             raise ApplySeamRecoveryRaised(failure)
         if decision.action == "rewrite":
@@ -1398,19 +1449,30 @@ def apply_op(
             # that itself fails is a second explicit failure, not a result that
             # may silently flow into replay.  Fail loud; there is no recursive
             # recovery or hidden third interpretation of the original op.
-            assert decision.rewritten_op is not None
-            result = profile.materializer(base_state, decision.rewritten_op)
-            typed_op = decision.rewritten_op
+            rewritten_op = decision.rewritten_op
+            if rewritten_op is None:
+                raise ValueError(
+                    "RecoveryDecision rewrite action requires rewritten_op"
+                )
+            result = profile.materializer(base_state, rewritten_op)
+            if not isinstance(result, MaterializeResult):
+                raise TypeError("profile.materializer must return MaterializeResult")
+            typed_op = rewritten_op
             recovery_disposition = "rewritten"
             if result.failure is not None:
-                raise ApplySeamRecoveryRaised(result.failure)
+                if not isinstance(result.failure, ApplyFailure):
+                    raise TypeError(
+                        "MaterializeResult.failure must be ApplyFailure or None"
+                    )
+                raise ApplySeamRecoveryContractViolation(
+                    result.failure,
+                    action="rewrite",
+                    detail="rewritten materialization returned a second failure",
+                )
         else:
-            # A skip is mechanically state-preserving even if a malformed
-            # materializer returned a changed ``new_state`` alongside failure.
-            # Measure that attempted candidate before rollback so the failed-op
-            # mutation invariant remains visible; discard all mutation/recovery
-            # declarations after the witness because a skipped op owns no
-            # legal-state write.
+            # A skip is only legal when failed materialization preserved the exact
+            # pre-op state.  A partial write is a recovery contract violation,
+            # not a candidate that may be silently rolled back into replay.
             recovery_disposition = "skipped"
             failed_candidate_region = profile.region_metric.observed_region(
                 base_state,
@@ -1419,6 +1481,17 @@ def apply_op(
             failed_candidate_write = not profile.region_metric.is_empty(
                 failed_candidate_region
             )
+            if failed_candidate_write:
+                raise ApplySeamRecoveryContractViolation(
+                    failure,
+                    action="skip",
+                    detail=(
+                        "skip disposition requires failed materialization to "
+                        "preserve base state"
+                    ),
+                )
+            # Preserve the materializer's typed skip findings while normalizing
+            # an equal-but-fresh state back to the exact input identity.
             result = MaterializeResult(
                 new_state=base_state,
                 findings=result.findings,
@@ -1569,6 +1642,8 @@ def apply_op(
         observed_region = profile.region_metric.observed_region(base_state, new_state)
     candidate_write = not profile.region_metric.is_empty(observed_region)
     if not candidate_write:
+        # An equal CoW result is normalized back to the exact input identity so
+        # the no-op carrier contract cannot leak a fresh state object.
         new_state = base_state
 
     # The state metric is the independent source of landed reality.  A

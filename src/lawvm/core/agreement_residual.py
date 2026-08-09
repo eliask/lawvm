@@ -106,7 +106,11 @@ class AgreementResidual:
             _required_string("owner_phase", self.owner_phase),
         )
         object.__setattr__(self, "rule_id", _required_string("rule_id", self.rule_id))
-        object.__setattr__(self, "source_artifact_id", str(self.source_artifact_id or ""))
+        object.__setattr__(
+            self,
+            "source_artifact_id",
+            _optional_string("source_artifact_id", self.source_artifact_id),
+        )
         _require_nonnegative_int("replay_count", self.replay_count)
         _require_nonnegative_int("oracle_count", self.oracle_count)
         object.__setattr__(
@@ -114,9 +118,11 @@ class AgreementResidual:
             "missing_proofs",
             _string_tuple("missing_proofs", self.missing_proofs),
         )
-        object.__setattr__(self, "safe_default", str(self.safe_default or ""))
-        if not self.safe_default:
-            raise ValueError("AgreementResidual.safe_default is required")
+        object.__setattr__(
+            self,
+            "safe_default",
+            _required_string("safe_default", self.safe_default),
+        )
         object.__setattr__(
             self,
             "forbidden_shortcuts",
@@ -164,27 +170,51 @@ class AgreementSurface:
     residuals: tuple[AgreementResidual, ...] = ()
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "surface_id", _required_string("surface_id", self.surface_id))
-        object.__setattr__(self, "jurisdiction", _required_string("jurisdiction", self.jurisdiction))
+        object.__setattr__(
+            self,
+            "surface_id",
+            _required_string("surface_id", self.surface_id, owner="AgreementSurface"),
+        )
+        object.__setattr__(
+            self,
+            "jurisdiction",
+            _required_string("jurisdiction", self.jurisdiction, owner="AgreementSurface"),
+        )
         object.__setattr__(
             self,
             "agreement_surface",
-            _required_string("agreement_surface", self.agreement_surface),
+            _required_string(
+                "agreement_surface",
+                self.agreement_surface,
+                owner="AgreementSurface",
+            ),
         )
         object.__setattr__(
             self,
             "materialization_id",
-            _required_string("materialization_id", self.materialization_id),
+            _required_string(
+                "materialization_id",
+                self.materialization_id,
+                owner="AgreementSurface",
+            ),
         )
         object.__setattr__(
             self,
             "comparison_target_id",
-            _required_string("comparison_target_id", self.comparison_target_id),
+            _required_string(
+                "comparison_target_id",
+                self.comparison_target_id,
+                owner="AgreementSurface",
+            ),
         )
         object.__setattr__(
             self,
             "comparison_kind",
-            _required_string("comparison_kind", self.comparison_kind),
+            _required_string(
+                "comparison_kind",
+                self.comparison_kind,
+                owner="AgreementSurface",
+            ),
         )
         materialization_kind = _materialization_kind(
             "materialization_kind",
@@ -200,14 +230,20 @@ class AgreementSurface:
             "comparison_materialization_kind",
             comparison_materialization_kind,
         )
-        object.__setattr__(self, "profile_id", str(self.profile_id or ""))
+        object.__setattr__(
+            self,
+            "profile_id",
+            _optional_string("profile_id", self.profile_id, owner="AgreementSurface"),
+        )
         if self.exact_ratio is not None:
             if not isinstance(self.exact_ratio, int | float) or isinstance(self.exact_ratio, bool):
                 raise ValueError("AgreementSurface.exact_ratio must be numeric when present")
             if self.exact_ratio < 0 or self.exact_ratio > 1:
                 raise ValueError("AgreementSurface.exact_ratio must be between 0 and 1")
             object.__setattr__(self, "exact_ratio", float(self.exact_ratio))
-        residuals = tuple(self.residuals)
+        if not isinstance(self.residuals, tuple):
+            raise TypeError("AgreementSurface.residuals must be a tuple")
+        residuals = self.residuals
         if not all(isinstance(residual, AgreementResidual) for residual in residuals):
             raise ValueError("AgreementSurface.residuals must contain AgreementResidual objects")
         object.__setattr__(self, "residuals", residuals)
@@ -327,11 +363,9 @@ def agreement_surface_evidence_report(
 def _agreement_surface(surface: AgreementSurface | Mapping[str, Any]) -> AgreementSurface:
     if isinstance(surface, AgreementSurface):
         return surface
-    residual_rows = surface.get("residuals", ())
-    if not isinstance(residual_rows, tuple | list):
-        residual_rows = ()
+    residual_rows = _agreement_residual_rows(surface.get("residuals", ()))
     return agreement_surface_from_residuals(
-        tuple(row for row in residual_rows if isinstance(row, AgreementResidual | Mapping)),
+        residual_rows,
         jurisdiction=str(surface.get("jurisdiction") or ""),
         agreement_surface=str(surface.get("agreement_surface") or ""),
         materialization_id=str(surface.get("materialization_id") or ""),
@@ -343,6 +377,29 @@ def _agreement_surface(surface: AgreementSurface | Mapping[str, Any]) -> Agreeme
         profile_id=str(surface.get("profile_id") or ""),
         exact_ratio=surface.get("exact_ratio") if surface.get("exact_ratio") is not None else None,
     )
+
+
+def _agreement_residual_rows(
+    value: Any,
+) -> tuple[AgreementResidual | Mapping[str, Any], ...]:
+    """Validate mapping-backed residual rows without silently dropping them."""
+
+    if value is None:
+        return ()
+    if not isinstance(value, (list, tuple)):
+        raise TypeError(
+            "AgreementSurface.residuals must be a list/tuple of "
+            "AgreementResidual or mappings"
+        )
+    rows: list[AgreementResidual | Mapping[str, Any]] = []
+    for index, row in enumerate(value):
+        if not isinstance(row, (AgreementResidual, Mapping)):
+            raise TypeError(
+                "AgreementSurface.residuals["
+                f"{index}] must be an AgreementResidual or mapping"
+            )
+        rows.append(cast(AgreementResidual | Mapping[str, Any], row))
+    return tuple(rows)
 
 
 def _residual(row: AgreementResidual | Mapping[str, Any]) -> AgreementResidual:
@@ -378,15 +435,33 @@ def _agreement_residual_report_row(residual: AgreementResidual) -> dict[str, Any
     }
 
 
-def _required_string(field_name: str, value: Any) -> str:
-    text = str(value or "").strip()
+def _required_string(
+    field_name: str,
+    value: Any,
+    *,
+    owner: str = "AgreementResidual",
+) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{owner}.{field_name} must be a string")
+    text = value.strip()
     if not text:
-        raise ValueError(f"AgreementResidual.{field_name} is required")
+        raise ValueError(f"{owner}.{field_name} is required")
     return text
 
 
+def _optional_string(
+    field_name: str,
+    value: Any,
+    *,
+    owner: str = "AgreementResidual",
+) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{owner}.{field_name} must be a string")
+    return value
+
+
 def _materialization_kind(field_name: str, value: Any) -> MaterializationKind:
-    text = _required_string(field_name, value)
+    text = _required_string(field_name, value, owner="AgreementSurface")
     if text not in _VALID_MATERIALIZATION_KINDS:
         raise ValueError(
             "AgreementSurface.materialization kind must be one of "
@@ -404,8 +479,10 @@ def _require_nonnegative_int(field_name: str, value: Any) -> None:
 
 def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     if isinstance(values, str) or not isinstance(values, tuple):
-        raise ValueError(f"AgreementResidual.{field_name} must be a tuple")
-    return tuple(str(value) for value in values if str(value))
+        raise TypeError(f"AgreementResidual.{field_name} must be a tuple of strings")
+    if not all(isinstance(value, str) for value in values):
+        raise TypeError(f"AgreementResidual.{field_name} must contain strings")
+    return values
 
 
 def _sequence(value: Any) -> tuple[Any, ...]:

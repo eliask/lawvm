@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pLaw xmlns="http://schemas.gpo.gov/xml/uslm"
+      xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <meta>
+    <dc:title>National Defense Authorization Act for Fiscal Year 2021</dc:title>
+    <docNumber>283</docNumber>
+    <approvedDate>2021-01-01</approvedDate>
+    <congress>116</congress>
+  </meta>
+  <main>
+    <section identifier="/us/pl/116/283/dA/tX/stG/s1856">
+      <num value="1856">SEC. 1856. </num>
+      <subsection identifier="/us/pl/116/283/dA/tX/stG/s1856/d">
+        <num value="d">(d) </num>
+        <content>
+          <ref href="/us/usc/t10/s4501">Section 4501 of title 10, United States Code</ref>
+          is amended by <amendingAction type="insert">inserting</amendingAction>
+          after paragraph (1) of subsection (a) of section 4501 of title 10 the following new section:
+          <quotedContent><section>
+            <num value="4502">“§ 4502. New matter.</num>
+            <content>Text.</content>
+          </section></quotedContent>.
+        </content>
+      </subsection>
+    </section>
+  </main>
+</pLaw>

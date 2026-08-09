@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import argparse
 import csv
+import os
 import warnings
 from collections import Counter
 from types import SimpleNamespace
 from typing import Any, cast
 
 import Levenshtein
+from lxml import etree
 import pytest
 
 from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
@@ -20,6 +22,286 @@ from lawvm.tools import cli
 class _DummyReplay:
     def serialize_text(self) -> str:
         return "foo"
+
+
+def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
+    blocked_item = SimpleNamespace(
+        op_id="blocked-item",
+        source_statute="1989/661",
+        status=SimpleNamespace(value="BLOCKED_TARGET_BINDING_MISSING"),
+        target_address=LegalAddress(
+            path=(
+                ("chapter", "7kap"),
+                ("section", "4"),
+                ("subsection", "1"),
+                ("item", "1"),
+            )
+        ),
+    )
+    applied_item = SimpleNamespace(
+        op_id="applied-item",
+        source_statute="1988/1248",
+        status=SimpleNamespace(value="APPLIED_WITH_EXACT_SV_PAYLOAD"),
+        target_address=LegalAddress(
+            path=(
+                ("chapter", "7kap"),
+                ("section", "4"),
+                ("subsection", "1"),
+                ("item", "2"),
+            )
+        ),
+    )
+    rows = (blocked_item, applied_item)
+
+    item_event = {
+        "semantic_path": ["chapter:7kap", "section:4", "subsection:1", "item:1"]
+    }
+    assert bench._terminal_rows_for_event(rows, item_event) == (blocked_item,)
+    evidence = bench._terminal_evidence_for_event_rows(
+        bench._terminal_rows_for_event(rows, item_event)
+    )
+    assert evidence["operation_terminal_status"] == "BLOCKED_TARGET_BINDING_MISSING"
+    assert evidence["fi_effect_occurrence_id"] == "blocked-item"
+    applied_event = {
+        "semantic_path": ["chapter:7kap", "section:4", "subsection:1", "item:2"]
+    }
+    applied_evidence = bench._terminal_evidence_for_event_rows(
+        bench._terminal_rows_for_event(rows, applied_event)
+    )
+    assert applied_evidence["sv_payload_binding_status"] == "proved"
+
+    # A parent event has no child target owner; a mixed history never gets a
+    # priority-selected winner that would smear one operation across siblings.
+    parent_event = {"semantic_path": ["chapter:7kap", "section:4"]}
+    assert bench._terminal_rows_for_event(rows, parent_event) == ()
+    assert bench._terminal_evidence_for_event_rows((blocked_item, applied_item)) == {}
+
+    source_missing_item = SimpleNamespace(
+        op_id="source-missing-item",
+        source_statute="2006/148",
+        status=SimpleNamespace(value="BLOCKED_SV_SOURCE_MISSING"),
+        target_address=LegalAddress(
+            path=(
+                ("chapter", "7kap"),
+                ("section", "4"),
+                ("subsection", "1"),
+                ("item", "3"),
+            )
+        ),
+    )
+    mixed_source_evidence = bench._terminal_evidence_for_event_rows(
+        (source_missing_item, applied_item)
+    )
+    assert mixed_source_evidence["operation_terminal_status"] == (
+        "MIXED_BLOCKED_SV_SOURCE_MISSING"
+    )
+    assert mixed_source_evidence["sv_payload_binding_status"] == "proved"
+
+
+def test_sv_terminal_section_key_canonicalizes_source_shape() -> None:
+    address = LegalAddress(path=(("chapter", "7kap"), ("section", "4")))
+
+    assert bench._terminal_section_key(address) == "chapter:7/section:4"
+    assert bench._comparison_event_full_path(
+        {"semantic_path": ["chapter:7kap", "section:4"]}
+    ) == (("chapter", "7"), ("section", "4"))
+
+
+def test_sv_source_pathology_join_uses_typed_target_path() -> None:
+    finding = SimpleNamespace(
+        kind="ELAB.SOURCE_PATHOLOGY",
+        source_statute="1994/328",
+        detail={
+            "code": "DESTRUCTIVE_SHAPE_LOSS_RISK",
+            "target_path": (("chapter", "3"), ("section", "13")),
+        },
+    )
+    event = {
+        "semantic_path": ["chapter:3", "section:13", "subsection:4"],
+    }
+    row = SimpleNamespace(source_statute="1994/328")
+
+    assert bench._source_pathology_codes_for_event(event, (finding,), (row,)) == (
+        "DESTRUCTIVE_SHAPE_LOSS_RISK",
+    )
+
+
+def test_sv_source_pathology_join_does_not_smear_unrelated_target() -> None:
+    finding = SimpleNamespace(
+        kind="ELAB.SOURCE_PATHOLOGY",
+        source_statute="1994/328",
+        detail={
+            "code": "DESTRUCTIVE_SHAPE_LOSS_RISK",
+            "target_path": (("chapter", "3"), ("section", "13")),
+        },
+    )
+    event = {"semantic_path": ["chapter:3", "section:14"]}
+    row = SimpleNamespace(source_statute="1994/328")
+
+    assert bench._source_pathology_codes_for_event(event, (finding,), (row,)) == ()
+
+
+def test_sv_source_pathology_join_requires_exact_terminal_source_owner() -> None:
+    finding = SimpleNamespace(
+        kind="ELAB.SOURCE_PATHOLOGY",
+        source_statute="1994/328",
+        detail={
+            "code": "DESTRUCTIVE_SHAPE_LOSS_RISK",
+            "target_path": (("chapter", "3"), ("section", "13")),
+        },
+    )
+    event = {"semantic_path": ["chapter:3", "section:13", "subsection:4"]}
+
+    # A matching path without the exact source-owner row is not enough to
+    # attach a pathology finding to a comparison event.
+    assert bench._source_pathology_codes_for_event(event, (finding,), ()) == ()
+
+
+def test_sv_source_pathology_join_projects_canonical_owner_prefix() -> None:
+    finding = SimpleNamespace(
+        kind="ELAB.SOURCE_PATHOLOGY",
+        source_statute="2007/923",
+        detail={
+            "code": "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",
+            "target_path": (
+                ("chapter", "1"),
+                ("section", "4"),
+                ("subsection", "1"),
+            ),
+        },
+    )
+    event = {
+        "semantic_path_parts": [
+            {"kind": "section", "label": "4"},
+            {"kind": "subsection", "label": "1"},
+            {"kind": "item", "label": "2"},
+        ],
+    }
+    row = SimpleNamespace(source_statute="2007/923", op_id="op_14")
+
+    assert bench._source_pathology_codes_for_event(
+        event,
+        (finding,),
+        (row,),
+        section_key="chapter:1/section:4",
+    ) == ("FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",)
+
+
+def test_sv_source_pathology_join_accepts_exact_typed_operation_owner() -> None:
+    finding = SimpleNamespace(
+        kind="ELAB.SOURCE_PATHOLOGY",
+        source_statute="2005/448",
+        detail={
+            "code": "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",
+            "op_id": "op_15",
+        },
+    )
+    event = {"semantic_path": ["section:4", "subsection:5"]}
+    row = SimpleNamespace(source_statute="2005/448", op_id="op_15")
+
+    assert bench._source_pathology_codes_for_event(
+        event,
+        (finding,),
+        (row,),
+        section_key="chapter:1/section:4",
+    ) == ("FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",)
+
+    wrong_source_row = SimpleNamespace(source_statute="2007/923", op_id="op_15")
+    assert bench._source_pathology_codes_for_event(
+        event,
+        (finding,),
+        (wrong_source_row,),
+        section_key="chapter:1/section:4",
+    ) == ()
+
+
+def test_sv_base_source_pathology_joins_by_work_id_without_terminal_rows() -> None:
+    finding = SimpleNamespace(
+        kind="SCAN.XML_INGEST_POSITIONAL_LABEL",
+        source_statute="2002/1000",
+        detail={
+            "code": "SCAN.XML_INGEST_POSITIONAL_LABEL",
+            "path": (("chapter", "1"), ("section", "1")),
+        },
+    )
+    event = {"semantic_path": ["chapter:1", "section:1"]}
+
+    assert bench._source_pathology_codes_for_event(
+        event,
+        (finding,),
+        (),
+        section_key="chapter:1/section:1",
+        work_id="2002/1000",
+    ) == ("SCAN.XML_INGEST_POSITIONAL_LABEL",)
+    assert bench._source_pathology_codes_for_event(
+        event,
+        (finding,),
+        (),
+        section_key="chapter:1/section:1",
+        work_id="2007/923",
+    ) == ()
+
+
+def test_sv_base_path_projection_accepts_typed_token_paths() -> None:
+    finding = SimpleNamespace(
+        kind="BASE_DUPLICATE_NUM_CONTENT_RECOVERED",
+        source_statute="2002/1000",
+        detail={
+            "path": ("body:?", "hcontainer:?", "section:1", "subsection:1"),
+        },
+    )
+    event = {
+        "semantic_path": ["section:1", "subsection:1", "item:2"],
+    }
+
+    assert bench._source_pathology_codes_for_event(
+        event,
+        (finding,),
+        (),
+        section_key="section:1",
+        work_id="2002/1000",
+    ) == ("BASE_DUPLICATE_NUM_CONTENT_RECOVERED",)
+
+
+def test_sv_label_eid_path_projection_uses_section_address() -> None:
+    finding = SimpleNamespace(
+        kind="LABEL_EID_DIVERGENCE",
+        source_statute="2002/1000",
+        detail={"section_address": "section:1/subsection:1"},
+    )
+    event = {"semantic_path": ["section:1", "subsection:1", "item:2"]}
+
+    assert bench._source_pathology_codes_for_event(
+        event,
+        (finding,),
+        (),
+        section_key="section:1",
+        work_id="2002/1000",
+    ) == ("LABEL_EID_DIVERGENCE",)
+
+
+def test_sv_chapter_source_pathology_joins_relative_event_path() -> None:
+    finding = SimpleNamespace(
+        kind="SOURCE.ABRIDGED_BASE_CHAPTER_UNRECONSTRUCTABLE",
+        source_statute="",
+        detail={"chapter_label": "4"},
+    )
+    event = {"semantic_path": ["section:22"]}
+
+    assert bench._source_pathology_codes_for_event(
+        event,
+        (finding,),
+        (),
+        section_key="chapter:4/section:22",
+        work_id="1982/182",
+    ) == ("SOURCE.ABRIDGED_BASE_CHAPTER_UNRECONSTRUCTABLE",)
+    assert bench._source_pathology_codes_for_event(
+        event,
+        (finding,),
+        (),
+        section_key="chapter:5/section:22",
+        work_id="1982/182",
+    ) == ()
 
 
 def test_bench_comparison_text_prefers_materialized_pit_ir() -> None:
@@ -253,6 +535,77 @@ def test_quiet_bench_skips_replay_meta_unless_timeline_opt_in(monkeypatch) -> No
     assert seen["sinks"] is None
 
 
+def test_sv_bench_routes_through_typed_expression_lane(monkeypatch) -> None:
+    seen: dict[str, object] = {}
+
+    def fake_call_replay_xml(_replay_xml, *, request, sinks=None):
+        seen["request"] = request
+        return _DummyReplay()
+
+    monkeypatch.setattr(bench, "call_replay_xml", fake_call_replay_xml)
+    bench._run_replay_with_bench_warning_capture(
+        "1995/1071",
+        mode="official_consolidation",
+        diagnostic_replay=False,
+        replay_kwargs={"quiet": True},
+        lang="sv",
+    )
+
+    request = cast(Any, seen["request"])
+    lane = request.expression_lane
+    assert lane is not None
+    assert lane.operation_language.value == "fi"
+    assert lane.payload_language.value == "sv"
+
+
+def test_sv_bench_text_score_reads_sv_oracle(monkeypatch) -> None:
+    seen: dict[str, object] = {}
+
+    def fake_ground_truth(sid: str, **kwargs: object) -> str:
+        seen["sid"] = sid
+        seen.update(kwargs)
+        return "svensk text"
+
+    monkeypatch.setattr(bench, "get_ground_truth", fake_ground_truth)
+    master = SimpleNamespace(serialize_text=lambda: "svensk text")
+
+    assert bench._lev_sim_fast("1995/1071", master, lang="sv") == 1.0
+    assert seen["lang"] == "sv"
+
+
+def test_sv_bench_oracle_tree_reuses_finland_structural_labels(monkeypatch) -> None:
+    root = etree.fromstring(
+        b"<body><chapter><num>1 kap.</num><section><num>1 sec</num>"
+        b"<content><p>svensk text</p></content></section></chapter></body>"
+    )
+    monkeypatch.setattr(bench, "get_ground_truth_tree", lambda *args, **kwargs: root)
+
+    projected = bench._bench_oracle_tree("2002/738", lang="sv")
+    assert projected is not None
+    chapter = projected.find(".//chapter")
+    assert chapter is not None
+    num = chapter.find("num")
+    assert num is not None
+    assert num.text == "1 luku"
+
+
+def test_fi_bench_oracle_tree_keeps_finnish_tree_identity(monkeypatch) -> None:
+    root = etree.fromstring(b"<body><section><num>1 sec</num></section></body>")
+    monkeypatch.setattr(bench, "get_ground_truth_tree", lambda *args, **kwargs: root)
+
+    assert bench._bench_oracle_tree("1995/1071", lang="fi") is root
+
+
+def test_sv_bench_corpus_loader_accepts_curated_and_explicit_shapes(tmp_path) -> None:
+    curated = tmp_path / "sv_curated.csv"
+    curated.write_text("18,18,2002/738\n")
+    explicit = tmp_path / "sv_explicit.csv"
+    explicit.write_text("18,2002/738\n")
+
+    assert bench._load_sv_corpus(str(curated)) == [(18, "2002/738")]
+    assert bench._load_sv_corpus(str(explicit)) == [(18, "2002/738")]
+
+
 def test_diagnostic_replay_merges_typed_findings_into_diagnostics(monkeypatch) -> None:
     from lawvm.core.phase_result import Finding, OBSERVATION_ROLE
 
@@ -427,6 +780,37 @@ def test_is_wording_whitespace_only_diff_rejects_quote_char_difference() -> None
     assert bench._is_wording_whitespace_only_diff(sd, events) is False
 
 
+def test_is_linebreak_hyphenation_only_diff_detects_wrapped_heading() -> None:
+    sd = {"structural": 0, "label": 0, "text": 1}
+    events = [
+        {
+            "kind": "heading_text_changed",
+            "left_text": "Tjänste- förhållande",
+            "right_text": "Tjänsteförhållande",
+        }
+    ]
+    assert bench._is_linebreak_hyphenation_only_diff(sd, events) is True
+
+
+def test_is_linebreak_hyphenation_only_diff_keeps_real_word_change() -> None:
+    sd = {"structural": 0, "label": 0, "text": 1}
+    events = [
+        {
+            "kind": "wording_text_changed",
+            "left_text": "EU-lagstiftning",
+            "right_text": "nationell lagstiftning",
+        }
+    ]
+    assert bench._is_linebreak_hyphenation_only_diff(sd, events) is False
+
+
+def test_section_diff_exact_text_relayout_is_comparison_neutral() -> None:
+    assert bench._section_diff_is_bench_neutralized(
+        {"structural": 2, "label": 0, "exact_text_relayout": True},
+        [{"kind": "unit_missing_left", "unit_kind": "subsection"}],
+    ) is True
+
+
 def test_clean_strips_generic_temporary_residue_without_valiaikaisesti() -> None:
     replay = "3 b §"
     oracle = "3 b § 3 b § oli voimassa 1.10.2021–30.4.2022 L:lla 18.6.2021/540."
@@ -459,7 +843,7 @@ def test_run_benchmark_prints_warning_summary_per_row(monkeypatch, capsys) -> No
     monkeypatch.setattr(
         bench,
         "_score_one_with_warning_summary",
-        lambda sid, mode="official_consolidation", *, diagnostic_replay=False, fast=False, text_scores=True: (
+        lambda sid, mode="official_consolidation", *, diagnostic_replay=False, fast=False, text_scores=True, lang="fi": (
             sid,
             0.9,
             "OK",
@@ -941,12 +1325,12 @@ def test_score_one_with_warning_summary_preserves_structural_event_counts(monkey
     monkeypatch.setattr(
         bench,
         "_run_replay_with_bench_warning_capture",
-        lambda sid, *, mode, diagnostic_replay, replay_kwargs: (_DummyReplay(), Counter({"coverage_degraded": 1})),
+        lambda sid, *, mode, diagnostic_replay, replay_kwargs, lang="fi": (_DummyReplay(), Counter({"coverage_degraded": 1})),
     )
     monkeypatch.setattr(
         bench,
         "_semantic_section_score",
-        lambda sid, master, *, text_scores: bench._BenchSemanticScore(
+        lambda sid, master, *, text_scores, lang="fi": bench._BenchSemanticScore(
             structural_similarity=0.9,
             adjusted_levenshtein_similarity=0.95,
             event_counts=Counter({"missing_section": 2}),
@@ -960,14 +1344,255 @@ def test_score_one_with_warning_summary_preserves_structural_event_counts(monkey
     assert counts["structural:missing_section"] == 2
 
 
+def test_semantic_section_score_does_not_score_replay_against_only_repeal_shell(
+    monkeypatch,
+) -> None:
+    replay = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="live wording"),),
+            ),
+        ),
+    )
+    oracle = etree.fromstring(
+        """
+        <body>
+          <section eId="sec_5v20250061">
+            <num>5 §</num>
+            <subsection>
+              <content><p>5 § har upphävts genom L 28.2.2025/61.</p></content>
+            </subsection>
+          </section>
+        </body>
+        """
+    )
+    monkeypatch.setattr(bench, "_bench_oracle_tree", lambda sid, *, lang: oracle)
+    monkeypatch.setattr(bench, "_comparison_ir", lambda master: replay)
+    monkeypatch.setattr(bench, "get_ground_truth", lambda *args, **kwargs: "oracle")
+
+    score = bench._semantic_section_score(
+        "1961/302",
+        SimpleNamespace(serialize_text=lambda: "replay"),
+        text_scores=True,
+        lang="sv",
+    )
+
+    assert score.comparison_status == "NO_ORACLE_SECS"
+    assert score.structural_similarity == -1.0
+
+
+@pytest.mark.skipif(
+    not os.path.exists("data/finlex.farchive"),
+    reason="Finlex corpus is not available",
+)
+def test_sv_2002_1126_repeal_shell_survives_temporary_source_expiry() -> None:
+    """The real SV expression lane must retain the §4 repeal shells.
+
+    2003/1112 carries a temporary source expiry, but its repeal of the §4
+    children is permanent.  Before the core timeline fix, PIT materialization
+    resurrected the old Swedish wording at the 2006-01-01 expiry boundary and
+    the comparison classified it as a text change.  The replay/oracle seam now
+    sees only the editorial repeal notices.
+    """
+
+    from lawvm.semantic.contracts import build_semantic_diff_support
+    from lawvm.semantic.structure import (
+        semantic_structure_from_ir,
+        semantic_structure_from_oracle,
+    )
+    from lawvm.tools.section_keys import extract_ir_sections, extract_oracle_sections
+
+    master, _warnings = bench._run_replay_with_bench_warning_capture(
+        "2002/1126",
+        mode="official_consolidation",
+        diagnostic_replay=False,
+        replay_kwargs={
+            "quiet": True,
+            "build_full_products": True,
+            "include_attachment_supplements": True,
+        },
+        lang="sv",
+    )
+    replay_sections = extract_ir_sections(bench._comparison_ir(master))
+    oracle_root = bench._bench_oracle_tree("2002/1126", lang="sv")
+    assert oracle_root is not None
+    oracle_sections = extract_oracle_sections(oracle_root)
+    replay_section = replay_sections["section:4"]
+    oracle_section = oracle_sections["section:4"]
+    diff = build_semantic_diff_support(
+        semantic_structure_from_ir(replay_section),
+        semantic_structure_from_oracle(oracle_section),
+    )["semantic_diff"]
+
+    assert diff["kind"] == "editorial_only"
+    assert [event["kind"] for event in diff["events"]] == [
+        "editorial_repeal_notice",
+        "editorial_repeal_notice",
+    ]
+
+
+def test_score_one_propagates_unavailable_oracle_section_status(monkeypatch) -> None:
+    monkeypatch.setattr(bench, "is_known_missing_source", lambda sid: False)
+    monkeypatch.setattr(
+        bench,
+        "_run_replay_with_bench_warning_capture",
+        lambda sid, *, mode, diagnostic_replay, replay_kwargs, lang="fi": (
+            _DummyReplay(),
+            Counter(),
+        ),
+    )
+    monkeypatch.setattr(
+        bench,
+        "_semantic_section_score",
+        lambda *args, **kwargs: bench._empty_bench_semantic_score(
+            -1.0,
+            -1.0,
+            comparison_status="NO_ORACLE_SECS",
+        ),
+    )
+
+    result = bench._score_one_with_warning_summary("1961/302")
+
+    assert result[:4] == ("1961/302", -1.0, "NO_ORACLE_SECS", -1.0)
+
+
+def test_score_one_with_warning_summary_does_not_charge_stale_sv_oracle(monkeypatch) -> None:
+    monkeypatch.setattr(bench, "is_known_missing_source", lambda sid: False)
+    monkeypatch.setattr(
+        bench,
+        "_run_replay_with_bench_warning_capture",
+        lambda sid, *, mode, diagnostic_replay, replay_kwargs, lang="fi": (
+            SimpleNamespace(
+                source_adjudication=SimpleNamespace(
+                    oracle_suspect="2024/1011 eff 2025-03-01 > cutoff 2024-12-19"
+                )
+            ),
+            Counter({"coverage_degraded": 1}),
+        ),
+    )
+    monkeypatch.setattr(
+        bench,
+        "_semantic_section_score",
+        lambda *args, **kwargs: pytest.fail("stale SV oracle must not be scored"),
+    )
+
+    sid, sim, status, lev_sim, counts = bench._score_one_with_warning_summary(
+        "2015/147", lang="sv"
+    )
+
+    assert (sid, sim, status, lev_sim) == ("2015/147", -1.0, "ORACLE_STALE", -1.0)
+    assert counts["coverage_degraded"] == 1
+    assert counts["oracle_commensurability:ORACLE_STALE"] == 1
+
+
+def test_score_one_with_warning_summary_uses_typed_sv_commensurability(monkeypatch) -> None:
+    from lawvm.replay_adjudication import OracleCommensurabilityStatus
+
+    monkeypatch.setattr(bench, "is_known_missing_source", lambda sid: False)
+    monkeypatch.setattr(
+        bench,
+        "_run_replay_with_bench_warning_capture",
+        lambda sid, *, mode, diagnostic_replay, replay_kwargs, lang="fi": (
+            SimpleNamespace(
+                source_adjudication=SimpleNamespace(
+                    oracle_suspect="",
+                    commensurability=SimpleNamespace(
+                        language="sv",
+                        status=OracleCommensurabilityStatus.SV_ORACLE_OLDER,
+                    ),
+                )
+            ),
+            Counter(),
+        ),
+    )
+    monkeypatch.setattr(
+        bench,
+        "_semantic_section_score",
+        lambda *args, **kwargs: pytest.fail("non-commensurate SV oracle must not be scored"),
+    )
+
+    sid, sim, status, lev_sim, counts = bench._score_one_with_warning_summary(
+        "2015/147", lang="sv"
+    )
+
+    assert (sid, sim, status, lev_sim) == (
+        "2015/147",
+        -1.0,
+        "SV_ORACLE_OLDER",
+        -1.0,
+    )
+    assert counts["oracle_commensurability:SV_ORACLE_OLDER"] == 1
+
+
+def test_section_score_with_warning_summary_does_not_charge_stale_sv_oracle(monkeypatch) -> None:
+    monkeypatch.setattr(bench, "is_known_missing_source", lambda sid: False)
+    monkeypatch.setattr(
+        bench,
+        "_run_replay_with_bench_warning_capture",
+        lambda sid, *, mode, diagnostic_replay, replay_kwargs, lang="fi": (
+            SimpleNamespace(
+                source_adjudication=SimpleNamespace(oracle_suspect="stale oracle")
+            ),
+            Counter(),
+        ),
+    )
+    monkeypatch.setattr(
+        bench,
+        "get_ground_truth",
+        lambda *args, **kwargs: pytest.fail("stale SV oracle must not be read"),
+    )
+
+    sid, text_sim, section_sim, status, counts = bench._section_score_with_warning_summary(
+        "2015/147", lang="sv"
+    )
+
+    assert (sid, text_sim, section_sim, status) == (
+        "2015/147",
+        -1.0,
+        -1.0,
+        "ORACLE_STALE",
+    )
+    assert counts["oracle_commensurability:ORACLE_STALE"] == 1
+
+
+def test_score_one_with_warning_summary_classifies_missing_sv_expression(monkeypatch) -> None:
+    from lawvm.finland.expression_lane import ExpressionLaneSourceMissing
+    from lawvm.finland.language import FinlandExpressionLanguage
+
+    monkeypatch.setattr(bench, "is_known_missing_source", lambda sid: False)
+
+    def missing_expression(*args, **kwargs):
+        raise ExpressionLaneSourceMissing(
+            statute_id="2026/480",
+            language=FinlandExpressionLanguage.SV,
+        )
+
+    monkeypatch.setattr(bench, "_run_replay_with_bench_warning_capture", missing_expression)
+
+    sid, sim, status, lev_sim, counts = bench._score_one_with_warning_summary(
+        "2004/301", lang="sv"
+    )
+
+    assert (sid, sim, status, lev_sim) == (
+        "2004/301",
+        -1.0,
+        "SOURCE_UNAVAILABLE",
+        -1.0,
+    )
+    assert counts["source_unavailable:expression_lane:sv:2026/480"] == 1
+
+
 def test_score_one_with_warning_summary_can_skip_text_score(monkeypatch) -> None:
     monkeypatch.setattr(bench, "is_known_missing_source", lambda sid: False)
     monkeypatch.setattr(
         bench,
         "_run_replay_with_bench_warning_capture",
-        lambda sid, *, mode, diagnostic_replay, replay_kwargs: (_DummyReplay(), Counter()),
+        lambda sid, *, mode, diagnostic_replay, replay_kwargs, lang="fi": (_DummyReplay(), Counter()),
     )
-    def fake_semantic_score(sid, master, *, text_scores):
+    def fake_semantic_score(sid, master, *, text_scores, lang="fi"):
         assert text_scores is False
         return bench._BenchSemanticScore(
             structural_similarity=0.9,
@@ -989,7 +1614,7 @@ def test_run_benchmark_can_emit_diagnostic_summaries_for_persistence(monkeypatch
     monkeypatch.setattr(
         bench,
         "_score_one_with_warning_summary",
-        lambda sid, mode="official_consolidation", *, diagnostic_replay=False, fast=False, text_scores=True: (
+        lambda sid, mode="official_consolidation", *, diagnostic_replay=False, fast=False, text_scores=True, lang="fi": (
             sid,
             0.9,
             "OK",
@@ -1014,7 +1639,7 @@ def test_run_benchmark_can_skip_levenshtein_collection(monkeypatch, capsys) -> N
     monkeypatch.setattr(
         bench,
         "_score_one_with_warning_summary",
-        lambda sid, mode="official_consolidation", *, diagnostic_replay=False, fast=False, text_scores=True: (
+        lambda sid, mode="official_consolidation", *, diagnostic_replay=False, fast=False, text_scores=True, lang="fi": (
             sid,
             0.9,
             "OK",
@@ -1349,6 +1974,32 @@ def test_show_summary_prints_oracle_aware_headline(capsys) -> None:
     assert "Raw mean error" in out
 
 
+def test_show_summary_does_not_report_zero_scored_rows_as_100_percent_error(capsys) -> None:
+    bench._show_summary(
+        [(1, "2015/147", -1.0, "ORACLE_STALE", 0.1)],
+        "sv-demo",
+    )
+
+    out = capsys.readouterr().out
+    assert "0 scored" in out
+    assert "Mean error : n/a" in out
+    assert "100.00%" not in out
+
+
+def test_show_errors_treats_unavailable_oracle_statuses_as_excluded(capsys) -> None:
+    rows = [
+        (5, "1996/195", -1.0, "NO_ORACLE_TREE", 0.1),
+        (7, "1961/302", -1.0, "NO_ORACLE_SECS", 0.1),
+    ]
+    bench._show_summary(rows, "sv-demo")
+    bench._show_errors(rows)
+
+    out = capsys.readouterr().out
+    assert "0 scored  crashed: 0  excluded(no oracle/source): 2" in out
+    assert "=== EXCLUDED (2 statute(s)" in out
+    assert "=== ERRORS" not in out
+
+
 # ---------------------------------------------------------------------------
 # FI unified-summary env-var gate (default = legacy output unchanged)
 # ---------------------------------------------------------------------------
@@ -1373,6 +2024,8 @@ def test_fi_unit_results_from_rows_maps_axes_and_statuses() -> None:
     flat = [
         ("2004/1037", 0.9, "OK"),  # scored, text-only
         ("2012/916", -1.0, "NO_TRUTH"),  # non-scored exclusion
+        ("1996/195", -1.0, "NO_ORACLE_TREE"),  # typed unavailable comparison
+        ("1961/302", -1.0, "NO_ORACLE_SECS"),  # typed empty comparison
         ("2018/1", -1.0, "SOURCE_UNAVAILABLE"),  # non-scored exclusion
         ("2020/5", -1.0, "ValueError: boom"),  # genuine crash
     ]
@@ -1384,6 +2037,8 @@ def test_fi_unit_results_from_rows_maps_axes_and_statuses() -> None:
     assert scored.text_err == pytest.approx(0.1)
     assert scored.structural_err is None  # no section score on a text-only run
     assert by_id["2012/916"].bench_unit_status is BenchStatus.NO_TRUTH
+    assert by_id["1996/195"].bench_unit_status is BenchStatus.NO_TRUTH
+    assert by_id["1961/302"].bench_unit_status is BenchStatus.NO_TRUTH
     assert by_id["2018/1"].bench_unit_status is BenchStatus.SOURCE_UNAVAILABLE
     crash = by_id["2020/5"]
     assert crash.bench_unit_status is BenchStatus.CRASH

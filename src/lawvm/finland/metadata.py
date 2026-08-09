@@ -1502,6 +1502,19 @@ def _clear_separate_commencement_target_cache() -> None:
     _SEPARATE_COMMENCEMENT_TARGET_CACHE.clear()
 
 
+def clear_replay_source_caches() -> None:
+    """Release source-root metadata caches at the replay lifecycle seam.
+
+    The separate-commencement helpers already clear these caches around their
+    own scans.  A complete replay can exercise other metadata paths as well,
+    so the outer replay boundary calls this small public hook before the next
+    statute enters the worker.
+    """
+
+    _clear_separate_commencement_scan_tree_caches()
+    _clear_separate_commencement_target_cache()
+
+
 @lru_cache(maxsize=256)
 def _separate_commencement_witnesses_for_target(
     target_statute_id: str,
@@ -1697,9 +1710,11 @@ def _separate_commencement_witness_index_for_targets(
         None
         if len(target_citation_literals) <= 8
         else re.compile(
-            rb"(?:" + b"|".join(
+            rb"(?:"
+            + b"|".join(
                 re.escape(literal) for literal in target_citation_literals
-            ) + rb")"
+            )
+            + rb")"
         )
     )
 

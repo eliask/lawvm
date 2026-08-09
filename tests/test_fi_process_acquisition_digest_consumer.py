@@ -103,6 +103,7 @@ def test_patch_finding_carries_model_content_digest_pair() -> None:
 
     findings = _findings(ctx)
     assert len(findings) == 1
+    assert findings[0].role == "obligation"
     detail = findings[0].detail
     assert detail["op_id"] == "op-1"
     # The asserted content change is anchored to the model's content hashes,
@@ -111,6 +112,43 @@ def test_patch_finding_carries_model_content_digest_pair() -> None:
     assert detail["pre_correction_digest"]["digest"] == model.pre_correction_digest.digest
     assert detail["content_change_witnessed"] is True
     assert "digest_drift" not in detail
+
+
+def test_applied_payload_patch_finding_keeps_obligation_role() -> None:
+    """The applied FI-SV payload correction must satisfy the finding registry."""
+
+    ctx = _context()
+    ctx.record_finding = ctx.finding_recorder.record
+    payload_post = b"<akomaNtoso><act><body><section><num>1</num></section></body></act></akomaNtoso>"
+    payload_pre = b"<akomaNtoso><act><body><section><num>2</num></section></body></act></akomaNtoso>"
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(_POST_XML),
+        source_ref="2020/100",
+        source_bytes=_POST_XML,
+        payload_tree=etree.fromstring(payload_post),
+        payload_source_bytes=payload_post,
+        payload_pre_correction_bytes=payload_pre,
+    )
+    assert model.payload_source_digest is not None
+    assert model.payload_pre_correction_digest is not None
+    evidence = AmendmentSourceCorrectionEvidence(
+        correction_op_ids=("payload-patch",),
+        pre_correction_digest=model.payload_pre_correction_digest,
+        corrected_digest=model.payload_source_digest,
+    )
+
+    ctx._record_payload_source_correction_findings(
+        model,
+        AmendmentSourceCorrectionApplication(
+            source_bytes=payload_post,
+            applied_evidence=evidence,
+            rejected_evidence=None,
+        ),
+    )
+
+    finding = _findings(ctx)[0]
+    assert finding.kind == "APPLY.SOURCE_CORRECTED_BY_PATCH"
+    assert finding.role == "obligation"
 
 
 def test_patch_finding_flags_drift_when_digests_not_distinct() -> None:

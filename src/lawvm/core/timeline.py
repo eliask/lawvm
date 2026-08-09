@@ -2199,6 +2199,15 @@ def compile_timelines(
             timelines[target] = ProvisionTimeline(address=target)
 
         expires = temporal_overrides.expires if temporal_overrides.matched else ""
+        # A REPEAL closes the provision's legal lineage permanently.  The
+        # source act may itself be temporary (and therefore expose a matched
+        # expiry event), but letting that expiry attach to the repeal turns the
+        # tombstone into a temporary version.  At the expiry boundary the
+        # selector then falls back to the old permanent version and resurrects
+        # text that the repeal removed.  Keep the source expiry as provenance on
+        # the operation; it is not executable authority for a repeal's lifetime.
+        if op.action is StructuralAction.REPEAL:
+            expires = ""
         # Replacing a live temporary provision without an explicit new expiry
         # normally preserves the sunset date rather than making the provision
         # permanent by accident. Inherit the active temporary expiry here.

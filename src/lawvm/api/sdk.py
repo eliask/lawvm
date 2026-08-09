@@ -42,12 +42,17 @@ from lawvm.api.domain import (
     to_jsonable,
 )
 from lawvm.core.akn_projection import (
+    AKN_CANONICAL_PROFILE,
+    AKN_CANONICAL_PROFILE_URI,
+    AKN_SOURCE_PROFILE,
+    AKN_SOURCE_PROFILE_URI,
     AKN_NS,
     LAWVM_AKN_NS,
     AknDiagnosticMode,
     AknProjectionDiagnostic,
     AknProjectionResult,
 )
+from lawvm.core.xml_parse import parse_corpus_xml
 
 
 def _path_statute_id(statute_id: str) -> str:
@@ -543,14 +548,17 @@ class RemoteService:
         query_type: str = "governing",
         territory: str | None = None,
         diagnostic_mode: AknDiagnosticMode | None = None,
+        format: Literal["akn", "source"] = "akn",
     ) -> AknProjectionResult:
         """Fetch the negotiated AKN source/PIT representation."""
         if diagnostic_mode not in {None, "all"}:
             raise ValueError(f"unsupported AKN diagnostic mode: {diagnostic_mode!r}")
+        if format not in {"akn", "source"}:
+            raise ValueError(f"unsupported AKN format: {format!r}")
         params: dict[str, str] = {
             "jurisdiction": jurisdiction,
             "language": language,
-            "format": "akn",
+            "format": format,
         }
         if as_of:
             params["as_of"] = as_of
@@ -564,7 +572,13 @@ class RemoteService:
         response = self._http.get(
             f"/v1/works/{_path_statute_id(work_id)}/document",
             params=params,
-            headers={"Accept": "application/akn+xml"},
+            headers={
+                "Accept": (
+                    "application/vnd.lawvm.source+xml"
+                    if format == "source"
+                    else "application/akn+xml"
+                )
+            },
         )
         if response.status_code >= 400:
             try:
@@ -582,9 +596,7 @@ class RemoteService:
         from lxml.etree import XMLSyntaxError
 
         try:
-            import lxml.etree as etree
-
-            root = etree.fromstring(content)
+            root = parse_corpus_xml(content)
         except XMLSyntaxError as exc:
             raise RemoteServiceError(response.status_code, "LAWVM_BAD_AKN", "response was not valid XML") from exc
         projection = root.find(f".//{{{LAWVM_AKN_NS}}}projection")
@@ -616,9 +628,12 @@ class RemoteService:
         returned_territory = projection.get("territory")
         return AknProjectionResult(
             xml=content,
-            profile=response.headers.get("x-lawvm-projection-profile", "akn-finlex-v1"),
+            profile=response.headers.get(
+                "x-lawvm-projection-profile",
+                AKN_SOURCE_PROFILE if format == "source" else AKN_CANONICAL_PROFILE,
+            ),
             profile_uri=response.headers.get("link", "").split(";", 1)[0].strip("<>")
-            or "https://lawvm.org/profiles/akn-finlex-v1",
+            or (AKN_SOURCE_PROFILE_URI if format == "source" else AKN_CANONICAL_PROFILE_URI),
             kind=kind,
             statute_id=statute_id_node.text if statute_id_node is not None and statute_id_node.text else work_id,
             language=language_node.text if language_node is not None and language_node.text else language,
@@ -631,6 +646,52 @@ class RemoteService:
             query_type=cast(Literal["governing", "in_force"], returned_query_type),
             territory=returned_territory,
         )
+
+    def source_akn(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        diagnostic_mode: AknDiagnosticMode | None = None,
+    ) -> AknProjectionResult:
+        """Fetch the repaired source-document AKN projection."""
+
+        return self.akn_document(
+            work_id,
+            jurisdiction=jurisdiction,
+            language=language,
+            diagnostic_mode=diagnostic_mode,
+            format="source",
+        )
+
+    def source_xml(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+    ) -> bytes:
+        """Fetch repaired ``lawvm.source`` projection bytes."""
+
+        response = self._http.get(
+            f"/v1/works/{_path_statute_id(work_id)}/document",
+            params={
+                "jurisdiction": jurisdiction,
+                "language": language,
+                "format": "source",
+            },
+            headers={"Accept": "application/vnd.lawvm.source+xml"},
+        )
+        if response.status_code >= 400:
+            try:
+                payload = response.json()
+            except ValueError:
+                payload = {}
+            code = str(payload.get("code") or "LAWVM_ERROR") if isinstance(payload, dict) else "LAWVM_ERROR"
+            detail = str(payload.get("detail") or "") if isinstance(payload, dict) else response.text[:400]
+            raise RemoteServiceError(response.status_code, code, detail)
+        return bytes(response.content)
 
     def provision_text(
         self,

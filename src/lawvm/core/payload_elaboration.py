@@ -7,6 +7,7 @@ from typing import Any, Mapping
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import require_mapping_rows
 
 
 _PAYLOAD_ELABORATION_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
@@ -76,8 +77,8 @@ class SlotBinding:
             _required_string("SlotBinding.target_slot_id", self.target_slot_id),
         )
         object.__setattr__(self, "binding_status", _required_string("SlotBinding.binding_status", self.binding_status))
-        object.__setattr__(self, "operation_id", str(self.operation_id or ""))
-        object.__setattr__(self, "binding_rule_id", str(self.binding_rule_id or ""))
+        object.__setattr__(self, "operation_id", _optional_string("SlotBinding.operation_id", self.operation_id))
+        object.__setattr__(self, "binding_rule_id", _optional_string("SlotBinding.binding_rule_id", self.binding_rule_id))
         if not isinstance(self.detail, Mapping):
             raise ValueError("SlotBinding.detail must be a mapping")
         object.__setattr__(self, "detail", freeze_mapping(self.detail))
@@ -233,7 +234,7 @@ class PayloadElaborationResult:
             ("source_pathology_count", self.source_pathology_count),
             ("observation_count", self.observation_count),
         ):
-            if not isinstance(value, int) or value < 0:
+            if not isinstance(value, int) or isinstance(value, bool) or value < 0:
                 raise ValueError(f"PayloadElaborationResult.{field_name} must be a non-negative integer")
         if self.slot_binding_report is not None and not isinstance(self.slot_binding_report, SlotBindingReport):
             raise ValueError("PayloadElaborationResult.slot_binding_report must be a SlotBindingReport")
@@ -301,7 +302,12 @@ def payload_elaboration_evidence_report(
     data = result.to_dict() if isinstance(result, PayloadElaborationResult) else dict(result)
     payload_completeness = _mapping(data.get("payload_completeness"))
     slot_report = _mapping(data.get("slot_binding_report"))
-    slot_bindings = _mapping_rows(slot_report.get("bindings"))
+    slot_bindings = require_mapping_rows(
+        slot_report.get("bindings"),
+        owner="PayloadElaboration",
+        field_name="slot_binding_report.bindings",
+        allow_single_mapping=False,
+    )
     rows = (
         _payload_result_report_row(data),
         *(_payload_completeness_report_row(payload_completeness, data=data) if payload_completeness else ()),
@@ -462,25 +468,29 @@ def _slot_report_id(slot_report: Mapping[str, Any], *, data: Mapping[str, Any]) 
 
 
 def _required_string(field_name: str, value: Any) -> str:
-    text = str(value or "")
-    if not text:
+    if not isinstance(value, str):
+        raise TypeError(f"{field_name} must be a string")
+    if not value.strip():
         raise ValueError(f"{field_name} is required")
-    return text
+    return value
+
+
+def _optional_string(field_name: str, value: Any) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{field_name} must be a string")
+    return value
 
 
 def _string_tuple(field_name: str, values: tuple[str, ...]) -> tuple[str, ...]:
     if isinstance(values, str):
         raise ValueError(f"{field_name} must be a tuple, not a string")
     try:
-        return tuple(str(value) for value in values)
+        normalized = tuple(values)
     except TypeError as exc:
         raise ValueError(f"{field_name} must be iterable") from exc
-
-
-def _mapping_rows(value: Any) -> tuple[Mapping[str, Any], ...]:
-    if isinstance(value, list | tuple):
-        return tuple(item for item in value if isinstance(item, Mapping))
-    return ()
+    if not all(isinstance(value, str) for value in normalized):
+        raise TypeError(f"{field_name} must contain only strings")
+    return normalized
 
 
 def _mapping(value: Any) -> Mapping[str, Any]:

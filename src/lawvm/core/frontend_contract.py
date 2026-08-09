@@ -13,6 +13,7 @@ from typing import Any, Iterable, Mapping
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import require_typed_rows
 
 
 _FRONTEND_CAPABILITY_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
@@ -175,8 +176,16 @@ class SurfaceParseResult:
             "original_surface_kind",
             _required_string("SurfaceParseResult.original_surface_kind", self.original_surface_kind),
         )
-        object.__setattr__(self, "enriched_surface_kind", str(self.enriched_surface_kind or ""))
-        object.__setattr__(self, "resolved_surface_kind", str(self.resolved_surface_kind or ""))
+        object.__setattr__(
+            self,
+            "enriched_surface_kind",
+            _optional_string("SurfaceParseResult.enriched_surface_kind", self.enriched_surface_kind),
+        )
+        object.__setattr__(
+            self,
+            "resolved_surface_kind",
+            _optional_string("SurfaceParseResult.resolved_surface_kind", self.resolved_surface_kind),
+        )
         for field_name, value in (
             ("original_produced", self.original_produced),
             ("enriched", self.enriched),
@@ -184,7 +193,7 @@ class SurfaceParseResult:
         ):
             if not isinstance(value, bool):
                 raise ValueError(f"SurfaceParseResult.{field_name} must be boolean")
-        if not isinstance(self.consumed_count, int) or self.consumed_count < 0:
+        if not isinstance(self.consumed_count, int) or isinstance(self.consumed_count, bool) or self.consumed_count < 0:
             raise ValueError("SurfaceParseResult.consumed_count must be a non-negative integer")
         object.__setattr__(
             self,
@@ -444,9 +453,16 @@ def frontend_capability_matrix_evidence_report(
 ) -> EvidenceSurfaceReport:
     """Project multiple frontend declarations into one passive status matrix."""
 
+    capability_rows = require_typed_rows(
+        capabilities,
+        owner="frontend_capability_matrix_evidence_report",
+        field_name="capabilities",
+        row_types=(FrontendCapability,),
+        row_description="frontend capability",
+    )
     rows = tuple(
         _frontend_capability_row(_frontend_capability_mapping(capability))
-        for capability in capabilities
+        for capability in capability_rows
     )
     summary = {
         "frontend_capability_count": len(rows),
@@ -549,19 +565,29 @@ def _frontend_capability_mapping(capability: FrontendCapability | Mapping[str, A
 
 
 def _required_string(field_name: str, value: Any) -> str:
-    text = str(value or "")
-    if not text:
+    if not isinstance(value, str):
+        raise TypeError(f"{field_name} must be a string")
+    if not value.strip():
         raise ValueError(f"{field_name} is required")
-    return text
+    return value
+
+
+def _optional_string(field_name: str, value: Any) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{field_name} must be a string")
+    return value
 
 
 def _string_tuple(field_name: str, values: tuple[str, ...]) -> tuple[str, ...]:
     if isinstance(values, str):
         raise ValueError(f"{field_name} must be a tuple, not a string")
     try:
-        return tuple(str(value) for value in values)
+        normalized = tuple(values)
     except TypeError as exc:
         raise ValueError(f"{field_name} must be iterable") from exc
+    if not all(isinstance(value, str) for value in normalized):
+        raise TypeError(f"{field_name} must contain only strings")
+    return normalized
 
 
 def _sequence(value: Any) -> tuple[Any, ...]:

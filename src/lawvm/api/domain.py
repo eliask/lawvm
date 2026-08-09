@@ -748,11 +748,23 @@ class ExportsResult:
 
 
 def normalize_language(lang: object) -> str:
-    """Validate an open BCP-47-ish language code (e.g. ``fi``, ``sv``, ``en``)."""
+    """Validate LawVM's canonical wire language code.
+
+    LawVM uses the ISO-639-1 primary language code internally (``fi``, ``sv``,
+    ``en``); ISO-639-3 source/locator codes such as Finlex ``fin``/``swe`` are
+    converted at the owning acquisition adapter, never admitted as a second
+    internal spelling.
+    """
     if not isinstance(lang, str):
         raise QueryValidationError("language: must be a language code string")
     value = lang.strip().lower()
-    if not value or len(value) > 8 or not value.replace("-", "").isalnum():
+    primary = value.split("-", 1)[0]
+    if (
+        not value
+        or len(value) > 8
+        or not value.replace("-", "").isalnum()
+        or len(primary) != 2
+    ):
         raise QueryValidationError(f"language: invalid code {lang!r}")
     return value
 
@@ -764,7 +776,7 @@ class DocumentResult:
     language: str  # served language code
     title: str
     node_kinds: tuple[str, ...]  # distinct structural kinds present
-    tree: Mapping[str, object]  # enriched node tree: kind/label/num/text/eId/address/children
+    tree: Mapping[str, object]  # kind/label/num/text/address plus occurrence-local eId
     source: str = "official_source"
     best_effort: bool = True
     as_of: str | None = None
@@ -817,13 +829,16 @@ class WorkVersionsResult:
     best_effort: bool = True
 
 
-# Document format vocabulary for ``GET /v1/works/{id}/document``.
+# Document format vocabulary for ``GET /v1/works/{id}/document``.  ``source``
+# is the repaired source-document AKN projection (profile ``lawvm.source``),
+# not a byte-for-byte archive dump.
 DOCUMENT_FORMAT_TREE = "tree"
 DOCUMENT_FORMAT_FLAT = "flat"
 DOCUMENT_FORMAT_JSON = "json"
 DOCUMENT_FORMAT_AKN = "akn"
 DOCUMENT_FORMAT_XML = "xml"
-DocumentFormat = Literal["json", "tree", "flat", "akn", "xml"]
+DOCUMENT_FORMAT_SOURCE = "source"
+DocumentFormat = Literal["json", "tree", "flat", "akn", "xml", "source"]
 DOCUMENT_FORMATS: frozenset[str] = frozenset(
     {
         DOCUMENT_FORMAT_JSON,
@@ -831,6 +846,7 @@ DOCUMENT_FORMATS: frozenset[str] = frozenset(
         DOCUMENT_FORMAT_FLAT,
         DOCUMENT_FORMAT_AKN,
         DOCUMENT_FORMAT_XML,
+        DOCUMENT_FORMAT_SOURCE,
     }
 )
 
@@ -841,7 +857,9 @@ class FlatDocumentRow:
 
     ``content`` is the node's OWN prose (intro/paragraphs inside its
     ``content`` subtree); addressed children are separate rows, so the flat
-    projection is the loadable/indexable shape of the same tree.
+    projection is the loadable/indexable shape of the same tree.  ``eId`` is
+    a source-occurrence witness for this expression, not a cross-language
+    identity key.
     """
 
     address: str
@@ -869,7 +887,7 @@ class FlatDocumentResult:
 
 @dataclass(frozen=True, slots=True)
 class DocumentNodeResult:
-    """A subtree selected by address (or eId) inside a document tree.
+    """A subtree selected by address (or expression-local eId) in one tree.
 
     ``found`` is a typed 200 outcome: an unknown address returns ``found:
     False`` with no node, never an HTTP 404.

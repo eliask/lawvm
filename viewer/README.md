@@ -163,6 +163,97 @@ as `statute-timeline-manifest-uk.json`:
 # open http://localhost:8000/statute-timeline.html?manifest=statute-timeline-manifest-uk.json
 ```
 
+The same viewer can discover every served transition graph from the LawVM HTTP
+API instead of maintaining a duplicate statute manifest. Point `?api=` at an
+API started with a transition-export directory:
+
+```sh
+uv run lawvm-api --transition-dir viewer/data \
+  --cors-origin http://127.0.0.1:8000
+cd viewer && python3 -m http.server 8000
+# open http://127.0.0.1:8000/statute-timeline.html?api=http://127.0.0.1:8088
+```
+
+The viewer reads `/v1/exports`, populates the statute selector from the whole
+catalog, and lazily downloads only the selected SQLite artifact. It pins that
+download to the catalog's `X-LawVM-Release-Id` and checks the downloaded bytes
+against the catalog's SHA-256 before opening SQLite. The existing per-date
+checkpoint verification then runs unchanged. The API release is shown as a
+small provenance pill in the top bar.
+
+For a deployment-selected API, a manifest may instead contain just:
+
+```json
+{"api_url":"https://lawvm.example"}
+```
+
+An ordinary statute-array manifest may also replace an entry's `db` with
+`api_url` plus `export_id`; the viewer resolves that one descriptor while
+retaining the entry's presentation `title`, `lang`, and `jurisdiction`.
+Cross-origin access is disabled by default in `lawvm-api`; repeat
+`--cors-origin` for each trusted viewer origin. A same-origin reverse proxy does
+not need that option.
+
+### Statute families and major-version boundaries
+
+The viewer can place independently certified acts on one explicit
+**major-version rail**. This is navigation and comparison metadata, not a
+merged replay: switching a segment opens that act's own transition database and
+keeps its checkpoint verification separate. A vertical amber marker on the
+time bar means “new major version”; ordinary amendment dates remain the thin
+blue ticks. The compact family axis places every segment's declared change
+dates at their real positions on one unbroken scale; clicking a tick switches
+to that segment and date. The detailed scrubber below remains the selected
+segment's independently verified timeline.
+
+Generate the family sidecar only from reviewed successor edges:
+
+```sh
+uv run lawvm export-statute-family \
+  --family-id fi:example \
+  --segment OLD/ID=data/old.db \
+  --segment NEW/ID=data/new.db \
+  --successor-edges data/reviewed-successors.jsonl \
+  --out data/example-family.json
+```
+
+Then use the object form of the viewer manifest. Family entries may be inline
+`statute-family.v1` objects or paths relative to the manifest:
+
+```json
+{
+  "statutes": [
+    {"statute_id":"OLD/ID", "title":"Old act", "db":"data/old.db", "lang":"fi", "jurisdiction":"fi"},
+    {"statute_id":"NEW/ID", "title":"New act", "db":"data/new.db", "lang":"fi", "jurisdiction":"fi"}
+  ],
+  "families": ["data/example-family.json"]
+}
+```
+
+`export-statute-family` does not read `amendment_parents.csv` and does not
+promote a Finlex `repealedBy` candidate. Its JSONL input must carry the explicit
+`predecessor_work_id`, `successor_work_id`, `effective_from`, `witness_id`,
+and `witness_text` for each boundary; `rule_id` is accepted when present and
+otherwise uses the named canonical default `fi.reference_successor.witnessed_edge`.
+The exporter binds an endpoint to an explicit segment artifact id only when it
+matches exactly (or is the unique reciprocal two-component spelling such as
+`1991/592` ↔ `592/1991`). Such a representation adapter is recorded in the
+boundary's `work_id_normalization` object; it never infers a segment from a
+title, date, or fuzzy match.
+The sidecar keeps each boundary’s comparison once in the top-level
+`comparisons[].matches` table; the viewer joins it to the boundary by the two
+work IDs (older nested-row descriptors are still read for compatibility).
+
+The **Compare** mode shows the cross-major baseline comparison next to the
+ordinary within-act date comparison. Exact address plus equal certified content
+hash is labelled “unchanged with evidence”. Equal content at a different
+address remains a candidate (possible renumber/move), duplicate matches remain
+ambiguous, and unmatched provisions remain inserted/removed rows. A candidate
+never becomes identity continuity in the browser. Changed, inserted, and
+removed rows carry text in the sidecar and therefore get the same word-level or
+wholesale diff rendering as ordinary timeline comparisons; unchanged rows stay
+hash-only to keep the sidecar compact.
+
 The UK sample is five heavily-amended, well-replaying acts (Road Traffic Act
 1988, Police Act 1997, Education Act 2002, New Roads and Street Works Act 1991,
 Food Safety Act 1990). Regenerate any entry with the jurisdiction flag:
@@ -268,9 +359,15 @@ and a strings table — no structural changes.
 ## Data contract
 
 SQLite tables used: `meta` (incl. `certification_granularity`,
-`localization_status`, `jurisdiction`, `lang`), `content_blobs` (BLOB node
-JSON, UTF-8), `transitions`, `checkpoints`, `source_artifacts`, `active_at`,
-`display_nodes`, `evidence_events`, and `lawvm_interlinks`. The viewer never
+`localization_status`, `jurisdiction`, `lang`, and the explicit original-state
+metadata), `content_blobs` (BLOB node JSON, UTF-8), `initial_state`,
+`transitions`, `checkpoints`, `source_artifacts`, `active_at`, `display_nodes`,
+`evidence_events`, and `lawvm_interlinks`. `initial_state` is the engine's
+unamended replay baseline (sentinel `0000-00-00`), not an additional in-force
+date. The v1 certified fold remains empty-seeded; the viewer uses this table
+only for first-date before/after localization and version history, so a
+commencement/first-amendment date collision cannot turn the amended text into
+the original-act baseline. The viewer never
 parses legal prose for citations: `lawvm_interlinks` carries LawVM-computed
 semantic links, and inline painting is enabled only for rows that already carry
 rendered span coordinates. See `transition-graph.v1` in

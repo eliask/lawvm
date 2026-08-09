@@ -42,6 +42,7 @@ from lawvm.core.frontier_work_item import (
     frontier_work_item_claim_closure_report,
 )
 from lawvm.core.phase_replay_gate import PhaseLocalReplayGate
+from lawvm.core.projection_rows import require_typed_sequence
 from lawvm.core.provenance_graph import (
     ArtifactRef,
     GraphBuilder,
@@ -347,7 +348,13 @@ def manual_claim_authorization_evidence_report(
     stringly authorization envelope.
     """
 
-    result_rows = results if isinstance(results, tuple) else (results,)
+    result_rows = require_typed_sequence(
+        results,
+        owner="manual_claim_authorization_evidence_report",
+        field_name="results",
+        row_type=AuthorizationResult,
+        row_description="valid authorization result",
+    )
     authorizations = tuple(
         manual_claim_authorization_projection(
             result,

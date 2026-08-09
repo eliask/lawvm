@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, cast
 
 import pytest
@@ -173,3 +174,26 @@ def test_temporal_resolution_evidence_rejects_malformed_detail() -> None:
             temporal_evidence_status=TEMPORAL_CERTIFIED_UNTRIGGERED,
             detail=cast(Any, []),
         )
+
+
+def test_temporal_resolution_evidence_rejects_untyped_direct_metadata() -> None:
+    evidence = TemporalResolutionEvidence(
+        rule_id="test_temporal_source_override",
+        phase="lowering",
+        reason="source metadata supplied the missing date",
+        temporal_evidence_status=TEMPORAL_SOURCE_BACKED_OVERRIDE,
+        effective_date="2025-01-02",
+    )
+
+    with pytest.raises(TypeError, match="rule_id.*string"):
+        replace(evidence, rule_id=cast(Any, 1))
+    with pytest.raises(TypeError, match="temporal_evidence_status.*string"):
+        replace(evidence, temporal_evidence_status=cast(Any, 1))
+    with pytest.raises(TypeError, match="effective_date.*string"):
+        replace(evidence, effective_date=cast(Any, 2025))
+    with pytest.raises(TypeError, match="as_of.*string"):
+        replace(evidence, as_of=cast(Any, 2025))
+    with pytest.raises(TypeError, match="blocking.*boolean"):
+        replace(evidence, blocking=cast(Any, 1))
+    with pytest.raises(TypeError, match="quirks_disposition.*QuirksDisposition"):
+        replace(evidence, quirks_disposition=cast(Any, "record"))

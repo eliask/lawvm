@@ -4287,6 +4287,7 @@ def apply_se_ops(
     ) -> MaterializeResult[IRNode]:
         nonlocal body, supplements, applied_op_count, _se_op_applied
         body = before_body
+        before_supplements = tuple(supplements)
         _se_op_applied = False
 
         # §2.9 per-op mutation-boundary observation is RETIRED from the
@@ -4693,6 +4694,52 @@ def apply_se_ops(
             )
 
         _dispatch()
+
+        # A resolved body operation can rebuild a fresh path whose content is
+        # byte-identical to the live tree.  ``core.apply_seam.apply_op``
+        # normalizes that equal state back to the exact input identity, so the
+        # conservation wrapper cannot recover the attempted write from the
+        # seam's ``applied`` bit.  Classify the no-op here, while the frontend
+        # still owns both typed compartments.  Appendix writes are included in
+        # the check through the supplements snapshot; a genuine appendix write
+        # remains applied even though the IR-node metric cannot see that root.
+        body_changed = bool(
+            diff_ir_paths_identity_pruned(before_body, body)
+        )
+        supplements_changed = tuple(supplements) != before_supplements
+        if _se_op_applied and not body_changed and not supplements_changed:
+            applied_op_count -= 1
+            _se_op_applied = False
+            if adjudications_out is not None:
+                has_skip_adjudication = any(
+                    adjudication.op_id == op.op_id
+                    and adjudication.kind
+                    in {
+                        "se_replay_unsupported_action",
+                        "se_replay_target_not_found",
+                        "se_replay_noop",
+                    }
+                    for adjudication in adjudications_out
+                )
+                if not has_skip_adjudication:
+                    disposition = SE_TOTALIZATION_TABLE.lookup(
+                        StructuralAction.REPLACE, FailureClass.CONTENT_IDENTICAL
+                    )
+                    assert isinstance(disposition, NoopIdempotent)
+                    _append_se_replay_adjudication(
+                        adjudications_out,
+                        kind=disposition.code,
+                        message=(
+                            "Sweden replay resolved the operation but its payload "
+                            "was content-identical to the live state."
+                        ),
+                        op=op,
+                        detail={
+                            "action": op.action,
+                            "target": op.target.leaf_label(),
+                        },
+                    )
+
         # ``applied`` is the explicit per-op landed flag (see the docstring): a
         # body op lands iff ``body is not before_body`` AND a no-change skip
         # (TEXT_REPLACE no-match, REPLACE/INSERT guards) returns ``applied=False``;

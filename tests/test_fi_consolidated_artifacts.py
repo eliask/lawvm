@@ -373,6 +373,10 @@ def test_transparent_store_read_oracle_reuses_selected_pit_within_store() -> Non
 
     assert first == second == payloads[locators[0]]
     assert archive.locator_calls == 1
+    cached_value = next(iter(store._selected_pit_cache.values()))
+    assert cached_value is not None
+    assert cached_value == (locators[0], "20240012")
+    assert isinstance(cached_value[0], str), "selection cache must not retain XML bytes"
 
 
 def test_default_single_statute_locator_uses_per_statute_archive_selection() -> None:

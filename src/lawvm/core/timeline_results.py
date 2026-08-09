@@ -34,6 +34,25 @@ _UNLABELED_IR_NODE_KIND_VALUES = frozenset(
         IRNodeKind.NUM.value,
     }
 )
+_TOMBSTONE_VARIANT_KINDS = frozenset({"permanent", "temporary"})
+_TOMBSTONE_DISPOSITIONS = frozenset({"repeal", "temporary_expiry"})
+
+
+def _require_text(value: object, name: str, *, allow_empty: bool = False) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{name} must be a string")
+    if not allow_empty and not value.strip():
+        raise ValueError(f"{name} must be non-empty")
+    if allow_empty and value and not value.strip():
+        raise ValueError(f"{name} must be empty or non-blank")
+    return value
+
+
+def _require_choice(value: object, allowed: frozenset[str], name: str) -> str:
+    typed_value = _require_text(value, name)
+    if typed_value not in allowed:
+        raise ValueError(f"unsupported {name}: {typed_value!r}")
+    return typed_value
 
 
 def _normalize_timelines(timelines: Mapping[LegalAddress, ProvisionTimeline]) -> Mapping[LegalAddress, ProvisionTimeline]:
@@ -527,25 +546,34 @@ class TombstoneRecord:
     disposition: Literal["repeal", "temporary_expiry"] = "repeal"
 
     def __post_init__(self) -> None:
+        if not isinstance(self.address, LegalAddress):
+            raise TypeError("TombstoneRecord.address must be a LegalAddress")
         if not self.address.path:
             raise ValueError("TombstoneRecord.address must have a non-empty path")
-        if not self.kind:
-            raise ValueError("TombstoneRecord.kind must be non-empty")
+        _require_text(self.kind, "TombstoneRecord.kind")
+        _require_text(self.label, "TombstoneRecord.label", allow_empty=True)
         if not self.label and self.kind not in _UNLABELED_IR_NODE_KIND_VALUES:
             raise ValueError(
                 "TombstoneRecord.label may be empty only for an intrinsically "
                 "unlabeled IR node kind"
             )
-        if not self.source_statute:
-            raise ValueError("TombstoneRecord.source_statute must be non-empty")
-        if self.variant_kind not in {"permanent", "temporary"}:
-            raise ValueError(
-                "TombstoneRecord.variant_kind must be 'permanent' or 'temporary'"
-            )
-        if self.disposition not in {"repeal", "temporary_expiry"}:
-            raise ValueError(
-                "TombstoneRecord.disposition must be 'repeal' or 'temporary_expiry'"
-            )
+        _require_text(self.source_statute, "TombstoneRecord.source_statute")
+        for field_name, value in (
+            ("effective", self.effective),
+            ("enacted", self.enacted),
+            ("op_id", self.op_id),
+        ):
+            _require_text(value, f"TombstoneRecord.{field_name}", allow_empty=True)
+        _require_choice(
+            self.variant_kind,
+            _TOMBSTONE_VARIANT_KINDS,
+            "TombstoneRecord.variant_kind",
+        )
+        _require_choice(
+            self.disposition,
+            _TOMBSTONE_DISPOSITIONS,
+            "TombstoneRecord.disposition",
+        )
 
 
 @dataclass(frozen=True)
