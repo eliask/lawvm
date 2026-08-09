@@ -6,8 +6,10 @@ explicit, witnessed edge.  It deliberately does not infer a family from
 matching titles, amendment-parent indexes, dates, or equal labels.
 
 The comparison helpers are likewise conservative.  An exact address plus an
-equal structural/content hash is an ``unchanged`` observation.  A matching
-hash at a different address is only a ``same_content_candidate``: it is useful
+equal structural/content hash is a same-coordinate content observation.  A
+different payload at the same address is only a same-coordinate observation;
+coordinates do not establish identity across works.  A matching hash at a
+different address is likewise only a ``same_content_candidate``: it is useful
 for finding likely renumbering, but it is not an identity or migration claim.
 Ambiguous and unmatched rows remain in the projection so a viewer cannot turn
 missing evidence into an apparently continuous statute.
@@ -16,6 +18,7 @@ missing evidence into an apparently continuous statute.
 from __future__ import annotations
 
 import datetime as dt
+import difflib
 import hashlib
 from collections import defaultdict
 from dataclasses import dataclass
@@ -27,18 +30,70 @@ class FamilyValidationError(ValueError):
     """An explicit family descriptor is structurally unsafe to project."""
 
 
-class FamilyMatchStatus(StrEnum):
-    """Closed status vocabulary for one cross-major node comparison."""
+class FamilyTransitionEffect(StrEnum):
+    """A separately scoped effect supported by a witnessed work transition."""
 
-    UNCHANGED = "unchanged"
-    UNCHANGED_TEXT = "unchanged_text"
-    CHANGED = "changed"
+    WORK_COMMENCEMENT = "work_commencement"
+    WORK_REPEAL = "work_repeal"
+    PARTIAL_REPEAL = "partial_repeal"
+    REFERENCE_SUBSTITUTION = "reference_substitution"
+    SAVINGS_RULE = "savings_rule"
+    LEGACY_EFFECT_CONVERSION = "legacy_effect_conversion"
+
+
+@dataclass(frozen=True, slots=True)
+class FamilyTransitionEffectEvidence:
+    """One separately witnessed effect on a work-transition boundary.
+
+    The evidence is a projection carrier: it explains why an edge advertises
+    an effect, but it never authorizes replay or synthesizes provision-level
+    mutations.  ``scope`` and ``source_locator`` keep saved/legacy effects
+    distinguishable from a general work lifecycle event.
+    """
+
+    effect: FamilyTransitionEffect
+    witness_id: str
+    witness_text: str
+    rule_id: str
+    source_locator: str = ""
+    scope: str = ""
+    effective_until: dt.date | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.effect, FamilyTransitionEffect):
+            raise FamilyValidationError("effect evidence must use FamilyTransitionEffect values")
+        for field_name in ("witness_id", "witness_text", "rule_id"):
+            value = getattr(self, field_name)
+            if not isinstance(value, str) or not value.strip():
+                raise FamilyValidationError(f"effect evidence {field_name} must be non-empty")
+        for field_name in ("source_locator", "scope"):
+            if not isinstance(getattr(self, field_name), str):
+                raise FamilyValidationError(f"effect evidence {field_name} must be text")
+        if self.effective_until is not None and not isinstance(self.effective_until, dt.date):
+            raise FamilyValidationError("effect evidence effective_until must be a date or None")
+
+
+class FamilyMatchStatus(StrEnum):
+    """Closed vocabulary for one cross-work comparison observation."""
+
+    SAME_COORDINATE_EQUAL_CONTENT = "same_coordinate_equal_content"
+    SAME_COORDINATE_EQUAL_TEXT = "same_coordinate_equal_text"
+    SAME_COORDINATE_DIFFERENT_CONTENT = "same_coordinate_different_content"
+    CONFLICTING_EVIDENCE = "conflicting_evidence"
     SAME_CONTENT_CANDIDATE = "same_content_candidate"
     SAME_TEXT_CANDIDATE = "same_text_candidate"
     AMBIGUOUS_CONTENT = "ambiguous_content"
     AMBIGUOUS_TEXT = "ambiguous_text"
-    UNMATCHED_PREDECESSOR = "unmatched_predecessor"
-    UNMATCHED_SUCCESSOR = "unmatched_successor"
+    UNMAPPED_PREDECESSOR = "unmapped_predecessor"
+    UNMAPPED_SUCCESSOR = "unmapped_successor"
+
+    # Compatibility names for early callers. Their values intentionally use
+    # the truthful public vocabulary rather than emitting legacy semantics.
+    UNCHANGED = SAME_COORDINATE_EQUAL_CONTENT
+    UNCHANGED_TEXT = SAME_COORDINATE_EQUAL_TEXT
+    SAME_ADDRESS_CANDIDATE = SAME_COORDINATE_DIFFERENT_CONTENT
+    UNMATCHED_PREDECESSOR = UNMAPPED_PREDECESSOR
+    UNMATCHED_SUCCESSOR = UNMAPPED_SUCCESSOR
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +127,8 @@ class StatuteFamilyEdge:
     witness_id: str
     witness_text: str
     rule_id: str
+    effects: tuple[FamilyTransitionEffect, ...] = ()
+    effect_evidence: tuple[FamilyTransitionEffectEvidence, ...] = ()
 
     def __post_init__(self) -> None:
         for field_name in (
@@ -88,6 +145,28 @@ class StatuteFamilyEdge:
             raise FamilyValidationError("a family edge cannot point a work to itself")
         if not isinstance(self.effective_from, dt.date):
             raise FamilyValidationError("edge effective_from must be a date")
+        if not isinstance(self.effects, tuple):
+            raise FamilyValidationError("edge effects must be a tuple")
+        if any(not isinstance(effect, FamilyTransitionEffect) for effect in self.effects):
+            raise FamilyValidationError("edge effects must use FamilyTransitionEffect values")
+        if not isinstance(self.effect_evidence, tuple):
+            raise FamilyValidationError("edge effect_evidence must be a tuple")
+        if any(not isinstance(row, FamilyTransitionEffectEvidence) for row in self.effect_evidence):
+            raise FamilyValidationError("edge effect_evidence has an invalid row")
+        if any(row.effect not in self.effects for row in self.effect_evidence):
+            raise FamilyValidationError("effect evidence must be declared in edge effects")
+
+    @property
+    def ends_predecessor_work(self) -> bool:
+        """Whether this edge carries a witnessed general work-end effect."""
+
+        return bool(
+            {
+                FamilyTransitionEffect.WORK_REPEAL,
+                FamilyTransitionEffect.PARTIAL_REPEAL,
+            }
+            & set(self.effects)
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,14 +297,55 @@ class FamilyMatch:
     successor_text: str | None = None
 
 
-EXACT_HASH_RULE_ID = "core.statute_family.exact_address_content_hash_v1"
-EXACT_TEXT_RULE_ID = "core.statute_family.exact_address_text_hash_v1"
-EXACT_CHANGED_RULE_ID = "core.statute_family.exact_address_changed_v1"
+@dataclass(frozen=True, slots=True)
+class CrossWorkCorrespondence:
+    """A ranked text correspondence observation, never a legal mapping.
+
+    These rows are deliberately separate from :class:`FamilyMatch`: a useful
+    old↔new text resemblance may cross addresses, split/merge units, or have
+    no legal continuity at all.  Consumers may use it to inspect a diff, but
+    it carries no replay or identity authority.
+    """
+
+    predecessor_address: str
+    successor_address: str
+    score: float
+    text_similarity: float
+    token_overlap: float
+    rule_id: str
+    evidence: str
+    predecessor_text: str
+    successor_text: str
+    rank: int
+
+    def __post_init__(self) -> None:
+        for field_name in ("predecessor_address", "successor_address", "rule_id", "evidence"):
+            value = getattr(self, field_name)
+            if not isinstance(value, str) or not value.strip():
+                raise FamilyValidationError(f"correspondence {field_name} must be non-empty")
+        for field_name in ("predecessor_text", "successor_text"):
+            if not isinstance(getattr(self, field_name), str):
+                raise FamilyValidationError(f"correspondence {field_name} must be text")
+        for field_name in ("score", "text_similarity", "token_overlap"):
+            value = getattr(self, field_name)
+            if not isinstance(value, float) or not 0.0 <= value <= 1.0:
+                raise FamilyValidationError(f"correspondence {field_name} must be in [0, 1]")
+        if not isinstance(self.rank, int) or self.rank < 1:
+            raise FamilyValidationError("correspondence rank must be positive")
+
+
+EXACT_HASH_RULE_ID = "core.statute_family.same_coordinate_content_hash_v2"
+EXACT_TEXT_RULE_ID = "core.statute_family.same_coordinate_text_hash_v2"
+CONFLICTING_EVIDENCE_RULE_ID = "core.statute_family.conflicting_hash_evidence_v1"
+SAME_COORDINATE_DIFFERENT_RULE_ID = "core.statute_family.same_coordinate_different_content_v1"
+# Kept as a Python import alias; it no longer appears in emitted statuses.
+SAME_ADDRESS_CANDIDATE_RULE_ID = SAME_COORDINATE_DIFFERENT_RULE_ID
 CONTENT_CANDIDATE_RULE_ID = "core.statute_family.unique_content_hash_candidate_v1"
 TEXT_CANDIDATE_RULE_ID = "core.statute_family.unique_text_hash_candidate_v1"
 AMBIGUOUS_CONTENT_RULE_ID = "core.statute_family.ambiguous_content_hash_v1"
 AMBIGUOUS_TEXT_RULE_ID = "core.statute_family.ambiguous_text_hash_v1"
 UNMATCHED_RULE_ID = "core.statute_family.unmatched_address_v1"
+TEXT_CORRESPONDENCE_RULE_ID = "core.statute_family.text_correspondence_candidate_v1"
 
 
 def text_hash(text: str) -> str:
@@ -249,6 +369,7 @@ def compare_segment_nodes(
     matches: list[FamilyMatch] = []
     unmatched_pred: list[NodeSnapshot] = []
     unmatched_succ: list[NodeSnapshot] = []
+    same_address_pairs: dict[str, tuple[NodeSnapshot, NodeSnapshot]] = {}
 
     for address in sorted(set(pred_by_addr) | set(succ_by_addr)):
         left = pred_by_addr.get(address)
@@ -261,12 +382,34 @@ def compare_segment_nodes(
         if right is None:
             unmatched_pred.append(left)
             continue
-        if left.content_hash == right.content_hash:
+        if (
+            left.content_hash == right.content_hash
+            and left.text_hash
+            and right.text_hash
+            and left.text_hash != right.text_hash
+        ):
             matches.append(
                 FamilyMatch(
                     address,
                     address,
-                    FamilyMatchStatus.UNCHANGED,
+                    FamilyMatchStatus.CONFLICTING_EVIDENCE,
+                    CONFLICTING_EVIDENCE_RULE_ID,
+                    "equal structural content hash conflicts with unequal normalized text hashes",
+                    (address,),
+                    left.content_hash,
+                    right.content_hash,
+                    left.text_hash,
+                    right.text_hash,
+                    left.text,
+                    right.text,
+                )
+            )
+        elif left.content_hash == right.content_hash:
+            matches.append(
+                FamilyMatch(
+                    address,
+                    address,
+                    FamilyMatchStatus.SAME_COORDINATE_EQUAL_CONTENT,
                     EXACT_HASH_RULE_ID,
                     "exact address and equal structural content hash",
                     predecessor_content_hash=left.content_hash,
@@ -282,7 +425,7 @@ def compare_segment_nodes(
                 FamilyMatch(
                     address,
                     address,
-                    FamilyMatchStatus.UNCHANGED_TEXT,
+                    FamilyMatchStatus.SAME_COORDINATE_EQUAL_TEXT,
                     EXACT_TEXT_RULE_ID,
                     "exact address and equal normalized text hash; structure/metadata differs",
                     predecessor_content_hash=left.content_hash,
@@ -294,21 +437,12 @@ def compare_segment_nodes(
                 )
             )
         else:
-            matches.append(
-                FamilyMatch(
-                    address,
-                    address,
-                    FamilyMatchStatus.CHANGED,
-                    EXACT_CHANGED_RULE_ID,
-                    "exact address exists in both segments but content differs",
-                    predecessor_content_hash=left.content_hash,
-                    successor_content_hash=right.content_hash,
-                    predecessor_text_hash=left.text_hash,
-                    successor_text_hash=right.text_hash,
-                    predecessor_text=left.text,
-                    successor_text=right.text,
-                )
-            )
+            # Equal coordinates in different works are not provision identity.
+            # Keep both nodes available for stronger cross-address content/text
+            # matching before retaining the coordinate as a weak candidate.
+            same_address_pairs[address] = (left, right)
+            unmatched_pred.append(left)
+            unmatched_succ.append(right)
 
     content_candidates: dict[str, list[NodeSnapshot]] = defaultdict(list)
     predecessor_content_candidates: dict[str, list[NodeSnapshot]] = defaultdict(list)
@@ -432,11 +566,37 @@ def compare_segment_nodes(
                 )
             )
         else:
+            same_address = same_address_pairs.get(left.address)
+            if (
+                same_address is not None
+                and same_address[1].address not in consumed_successors
+                and same_address[1].address not in content_ambiguity_successors
+                and same_address[1].address not in text_ambiguity_successors
+            ):
+                right = same_address[1]
+                consumed_successors.add(right.address)
+                matches.append(
+                    FamilyMatch(
+                        left.address,
+                        right.address,
+                    FamilyMatchStatus.SAME_COORDINATE_DIFFERENT_CONTENT,
+                    SAME_COORDINATE_DIFFERENT_RULE_ID,
+                    "equal coordinate in separate works; content differs and identity is not asserted",
+                        (right.address,),
+                        left.content_hash,
+                        right.content_hash,
+                        left.text_hash,
+                        right.text_hash,
+                        left.text,
+                        right.text,
+                    )
+                )
+                continue
             matches.append(
                 FamilyMatch(
                     left.address,
                     None,
-                    FamilyMatchStatus.UNMATCHED_PREDECESSOR,
+                    FamilyMatchStatus.UNMAPPED_PREDECESSOR,
                     UNMATCHED_RULE_ID,
                     "no unique content/text match in successor baseline",
                     predecessor_content_hash=left.content_hash,
@@ -456,7 +616,7 @@ def compare_segment_nodes(
             FamilyMatch(
                 None,
                 right.address,
-                FamilyMatchStatus.UNMATCHED_SUCCESSOR,
+                FamilyMatchStatus.UNMAPPED_SUCCESSOR,
                 UNMATCHED_RULE_ID,
                 "no predecessor address or unique content/text match",
                 successor_content_hash=right.content_hash,
@@ -473,6 +633,110 @@ def compare_segment_nodes(
     )
 
 
+def rank_cross_work_correspondence(
+    predecessor: Iterable[NodeSnapshot],
+    successor: Iterable[NodeSnapshot],
+    *,
+    max_per_predecessor: int = 3,
+    minimum_score: float = 0.18,
+) -> tuple[CrossWorkCorrespondence, ...]:
+    """Rank likely old↔new text counterparts for human inspection.
+
+    This is a bounded, deterministic observation lane.  It uses only textual
+    similarity and a lexical overlap index to avoid an O(N²) corpus scan, and
+    it never upgrades a row to a mapping, migration, repeal, or replay op.
+    Exact structural/text matches are left to ``compare_segment_nodes`` so the
+    two projections do not duplicate their conservative evidence rows.
+    """
+
+    if not isinstance(max_per_predecessor, int) or max_per_predecessor < 1:
+        raise FamilyValidationError("max_per_predecessor must be positive")
+    if not isinstance(minimum_score, float) or not 0.0 <= minimum_score <= 1.0:
+        raise FamilyValidationError("minimum_score must be in [0, 1]")
+    left = _index_nodes(predecessor, "predecessor")
+    right = _index_nodes(successor, "successor")
+    right_tokens = {address: _text_tokens(node.text) for address, node in right.items()}
+    token_index: dict[str, set[str]] = defaultdict(set)
+    for address, tokens in right_tokens.items():
+        for token in tokens:
+            token_index[token].add(address)
+    rows: list[CrossWorkCorrespondence] = []
+    for left_address in sorted(left):
+        left_node = left[left_address]
+        if not left_node.text or not left_node.text.strip():
+            continue
+        left_tokens = _text_tokens(left_node.text)
+        candidate_addresses: set[str] = set()
+        for token in left_tokens:
+            candidate_addresses.update(token_index.get(token, ()))
+        # A same-coordinate pair is useful even when a short changed clause
+        # shares no lexical token with its replacement.
+        if left_address in right:
+            candidate_addresses.add(left_address)
+        scored: list[tuple[float, str, float, float]] = []
+        for right_address in sorted(candidate_addresses):
+            right_node = right[right_address]
+            if not right_node.text or not right_node.text.strip():
+                continue
+            if (
+                left_node.content_hash == right_node.content_hash
+                or left_node.text_hash and right_node.text_hash and left_node.text_hash == right_node.text_hash
+            ):
+                continue
+            right_token_set = right_tokens[right_address]
+            union = left_tokens | right_token_set
+            overlap = len(left_tokens & right_token_set) / len(union) if union else 0.0
+            normalized_left = " ".join(left_node.text.casefold().split())
+            normalized_right = " ".join(right_node.text.casefold().split())
+            similarity = difflib.SequenceMatcher(
+                None, normalized_left[:12000], normalized_right[:12000], autojunk=False
+            ).ratio()
+            score = 0.75 * similarity + 0.25 * overlap
+            if score >= minimum_score:
+                scored.append((score, right_address, similarity, overlap))
+        scored.sort(key=lambda item: (-item[0], item[1]))
+        for rank, (score, right_address, similarity, overlap) in enumerate(
+            scored[:max_per_predecessor], 1
+        ):
+            rows.append(
+                CrossWorkCorrespondence(
+                    predecessor_address=left_address,
+                    successor_address=right_address,
+                    score=float(score),
+                    text_similarity=float(similarity),
+                    token_overlap=float(overlap),
+                    rule_id=TEXT_CORRESPONDENCE_RULE_ID,
+                    evidence=(
+                        "deterministic normalized-text similarity candidate; "
+                        "no cross-work identity or legal mapping asserted"
+                    ),
+                    predecessor_text=left_node.text,
+                    successor_text=right[right_address].text or "",
+                    rank=rank,
+                )
+            )
+    return tuple(
+        sorted(
+            rows,
+            key=lambda row: (
+                row.predecessor_address,
+                row.rank,
+                row.successor_address,
+            ),
+        )
+    )
+
+
+def _text_tokens(text: str | None) -> set[str]:
+    if not text:
+        return set()
+    return {
+        token.strip(".,;:!?()[]{}«»\"'“”–—")
+        for token in text.casefold().split()
+        if len(token.strip(".,;:!?()[]{}«»\"'“”–—")) >= 3
+    }
+
+
 def _index_nodes(nodes: Iterable[NodeSnapshot], side: str) -> dict[str, NodeSnapshot]:
     indexed: dict[str, NodeSnapshot] = {}
     for node in nodes:
@@ -486,18 +750,24 @@ __all__ = [
     "AMBIGUOUS_CONTENT_RULE_ID",
     "AMBIGUOUS_TEXT_RULE_ID",
     "CONTENT_CANDIDATE_RULE_ID",
-    "EXACT_CHANGED_RULE_ID",
+    "CONFLICTING_EVIDENCE_RULE_ID",
     "EXACT_HASH_RULE_ID",
     "EXACT_TEXT_RULE_ID",
+    "SAME_ADDRESS_CANDIDATE_RULE_ID",
     "FamilyMatch",
     "FamilyMatchStatus",
+    "CrossWorkCorrespondence",
+    "FamilyTransitionEffect",
+    "FamilyTransitionEffectEvidence",
     "FamilyValidationError",
     "NodeSnapshot",
     "StatuteFamily",
     "StatuteFamilyEdge",
     "StatuteFamilySegment",
     "TEXT_CANDIDATE_RULE_ID",
+    "TEXT_CORRESPONDENCE_RULE_ID",
     "UNMATCHED_RULE_ID",
     "compare_segment_nodes",
+    "rank_cross_work_correspondence",
     "text_hash",
 ]

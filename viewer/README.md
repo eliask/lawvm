@@ -194,13 +194,19 @@ Cross-origin access is disabled by default in `lawvm-api`; repeat
 `--cors-origin` for each trusted viewer origin. A same-origin reverse proxy does
 not need that option.
 
-### Statute families and major-version boundaries
+Manifest entries may declare exact alternate identifiers with an `aliases`
+array. Aliases are representation adapters only: selectors and rewritten
+permalinks use the canonical `statute_id`. Duplicate canonical IDs, an alias
+claimed by two entries, or an alias colliding with another canonical ID rejects
+the manifest with a named diagnostic; array order never selects an owner.
+
+### Statute families and replacement-act boundaries
 
 The viewer can place independently certified acts on one explicit
-**major-version rail**. This is navigation and comparison metadata, not a
+**successor-family rail**. This is navigation and comparison metadata, not a
 merged replay: switching a segment opens that act's own transition database and
-keeps its checkpoint verification separate. A vertical amber marker on the
-time bar means “new major version”; ordinary amendment dates remain the thin
+keeps its checkpoint verification separate. An amber diamond on the time bar
+means “a separately enacted replacement act begins”; ordinary amendment dates remain the thin
 blue ticks. The compact family axis places every segment's declared change
 dates at their real positions on one unbroken scale; clicking a tick switches
 to that segment and date. The detailed scrubber below remains the selected
@@ -244,15 +250,97 @@ The sidecar keeps each boundary’s comparison once in the top-level
 `comparisons[].matches` table; the viewer joins it to the boundary by the two
 work IDs (older nested-row descriptors are still read for compatibility).
 
-The **Compare** mode shows the cross-major baseline comparison next to the
-ordinary within-act date comparison. Exact address plus equal certified content
-hash is labelled “unchanged with evidence”. Equal content at a different
-address remains a candidate (possible renumber/move), duplicate matches remain
-ambiguous, and unmatched provisions remain inserted/removed rows. A candidate
-never becomes identity continuity in the browser. Changed, inserted, and
-removed rows carry text in the sidecar and therefore get the same word-level or
-wholesale diff rendering as ordinary timeline comparisons; unchanged rows stay
-hash-only to keep the sidecar compact.
+The **Compare** mode shows identity-neutral observations across the act
+boundary next to the ordinary within-act date comparison. Equal address plus
+equal certified content hash is labelled “same content at the same address”; it
+is not called unchanged and does not establish provision identity. Equal
+content at a different address remains a possible-counterpart candidate,
+duplicate matches remain ambiguous, and directional unmatched rows say only
+that no counterpart was found in the other snapshot. They never become
+insertions, removals, or repeals. Same-address different text is shown in
+neutral predecessor/successor columns. The optional
+`family_correspondence_candidates` projection also ranks deterministic
+text-similarity candidates across addresses and shows a neutral before/after
+diff for inspection. These are review aids only: they never establish identity
+or a legal cross-work mapping. Only an explicit witnessed cross-work mapping
+may produce a mapped-change diff.
+
+A storage-efficient family may instead use one `statute-family-graph.v1`
+SQLite artifact. The manifest declares its exact segment identities; the
+viewer projects them as normal statute choices that share the same artifact:
+
+```sh
+uv run lawvm export-statute-family-db \
+  --family-id fi:example-family \
+  --segment OLD/ID=data/old.db \
+  --segment NEW/ID=data/new.db \
+  --successor-edges data/reviewed-successors.jsonl \
+  --out data/example-family.db
+```
+
+```json
+{
+  "statutes": [{
+    "schema": "statute-family-graph.v1",
+    "statute_id": "fi:example-family",
+    "default_segment_id": "old",
+    "family_db": "data/example-family.db",
+    "aliases": ["example-family"],
+    "lang": "fi", "jurisdiction": "fi",
+    "segments": [
+      {"segment_id":"old", "work_id":"OLD/ID", "title":"Old act"},
+      {"segment_id":"new", "work_id":"NEW/ID", "title":"New act",
+       "aliases":["ID/NEW"]}
+    ]
+  }]
+}
+```
+
+The artifact is downloaded and opened once. Timeline-point activation then
+rehydrates the selected segment from its namespaced `segment_*` tables without
+a network request or SQLite reopen. `family_timeline_points.axis_ordinal`
+supplies one normal continuous timeline; accepted boundaries are marked as
+replacement-act handovers on that bar, without a second family rail. Checkpoint points
+still fold and verify against the active segment checkpoint. An explicit origin
+point renders `segment_initial_state` against an empty act-local predecessor,
+labels the original act as wholly added, and checks it against the exported
+origin hash. If an identical first checkpoint already provides the dated state,
+the navigation projection keeps one origin point with the checkpoint as its
+verification witness, so the original act is still shown as wholly added. A
+boundary closes the predecessor only when its explicit `effects` include a
+typed `work_repeal`/`partial_repeal`; the UI displays calendar-inclusive ranges
+(for example `2018-12-15–2021-07-19`).
+Legacy JSON sidecars and separate per-act databases remain supported.
+
+### Export the Finnish viewer corpus
+
+The reproducible corpus command exports one certified SQLite graph per work and
+expression and writes a complete searchable manifest. Finnish (`fi`) entries
+use the raw work id; Swedish-expression (`sv`) entries use a language-qualified
+selector such as `2018/859~sv`, with `2018/859@sv` and `2018/859:sv` aliases.
+Successful exports carry their byte size and SHA-256; failed jobs remain in
+`failures[]` instead of being silently omitted.
+
+```sh
+# All FI source works + the witnessed FI→SV parallel universe where available.
+uv run lawvm export-fi-viewer-corpus \
+  --out-dir viewer/data \
+  --manifest viewer/statute-timeline-manifest-fi-all.json \
+  --skip-existing
+
+# A bounded bilingual run (useful before a full corpus export).
+uv run lawvm export-fi-viewer-corpus --scope sv-bench --limit 25 \
+  --out-dir viewer/data --manifest viewer/statute-timeline-manifest-fi-sv.json
+```
+
+`--work-list` accepts a newline file, a CSV with `sid`/`statute_id`/`work_id`,
+or a JSON array (or `{ "statutes": [...] }`). Use `--dry-run` to enumerate
+without writing and `--fail-on-error` to make a batch fail after writing its
+accounting manifest. `exported_count` counts newly written artifacts;
+`reused_count`/`skipped_count` counts only validated `--skip-existing` artifacts;
+invalid existing files are failures, never both. The timeline picker is a
+free-text search over ids, titles, work ids, and aliases, so the resulting large
+manifest does not require a long native dropdown.
 
 The UK sample is five heavily-amended, well-replaying acts (Road Traffic Act
 1988, Police Act 1997, Education Act 2002, New Roads and Street Works Act 1991,

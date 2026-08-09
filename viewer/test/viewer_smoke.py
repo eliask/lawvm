@@ -186,17 +186,27 @@ with sync_playwright() as p:
           witness_text: 'explicit synthetic successor witness', rule_id: 'smoke.successor',
           comparison: {rows: [
             {predecessor_address: 'section:1', successor_address: 'section:1',
-             status: 'unchanged', evidence: {rule_id: 'same.hash', mapping_rule_id: 'same.address',
+             status: 'unchanged', evidence: {rule_id: 'same.hash', identity_status: 'unmapped_across_works',
              basis: 'canonical_content_hash_equal', predecessor_hash: 'abc', successor_hash: 'abc'}},
             {predecessor_address: 'section:2', successor_address: 'section:9',
              status: 'unchanged', evidence: {rule_id: 'bad.claim', identity_status: 'unmapped_across_works',
-             basis: 'canonical_content_hash_equal', predecessor_hash: 'def', successor_hash: 'def'}},
+             basis: 'unwitnessed_equal_claim', predecessor_hash: 'def', successor_hash: 'different'}},
             {predecessor_address: 'section:3', successor_address: 'section:3',
              status: 'changed', predecessor_text: 'old provision text', successor_text: 'new provision text',
-             evidence: {rule_id: 'same.address.changed', mapping_rule_id: 'same.address', basis: 'exact_address_comparison'}},
+             evidence: {rule_id: 'same.address.changed', identity_status: 'unmapped_across_works', basis: 'exact_address_comparison'}},
             {predecessor_address: 'section:4', successor_address: null,
              status: 'ambiguous', candidate_addresses: ['section:4a', 'section:4b'],
              evidence: {rule_id: 'ambiguous.content', basis: 'residual'}},
+            {predecessor_address: 'section:5', successor_address: 'section:8',
+             status: 'changed', predecessor_text: 'mapped old text', successor_text: 'mapped new text',
+             evidence: {rule_id: 'mapped.changed', mapping_rule_id: 'explicit.crosswalk',
+             witness_id: 'crosswalk:witness', identity_status: 'mapped_across_works', basis: 'crosswalk'}},
+            {predecessor_address: 'section:6', successor_address: null,
+             status: 'unmapped_predecessor', predecessor_text: 'old-only observation',
+             evidence: {rule_id: 'unmapped', basis: 'residual'}},
+            {predecessor_address: null, successor_address: 'section:10',
+             status: 'unmapped_successor', successor_text: 'new-only observation',
+             evidence: {rule_id: 'unmapped', basis: 'residual'}},
           ]},
         }],
       });
@@ -214,20 +224,26 @@ with sync_playwright() as p:
         majorRail: rail.includes('family-boundary accepted'),
         combinedAxis: rail.includes('family-axis-tick') && rail.includes('family-axis-major'),
         majorAxis: axis.includes('ta-major'),
-        unchanged: host.querySelectorAll('.family-status-unchanged').length,
+        sameContent: host.querySelectorAll('.family-status-same_content').length,
+        sameAddressDifferent: host.querySelectorAll('.family-status-same_address_different').length,
         candidates: host.querySelectorAll('.family-status-candidate').length,
         ambiguous: host.querySelectorAll('.family-status-ambiguous').length,
-        changedDiff: host.querySelectorAll('.family-status-changed .diff-unified, .family-status-changed .diff-stack').length,
+        mappedDiff: host.querySelectorAll('.family-status-mapped_different .diff-unified, .family-status-mapped_different .diff-stack').length,
+        unmapped: host.querySelectorAll('.family-status-unmapped_predecessor, .family-status-unmapped_successor').length,
+        falseLifecycle: host.querySelectorAll('.family-status-inserted, .family-status-removed').length,
       };
     }""")
     check("family artifact normalizes explicit successor boundary", family_probe["normalized"], str(family_probe))
     check("family rail marks accepted major version", family_probe["majorRail"], str(family_probe))
     check("family rail has one continuous cross-segment axis", family_probe["combinedAxis"], str(family_probe))
     check("time axis distinguishes major version", family_probe["majorAxis"], str(family_probe))
-    check("cross-major unchanged requires exact-address evidence", family_probe["unchanged"] == 1, str(family_probe))
+    check("equal cross-act content stays an identity-neutral observation", family_probe["sameContent"] == 1, str(family_probe))
+    check("same cross-act address with different text is not a changed counterpart", family_probe["sameAddressDifferent"] == 1, str(family_probe))
     check("cross-address unchanged claim remains candidate", family_probe["candidates"] == 1, str(family_probe))
     check("cross-major ambiguity remains visible", family_probe["ambiguous"] == 1, str(family_probe))
-    check("cross-major changed text renders a diff", family_probe["changedDiff"] == 1, str(family_probe))
+    check("only explicitly mapped cross-act text renders a change diff", family_probe["mappedDiff"] == 1, str(family_probe))
+    check("directional unmatched observations stay visible", family_probe["unmapped"] == 2, str(family_probe))
+    check("cross-act observations never use insertion or removal lifecycle classes", family_probe["falseLifecycle"] == 0, str(family_probe))
 
     # A path-referenced statute-family.v1 sidecar goes through the complete
     # manifest/bootstrap/load path. Switching its rail opens the other act's
@@ -246,30 +262,89 @@ with sync_playwright() as p:
           selected_family_statute == "423/2003", selected_family_statute)
     family_page.close()
 
-    # The checked-in manifest also carries the real promoted Finlex successor
-    # chain.  Exercise the generated databases and sidecar, not just the
-    # synthetic normalizer fixture above: both segments must verify
-    # independently, the accepted boundary must draw one major marker, and
-    # the exported comparison rows must reach Compare mode.
-    page.select_option("#statute-select", "592/1991")
+    # The checked-in manifest also carries the real single-DB successor graph.
+    # Both segment folds share one opened SQLite object and one normal global
+    # timeline; the JSON-sidecar smoke above retains the legacy rail contract.
+    page.evaluate("loadStatute('1991/592')")
     page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
-    check("real predecessor act loads + verifies",
+    check("family manifest alias resolves to canonical predecessor",
           page.locator("#statute-select").input_value() == "592/1991")
-    check("real family draws accepted major marker",
-          page.locator(".family-boundary.accepted").count() == 1)
-    check("real family draws continuous major axis",
-          page.locator(".family-axis .family-axis-major").count() == 1)
+    family_db_probe = page.evaluate(
+        "(() => { window.__familyDbSmoke = db; return {points: familyGraphTimelinePoints.length}; })()")
+    check("family graph uses one normal timeline and no second rail",
+          page.locator("#timeaxis .ta-major").count() == 1
+          and page.locator("#family-rail").count() == 0)
+    check("family graph exposes all global points",
+          family_db_probe["points"] > len(page.evaluate("changeDates")), str(family_db_probe))
+    scrubber_row_probe = page.evaluate("""() => {
+      const row = document.querySelector('.scrubber-row');
+      const children = [...row.children].filter(el => getComputedStyle(el).display !== 'none');
+      const tops = children.map(el => Math.round(el.getBoundingClientRect().top));
+      return {height: Math.round(row.getBoundingClientRect().height), tops};
+    }""")
+    check("desktop scrubber metadata stays on one compact line",
+          scrubber_row_probe["height"] < 40
+          and max(scrubber_row_probe["tops"]) - min(scrubber_row_probe["tops"]) < 12,
+          str(scrubber_row_probe))
     page.click(".mode-btn[data-mode='compare']")
     page.wait_for_timeout(500)
     real_comparison_rows = page.locator("#family-compare-results .family-comparison-row").count()
     check("real family comparison reaches viewer", real_comparison_rows > 700,
           f"{real_comparison_rows} rows")
-    check("real family comparison renders text diffs",
-          page.locator("#family-compare-results .family-row-diff").count() > 0)
-    page.locator(".family-segment[data-family-statute='859/2018']").click()
+    check("real family comparison renders neutral predecessor/successor text",
+          page.locator("#family-compare-results .family-row-texts").count() > 0
+          and page.locator("#family-compare-results .family-row-diff").count() == 0)
+    page.click(".mode-btn[data-mode='law']")
+    page.evaluate("""() => activateFamilyGraphPoint(
+      familyGraphTimelinePoints.find(p => p.statute_id === '859/2018'
+        && (p.kind === 'checkpoint' || p.kind === 'origin'))
+    )""")
     page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
-    check("real successor act switches + verifies",
+    check("real successor point switches + verifies without reopening DB",
           page.locator("#statute-select").input_value() == "859/2018")
+    check("family segment switch preserves SQLite object",
+          page.evaluate("db === window.__familyDbSmoke"))
+    origin_probe = page.evaluate("""async () => {
+      const origin = familyGraphTimelinePoints.find(
+        p => p.statute_id === '859/2018' && p.kind === 'origin');
+      await activateFamilyGraphPoint(origin);
+      const labels = [...document.querySelectorAll('#doc .node-label, #doc .pblock-num')]
+        .map(el => (el.textContent || '').trim()).filter(Boolean);
+      return {origin: familyOriginPoint && familyOriginPoint.point_id,
+              added: changedAddrs.size,
+              labels: labels.slice(0, 5), live: curLive.size,
+              previous: prevLive.size,
+              handover: document.querySelectorAll('.family-handover').length,
+              hash: curTreeHash, expected: origin.tree_hash};
+    }""")
+    check("family successor origin is a clean all-added act origin",
+          origin_probe["origin"] and origin_probe["added"] == origin_probe["live"]
+          and origin_probe["previous"] == 0,
+          str(origin_probe))
+    check("successor origin explains the cross-act handover",
+          origin_probe["handover"] == 1, str(origin_probe))
+    check("handover lists separately witnessed transition effects",
+          page.locator(".family-handover .family-boundary-effects").count() == 1
+          and page.locator(".family-handover .family-boundary-effect-evidence details").count() >= 6)
+    check("family successor origin keeps section labels",
+          bool(origin_probe["labels"]), str(origin_probe))
+    check("family origin verifies exported baseline hash",
+          origin_probe["hash"] == origin_probe["expected"], str(origin_probe))
+    page.evaluate("""async () => {
+      const predecessorLast = [...familyGraphTimelinePoints]
+        .filter(p => p.statute_id === '592/1991' && p.kind === 'checkpoint')
+        .sort((a, b) => a.axis_ordinal - b.axis_ordinal).at(-1);
+      await activateFamilyGraphPoint(predecessorLast);
+      document.activeElement && document.activeElement.blur && document.activeElement.blur();
+    }""")
+    predecessor_validity = page.locator("#validity").inner_text()
+    check("witnessed successor boundary closes predecessor validity interval",
+          "2018-08-15" in predecessor_validity and "2018-12-15" in predecessor_validity,
+          predecessor_validity)
+    page.keyboard.press("ArrowRight")
+    page.wait_for_timeout(700)
+    check("arrow navigation crosses the major successor boundary",
+          page.evaluate("Boolean(familyOriginPoint && familyOriginPoint.boundary_id)"))
     page.select_option("#statute-select", "301/2004")
     page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
 
@@ -740,6 +815,10 @@ with sync_playwright() as p:
     chap15.scroll_into_view_if_needed()
     chap15.click()
     page.wait_for_selector(".inline-history", timeout=10000)
+    baseline_diff = page.locator(".inline-history .change.baseline details.diff summary")
+    if baseline_diff.count():
+        baseline_diff.first.click()
+        page.wait_for_timeout(120)
     n_diff_sections = page.locator(".inline-history .diff-box .dp-node.kind-section").count()
     check("inserted chapter history keeps section structure",
           n_diff_sections >= 2,
@@ -877,24 +956,27 @@ with sync_playwright() as p:
         page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
         check(f"statute {sid} loads + verifies", True)
 
-    # 527/2014 has a zero-delta checkpoint at 2028-05-01, then a fixed-term
-    # expiry on 2029-01-01. Surface both honestly in the primary law view.
+    # 527/2014 has a certified replacement at 2028-05-01, then a fixed-term
+    # expiry on 2033-01-01. Surface both explicitly in the primary law view.
     page.select_option("#statute-select", "527/2014")
     page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
     page.select_option("#date-jump", label="2028-05-01")
     page.wait_for_timeout(700)
-    zero_delta_meta = page.text_content("#date-meta") or ""
-    check("zero-delta checkpoint is labelled", "ei näkyviä tekstimuutoksia" in zero_delta_meta,
-          zero_delta_meta)
+    replacement_probe = page.evaluate(
+        "({ date: changeDates[curDateIdx], changed: addressesChangedAtSelectedDate().size })")
+    check("replacement checkpoint exposes its certified change",
+          replacement_probe.get("date") == "2028-05-01"
+          and replacement_probe.get("changed", 0) > 0,
+          str(replacement_probe))
     page.click("#focus-changes-toggle")
     page.wait_for_timeout(400)
-    zero_delta_empty = page.text_content("#doc") or ""
-    check("zero-delta changed-only view is empty",
-          "Ei näkyviä tekstimuutoksia" in zero_delta_empty,
-          zero_delta_empty[:120])
+    replacement_only = page.text_content("#doc") or ""
+    check("changed-only view focuses the replacement",
+          "18 §" in replacement_only and "2 luku" in replacement_only,
+          replacement_only[:160])
     page.click("#focus-changes-toggle")
     page.wait_for_timeout(400)
-    page.select_option("#date-jump", label="2029-01-01")
+    page.select_option("#date-jump", label="2033-01-01")
     page.wait_for_timeout(700)
     expired_197a = page.evaluate(
         "(() => { const el = document.querySelector('#doc .tombstone[data-addr$=\"section:197a/subsection:1\"]');"

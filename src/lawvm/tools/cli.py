@@ -14057,6 +14057,45 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     )
     export_family_p.add_argument("--out", required=True, metavar="PATH")
 
+    # --- export-statute-family-db ---
+    export_family_db_p = sub.add_parser(
+        "export-statute-family-db",
+        help="export one namespaced SQLite graph for an explicitly witnessed successor chain",
+        description=(
+            "Build statute-family-graph.v1 from independently certified transition graphs. "
+            "Segment rows remain namespaced and certified; the family timeline is one navigation axis."
+        ),
+    )
+    export_family_db_p.add_argument("--family-id", required=True, metavar="ID")
+    export_family_db_p.add_argument(
+        "--segment",
+        action="append",
+        required=True,
+        metavar="WORK_ID=PATH",
+        help="transition-graph.v1 segment; repeat once per chain segment",
+    )
+    export_family_db_p.add_argument(
+        "--successor-edges",
+        required=True,
+        metavar="JSONL",
+        help="explicit witnessed successor-edge JSONL",
+    )
+    export_family_db_p.add_argument("--out", required=True, metavar="PATH")
+
+    # --- export-fi-viewer-corpus ---
+    export_fi_viewer_p = sub.add_parser(
+        "export-fi-viewer-corpus",
+        help="export FI/FI-SV transition graphs and a complete searchable viewer manifest",
+        description=(
+            "Enumerate the Finnish corpus (or an explicit work list), export the requested "
+            "FI and FI→SV certified transition graphs, and write one manifest. Every failed "
+            "work/language job remains in failures[] instead of disappearing."
+        ),
+    )
+    from lawvm.tools.export_fi_viewer_corpus import add_arguments as _add_fi_viewer_arguments
+
+    _add_fi_viewer_arguments(export_fi_viewer_p)
+
     # --- export-markdown-git ---
     export_md_git_p = sub.add_parser(
         "export-markdown-git",
@@ -14755,6 +14794,8 @@ def _main_impl() -> None:
     if args.command not in (
         "export-transition-graph",
         "export-statute-family",
+        "export-statute-family-db",
+        "export-fi-viewer-corpus",
         "export-markdown-git",
         "certificate-bundle",
         "pack-work",
@@ -16442,6 +16483,24 @@ def _main_impl() -> None:
             edge_path=args.successor_edges,
             out_path=args.out,
         )
+
+    elif args.command == "export-statute-family-db":
+        from lawvm.tools.export_statute_family import export_statute_family_db, parse_segment_spec
+        import dataclasses
+        import json as _json
+
+        stats = export_statute_family_db(
+            family_id=args.family_id,
+            segment_specs=tuple(parse_segment_spec(value) for value in args.segment),
+            edge_path=args.successor_edges,
+            out_path=args.out,
+        )
+        print(_json.dumps(dataclasses.asdict(stats), ensure_ascii=False, sort_keys=True))
+
+    elif args.command == "export-fi-viewer-corpus":
+        from lawvm.tools.export_fi_viewer_corpus import main as export_fi_viewer_corpus_main
+
+        export_fi_viewer_corpus_main(args)
 
     elif args.command == "export-markdown-git":
         from lawvm.tools.export_markdown_git import main as export_markdown_git_main

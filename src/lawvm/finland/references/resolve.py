@@ -15,7 +15,7 @@ This module is the downstream PROJECTION that resolves those placeholders agains
 the registries that already exist (``registries/statute_name.py``,
 ``registries/eu_nickname.py``). It is the point where the two-stage
 ``ReferenceExpr -> ResolvedReference`` model
-(``notes_internal/FI_PARSE_OVERLAY_IR_MODEL.md``) materializes: the placeholder
+ materializes: the placeholder
 mention is the ``ReferenceExpr`` (what the text SAYS), and a
 :class:`ResolvedReference` is what it POINTS TO (status + work_id|None +
 candidates + rejected_candidates + finding).
@@ -54,6 +54,10 @@ from lawvm.core.reference_mention import (
     AmbiguousReferenceFinding,
     CiteConfidence,
     ReferenceMention,
+)
+from lawvm.core.statute_family import (
+    FamilyTransitionEffect,
+    FamilyTransitionEffectEvidence,
 )
 from lawvm.finland.references.defined_terms import (
     STATUS_OK,
@@ -222,6 +226,20 @@ class StatuteSuccessorEdge:
     witness_id: str
     witness_text: str
     rule_id: str = "fi.reference_successor.witnessed_edge"
+    effects: tuple[FamilyTransitionEffect, ...] = ()
+    effect_evidence: tuple[FamilyTransitionEffectEvidence, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.effects, tuple):
+            raise TypeError("StatuteSuccessorEdge.effects must be a tuple")
+        if any(not isinstance(effect, FamilyTransitionEffect) for effect in self.effects):
+            raise TypeError("StatuteSuccessorEdge.effects must use FamilyTransitionEffect values")
+        if not isinstance(self.effect_evidence, tuple):
+            raise TypeError("StatuteSuccessorEdge.effect_evidence must be a tuple")
+        if any(not isinstance(row, FamilyTransitionEffectEvidence) for row in self.effect_evidence):
+            raise TypeError("StatuteSuccessorEdge.effect_evidence has an invalid row")
+        if any(row.effect not in self.effects for row in self.effect_evidence):
+            raise TypeError("StatuteSuccessorEdge effect evidence must be declared in effects")
 
 
 @dataclass(frozen=True, slots=True)

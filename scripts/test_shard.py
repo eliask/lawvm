@@ -568,6 +568,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_seam_raw_text_witness.py",
         "test_fi_effect_terminal_account.py",
         "test_fi_source_adjudication.py",
+        "test_fi_fi_attribution.py",
+        "test_fi_fi_plan_surfaces.py",
         "test_fi_sv_difference_attribution.py",
         # Duplicate pure-kumotaan REPEAL suppression regression (kumotaan_replay.py:406 +
         # PureKumotaanInjectedRepeal witness for §2.10 monotone evidence).
@@ -1511,6 +1513,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_certificate_stage_roots.py",
         "test_fi_export_sql.py",
         "test_fi_export_transition_graph.py",
+        "test_export_fi_viewer_corpus.py",
         "test_statute_family.py",
         "test_graph_export.py",
         "test_markdown_git_export.py",
@@ -2152,6 +2155,7 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/_parallel_corpus.py",
         "src/lawvm/tools/_worker_pool.py",
         "src/lawvm/tools/corpus_sweep.py",
+        "src/lawvm/tools/export_fi_viewer_corpus.py",
         "src/lawvm/tools/export_statute_family.py",
         "src/lawvm/tools/rebuild_indexes.py",
     ),
