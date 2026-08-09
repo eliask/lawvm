@@ -1389,9 +1389,9 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 ("safety_invariant", "provenance"), role="observation"),
     # receipt-totality (strict-blocking): the landed-writes <-> receipts bijection
     # broken (a landed write with no receipt, or a receipt with no landed write).
-    # The strict twin of APPLY.RECEIPT_TOTALITY_OBSERVED below; registered so the
-    # per-profile block-promotion path has a destination, but NO profile routes to
-    # it yet (observe-first; design §5).
+    # The strict twin of APPLY.RECEIPT_TOTALITY_OBSERVED below. Receipt-emitting
+    # universal apply profiles default to this enforcing lane: the provisional
+    # write is rolled back before it can leave the seam.
     FindingSpec("APPLY.RECEIPT_TOTALITY_REQUIRED", "apply",
                 "violation", "hard_fail", "apply_resolved_op",
                 "strict receipt-totality contract: the landed-writes <-> receipts "
@@ -1407,11 +1407,9 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
     # non-blocking observation (one per broken arm) to the separate
     # ``AppliedOp.observations`` lane, never to ``AppliedOp.findings``. The
     # receipt-emitting tree profiles synthesize exactly one receipt per landed
-    # write (the same ``landed`` seam branch), and the non-emitting profiles set
-    # ``receipts_expected=False``, so all 6 production profiles are 0-delta by
-    # construction. Observe-first per design §5; the staged promotion to
-    # ``...RECEIPT_TOTALITY_REQUIRED`` block is per-profile work once a frontend's
-    # apply run is MEASURED receipt-total (see ``notes/B_ENFORCEMENT_STATUS.md``).
+    # write (the same provisional-write seam branch), and the non-emitting
+    # profiles set ``receipts_expected=False``. Explicit observe mode remains for
+    # migration audits; it never authorizes a write.
     FindingSpec("APPLY.RECEIPT_TOTALITY_OBSERVED", "apply",
                 "audit", "warn", "apply_seam",
                 "the landed-writes <-> receipts bijection is broken (a landed write "

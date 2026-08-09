@@ -89,8 +89,10 @@ from lawvm.core.mutation_events import (
 )
 from lawvm.core.receipt_totality import (
     RECEIPT_TOTALITY_OBSERVED_FINDING_CODE,
+    RECEIPT_TOTALITY_REQUIRED_FINDING_CODE,
     ReceiptLedgerEntry,
     ReceiptTotalityReport,
+    ReceiptTotalityMode,
     check_receipt_totality,
 )
 from lawvm.core.statute_tree_paths import (
@@ -131,6 +133,7 @@ __all__ = [
     "RECOVERED_OP_OBSERVED_FINDING_CODE",
     "no_op_provenance",
     "RECEIPT_TOTALITY_OBSERVED_FINDING_CODE",
+    "RECEIPT_TOTALITY_REQUIRED_FINDING_CODE",
     "ApplyProfile",
     "ApplyInvariantAccount",
     "AppliedOp",
@@ -665,6 +668,9 @@ class ApplyProfile(Generic[State]):
       :class:`~lawvm.core.write_receipt.WriteReceipt`. Default ``True`` (the
       seam makes the receipt the OUTPUT of the universal apply step, design
       §2.1 #5); a frontend that wants the cheaper fold sets it ``False``.
+    * ``receipt_totality_mode`` — whether a broken landed-write↔receipt
+      bijection is observed or blocks and rolls back the candidate. Defaults to
+      ``"block"`` for every receipt-emitting profile.
     * ``emit_coverage`` — whether to synthesize the additive per-op
       :class:`CoverageDelta`. Default ``True``.
     * ``renumber_migration_rule_ids`` — the named migration rule that explains a
@@ -693,6 +699,7 @@ class ApplyProfile(Generic[State]):
     recovery_allowance_validator: RecoveryAllowanceValidator[State] | None = None
     recover: Callable[[ApplyFailure], RecoveryDecision[State]] = default_recover
     emit_receipts: bool = True
+    receipt_totality_mode: ReceiptTotalityMode = "block"
     emit_coverage: bool = True
     renumber_migration_rule_ids: tuple[str, ...] = ()
     receipt_helper_prefix: Optional[str] = None
@@ -1372,7 +1379,7 @@ def apply_op(
         if profile.emit_coverage:
             coverage_delta = _coverage_delta_for_op(typed_op, profile=profile)
 
-    # ── B-enforcement increment 5: the receipt-totality CONTRACT (observe). ──
+    # ── Receipt-totality enforcement: landed writes ↔ receipts. ──────────────
     # The seam already SYNTHESIZES the per-op WriteReceipt above (gated on
     # ``profile.emit_receipts``). This runs the receipt-totality contract — the
     # receipt analogue of coverage-totality — over the per-op slice of the
@@ -1383,14 +1390,12 @@ def apply_op(
     # lands writes with none (a declared no-receipt fold, not a broken bijection),
     # so the missing-RHS arm only bites when receipts are expected; the spurious-
     # RHS arm (a receipt with no landed write) bites under any setting (a receipt
-    # is the record of a LANDED write — write_receipt §4). A broken arm emits ONE
-    # non-blocking ``APPLY.RECEIPT_TOTALITY_OBSERVED`` observation to the SEPARATE
-    # ``observations`` lane — NEVER to ``findings``. The receipt-emitting tree
-    # profiles synthesize exactly one receipt on the same ``landed`` branch above,
-    # so the contract is silent for them (0-delta); the non-emitting profiles
-    # carry ``emit_receipts=False`` → ``receipts_expected=False`` → also silent.
-    # Pure + dependency-light: ``check_receipt_totality`` never reaches into a
-    # frontend (design §5 observe-first; EV-04 observation-is-not-authority).
+    # is the record of a LANDED write — write_receipt §4).
+    # ``receipt_totality_mode="block"`` routes a broken arm to production
+    # findings and rejects the candidate state. Explicit ``"observe"`` remains
+    # available for a migration audit. Clean receipt-emitting profiles remain
+    # 0-delta; profiles that deliberately emit no receipts record
+    # ``not_asserted`` rather than pretending the invariant was proved.
     receipt_report = check_receipt_totality(
         (
             ReceiptLedgerEntry(
@@ -1402,8 +1407,12 @@ def apply_op(
         receipts_expected=profile.emit_receipts,
         source_statute=source_statute,
         jurisdiction=profile.jurisdiction,
+        mode=profile.receipt_totality_mode,
     )
-    observations = (*observations, *receipt_report.findings)
+    if profile.receipt_totality_mode == "block":
+        findings.extend(receipt_report.findings)
+    else:
+        observations = (*observations, *receipt_report.findings)
     receipt_totality_status: ReceiptTotalityAccountStatus = (
         "violated"
         if not receipt_report.is_total
@@ -1411,6 +1420,17 @@ def apply_op(
         if profile.emit_receipts
         else "not_asserted"
     )
+    if (
+        candidate_write
+        and profile.receipt_totality_mode == "block"
+        and not receipt_report.is_total
+    ):
+        invariant_rejection_codes.append("receipt_totality_violation")
+        landed = False
+        new_state = base_state
+        write_receipt = None
+        coverage_delta = CoverageDelta()
+        phase_local_admission_status = "rejected_by_invariant_gate"
     materializer_claim_status: MaterializerClaimStatus = (
         "consistent"
         if materializer_claimed_applied == candidate_write
