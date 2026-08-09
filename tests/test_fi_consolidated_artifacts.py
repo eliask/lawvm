@@ -489,6 +489,7 @@ def test_consolidated_oracle_context_cache_reuses_selected_locator_xml() -> None
     class DummyArchive:
         def __init__(self) -> None:
             self.locator_calls = 0
+            self.get_calls = 0
 
         def locators(self, pattern: str = "%") -> list[str]:
             assert pattern == "finlex://sd-cons/2014/1429/fin@%/main.xml"
@@ -496,6 +497,7 @@ def test_consolidated_oracle_context_cache_reuses_selected_locator_xml() -> None
             return locators
 
         def get(self, url: str) -> bytes | None:
+            self.get_calls += 1
             return payloads[url]
 
     class DummyCorpus:
@@ -519,13 +521,16 @@ def test_consolidated_oracle_context_cache_reuses_selected_locator_xml() -> None
 
     assert first == second == (dt.date(2024, 1, 2), "2024/12")
     assert corpus._archive.locator_calls == 1
-    assert corpus.read_locator_calls == 1
+    assert corpus._archive.get_calls == 1
+    assert corpus.read_locator_calls == 0
 
     fi_corpus._clear_selected_consolidated_locator_cache_for_tests()
     third = fi_corpus.get_consolidated_meta("2014/1429", corpus=corpus_typed)
 
     assert third == first
-    assert corpus.read_locator_calls == 2
+    assert corpus._archive.locator_calls == 2
+    assert corpus._archive.get_calls == 2
+    assert corpus.read_locator_calls == 0
 
 
 def test_select_cached_consolidated_artifact_date_cutoff_selects_latest_on_or_before() -> None:
