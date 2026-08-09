@@ -980,6 +980,58 @@ class _EvolvingTree:
         )
         self._rebuild_indexes()
 
+    def _rebuild_with_path_replacements(
+        self,
+        nodes: list[NZSourceNode],
+        *,
+        path: tuple[str, ...],
+        replacements: tuple[tuple[NZSourceNode, NZSourceNode], ...],
+    ) -> None:
+        """Publish a same-path text/occupancy update without rescanning the tree.
+
+        Tombstones and text substitutions preserve every node path and every
+        duplicate/leading-part bucket; only the node values for one resolved
+        path change.  Patch those warm indexes by object identity instead of
+        rebuilding them from the full carried tuple.  Structural swaps/inserts
+        continue to use :meth:`_rebuild`, because their path buckets and
+        document membership genuinely change.
+        """
+
+        self.document = NZSourceDocument(
+            xml_locator=self.document.xml_locator,
+            version_id=self.document.version_id,
+            metadata=self.document.metadata,
+            nodes=tuple(nodes),
+            document_history=self.document.document_history,
+        )
+        if not replacements:
+            return
+        replacement_by_identity = {id(old): new for old, new in replacements}
+
+        def _replacement(node: NZSourceNode) -> NZSourceNode:
+            replacement = replacement_by_identity.get(id(node))
+            return node if replacement is None else replacement
+
+        first = self._node_index_cache.get(path)
+        if first is not None:
+            self._node_index_cache[path] = _replacement(first)
+        duplicate_nodes = self._duplicate_nodes_by_path.get(path)
+        if duplicate_nodes is not None:
+            self._duplicate_nodes_by_path[path] = tuple(
+                _replacement(node) for node in duplicate_nodes
+            )
+
+        if path and _is_leading_part_segment(path[0]):
+            suffix = path[1:]
+            leading = self._leading_part_nodes_by_suffix.get(suffix)
+            if leading is not None:
+                self._leading_part_nodes_by_suffix[suffix] = _replacement(leading)
+            duplicate_leading = self._duplicate_leading_part_nodes_by_suffix.get(suffix)
+            if duplicate_leading is not None:
+                self._duplicate_leading_part_nodes_by_suffix[suffix] = tuple(
+                    _replacement(node) for node in duplicate_leading
+                )
+
     def target_nodes(self, source_path: tuple[str, ...]) -> tuple[NZSourceNode, ...]:
         """Resolve live-body nodes at ``source_path`` in the carried tree."""
 
@@ -1005,23 +1057,37 @@ class _EvolvingTree:
 
     def tombstone(self, target_path: tuple[str, ...]) -> None:
         new_nodes: list[NZSourceNode] = []
+        replacements: list[tuple[NZSourceNode, NZSourceNode]] = []
         for node in self.document.nodes:
             if node.path == target_path and not node.deletion_status:
-                new_nodes.append(_tombstone_node(node))
+                replacement = _tombstone_node(node)
+                new_nodes.append(replacement)
+                replacements.append((node, replacement))
             else:
                 new_nodes.append(node)
-        self._rebuild(new_nodes)
+        self._rebuild_with_path_replacements(
+            new_nodes,
+            path=target_path,
+            replacements=tuple(replacements),
+        )
 
     def substitute_text(self, target_path: tuple[str, ...], old_text: str, new_text: str) -> None:
         """Single-occurrence text substitution on the node at ``target_path``."""
 
         new_nodes: list[NZSourceNode] = []
+        replacements: list[tuple[NZSourceNode, NZSourceNode]] = []
         for node in self.document.nodes:
             if node.path == target_path:
-                new_nodes.append(_substitute_node_text(node, old_text, new_text))
+                replacement = _substitute_node_text(node, old_text, new_text)
+                new_nodes.append(replacement)
+                replacements.append((node, replacement))
             else:
                 new_nodes.append(node)
-        self._rebuild(new_nodes)
+        self._rebuild_with_path_replacements(
+            new_nodes,
+            path=target_path,
+            replacements=tuple(replacements),
+        )
 
     def swap_subtree(
         self,

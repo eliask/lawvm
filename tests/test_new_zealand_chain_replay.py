@@ -255,6 +255,10 @@ def test_evolving_tree_indexes_conserve_every_emitted_node_after_mutations() -> 
 
     tree.tombstone(("prov:1",))
     assert_indexes_match_document(tree)
+    # Exercise the same-path delta against a duplicate bucket as well as the
+    # first-wins exact index; both entries must remain discoverable and updated.
+    tree.tombstone(("part:1", "prov:2"))
+    assert_indexes_match_document(tree)
     tree.substitute_text(("prov:3",), "tail", "new tail")
     assert_indexes_match_document(tree)
 
