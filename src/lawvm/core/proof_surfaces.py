@@ -35,17 +35,25 @@ class ProofSurfaceRow:
     detail: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "row_id", _required_string("row_id", self.row_id))
-        object.__setattr__(self, "subject_id", _required_string("subject_id", self.subject_id))
-        object.__setattr__(self, "row_kind", _required_string("row_kind", self.row_kind))
-        object.__setattr__(self, "proof_status", _required_string("proof_status", self.proof_status))
-        object.__setattr__(self, "source_refs", _string_tuple(self.source_refs))
-        object.__setattr__(self, "witness_refs", _string_tuple(self.witness_refs))
-        object.__setattr__(self, "assertion_refs", _string_tuple(self.assertion_refs))
-        object.__setattr__(self, "proof_refs", _string_tuple(self.proof_refs))
-        object.__setattr__(self, "authorization_ref", str(self.authorization_ref or ""))
-        object.__setattr__(self, "residual_refs", _string_tuple(self.residual_refs))
-        object.__setattr__(self, "frontier_ref", str(self.frontier_ref or ""))
+        object.__setattr__(self, "row_id", _required_string("row_id", self.row_id, owner="ProofSurfaceRow"))
+        object.__setattr__(self, "subject_id", _required_string("subject_id", self.subject_id, owner="ProofSurfaceRow"))
+        object.__setattr__(self, "row_kind", _required_string("row_kind", self.row_kind, owner="ProofSurfaceRow"))
+        object.__setattr__(self, "proof_status", _required_string("proof_status", self.proof_status, owner="ProofSurfaceRow"))
+        object.__setattr__(self, "source_refs", _string_tuple("source_refs", self.source_refs))
+        object.__setattr__(self, "witness_refs", _string_tuple("witness_refs", self.witness_refs))
+        object.__setattr__(self, "assertion_refs", _string_tuple("assertion_refs", self.assertion_refs))
+        object.__setattr__(self, "proof_refs", _string_tuple("proof_refs", self.proof_refs))
+        object.__setattr__(
+            self,
+            "authorization_ref",
+            _optional_string("authorization_ref", self.authorization_ref, owner="ProofSurfaceRow"),
+        )
+        object.__setattr__(self, "residual_refs", _string_tuple("residual_refs", self.residual_refs))
+        object.__setattr__(
+            self,
+            "frontier_ref",
+            _optional_string("frontier_ref", self.frontier_ref, owner="ProofSurfaceRow"),
+        )
         if not isinstance(self.detail, Mapping):
             raise ValueError("ProofSurfaceRow.detail must be a mapping")
         object.__setattr__(self, "detail", freeze_mapping(self.detail))
@@ -97,16 +105,34 @@ class ProofSurface:
             "jurisdiction",
             _required_string("jurisdiction", self.jurisdiction),
         )
-        object.__setattr__(self, "source_bundle_hash", str(self.source_bundle_hash or ""))
-        object.__setattr__(self, "profile_id", str(self.profile_id or ""))
-        object.__setattr__(self, "graph_snapshot_hash", str(self.graph_snapshot_hash or ""))
-        object.__setattr__(self, "generated_at", str(self.generated_at or ""))
+        object.__setattr__(
+            self,
+            "source_bundle_hash",
+            _optional_string("source_bundle_hash", self.source_bundle_hash),
+        )
+        object.__setattr__(
+            self,
+            "profile_id",
+            _optional_string("profile_id", self.profile_id),
+        )
+        object.__setattr__(
+            self,
+            "graph_snapshot_hash",
+            _optional_string("graph_snapshot_hash", self.graph_snapshot_hash),
+        )
+        object.__setattr__(
+            self,
+            "generated_at",
+            _optional_string("generated_at", self.generated_at),
+        )
         if not isinstance(self.claim_flags, Mapping):
             raise ValueError("ProofSurface.claim_flags must be a mapping")
-        object.__setattr__(self, "claim_flags", freeze_mapping(_claim_flags(self.claim_flags)))
+        object.__setattr__(self, "claim_flags", freeze_mapping(_claim_flags(self.claim_flags, strict=True)))
         if not isinstance(self.summary, Mapping):
             raise ValueError("ProofSurface.summary must be a mapping")
-        rows = tuple(self.rows)
+        if not isinstance(self.rows, tuple):
+            raise TypeError("ProofSurface.rows must be a tuple")
+        rows = self.rows
         if not all(isinstance(row, ProofSurfaceRow) for row in rows):
             raise ValueError("ProofSurface.rows must contain ProofSurfaceRow objects")
         duplicate_row_ids = _duplicate_values(row.row_id for row in rows)
@@ -362,14 +388,24 @@ def _report_claim_flags(data: Mapping[str, Any]) -> Mapping[str, bool]:
     }
 
 
-def _claim_flags(values: Mapping[str, Any]) -> Mapping[str, bool]:
-    return {
-        "replay_claims": bool(values.get("replay_claims")),
-        "canonical_effect_claims": bool(values.get("canonical_effect_claims")),
-        "candidate_effect_claims": bool(values.get("candidate_effect_claims")),
-        "dry_run_claims": bool(values.get("dry_run_claims")),
-        "agreement_claims": bool(values.get("agreement_claims")),
-    }
+def _claim_flags(
+    values: Mapping[str, Any],
+    *,
+    strict: bool = False,
+) -> Mapping[str, bool]:
+    flags: dict[str, bool] = {}
+    for key in (
+        "replay_claims",
+        "canonical_effect_claims",
+        "candidate_effect_claims",
+        "dry_run_claims",
+        "agreement_claims",
+    ):
+        value = values.get(key, False)
+        if strict and not isinstance(value, bool):
+            raise TypeError(f"ProofSurface.claim_flags.{key} must be boolean")
+        flags[key] = value if isinstance(value, bool) else bool(value)
+    return flags
 
 
 def _duplicate_values(values: Any) -> tuple[str, ...]:
@@ -383,17 +419,37 @@ def _duplicate_values(values: Any) -> tuple[str, ...]:
     return tuple(sorted(duplicates))
 
 
-def _required_string(field_name: str, value: Any) -> str:
-    text = str(value or "").strip()
+def _required_string(
+    field_name: str,
+    value: Any,
+    *,
+    owner: str = "ProofSurface",
+) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{owner}.{field_name} must be a string")
+    text = value.strip()
     if not text:
-        raise ValueError(f"ProofSurface.{field_name} is required")
+        raise ValueError(f"{owner}.{field_name} is required")
     return text
 
 
-def _string_tuple(values: Any) -> tuple[str, ...]:
+def _optional_string(
+    field_name: str,
+    value: Any,
+    *,
+    owner: str = "ProofSurface",
+) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{owner}.{field_name} must be a string")
+    return value
+
+
+def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     if isinstance(values, str) or not isinstance(values, tuple):
-        raise ValueError("proof surface ref fields must be tuples")
-    return tuple(str(value) for value in values if str(value))
+        raise TypeError(f"ProofSurfaceRow.{field_name} must be a tuple of strings")
+    if not all(isinstance(value, str) for value in values):
+        raise TypeError(f"ProofSurfaceRow.{field_name} must contain strings")
+    return values
 
 
 def _plain_jsonable(value: Any) -> Any:

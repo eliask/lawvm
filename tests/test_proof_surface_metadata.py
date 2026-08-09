@@ -1,0 +1,83 @@
+"""Typed metadata invariants for proof-surface read models."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import Any, cast
+
+import pytest
+
+from lawvm.core.proof_surfaces import ProofSurface, ProofSurfaceRow
+
+
+def _row() -> ProofSurfaceRow:
+    return ProofSurfaceRow(
+        row_id="row-1",
+        subject_id="fi:2001/1234",
+        row_kind="source_witness",
+        proof_status="reported",
+        source_refs=("source.xml",),
+        authorization_ref="auth-1",
+    )
+
+
+def _surface() -> ProofSurface:
+    return ProofSurface(
+        surface_id="fi:proof:1",
+        surface_kind="source_witness",
+        jurisdiction="fi",
+        claim_flags={
+            "replay_claims": False,
+            "canonical_effect_claims": False,
+            "candidate_effect_claims": False,
+            "dry_run_claims": False,
+            "agreement_claims": False,
+        },
+        rows=(_row(),),
+    )
+
+
+def test_proof_surface_row_rejects_untyped_direct_metadata() -> None:
+    row = _row()
+
+    with pytest.raises(TypeError, match="authorization_ref.*string"):
+        replace(row, authorization_ref=cast(Any, 1))
+    with pytest.raises(TypeError, match="source_refs.*tuple"):
+        replace(row, source_refs=cast(Any, ["source.xml"]))
+    with pytest.raises(TypeError, match="proof_refs.*strings"):
+        replace(row, proof_refs=cast(Any, ("proof-1", 1)))
+
+
+def test_proof_surface_rejects_untyped_direct_metadata() -> None:
+    surface = _surface()
+
+    with pytest.raises(TypeError, match="profile_id.*string"):
+        replace(surface, profile_id=cast(Any, 1))
+    with pytest.raises(TypeError, match="claim_flags.*boolean"):
+        replace(
+            surface,
+            claim_flags={
+                "replay_claims": "false",
+                "canonical_effect_claims": False,
+                "candidate_effect_claims": False,
+                "dry_run_claims": False,
+                "agreement_claims": False,
+            },
+        )
+    with pytest.raises(TypeError, match="rows.*tuple"):
+        replace(surface, rows=cast(Any, [_row()]))
+
+
+def test_proof_surface_keeps_empty_optional_metadata_typed() -> None:
+    row = replace(_row(), authorization_ref="", frontier_ref="")
+    surface = replace(
+        _surface(),
+        source_bundle_hash="",
+        profile_id="",
+        graph_snapshot_hash="",
+        generated_at="",
+    )
+
+    assert row.authorization_ref == ""
+    assert row.frontier_ref == ""
+    assert surface.profile_id == ""
