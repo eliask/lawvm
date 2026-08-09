@@ -34,6 +34,9 @@ lane is concurrently making emit receipts, would change).
 """
 from __future__ import annotations
 
+import pytest
+
+import lawvm.core.apply_seam as apply_seam_module
 from lawvm.core import tree_ops
 from lawvm.core.apply_seam import (
     RECEIPT_TOTALITY_OBSERVED_FINDING_CODE,
@@ -229,35 +232,23 @@ def test_seam_landed_write_with_receipt_is_quiet() -> None:
     ]
 
 
-def test_seam_landed_write_missing_receipt_fires_observation() -> None:
+def test_seam_landed_write_missing_receipt_fires_observation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A profile that claims to emit receipts but whose synthesis yielded none.
 
-    Driven by a materializer that lands a write whose before/after IR diff is
-    EMPTY at the receipt-synthesis pass (a structurally-identical replacement),
-    so ``_synthesize_receipt`` returns ``None`` while the op DID land — exactly
-    the missing-receipt arm the contract catches. Routed to ``observations``.
+    The test perturbs only the receipt producer while driving a real structural
+    write through the production seam.  Object identity is not legal-state
+    reality: a fresh but structurally equal tree is correctly a no-op.
     """
     op = _op("noisediff", "1", StructuralAction.REPLACE)
 
-    def _identity_landing_materializer(
-        before: IRNode, _op: LegalOperation
-    ) -> MaterializeResult[IRNode]:
-        # ``applied=True`` but ``new_state`` is a fresh-but-structurally-identical
-        # body: ``landed`` (new_state is not base_state) holds, yet the IR-path
-        # diff is empty so ``_synthesize_receipt`` returns None — a landed write
-        # with no receipt while ``emit_receipts`` is on.
-        return MaterializeResult(
-            new_state=IRNode(kind=before.kind, label=before.label, children=before.children),
-            applied=True,
-        )
-
-    profile = ApplyProfile(
-        jurisdiction="syn",
-        materializer=_identity_landing_materializer,
-        boundary_mode="off",
-        emit_receipts=True,
-        emit_coverage=False,
+    monkeypatch.setattr(
+        apply_seam_module,
+        "_synthesize_receipt",
+        lambda *_args, **_kwargs: None,
     )
+    profile = _profile(emit_receipts=True)
     applied: AppliedOp[IRNode] = apply_op(
         _body(), op, provenance=op.source, profile=profile, source_statute="act/2025"
     )
@@ -308,25 +299,18 @@ def test_seam_skipped_op_is_silent() -> None:
 # ── The witness NEVER leaks into the production findings lane ──────────────────
 
 
-def test_observation_never_leaks_into_findings() -> None:
+def test_observation_never_leaks_into_findings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The missing-receipt witness lives on ``observations``, never on ``findings``."""
     op = _op("noisediff", "1", StructuralAction.REPLACE)
 
-    def _identity_landing_materializer(
-        before: IRNode, _op: LegalOperation
-    ) -> MaterializeResult[IRNode]:
-        return MaterializeResult(
-            new_state=IRNode(kind=before.kind, label=before.label, children=before.children),
-            applied=True,
-        )
-
-    profile = ApplyProfile(
-        jurisdiction="syn",
-        materializer=_identity_landing_materializer,
-        boundary_mode="off",
-        emit_receipts=True,
-        emit_coverage=False,
+    monkeypatch.setattr(
+        apply_seam_module,
+        "_synthesize_receipt",
+        lambda *_args, **_kwargs: None,
     )
+    profile = _profile(emit_receipts=True)
     applied: AppliedOp[IRNode] = apply_op(
         _body(), op, provenance=op.source, profile=profile, source_statute="act/2025"
     )

@@ -1144,6 +1144,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # occupancy gate flipped to BLOCK after a clean-corpus measurement (inc 4).
         "test_apply_seam_authorization_gate.py",
         "test_apply_seam_boundary_unification.py",
+        "test_apply_seam_invariant_account.py",
         "test_apply_seam_occupancy_gate.py",
         "test_apply_seam_provenance_gate.py",
         "test_ee_occupancy_enforcement.py",

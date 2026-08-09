@@ -4746,7 +4746,6 @@ def apply_se_ops(
     # owns the (here-disabled) receipt/coverage outputs and the boundary gate.
     # ────────────────────────────────────────────────────────────────────────
     for op in ops:
-        pre_op_body = body
         applied_result: AppliedOp[IRNode] = apply_op(
             body,
             op,
@@ -4758,25 +4757,11 @@ def apply_se_ops(
 
         # ── I1-strong conservation: derive the applied signal from the CONTENT
         # footprint, not object identity (#186, mirroring EE #185). ────────────
-        # ``applied_result.applied`` is the seam's OBJECT-IDENTITY signal — SE's
-        # materializer sets ``_se_op_applied`` at every ``_mark_applied()`` site,
-        # and SE's tree_ops (``replace_at`` / ``insert_sorted``) rebuild the
-        # targeted subtree on every landed REPLACE / TEXT_REPLACE / section apply.
-        # A REPLACE (or appendix REPLACE) whose payload equals the live node
-        # returns a FRESH-but-content-equal ``body``: object identity reports
-        # ``applied=True`` for a write that landed NOTHING. The op was then counted
-        # ACCEPTED-without-write (the conserved partition keys on the enumerated
-        # skip kinds, and SE emitted NO no-op adjudication at all) — the exact
-        # conservation leak AGENTS.md §1.8 / the universal-algebra I1 strong form
-        # ("accepted ⟺ op landed a write") forbids.
-        #
-        # The ground-truth footprint is the identity-pruned content diff — the
-        # SAME signal SE's ``_se_emit_one_op_receipt`` already uses to decide
-        # whether a write receipt exists (empty diff ⇒ no receipt ⇒ no write).
-        # A genuine landed BODY write always has a non-empty diff, so this is
-        # byte-identical for every body op that truly mutated; it only reclassifies
-        # the false-positive content-identical body no-ops, which now emit
-        # ``se_replay_noop`` and land REJECTED in the conserved partition.
+        # The seam now owns landed reality via its identity-pruned content metric.
+        # Its invariant account separately retains the materializer's legacy
+        # object-identity claim.  A positive claim plus ``applied=False`` is the
+        # exact content-identical no-op witness; no downstream phase re-diffs the
+        # tree or mistakes a fresh equal object for a legal-state write.
         #
         # SUPPLEMENTS (appendix/bilaga) ops are the one compartment the body-diff
         # cannot see: they mutate the ``supplements`` list, not ``body`` (SE's
@@ -4788,9 +4773,9 @@ def apply_se_ops(
         # ops). For those the seam's explicit ``applied`` flag is authoritative,
         # so a supplements op is NEVER reclassified by the body diff.
         if (
-            applied_result.applied
+            applied_result.invariant_account.materializer_claimed_applied
             and op.target.root_kind() != "supplements"
-            and not diff_ir_paths_identity_pruned(pre_op_body, body)
+            and not applied_result.applied
         ):
             # θ: content_identical — the op resolved and applied but landed no
             # content write. The table declares this the NoopIdempotent
