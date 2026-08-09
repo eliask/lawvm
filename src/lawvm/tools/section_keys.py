@@ -14,7 +14,7 @@ from typing import Any, Callable, Dict, Iterable, Optional, Tuple, cast
 from lxml import etree
 
 from lawvm.core.timeline import _iter_nodes_with_address
-from lawvm.finland.helpers import _norm_num_token
+from lawvm.finland.helpers import _norm_num_token, canonical_structural_label
 from lawvm.finland.oracle_versioned_children import (
     _sequence_ratio_at_least,
     dedup_versioned_children as _dedup_versioned_children,
@@ -92,21 +92,11 @@ def section_key_from_path(path: Iterable[Tuple[str, str]]) -> str:
 
 
 def _normalize_container_label(kind: str, label: str) -> str:
-    if kind == "chapter":
-        # Finnish ``7 luku`` and Swedish ``7 kap.`` are the same structural
-        # coordinate.  The suffix is presentation syntax, never part of an
-        # address; normalize both spaced and compact source spellings.
-        label = re.sub(r"\s*(?:luku|kap)\.?\s*$", "", label, flags=re.IGNORECASE)
-    elif kind == "part":
-        # Likewise ``II avdelningen``/``II avdelning`` map to the canonical
-        # part label used by the FI structural code.
-        label = re.sub(
-            r"\s*(?:osa|osasto|avdelning(?:en)?)\.?\s*$",
-            "",
-            label,
-            flags=re.IGNORECASE,
-        )
-    return norm_section_label(label)
+    # Keep comparison keys on the same language-neutral structural waist as
+    # FI replay.  ``kap``/``luku``/``avdelning`` are source presentation, never
+    # a legal address component; raw spellings remain available on source
+    # evidence rows rather than being admitted as keys.
+    return canonical_structural_label(kind, _norm_num_token(label))
 
 
 def section_key_from_target_dict(target: dict[str, Any]) -> str:

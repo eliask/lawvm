@@ -89,6 +89,20 @@ def test_normalize_address_filter_strips_swedish_container_markers_idempotently(
     )
 
 
+def test_normalize_address_filter_strips_prefix_container_markers_too() -> None:
+    expected_by_raw = {
+        "chapter:luku5/section:36": "chapter:5/section:36",
+        "chapter:kap7/section:36": "chapter:7/section:36",
+        "part:avdelningenII/chapter:luku5/section:36": "part:2/chapter:5/section:36",
+    }
+    for raw, expected in expected_by_raw.items():
+        normalized = normalize_address_filter(raw)
+        assert normalized == expected
+        assert "luku" not in normalized
+        assert "kap" not in normalized
+        assert "avdelning" not in normalized
+
+
 def test_extract_oracle_sections_strips_inline_prior_wording_duplicates() -> None:
     oracle = etree.fromstring(
         """

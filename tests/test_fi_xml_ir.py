@@ -2301,6 +2301,8 @@ def test_sv_label_postprocessor_mirrors_fi_for_swedish_keywords() -> None:
     from lawvm.finland.helpers import _sv_label_postprocessor
 
     assert _sv_label_postprocessor("chapter", "1kap.") == "1"
+    assert _sv_label_postprocessor("chapter", "kap7") == "7"
+    assert _sv_label_postprocessor("chapter", "luku5") == "5"
     assert _sv_label_postprocessor("chapter", "ikap.") == "1"  # roman I
     assert _sv_label_postprocessor("chapter", "xkap.") == "10"  # roman X
     assert _sv_label_postprocessor("part", "iavdelningen.") == "1"  # I avdelningen
@@ -2310,3 +2312,31 @@ def test_sv_label_postprocessor_mirrors_fi_for_swedish_keywords() -> None:
     # non-structural labels pass through untouched
     assert _sv_label_postprocessor("subsection", "1") == "1"
     assert _sv_label_postprocessor("paragraph", "1)") == "1)"
+
+
+def test_fi_structural_label_postprocessor_rejects_language_markers_in_addresses() -> None:
+    from lawvm.finland.helpers import _fi_label_postprocessor
+
+    for raw, expected in (
+        ("luku5", "5"),
+        ("5luku", "5"),
+        ("kap7", "7"),
+        ("7kap", "7"),
+    ):
+        assert _fi_label_postprocessor("chapter", raw) == expected
+
+
+def test_fi_xml_ingest_keeps_marker_words_out_of_structural_labels() -> None:
+    root = etree.fromstring(
+        """
+        <body>
+          <chapter><num>Luku 5</num>
+            <section><num>1 §</num><content><p>text</p></content></section>
+          </chapter>
+        </body>
+        """
+    )
+    body = fi_xml_to_ir_node(root, _fi_label_postprocessor)
+    chapter = body.children[0]
+    assert chapter.kind is IRNodeKind.CHAPTER
+    assert chapter.label == "5"

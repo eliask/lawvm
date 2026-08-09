@@ -1061,6 +1061,45 @@ def test_score_one_with_warning_summary_does_not_charge_stale_sv_oracle(monkeypa
     assert counts["oracle_commensurability:ORACLE_STALE"] == 1
 
 
+def test_score_one_with_warning_summary_uses_typed_sv_commensurability(monkeypatch) -> None:
+    from lawvm.replay_adjudication import OracleCommensurabilityStatus
+
+    monkeypatch.setattr(bench, "is_known_missing_source", lambda sid: False)
+    monkeypatch.setattr(
+        bench,
+        "_run_replay_with_bench_warning_capture",
+        lambda sid, *, mode, diagnostic_replay, replay_kwargs, lang="fi": (
+            SimpleNamespace(
+                source_adjudication=SimpleNamespace(
+                    oracle_suspect="",
+                    commensurability=SimpleNamespace(
+                        language="sv",
+                        status=OracleCommensurabilityStatus.SV_ORACLE_OLDER,
+                    ),
+                )
+            ),
+            Counter(),
+        ),
+    )
+    monkeypatch.setattr(
+        bench,
+        "_semantic_section_score",
+        lambda *args, **kwargs: pytest.fail("non-commensurate SV oracle must not be scored"),
+    )
+
+    sid, sim, status, lev_sim, counts = bench._score_one_with_warning_summary(
+        "2015/147", lang="sv"
+    )
+
+    assert (sid, sim, status, lev_sim) == (
+        "2015/147",
+        -1.0,
+        "SV_ORACLE_OLDER",
+        -1.0,
+    )
+    assert counts["oracle_commensurability:SV_ORACLE_OLDER"] == 1
+
+
 def test_section_score_with_warning_summary_does_not_charge_stale_sv_oracle(monkeypatch) -> None:
     monkeypatch.setattr(bench, "is_known_missing_source", lambda sid: False)
     monkeypatch.setattr(

@@ -95,9 +95,7 @@ def _normalize_source_part_num(raw: str) -> str:
     Live-tree part labels are the bare structural label, so both suffixes are
     source syntax and must be stripped before scope comparison.
     """
-    label = _norm_num_token(raw).removesuffix("osasto").removesuffix("osa")
-    arabic = _roman_label_to_arabic(label.lower()) if label else None
-    return str(arabic) if arabic is not None else label
+    return canonical_structural_label("part", _norm_num_token(raw))
 
 
 @functools.lru_cache(maxsize=8192)
@@ -412,6 +410,57 @@ def _roman_prefixed_label_to_arabic_suffix(token: str) -> Optional[str]:
     return None
 
 
+def _strip_structural_marker_affixes(
+    token: str,
+    markers: tuple[str, ...],
+) -> str:
+    """Remove a structural language marker from either side of a label.
+
+    AKN sources contain both ``"7 luku"``/``"7 kap."`` and older or
+    converted forms such as ``"Luku 7"``/``"kap7"``.  The marker is source
+    presentation, never part of a canonical structural coordinate.  Restrict
+    prefix stripping to a numeric/Roman remainder so an ordinary word such as
+    ``kapital`` cannot be mistaken for a chapter label.
+    """
+
+    lowered = token.lower()
+    for marker in sorted(markers, key=len, reverse=True):
+        if lowered.endswith(marker):
+            candidate = lowered[: -len(marker)]
+            if candidate:
+                return candidate
+        if lowered.startswith(marker):
+            candidate = lowered[len(marker) :]
+            if candidate and (candidate[0].isdigit() or candidate[0] in "ivxlcdm"):
+                return candidate
+    return lowered
+
+
+def canonical_structural_label(tag: str, norm: str) -> str:
+    """Return the language-neutral label used by FI structural code.
+
+    This is intentionally a small shared normalizer, not a semantic resolver:
+    it only removes structural container words and canonicalizes Roman numerals.
+    Operative prose and raw source labels remain untouched in their evidence
+    carriers.
+    """
+
+    if tag in ("section", "chapter", "part"):
+        norm = norm.rstrip(".,:*")
+    if tag == "chapter":
+        norm = _strip_structural_marker_affixes(norm, ("luku", "kap"))
+    elif tag == "part":
+        norm = _strip_structural_marker_affixes(
+            norm,
+            ("avdelningen", "avdelning", "osasto", "osa"),
+        )
+    if tag in ("chapter", "part"):
+        arabic = _roman_label_to_arabic(norm)
+        if arabic is not None:
+            norm = arabic
+    return norm
+
+
 def _fi_label_postprocessor(tag: str, norm: str) -> str:
     """Strip Finnish structural keyword suffixes from normalised AKN label text.
 
@@ -430,27 +479,7 @@ def _fi_label_postprocessor(tag: str, norm: str) -> str:
 
     Passed as ``label_postprocessor`` to ``xml_to_ir_node`` for all Finnish XML.
     """
-    # Strip trailing punctuation FIRST — old and noisy source labels include
-    # forms such as "3 luku.", "10 §:", and "24 §*".  The punctuation is not a
-    # legal coordinate.  Only do this for structural containers, not paragraphs
-    # or subsections, where "1." and "1" can be distinct source surfaces.
-    if tag in ("section", "chapter", "part"):
-        norm = norm.rstrip(".,:*")
-    if tag == "chapter":
-        norm = norm.removesuffix("luku")
-    elif tag == "part":
-        # Strip "osasto" BEFORE "osa" — removesuffix("osa") does not match
-        # "1osasto" because the string ends with "sto", not "osa".
-        norm = norm.removesuffix("osasto")
-        norm = norm.removesuffix("osa")
-    # Convert pure Roman numeral labels to Arabic for chapter and part nodes.
-    # Only convert when the entire label after suffix stripping is a known
-    # Roman numeral — labels like "3a" or "12" are left untouched.
-    if tag in ("chapter", "part"):
-        arabic = _roman_label_to_arabic(norm)
-        if arabic is not None:
-            norm = arabic
-    return norm
+    return canonical_structural_label(tag, norm)
 
 
 def _sv_label_postprocessor(tag: str, norm: str) -> str:
@@ -470,22 +499,7 @@ def _sv_label_postprocessor(tag: str, norm: str) -> str:
     Passed as ``label_postprocessor`` to ``xml_to_ir_node`` for Swedish statute
     XML in the multilingual document surface.
     """
-    # Strip trailing punctuation FIRST, mirroring the Finnish normalizer: the
-    # punctuation is not a legal coordinate.
-    if tag in ("section", "chapter", "part"):
-        norm = norm.rstrip(".,:*")
-    if tag == "chapter":
-        norm = norm.removesuffix("kap")
-    elif tag == "part":
-        # "avdelningen" (definite) before "avdelning" (indefinite) — the longer
-        # form first, mirroring the fi "osasto" before "osa" ordering.
-        norm = norm.removesuffix("avdelningen")
-        norm = norm.removesuffix("avdelning")
-    if tag in ("chapter", "part"):
-        arabic = _roman_label_to_arabic(norm)
-        if arabic is not None:
-            norm = arabic
-    return norm
+    return canonical_structural_label(tag, norm)
 
 
 @functools.lru_cache(maxsize=8192)

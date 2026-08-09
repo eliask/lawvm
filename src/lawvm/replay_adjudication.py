@@ -7,9 +7,75 @@ models for replay summaries and should stay outside core.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Any, Mapping
 
 from lawvm.core.frozen_values import freeze_mapping
+
+
+class OracleCommensurabilityStatus(StrEnum):
+    """Closed benchmark disposition for one replay/oracle pairing."""
+
+    EXACT_COMMENSURATE = "EXACT_COMMENSURATE"
+    SV_ORACLE_OLDER = "SV_ORACLE_OLDER"
+    SV_ORACLE_NEWER = "SV_ORACLE_NEWER"
+    KEEPER_VERSION_SKEW = "KEEPER_VERSION_SKEW"
+    NO_COMMENSURATE_ORACLE = "NO_COMMENSURATE_ORACLE"
+
+
+@dataclass(frozen=True, slots=True)
+class OracleCommensurability:
+    """Typed checkpoint binding used by language-specific benchmark lanes.
+
+    The carrier is evidence/adjudication metadata.  It never authorizes replay;
+    it records the exact work/language/checkpoint and why a score is or is not
+    billable.  Empty optional fields are deliberate for the explicit
+    ``NO_COMMENSURATE_ORACLE`` case and must not be filled with guesses.
+    """
+
+    work_id: str
+    language: str
+    legal_as_of: str
+    effect_event_id: str
+    source_account_head: str
+    included_amendment_root: str
+    observed_manifestation_id: str
+    keeper_version_tag: str
+    keeper_date_consolidated: str
+    pairing_policy: str
+    status: OracleCommensurabilityStatus
+    reason: str = ""
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "work_id",
+            "language",
+            "pairing_policy",
+            "reason",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not str:
+                raise TypeError(f"{field_name} must be text")
+        if type(self.status) is not OracleCommensurabilityStatus:
+            raise TypeError("status must be OracleCommensurabilityStatus")
+        if len(self.reason) > 400:
+            raise ValueError("reason must be at most 400 characters")
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "work_id": self.work_id,
+            "language": self.language,
+            "legal_as_of": self.legal_as_of,
+            "effect_event_id": self.effect_event_id,
+            "source_account_head": self.source_account_head,
+            "included_amendment_root": self.included_amendment_root,
+            "observed_manifestation_id": self.observed_manifestation_id,
+            "keeper_version_tag": self.keeper_version_tag,
+            "keeper_date_consolidated": self.keeper_date_consolidated,
+            "pairing_policy": self.pairing_policy,
+            "status": self.status.value,
+            "reason": self.reason,
+        }
 
 
 @dataclass(frozen=True)
@@ -23,6 +89,7 @@ class SourceAdjudication:
     oracle_suspect: str = ""
     html_noncommensurable_reason: str = ""
     lineage: tuple[Mapping[str, Any], ...] = ()
+    commensurability: OracleCommensurability | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -64,6 +131,8 @@ class CompileAdjudication:
 
 
 __all__ = [
+    "OracleCommensurabilityStatus",
+    "OracleCommensurability",
     "SourceAdjudication",
     "CompileAdjudication",
 ]

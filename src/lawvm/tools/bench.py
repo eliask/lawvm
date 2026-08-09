@@ -85,6 +85,14 @@ _REPEALED_THRESHOLD = 0.5  # fraction of <section> elements that are kumottu →
 _EMPTY_MAX_SECTIONS = 3  # ≤N sections AND 0 kumottu AND small body → EMPTY
 _EMPTY_MAX_BYTES = 2000  # body text (tag-stripped) shorter than this → EMPTY
 _ORACLE_STALE_DIAGNOSIS = "ORACLE_STALE"
+_SV_ORACLE_NONCOMMENSURABLE_STATUSES = frozenset(
+    {
+        "SV_ORACLE_OLDER",
+        "SV_ORACLE_NEWER",
+        "KEEPER_VERSION_SKEW",
+        "NO_COMMENSURATE_ORACLE",
+    }
+)
 _FI_BENCH_DEFAULT_MAX_WORKERS = 16
 # Keep rows with a recent/known replay estimate near the hard per-row budget in
 # a single-worker lane.  Four concurrent FI workers can make otherwise-safe
@@ -96,7 +104,10 @@ _FI_REPLAY_SERIALIZATION_THRESHOLD_SECONDS = 8.0
 # compare against (fully-superseded decree, missing source, oracle redirected to a
 # different successor statute). These are excluded from scoring but must NOT be
 # reported as "CRASHED" — only genuine exceptions (status == str(exception)) are.
-_NONSCORED_STATUSES = frozenset({"NO_TRUTH", "SOURCE_UNAVAILABLE", _ORACLE_STALE_DIAGNOSIS})
+_NONSCORED_STATUSES = frozenset(
+    {"NO_TRUTH", "SOURCE_UNAVAILABLE", _ORACLE_STALE_DIAGNOSIS}
+    | _SV_ORACLE_NONCOMMENSURABLE_STATUSES
+)
 _LATEST_CONSOLIDATED_SELECTOR = ConsolidatedArtifactSelector.latest_cached_editorial()
 _BENCH_CONSOLIDATED_SELECTOR = ConsolidatedArtifactSelector.bench_comparable()
 
@@ -138,6 +149,16 @@ def _sv_oracle_commensurability(
     """
 
     source_adjudication = getattr(master, "source_adjudication", None)
+    commensurability = getattr(source_adjudication, "commensurability", None)
+    if commensurability is not None:
+        language = str(getattr(commensurability, "language", "") or "").strip().lower()
+        raw_status = getattr(commensurability, "status", "")
+        status = str(getattr(raw_status, "value", raw_status) or "").strip()
+        if language == "sv" and status in _SV_ORACLE_NONCOMMENSURABLE_STATUSES:
+            merged = Counter(diagnostics)
+            merged[f"oracle_commensurability:{status}"] += 1
+            merged["oracle_suspect"] += 1
+            return status, merged
     suspect = str(getattr(source_adjudication, "oracle_suspect", "") or "").strip()
     if not suspect:
         return None, diagnostics
