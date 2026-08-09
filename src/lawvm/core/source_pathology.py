@@ -258,7 +258,19 @@ def _pathology_sequence(
 ) -> tuple[SourcePathologyProjection | SourcePathology | Mapping[str, Any], ...]:
     if isinstance(value, SourcePathologyProjection | SourcePathology) or isinstance(value, Mapping):
         return (cast(SourcePathologyProjection | SourcePathology | Mapping[str, Any], value),)
-    return tuple(value)
+    if isinstance(value, str) or not isinstance(value, (list, tuple)):
+        raise TypeError(
+            "SourcePathology.pathologies must be a pathology row, mapping, "
+            "or list/tuple of pathology rows"
+        )
+    rows: list[SourcePathologyProjection | SourcePathology | Mapping[str, Any]] = []
+    for index, row in enumerate(value):
+        if not isinstance(row, SourcePathologyProjection | SourcePathology) and not isinstance(row, Mapping):
+            raise TypeError(
+                f"SourcePathology.pathologies[{index}] must be a pathology row or mapping"
+            )
+        rows.append(row)
+    return tuple(rows)
 
 
 def _pathology_row(pathology: SourcePathology | Mapping[str, Any]) -> dict[str, Any]:

@@ -63,6 +63,24 @@ def test_source_pathology_mapping_boundary_projects_a_passive_row() -> None:
     assert report.to_dict()["rows"][0]["effect_execution_authorization"] is False
 
 
+def test_source_pathology_report_rejects_malformed_row_collections() -> None:
+    valid = _projection()
+    with pytest.raises(
+        TypeError,
+        match=r"SourcePathology\.pathologies\[1\].*pathology row or mapping",
+    ):
+        source_pathology_evidence_report(
+            cast(Any, (valid, object())),
+            jurisdiction="fi",
+        )
+
+    with pytest.raises(TypeError, match="SourcePathology.pathologies.*list/tuple"):
+        source_pathology_evidence_report(
+            cast(Any, "not-a-pathology-row-collection"),
+            jurisdiction="fi",
+        )
+
+
 def test_source_pathology_projection_keeps_optional_text_empty() -> None:
     projection = replace(
         _projection(),
