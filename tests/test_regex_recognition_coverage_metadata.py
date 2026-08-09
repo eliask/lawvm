@@ -52,6 +52,27 @@ def test_regex_coverage_mapping_boundary_keeps_wire_lists() -> None:
     assert report["replay_claims"] is False
 
 
+def test_regex_coverage_rejects_malformed_row_collections() -> None:
+    valid = _coverage()
+    with pytest.raises(
+        TypeError,
+        match=r"RegexRecognitionCoverage\.coverage_rows\[1\].*coverage row or mapping",
+    ):
+        regex_recognition_coverage_evidence_report(
+            cast(Any, (valid, object())),
+            jurisdiction="fi",
+        )
+
+    with pytest.raises(
+        TypeError,
+        match="RegexRecognitionCoverage.coverage_rows.*list/tuple",
+    ):
+        regex_recognition_coverage_evidence_report(
+            cast(Any, "not-a-coverage-row-collection"),
+            jurisdiction="fi",
+        )
+
+
 def test_regex_coverage_keeps_empty_optional_source_artifact_typed() -> None:
     coverage = replace(_coverage(), source_artifact_id="")
 

@@ -199,7 +199,19 @@ def _coverage_sequence(
         return (value,)
     if isinstance(value, Mapping):
         return (cast(Mapping[str, Any], value),)
-    return tuple(value)
+    if isinstance(value, str) or not isinstance(value, (list, tuple)):
+        raise TypeError(
+            "RegexRecognitionCoverage.coverage_rows must be a coverage row, mapping, "
+            "or list/tuple of coverage rows"
+        )
+    rows: list[RegexRecognitionCoverage | Mapping[str, Any]] = []
+    for index, row in enumerate(value):
+        if not isinstance(row, RegexRecognitionCoverage) and not isinstance(row, Mapping):
+            raise TypeError(
+                f"RegexRecognitionCoverage.coverage_rows[{index}] must be a coverage row or mapping"
+            )
+        rows.append(row)
+    return tuple(rows)
 
 
 def _coverage_mapping(value: RegexRecognitionCoverage | Mapping[str, Any]) -> Mapping[str, Any]:
