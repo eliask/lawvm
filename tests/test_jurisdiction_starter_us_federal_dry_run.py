@@ -3154,6 +3154,80 @@ def test_real_title10_2872a_through_tail_payload_does_not_retain_old_tail() -> N
     not _usc_editions_present((2012, 2014), 10),
     reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
 )
+def test_real_title10_2364_cross_kind_redesignation_with_lineage_layout_tail_replays() -> None:
+    # PL 113-291 §213(2)(C) redesignates subparagraphs (A)/(B) as paragraphs
+    # (1)/(2).  The enacted sentence appends the presentation-only clause
+    # ``and moving such paragraphs, as so redesignated, 2 ems to the left``;
+    # that lineage marker must be stripped by the formatting-tail recognizer,
+    # while the two typed RENUMBER operations remain source-authorized.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+        pl113291 = read_plaw(archive, 113, 291)
+    finally:
+        archive.close()
+
+    assert pl113291 is not None
+    lowered = lower_plaw_amendatory(
+        pl113291,
+        statute_id="PL 113-291",
+        enacted="2014-12-19",
+        proof_title="10",
+    )
+    instruction = next(
+        item
+        for item in lowered.instructions
+        if item.instruction_id.endswith("/s213/2/C")
+    )
+    assert instruction.operation is not None
+    assert instruction.finding is None
+    ops = (instruction.operation, *instruction.extra_operations)
+    assert [
+        (str(op.target), str(op.destination))
+        for op in ops
+    ] == [
+        (
+            "title:10/section:2364/subsection:c/subparagraph:A",
+            "title:10/section:2364/subsection:c/paragraph:1",
+        ),
+        (
+            "title:10/section:2364/subsection:c/subparagraph:B",
+            "title:10/section:2364/subsection:c/paragraph:2",
+        ),
+    ]
+
+    row = {item.section_key: item for item in report.rows}["10:2364"]
+    assert row.row_status == USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert "— (1) basic research; or (2) applied research" in row.materialized_text
+    assert "— (A) basic research; or (B) applied research" not in row.materialized_text
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "/us/pl/113/291/dA/tII/stB/s213/2/C" in row.op_id
+    assert not any(
+        "/us/pl/113/291/dA/tII/stB/s213/2/C" in refusal.op_id
+        for refusal in report.refusals
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
 def test_real_title10_849_article_citation_keeps_subsection_scope() -> None:
     """PL 113-291 §532's article parenthetical does not widen §849(a)."""
     from lawvm.us_federal.bench import derive_window_law_locators

@@ -5886,6 +5886,22 @@ _REDESIGNATE_LAYOUT_SUFFIX_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.redesignate_layout_suffix",
 )
+# A small enacted variant places the lineage marker between the moved-unit noun
+# and the margin offset (``moving such paragraphs, as so redesignated, 2 ems to
+# the left``). Keep this as a separate exact classifier instead of an optional
+# nested branch in the shared pattern: the regex safety gate rejects nested
+# backtracking quantifiers, and the two patterns remain independently auditable.
+_REDESIGNATE_LAYOUT_SUFFIX_LINEAGE_RE = compile_classifier_regex(
+    r",?\s+and\s+(?:moving|realigning)\s+"
+    r"(?:the\x20margin\x20of\x20(?:such|those|the)|such|those|the)\x20"
+    r"(?:subsections?|paragraphs?|subparagraphs?|clauses?|subclauses?|items?)"
+    r",\s+as\s+so\s+redesignated,\s+"
+    r"(?:(?:one|two|three|four|five|six|seven|eight|nine|ten|\d{1,2})\s+"
+    r"ems?\s+(?:to|from)\s+the\s+(?:left|right)(?: margin)?|"
+    r"flush\x20to\x20the\x20left\x20margin)\s*(?:[.;]|$)",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_layout_suffix_lineage",
+)
 
 
 def _strip_indenting_suffix(raw_text: str) -> str:
@@ -5914,6 +5930,7 @@ def _strip_indenting_suffix(raw_text: str) -> str:
     # layout instruction is not a label mutation. Keep the recognizer terminal
     # and pronoun-led so a semantic move of a specifically named unit cannot be
     # swallowed by a broad text-tail cleanup (§1.0 / §1.11).
+    t = _REDESIGNATE_LAYOUT_SUFFIX_LINEAGE_RE.sub("", t)
     t = _REDESIGNATE_LAYOUT_SUFFIX_RE.sub("", t)
     return t
 

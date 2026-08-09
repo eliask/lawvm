@@ -5540,6 +5540,7 @@ def test_redesignate_range_with_adjusting_margins_suffix_lowers_normally():
         "and moving those subparagraphs two ems to the right;",
         "and realigning those subparagraphs 4 ems from the left margin;",
         "and realigning those subparagraphs flush to the left margin.",
+        "and moving such paragraphs, as so redesignated, 2 ems to the left.",
     ),
 )
 def test_redesignate_terminal_layout_tail_lowers_normally(layout_tail: str):
