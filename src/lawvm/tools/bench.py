@@ -1288,8 +1288,12 @@ def _terminal_evidence_for_event_rows(rows: tuple[object, ...]) -> dict[str, str
                 }
             )
         ),
-        "sv_target_binding_status": "blocked" if "TARGET_BINDING" in status else "proved",
-        "sv_payload_binding_status": "blocked" if "PAYLOAD" in status else "proved",
+        "sv_target_binding_status": (
+            "blocked" if status.startswith("BLOCKED_TARGET_BINDING") else "proved"
+        ),
+        "sv_payload_binding_status": (
+            "blocked" if status.startswith("BLOCKED_PAYLOAD") else "proved"
+        ),
         "operation_terminal_status": status,
     }
 

@@ -61,6 +61,13 @@ def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
     )
     assert evidence["operation_terminal_status"] == "BLOCKED_TARGET_BINDING_MISSING"
     assert evidence["fi_effect_occurrence_id"] == "blocked-item"
+    applied_event = {
+        "semantic_path": ["chapter:7kap", "section:4", "subsection:1", "item:2"]
+    }
+    applied_evidence = bench._terminal_evidence_for_event_rows(
+        bench._terminal_rows_for_event(rows, applied_event)
+    )
+    assert applied_evidence["sv_payload_binding_status"] == "proved"
 
     # A parent event has no child target owner; a mixed history never gets a
     # priority-selected winner that would smear one operation across siblings.
