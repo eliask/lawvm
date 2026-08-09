@@ -10512,6 +10512,11 @@ def _iter_instruction_units(
         sibling_sunset_scopes = _collect_sibling_sunset_scopes(section, parent_of, xml_parent_of)
         sibling_effective_scopes = _collect_sibling_effective_scopes(section, parent_of, xml_parent_of)
         for elem in leaf_units:
+            # Redesignation leaves have a separate typed parent-alignment parser
+            # (pairwise/each-parent context).  Do not let a generic singular
+            # chapeau scope add a ladder rung before that parser consumes the
+            # operand parents; doing so changes the established source pairing.
+            allow_inherited_explicit_scope = "redesignate" not in _amending_actions(elem)
             # Effective-date prefixes live on the enclosing section/subsection chapeau
             # far more often than on the leaf action text. Gather the ancestor chapeaux
             # from outermost to innermost; the first one containing a recognizable
@@ -10638,9 +10643,33 @@ def _iter_instruction_units(
                     # is amended, in subsection (a)—"). Thread that anchor so the leaf
                     # lands inside the named sub-unit instead of on the inherited
                     # section.
-                    inherited = _refine_with_any_subunit_anchor(
-                        inherited, _shallow_text(ancestor, exclude=exclusions)
+                    ancestor_scope_text = _shallow_text(
+                        ancestor, exclude=exclusions
                     )
+                    refined, explicit_scope_applied = (
+                        _refine_with_explicit_subunit_scope(
+                            inherited, ancestor_scope_text
+                        )
+                    )
+                    if explicit_scope_applied and allow_inherited_explicit_scope:
+                        # Carry the parent chapeau as typed scope evidence into
+                        # the leaf lowering seam.  Without this receipt the
+                        # address is refined correctly but the emitted operation
+                        # cannot prove which source scope authorized the descent.
+                        inherited = refined
+                        intermediate_scope_texts.append(ancestor_scope_text)
+                    elif explicit_scope_applied:
+                        # Redesignation parent context is consumed by the family
+                        # handler below; preserve only its existing ``in X``
+                        # anchor lane and do not thread the generic singular
+                        # scope into the inherited address.
+                        inherited = _refine_with_any_subunit_anchor(
+                            inherited, ancestor_scope_text
+                        )
+                    else:
+                        inherited = _refine_with_subunit_scope_anchor(
+                            inherited, ancestor_scope_text
+                        )
                 ancestor = parent_of.get(ancestor)
             if inherited is None:
                 # Top-level amendatory branches have no amendatory parent in the

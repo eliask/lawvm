@@ -3159,6 +3159,82 @@ def test_real_title10_1501_named_subsection_scope_preserves_other_subsections() 
     not _usc_editions_present((2012, 2014), 10),
     reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
 )
+def test_real_title10_14701_nested_paragraph_amendments_stay_inside_paragraph_one() -> None:
+    # PL 113-291 §511's parent chapeau explicitly scopes subsection (a)(1),
+    # while its three child edits omit the target.  A section-level fallback
+    # appends new subparagraphs (B)/(C) after unrelated paragraphs (2)--(7),
+    # and leaves the preceding replacement as ``(1) (A)``.  Threading the typed
+    # parent scope keeps all three edits in paragraph (1); the remaining quote
+    # wrappers are the known OLRC projection residual.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+        pl113291 = read_plaw(archive, 113, 291)
+    finally:
+        archive.close()
+
+    assert pl113291 is not None
+    lowered = lower_plaw_amendatory(
+        pl113291,
+        statute_id="PL 113-291",
+        enacted="2014-12-19",
+        proof_title="10",
+    )
+    expected = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "14701"),
+            ("subsection", "a"),
+            ("paragraph", "1"),
+        )
+    )
+    for suffix in ("/s511/a/1", "/s511/a/2", "/s511/a/3"):
+        instruction = next(
+            item for item in lowered.instructions if item.instruction_id.endswith(suffix)
+        )
+        assert instruction.target_address == expected
+        assert instruction.operation is not None
+        assert instruction.operation.target == expected
+        assert RULE_EXPLICIT_SUBUNIT_SCOPE in instruction.operation.provenance_tags
+
+    row = {item.section_key: item for item in report.rows}["10:14701"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    text = row.materialized_text
+    assert text.index("(B) A reserve officer covered") < text.index(
+        "(2) A reserve officer"
+    )
+    assert text.index("(C) The consideration") < text.index("(2) A reserve officer")
+    assert text.index("(b) Continuation of Health Professions Officers") < text.index(
+        "(c) Regulations"
+    )
+    assert "/us/pl/113/291/dA/tV/stB/s511/a/3" in row.op_id
+    assert not any(
+        "/us/pl/113/291/dA/tV/stB/s511" in refusal.op_id
+        for refusal in report.refusals
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
 def test_real_title10_437_bare_insert_preserves_through_tail_replacement() -> None:
     # PL 113-66 §921(c)(2)(A) types only ``striking`` and spells the replacement
     # connector as the bare infinitive ``and insert``.  The classifier must keep

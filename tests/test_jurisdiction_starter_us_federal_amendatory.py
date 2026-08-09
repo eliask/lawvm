@@ -1012,6 +1012,54 @@ def test_explicit_singular_subunit_scope_refines_inherited_target_and_is_witness
     assert RULE_EXPLICIT_SUBUNIT_SCOPE in instr.operation.provenance_tags
 
 
+def test_explicit_parent_scope_threads_to_nested_children_and_is_witnessed() -> None:
+    # A parent chapeau can own the full target while its amendatory children
+    # contain only the edits: ``Subsection (a)(1) of section 14701 ... is
+    # amended—`` followed by several paragraph-level operations.  The parent
+    # scope must thread to every child; resolving those leaves at section scope
+    # would append/rewrite unrelated paragraphs.  The scope text is carried into
+    # the operation provenance so the recovery remains auditable.
+    body = (
+        '<section identifier="/us/pl/116/900/dA/tV/stB/s511">'
+        '<num value="511">SEC. 511. </num>'
+        '<subsection identifier="/us/pl/116/900/dA/tV/stB/s511/a" role="instruction">'
+        '<num value="a">(a) </num>'
+        '<chapeau>Subsection (a)(1) of section 14701 of title 10, United States Code, '
+        '<amendingAction type="amend">is amended</amendingAction>—</chapeau>'
+        '<paragraph identifier="/us/pl/116/900/dA/tV/stB/s511/a/1">'
+        '<num value="1">(1) </num><content>by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old one</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new one</quotedText>”.</content></paragraph>'
+        '<paragraph identifier="/us/pl/116/900/dA/tV/stB/s511/a/2">'
+        '<num value="2">(2) </num><content>by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old two</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new two</quotedText>”.</content></paragraph>'
+        '</subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instructions = [
+        item for item in report.instructions if "/s511/a/" in item.instruction_id
+    ]
+    assert len(instructions) == 2
+    expected = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "14701"),
+            ("subsection", "a"),
+            ("paragraph", "1"),
+        )
+    )
+    for instruction in instructions:
+        assert instruction.target_address == expected
+        assert instruction.operation is not None
+        assert instruction.operation.target == expected
+        assert RULE_EXPLICIT_SUBUNIT_SCOPE in instruction.operation.provenance_tags
+
+
 def test_explicit_singular_subunit_scope_accepts_named_parent_section() -> None:
     # PL 113-291 §916(a) says ``Subsection (a) of section 1501 of title 10 ...
     # is amended``.  The citation parser resolves section 1501, while the
