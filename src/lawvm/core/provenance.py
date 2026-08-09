@@ -249,7 +249,13 @@ def unique_byte_run_text_positions(
             first_pos = -1
             if positions:
                 for pos in positions:
-                    if raw_bytes[pos : pos + length] == needle:
+                    # ``bytes.startswith`` performs the same bounded byte
+                    # comparison without allocating a slice for every prefix
+                    # candidate.  The surrounding prefix index still proves
+                    # that every possible occurrence is visited, so this is a
+                    # representation-only change: uniqueness and the first
+                    # certified offset remain identical.
+                    if raw_bytes.startswith(needle, pos):
                         count += 1
                         if first_pos < 0:
                             first_pos = pos

@@ -1921,12 +1921,26 @@ def iter_tree_invariant_violations(
             (child, _kind_str(child.kind), child.label) for child in node.children
         ]
 
-        if wants_duplicate:
-            seen: Dict[Tuple[str, str], int] = {}
+        # Duplicate and ordering checks consume the same per-kind label runs.
+        # Build both maps in one pass instead of walking every sibling twice.
+        # This is the common UK replay selection (duplicate + sort + structural
+        # fidelity), and the maps are local to this immutable scan: no finding
+        # is cached or dropped by the optimization.
+        seen: Dict[Tuple[str, str], int] | None = None
+        by_kind: Dict[str, List[str]] | None = None
+        if wants_duplicate or wants_sort_order:
+            seen = {} if wants_duplicate else None
+            by_kind = {} if wants_sort_order else None
             for _child, child_kind, child_label in child_entries:
-                if child_label:
+                if not child_label:
+                    continue
+                if seen is not None:
                     key = (child_kind, child_label)
                     seen[key] = seen.get(key, 0) + 1
+                if by_kind is not None:
+                    by_kind.setdefault(child_kind, []).append(child_label)
+
+        if seen is not None:
             for (kind, label), count in seen.items():
                 if count > 1:
                     yield TreeInvariantViolation(
@@ -1954,11 +1968,7 @@ def iter_tree_invariant_violations(
                     else:
                         norm_seen[norm_key] = child_label
 
-        if wants_sort_order:
-            by_kind: Dict[str, List[str]] = {}
-            for _child, child_kind, child_label in child_entries:
-                if child_label:
-                    by_kind.setdefault(child_kind, []).append(child_label)
+        if by_kind is not None:
             for kind, labels in by_kind.items():
                 if kind in _ORDERED_INVARIANT_KINDS:
                     if _preserve_source_order_for_mixed_labels(kind, labels):
