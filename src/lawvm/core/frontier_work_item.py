@@ -201,7 +201,9 @@ def validate_frontier_work_item(row: Mapping[str, Any]) -> tuple[str, ...]:
         "safe_default",
     ):
         value = row.get(key)
-        if not isinstance(value, str) or not value:
+        if not isinstance(value, str):
+            issues.append(f"{key} must be a string")
+        elif not value:
             issues.append(f"{key} is required")
     if row.get("executable") is not False:
         issues.append("frontier work items must be non-executable")
@@ -212,6 +214,14 @@ def validate_frontier_work_item(row: Mapping[str, Any]) -> tuple[str, ...]:
             issues.append(f"{key} must be a mapping")
     if not isinstance(row.get("suggested_claim_template", {}), Mapping):
         issues.append("suggested_claim_template must be a mapping")
+    for key in (
+        "candidate_operation_family",
+        "authorization_status",
+        "suggested_claim_template_status",
+    ):
+        value = row.get(key)
+        if value is not None and not isinstance(value, str):
+            issues.append(f"{key} must be a string")
     template_status = str(row.get("suggested_claim_template_status") or "")
     template = row.get("suggested_claim_template") or {}
     if template_status == "available" and not template:
@@ -228,8 +238,11 @@ def validate_frontier_work_item(row: Mapping[str, Any]) -> tuple[str, ...]:
         "required_proofs",
         "forbidden_shortcuts",
     ):
-        if not isinstance(row.get(key, ()), (list, tuple)):
+        values = row.get(key, ())
+        if not isinstance(values, (list, tuple)):
             issues.append(f"{key} must be a sequence")
+        elif not all(isinstance(item, str) for item in values):
+            issues.append(f"{key} must contain strings")
     if not row.get("authorization_status"):
         issues.append("authorization_status is required")
     if not row.get("required_proofs"):
