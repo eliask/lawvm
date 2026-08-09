@@ -101,6 +101,40 @@ def test_finland_proof_surface_required_claim_kinds_are_registered() -> None:
     assert missing == set()
 
 
+def test_proof_surface_projection_rejects_malformed_report_rows() -> None:
+    with pytest.raises(TypeError, match=r"ProofSurface.rows\[1\].*mapping"):
+        proof_surface_from_evidence_report(
+            cast(
+                Any,
+                {
+                    "jurisdiction": "fi",
+                    "report_kind": "test_report",
+                    "rows": [
+                        {
+                            "row_id": "row-1",
+                            "subject_id": "subject-1",
+                            "row_kind": "test",
+                            "status": "reported",
+                        },
+                        object(),
+                    ],
+                },
+            )
+        )
+
+    with pytest.raises(TypeError, match="ProofSurface.rows.*list/tuple"):
+        proof_surface_from_evidence_report(
+            cast(
+                Any,
+                {
+                    "jurisdiction": "fi",
+                    "report_kind": "test_report",
+                    "rows": object(),
+                },
+            )
+        )
+
+
 def test_static_finland_source_pathology_codes_are_explicitly_registered() -> None:
     source_pathology_path = Path("src/lawvm/finland/source_pathology.py")
     tree = ast.parse(source_pathology_path.read_text(encoding="utf-8"))
