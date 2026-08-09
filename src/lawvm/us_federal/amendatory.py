@@ -6345,6 +6345,36 @@ def _leading_payload_label(payload_text: str) -> str | None:
     return match.group(1) if match is not None else None
 
 
+def _instruction_target_scope_text(
+    source_unit: ET.Element | None,
+    raw_text: str,
+) -> str:
+    """Return the typed operative chapeau used for target-scope refinement.
+
+    A flat USLM instruction is carried on a ``<section>`` whose ``<num>`` and
+    ``<heading>`` are editorial catchline text before the operative ``<content>``.
+    Target prose such as ``Subsection (f) of section 2484 ... is amended`` starts
+    in that content element; feeding the flattened section text to the singular
+    scope recognizer hides the explicit child behind ``SEC. N. HEADING.``. Read
+    only the first direct content carrier when the typed source exposes one, and
+    retain the flattened witness as the conservative fallback for malformed XML.
+    """
+    if source_unit is None or _localname(source_unit.tag) != "section":
+        return raw_text
+    content = next(
+        (
+            child
+            for child in source_unit
+            if _localname(child.tag) == "content"
+        ),
+        None,
+    )
+    if content is None:
+        return raw_text
+    content_text = _text_of(content)
+    return content_text if content_text.strip() else raw_text
+
+
 def _lower_instruction(
     *,
     statute_id: str,
@@ -6404,10 +6434,11 @@ def _lower_instruction(
         raw_text=raw_text,
         legal_status=legal_status,
     )
+    target_scope_text = _instruction_target_scope_text(source_unit, raw_text)
     address, resolution_status = _resolve_target(
         target_phrase,
         target_href,
-        raw_text=raw_text,
+        raw_text=target_scope_text,
         inherited_address=inherited_address,
         sibling_title_scope=sibling_title_scope,
         plaw_title_scope=plaw_title_scope,
@@ -6415,10 +6446,14 @@ def _lower_instruction(
         instruction_id=instruction_id,
         statute_id=statute_id,
     )
-    raw_scope_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0] if raw_text else ""
+    raw_scope_prefix = (
+        re.split(r'["“]', target_scope_text, maxsplit=1)[0]
+        if target_scope_text
+        else ""
+    )
     explicit_scope_provenance = (
         (RULE_EXPLICIT_SUBUNIT_SCOPE,)
-        if _parse_explicit_subunit_scope(raw_text) is not None
+        if _parse_explicit_subunit_scope(target_scope_text) is not None
         or _parse_explicit_subunit_scope(scope_text) is not None
         or _has_direct_singular_subunit_anchor(raw_scope_prefix)
         else ()

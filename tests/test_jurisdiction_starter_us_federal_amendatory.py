@@ -918,6 +918,37 @@ def test_explicit_singular_subunit_scope_accepts_named_parent_section() -> None:
     assert RULE_EXPLICIT_SUBUNIT_SCOPE in instr.operation.provenance_tags
 
 
+def test_flat_section_catchline_does_not_hide_explicit_subunit_scope() -> None:
+    # Flat USLM sections carry ``SEC. N. heading.`` before the operative content.
+    # The content still names a singular child, so target refinement must consume
+    # that typed carrier rather than treating the whole section as the replacement
+    # target (the real PL 113-291 §631 / 10 U.S.C. §2484 witness).
+    body = (
+        '<section identifier="/us/pl/113/900/dA/tVI/stD/s631">'
+        '<num value="631">SEC. 631. </num>'
+        '<heading>PROCUREMENT OF COMMERCIAL ITEMS.</heading>'
+        '<content>Subsection (f) of section 2484 of title 10, United States Code, '
+        '<amendingAction type="amend">is amended</amendingAction> to read as '
+        'follows: <quotedContent>(f) Replacement procurement text.</quotedContent>'
+        '</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    assert len(report.instructions) == 1
+    instr = report.instructions[0]
+    expected = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2484"),
+            ("subsection", "f"),
+        )
+    )
+    assert instr.target_address == expected
+    assert instr.operation is not None
+    assert instr.operation.action is StructuralAction.REPLACE
+    assert instr.operation.target == expected
+    assert RULE_EXPLICIT_SUBUNIT_SCOPE in instr.operation.provenance_tags
+
+
 def test_explicit_singular_subunit_scope_accepts_compact_parent_chain() -> None:
     # PL 113-66 §503(a)(1) names ``Subparagraph (A) of section 638a(b)(2)``.
     # The compact parenthesized citation is a typed subsection/paragraph chain,

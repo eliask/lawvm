@@ -2895,6 +2895,53 @@ def test_real_title10_1044e_section_insert_preserves_all_subsections() -> None:
     not _usc_editions_present((2012, 2014), 10),
     reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
 )
+def test_real_title10_2484_named_subsection_replace_preserves_section_body() -> None:
+    """PL 113-291 §631 replaces §2484(f), not the enclosing section.
+
+    The flat USLM section starts with a ``SEC. 631`` catchline before the
+    operative content.  Target refinement must read the typed content carrier;
+    otherwise the replacement leaves only the new (f) body and silently deletes
+    subsections (a)--(e).  Curly-quote/spacing projection remains editorial.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:2484"]
+    assert row.row_status == USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert "(a) In General" in row.materialized_text
+    assert "(b) Authorized Commissary Merchandise Categories" in row.materialized_text
+    assert "(f) Procurement of Commercial Items Using Procedures" in row.materialized_text
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "/us/pl/113/291/dA/tVI/stD/s631" in row.op_id
+    assert not any(
+        "/us/pl/113/291/dA/tVI/stD/s631" in refusal.op_id
+        for refusal in report.refusals
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
 def test_real_title10_691_range_strike_insert_preserves_subsection_lead_in() -> None:
     # PL 113-66 §402 and PL 113-291 §402 each strike only paragraphs (1)--(4)
     # of §691(b).  The lead-in sentence in subsection (b) is outside that range
