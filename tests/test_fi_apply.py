@@ -266,7 +266,20 @@ def test_build_standalone_section_targets_does_not_let_unscoped_replace_shadow_n
     )
 
 
-def test_replay_state_section_path_cache_is_state_local() -> None:
+def test_replay_state_section_path_and_resolve_caches_are_state_local(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.core import tree_ops as core_tree_ops
+
+    resolve_calls = 0
+    original_resolve = core_tree_ops.resolve
+
+    def counted_resolve(tree: IRNode, path: object) -> IRNode | None:
+        nonlocal resolve_calls
+        resolve_calls += 1
+        return original_resolve(tree, cast(Any, path))
+
+    monkeypatch.setattr(core_tree_ops, "resolve", counted_resolve)
     state = ReplayState(
         ir=_body(
             IRNode(
@@ -277,11 +290,17 @@ def test_replay_state_section_path_cache_is_state_local() -> None:
         )
     )
 
-    assert state.find_section_path("5", "1") == (("chapter", "1"), ("section", "5"))
+    path = (("chapter", "1"), ("section", "5"))
+    assert state.find_section_path("5", "1") == path
     assert state._section_path_cache == {
-        ("5", "1", None): (("chapter", "1"), ("section", "5"))
+        ("5", "1", None): path
     }
-    assert state.find_section_path("5", "1") == (("chapter", "1"), ("section", "5"))
+    first = state.resolve(path)
+    assert first is not None and first.text == ""
+    calls_after_first_resolution = resolve_calls
+    assert state.resolve(path) is first
+    assert state.find_section_path("5", "1") == path
+    assert resolve_calls == calls_after_first_resolution
 
     next_state = state.with_ir(
         _body(
@@ -293,8 +312,12 @@ def test_replay_state_section_path_cache_is_state_local() -> None:
         )
     )
     assert next_state._section_path_cache is None
+    assert next_state._resolve_cache is None
     assert next_state.find_section_path("5", "1") is None
     assert next_state.find_section_path("5", "2") == (("chapter", "2"), ("section", "5"))
+    next_node = next_state.resolve((("chapter", "2"), ("section", "5")))
+    assert next_node is not None
+    assert next_node is not first
 
 
 def _ctx(base_ir: IRNode | None = None) -> StatuteContext:
