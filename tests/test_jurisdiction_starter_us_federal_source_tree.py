@@ -988,3 +988,35 @@ def test_synthetic_usc_section_trailing_quote_boundary_stays_on_adjacent_node() 
     # Both nodes are substrings of the whole text.
     assert first.text in section.statutory_text
     assert second.text in section.statutory_text
+
+
+def test_synthetic_usc_section_quote_boundaries_do_not_split_cross_references() -> None:
+    """Repeated USLM quote markers are structural; prose parentheses are not.
+
+    A newly inserted section can carry ``“(a) ... subsection (b) ... “(b)``.
+    The whitespace-only scanner used to treat the reference ``(b)`` as the next
+    sibling and overwrite subsection (a)'s typed span, so a later amend-to-read
+    of (a) erased every sibling.  The quote boundary is source-owned evidence
+    for the sibling split; the reference remains part of (a)'s text.
+    """
+    payload = (
+        "“(a) In this section, subsection (b) applies to the person. "
+        "“(b) The Secretary shall prescribe regulations.”"
+    )
+    section = synthetic_usc_section(title=10, section="1044e", text=payload)
+    nodes, findings = split_statutory_subsections(section)
+    # The opening quote is carried as an unenumerated wrapper and remains a
+    # typed source-ambiguity witness; it must not change the sibling split.
+    assert findings == [
+        {
+            "rule_id": "us_usc_subsection_parse_ambiguous",
+            "section": "1044e",
+            "reason": "statutory text precedes the first enumerated marker",
+            "text_preview": "“",
+        }
+    ]
+    by_addr = {n.address.path[2:]: n for n in nodes}
+    assert (("subsection", "a"),) in by_addr
+    assert (("subsection", "b"),) in by_addr
+    assert "subsection (b) applies" in by_addr[(("subsection", "a"),)].text
+    assert by_addr[(("subsection", "b"),)].text.startswith("(b) The Secretary")

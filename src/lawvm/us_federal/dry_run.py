@@ -2406,6 +2406,51 @@ def _index_node_text(
     return intended_root
 
 
+def _index_section_payload_nodes(
+    payload_text: str,
+    *,
+    title: int,
+    section_number: str,
+    node_overrides: NodeOverrides,
+) -> None:
+    """Index each top-level child carried by a whole-section INSERT payload.
+
+    A section INSERT payload may contain several sibling subsections.  Indexing
+    the flattened block as one node would give the first subsection the entire
+    section span; a later child REPLACE would then replace every sibling while
+    appearing to target only that first node.  Build the same typed synthetic
+    source tree used by Phase 1a, then admit each top-level node independently.
+    This keeps the mutation boundary at the named subsection and leaves the
+    payload's raw text as a witness rather than a second semantic parser.
+
+    If the payload does not expose a top-level structural marker, retain the
+    existing leaf indexing behavior so plain body inserts remain unchanged.
+    """
+    if not payload_text:
+        return
+    synthetic = synthetic_usc_section(
+        title=title,
+        section=section_number,
+        text=payload_text,
+    )
+    nodes, _findings = split_statutory_subsections(synthetic)
+    top_level = tuple(
+        node
+        for node in nodes
+        if len(_subsection_segments(node.address)) == 1
+    )
+    if not top_level:
+        _index_node_text(payload_text, (), node_overrides, as_root=False)
+        return
+    seen: set[tuple[tuple[str, str], ...]] = set()
+    for node in top_level:
+        key = _subsection_segments(node.address)
+        if key in seen:
+            continue
+        seen.add(key)
+        _index_node_text(node.text, (), node_overrides, as_root=False)
+
+
 NodeOverrides = dict[tuple[tuple[str, str], ...], str]
 
 
@@ -3658,6 +3703,31 @@ def _materialize_one(
                 recoveries=recoveries,
             )
             if node_text is not None:
+                # ``each place`` scopes the complete named subsection subtree,
+                # not only the parent's chapeau.  A flattened annual-edition
+                # payload may expose the first occurrence on the subsection
+                # carrier and later occurrences on paragraph descendants; if we
+                # stop after the parent match, a source-owned conforming change
+                # silently leaves those descendants stale.  Keep FIRST/LAST and
+                # through-tail selectors node-local; widen only the explicit
+                # each-place family to the already-indexed typed subtree.
+                if (
+                    count == -1
+                    and not last_occurrence
+                    and RULE_STRIKE_INSERT_THROUGH_TAIL
+                    not in operation.provenance_tags
+                ):
+                    subtree_text = _running_subtree_text(
+                        before_section,
+                        operation.target,
+                        before_text,
+                        node_overrides,
+                        op_id=op_id,
+                        recoveries=recoveries,
+                        include_unlabeled_tail_descendants=True,
+                    )
+                    if subtree_text is not None and subtree_text != node_text:
+                        node_text = subtree_text
                 effective_match_text = match_text
                 if not _token_in_text(node_text, match_text):
                     recovered_match_text = _article_variant_match_anchor(
@@ -4426,11 +4496,29 @@ def _materialize_one(
             materialized = f"{before_text} {payload_text}".strip()
             if node_overrides is not None and payload_text.lstrip().startswith("("):
                 # Index the appended block's top-level units so later sub-section ops on
-                # a freshly inserted section can locate them without re-splitting the
-                # whole running text.
-                _index_node_text(
-                    payload_text, (), node_overrides, as_root=False
+                # a freshly inserted section can locate them without treating the
+                # entire flattened payload as the first subsection's live span.
+                # The typed synthetic source split keeps sibling replacements
+                # confined to their named node (AGENTS.md §1.0/§1.3).
+                title_labels = tuple(
+                    label
+                    for kind, label in operation.target.path
+                    if kind == "title"
                 )
+                target_title = (
+                    int(title_labels[0])
+                    if len(title_labels) == 1 and title_labels[0].isdigit()
+                    else None
+                )
+                if target_title is None or section_number is None:
+                    _index_node_text(payload_text, (), node_overrides, as_root=False)
+                else:
+                    _index_section_payload_nodes(
+                        payload_text,
+                        title=target_title,
+                        section_number=section_number,
+                        node_overrides=node_overrides,
+                    )
         else:  # REPLACE whole node -> the payload IS the new section body.
             # An "amend ... to read as follows" payload opens with the section's
             # own ``§ <num>. <heading>`` catchline before the first quoted body

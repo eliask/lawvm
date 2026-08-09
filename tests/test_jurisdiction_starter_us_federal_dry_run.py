@@ -2846,6 +2846,55 @@ def test_real_title10_533_explicit_subunit_list_replays_each_named_scope() -> No
     not _usc_editions_present((2012, 2014), 10),
     reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
 )
+def test_real_title10_1044e_section_insert_preserves_all_subsections() -> None:
+    """PL 113-66 §1716's new §1044e remains addressable through later edits.
+
+    The quoted section contains (a)--(h), including prose references such as
+    ``subsection (a)(2)``.  The typed synthetic seed must keep those references
+    inside their parent and must not let the later subsection-(a) replacement
+    erase (b)--(h).  PL 113-291's subsection-(f) each-place patch also reaches
+    the nested paragraph occurrence.  The remaining quote/spacing difference is
+    the known OLRC editorial projection, not a replay mutation.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:1044e"]
+    assert row.row_status == USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert all(f"({label})" in row.materialized_text for label in "abcdefgh")
+    assert row.materialized_text.count(
+        "eligible for military legal assistance under section 1044"
+    ) == 1
+    assert row.materialized_text.count("described in subsection (a)(2)") == 2
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "/us/pl/113/66/dA/tXVII/stB/s1716/a/1" in row.op_id
+    assert "/us/pl/113/291/dA/tV/stD/s533/a" in row.op_id
+    assert "/us/pl/113/291/dA/tV/stD/s533/b" in row.op_id
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
 def test_real_title10_691_range_strike_insert_preserves_subsection_lead_in() -> None:
     # PL 113-66 §402 and PL 113-291 §402 each strike only paragraphs (1)--(4)
     # of §691(b).  The lead-in sentence in subsection (b) is outside that range
@@ -4853,6 +4902,51 @@ def test_node_scoped_each_place_patch_with_repeated_anchor_replaces_every_node_o
     # (a)'s "The number of seats" is untouched; (b)(1)'s two anchors both relabelled.
     assert "The number of seats is fixed." in materialized
     assert "the count of members shall not exceed the count set by rule;" in materialized
+
+
+def test_subsection_each_place_patch_reaches_parent_and_child_nodes() -> None:
+    """An each-place amendment owns the complete named subsection subtree."""
+    section = synthetic_usc_section(
+        title=10,
+        section="1044e",
+        text=(
+            "(a) An outside token remains. "
+            "(b) The parent token appears once. "
+            "(1) The child token appears twice: token."
+        ),
+    )
+    nodes, _findings = split_statutory_subsections(section)
+    node_overrides = {_subsection_segments(node.address): node.text for node in nodes}
+    op = LegalOperation(
+        op_id="subsection-each-place-parent-and-child",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(
+                ("title", "10"),
+                ("section", "1044e"),
+                ("subsection", "b"),
+            )
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="token", occurrence=-1),
+            replacement="term",
+        ),
+    )
+    outcome = _materialize_one(
+        op,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert "(a) An outside token remains." in materialized
+    assert "(b) The parent term appears once." in materialized
+    assert "(1) The child term appears twice: term." in materialized
 
 
 def test_unlocated_subsection_last_occurrence_patch_does_not_fallback_to_section_final_period() -> None:

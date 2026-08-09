@@ -89,6 +89,14 @@ _MARKER_AFTER_DASH_RE = re.compile(
 # per AGENTS.md §2.4 backtracking discipline — synthetic_usc_section is called
 # per synthetic node and the pattern was compiled per call.
 _SCANNER_MARKER_RE = re.compile(r"(?<!\S)\((?P<token>[0-9A-Za-z]+)\)")
+# GPO quotedContent frequently repeats a curly quote immediately before each
+# structural child marker (``...“(b) ...“(c)``).  In that transport shape a
+# parenthetical reference in ordinary prose (``under subsection (a)``) is not a
+# sibling boundary even though it is preceded by whitespace and therefore also
+# matches ``_SCANNER_MARKER_RE``.  The quote marker is source-owned boundary
+# evidence; it is used only to filter the synthetic source parser's candidate
+# spans, never to authorize an operation or mutate legal state.
+_SCANNER_QUOTED_MARKER_RE = re.compile(r"[\"“]\s*\([0-9A-Za-z]+\)")
 
 # The pinned USC enumeration ladder. Level == index. The OLRC's CSS indent class
 # is NOT a reliable level signal (run-in nesting flattens children to depth 0, so
@@ -953,8 +961,19 @@ def synthetic_usc_section(
         .replace("’", " ")
     )
     marker_re = _SCANNER_MARKER_RE
+    # Once the source carries repeated quote-delimited structural markers, use
+    # that stronger boundary witness to reject prose parentheticals.  Keep the
+    # legacy whitespace scanner for ordinary synthetic text, where callers
+    # intentionally provide unquoted ``(a) ... (b)`` siblings.
+    quote_delimited_markers = _SCANNER_QUOTED_MARKER_RE.search(normalized) is not None
     prev_end = 0
     for m in marker_re.finditer(scan_surface):
+        if quote_delimited_markers:
+            previous = m.start() - 1
+            while previous >= 0 and normalized[previous].isspace():
+                previous -= 1
+            if previous >= 0 and normalized[previous] not in {'"', '“'}:
+                continue
         body = normalized[prev_end : m.start()].strip()
         if body:
             if paragraphs:
