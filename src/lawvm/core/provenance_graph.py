@@ -198,12 +198,25 @@ class ProvenanceAssertion:
             raise ValueError("ProvenanceAssertion.kind must be non-empty")
         if not self.layer:
             raise ValueError("ProvenanceAssertion.layer must be non-empty")
+        for field_name, value in (
+            ("scope", self.scope),
+            ("target", self.target),
+            ("value", self.value),
+        ):
+            if not isinstance(value, Mapping):
+                raise TypeError(f"ProvenanceAssertion.{field_name} must be a mapping")
         if not isinstance(self.valid_at, Interval):
             raise TypeError("ProvenanceAssertion.valid_at must be an Interval")
         if not isinstance(self.source_refs, tuple):
             raise TypeError("ProvenanceAssertion.source_refs must be a tuple")
+        if not all(isinstance(source_ref, SourceRef) for source_ref in self.source_refs):
+            raise TypeError("ProvenanceAssertion.source_refs must contain only SourceRef")
         if not isinstance(self.dependency_refs, tuple):
             raise TypeError("ProvenanceAssertion.dependency_refs must be a tuple")
+        if not all(isinstance(dependency_ref, ArtifactRef) for dependency_ref in self.dependency_refs):
+            raise TypeError(
+                "ProvenanceAssertion.dependency_refs must contain only ArtifactRef"
+            )
 
 
 # ---------------------------------------------------------------------------

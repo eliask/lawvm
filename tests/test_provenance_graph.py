@@ -462,6 +462,53 @@ def test_provenance_assertion_kind_required() -> None:
         )
 
 
+def test_provenance_assertion_rejects_untyped_carrier_shapes() -> None:
+    with pytest.raises(TypeError, match="scope must be a mapping"):
+        ProvenanceAssertion(
+            assertion_id="assertion-shape",
+            schema_version="v0",
+            jurisdiction="fi",
+            kind="fi.v1.TEST",
+            layer="extraction",
+            scope=cast(Any, []),
+            target={"section": "1"},
+            value={"text": "ok"},
+            source_refs=(),
+            dependency_refs=(),
+            valid_at=_make_interval(),
+        )
+
+    with pytest.raises(TypeError, match="source_refs must contain only SourceRef"):
+        ProvenanceAssertion(
+            assertion_id="assertion-shape",
+            schema_version="v0",
+            jurisdiction="fi",
+            kind="fi.v1.TEST",
+            layer="extraction",
+            scope={"stage": "elab"},
+            target={"section": "1"},
+            value={"text": "ok"},
+            source_refs=cast(Any, (object(),)),
+            dependency_refs=(),
+            valid_at=_make_interval(),
+        )
+
+    with pytest.raises(TypeError, match="dependency_refs must contain only ArtifactRef"):
+        ProvenanceAssertion(
+            assertion_id="assertion-shape",
+            schema_version="v0",
+            jurisdiction="fi",
+            kind="fi.v1.TEST",
+            layer="extraction",
+            scope={"stage": "elab"},
+            target={"section": "1"},
+            value={"text": "ok"},
+            source_refs=(),
+            dependency_refs=cast(Any, (object(),)),
+            valid_at=_make_interval(),
+        )
+
+
 def test_graph_builder_add_assertion_returns_artifact_ref() -> None:
     """GraphBuilder.add_assertion returns an ArtifactRef for the assertion."""
     assertion = _make_assertion()
