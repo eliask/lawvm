@@ -4822,7 +4822,14 @@ _STRIKE_FOLLOWING_RE = compile_classifier_regex(
 # §2.4). The ``striking … and all that follows`` literal prefix anchors the
 # prefilter; the quoted capture is bounded to 500 chars.
 _TAIL_STRIKE_RE = compile_classifier_regex(
-    r"striking\s+[\"“”'](?P<old>[^\"“”']{0,500})[\"“”']\s+and\s+all\s+that\s+follows",
+    r"striking\s+[\"“”'](?P<old>[^\"“”']{0,500})[\"“”']\s+"
+    # Keep the same bounded structural descriptor accepted by the through-tail
+    # recognizer; without it this outer dispatch guard falls through to the
+    # generic two-quote swap before the typed bounded-tail branch can run.
+    r"(?>(?:in\s+the\s+matter\s+preceding\s+"
+    r"(?:section|subsection|paragraph|subparagraph|clause|subclause)\s+"
+    r"\([0-9A-Za-z]+\)\s+))?"
+    r"and\s+all\s+that\s+follows",
     re.IGNORECASE,
     classifier_id="us.amendatory.tail_strike_re",
 )
@@ -4834,6 +4841,16 @@ _TAIL_STRIKE_RE = compile_classifier_regex(
 # quoted captures are bounded to 500 chars per side.
 _THROUGH_TAIL_STRIKE_RE = compile_classifier_regex(
     r"striking\s+[\"“”'](?P<old>[^\"“”']{0,500})[\"“”']\s+"
+    # USLM sometimes locates the first anchor in a structural phrase before
+    # naming the bounded tail (for example, ``in the matter preceding clause
+    # (i) and all that follows through ...``).  This is only a bounded surface
+    # connector: the typed quotedText operands below still own both deletion
+    # anchors and the replacement payload.
+    # Keep the bounded connector atomic so the optional branch does not add a
+    # nested backtracking repeat to this hot-path classifier.
+    r"(?>(?:in\s+the\s+matter\s+preceding\s+"
+    r"(?:section|subsection|paragraph|subparagraph|clause|subclause)\s+"
+    r"\([0-9A-Za-z]+\)\s+))?"
     r"and\s+all\s+that\s+follows\s+through\s+[\"“”'](?P<end>[^\"“”']{0,500})[\"“”']",
     re.IGNORECASE,
     classifier_id="us.amendatory.through_tail_strike_re",

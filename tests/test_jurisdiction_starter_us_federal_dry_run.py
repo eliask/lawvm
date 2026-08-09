@@ -2535,6 +2535,82 @@ def test_real_title23_608_redesignated_paragraph_replacement_preserves_siblings(
     assert "(6) Administrative costs" in row.materialized_text
 
 
+def test_real_title23_130_bounded_tail_insert_replays_body_without_lawvm_wrong() -> None:
+    # Real-corpus witness: PL 117-58 §11108(a)(2)(A) inserts a replacement after
+    # a bounded tail whose first anchor is qualified by ``in the matter preceding
+    # clause (i)``.  The typed through-tail operands must replace all five old
+    # clauses while preserving paragraph (1)'s surrounding siblings.  The
+    # section heading is a separate, explicitly held-out projection, so this
+    # regression asserts the honest ``missing_source`` residual rather than
+    # laundering it into a replay mismatch.
+    if not _usc_editions_present((2020, 2022), 23):
+        pytest.skip(
+            "USC 2020/2022 Title 23 editions not present in the canonical archive"
+        )
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        pl11758 = read_plaw_locator(archive, plaw_locator(117, 58))
+        locators = derive_window_law_locators(
+            archive, title=23, before_year=2020, after_year=2022
+        )
+        assert pl11758 is not None
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=23,
+            before_year=2020,
+            after_year=2022,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    lowered = lower_plaw_amendatory(
+        pl11758,
+        statute_id="PL 117-58",
+        enacted="2021-11-15",
+        proof_title="23",
+    )
+    replacement = next(
+        instruction
+        for instruction in lowered.instructions
+        if instruction.instruction_id.endswith("/s11108/a/2/A")
+    )
+    assert replacement.action == "strike_insert"
+    assert replacement.witness_rule_id == RULE_STRIKE_INSERT_THROUGH_TAIL
+    assert replacement.operation is not None
+    assert str(replacement.operation.target) == (
+        "title:23/section:130/subsection:e/paragraph:1/subparagraph:A"
+    )
+    assert replacement.operation.text_patch is not None
+    patch = replacement.operation.text_patch
+    assert patch.replacement is not None
+    assert patch.selector.match_text == (
+        "and the installation of protective devices at railway-highway crossings"
+    )
+    assert patch.selector.end_match_text == "2020."
+    assert patch.replacement.startswith(
+        ", the installation of protective devices at railway-highway crossings"
+    )
+
+    row = {item.section_key: item for item in report.rows}["23:130"]
+    assert row.disposition == DISPOSITION_MISSING_SOURCE
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_HEADING_NOT_SECTION_REPRESENTABLE_RULE_ID
+    assert "(e) Funds for Protective Devices" in row.materialized_text
+    assert "(A) Set aside" in row.materialized_text
+    assert "not less than $245,000,000 for each of fiscal years 2022 through 2026" in row.materialized_text
+    assert "$225,000,000 for fiscal year 2016" not in row.materialized_text
+    assert "(B) Reducing trespassing fatalities and injuries" in row.materialized_text
+
+
 def test_real_title23_section102_structural_payload_phrase_swap_agrees_when_archive_present() -> None:
     report = _build_real_title23_2020_2022_report_or_skip()
 

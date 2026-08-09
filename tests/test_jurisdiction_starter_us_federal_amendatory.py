@@ -8654,6 +8654,41 @@ def test_through_tail_strike_insert_lowers_to_bounded_text_replace():
     assert RULE_STRIKE_INSERT_THROUGH_TAIL in op.provenance_tags
 
 
+def test_through_tail_strike_insert_with_matter_preceding_qualifier_keeps_operands():
+    # Exact source shape from PL 117-58 §11108(a)(2)(A): the first quoted
+    # anchor is followed by ``in the matter preceding clause (i)`` before the
+    # bounded-tail connector.  The descriptor must not make the recognizer fall
+    # back to a two-quote patch that replaces only the first anchor.
+    body = (
+        '<section identifier="/us/pl/117/58/s11108/a/2/A" role="instruction">'
+        '<num>(A)</num><content>'
+        '<ref href="/us/usc/t23/s130/e/1/A">subparagraph (A) of section 130</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>and the installation of protective devices at '
+        'railway-highway crossings</quotedText>” in the matter preceding clause (i) '
+        'and all that follows through “<quotedText>2020.</quotedText>” in clause (v) '
+        'and <amendingAction type="insert">inserting</amendingAction> the following: '
+        '“<quotedText>, the installation of protective devices at railway-highway '
+        'crossings, the replacement of functionally obsolete warning devices, and '
+        'as described in subparagraph (B), not less than $245,000,000 for fiscal '
+        'years 2022 through 2026.</quotedText>”.'
+        '</content></section>'
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body), proof_title="23"))
+    assert instr.action == "strike_insert"
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_THROUGH_TAIL
+    patch = _patch(instr)
+    assert patch.kind is TextPatchKindEnum.REPLACE
+    assert patch.selector.match_text == (
+        "and the installation of protective devices at railway-highway crossings"
+    )
+    assert patch.selector.end_match_text == "2020."
+    assert patch.replacement.startswith(
+        ", the installation of protective devices at railway-highway crossings"
+    )
+
+
 def test_through_tail_strike_insert_bare_infinitive_keeps_replacement_operand():
     # Some USLM records type only ``striking`` and spell the second half as the
     # bare infinitive ``and insert``.  That is still one bounded replacement;
