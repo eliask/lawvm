@@ -8348,6 +8348,28 @@ def test_sentence_strike_with_insert_lowers_to_typed_finding():
     assert instr.finding.rule_id != STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID
 
 
+def test_sentence_strike_with_quoted_content_payload_stays_typed_finding():
+    # USLM sometimes carries the replacement block as ``<quotedContent>``
+    # without a separate ``<quotedText>`` operand.  The sentence-position strike
+    # is still not enactable: admitting this block as a subsection REPLACE would
+    # erase the unmentioned sentences that follow the first sentence.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t11/s3553">Section 3553 of title 11, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> the first sentence and '
+        '<amendingAction type="insert">inserting</amendingAction> the following: '
+        '<quotedContent>“The Comptroller General shall make each list available.”</quotedContent>.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.action == "strike_insert"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == SENTENCE_STRIKE_FINDING_RULE_ID
+
+
 def test_strike_the_following_with_quoted_content_payload_lowers_to_text_repeal():
     # "by striking the following: '<quotedContent block>'" with no insert — the
     # struck operand lives in a <quotedContent> payload rather than a

@@ -3374,6 +3374,48 @@ def test_real_title10_138c_relative_section_repeal_materializes_absence() -> Non
     not _usc_editions_present((2012, 2014), 10),
     reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
 )
+def test_real_title10_2695_sentence_replacement_stays_missing_source() -> None:
+    """PL 113-291 §2812's first-sentence replacement is held out explicitly.
+
+    The source also patches the second sentence.  The first instruction names a
+    sentence ordinal and carries its replacement in ``<quotedContent>``; treating
+    that block as a whole-subsection replacement would erase the surviving second
+    sentence and turn a lowering frontier into a replay bug.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:2695"]
+    assert row.disposition == DISPOSITION_MISSING_SOURCE
+    assert row.rule_id == SENTENCE_STRIKE_FINDING_RULE_ID
+    assert "/us/pl/113/291/dB/tXXVIII/stB/s2812/a/2" in row.op_id
+    assert "/us/pl/113/291/dB/tXXVIII/stB/s2812/a/1" not in row.op_id
+    assert "Amounts collected under subsection (a)" in row.materialized_text
+    assert "Amounts collected by the Secretary" not in row.materialized_text
+    assert "10:2695" in report.lowering_sentence_strike_sections
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
 def test_real_title10_5942_nested_marker_spacing_is_oracle_suspect() -> None:
     """PL 113-291 §507's marker insertion is an OLRC spacing projection."""
     from lawvm.us_federal.bench import derive_window_law_locators

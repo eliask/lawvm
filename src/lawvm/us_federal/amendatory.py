@@ -7374,6 +7374,23 @@ def _lower_instruction(
                 extra_provenance_tags=_selector_provenance(),
             )
             witness_rule_id = RULE_STRIKE_INSERT
+        elif (
+            payload_node is not None
+            and _SENTENCE_STRIKE_RE.search(raw_text) is not None
+        ):
+            # A sentence-position strike remains non-enactable even when USLM
+            # carries the replacement in a typed ``<quotedContent>`` block
+            # (rather than a second ``<quotedText>`` operand).  Keep this guard
+            # before every payload-to-node replacement branch: admitting the
+            # block as a whole subsection REPLACE would erase the unmentioned
+            # sentences that follow the struck first/last sentence.
+            finding = _finding(
+                SENTENCE_STRIKE_FINDING_RULE_ID,
+                "strike-and-insert whose strike half names a positionally-"
+                "located sentence ('striking the first/second/last sentence "
+                "and inserting the following: <X>') — a sentence's offset is "
+                "editorial, not enactable text. Held out as a typed residual",
+            )
         elif payload_node is not None and quoted and structural_target is None:
             # A quoted OLD phrase plus a <quotedContent> NEW block is still a
             # phrase swap when the prose did not name a struck structural unit.
