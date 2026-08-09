@@ -40,6 +40,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Mapping, Sequence
 
+from lawvm.core.frozen_values import freeze_mapping
+
 
 class EffectDisposition(str, Enum):
     """The disposition a single source effect received during replay.
@@ -284,6 +286,64 @@ class PartitionCensus:
     bucket_ids: tuple[str, ...]
     counts: Mapping[str, int]
     unaccounted_bucket_ids: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        """Validate and freeze the census denominator and bucket counts.
+
+        The census is an audit carrier, not a mutable working accumulator.  A
+        caller mutating the original ``counts`` mapping after construction
+        would otherwise rewrite the evidence behind a previously checked
+        partition.  Likewise, Python's ``bool``-is-an-``int`` relationship and
+        negative counts could let malformed data balance to the declared total.
+        Reject those shapes at the typed waist while leaving missing/extra
+        *bucket keys* representable for :func:`partition_violations` to report
+        as typed partition leaks.
+        """
+        if type(self.total) is not int or isinstance(self.total, bool):
+            raise ValueError("PartitionCensus.total must be an integer")
+        if self.total < 0:
+            raise ValueError("PartitionCensus.total must be non-negative")
+
+        bucket_ids = tuple(self.bucket_ids)
+        if any(type(bucket_id) is not str or not bucket_id for bucket_id in bucket_ids):
+            raise ValueError("PartitionCensus.bucket_ids must contain non-empty strings")
+        if len(set(bucket_ids)) != len(bucket_ids):
+            raise ValueError("PartitionCensus.bucket_ids must be unique")
+
+        unaccounted_bucket_ids = tuple(self.unaccounted_bucket_ids)
+        if any(
+            type(bucket_id) is not str or not bucket_id
+            for bucket_id in unaccounted_bucket_ids
+        ):
+            raise ValueError(
+                "PartitionCensus.unaccounted_bucket_ids must contain non-empty strings"
+            )
+        if len(set(unaccounted_bucket_ids)) != len(unaccounted_bucket_ids):
+            raise ValueError("PartitionCensus.unaccounted_bucket_ids must be unique")
+        undeclared_unaccounted = set(unaccounted_bucket_ids) - set(bucket_ids)
+        if undeclared_unaccounted:
+            raise ValueError(
+                "PartitionCensus.unaccounted_bucket_ids must be declared bucket ids: "
+                f"{sorted(undeclared_unaccounted)!r}"
+            )
+
+        if not isinstance(self.counts, Mapping):
+            raise ValueError("PartitionCensus.counts must be a mapping")
+        for bucket_id, count in self.counts.items():
+            if type(bucket_id) is not str or not bucket_id:
+                raise ValueError("PartitionCensus.counts keys must be non-empty strings")
+            if type(count) is not int or isinstance(count, bool):
+                raise ValueError(
+                    "PartitionCensus.counts values must be non-negative integers"
+                )
+            if count < 0:
+                raise ValueError(
+                    "PartitionCensus.counts values must be non-negative integers"
+                )
+
+        object.__setattr__(self, "bucket_ids", bucket_ids)
+        object.__setattr__(self, "unaccounted_bucket_ids", unaccounted_bucket_ids)
+        object.__setattr__(self, "counts", freeze_mapping(self.counts))
 
     @property
     def partition_total(self) -> int:

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -267,6 +268,43 @@ def test_census_from_assignments_surfaces_out_of_set_assignment() -> None:
     # id and flagged as undeclared — never silently dropped or coerced.
     assert census.counts["mystery_bucket"] == 1
     assert any("undeclared bucket" in m for m in partition_violations(census))
+
+
+def test_partition_census_rejects_malformed_denominator_and_counts() -> None:
+    """Negative and bool-as-int values cannot balance a legal partition."""
+    with pytest.raises(ValueError, match="total must be non-negative"):
+        PartitionCensus(total=-1, bucket_ids=("owned",), counts={"owned": 0})
+    with pytest.raises(ValueError, match="non-negative integers"):
+        PartitionCensus(total=1, bucket_ids=("owned",), counts={"owned": -1})
+    with pytest.raises(ValueError, match="non-negative integers"):
+        PartitionCensus(total=1, bucket_ids=("owned",), counts={"owned": True})
+
+
+def test_partition_census_rejects_ambiguous_bucket_declarations() -> None:
+    """Closed-set and breach-bucket declarations must be explicit and unique."""
+    with pytest.raises(ValueError, match="bucket_ids must be unique"):
+        PartitionCensus(
+            total=1,
+            bucket_ids=("owned", "owned"),
+            counts={"owned": 1},
+        )
+    with pytest.raises(ValueError, match="must be declared bucket ids"):
+        PartitionCensus(
+            total=1,
+            bucket_ids=("owned",),
+            counts={"owned": 1},
+            unaccounted_bucket_ids=("missing",),
+        )
+
+
+def test_partition_census_freezes_count_evidence() -> None:
+    """Mutating the source mapping cannot rewrite an already-built census."""
+    counts = {"owned": 1}
+    census = PartitionCensus(total=1, bucket_ids=("owned",), counts=counts)
+    counts["owned"] = 99
+    assert census.counts["owned"] == 1
+    with pytest.raises(TypeError, match="immutable"):
+        cast(Any, census.counts)["owned"] = 2
 
 
 # ---------------------------------------------------------------------------
