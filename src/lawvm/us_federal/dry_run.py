@@ -71,6 +71,7 @@ from lawvm.core.tree_ops import normalized_label_key as _normalized_label_key
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.us_federal.amendatory import (
     DEFERRED_AMEND_TO_READ_FINDING_RULE_ID,
+    EXPLICIT_TEXT_OCCURRENCE_PROVENANCE,
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
     HEADING_REPLACE_FINDING_RULE_ID,
     HEADING_STRIKE_FINDING_RULE_ID,
@@ -3719,6 +3720,17 @@ def _apply_text_patch_with_tail_dispatch(
         )
     if RULE_STRIKE_INSERT_TAIL in operation.provenance_tags:
         return _replace_token_tail_in_text(text, match_text, replacement, count)
+    if EXPLICIT_TEXT_OCCURRENCE_PROVENANCE in operation.provenance_tags:
+        selector = operation.text_patch.selector if operation.text_patch is not None else None
+        if selector is not None and selector.occurrence >= 0:
+            if _token_count_in_text(text, match_text) <= selector.occurrence:
+                return None
+            return _replace_nth_token_in_text(
+                text,
+                match_text=match_text,
+                replacement=replacement or "",
+                occurrence=selector.occurrence,
+            )
     last_occurrence = (
         operation.text_patch is not None
         and operation.text_patch.selector.occurrence_mode == "Last"

@@ -42,6 +42,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_BEFORE_QUOTED_CONTENT,
     RULE_INSERT_END_PUNCT,
     RULE_EXPLICIT_SUBUNIT_SCOPE,
+    RULE_EXPLICIT_TEXT_OCCURRENCE,
     RULE_RELATIVE_SIBLING_TITLE_SCOPE,
     RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING,
     RULE_STRIKE_INSERT_CONTEXTUAL,
@@ -3034,6 +3035,74 @@ def test_real_title10_2229_nested_paragraph_patch_uses_typed_replacement_payload
     assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
     assert "/us/pl/113/291/dA/tIII/stC/s322" in row.op_id
     assert not any("/us/pl/113/291/dA/tIII/stC/s322" in refusal.op_id for refusal in report.refusals)
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_1553_relative_section_and_second_occurrence_replay() -> None:
+    # PL 113-291 §521(b)(1) says to strike the phrase in the second place it
+    # appears; §521(b)(2) then says ``Such section`` and therefore remains on
+    # §1553, not the preceding §1552 branch.  Both source-owned facts must reach
+    # replay: the first phrase stays unchanged, the second changes, and the new
+    # subsection (e) is appended to §1553.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+        pl113291 = read_plaw(archive, 113, 291)
+    finally:
+        archive.close()
+
+    assert pl113291 is not None
+    lowered = lower_plaw_amendatory(
+        pl113291,
+        statute_id="PL 113-291",
+        enacted="2014-12-19",
+        proof_title="10",
+    )
+    b1 = next(
+        item for item in lowered.instructions if item.instruction_id.endswith("/s521/b/1")
+    )
+    b2 = next(
+        item for item in lowered.instructions if item.instruction_id.endswith("/s521/b/2")
+    )
+    expected = LegalAddress(path=(("title", "10"), ("section", "1553")))
+    assert b1.target_address == expected
+    assert b2.target_address == expected
+    assert b1.operation is not None and b1.operation.text_patch is not None
+    assert b1.operation.text_patch.selector.occurrence == 1
+    assert RULE_EXPLICIT_TEXT_OCCURRENCE in b1.operation.provenance_tags
+    assert b2.operation is not None and b2.operation.target == expected
+
+    row = {item.section_key: item for item in report.rows}["10:1553"]
+    assert row.row_status == USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert "diagnosed by a physician, clinical psychologist, or psychiatrist" in row.materialized_text
+    assert "shall include a member who is a clinical psychologist or psychiatrist, or a physician" in row.materialized_text
+    assert "(e) In the case of a former member" in row.materialized_text
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "/us/pl/113/291/dA/tV/stC/s521/b/1" in row.op_id
+    assert "/us/pl/113/291/dA/tV/stC/s521/b/2" in row.op_id
+    assert not any(
+        "/us/pl/113/291/dA/tV/stC/s521/b/2" in refusal.op_id
+        for refusal in report.refusals
+    )
 
 
 @pytest.mark.skipif(

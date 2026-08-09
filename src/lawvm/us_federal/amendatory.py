@@ -185,6 +185,12 @@ RULE_REDESIGNATE_ORDINAL_DROPPED = "us_amend_redesignate_ordinal_dropped"
 UNDESIGNATED_PARAGRAPH_OCCURRENCE_PROVENANCE = (
     "undesignated_paragraph_occurrence"
 )
+# A source phrase such as ``the second place it appears`` is a typed occurrence
+# selector for the quoted anchor.  The selector's integer is not enough on its
+# own (the legacy materializer treats every non-negative value as first), so
+# this witness travels with the operation into the dry-run dispatch.
+RULE_EXPLICIT_TEXT_OCCURRENCE = "us_amend_text_replace_explicit_occurrence"
+EXPLICIT_TEXT_OCCURRENCE_PROVENANCE = RULE_EXPLICIT_TEXT_OCCURRENCE
 HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE = (
     "heading_body_duplicate_anchor_occurrence"
 )
@@ -4575,6 +4581,13 @@ _UNDESIGNATED_PARAGRAPH_SCOPE_RE = re.compile(
     r"undesignated\s+paragraph\b",
     re.IGNORECASE,
 )
+_EXPLICIT_TEXT_OCCURRENCE_RE = compile_classifier_regex(
+    r"\b(?:the )?"
+    r"(?P<ordinal>first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final)"
+    r" place(?: where)? (?:it|they) (?:appears?|occurs?)\b",
+    re.IGNORECASE,
+    classifier_id="us_amendatory_explicit_text_occurrence",
+)
 _ORDINAL_WORD_TO_INDEX = {
     "first": 0,
     "second": 1,
@@ -4590,6 +4603,37 @@ _ORDINAL_WORD_TO_INDEX = {
 
 
 _UndesignatedParagraphOccurrenceMode = Literal["Auto", "Last"]
+
+
+@dataclass(frozen=True, slots=True)
+class _ExplicitTextOccurrence:
+    """Source-owned ordinal for a quoted text anchor."""
+
+    occurrence: int
+    occurrence_mode: _UndesignatedParagraphOccurrenceMode
+
+
+def _explicit_text_occurrence(
+    raw_text: str,
+    scope_text: str = "",
+) -> _ExplicitTextOccurrence | None:
+    """Parse a phrase occurrence such as ``the second place it appears``.
+
+    This is deliberately a small source-language recognizer.  It emits a typed
+    selector for lowering; replay never re-scans the prose to rediscover the
+    ordinal.  Unsupported wording remains on the normal unresolved/residual
+    path rather than being guessed as first occurrence.
+    """
+    match = _EXPLICIT_TEXT_OCCURRENCE_RE.search(f"{scope_text} {raw_text}")
+    if match is None:
+        return None
+    ordinal = match.group("ordinal").lower()
+    if ordinal in {"last", "final"}:
+        return _ExplicitTextOccurrence(occurrence=-1, occurrence_mode="Last")
+    return _ExplicitTextOccurrence(
+        occurrence=_ORDINAL_WORD_TO_INDEX[ordinal],
+        occurrence_mode="Auto",
+    )
 
 
 def _undesignated_paragraph_occurrence(
@@ -7010,6 +7054,7 @@ def _lower_instruction(
         undesignated_occurrence_mode,
         has_undesignated_occurrence,
     ) = _undesignated_paragraph_occurrence(raw_text, scope_text)
+    explicit_text_occurrence = _explicit_text_occurrence(raw_text, scope_text)
 
     def _text_selector(
         match_text: str,
@@ -7025,6 +7070,13 @@ def _lower_instruction(
                 occurrence=-1,
                 end_match_text=end_match_text,
             )
+        if occurrence is None and explicit_text_occurrence is not None:
+            return TextSelector(
+                match_text=match_text,
+                occurrence=explicit_text_occurrence.occurrence,
+                end_match_text=end_match_text,
+                occurrence_mode=explicit_text_occurrence.occurrence_mode,
+            )
         return TextSelector(
             match_text=match_text,
             occurrence=undesignated_occurrence if occurrence is None else occurrence,
@@ -7033,9 +7085,12 @@ def _lower_instruction(
         )
 
     def _selector_provenance(extra: tuple[str, ...] = ()) -> tuple[str, ...]:
+        provenance = extra
         if has_undesignated_occurrence:
-            return (*extra, UNDESIGNATED_PARAGRAPH_OCCURRENCE_PROVENANCE)
-        return extra
+            provenance = (*provenance, UNDESIGNATED_PARAGRAPH_OCCURRENCE_PROVENANCE)
+        if explicit_text_occurrence is not None:
+            provenance = (*provenance, EXPLICIT_TEXT_OCCURRENCE_PROVENANCE)
+        return provenance
 
     def _make_op(
         action: StructuralAction,
@@ -10184,6 +10239,7 @@ def _prior_sibling_target_resolution(
         prior_units: list[ET.Element],
         *,
         collapse_to_section: bool,
+        inherited_title: str | None = None,
     ) -> _PriorSiblingTargetResolution:
         candidates: list[LegalAddress] = []
         for prior in prior_units:
@@ -10191,6 +10247,18 @@ def _prior_sibling_target_resolution(
                 prior,
                 exclude=_amendatory_unit_children(prior),
             )
+            if target is None and inherited_title is not None:
+                # A direct sibling may name its section as ``section N of such
+                # title``.  The target recognizer can prove that relative section
+                # once a unique title is supplied by the immediately preceding
+                # amendatory branch; do not substitute that branch's section label.
+                target = parse_relative_usc_target(
+                    _shallow_text(
+                        prior,
+                        exclude=_amendatory_unit_children(prior),
+                    ),
+                    inherited_title=inherited_title,
+                )
             if target is None:
                 continue
             if collapse_to_section:
@@ -10243,6 +10311,53 @@ def _prior_sibling_target_resolution(
     if scope_branch is None:
         return _PriorSiblingTargetResolution()
 
+    branch = _outermost_branch(scope_branch)
+    if branch is None:
+        return _PriorSiblingTargetResolution()
+
+    branches: list[ET.Element] = []
+    for elem in section.iter():
+        if _localname(elem.tag) not in _UNIT_TAGS or not _amending_actions(elem):
+            continue
+        if _outermost_branch(elem) is elem:
+            branches.append(elem)
+    try:
+        branch_index = branches.index(branch)
+    except ValueError:
+        return _PriorSiblingTargetResolution()
+
+    # A relative direct sibling may need only the title established by an earlier
+    # branch.  Admit that context when the source proves exactly one title; a
+    # cross-title set remains unresolved rather than selecting by XML order.
+    prior_branch_titles: set[str] = set()
+    for prior_branch in branches[:branch_index]:
+        branch_targets = [
+            _unit_own_target(
+                prior_branch,
+                exclude=_amendatory_unit_children(prior_branch),
+            )
+        ]
+        branch_targets.extend(
+            _unit_own_target(
+                descendant,
+                exclude=_amendatory_unit_children(descendant),
+            )
+            for descendant in prior_branch.iter()
+            if descendant is not prior_branch
+            and _localname(descendant.tag) in _UNIT_TAGS
+            and _amending_actions(descendant)
+        )
+        prior_branch_titles.update(
+            title
+            for target in branch_targets
+            if target is not None
+            for title in (_address_title(target),)
+            if title
+        )
+    inherited_title = (
+        next(iter(prior_branch_titles)) if len(prior_branch_titles) == 1 else None
+    )
+
     # Resolve against direct prior siblings under the same source parent first;
     # this is the narrowest source-owned scope and avoids broadening to unrelated
     # branches. If that paragraph has no prior target, the outer branch lane below
@@ -10263,6 +10378,7 @@ def _prior_sibling_target_resolution(
             direct_resolution = _resolve_candidates(
                 siblings[:sibling_index],
                 collapse_to_section=False,
+                inherited_title=inherited_title,
             )
             if (
                 direct_resolution.target is not None
@@ -10270,24 +10386,10 @@ def _prior_sibling_target_resolution(
             ):
                 return direct_resolution
 
-    branch = _outermost_branch(scope_branch)
-    if branch is None:
-        return _PriorSiblingTargetResolution()
-
-    branches: list[ET.Element] = []
-    for elem in section.iter():
-        if _localname(elem.tag) not in _UNIT_TAGS or not _amending_actions(elem):
-            continue
-        if _outermost_branch(elem) is elem:
-            branches.append(elem)
-    try:
-        branch_index = branches.index(branch)
-    except ValueError:
-        return _PriorSiblingTargetResolution()
-
     return _resolve_candidates(
         branches[:branch_index],
         collapse_to_section=True,
+        inherited_title=inherited_title,
     )
 
 

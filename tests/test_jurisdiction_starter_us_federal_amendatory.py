@@ -29,6 +29,7 @@ from lawvm.us_federal.amendatory import (
     CONTEXTUAL_STRIKE_INSERT_UNPARSED_FINDING_RULE_ID,
     RULE_COMPOUND_GROUP_ATOMIC,
     DEFERRED_AMEND_TO_READ_FINDING_RULE_ID,
+    EXPLICIT_TEXT_OCCURRENCE_PROVENANCE,
     DESIGNATION_STRIKE_FINDING_RULE_ID,
     HEADING_STRIKE_FINDING_RULE_ID,
     HEADING_REPLACE_FINDING_RULE_ID,
@@ -40,6 +41,7 @@ from lawvm.us_federal.amendatory import (
     RULE_ADD_AT_END_NEW_SECTIONS,
     RULE_CROSS_ACT_EFFECTIVE_DATE_RESOLVED,
     RULE_EXPLICIT_SUBUNIT_SCOPE,
+    RULE_EXPLICIT_TEXT_OCCURRENCE,
     RULE_FOLLOWING_SECTION_LIST,
     RULE_RELATIVE_PLURAL_SECTION_TARGET,
     RULE_RELATIVE_SIBLING_TITLE_SCOPE,
@@ -435,6 +437,84 @@ def test_prior_sibling_recovery_does_not_scan_quoted_payload_for_scope() -> None
     assert RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING in recovered.operation.provenance_tags
     assert recovered.finding is not None
     assert recovered.finding.rule_id == RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING
+
+
+def test_prior_sibling_recovery_resolves_relative_section_before_such_section() -> None:
+    # PL 113-291 §521(b) first names ``section 1553 of such title`` and then
+    # says ``Such section is further amended``.  The preceding top-level branch
+    # supplies the unique title (10); it must not leak that branch's section 1552
+    # into the later add-at-end operation.
+    body = (
+        '<section identifier="/us/pl/113/900/s521"><num value="521">SEC. 521. </num>'
+        '<subsection identifier="/us/pl/113/900/s521/a"><num value="a">(a) </num>'
+        '<chapeau><ref href="/us/usc/t10/s1552">Section 1552 of title 10, United '
+        'States Code</ref> <amendingAction type="amend">is amended</amendingAction>—'
+        '</chapeau><paragraph identifier="/us/pl/113/900/s521/a/1"><num value="1">(1) </num>'
+        '<content>by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old 1552 text</quotedText>”.</content></paragraph></subsection>'
+        '<subsection identifier="/us/pl/113/900/s521/b"><num value="b">(b) </num>'
+        '<paragraph identifier="/us/pl/113/900/s521/b/1"><num value="1">(1) </num>'
+        '<content>Subsection (d)(1) of section 1553 of such title '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old 1553 text</quotedText>”.</content></paragraph>'
+        '<paragraph identifier="/us/pl/113/900/s521/b/2"><num value="2">(2) </num>'
+        '<content>Such section is further amended by <amendingAction type="add">adding'
+        '</amendingAction> at the end the following:<quotedContent><subsection>'
+        '<num value="e">“(e) </num><content>New 1553 subsection.</content>'
+        '</subsection></quotedContent>.</content></paragraph></subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    relative = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s521/b/1")
+    )
+    recovered = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s521/b/2")
+    )
+    expected = LegalAddress(path=(("title", "10"), ("section", "1553")))
+    assert relative.target_address == expected
+    assert recovered.target_address == expected
+    assert recovered.operation is not None
+    assert recovered.operation.target == expected
+    assert RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING in recovered.operation.provenance_tags
+
+
+def test_explicit_text_occurrence_lowers_second_place_selector() -> None:
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content>Section 1553 of title 10, United States Code, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old 1553 text</quotedText>” the second place it appears '
+        'and <amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new 1553 text</quotedText>”.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instruction = report.instructions[0]
+    assert instruction.operation is not None
+    operation = instruction.operation
+    assert operation.text_patch is not None
+    assert operation.text_patch.selector.occurrence == 1
+    assert operation.text_patch.selector.occurrence_mode == "Auto"
+    assert RULE_EXPLICIT_TEXT_OCCURRENCE in operation.provenance_tags
+    assert EXPLICIT_TEXT_OCCURRENCE_PROVENANCE in operation.provenance_tags
+
+    section = synthetic_usc_section(
+        title=10,
+        section="1553",
+        text="(a) old 1553 text; then old 1553 text.",
+    )
+    outcome = _materialize_one(
+        operation,
+        section.statutory_text,
+        before_section=section,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert materialized.count("old 1553 text") == 1
+    assert materialized.count("new 1553 text") == 1
 
 
 def test_nested_prior_sibling_scope_conflict_stays_unresolved() -> None:
