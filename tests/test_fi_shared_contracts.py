@@ -67,6 +67,7 @@ from lawvm.core.ownership_closure import (
     OwnershipClosureCoverage,
     ownership_closure_evidence_report,
 )
+from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.payload_elaboration import (
     PayloadCompletenessWitness,
     PayloadElaborationResult,
@@ -2630,6 +2631,116 @@ def test_mutation_boundary_evidence_report_is_passive_shared_surface() -> None:
     assert row["boundary_proof_status"] == "violated"
     assert "mutation_boundary_proof_as_replay_authorization" in row["forbidden_shortcuts"]
     assert "mutation_boundary_proof_as_replay_authorization" in report["forbidden_shortcuts"]
+
+
+def test_mutation_boundary_mapping_roundtrip_preserves_optional_witness_fields() -> None:
+    proof = MutationBoundaryProof(
+        proof_id="proof-roundtrip",
+        jurisdiction="fi",
+        materialization_surface="finland_strict_report",
+        operation_id="op-roundtrip",
+        owner_phase="replay_apply",
+        rule_id="mutation_boundary_path_set_proved",
+        boundary_proof_status="proved",
+        source_artifact_id="2020/1",
+        action="replace",
+        intrinsic_operation_id="intrinsic-op-roundtrip",
+        operation_parse_witness=ParseWitness(
+            rule_id="fi.section_replace",
+            source_span=(3, 5),
+        ),
+        helper="replace_text",
+        outcome="replaced_node",
+        selected_target_paths=((('section', '1'),),),
+        changed_paths=((('section', '1'),),),
+        covered_changed_paths=((('section', '1'),),),
+        result_codes=(),
+        path_set_invariant_holds=True,
+        safe_default="preserve_report_as_passive_boundary_evidence_not_replay_authorization",
+        forbidden_shortcuts=("mutation_boundary_report_as_replay_authorization",),
+        detail={"witness": "typed"},
+    )
+
+    payload = proof.to_dict()
+    row = mutation_boundary_evidence_report(
+        cast(Any, payload),
+        jurisdiction="fi",
+    ).to_dict()["rows"][0]
+
+    assert row["source_artifact_id"] == "2020/1"
+    assert row["action"] == "replace"
+    assert row["intrinsic_operation_id"] == "intrinsic-op-roundtrip"
+    assert row["operation_parse_witness"] == {
+        "rule_id": "fi.section_replace",
+        "source_span": [3, 5],
+        "resolution": None,
+    }
+    assert row["detail"] == {"witness": "typed"}
+
+
+@pytest.mark.parametrize(
+    ("field_name", "field_value", "message"),
+    (
+        ("proof_id", 17, "MutationBoundaryProof.proof_id must be a string"),
+        (
+            "changed_paths",
+            "body/section:1",
+            "MutationBoundaryProof.changed_paths must be a list/tuple of strings",
+        ),
+        (
+            "result_codes",
+            [1],
+            r"MutationBoundaryProof.result_codes\[0\] must be a string",
+        ),
+        (
+            "path_set_invariant_holds",
+            "false",
+            "MutationBoundaryProof.path_set_invariant_holds must be a boolean",
+        ),
+        ("detail", "not-a-mapping", "MutationBoundaryProof.detail must be a mapping"),
+    ),
+)
+def test_mutation_boundary_mapping_rejects_untyped_fields(
+    field_name: str,
+    field_value: Any,
+    message: str,
+) -> None:
+    payload = MutationBoundaryProof(
+        proof_id="proof-malformed",
+        jurisdiction="fi",
+        materialization_surface="finland_strict_report",
+        operation_id="op-malformed",
+        owner_phase="replay_apply",
+        rule_id="mutation_boundary_path_set_proved",
+        boundary_proof_status="proved",
+        selected_target_paths=((('section', '1'),),),
+        changed_paths=((('section', '1'),),),
+        covered_changed_paths=((('section', '1'),),),
+        safe_default="preserve_report_as_passive_boundary_evidence_not_replay_authorization",
+        forbidden_shortcuts=("mutation_boundary_report_as_replay_authorization",),
+    ).to_dict()
+    payload[field_name] = field_value
+
+    with pytest.raises(TypeError, match=message):
+        mutation_boundary_evidence_report(cast(Any, payload), jurisdiction="fi")
+
+
+def test_mutation_boundary_proof_rejects_untyped_required_identity() -> None:
+    with pytest.raises(
+        TypeError,
+        match="MutationBoundaryProof.proof_id must be a string",
+    ):
+        MutationBoundaryProof(
+            proof_id=cast(Any, 17),
+            jurisdiction="fi",
+            materialization_surface="finland_strict_report",
+            operation_id="op-identity",
+            owner_phase="replay_apply",
+            rule_id="mutation_boundary_path_set_proved",
+            boundary_proof_status="proved",
+            safe_default="preserve_report_as_passive_boundary_evidence_not_replay_authorization",
+            forbidden_shortcuts=("mutation_boundary_report_as_replay_authorization",),
+        )
 
 
 def test_mutation_boundary_report_projects_to_proof_surface_rows() -> None:
