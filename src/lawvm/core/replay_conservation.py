@@ -36,6 +36,7 @@ unaccounted (untyped), and no op may be unwarranted (phantom).
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import Enum
@@ -124,7 +125,7 @@ class EffectReceipt:
             raise ReplayConservationError("EffectReceipt.finding_kind must be a string")
         if not isinstance(self.warrant, str):
             raise ReplayConservationError("EffectReceipt.warrant must be a string")
-        if not self.effect_id:
+        if not self.effect_id.strip():
             raise ReplayConservationError(
                 "EffectReceipt.effect_id must be non-empty — an effect with no "
                 "identity cannot be reconciled"
@@ -141,7 +142,7 @@ class EffectReceipt:
                     "no finding is a SILENT-CONSUME; emit a typed rejection/observation "
                     "instead"
                 )
-            if not self.warrant:
+            if not self.warrant.strip():
                 raise ReplayConservationError(
                     f"effect {self.effect_id!r}: OP_EMITTED with empty warrant — every "
                     "emitted op must trace to a source warrant (no phantom op / "
@@ -150,7 +151,7 @@ class EffectReceipt:
         else:
             # Typed rejection / observation: must carry a non-empty type, and
             # must NOT also claim emitted ops (that would be two dispositions).
-            if not self.finding_kind:
+            if not self.finding_kind.strip():
                 raise ReplayConservationError(
                     f"effect {self.effect_id!r}: disposition {self.disposition.value!r} "
                     "but empty finding_kind — a typed disposition MUST carry the kind "
@@ -205,6 +206,10 @@ class EffectLedger:
             raise ReplayConservationError(
                 "EffectLedger.source_effect_ids must contain strings"
             )
+        if not all(effect_id.strip() for effect_id in source_effect_ids):
+            raise ReplayConservationError(
+                "EffectLedger.source_effect_ids must contain non-empty strings"
+            )
         if isinstance(self.receipts, (str, bytes)) or not isinstance(self.receipts, Iterable):
             raise ReplayConservationError(
                 "EffectLedger.receipts must be an iterable of EffectReceipt records"
@@ -244,18 +249,18 @@ def conservation_violations(ledger: EffectLedger) -> list[str]:
     guarantees them; this function adds the *cross-receipt* partition checks.
     """
     violations: list[str] = []
-    source_ids = list(ledger.source_effect_ids)
-    source_set = set(source_ids)
-    if len(source_set) != len(source_ids):
-        dupes = sorted({i for i in source_ids if source_ids.count(i) > 1})
+    source_counts = Counter(ledger.source_effect_ids)
+    source_set = set(source_counts)
+    if any(count > 1 for count in source_counts.values()):
+        dupes = sorted(
+            effect_id for effect_id, count in source_counts.items() if count > 1
+        )
         violations.append(
             f"unit {ledger.unit_id!r}: duplicate source_effect_ids {dupes} — the "
             "effect denominator must be a set"
         )
 
-    seen: dict[str, int] = {}
-    for r in ledger.receipts:
-        seen[r.effect_id] = seen.get(r.effect_id, 0) + 1
+    seen = Counter(r.effect_id for r in ledger.receipts)
 
     # No duplicate receipt (an effect accounted twice).
     for eid, n in sorted(seen.items()):

@@ -76,7 +76,7 @@ def test_op_emitted_without_warrant_is_silent_widen() -> None:
             effect_id="e1",
             disposition=EffectDisposition.OP_EMITTED,
             op_count=1,
-            warrant="",
+            warrant="   ",
         )
 
 
@@ -86,7 +86,7 @@ def test_typed_rejection_requires_a_kind() -> None:
         EffectReceipt(
             effect_id="e1",
             disposition=EffectDisposition.TYPED_REJECTION,
-            finding_kind="",
+            finding_kind="   ",
         )
 
 
@@ -112,6 +112,8 @@ def test_typed_observation_cannot_also_emit_ops() -> None:
 def test_empty_effect_id_is_rejected() -> None:
     with pytest.raises(ReplayConservationError, match="effect_id must be non-empty"):
         EffectReceipt(effect_id="", disposition=EffectDisposition.OP_EMITTED, op_count=1, warrant="w")
+    with pytest.raises(ReplayConservationError, match="effect_id must be non-empty"):
+        EffectReceipt(effect_id="   ", disposition=EffectDisposition.OP_EMITTED, op_count=1, warrant="w")
 
 
 def test_effect_receipt_rejects_untyped_field_shapes() -> None:
@@ -179,6 +181,11 @@ def test_effect_ledger_rejects_untyped_members() -> None:
             unit_id="2024/1",
             source_effect_ids=("e1",),
             receipts=cast(Any, ("not-a-receipt",)),
+        )
+    with pytest.raises(ReplayConservationError, match="source_effect_ids must contain non-empty"):
+        EffectLedger(
+            unit_id="2024/1",
+            source_effect_ids=("e1", "   "),
         )
 
 
