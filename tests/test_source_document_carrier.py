@@ -265,6 +265,27 @@ def test_source_document_node_attrs_are_frozen_and_closed() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("field_name", "value", "message"),
+    (
+        ("label", 7, "label must be a string or None"),
+        ("text", object(), "text must be a string"),
+        ("children", (object(),), "children must contain SourceDocumentNode values"),
+    ),
+)
+def test_source_document_node_rejects_untyped_tree_fields(
+    field_name: str, value: object, message: str
+) -> None:
+    node_kwargs: Any = {field_name: value}
+    with pytest.raises(TypeError, match=message):
+        SourceDocumentNode(
+            kind=SourceDocumentNodeKind.PARAGRAPH,
+            assurance_tier=AssuranceTier.SINGLE_WITNESS,
+            anchor=SourceAnchor(artifact_digest=_DIGEST, locator="page=1", page_num=1),
+            **node_kwargs,
+        )
+
+
 def test_adjudication_node_tier_must_match_its_assurance() -> None:
     # An adjudicator cannot grant a node a tier its adjudication did not earn.
     node = SourceDocumentNode(
