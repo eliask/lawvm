@@ -72,7 +72,7 @@ _SCHEDULE_PART_ABBREVIATION_REF_RE = re.compile(
     r"\bsch(?:edule)?\.?\s+[0-9a-z]+\s+pt\s+[0-9ivxlcdm]+[a-z]?\b"
 )
 _CROSSHEADING_INLINE_INSERT_CONTEXT_RE = re.compile(
-    r"\b(?:in\s+(?:the\s+)?(?:italic\s+)?cross[-\s]?heading|in\s+the\s+heading)\b",
+    r"\b(?:in\s+(?:the\s+)?(?:italic\s+)?(?:cross[-\s]?heading|heading))\b",
     flags=re.I,
 )
 UK_CROSSHEADING_INLINE_INSERT_TEXT_PATCH_RULE = (
@@ -84,9 +84,10 @@ _CROSSHEADING_STRUCTURAL_INSERT_RE = re.compile(
     # Accept at most two bounded structural prefixes; anything beyond that is
     # a different source shape and remains residual.
     r"^\s*(?:\d+[A-Za-z]?[.)]?\s+){0,2}"
-    r"immediately\s+before\s+(?P<target_kind>section|article)\s+"
-    r"(?P<target_label>[0-9A-Za-z]+)\s+insert\s*"
-    r"[—–-]\s*[“\"'‘](?P<title>[^”\"'’]{1,400})[”\"'’]\s*\.?\s*$",
+    r"(?:immediately\s+)?before\s+(?P<target_kind>section|article)\s+"
+    r"(?P<target_label>[0-9A-Za-z]+)\s*,?\s+insert\s*"
+    r"(?:(?:as\s+an?\s+italic\s+heading)\s*,?\s*|[—–-]\s*)"
+    r"[“\"'‘](?P<title>[^”\"'’]{1,400})[”\"'’]\s*\.?\s*$",
     flags=re.I,
 )
 UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID = (
@@ -319,10 +320,11 @@ def _crossheading_structural_insert_fragment(
     """Recognize a new cross-heading inserted before an existing provision.
 
     This is deliberately narrower than the existing-heading text-facet parser:
-    the source must name the exact structural anchor (``immediately before
-    section X``) and carry one quoted heading payload.  The result is a typed
-    source fragment only; target resolution and replay authorization remain in
-    the lowering/replay seams.
+    the source must name the exact structural anchor (``before section X`` or
+    ``immediately before section X``) and carry one quoted heading payload,
+    either after a source dash or the explicit ``as an italic heading``
+    phrase.  The result is a typed source fragment only; target resolution and
+    replay authorization remain in the lowering/replay seams.
     """
     normalized = " ".join((extracted_text or "").split()).strip()
     if not normalized:
