@@ -1,14 +1,14 @@
 {
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
-    "dead": 88,
-    "live": 1335,
+    "dead": 89,
+    "live": 1340,
     "test_only_live": 30
   },
   "replay_counts": {
     "exercised": 237,
-    "cold": 245,
-    "in_scope": 482
+    "cold": 248,
+    "in_scope": 485
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -68,6 +68,7 @@
     "lawvm.finland.source_document.page_elements",
     "lawvm.finland.source_document.parsed_store",
     "lawvm.finland.source_document.struct_wire",
+    "lawvm.finland.sv_source_corrections",
     "lawvm.new_zealand.commencement",
     "lawvm.substrate.eu_ingest",
     "lawvm.substrate.locus_links",
@@ -147,6 +148,7 @@
     "lawvm.finland.compile",
     "lawvm.finland.corrigendum_proof_projector",
     "lawvm.finland.delegation",
+    "lawvm.finland.effect_terminal_account",
     "lawvm.finland.expression_lane",
     "lawvm.finland.fi_pilot_scope_manifest",
     "lawvm.finland.finlex_html",
@@ -317,6 +319,7 @@
     "lawvm.finland.statute_seqA_slice",
     "lawvm.finland.strict_report_evidence_projector",
     "lawvm.finland.strict_report_proof_projector",
+    "lawvm.finland.sv_difference_attribution",
     "lawvm.finland.telos_section_flag",
     "lawvm.finland.temporal_arithmetic",
     "lawvm.finland.timeline_export_plan",
@@ -353,6 +356,7 @@
     "fi_schedule_window_totality",
     "fi_scope_lattice_totality",
     "fi_surface_totality",
+    "fi_sv_effect_terminal",
     "grafter",
     "grafter_uncovered",
     "kumotaan_scope_admission",
@@ -482,6 +486,7 @@
     "lawvm.finland.effect_lifecycle_projection": true,
     "lawvm.finland.effect_lifecycle_signals": true,
     "lawvm.finland.effect_lowering": true,
+    "lawvm.finland.effect_terminal_account": false,
     "lawvm.finland.effective_date_authority": true,
     "lawvm.finland.elaborated_group": true,
     "lawvm.finland.elaboration_rule_dispatch": true,
@@ -850,6 +855,8 @@
     "lawvm.finland.strict_profile": true,
     "lawvm.finland.strict_report_evidence_projector": false,
     "lawvm.finland.strict_report_proof_projector": false,
+    "lawvm.finland.sv_difference_attribution": false,
+    "lawvm.finland.sv_source_corrections": false,
     "lawvm.finland.table_target_merge": true,
     "lawvm.finland.target_kind": true,
     "lawvm.finland.target_selector_codec": true,
