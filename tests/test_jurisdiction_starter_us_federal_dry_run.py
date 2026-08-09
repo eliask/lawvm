@@ -70,6 +70,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_PUNCTUATION_AFTER_SOURCE_PATCH_RULE_ID,
     US_DRY_RUN_RESIDUAL_CLAIMED_BUT_ORACLE_UNCHANGED_RULE_ID,
     US_DRY_RUN_RESIDUAL_OLRC_GRAMMAR_CLEANUP_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_TITLE_SCOPE_STRIKE_RULE_ID,
@@ -2896,6 +2897,42 @@ def test_real_title10_retained_source_patch_is_oracle_projection() -> None:
     assert "with adjustment under paragraph (2) of section 1401a(b)" not in row_1413a.oracle_text
     assert "/us/pl/113/76/dC/tX/s10001/b/1/A" in row_1413a.op_id
     assert "/us/pl/113/76/dC/tX/s10001/b/1/B" in row_1413a.op_id
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_source_patch_boundary_comma_is_oracle_projection() -> None:
+    # PL 113-291 §1071(c)(5)(A) supplies the source replacement ending at
+    # ``(50 U.S.C. 3024)``.  The enacted text retains the following comma while
+    # OLRC removes exactly that boundary comma and re-renders quotes.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:429"]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_PUNCTUATION_AFTER_SOURCE_PATCH_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "(50 U.S.C. 3024), and transfers" in row.materialized_text
+    assert "(50 U.S.C. 3024) and transfers" in row.oracle_text
+    assert "/us/pl/113/291/dA/tX/stG/s1071/c/5/A" in row.op_id
 
 
 @pytest.mark.skipif(
@@ -7928,6 +7965,74 @@ def test_source_witnessed_retained_text_patch_is_oracle_projection(
     )
     assert ambiguous.rows[0].rule_id == US_DRY_RUN_RESIDUAL_CLAIMED_BUT_ORACLE_UNCHANGED_RULE_ID
     assert ambiguous.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+
+def test_source_witnessed_boundary_comma_cleanup_is_oracle_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The source replacement ends immediately before a comma retained by the
+    # enacted text; OLRC removes exactly that comma.  Only the comparison row is
+    # projected—the materialized punctuation remains source-faithful.
+    def _htm(body: str) -> bytes:
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body>"
+            '<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 40 -->'
+            '<!-- field-start:head --><h3 class="section-head">&sect;40. Test</h3>'
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f'<p class="statutory-body">{body}</p>'
+            "<!-- field-end:statute --></body></html>"
+        ).encode("utf-8")
+
+    operation = LegalOperation(
+        op_id="PL 99-403#punctuation",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "40"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="old phrase"),
+            replacement="new phrase",
+        ),
+        source=OperationSource(statute_id="PL 99-403", enacted="2023-01-01"),
+    )
+
+    class _Report:
+        enacted = "2023-01-01"
+        instructions = ()
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    report = build_us_dry_run(
+        before_htm=_htm("The old phrase, and the remaining rule."),
+        after_htm=_htm("The new phrase and the remaining rule."),
+        plaw_blobs={"PL 99-403": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    row = report.rows[0]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_PUNCTUATION_AFTER_SOURCE_PATCH_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "new phrase, and" in row.materialized_text
+
+    # A comma elsewhere in the section is not adjacent to the source boundary;
+    # the same operation must remain a normal mismatch.
+    negative = build_us_dry_run(
+        before_htm=_htm("The old phrase, and another comma, remains."),
+        after_htm=_htm("The new phrase, and another comma remains."),
+        plaw_blobs={"PL 99-403": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
 
 
 # ---------------------------------------------------------------------------

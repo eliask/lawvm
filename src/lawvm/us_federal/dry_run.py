@@ -243,6 +243,13 @@ US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID = (
 US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID = (
     "us_dry_run_residual_oracle_retained_source_text_patch"
 )
+# The OLRC after-edition may remove one comma immediately following a
+# source-backed replacement boundary (for example, §429's ``(50 U.S.C. 3024),``
+# rendered as ``(50 U.S.C. 3024)``).  The projection is admitted only when that
+# exact one-comma deletion closes the full comparison gap.
+US_DRY_RUN_RESIDUAL_ORACLE_PUNCTUATION_AFTER_SOURCE_PATCH_RULE_ID = (
+    "us_dry_run_residual_oracle_punctuation_after_source_patch"
+)
 # A same-wave RENUMBER may temporarily relabel a node into an occupied address
 # (for example ``(a)->(b)`` while the original ``(b)`` is about to move to
 # ``(c)``).  The section-text index cannot hold two nodes under one address, so
@@ -979,6 +986,47 @@ def _has_oracle_retained_source_text_patch(
         projected = candidate
         applied = True
     return applied and _norm_editorial(projected) == _norm_editorial(materialized)
+
+
+def _has_oracle_punctuation_after_source_patch(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle_text: str,
+    operations: Sequence[LegalOperation],
+) -> bool:
+    """Prove a one-comma OLRC cleanup adjacent to a typed source replacement."""
+    if not before_text or not materialized or not oracle_text:
+        return False
+    if _norm_editorial(materialized) == _norm_editorial(oracle_text):
+        return False
+    for operation in operations:
+        patch = operation.text_patch
+        if (
+            operation.action is not StructuralAction.TEXT_PATCH
+            or operation.source is None
+            or patch is None
+            or patch.kind is not TextPatchKindEnum.REPLACE
+            or patch.replacement is None
+            or patch.selector.occurrence != 0
+            or patch.selector.occurrence_mode != "Auto"
+            or patch.selector.end_match_text is not None
+        ):
+            continue
+        match_text = patch.selector.match_text
+        replacement = patch.replacement
+        if before_text.count(match_text) != 1 or materialized.count(replacement) != 1:
+            continue
+        replacement_start = materialized.find(replacement)
+        if replacement_start < 0:
+            continue
+        comma_position = replacement_start + len(replacement)
+        if materialized[comma_position : comma_position + 1] != ",":
+            continue
+        projected = materialized[:comma_position] + materialized[comma_position + 1 :]
+        if _norm_editorial(projected) == _norm_editorial(oracle_text):
+            return True
+    return False
 
 
 def _cross_reference_rekey_pairs(
@@ -6469,6 +6517,32 @@ def build_us_dry_run(
                     section_key=section_key,
                     row_status=USDryRunRowStatus.RESIDUAL,
                     rule_id=US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif _has_oracle_punctuation_after_source_patch(
+            before_text=before_text,
+            materialized=materialized,
+            oracle_text=oracle_text,
+            operations=operations,
+        ):
+            # The source-backed replacement landed faithfully, but OLRC removed
+            # one comma immediately after its replacement boundary.  Preserve
+            # the enacted punctuation and classify only the oracle projection.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_ORACLE_PUNCTUATION_AFTER_SOURCE_PATCH_RULE_ID,
                     disposition=DISPOSITION_ORACLE_SUSPECT,
                     match_text=row_match,
                     replacement=row_replacement,
