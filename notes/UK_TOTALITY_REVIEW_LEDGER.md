@@ -27,7 +27,10 @@ waist (`FRONTEND_MATURITY_BY_WAIST.md`).
 
 ## 2. Review checkpoint and operating constraints
 
-  the seam changes below are the current working-tree checkpoint).
+- Review base: active `lawvm.uk` checkpoint `8268245dd` (the recovered
+  `live/57e` snapshot work, warm-index closure, invariant-root guard,
+  insertion-anchor root closure, and bounded cross-heading lowering wave are
+  committed; this ledger records the remaining residual frontier).
 - Parallel review began: 2026-08-05; the final seam review ran against the
   current filesystem state on 2026-08-08.
 - Review lanes: frontend/lowering coverage; replay/invariants; temporal/corpus/e2e.
@@ -190,6 +193,7 @@ reproduction assigns one of these states:
 | UK-TOT-059 | medium | closed | legal-state → replay index lifecycle/performance | Warm UK EID and tree-path indexes were discarded after a value-equal CoW attempt or a path-walk removal, forcing a full-tree rebuild on the next lookup; ordinary ancestor rekeys also allocated snapshots of every index entry even though they only replaced existing keys. The replay seam now restores the exact pre-op index state on no-op rollback, rekeys path-walk removals through the bounded CoW chain, and updates live index views without whole-dictionary snapshots. | Closed by value-equal rollback and path-walk warm-index witnesses, UK replay/receipt/CoW set (51 passed), replay-adjudication + schedule compiler set (1,838 passed, 2 skipped), targeted Ruff/Ty, and commit `76a2dc43a`. |
 | UK-TOT-060 | high | closed | legal-state → projection / rooted PIT materialization | Source-owned whole-Act all-occurrences text patches updated every matching node in memory, but their timeline snapshots collapsed duplicate top-level labels to the first body/schedule occurrence and dropped the compartment root; rooted schedule snapshots were then overlaid through a rootless supplement parent and could disappear from PIT output. The snapshot carrier now retains the proven supplement/body root and top-level ordinal, emits one snapshot per changed occurrence, and the supplement materializer promotes legacy rootless schedule keys only within the proven supplement lane. | Closed by the duplicate body/schedule whole-Act replay → snapshot → compile-timeline → PIT witness (state, exact two snapshot targets, and materialized text), the existing schedule-root/ordinal timeline set, UK physical snapshot set (10 passed), replay/adjudication + schedule compiler set (1,838 passed, 2 skipped), the archive-backed full UK shard (5,488 passed, 16 skipped), core apply-seam rooted-metric/boundary set (23 passed), and targeted Ruff/Ty. |
 | UK-TOT-061 | high | closed | legal-state → evidence / mutation-event identity | Whole-Act fan-out mutation events projected changed paths from a coarse forest diff, so a schedule replacement could be labeled under the body root and duplicate body/schedule occurrences had no event-level ordinal witness. The typed `MutationEventCoordinate` carrier now preserves each replaced path's compartment root and all proven sparse ordinal ancestors; rooted event paths use those coordinates instead of guessing from the diff or rendered labels. | Closed by duplicate body/schedule and nested duplicate production-event witnesses (11 physical-snapshot tests), malformed-coordinate validation (18 mutation-event tests), replay/adjudication + schedule compiler set (1,840 passed), targeted Ruff/Ty, and commit `40bf48653`. |
+| UK-TOT-062 | high | closed | source → legal-state / cross-heading insert lowering | Four source-owned `ukpga/2020/17` inserts used the existing-heading wording `in the italic heading before ...`, and one used `before section ..., insert as an italic heading, ...`; the recognizers previously left these typed cross-heading candidates as blocking residuals. The bounded inline context and structural insert productions now admit only those explicit heading carriers, while body-target mismatches and unquoted heading nouns remain rejected. | Closed by synthetic positive/negative fragment and replay witnesses, four real `ukpga/2020/17` production rows, the focused heading-facet set (20 passed), full UK shard (5,493 passed, 16 skipped), source-first replay bench (`ops=700`, `blocking_lowering=12`, effect-accounting PASS, guard-liveness PASS), targeted Ruff/Ty, and commit `8268245dd`. |
 
 ## 7. Completed cohesive checkpoints
 
@@ -262,6 +266,12 @@ reproduction assigns one of these states:
 
 | `40bf48653` | Retains exact rooted and sparse-ordinal coordinates for whole-Act MutationEvent fan-out, fixing coarse forest-diff fallback that mislabeled schedule paths as body paths. | Duplicate body/schedule and nested duplicate event witnesses; mutation-event validation: 18 passed; physical snapshot set: 11 passed; replay/adjudication + schedule compiler: 1,840 passed; targeted Ruff/Ty clean. |
 
+| `966ef0f31` | Keeps UK replay invariant-diagnostics EID fast paths inside the operation's typed forest root. A body node with the same EID/kind/label as a rooted schedule parent can no longer steal the schedule invariant scope; the typed path resolver remains the fallback. | Production duplicate-EID schedule REPLACE witness emits the schedule duplicate invariant, and a body top-scope insertion witness scans the body rather than a colliding supplement. Targeted invariant/replay gate: 11 passed before recovery merge; root-scope regression: 2 passed; targeted Ruff clean. |
+| `7c7f8e799` | Scopes UK insertion-anchor EID recovery to the operation's typed body/supplements root; an out-of-root preceding/following anchor is ignored, recorded, and cannot reroute an explicit schedule insertion. | Production seam witness for a body-only anchor and supplements-root target; fixed anchor-root regression plus catalog/write-receipt/insertion gate. |
+| `8fe129cfe` | Registers the insertion-anchor root-mismatch residual in UK source-adjudication ownership so the recorded finding remains classified rather than falling into an unknown bucket. | Source-adjudication ownership and anchor-root tests pass; the full archive gate is pending after this active-branch recovery merge. |
+| `369c39d97` | Completes the recovered insertion-anchor root wave's runtime import closure for the canonical rooted target identity helper; no semantic fallback or raw display rendering is introduced. | Anchor-root production regression passes after the import fix; targeted Ruff clean. |
+| `8268245dd` | Lowers the bounded UK cross-heading insert variants used by `ukpga/2020/17`: existing-heading text patches with an italic-heading context and new headings inserted before a named section with an explicit italic-heading or source-dash production. | Synthetic and four real source-row witnesses; heading-facet set: 20 passed; full UK shard: 5,493 passed, 16 skipped; source-first bench: 700 ops, 12 blocking lowering residuals with effect-accounting and guard-liveness PASS; targeted Ruff/Ty clean. |
+
 
 ## 8. Verification and comparison register
 
@@ -326,6 +336,20 @@ baselines around them. Relevant passing evidence at the base checkpoint:
   non-candidates before the long-clause check. The focused warm/index,
   schedule, and replay set is 1,838 passed; the serial full UK shard is 5,482
   passed and 16 skipped.
+- Recovery after the crash merged the rooted whole-Act snapshot/mutation
+  coordinate wave and the warm-index CoW wave into `lawvm.uk`; their focused
+  gates pass (299 snapshot/timeline/mutation tests and 23 CoW tests). The
+  insertion-anchor root wave initially exposed a missing identity-helper import
+  on the out-of-root branch; after `369c39d97`, the anchor and invariant-root
+  production regressions pass (3 tests), with the insertion/source-adjudication
+  gate at 394 passed. All commands ran under the 8 GB `systemd-run` cap.
+- The bounded cross-heading recognizer now lowers the four previously residual
+  `ukpga/2020/17` italic-heading text inserts plus its explicit structural
+  heading insertion. The focused heading-facet set is 20 passed and the serial
+  full UK shard is 5,493 passed and 16 skipped; the source-first bench records
+  700 operations and 12 remaining blocking lowering rows, with effect-accounting
+  and guard-liveness both PASS. All heavy commands ran under the 8 GB
+  `systemd-run` cap; committed as `8268245dd`.
 - Proposed-law branch import and graph/impact projection now preserve explicit
   compartment roots and duplicate-label ordinal selectors. The branch target
   uses the existing ordinal-aware identity token, so two typed duplicate
@@ -367,10 +391,10 @@ baselines around them. Relevant passing evidence at the base checkpoint:
   previously dead emitted rule ids.
 - Ruff and targeted `ty` pass for the changed UK replay files.
 
-The affected gate reached global `ty` and reported 27 pre-existing diagnostics
-in optional image/PDF dependencies and unrelated corpus-test fake archive
-typing. No diagnostic named a changed replay file. This is a scoped result, not
-a green full-CI claim.
+The affected gate reached global `ty` and reported 31 diagnostics in optional
+image/PDF dependencies and unrelated test/fake-archive typing. No diagnostic
+named the changed heading-facet production or test files. This is a scoped
+result, not a green full-CI claim.
 
 For future semantic or temporal changes, the target statute/node reproduction
 runs first. Corpus-scale replay/lowering changes then require a saved relevant
