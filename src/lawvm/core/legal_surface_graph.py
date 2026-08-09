@@ -25,6 +25,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal, Mapping
 
+from lawvm.core.frozen_values import freeze_mapping
+
 # ── Schema tags (stable identity prefixes; §D1) ──────────────────────────────
 
 SCHEMA_TAG = "lawvm.legal_surface_graph.v0"
@@ -366,6 +368,14 @@ class SurfaceGraphSubject:
     source_bundle_hash: str
     language: str
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.scope, Mapping):
+            raise TypeError("SurfaceGraphSubject.scope must be a mapping")
+        # The subject is the graph's declared slice. Snapshot its scope at the
+        # graph boundary so later caller-side mutation cannot silently change
+        # which surface was analyzed.
+        object.__setattr__(self, "scope", freeze_mapping(self.scope))
+
 
 # ── Provenance of lens execution (§D1) ───────────────────────────────────────
 
@@ -380,6 +390,12 @@ class SurfaceLensRun:
     produced_node_kinds: tuple[str, ...]
     produced_edge_kinds: tuple[str, ...]
     coverage: Mapping[str, object] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.coverage, Mapping):
+            raise TypeError("SurfaceLensRun.coverage must be a mapping")
+        # Preserve the per-lens accounting as evidence, not mutable state.
+        object.__setattr__(self, "coverage", freeze_mapping(self.coverage))
 
 
 @dataclass(frozen=True, slots=True)

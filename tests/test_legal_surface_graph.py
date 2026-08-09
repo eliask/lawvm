@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import pytest
 
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.legal_surface_assembler import (
     AuthorityFirewallError,
     SurfaceAssemblyError,
@@ -26,6 +27,7 @@ from lawvm.core.legal_surface_graph import (
     SourceUnitRef,
     SurfaceEdge,
     SurfaceGraphSubject,
+    SurfaceLensRun,
     SurfaceNode,
 )
 from lawvm.core.legal_surface_lens import (
@@ -115,6 +117,40 @@ def _assemble(lens_results: tuple[SurfaceLensResult, ...]):
         source_units=_source_units(),
         lens_results=lens_results,
     )
+
+
+def test_subject_and_lens_run_snapshot_mapping_evidence() -> None:
+    scope = {"nested": {"values": [1]}}
+    subject = SurfaceGraphSubject(
+        jurisdiction="fi",
+        work_id="fi:act:301/2004",
+        scope=scope,
+        surface_time="2026-01-01",
+        source_bundle_hash="bundlehash0",
+        language="fi",
+    )
+    scope["nested"]["values"].append(2)
+
+    assert isinstance(subject.scope, FrozenDict)
+    assert subject.scope["nested"]["values"] == (1,)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        subject.scope["new"] = "blocked"
+
+    coverage = {"nested": {"seen": 1}}
+    run = SurfaceLensRun(
+        lens_id="fi.test.v0",
+        schema_version="v0",
+        jurisdiction="fi",
+        produced_node_kinds=(),
+        produced_edge_kinds=(),
+        coverage=coverage,
+    )
+    coverage["nested"]["seen"] = 2
+
+    assert isinstance(run.coverage, FrozenDict)
+    assert run.coverage["nested"]["seen"] == 1
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        run.coverage["new"] = "blocked"
 
 
 # ── (1) node_id stable under rerun ───────────────────────────────────────────
