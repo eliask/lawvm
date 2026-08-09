@@ -317,6 +317,41 @@ def _sv_source_missing(
     )
 
 
+def _explicit_noop_skip(
+    findings: Sequence[Finding], *, source_statute: str, op_id: str
+) -> bool:
+    """Recognize a typed, governed skip as a declared no-write outcome.
+
+    Relabel/renumber operations can legitimately produce no write when the
+    destination already exists or the source is already at the requested
+    label.  The apply boundary owns that decision and emits a skip finding;
+    the terminal account must consume that typed witness rather than turning a
+    non-write into an unexplained target-binding failure.
+    """
+
+    no_op_reasons = frozenset(
+        {
+            "destination_exists",
+            "destination_already_exists",
+            "self_relabel_noop",
+            "already_relabelled",
+        }
+    )
+    for finding in findings:
+        if not _finding_mentions_op(
+            finding, source_statute=source_statute, op_id=op_id
+        ):
+            continue
+        kind = finding.kind.upper()
+        if "SKIP" not in kind:
+            continue
+        detail = finding.detail
+        reason_code = str(detail.get("reason_code") or "").strip().lower()
+        if reason_code in no_op_reasons:
+            return True
+    return False
+
+
 def _status_for_audit(
     *,
     action: str,
@@ -345,6 +380,12 @@ def _status_for_audit(
             FiSvEffectTerminalStatus.BLOCKED_SV_SOURCE_MISSING,
             "typed findings mark the Swedish source manifestation missing",
             "missing",
+        )
+    if _explicit_noop_skip(findings, source_statute=source_statute, op_id=op_id):
+        return (
+            FiSvEffectTerminalStatus.DECLARED_NOOP,
+            "apply boundary emitted a typed governed skip with no legal-state write",
+            "payload_free" if not payload_present else "payload_bound",
         )
     if disposition == "NO_APPLY_PASS":
         return (

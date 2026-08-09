@@ -10,14 +10,21 @@ from lawvm.finland.helpers import canonical_structural_address
 from lawvm.finland.ops import OpType
 
 
-def _operation(op_id: str, action: StructuralAction, *, payload: bool) -> LegalOperation:
+def _operation(
+    op_id: str,
+    action: StructuralAction,
+    *,
+    payload: bool,
+    source_statute: str = "2020/1",
+    target_label: str = "1",
+) -> LegalOperation:
     return LegalOperation(
         op_id=op_id,
         sequence=0,
         action=action,
-        target=LegalAddress(path=(("section", "1"),)),
-        payload=IRNode(kind=IRNodeKind.SECTION, label="1") if payload else None,
-        source=OperationSource(statute_id="2020/1"),
+        target=LegalAddress(path=(("section", target_label),)),
+        payload=IRNode(kind=IRNodeKind.SECTION, label=target_label) if payload else None,
+        source=OperationSource(statute_id=source_statute),
     )
 
 
@@ -253,6 +260,47 @@ def test_fi_sv_effect_terminal_account_never_emits_source_shaped_chapter() -> No
     )
 
     assert str(row[0].target_address) == "chapter:7/section:4"
+
+
+def test_fi_sv_effect_terminal_account_consumes_typed_relabel_skip_as_noop() -> None:
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(
+            _operation(
+                "renumber-2a",
+                StructuralAction.RENUMBER,
+                payload=False,
+                source_statute="2000/649",
+                target_label="2a",
+            ),
+        ),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": "2000/649",
+                "detail": {
+                    "op_id": "renumber-2a",
+                    "action_type": "renumber",
+                    "target_norm": "2a",
+                    "disposition": "APPLY_FAILED",
+                },
+            },
+        ),
+        findings=(
+            Finding(
+                kind="APPLY.RELABEL_SKIPPED",
+                role="obligation",
+                stage="apply",
+                detail={
+                    "op_id": "renumber-2a",
+                    "reason_code": "destination_exists",
+                },
+                source_statute="2000/649",
+                blocking=True,
+            ),
+        ),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.DECLARED_NOOP
 
 
 def test_canonical_structural_address_preserves_typed_address_metadata() -> None:
