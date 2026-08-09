@@ -241,6 +241,48 @@ def test_no_text_change_yields_no_temporal_claim() -> None:
     assert result.finding is None
 
 
+def test_multiple_expiry_notes_choose_the_final_reversion_date() -> None:
+    # A section can carry two temporary overlays that expire at different dates.
+    # The after-edition is the permanent form only after the later expiry; the
+    # date parser must understand the compact ``effective 2 years after ...``
+    # note form without mistaking its base date for the sunset witness.
+    permanent = "Permanent body."
+    temporary = "Permanent body. Temporary overlay."
+    after = _section(
+        "60",
+        permanent,
+        notes=(
+            UscSectionNote(
+                head="Effective Date of 2020 Amendment",
+                bodies=(
+                    "The first overlay is effective 1 year after Dec. 27, 2020.",
+                    "The final overlay is effective 2 years after Mar. 27, 2020.",
+                ),
+            ),
+            UscSectionNote(
+                head="Amendments",
+                bodies=(
+                    "The temporary amendments ceased to be effective and the text "
+                    "reverted to the permanent form.",
+                ),
+            ),
+        ),
+    )
+    result = classify_sunset_reversion(
+        title=99,
+        section="60",
+        before_year="2020",
+        after_year="2022",
+        before_text=temporary,
+        after_text=permanent,
+        after_section=after,
+        prior_edition_texts={"2018": permanent},
+    )
+    assert result.is_reversion
+    assert result.classification is not None
+    assert result.classification.witness.sunset_date == "2022-03-27"
+
+
 # ---------------------------------------------------------------------------
 # Real Title 11 / 2023->2024 window (archive-gated, no network)
 # ---------------------------------------------------------------------------

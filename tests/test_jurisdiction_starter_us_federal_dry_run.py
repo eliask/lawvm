@@ -70,6 +70,7 @@ from lawvm.us_federal.dry_run import (
     DISPOSITION_LAWVM_WRONG,
     DISPOSITION_MISSING_SOURCE,
     DISPOSITION_ORACLE_SUSPECT,
+    DISPOSITION_SUNSET_REVERSION,
     US_DRY_RUN_NOT_EFFECT_EXECUTION_AUTHORIZATION_RULE_ID,
     US_DRY_RUN_REFUSED_INSERT_DESTINATION_OCCUPIED_RULE_ID,
     US_DRY_RUN_REFUSED_CONFLICTING_WHOLE_SECTION_INSERTS_RULE_ID,
@@ -128,6 +129,7 @@ from lawvm.us_federal.dry_run import (
     build_us_dry_run,
     build_us_dry_run_conserved_account,
 )
+from lawvm.us_federal.sunset import US_SUNSET_REVERSION_RULE_ID
 from lawvm.us_federal.us_ordering import US_SAME_MOMENT_CONFLICT_KIND
 from lawvm.us_federal.source_tree import (
     UscSection,
@@ -152,6 +154,115 @@ def _build(plaw_blobs: dict[str, bytes] | None = None) -> USDryRunReport:
         before_year="2023",
         after_year="2024",
     )
+
+
+def test_claimed_expired_target_is_sunset_classified_but_live_target_stays_billable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The claimed sunset lane requires every operation target to expire.
+
+    The first production-path run edits subsection (d), which the after edition
+    has removed; the prior edition and temporal notes prove a reversion.  The
+    nearby negative keeps subsection (d) alive while retaining the same prior-text
+    resemblance, so the source operation remains a billable mismatch.
+    """
+
+    def _edition(body: str, notes: str = "") -> bytes:
+        return (
+            "<!DOCTYPE html><html xmlns=\"http://www.w3.org/1999/xhtml\"><head>"
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body><div>"
+            "<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 10 -->"
+            "<!-- field-start:head --><h3 class=\"section-head\">&sect;10. Temporary</h3>"
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f"{body}"
+            "<!-- field-end:statute -->"
+            f"{notes}</div></body></html>"
+        ).encode()
+
+    notes = (
+        '<h4 class="note-head">Effective Date of 2024 Amendment</h4>'
+        '<p class="note-body">The overlay is effective on the date that is '
+        "1 year after Jan. 1, 2023.</p>"
+        '<h4 class="note-head">Amendments</h4>'
+        '<p class="note-body">The temporary subsection ceased to be effective; '
+        "after reversion, the text read as the permanent form.</p>"
+    )
+    operation = LegalOperation(
+        op_id="PL 99-1/s1",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(("title", "99"), ("section", "10"), ("subsection", "d"))
+        ),
+        source=OperationSource(
+            statute_id="PL 99-1",
+            enacted="2024-01-01",
+            raw_text="Section 10(d) is amended by striking Temporary and inserting Temporary amended.",
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="Temporary"),
+            replacement="Temporary amended",
+        ),
+        witness_rule_id="synthetic_temporary_overlay_patch",
+    )
+
+    class _Report:
+        enacted = "2024-01-01"
+        findings = ()
+        title_targets = ("title 99",)
+
+        @staticmethod
+        def operations() -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *_args, **_kwargs: _Report(),
+    )
+
+    before = _edition(
+        '<p class="statutory-body">(a) Permanent.</p>'
+        '<p class="statutory-body">(d) Temporary.</p>'
+    )
+    prior = _edition('<p class="statutory-body">(a) Permanent.</p>')
+    after = _edition('<p class="statutory-body">(a) Permanent.</p>', notes)
+    report = build_us_dry_run(
+        before_htm=before,
+        after_htm=after,
+        plaw_blobs={"PL 99-1": b"<lawDoc/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+        prior_edition_htms={"2022": prior},
+    )
+    row = next(row for row in report.rows if row.section_key == "99:10")
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.rule_id == US_SUNSET_REVERSION_RULE_ID
+    assert row.disposition == DISPOSITION_SUNSET_REVERSION
+    assert report.sunset_reversions
+    assert report.sunset_reversions[0].witness.sunset_date == "2024-01-01"
+
+    # Nearby valid shape: the target survives in the after edition.  Even though
+    # the after text still matches the prior witness, the source op is not an
+    # expired overlay and must remain a replay residual.
+    after_live = _edition(
+        '<p class="statutory-body">(a) Permanent.</p>'
+        '<p class="statutory-body">(d) Expected.</p>',
+        notes,
+    )
+    live_report = build_us_dry_run(
+        before_htm=before,
+        after_htm=after_live,
+        plaw_blobs={"PL 99-1": b"<lawDoc/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+        prior_edition_htms={"2022": after_live},
+    )
+    live_row = next(row for row in live_report.rows if row.section_key == "99:10")
+    assert live_row.disposition == DISPOSITION_LAWVM_WRONG
+    assert not live_report.sunset_reversions
 
 
 def test_duplicate_oracle_section_label_is_typed_without_selecting_a_winner() -> None:
@@ -3734,6 +3845,60 @@ def test_real_title11_2018_2020_window_composes_multi_law_amendments() -> None:
             assert row.disposition != DISPOSITION_LAWVM_WRONG, (
                 f"{section} should not stay lawvm_wrong after delayed ops are skipped"
             )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2020, 2022), 11),
+    reason="USC 2020/2022 Title 11 editions not present in the canonical archive",
+)
+def test_real_title11_1329_expired_overlay_is_typed_sunset_reversion() -> None:
+    # PL 117-5's only 2020->2022 operation edits §1329(d)(1), but the after
+    # edition has removed the temporary (d)/(e) overlays and exactly matches the
+    # 2018 permanent section.  The claimed operation must therefore be carried as
+    # a temporal sunset residual, not billed as a replay defect.  The materialized
+    # text remains source-faithful and replay stays blocked.
+    from lawvm.tools.us_anchor_manifest import _repo_root
+    from lawvm.us_federal.bench import DEFAULT_CORPUS_PATH, derive_window_law_locators, load_corpus
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    window = next(
+        item
+        for item in load_corpus(_repo_root() / DEFAULT_CORPUS_PATH)
+        if item.key == "title11:2020->2022"
+    )
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive,
+            title=window.title,
+            before_year=window.before_year,
+            after_year=window.after_year,
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=window.title,
+            before_year=window.before_year,
+            after_year=window.after_year,
+            plaw_locators=locators,
+            prior_edition_years=window.prior_edition_years,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["11:1329"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.rule_id == US_SUNSET_REVERSION_RULE_ID
+    assert row.disposition == DISPOSITION_SUNSET_REVERSION
+    assert "(d)(1)" in row.materialized_text
+    assert "(d)(1)" not in row.oracle_text
+    classification = next(
+        item for item in report.sunset_reversions if item.section == "1329"
+    )
+    assert classification.witness.reverts_to_edition_year == "2018"
+    assert classification.witness.sunset_date == "2022-03-27"
+    assert report.effect_execution_authorization is False
 
 
 @pytest.mark.skipif(

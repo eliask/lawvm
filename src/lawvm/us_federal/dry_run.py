@@ -2264,7 +2264,8 @@ class USDryRunReport:
     oracle_changed_sections: tuple[str, ...]
     claimed_sections: tuple[str, ...]
     boundary_proof: MutationBoundaryProof
-    # F2: temporal sunset reclassification of otherwise-missing_source sections.
+    # F2: temporal sunset reclassification of otherwise-missing_source sections
+    # and source-proven claimed temporary overlays.
     # ``sunset_reversions`` maps a section_key ("11:109") to its temporal witness;
     # ``sunset_findings`` carries ambiguous temporal residuals (no reversion claim).
     sunset_reversions: tuple[SunsetClassification, ...] = ()
@@ -7630,11 +7631,16 @@ def build_us_dry_run(
 
     claimed_tuple = tuple(sorted(claimed_sections, key=_section_sort_key))
 
-    # F2: for each oracle-changed section the kernel did NOT claim (it would be a
-    # missing_source gap), consult the temporal/sunset detector before settling on
-    # missing_source. A proven reversion reclassifies to sunset_reversion with a
-    # temporal witness; an ambiguous temporal note becomes a typed finding (still
-    # missing_source). The detector never repairs to the oracle.
+    # F2: consult the temporal/sunset detector before settling on a residual. A
+    # proven reversion reclassifies an unclaimed change from missing_source, and
+    # the narrow claimed lane reclassifies only an operation whose whole target
+    # subtree has expired from the after-edition. An ambiguous temporal note stays
+    # a typed finding; the detector never repairs to the oracle.
+    claimed_rows = {row.section_key: row for row in rows}
+    claimed_operations = {
+        f"{title}:{section}": tuple(operations)
+        for section, operations in section_ops.items()
+    }
     sunset_reversions, sunset_findings = _detect_sunsets(
         title=title,
         before_year=before_year,
@@ -7644,7 +7650,25 @@ def build_us_dry_run(
         prior_docs=prior_docs,
         oracle_changed=oracle_changed,
         claimed=set(claimed_tuple),
+        claimed_rows=claimed_rows,
+        claimed_operations=claimed_operations,
     )
+
+    # A claimed sunset row still carries its source operation and materialized
+    # text as evidence, but its residual family is temporal rather than a replay
+    # defect.  Keep the row itself typed so every projection sees the same
+    # disposition; the sunset witness remains on the report carrier.
+    sunset_keys = {f"{title}:{classification.section}" for classification in sunset_reversions}
+    for index, row in enumerate(rows):
+        if row.section_key not in sunset_keys:
+            continue
+        if row.row_status is not USDryRunRowStatus.RESIDUAL:
+            continue
+        rows[index] = _dc_replace(
+            row,
+            rule_id=US_SUNSET_REVERSION_RULE_ID,
+            disposition=DISPOSITION_SUNSET_REVERSION,
+        )
 
     boundary = _build_boundary_proof(
         title=title,
@@ -7692,17 +7716,39 @@ def _detect_sunsets(
     prior_docs: Mapping[str, UscSourceDocument],
     oracle_changed: tuple[str, ...],
     claimed: set[str],
+    claimed_rows: Mapping[str, USDryRunSectionRow] | None = None,
+    claimed_operations: Mapping[str, Sequence[LegalOperation]] | None = None,
 ) -> tuple[tuple[SunsetClassification, ...], tuple[SunsetFinding, ...]]:
-    """Run the sunset detector over the unclaimed oracle-changed sections."""
+    """Run the sunset detector over oracle-changed sections.
+
+    The ordinary lane considers only unclaimed sections: a claimed residual is
+    normally a replay/lowering result, not a temporal reversion.  A narrow
+    claimed lane is admitted when every operation targets a structural node that
+    is absent from the after-edition tree and the row is already a residual.  That
+    is the source-owned shape of a temporary overlay whose final text has expired;
+    an ordinary text patch targeting a live node remains billable.
+    """
     before_candidates = _section_text_candidates(before_doc)
     after_candidates = _section_text_candidates(after_doc)
 
     reversions: list[SunsetClassification] = []
     findings: list[SunsetFinding] = []
     for section_key in oracle_changed:
-        if section_key in claimed:
-            continue
         _t, _, section = section_key.partition(":")
+        if section_key in claimed:
+            row = (claimed_rows or {}).get(section_key)
+            operations = (claimed_operations or {}).get(section_key, ())
+            after_section = after_doc.section_by_number(section)
+            if (
+                row is None
+                or row.row_status is not USDryRunRowStatus.RESIDUAL
+                or after_section is None
+                or not _claimed_sunset_targets_are_absent(
+                    operations,
+                    after_section=after_section,
+                )
+            ):
+                continue
         before_texts = before_candidates.get(section, ())
         after_texts = after_candidates.get(section, ())
         # Sunset classification needs one before/after body as its temporal
@@ -7736,6 +7782,35 @@ def _detect_sunsets(
         elif result.finding is not None:
             findings.append(result.finding)
     return tuple(reversions), tuple(findings)
+
+
+def _claimed_sunset_targets_are_absent(
+    operations: Sequence[LegalOperation],
+    *,
+    after_section: UscSection,
+) -> bool:
+    """Prove that a claimed row only touched an expired structural overlay.
+
+    This is deliberately stricter than comparing text: every operation must name
+    a sub-section path, and no exact path may survive in the after-edition source
+    tree.  A section-level operation, a live target, or an empty operation list
+    therefore cannot acquire sunset classification from an oracle resemblance.
+    """
+    if not operations:
+        return False
+    after_nodes, _findings = split_statutory_subsections(after_section)
+    live_paths = tuple(
+        _normalized_subsection_segments(_subsection_segments(node.address))
+        for node in after_nodes
+    )
+    for operation in operations:
+        target_segments = _subsection_segments(operation.target)
+        if not target_segments:
+            return False
+        normalized_target = _normalized_subsection_segments(target_segments)
+        if any(path == normalized_target for path in live_paths):
+            return False
+    return True
 
 
 def _build_boundary_proof(

@@ -113,7 +113,7 @@ _QUOTE_CHARS = "\"'“”‘’"
 # "... effective on the date that is N years after MONTH DD, YYYY" — the SBRA
 # re-extension sunset form (PL 117-151 §2(i)(1)).
 _N_YEARS_AFTER_RE = re.compile(
-    r"effective\s+on\s+the\s+date\s+that\s+is\s+(?P<n>\d+)\s+years?\s+after\s+"
+    r"effective\s+(?:on\s+the\s+date\s+that\s+is\s+)?(?P<n>\d+)\s+years?\s+after\s+"
     r"(?P<month>[A-Za-z]+)\.?\s+(?P<day>\d{1,2}),\s*(?P<year>\d{4})",
     re.IGNORECASE,
 )
@@ -123,6 +123,7 @@ _EXPLICIT_DATE_RE = re.compile(
     r"effective\s+(?:[A-Za-z0-9 ,]*?\b)?(?P<month>[A-Za-z]+)\.?\s+(?P<day>\d{1,2}),\s*(?P<year>\d{4})",
     re.IGNORECASE,
 )
+_YEARS_AFTER_PREFIX_RE = re.compile(r"\byears?\s+after\s*$", re.IGNORECASE)
 
 _MONTHS = {
     "january": 1, "february": 2, "march": 3, "april": 4, "may": 5, "june": 6,
@@ -166,6 +167,12 @@ def _parse_sunset_dates(text: str) -> tuple[str, ...]:
             continue
         dates.append(_iso(base_year + n, month, day))
     for m in _EXPLICIT_DATE_RE.finditer(text):
+        # The explicit-date recognizer also sees the base date in a phrase such
+        # as ``effective 2 years after Mar. 27, 2020``.  That base date is not
+        # the expiry witness; the N-years recognizer above owns the derived date.
+        prefix = text[max(0, m.start() - 48) : m.start()]
+        if _YEARS_AFTER_PREFIX_RE.search(prefix):
+            continue
         month = _MONTHS.get(m.group("month").lower())
         if month is None:
             continue
@@ -409,8 +416,7 @@ def classify_sunset_reversion(
     # --- Channel (b): a sunset note with a date inside the window + reversion. ---
     window_lo = f"{before_year}-01-01"
     window_hi = f"{int(after_year):04d}-12-31"
-    sunset_date = ""
-    sunset_note: Optional[UscSectionNote] = None
+    dated_notes: list[tuple[str, UscSectionNote]] = []
     reversion_language = False
     quoted_matches = False
 
@@ -428,16 +434,26 @@ def classify_sunset_reversion(
                 quoted_matches = True
         for date in _parse_sunset_dates(body):
             if window_lo <= date <= window_hi:
-                # Prefer the first in-window date paired with a temporal note.
-                if not sunset_date:
-                    sunset_date = date
-                    sunset_note = note
+                dated_notes.append((date, note))
 
     channel_a = bool(reverts_to_year)
     # Channel (b) requires an in-window sunset date AND a reversion anchor
     # (either reversion language or a quoted prior-text match) — a bare effective
     # date without reversion semantics is an ordinary amendment, not a sunset.
-    channel_b = bool(sunset_date) and (reversion_language or quoted_matches)
+    channel_b = bool(dated_notes) and (reversion_language or quoted_matches)
+
+    # When several temporary overlays are recorded on one section, the final
+    # reversion is witnessed by the latest in-window expiry (for §1329 the
+    # subsection (e) package expires before subsection (d)).  For a note-only
+    # claim without a prior-edition match, retain the first dated note so the
+    # evidence remains tied to the source's own ordering.
+    sunset_date = ""
+    sunset_note: Optional[UscSectionNote] = None
+    if dated_notes:
+        if channel_a:
+            sunset_date, sunset_note = max(dated_notes, key=lambda item: item[0])
+        else:
+            sunset_date, sunset_note = dated_notes[0]
 
     if channel_a or channel_b:
         note_head = sunset_note.head if sunset_note is not None else ""
