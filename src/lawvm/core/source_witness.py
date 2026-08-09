@@ -26,8 +26,10 @@ class DigestWitness:
     digest: str
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "digest_algorithm", str(self.digest_algorithm or ""))
-        object.__setattr__(self, "digest", str(self.digest or ""))
+        if not isinstance(self.digest_algorithm, str):
+            raise TypeError("DigestWitness.digest_algorithm must be a string")
+        if not isinstance(self.digest, str):
+            raise TypeError("DigestWitness.digest must be a string")
         if not self.digest_algorithm:
             raise ValueError("DigestWitness.digest_algorithm is required")
         if not self.digest:
@@ -57,14 +59,18 @@ class SourceWitness:
     metadata: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "source_role", str(self.source_role or ""))
-        object.__setattr__(self, "artifact_id", str(self.artifact_id or ""))
-        object.__setattr__(self, "source_unit_id", str(self.source_unit_id or ""))
-        object.__setattr__(self, "locator", str(self.locator or ""))
-        object.__setattr__(self, "version_id", str(self.version_id or ""))
-        object.__setattr__(self, "source_path", str(self.source_path or ""))
-        object.__setattr__(self, "bounded_preview", str(self.bounded_preview or ""))
-        object.__setattr__(self, "source_lane", str(self.source_lane or ""))
+        for field_name, value in (
+            ("source_role", self.source_role),
+            ("artifact_id", self.artifact_id),
+            ("source_unit_id", self.source_unit_id),
+            ("locator", self.locator),
+            ("version_id", self.version_id),
+            ("source_path", self.source_path),
+            ("bounded_preview", self.bounded_preview),
+            ("source_lane", self.source_lane),
+        ):
+            if not isinstance(value, str):
+                raise TypeError(f"SourceWitness.{field_name} must be a string")
         if not self.source_role:
             raise ValueError("SourceWitness.source_role is required")
         if self.digest is not None and not isinstance(self.digest, DigestWitness):
