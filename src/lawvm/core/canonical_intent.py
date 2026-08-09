@@ -47,7 +47,9 @@ from enum import StrEnum
 from typing import Literal, Optional, Protocol, Union
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
-from lawvm.core.occupancy import OccupancyPolicy
+# Re-export OccupancyClass for the long-standing canonical-intent import path;
+# the type owner is core.occupancy alongside OccupancyPolicy.
+from lawvm.core.occupancy import OccupancyClass, OccupancyPolicy  # noqa: F401
 from lawvm.core.semantic_types import FacetKind, StructuralAction
 from lawvm.core.stage_result import Residual, StageResult
 
