@@ -97,6 +97,7 @@ from lawvm.us_federal.amendatory import (
     RULE_STRIKE_INSERT_TAIL,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
     RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD,
+    RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END,
     RULE_STRIKE_QUOTED_AT_END,
     RULE_STRIKE_UNIT,
     RULE_STRIKE_UNIT_ORDINAL_DROPPED,
@@ -9329,6 +9330,83 @@ def test_open_ended_tail_strike_insert_with_quoted_content_payload_lowers_to_tex
     assert "shall commence—" in patch.replacement
     assert "as of the date the court-martial sentence is adjudged" in patch.replacement
     assert RULE_STRIKE_INSERT_TAIL in op.provenance_tags
+
+
+def test_structural_end_tail_strike_insert_replaces_parent_prefix_through_typed_paragraph():
+    # ``... through the end of paragraph (1) and inserting the following`` is a
+    # bounded child replacement.  The typed quotedContent subtree carries the
+    # replacement subsection heading plus paragraph (1); the dry-run replaces
+    # only the parent prefix through paragraph (1), preserving paragraph (2).
+    # Source witness: PL 116-92 §2808(1).
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t23/s210/a">Subsection (a) of section 210 of title 23, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>(a)(1) The Secretary</quotedText>” and all that follows through '
+        'the end of paragraph (1) and '
+        '<amendingAction type="insert">inserting</amendingAction> the following: '
+        '<quotedContent>“<subsection><num value="a">“(a) </num>'
+        '<heading/><paragraph><num value="1">“(1) </num>'
+        '<content>New authorization text.</content></paragraph>'
+        '</subsection>”</quotedContent>.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="23")
+    )
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END
+    op = instr.operation
+    assert op is not None
+    assert op.action is StructuralAction.REPLACE
+    assert str(op.target) == "title:23/section:210/subsection:a"
+    assert op.payload is not None
+    assert op.payload.kind is IRNodeKind.SUBSECTION
+    assert op.payload.text.startswith("(a)")
+    assert "(1) New authorization text." in op.payload.text
+    assert tuple(
+        child.label
+        for child in op.payload.children
+        if child.kind is IRNodeKind.PARAGRAPH
+    ) == ("1",)
+    assert RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END in op.provenance_tags
+    assert instr.finding is None
+
+
+def test_structural_end_tail_materializer_preserves_following_paragraph() -> None:
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t23/s210/a">Subsection (a) of section 210 of title 23, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>(a)(1) Old authorization.</quotedText>” and all that follows through '
+        'the end of paragraph (1) and '
+        '<amendingAction type="insert">inserting</amendingAction> the following: '
+        '<quotedContent>“<subsection><num value="a">“(a) </num>'
+        '<heading>Authorization.—</heading><paragraph><num value="1">“(1) </num>'
+        '<content>New authorization.</content></paragraph>'
+        '</subsection>”</quotedContent>.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="23")
+    )
+    op = instr.operation
+    assert op is not None
+    before = synthetic_usc_section(
+        title=23,
+        section="210",
+        text="(a)(1) Old authorization. (2) Following paragraph survives.",
+    )
+    outcome = _materialize_one(op, before.statutory_text, before_section=before)
+    assert not isinstance(outcome, USDryRunRefusal)
+    materialized, signal, disposition = outcome
+    assert signal == ""
+    assert disposition == ""
+    assert materialized.startswith("(a) Authorization.— (1) New authorization.")
+    assert "(2) Following paragraph survives." in materialized
 
 
 def test_open_ended_tail_strike_insert_with_two_quotes_still_lowers():

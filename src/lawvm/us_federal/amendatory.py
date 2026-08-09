@@ -378,6 +378,13 @@ RULE_STRIKE_INSERT_THROUGH_TAIL = "us_amend_strike_insert_through_tail"
 RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD = (
     "us_amend_strike_insert_through_tail_payload"
 )
+# A structurally bounded tail strike whose right boundary is the typed end of a
+# named child (``... through the end of paragraph (1) ... inserting ...``). The
+# source-owned quotedContent tree must expose exactly that child; this is distinct
+# from the open-ended tail and from a quoted-text through-tail bound.
+RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END = (
+    "us_amend_strike_insert_through_structural_end"
+)
 
 UNLOWERED_FINDING_RULE_ID = "us_amendatory_unlowered"
 TARGET_UNRESOLVED_FINDING_RULE_ID = "us_amendatory_target_unresolved"
@@ -4988,6 +4995,119 @@ _THROUGH_TAIL_POSITIONAL_END_RE = re.compile(
     r"\band\s+all\s+that\s+follows\s+through\s+[^\"“”'\n]{1,100}?\s+and\s+inserting\b",
     re.IGNORECASE,
 )
+
+# ``... through the end of paragraph (1) and inserting the following`` is a
+# bounded structural endpoint, not the positional punctuation/end-of-node form
+# held out by ``_THROUGH_TAIL_POSITIONAL_END_RE``. This regex only routes the
+# surface shape; the typed parser below proves the target child and payload tree.
+_STRUCTURAL_END_TAIL_STRIKE_RE = compile_classifier_regex(
+    r"\band\s+all\s+that\s+follows\s+through\s+the\s+end\s+of\s+"
+    r"(?P<kind>paragraph)\s+\((?P<label>[0-9A-Za-z]+)\)\s+"
+    r"and\s+inserting\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.structural_end_tail_strike",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _StructuralEndTailStrikeInsert:
+    """Typed parent-span replacement proven by a structural child boundary."""
+
+    target: LegalAddress
+    payload: IRNode
+    normalized_quote_markers: bool
+
+
+def _parse_structural_end_tail_strike_insert(
+    raw_text: str,
+    target: LegalAddress,
+    quoted: list[str],
+    payload_node: IRNode | None,
+) -> _StructuralEndTailStrikeInsert | None:
+    """Prove a bounded tail replacement from the source-owned payload tree.
+
+    The surface endpoint is only a prefilter. Admission requires one quoted old
+    anchor whose explicit ``(parent)(child)`` labels agree with the target, one
+    typed payload subsection carrying exactly one matching paragraph child, and
+    a normalized payload marker run. No live-tree search or raw-text endpoint
+    inference is used.
+    """
+    match = _STRUCTURAL_END_TAIL_STRIKE_RE.search(raw_text)
+    if match is None or len(quoted) != 1 or payload_node is None:
+        return None
+    if target.leaf_kind() != "subsection" or not target.path:
+        return None
+    parent_label = target.path[-1][1]
+    child_label = match.group("label")
+    old_anchor = _collapse_inner_ws(quoted[0])
+    expected_prefix = f"({parent_label})({child_label})"
+    if not old_anchor.casefold().startswith(expected_prefix.casefold()):
+        return None
+
+    payload_parents = tuple(
+        child
+        for child in payload_node.children
+        if child.kind is IRNodeKind.SUBSECTION
+        and child.label is not None
+        and child.label.casefold() == parent_label.casefold()
+    )
+    if len(payload_parents) != 1:
+        return None
+    payload_children = tuple(
+        child
+        for child in payload_parents[0].children
+        if child.kind is IRNodeKind.PARAGRAPH
+        and child.label is not None
+        and child.label.casefold() == child_label.casefold()
+    )
+    direct_paragraphs = tuple(
+        child
+        for child in payload_parents[0].children
+        if child.kind is IRNodeKind.PARAGRAPH and child.label is not None
+    )
+    if len(payload_children) != 1 or len(direct_paragraphs) != 1:
+        return None
+    child_payload = payload_children[0]
+    child_text = _peel_enclosing_quotes(_collapse_ws_strip(child_payload.text))
+    normalized_child_text, normalized_child_markers = (
+        _normalize_structural_quote_markers(child_text)
+    )
+    if not normalized_child_text or _leading_payload_label(normalized_child_text) != child_label:
+        return None
+    normalized_child = child_payload
+    if normalized_child_text != child_payload.text:
+        normalized_child = IRNode(
+            kind=child_payload.kind,
+            label=child_payload.label,
+            text=normalized_child_text,
+            attrs=child_payload.attrs,
+            children=child_payload.children,
+        )
+    payload_text = _peel_enclosing_quotes(_collapse_ws_strip(payload_parents[0].text))
+    normalized_text, normalized_parent_markers = _normalize_structural_quote_markers(
+        payload_text
+    )
+    if not normalized_text or _leading_payload_label(normalized_text) != parent_label:
+        return None
+    payload = payload_parents[0]
+    if normalized_text != payload.text or normalized_child is not child_payload:
+        payload = IRNode(
+            kind=payload.kind,
+            label=payload.label,
+            text=normalized_text,
+            attrs=payload.attrs,
+            children=tuple(
+                normalized_child if child is child_payload else child
+                for child in payload.children
+            ),
+        )
+    return _StructuralEndTailStrikeInsert(
+        target=target,
+        payload=payload,
+        normalized_quote_markers=normalized_child_markers or normalized_parent_markers,
+    )
+
+
 # "redesignating paragraphs (3) through (7) as paragraphs (4) through (8)" — a
 # contiguous range relabel. The two endpoints define the shift; each member is
 # relabelled by the same offset (the USC labels in a numeric range are
@@ -7898,8 +8018,31 @@ def _lower_instruction(
                     "language; owned by the temporal layer, not lowered as immediate",
                 )
             else:
+                structural_end = _parse_structural_end_tail_strike_insert(
+                    raw_text,
+                    address,
+                    quoted,
+                    payload_node,
+                )
                 through_match = _THROUGH_TAIL_STRIKE_RE.search(raw_text)
-                if through_match is not None and len(quoted) >= 3:
+                if structural_end is not None:
+                    op = _make_op(
+                        StructuralAction.REPLACE,
+                        rule_id=RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END,
+                        payload=structural_end.payload,
+                        target=structural_end.target,
+                        extra_provenance_tags=(
+                            RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END,
+                            *(
+                                (RULE_NORMALIZE_STRUCTURAL_QUOTE_MARKERS,)
+                                if structural_end.normalized_quote_markers
+                                else ()
+                            ),
+                        ),
+                    )
+                    address = structural_end.target
+                    witness_rule_id = RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END
+                elif through_match is not None and len(quoted) >= 3:
                     # BOUNDED through-tail strike-insert: "striking OLD and all that
                     # follows through END and inserting NEW". Delete [OLD..END]
                     # inclusive, then insert NEW. The right-side text after END

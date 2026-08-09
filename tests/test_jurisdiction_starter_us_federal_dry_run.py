@@ -58,6 +58,7 @@ from lawvm.us_federal.amendatory import (
     RULE_STRIKE_INSERT_UNIT_LIST,
     RULE_STRIKE_INSERT_UNIT_RANGE,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
+    RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END,
     SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
     SENTENCE_STRIKE_FINDING_RULE_ID,
     UNDESIGNATED_PARAGRAPH_OCCURRENCE_PROVENANCE,
@@ -2467,6 +2468,73 @@ def _build_real_title23_2020_2022_report_or_skip() -> USDryRunReport:
     finally:
         archive.close()
     return report
+
+
+def test_real_title23_210_structural_end_tail_replaces_parent_prefix_only() -> None:
+    # Real-corpus witness: PL 116-92 §2808(1) strikes through the end of paragraph
+    # (1) in subsection (a), while the typed payload carries the new subsection
+    # heading and paragraph.  The operation must preserve paragraph (2) and the
+    # later subsection operations; the remaining smart-quote transport markers in
+    # §2808(3)(D)'s phrase payload are an oracle-suspect projection residual.
+    if not _usc_editions_present((2018, 2020), 23):
+        pytest.skip(
+            "USC 2018/2020 Title 23 editions not present in the canonical archive"
+        )
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        pl11692 = read_plaw_locator(archive, plaw_locator(116, 92))
+        locators = derive_window_law_locators(
+            archive, title=23, before_year=2018, after_year=2020
+        )
+        assert pl11692 is not None
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=23,
+            before_year=2018,
+            after_year=2020,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    lowered = lower_plaw_amendatory(
+        pl11692,
+        statute_id="PL 116-92",
+        enacted="2020-01-01",
+        proof_title="23",
+    )
+    replacement = next(
+        instruction
+        for instruction in lowered.instructions
+        if instruction.instruction_id.endswith("/s2808/1")
+    )
+    assert replacement.witness_rule_id == RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END
+    assert replacement.operation is not None
+    assert str(replacement.operation.target) == (
+        "title:23/section:210/subsection:a"
+    )
+    assert replacement.operation.payload is not None
+    assert replacement.operation.payload.kind is IRNodeKind.SUBSECTION
+    assert replacement.operation.payload.text.startswith("(a) Authorization.—")
+
+    row = {item.section_key: item for item in report.rows}["23:210"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert row.materialized_text.startswith("(a) Authorization.—")
+    assert "(2) If it is determined that an action of the Department of Defense" in (
+        row.materialized_text
+    )
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
 
 
 def test_real_title23_sentence_scoped_punct_insert_is_missing_source_when_archive_present() -> None:

@@ -86,6 +86,7 @@ from lawvm.us_federal.amendatory import (
     RULE_STRIKE_INSERT_TAIL,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
     RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD,
+    RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END,
     SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
     SENTENCE_STRIKE_FINDING_RULE_ID,
     UNDESIGNATED_PARAGRAPH_OCCURRENCE_PROVENANCE,
@@ -4905,6 +4906,166 @@ def _apply_each_place_patch_protected(
     return "".join(out)
 
 
+def _materialize_structural_end_tail_replace(
+    operation: LegalOperation,
+    before_text: str,
+    *,
+    before_section: UscSection | None,
+    node_overrides: NodeOverrides | None,
+    recoveries: list[USDryRunTargetRecovery] | None,
+) -> tuple[str, str, str] | USDryRunRefusal:
+    """Replace a typed parent prefix through one typed child, preserving siblings.
+
+    The source instruction says ``... all that follows through the end of
+    paragraph (1)`` while its payload carries the *new subsection* (heading plus
+    paragraph (1)).  A generic subsection REPLACE would delete paragraph (2) and
+    violate the mutation boundary.  This seam therefore uses the typed payload's
+    sole direct paragraph as the endpoint, replaces the existing parent prefix
+    through that child, and leaves every later sibling span untouched.
+    """
+    payload = operation.payload
+    target = operation.target
+    if (
+        operation.action is not StructuralAction.REPLACE
+        or target.leaf_kind() != "subsection"
+        or payload is None
+        or payload.kind is not IRNodeKind.SUBSECTION
+        or not payload.label
+        or _normalized_label_key(payload.label)
+        != _normalized_label_key(target.leaf_label())
+    ):
+        return USDryRunRefusal(
+            op_id=operation.op_id,
+            rule_id=US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID,
+            message=(
+                "structural-end tail replacement lacks a typed subsection payload "
+                "matching its subsection target; refusing rather than replacing a "
+                "broader node"
+            ),
+            target_address=str(target),
+            detail={"payload_preview": payload.text[:400] if payload is not None else ""},
+        )
+
+    direct_paragraphs = tuple(
+        child
+        for child in payload.children
+        if child.kind is IRNodeKind.PARAGRAPH and child.label
+    )
+    if len(direct_paragraphs) != 1:
+        return USDryRunRefusal(
+            op_id=operation.op_id,
+            rule_id=US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID,
+            message=(
+                "structural-end tail replacement payload must carry exactly one "
+                "typed direct paragraph endpoint"
+            ),
+            target_address=str(target),
+            detail={"payload_preview": payload.text[:400]},
+        )
+    child = direct_paragraphs[0]
+    parent_segments = _subsection_segments(target)
+    child_target = LegalAddress(
+        path=(*target.path, ("paragraph", child.label or ""))
+    )
+    parent_text = _running_subtree_text(
+        before_section,
+        target,
+        before_text,
+        node_overrides,
+        op_id=operation.op_id,
+        recoveries=recoveries,
+        include_unlabeled_tail_descendants=True,
+    )
+    parent_own_text = _running_node_text(
+        before_section,
+        target,
+        before_text,
+        node_overrides,
+        op_id=operation.op_id,
+        recoveries=recoveries,
+    )
+    child_text = _running_subtree_text(
+        before_section,
+        child_target,
+        before_text,
+        node_overrides,
+        op_id=operation.op_id,
+        recoveries=recoveries,
+        include_unlabeled_tail_descendants=True,
+    )
+    if parent_text is None or parent_own_text is None or child_text is None:
+        return (
+            "",
+            US_DRY_RUN_RESIDUAL_SUBSECTION_NODE_NOT_LOCATED_RULE_ID,
+            DISPOSITION_LAWVM_WRONG,
+        )
+    if before_text.count(parent_text) != 1 or parent_text.count(child_text) != 1:
+        return (
+            "",
+            US_DRY_RUN_RESIDUAL_SUBSECTION_NODE_NOT_LOCATED_RULE_ID,
+            DISPOSITION_LAWVM_WRONG,
+        )
+    child_start = parent_text.find(child_text)
+    child_end = child_start + len(child_text)
+    if child_start < 0 or (
+        child_start > 0 and parent_text[:child_start].strip() != parent_own_text.strip()
+    ):
+        return USDryRunRefusal(
+            op_id=operation.op_id,
+            rule_id=US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID,
+            message=(
+                "typed structural-end endpoint is not the first direct child of "
+                "the named subsection; refusing rather than deleting an unproved "
+                "sibling"
+            ),
+            target_address=str(target),
+            detail={"parent_preview": parent_text[:400], "child_preview": child_text[:400]},
+        )
+
+    new_parent_text = payload.text + parent_text[child_end:]
+    parent_start = before_text.find(parent_text)
+    parent_end = parent_start + len(parent_text)
+    materialized = before_text[:parent_start] + new_parent_text + before_text[parent_end:]
+
+    if node_overrides is not None:
+        payload_overrides: NodeOverrides = {}
+        indexed_root = _index_typed_payload_nodes(
+            payload,
+            parent_segments,
+            payload_overrides,
+        )
+        if indexed_root is None:
+            return USDryRunRefusal(
+                op_id=operation.op_id,
+                rule_id=US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID,
+                message=(
+                    "structural-end tail payload could not be indexed at its "
+                    "typed subsection target"
+                ),
+                target_address=str(target),
+                detail={"payload_preview": payload.text[:400]},
+            )
+        child_segments = parent_segments + (("paragraph", child.label or ""),)
+        for key in list(node_overrides):
+            if _subsection_segments_prefix(key, child_segments):
+                del node_overrides[key]
+        parent_key = _node_override_key(node_overrides, parent_segments) or parent_segments
+        for key, value in payload_overrides.items():
+            if _subsection_segments_equal(key, parent_segments):
+                continue
+            node_overrides[key] = value
+        node_overrides[parent_key] = _normalize_text(new_parent_text)
+        _refresh_ancestor_overrides(
+            node_overrides,
+            parent_key,
+            old_text=parent_text,
+            new_text=new_parent_text,
+            running=materialized,
+        )
+        _refresh_sibling_overrides(node_overrides, parent_key, running=materialized)
+    return (materialized, "", "")
+
+
 def _materialize_one(
     operation: LegalOperation,
     before_text: str,
@@ -5715,6 +5876,15 @@ def _materialize_one(
         if node_overrides is not None:
             node_overrides.update(payload_overrides)
         return (materialized, "", "")
+
+    if operation.witness_rule_id == RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END:
+        return _materialize_structural_end_tail_replace(
+            operation,
+            before_text,
+            before_section=before_section,
+            node_overrides=node_overrides,
+            recoveries=recoveries,
+        )
 
     if action in (StructuralAction.REPLACE, StructuralAction.INSERT):
         # Whole-node replace / add-at-end carry a structured payload node. At the
