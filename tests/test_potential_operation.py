@@ -80,6 +80,82 @@ def test_potential_operation_mapping_adapter_keeps_projection_normalization() ->
     ]
 
 
+def test_potential_operation_mapping_rejects_untyped_required_fields() -> None:
+    base = {
+        "potential_operation_id": "potential-op:1",
+        "jurisdiction": "fi",
+        "source_artifact_id": "2020/1",
+        "source_unit_id": "chapter:4/section:5",
+        "owner_phase": "canonical_operation_lowering",
+        "classification": POTENTIAL_OPERATION_COMPILED,
+        "operation_family": "fi_canonical_operation",
+        "safe_default": "accounting_only",
+    }
+
+    with pytest.raises(
+        TypeError,
+        match=r"PotentialOperation\.potential_operation_id must be a string",
+    ):
+        potential_operation_evidence_report(
+            {**base, "potential_operation_id": 1},
+            jurisdiction="fi",
+        )
+    with pytest.raises(
+        TypeError,
+        match=r"PotentialOperation\.classification must be a string",
+    ):
+        potential_operation_evidence_report(
+            {**base, "classification": 1},
+            jurisdiction="fi",
+        )
+
+
+def test_potential_operation_mapping_rejects_untyped_optional_and_sequence_fields() -> None:
+    base = {
+        "potential_operation_id": "potential-op:1",
+        "jurisdiction": "fi",
+        "source_artifact_id": "2020/1",
+        "source_unit_id": "chapter:4/section:5",
+        "owner_phase": "canonical_operation_lowering",
+        "classification": POTENTIAL_OPERATION_COMPILED,
+        "operation_family": "fi_canonical_operation",
+        "safe_default": "accounting_only",
+    }
+
+    with pytest.raises(
+        TypeError,
+        match=r"PotentialOperation\.action must be a string",
+    ):
+        potential_operation_evidence_report(
+            {**base, "action": 1},
+            jurisdiction="fi",
+        )
+    with pytest.raises(
+        TypeError,
+        match=r"PotentialOperation\.refs\[0\] must be a string",
+    ):
+        potential_operation_evidence_report(
+            {**base, "refs": [object()]},
+            jurisdiction="fi",
+        )
+    with pytest.raises(
+        TypeError,
+        match=r"PotentialOperation\.refs must be a list/tuple of strings",
+    ):
+        potential_operation_evidence_report(
+            {**base, "refs": "2020/1"},
+            jurisdiction="fi",
+        )
+    with pytest.raises(
+        TypeError,
+        match=r"PotentialOperation\.required_proofs\[0\] must be a string",
+    ):
+        potential_operation_evidence_report(
+            {**base, "required_proofs": [1]},
+            jurisdiction="fi",
+        )
+
+
 def test_potential_operation_report_rejects_malformed_row_collections() -> None:
     operation = _operation()
     with pytest.raises(
