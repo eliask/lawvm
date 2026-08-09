@@ -47,6 +47,7 @@ from lawvm.core.mutation_boundary_proof import (
     MUTATION_BOUNDARY_FINDING_AT_OP_CODE,
     audit_op_mutation_boundary,
 )
+from lawvm.core.mutation_events import DeclaredMutationAllowance
 from lawvm.core.semantic_types import IRNodeKind
 
 
@@ -201,13 +202,29 @@ def test_seam_declared_recovery_suppresses_boundary_observation() -> None:
         )
         # Declare ONLY the section-3 recovery as the authorized retarget.
         return MaterializeResult(
-            new_state=out, declared_recovery_prefixes=((("section", "3"),),)
+            new_state=out,
+            declared_recovery_allowances=(
+                DeclaredMutationAllowance(
+                    kind="recovery_path",
+                    paths=((('section', '3'),),),
+                    rule_id="test_recovery_section_3",
+                ),
+            ),
         )
 
     op = _text_replace("1")
     applied = apply_op(
         before, op, provenance=op.source,
-        profile=_profile(_recovery_materializer), source_statute="x/boundary/test",
+        profile=ApplyProfile(
+            jurisdiction="test",
+            materializer=_recovery_materializer,
+            boundary_mode="off",
+            recovery_allowance_validator=(
+                lambda _op, allowance, _before, _candidate:
+                allowance.rule_id == "test_recovery_section_3"
+            ),
+        ),
+        source_statute="x/boundary/test",
     )
     assert applied.applied
     # Section 1 (target) and section 3 (declared recovery) both landed; section 2

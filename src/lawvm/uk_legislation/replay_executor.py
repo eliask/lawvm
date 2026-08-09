@@ -115,6 +115,8 @@ UK_REPLAY_SCHEDULE_ROOT_STAMPED_RULE_ID = "uk_replay_schedule_root_stamped"
 def _uk_recovery_allowance_validator(
     op: LegalOperation,
     allowance: DeclaredMutationAllowance,
+    before_state: IRStatute,
+    candidate_state: IRStatute,
 ) -> bool:
     """Admit only rooted, registered UK recovery ownership at the seam.
 
@@ -126,7 +128,9 @@ def _uk_recovery_allowance_validator(
     """
 
     if not (
-        allowance.kind in {"recovery", "recovery_path"}
+        type(before_state) is IRStatute
+        and type(candidate_state) is IRStatute
+        and allowance.kind in {"recovery", "recovery_path"}
         and bool(allowance.paths)
         and allowance.rule_id in _UK_RULE_SPECS
     ):
@@ -143,7 +147,19 @@ def _uk_recovery_allowance_validator(
             if first_kind == "schedule":
                 target_root = UK_SUPPLEMENTS_ROOT
         allowed_roots = {root_statute_tree_path((), root=target_root)[0]}
-    return all(path and path[0] in allowed_roots for path in allowance.paths)
+    changed_paths = diff_ir_statute_paths_identity_pruned(
+        before_state,
+        candidate_state,
+    )
+    return bool(changed_paths) and all(
+        path
+        and path[0] in allowed_roots
+        and any(
+            path == changed[: len(path)] or changed == path[: len(changed)]
+            for changed in changed_paths
+        )
+        for path in allowance.paths
+    )
 
 
 def _uk_node_contains_table_shape(node: IRNode) -> bool:

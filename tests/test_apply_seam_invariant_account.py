@@ -23,6 +23,7 @@ from lawvm.core.ir import (
     StructuralAction,
 )
 from lawvm.core.mutation_boundary_proof import PerOpMutationBoundaryAudit
+from lawvm.core.mutation_events import DeclaredMutationAllowance
 from lawvm.core.occupancy import OccupancyClass
 from lawvm.core.semantic_types import IRNodeKind
 
@@ -100,7 +101,9 @@ def test_clean_landed_write_carries_positive_results_not_silence() -> None:
     account = applied.invariant_account
 
     assert applied.applied
+    assert account.candidate_write
     assert account.landed_write
+    assert account.invariant_rejection_codes == ()
     assert account.materializer_claim_status == "consistent"
     assert account.mutation_boundary_status == "proved"
     assert isinstance(account.mutation_boundary_proof, PerOpMutationBoundaryAudit)
@@ -176,6 +179,9 @@ def test_structurally_equal_fresh_tree_is_noop_and_claim_contradiction() -> None
 
     assert not applied.applied
     assert applied.new_state is before
+    assert not account.candidate_write
+    assert not account.landed_write
+    assert account.invariant_rejection_codes == ()
     assert account.materializer_claim_status == "contradicted"
     assert account.mutation_boundary_status == "not_applicable"
     assert account.authorization_assessment_status == "not_applicable"
@@ -217,6 +223,189 @@ def test_recovery_skip_is_mechanically_state_preserving() -> None:
     assert applied.invariant_account.recovery_disposition == "skipped"
     assert applied.invariant_account.recovery_reason_code == "SYNTHETIC.FAILURE"
     assert applied.invariant_account.materializer_claim_status == "contradicted"
+
+
+def test_block_gate_rejects_candidate_and_preserves_its_typed_proof() -> None:
+    """A live production guard rejects state, not merely emits a finding."""
+
+    def _escape(before: IRNode, op: LegalOperation) -> MaterializeResult[IRNode]:
+        target = _replace_target(before, op).new_state
+        sibling_path = tree_ops.find(target, "section", "2")
+        assert sibling_path is not None
+        return MaterializeResult(
+            new_state=tree_ops.replace_at(
+                target, sibling_path, _section("2", "unowned sibling change")
+            )
+        )
+
+    before = _body()
+    applied = apply_op(
+        before,
+        _op(),
+        provenance=None,
+        profile=ApplyProfile(
+            jurisdiction="syn",
+            materializer=_escape,
+            boundary_mode="block",
+            emit_receipts=True,
+            emit_coverage=True,
+        ),
+    )
+    account = applied.invariant_account
+
+    assert not applied.applied
+    assert applied.new_state is before
+    assert applied.write_receipt is None
+    assert applied.coverage_delta.claims == ()
+    assert account.candidate_write
+    assert not account.landed_write
+    assert account.invariant_rejection_codes == ("mutation_boundary_violation",)
+    assert account.mutation_boundary_status == "violated"
+    assert isinstance(account.mutation_boundary_proof, PerOpMutationBoundaryAudit)
+    assert account.phase_local_admission_status == "rejected_by_invariant_gate"
+    assert account.receipt_totality_status == "proved"
+    assert account.coverage_status == "not_applicable"
+
+
+def test_unpaired_recovery_prefix_cannot_widen_blocking_boundary() -> None:
+    """Legacy path-only recovery evidence is never replay authority."""
+
+    def _forged_recovery(
+        before: IRNode, _op: LegalOperation
+    ) -> MaterializeResult[IRNode]:
+        sibling_path = tree_ops.find(before, "section", "2")
+        assert sibling_path is not None
+        return MaterializeResult(
+            new_state=tree_ops.replace_at(
+                before, sibling_path, _section("2", "forged recovery write")
+            ),
+            declared_recovery_prefixes=((("section", "2"),),),
+            declared_recovery_rule_ids=("forged_recovery",),
+        )
+
+    before = _body()
+    applied = apply_op(
+        before,
+        _op(),
+        provenance=None,
+        profile=ApplyProfile(
+            jurisdiction="syn",
+            materializer=_forged_recovery,
+            boundary_mode="block",
+            emit_receipts=False,
+            emit_coverage=False,
+        ),
+    )
+
+    assert not applied.applied
+    assert applied.new_state is before
+    assert applied.declared_recovery_prefixes == ()
+    assert applied.invariant_account.recovery_declaration_status == "rejected"
+    assert applied.invariant_account.recovery_declaration_issues
+    assert any(
+        finding.kind == "APPLY.RECOVERY_ALLOWANCE_REJECTED"
+        for finding in applied.observations
+    )
+    assert not any(
+        getattr(finding, "kind", None) == "APPLY.RECOVERY_ALLOWANCE_REJECTED"
+        for finding in applied.findings
+    )
+    assert applied.invariant_account.invariant_rejection_codes == (
+        "mutation_boundary_violation",
+    )
+
+
+def test_mismatched_paired_recovery_allowance_cannot_widen_boundary() -> None:
+    """A named allowance is non-authoritative until exact-state validation."""
+
+    allowance = DeclaredMutationAllowance(
+        kind="recovery_path",
+        paths=((("section", "2"),),),
+        rule_id="known_recovery",
+    )
+
+    def _forged_recovery(
+        before: IRNode, _op: LegalOperation
+    ) -> MaterializeResult[IRNode]:
+        sibling_path = tree_ops.find(before, "section", "2")
+        assert sibling_path is not None
+        return MaterializeResult(
+            new_state=tree_ops.replace_at(
+                before, sibling_path, _section("2", "forged recovery write")
+            ),
+            declared_recovery_allowances=(allowance,),
+        )
+
+    before = _body()
+    applied = apply_op(
+        before,
+        _op(),
+        provenance=None,
+        profile=ApplyProfile(
+            jurisdiction="syn",
+            materializer=_forged_recovery,
+            recovery_allowance_validator=lambda _op, _allowance, _before, _after: False,
+            boundary_mode="block",
+            emit_receipts=False,
+            emit_coverage=False,
+        ),
+    )
+
+    assert not applied.applied
+    assert applied.new_state is before
+    assert applied.declared_recovery_allowances == (allowance,)
+    assert applied.declared_recovery_prefixes == ()
+    assert applied.invariant_account.recovery_declaration_status == "rejected"
+    assert applied.invariant_account.invariant_rejection_codes == (
+        "mutation_boundary_violation",
+    )
+
+
+def test_malformed_allowance_is_rejected_before_profile_validator_runs() -> None:
+    """Shape-invalid proposals become typed residue, never callback crashes."""
+    allowance = DeclaredMutationAllowance(
+        kind="recovery_path",
+        paths=(),
+        rule_id="malformed_empty_path_set",
+    )
+    validator_calls = 0
+
+    def _validator(
+        _op: LegalOperation,
+        _allowance: DeclaredMutationAllowance,
+        _before: IRNode,
+        _candidate: IRNode,
+    ) -> bool:
+        nonlocal validator_calls
+        validator_calls += 1
+        raise AssertionError("malformed allowance reached profile validator")
+
+    def _candidate(
+        before: IRNode, op: LegalOperation
+    ) -> MaterializeResult[IRNode]:
+        return MaterializeResult(
+            new_state=_replace_target(before, op).new_state,
+            declared_recovery_allowances=(allowance,),
+        )
+
+    applied = apply_op(
+        _body(),
+        _op(),
+        provenance=None,
+        profile=ApplyProfile(
+            jurisdiction="syn",
+            materializer=_candidate,
+            recovery_allowance_validator=_validator,
+            boundary_mode="block",
+            emit_receipts=False,
+            emit_coverage=False,
+        ),
+    )
+
+    assert applied.applied
+    assert validator_calls == 0
+    assert applied.invariant_account.recovery_declaration_status == "rejected"
+    assert applied.invariant_account.recovery_declaration_issues
 
 
 def test_recovery_decision_shape_and_second_failure_fail_loud() -> None:

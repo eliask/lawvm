@@ -139,6 +139,42 @@ def test_apply_ee_ops_conserved_content_identical_noop_is_rejected_not_accepted(
     assert accepted_ids & rejected_ids == set()
 
 
+def test_apply_ee_ops_conserved_blocked_occupancy_is_rejected_and_state_preserved() -> None:
+    """Production conservation consumes the enforcing seam gate's disposition."""
+    statute = IRStatute(
+        statute_id="ee/test",
+        title="Test",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="5",
+                    text="",
+                    attrs={"kehtetu": True},
+                ),
+            ),
+        ),
+    )
+    op = _replace_op(
+        op_id="ee-blocked-tombstone",
+        sequence=1,
+        label="5",
+        text="must not land",
+    )
+
+    result = apply_ee_ops_conserved(statute, [op])
+
+    assert result.statute.body is statute.body
+    assert result.applied_ops == ()
+    assert len(result.skipped_items) == 1
+    rejected = result.skipped_items[0]
+    assert rejected.item is op
+    assert rejected.reason_code == "ee_replay_apply_seam_block_violation"
+    assert rejected.blocking
+    assert result.conservation_report.is_conserved
+
+
 def test_apply_ee_ops_conserved_genuine_write_still_accepted() -> None:
     """The #185 content-diff fix must NOT reclassify a GENUINE write.
 

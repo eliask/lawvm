@@ -65,6 +65,7 @@ from lawvm.core.filter_result import (
     assert_filter_result_conservation,
 )
 from lawvm.core.mutation_boundary import TreePath
+from lawvm.core.mutation_events import DeclaredMutationAllowance
 from lawvm.core.semantic_types import (
     IRNodeKind,
     is_text_patch_replace,
@@ -4246,6 +4247,9 @@ _EE_TEXT_REPLACE_UNIQUE_DESCENDANT_ITEM_RULE = "ee_text_replace_unique_descendan
 _EE_TEXT_REPLACE_NUMBERED_SUBSECTION_BY_OLD_TEXT_RULE = (
     "ee_text_replace_numbered_subsection_for_item_target_by_old_text"
 )
+_EE_FLAT_TARGET_STORAGE_BOUNDARY_RESOLUTION_RULE = (
+    "ee_flat_target_storage_boundary_resolution"
+)
 _EE_LOCAL_KOHTKUTE_SOURCE_SURFACE_DELETE_RULE = "ee_lokaal_kohtkute_source_surface_delete_variant"
 _EE_NORMITEHNILINE_MARKUS_INSERT_AFTER_RULE = "ee_normitehniline_markus_insert_after_anchor"
 _EE_NORMITEHNILINE_MARKUS_OPTIONAL_EU_MARKER_RULE = "ee_normitehniline_markus_optional_eu_marker_anchor"
@@ -6528,6 +6532,9 @@ def _ee_replace_inline_item_in_singleton_subsection(
     op: LegalOperation,
     adjudications_out: Optional[list[CompileAdjudication]],
     declared_recovery_paths_out: Optional[list[tree_ops.Path]] = None,
+    declared_recovery_allowances_out: Optional[
+        list[DeclaredMutationAllowance]
+    ] = None,
 ) -> IRNode:
     """Apply an explicit item replacement to an inline item list under subsection 1."""
     recovered_path = _ee_resolve_inline_item_singleton_subsection_path(body, path)
@@ -6578,6 +6585,14 @@ def _ee_replace_inline_item_in_singleton_subsection(
     )
     if declared_recovery_paths_out is not None:
         declared_recovery_paths_out.append(tuple(subsection_path))
+    if declared_recovery_allowances_out is not None:
+        declared_recovery_allowances_out.append(
+            DeclaredMutationAllowance(
+                kind="recovery_path",
+                paths=(tuple(subsection_path),),
+                rule_id=_EE_INLINE_ITEM_REPLACE_SINGLETON_SUBSECTION_RULE,
+            )
+        )
     return tree_ops.replace_at(body, subsection_path, updated_subsection)
 
 
@@ -6894,8 +6909,8 @@ def _ee_resolved_boundary_prefixes(
 
     This helper resolves the op's declared region(s) to their concrete full paths
     in ``before_body`` and returns them as authorized boundary-extension prefixes
-    (threaded onto :attr:`MaterializeResult.declared_recovery_prefixes`, the same
-    carrier NO/EE already use for an authorized retarget). The resolution mirrors
+    (threaded as validator-checked
+    :attr:`MaterializeResult.declared_recovery_allowances`). The resolution mirrors
     the action-shape logic of ``core.mutation_boundary.operation_storage_boundary_prefixes``:
 
     * TEXT_REPLACE / REPLACE-in-place: the resolved full TARGET path (a section /
@@ -6969,6 +6984,9 @@ def _ee_apply_op(
     op: LegalOperation,
     adjudications_out: Optional[list[CompileAdjudication]] = None,
     declared_recovery_paths_out: Optional[list[tree_ops.Path]] = None,
+    declared_recovery_allowances_out: Optional[
+        list[DeclaredMutationAllowance]
+    ] = None,
 ) -> IRNode:
     """Apply one LegalOperation to the body IRNode, returning an updated tree.
 
@@ -6990,10 +7008,20 @@ def _ee_apply_op(
     no-op so production callers that do not run the probe pay nothing.
     """
 
-    def _note_recovery_path(recovered: Optional[tree_ops.Path]) -> None:
+    def _note_recovery_path(
+        recovered: Optional[tree_ops.Path], rule_id: str
+    ) -> None:
         """Surface an intentional recovery retarget to the per-op boundary probe."""
         if declared_recovery_paths_out is not None and recovered:
             declared_recovery_paths_out.append(tuple(recovered))
+        if declared_recovery_allowances_out is not None and recovered:
+            declared_recovery_allowances_out.append(
+                DeclaredMutationAllowance(
+                    kind="recovery_path",
+                    paths=(tuple(recovered),),
+                    rule_id=rule_id,
+                )
+            )
     path = _address_to_path(op.target)
     action = legacy_text_action_value(op)
     payload = op.payload
@@ -7809,13 +7837,19 @@ def _ee_apply_op(
                     op,
                     adjudications_out,
                     declared_recovery_paths_out=declared_recovery_paths_out,
+                    declared_recovery_allowances_out=(
+                        declared_recovery_allowances_out
+                    ),
                 )
                 if recovered_body is not body:
                     return recovered_body
                 recovered_path = _ee_resolve_section_item_unique_descendant_path(body, path)
                 if recovered_path is not None:
                     full_path = recovered_path
-                    _note_recovery_path(recovered_path)
+                    _note_recovery_path(
+                        recovered_path,
+                        _EE_SECTION_ITEM_REPLACE_UNIQUE_DESCENDANT_RULE,
+                    )
                     _append_ee_replay_adjudication(
                         adjudications_out,
                         kind=_EE_SECTION_ITEM_REPLACE_UNIQUE_DESCENDANT_RULE,
@@ -9018,6 +9052,7 @@ def _ee_apply_op(
                     case_inflected=bool(rewrite.case_inflected) if rewrite is not None else False,
                 )
             recovered_full_path = None
+            recovered_rule_id = ""
             if full_path is None:
                 recovered_full_path = _ee_resolve_unique_descendant_item_by_old_text(
                     body,
@@ -9025,6 +9060,7 @@ def _ee_apply_op(
                     rewrite_spec,
                 )
                 if recovered_full_path is not None:
+                    recovered_rule_id = _EE_TEXT_REPLACE_UNIQUE_DESCENDANT_ITEM_RULE
                     _append_ee_replay_adjudication(
                         adjudications_out,
                         kind=_EE_TEXT_REPLACE_UNIQUE_DESCENDANT_ITEM_RULE,
@@ -9046,6 +9082,9 @@ def _ee_apply_op(
                         rewrite_spec,
                     )
                     if recovered_full_path is not None:
+                        recovered_rule_id = (
+                            _EE_TEXT_REPLACE_NUMBERED_SUBSECTION_BY_OLD_TEXT_RULE
+                        )
                         _append_ee_replay_adjudication(
                             adjudications_out,
                             kind=_EE_TEXT_REPLACE_NUMBERED_SUBSECTION_BY_OLD_TEXT_RULE,
@@ -9061,7 +9100,7 @@ def _ee_apply_op(
                             },
                         )
                 full_path = recovered_full_path
-                _note_recovery_path(recovered_full_path)
+                _note_recovery_path(recovered_full_path, recovered_rule_id)
         if full_path is not None:
             node = tree_ops.resolve(body, full_path)
             if node is not None and payload is not None:
@@ -9517,10 +9556,10 @@ def _ee_section_occupancy(
     ``target_unit_kind == "section"`` ops with no paragraph/item) so the kernel and
     the two frontends share one (action, from)->to semantics:
 
-    * The op must target a whole section: the address leaf is a ``section`` and the
-      path carries no deeper (subsection / item) tail. A non-section op (or a
-      descendant-targeted op) carries no whole-slot occupancy meaning → ``None``
-      (the gate skips it, exactly FI's per-op skip).
+    * The op must mutate a whole section slot: the address leaf is a ``section``,
+      the path carries no deeper tail, and an INSERT is not a typed sentence-level
+      insertion anchored within the live section. A non-section, descendant, or
+      sentence-targeted op carries no whole-slot occupancy meaning → ``None``.
     * The section slot's occupancy is read from ``before_state`` (the pre-op body)
       via EE's own ``_ee_resolve_full_path`` (which finds chapter-nested sections):
       an unresolvable slot is ``ABSENT``; a section stub carrying EE's repeal
@@ -9546,6 +9585,15 @@ def _ee_section_occupancy(
     # single ``section`` leaf, optionally chapter/division-qualified).
     if any(kind in ("subsection", "item") for kind, _label in target.path):
         return None
+    if op.action is StructuralAction.INSERT and op.payload is not None:
+        from lawvm.estonia.ee_instruction_waist import read_sentence_target_meta
+
+        # EE lowers an insertion relative to a sentence inside a section as a
+        # structural INSERT whose section address names the anchor host. That is
+        # not an insertion into the already-occupied section slot; the typed
+        # sentence target owns its granularity, so whole-slot occupancy abstains.
+        if read_sentence_target_meta(op.payload) is not None:
+            return None
     nominal_path = _address_to_path(target)
     resolved = _ee_resolve_full_path(before_state, nominal_path)
     if resolved is None:
@@ -9865,11 +9913,13 @@ def apply_ee_ops(
         # observer reading an under-declared boundary when the probe was off).
         # The list is cheap; ``_ee_apply_op`` only appends on an actual retarget.
         declared_recovery_paths: list[tree_ops.Path] = []
+        declared_recovery_allowances: list[DeclaredMutationAllowance] = []
         new_body = _ee_apply_op(
             before_body,
             op,
             adjudications_out=adjudications_out,
             declared_recovery_paths_out=declared_recovery_paths,
+            declared_recovery_allowances_out=declared_recovery_allowances,
         )
         # ── LS-01 chapter-nesting boundary declaration (#108-EE). ────────────
         # EE's PEG emits FLAT op targets (``section:3``) while the body nests
@@ -9889,9 +9939,92 @@ def apply_ee_ops(
             if prefix not in seen_prefix:
                 seen_prefix.add(prefix)
                 declared_recovery_paths.append(prefix)
+            allowance = DeclaredMutationAllowance(
+                kind="recovery_path",
+                paths=(tuple(prefix),),
+                rule_id=_EE_FLAT_TARGET_STORAGE_BOUNDARY_RESOLUTION_RULE,
+            )
+            if allowance not in declared_recovery_allowances:
+                declared_recovery_allowances.append(allowance)
         return MaterializeResult(
             new_state=new_body,
-            declared_recovery_prefixes=tuple(declared_recovery_paths),
+            declared_recovery_allowances=tuple(declared_recovery_allowances),
+        )
+
+    _EE_APPLY_RECOVERY_ALLOWANCE_RULES = frozenset(
+        {
+            _EE_FLAT_TARGET_STORAGE_BOUNDARY_RESOLUTION_RULE,
+            _EE_INLINE_ITEM_REPLACE_SINGLETON_SUBSECTION_RULE,
+            _EE_SECTION_ITEM_REPLACE_UNIQUE_DESCENDANT_RULE,
+            _EE_TEXT_REPLACE_UNIQUE_DESCENDANT_ITEM_RULE,
+            _EE_TEXT_REPLACE_NUMBERED_SUBSECTION_BY_OLD_TEXT_RULE,
+        }
+    )
+
+    def _ee_recovery_allowance_validator(
+        op: LegalOperation,
+        allowance: DeclaredMutationAllowance,
+        before_state: IRNode,
+        candidate_state: IRNode,
+    ) -> bool:
+        """Validate one EE boundary extension against the exact candidate."""
+        if (
+            type(before_state) is not IRNode
+            or type(candidate_state) is not IRNode
+            or allowance.kind != "recovery_path"
+            or len(allowance.paths) != 1
+            or allowance.rule_id not in _EE_APPLY_RECOVERY_ALLOWANCE_RULES
+        ):
+            return False
+        path = allowance.paths[0]
+        if allowance.rule_id == _EE_FLAT_TARGET_STORAGE_BOUNDARY_RESOLUTION_RULE:
+            return path in _ee_resolved_boundary_prefixes(before_state, op)
+        if allowance.rule_id == _EE_INLINE_ITEM_REPLACE_SINGLETON_SUBSECTION_RULE:
+            recovered = _ee_resolve_inline_item_singleton_subsection_path(
+                before_state, _address_to_path(op.target)
+            )
+            return recovered is not None and path == recovered[:-1]
+        if allowance.rule_id == _EE_SECTION_ITEM_REPLACE_UNIQUE_DESCENDANT_RULE:
+            return path == _ee_resolve_section_item_unique_descendant_path(
+                before_state, _address_to_path(op.target)
+            )
+        target_path = _address_to_path(op.target)
+        if legacy_text_action_value(op) != "text_replace" or op.payload is None:
+            return False
+        rewrite_spec = _ee_read_text_replace_spec(op.payload)
+        if rewrite_spec is None:
+            rewrite = read_payload_rewrite_meta(op.payload).rewrite
+            old_text = (
+                rewrite.old_surface.replace("\x01", "")
+                if rewrite is not None
+                else ""
+            )
+            if not old_text:
+                return False
+            rewrite_spec = EETextRewriteSpec(
+                old_text=old_text,
+                new_text=op.payload.text.replace("\x01", ""),
+                case_inflected=(
+                    rewrite.case_inflected if rewrite is not None else False
+                ),
+            )
+        expected_path = (
+            _ee_resolve_unique_descendant_item_by_old_text(
+                before_state,
+                target_path,
+                rewrite_spec,
+            )
+            if allowance.rule_id == _EE_TEXT_REPLACE_UNIQUE_DESCENDANT_ITEM_RULE
+            else _ee_resolve_numbered_subsection_for_item_target_by_old_text(
+                before_state,
+                target_path,
+                rewrite_spec,
+            )
+        )
+        return bool(
+            expected_path is not None
+            and path == expected_path
+            and tree_ops.resolve(candidate_state, path) is not None
         )
 
     # ── EE apply profile (Wave 3, design §3.1). ──────────────────────────────
@@ -9903,8 +10036,8 @@ def apply_ee_ops(
     # ALL of them the chapter-nesting DECLARATION artifact (a flat op target
     # ``section:3`` whose write legitimately landed at the chapter-nested
     # ``chapter:1/section:3`` read as out-of-boundary because the declared region
-    # came from the flat target). ``_ee_resolved_boundary_prefixes`` (threaded onto
-    # the materializer's ``declared_recovery_prefixes``) corrects the DECLARATION
+    # came from the flat target). ``_ee_resolved_boundary_prefixes`` (threaded as
+    # validator-checked paired recovery allowances) corrects the DECLARATION
     # to the resolved full chapter-nested path WITHOUT changing any write, driving
     # the escape count to ZERO over the 30/120/300-statute samples (seam observer
     # and the env-gated in-fold probe agree EXACTLY: 0 each — no drift). With zero
@@ -9918,7 +10051,7 @@ def apply_ee_ops(
     # EE also retains its own env-gated in-fold probe
     # (``LAWVM_EE_MUTATION_BOUNDARY_PER_OP``) as the
     # ``ee_replay_mutation_boundary_per_op_violation_observed`` adjudication
-    # producer; it reads the SAME ``declared_recovery_prefixes`` so it stays in
+    # producer; it reads the SAME validator-admitted recovery prefixes so it stays in
     # lock-step with the seam gate. ``emit_receipts``/``emit_coverage`` are False:
     # EE's bare ``apply_ee_ops`` result (the materialized ``IRStatute`` + the
     # ``lo_ops_out`` snapshot channel) stays byte-identical (no new artifacts);
@@ -9928,7 +10061,8 @@ def apply_ee_ops(
     # universal seam: ``_ee_section_occupancy`` reads the whole-section slot's
     # before-occupancy (ABSENT / TOMBSTONE / SUBSTANTIVE, from EE's ``kehtetu``
     # tombstone marker) so the seam runs the core ``validate_transition`` over
-    # every landed whole-section write.
+    # every prospective whole-section-slot write. Typed sentence insertions whose
+    # section address is only an anchor host are deliberately out of this model.
     #
     # ``occupancy_mode="block"``: this is the FIRST ENFORCING seam gate. It was
     # promoted from OBSERVE only AFTER measuring EE's replayable corpus with the
@@ -9963,6 +10097,7 @@ def apply_ee_ops(
         occupancy_mode="block",
         authorization_resolver=_ee_execution_authorization,
         provenance_resolver=_ee_op_provenance_acceptance,
+        recovery_allowance_validator=_ee_recovery_allowance_validator,
     )
 
     for op in reordered_ops:
@@ -10463,6 +10598,7 @@ _EE_SKIP_ADJUDICATION_KINDS = frozenset(
         "ee_replay_unsupported_action",
         "ee_replay_target_not_found",
         "ee_replay_noop",
+        "ee_replay_apply_seam_block_violation",
     }
 )
 
@@ -10573,7 +10709,14 @@ def apply_ee_ops_conserved(
                     item=op,
                     reason=reason,
                     reason_code=reason_code,
-                    blocking=False,
+                    # Historical EE skip adjudications default to blocking=True
+                    # on their broad carrier even though the conserved API has
+                    # always classified them as ordinary recorded skips. Preserve
+                    # that contract; only the enforcing apply-seam rejection is a
+                    # genuinely blocking FilterResult item.
+                    blocking=(
+                        reason_code == "ee_replay_apply_seam_block_violation"
+                    ),
                 )
             )
         else:

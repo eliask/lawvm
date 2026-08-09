@@ -41,6 +41,7 @@ from lawvm.core.occupancy import OccupancyClass
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.estonia import grafter as ee_grafter
+from lawvm.estonia.ee_instruction_waist import EESentenceTargetMeta
 from lawvm.estonia.grafter import _ee_section_occupancy, apply_ee_ops
 
 
@@ -96,6 +97,30 @@ def test_resolver_skips_non_section_targets() -> None:
         source=OperationSource(statute_id="ee/amend"),
     )
     assert _ee_section_occupancy(sub_op, body, body) is None
+
+
+def test_resolver_skips_sentence_insert_anchored_in_live_section() -> None:
+    """The section address is an anchor host, not the inserted occupancy slot."""
+    body = _body(_section("5", "Esimene lause. Teine lause."))
+    op = LegalOperation(
+        op_id="sentence-insert",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "5"),)),
+        payload=IRNode(
+            kind=IRNodeKind.CONTENT,
+            text="Lisatud lause.",
+            attrs={
+                "sentence_target_meta": EESentenceTargetMeta(
+                    sentence_indexes=(0,),
+                    mode="insert_after",
+                )
+            },
+        ),
+        source=OperationSource(statute_id="ee/amend"),
+    )
+
+    assert _ee_section_occupancy(op, body, body) is None
 
 
 # ── 2. EE's production profile is block-mode with the real resolver ───────────
@@ -165,7 +190,12 @@ def test_replace_on_tombstone_blocks_with_violation() -> None:
     applied: AppliedOp[IRNode] = apply_op(
         body, op, provenance=op.source, profile=profile, source_statute="ee/amend"
     )
-    assert applied.applied  # the write still lands; block mode emits the violation
+    assert not applied.applied
+    assert applied.new_state is body
+    assert applied.invariant_account.candidate_write
+    assert applied.invariant_account.invariant_rejection_codes == (
+        "invalid_occupancy_transition",
+    )
     blocked = [
         f
         for f in applied.findings

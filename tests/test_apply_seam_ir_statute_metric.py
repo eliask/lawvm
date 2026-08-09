@@ -226,7 +226,7 @@ def test_rooted_recovery_covers_only_declared_compartment() -> None:
         profile=_profile(
             supplement_recovery,
             recovery_allowance_validator=(
-                lambda _op, allowance: allowance.rule_id
+                lambda _op, allowance, _before, _candidate: allowance.rule_id
                 == "test_rooted_schedule_recovery"
             ),
         ),
@@ -287,8 +287,8 @@ def test_rooted_recovery_covers_only_declared_compartment() -> None:
         source_statute=before.statute_id,
     )
     assert any(
-        finding.kind == "APPLY.RECOVERY_ALLOWANCE_REJECTED"
-        for finding in unregistered.findings
+        getattr(finding, "kind", None) == "APPLY.RECOVERY_ALLOWANCE_REJECTED"
+        for finding in unregistered.observations
     )
     assert [
         finding
@@ -338,8 +338,8 @@ def test_uk_recovery_validator_rejects_registered_rule_on_wrong_root() -> None:
         source_statute=before.statute_id,
     )
     assert any(
-        finding.kind == "APPLY.RECOVERY_ALLOWANCE_REJECTED"
-        for finding in result.findings
+        getattr(finding, "kind", None) == "APPLY.RECOVERY_ALLOWANCE_REJECTED"
+        for finding in result.observations
     )
     assert any(
         finding.kind == MUTATION_BOUNDARY_FINDING_AT_OP_CODE
@@ -476,7 +476,8 @@ def test_whole_act_statute_metadata_escape_is_observed_and_blocked_in_strict_mod
         source_statute=before.statute_id,
     )
     assert any(
-        finding.kind == "APPLY.MUTATION_BOUNDARY_VIOLATION_AT_OP"
-        and finding.blocking
+        getattr(finding, "kind", None)
+        == "APPLY.MUTATION_BOUNDARY_VIOLATION_AT_OP"
+        and getattr(finding, "blocking", False)
         for finding in strict.findings
     )

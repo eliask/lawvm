@@ -55,6 +55,7 @@ from lawvm.core.mutation_boundary import (
     TreePaths,
     diff_ir_paths_identity_pruned,
 )
+from lawvm.core.mutation_events import DeclaredMutationAllowance
 from lawvm.core.phase_result import Finding
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.replay_adjudication import CompileAdjudication
@@ -3761,7 +3762,7 @@ def apply_no_ops(
     # write parent path is appended here so the per-op mutation-boundary probe can
     # declare it as an authorized ``declared_recovery`` boundary extension. Reset
     # per op below; stays empty (and is ignored) when the probe is off.
-    _no_declared_recovery_paths: list[tree_ops.Path] = []
+    _no_declared_recovery_allowances: list[DeclaredMutationAllowance] = []
 
     def _record_action_family_recovery(
         *,
@@ -3779,7 +3780,15 @@ def apply_no_ops(
             detail=detail,
         )
         if recovered_path is not None:
-            _no_declared_recovery_paths.append(tuple(recovered_path))
+            rule_id = str(detail.get("rule_id") or "").strip()
+            _no_declared_recovery_allowances.append(
+                DeclaredMutationAllowance(
+                    kind="recovery_path",
+                    paths=(tuple(recovered_path),),
+                    rule_id=rule_id,
+                    note=kind,
+                )
+            )
         if not strict_action_family:
             return
         source_id = op.source.statute_id if op.source else ""
@@ -3867,7 +3876,7 @@ def apply_no_ops(
         renumber_sources = _no_active_renumber_sources
         # Reset the per-op declared-recovery carrier so a recovery retarget from a
         # prior op never leaks into this op's boundary.
-        _no_declared_recovery_paths.clear()
+        _no_declared_recovery_allowances.clear()
 
         def _dispatch() -> None:
             """Run one op's tree dispatch (mutating the closure ``body``).
@@ -4504,15 +4513,174 @@ def apply_no_ops(
         # write and routes the witness to ``AppliedOp.observations``; the seam
         # loop below drains that observation into the same env-gated
         # ``no_replay_mutation_boundary_per_op_violation_observed`` adjudication
-        # (carrying these ``declared_recovery_prefixes`` via the
+        # (carrying paired ``declared_recovery_allowances`` via the
         # ``MaterializeResult`` below, so the recovery-aware verdict is identical).
         _dispatch()
         applied = body is not before_body
         return MaterializeResult(
             new_state=body,
             applied=applied,
-            declared_recovery_prefixes=tuple(_no_declared_recovery_paths),
+            declared_recovery_allowances=tuple(
+                _no_declared_recovery_allowances
+            ),
         )
+
+    _NO_APPLY_RECOVERY_ALLOWANCE_RULES = frozenset(
+        {
+            "no_replace_missing_sentence_append_to_resolved_parent",
+            "no_replace_missing_sentence_append_to_shallow_host",
+            "no_replace_missing_last_item_append_to_parent",
+            "no_replace_missing_section_insert",
+        }
+    )
+
+    def _no_recovery_allowance_validator(
+        op: LegalOperation,
+        allowance: DeclaredMutationAllowance,
+        before_state: IRNode,
+        candidate_state: IRNode,
+    ) -> bool:
+        """Reconstruct one NO recovery and require its exact candidate state."""
+        if (
+            type(before_state) is not IRNode
+            or type(candidate_state) is not IRNode
+            or allowance.kind != "recovery_path"
+            or len(allowance.paths) != 1
+            or allowance.rule_id not in _NO_APPLY_RECOVERY_ALLOWANCE_RULES
+            or op.action is not StructuralAction.REPLACE
+            or op.payload is None
+            or _resolve_no_path(before_state, op.target) is not None
+        ):
+            return False
+        recovery_path = allowance.paths[0]
+        payload = op.payload
+        target_parent = op.target.parent()
+
+        if allowance.rule_id == "no_replace_missing_sentence_append_to_resolved_parent":
+            if (
+                op.target.leaf_kind() != "sentence"
+                or _no_kind_value(payload.kind) != "sentence"
+                or target_parent is None
+            ):
+                return False
+            resolved_parent = _resolve_no_path(before_state, target_parent)
+            if (
+                resolved_parent is None
+                or recovery_path != resolved_parent
+                or not _appendable_no_sentence_target(
+                    before_state,
+                    resolved_parent,
+                    op.target.leaf_label(),
+                )
+            ):
+                return False
+            expected = tree_ops.insert_sorted(
+                before_state,
+                resolved_parent,
+                payload,
+                sort_key_fn=_no_sort_key,
+            )
+            return candidate_state == expected
+
+        if allowance.rule_id == "no_replace_missing_sentence_append_to_shallow_host":
+            if (
+                op.target.leaf_kind() != "sentence"
+                or _no_kind_value(payload.kind) != "sentence"
+            ):
+                return False
+            normalized, shallow_host, materialized_count = (
+                _resolve_shallow_no_sentence_host_path(before_state, op.target)
+            )
+            if (
+                shallow_host is None
+                or not materialized_count
+                or recovery_path != shallow_host
+                or not _appendable_no_sentence_target(
+                    normalized,
+                    shallow_host,
+                    op.target.leaf_label(),
+                )
+            ):
+                return False
+            expected = tree_ops.insert_sorted(
+                normalized,
+                shallow_host,
+                payload,
+                sort_key_fn=_no_sort_key,
+            )
+            return candidate_state == expected
+
+        if allowance.rule_id == "no_replace_missing_last_item_append_to_parent":
+            if (
+                op.target.leaf_kind() != "item"
+                or _no_kind_value(payload.kind) != "item"
+                or payload.label != "last"
+                or target_parent is None
+            ):
+                return False
+            resolved_parent = _resolve_no_path(before_state, target_parent)
+            if resolved_parent is None or recovery_path != resolved_parent:
+                return False
+            append_payload = _appendable_no_item_payload(
+                before_state,
+                resolved_parent,
+                payload,
+            )
+            if (
+                _find_direct_child_path(
+                    before_state,
+                    resolved_parent,
+                    "item",
+                    append_payload.label,
+                )
+                is not None
+            ):
+                return False
+            expected = tree_ops.insert_sorted(
+                before_state,
+                resolved_parent,
+                append_payload,
+                sort_key_fn=_no_sort_key,
+            )
+            return candidate_state == expected
+
+        if (
+            allowance.rule_id != "no_replace_missing_section_insert"
+            or op.target.leaf_kind() != "section"
+            or _no_kind_value(payload.kind) != "section"
+        ):
+            return False
+        working = before_state
+        parent_path: tree_ops.Path = ()
+        if target_parent is not None:
+            resolved_parent = _resolve_no_path(working, target_parent)
+            if resolved_parent is not None:
+                parent_path = resolved_parent
+            else:
+                prefix_path, matched = _resolve_existing_prefix(
+                    working,
+                    target_parent,
+                )
+                if prefix_path is None and matched == 0:
+                    return False
+                working, parent_path = _ensure_no_container_chain(
+                    working,
+                    prefix_path or (),
+                    target_parent.path[matched:],
+                )
+        elif payload.label:
+            inferred_parent = _infer_section_parent_path(working, payload.label)
+            if inferred_parent is not None:
+                parent_path = inferred_parent
+        if recovery_path != parent_path:
+            return False
+        expected = tree_ops.insert_sorted(
+            working,
+            parent_path,
+            payload,
+            sort_key_fn=_no_sort_key,
+        )
+        return candidate_state == expected
 
     # ── NO apply profile (Wave 1, design §3.1). ──────────────────────────────
     # ``boundary_mode="off"``: the seam's always-on observer is the SINGLE LS-01
@@ -4549,6 +4717,7 @@ def apply_no_ops(
         renumber_migration_rule_ids=("no_section_renumber_relabel",),
         authorization_resolver=_no_execution_authorization,
         provenance_resolver=_no_op_provenance_acceptance,
+        recovery_allowance_validator=_no_recovery_allowance_validator,
     )
 
     # ── Seam loop (design §3.1): order_ops already ran; apply each op through

@@ -143,11 +143,6 @@ RECOVERY_ALLOWANCE_REJECTED_FINDING_CODE = (
 )
 
 
-RecoveryAllowanceValidator = Callable[
-    [LegalOperation, DeclaredMutationAllowance], bool
-]
-
-
 # ── EV-05/FW-01/OV-01 universal ExecutionAuthorization OBSERVE gate ───────────
 #
 # The firewall TYPE (``core/execution_authorization.ExecutionAuthorization``)
@@ -394,6 +389,21 @@ def no_op_provenance(_op: LegalOperation) -> Optional[OpAcceptance]:
 # only hands it to the materializer and the metric.
 State = TypeVar("State")
 
+ValidatorState = TypeVar("ValidatorState", contravariant=True)
+
+
+class RecoveryAllowanceValidator(Protocol[ValidatorState]):
+    """Exact-operation, exact-state checker for one proposed recovery allowance."""
+
+    def __call__(
+        self,
+        op: LegalOperation,
+        allowance: DeclaredMutationAllowance,
+        before_state: ValidatorState,
+        candidate_state: ValidatorState,
+        /,
+    ) -> bool: ...
+
 # A region named in some metric. ``frozenset[TreePath]`` for the IR-path metric;
 # ``tuple[int, int]`` for a future char-span metric. The kernel treats it
 # opaquely — only the metric interprets it.
@@ -500,15 +510,13 @@ class MaterializeResult(Generic[State]):
       mechanism to decide skip/rewrite/raise; ``None`` on the normal path
       (the frontend already handled its own recovery inline and reported it via
       ``findings``);
-    * ``declared_recovery_prefixes`` — concrete parent paths a recovery lane
-      INTENTIONALLY retargeted the write to (a missing-target REPLACE recovered
-      by INSERT at a resolved parent / body root), so the boundary audit reads
-      the landed write as an authorized within-boundary recovery rather than an
-      unexplained escape. Mirrors NO's per-op ``_no_declared_recovery_paths``.
-    * ``declared_recovery_rule_ids`` — the named rule(s) that own those
-      retargeted paths. A full ``IRStatute`` seam does not admit a path-only
-      widening; the boundary observer treats recovery paths without a rule id
-      as unexplained changes.
+    * ``declared_recovery_allowances`` — paired path/rule proposals for an
+      intentional recovery retarget. The profile's validator must accept each
+      proposal against this exact op and before/candidate state before any path
+      can widen the mutation boundary.
+    * ``declared_recovery_prefixes`` / ``declared_recovery_rule_ids`` — legacy
+      compatibility evidence. They never authorize boundary widening and cause
+      a typed rejected-declaration finding when used without paired allowances.
     """
 
     new_state: State
@@ -517,9 +525,8 @@ class MaterializeResult(Generic[State]):
     failure: Optional["ApplyFailure"] = None
     declared_recovery_prefixes: tuple[TreePath, ...] = ()
     declared_recovery_rule_ids: tuple[str, ...] = ()
-    #: Paired path→rule ownership carriers.  Full-statute metrics admit only
-    #: validated allowances through the profile's typed validator; the legacy
-    #: parallel tuples remain as evidence compatibility for single-root lanes.
+    #: Paired path→rule ownership carriers. Every metric admits only allowances
+    #: accepted by the profile's exact-operation, exact-state validator.
     declared_recovery_allowances: tuple[DeclaredMutationAllowance, ...] = ()
 
 
@@ -647,7 +654,8 @@ class ApplyProfile(Generic[State]):
     * ``boundary_mode`` — the per-op mutation-boundary gate disposition:
       ``"off"`` (no audit — byte-identical to a frontend that never ran the
       probe), ``"observe"`` (run + emit non-blocking accounting findings), or
-      ``"block"`` (run + emit blocking violation findings). Maps NO's
+      ``"block"`` (run + emit blocking violation findings and reject the
+      candidate mutation, returning the exact pre-op state). Maps NO's
       ``LAWVM_NO_MUTATION_BOUNDARY_PER_OP`` env gate + its strict lanes onto a
       profile field (design §2.1 #3 "strictness = profile policy").
     * ``recover`` — the frontend recovery POLICY: maps an :class:`ApplyFailure`
@@ -682,7 +690,7 @@ class ApplyProfile(Generic[State]):
     #: Typed owner for recovery allowances.  ``None`` means no recovery path is
     #: executable through this profile; a full-statute frontend must register
     #: its jurisdiction-local rule catalog and path association here.
-    recovery_allowance_validator: RecoveryAllowanceValidator | None = None
+    recovery_allowance_validator: RecoveryAllowanceValidator[State] | None = None
     recover: Callable[[ApplyFailure], RecoveryDecision[State]] = default_recover
     emit_receipts: bool = True
     emit_coverage: bool = True
@@ -716,7 +724,8 @@ class ApplyProfile(Generic[State]):
     #: LS-03 occupancy-transition gate disposition (B-enforcement increment 4).
     #: ``"observe"`` (default) routes an invalid (action, from-occupancy)
     #: transition to the non-blocking :attr:`AppliedOp.observations` lane (the
-    #: inc-3 observe code); ``"block"`` routes it to production
+    #: inc-3 observe code); ``"block"`` rejects the candidate mutation and
+    #: routes it to production
     #: :attr:`AppliedOp.findings` as the strict blocking
     #: ``APPLY.OCCUPANCY_TRANSITION_BLOCKED`` violation; ``"off"`` disables the
     #: gate. EE is the first frontend to set ``"block"`` — only after its corpus
@@ -743,7 +752,7 @@ class ApplyProfile(Generic[State]):
 MaterializerClaimStatus = Literal["consistent", "contradicted"]
 RecoveryDisposition = Literal["not_invoked", "skipped", "rewritten"]
 RecoveryDeclarationStatus = Literal[
-    "not_applicable", "validated", "legacy_unvalidated", "rejected"
+    "not_applicable", "validated", "rejected"
 ]
 MutationBoundaryAccountStatus = Literal[
     "not_applicable", "proved", "violated", "uncheckable"
@@ -752,7 +761,9 @@ ReceiptTotalityAccountStatus = Literal["proved", "violated", "not_asserted"]
 AuthorizationAssessmentStatus = Literal[
     "not_applicable", "positive_assessment", "missing_or_nonpositive_assessment"
 ]
-PhaseLocalAdmissionStatus = Literal["not_applicable", "not_evaluated"]
+PhaseLocalAdmissionStatus = Literal[
+    "not_applicable", "not_evaluated", "rejected_by_invariant_gate"
+]
 OccupancyAccountStatus = Literal[
     "not_applicable", "not_evaluated", "not_modeled", "valid", "invalid"
 ]
@@ -788,9 +799,12 @@ def _is_positive_execution_assessment(
 class ApplyInvariantAccount:
     """Total typed invariant account for one canonical apply attempt.
 
-    Every :class:`AppliedOp` carries this account, including clean writes and
-    no-ops.  Consequently, an absent finding can no longer ambiguously mean
-    either "proved" or "never checked".  Existing proof owners are embedded
+    Every :class:`AppliedOp` carries this account, including clean writes,
+    invariant-rejected candidates, and no-ops. ``candidate_write`` records what
+    the materializer attempted; ``landed_write`` records whether that candidate
+    survived every enforcing invariant gate and left the seam. Consequently, an
+    absent finding can no longer ambiguously mean either "proved" or "never
+    checked". Existing proof owners are embedded
     verbatim: tree writes carry :class:`PerOpMutationBoundaryAudit`, char-span
     writes carry :class:`CharSpanBoundaryVerdict`, and receipt accounting carries
     :class:`ReceiptTotalityReport`.  This class does not create replay authority:
@@ -805,7 +819,9 @@ class ApplyInvariantAccount:
 
     materializer_claimed_applied: bool
     materializer_claim_status: MaterializerClaimStatus
+    candidate_write: bool
     landed_write: bool
+    invariant_rejection_codes: tuple[str, ...]
     recovery_disposition: RecoveryDisposition
     recovery_reason_code: str
     recovery_declaration_status: RecoveryDeclarationStatus
@@ -828,13 +844,26 @@ class ApplyInvariantAccount:
     def __post_init__(self) -> None:
         expected_claim_status = (
             "consistent"
-            if self.materializer_claimed_applied == self.landed_write
+            if self.materializer_claimed_applied == self.candidate_write
             else "contradicted"
         )
         if self.materializer_claim_status != expected_claim_status:
             raise ValueError(
                 "materializer_claim_status contradicts claimed/observed write state"
             )
+        if self.landed_write and not self.candidate_write:
+            raise ValueError("a landed write requires a materialized candidate write")
+        if self.candidate_write == self.landed_write:
+            if self.invariant_rejection_codes:
+                raise ValueError(
+                    "invariant rejection codes require a rejected candidate write"
+                )
+        elif not self.invariant_rejection_codes:
+            raise ValueError(
+                "a rejected candidate write requires invariant rejection codes"
+            )
+        if any(not code.strip() for code in self.invariant_rejection_codes):
+            raise ValueError("invariant rejection codes must be non-empty")
 
         if self.recovery_disposition == "not_invoked":
             if self.recovery_reason_code:
@@ -866,10 +895,10 @@ class ApplyInvariantAccount:
                 raise ValueError(
                     "mutation_boundary_status contradicts the embedded proof"
                 )
-        if not self.landed_write and self.mutation_boundary_status != "not_applicable":
-            raise ValueError("a no-op mutation boundary must be not_applicable")
-        if self.landed_write and self.mutation_boundary_status == "not_applicable":
-            raise ValueError("a landed write cannot skip mutation-boundary accounting")
+        if not self.candidate_write and self.mutation_boundary_status != "not_applicable":
+            raise ValueError("a no-candidate mutation boundary must be not_applicable")
+        if self.candidate_write and self.mutation_boundary_status == "not_applicable":
+            raise ValueError("a candidate write cannot skip mutation-boundary accounting")
 
         report_violated = not self.receipt_totality_report.is_total
         expected_receipt_status: ReceiptTotalityAccountStatus
@@ -884,13 +913,13 @@ class ApplyInvariantAccount:
                 "receipt_totality_status contradicts the receipt report/profile"
             )
 
-        if not self.landed_write:
+        if not self.candidate_write:
             if self.authorization_assessment_status != "not_applicable":
-                raise ValueError("a no-op authorization assessment must be not_applicable")
+                raise ValueError("a no-candidate authorization assessment must be not_applicable")
             if self.authorization_assessment is not None:
-                raise ValueError("a no-op cannot carry an authorization assessment")
+                raise ValueError("a no-candidate result cannot carry an authorization assessment")
             if self.phase_local_admission_status != "not_applicable":
-                raise ValueError("a no-op phase-local admission must be not_applicable")
+                raise ValueError("a no-candidate phase-local admission must be not_applicable")
         else:
             expected_assessment_status: AuthorizationAssessmentStatus = (
                 "positive_assessment"
@@ -901,10 +930,14 @@ class ApplyInvariantAccount:
                 raise ValueError(
                     "authorization_assessment_status contradicts its carrier"
                 )
-            if self.phase_local_admission_status != "not_evaluated":
+            expected_admission_status: PhaseLocalAdmissionStatus = (
+                "not_evaluated"
+                if self.landed_write
+                else "rejected_by_invariant_gate"
+            )
+            if self.phase_local_admission_status != expected_admission_status:
                 raise ValueError(
-                    "canonical apply currently records phase-local admission as "
-                    "not_evaluated; a non-granting assessment cannot imply admission"
+                    "phase-local admission status contradicts candidate disposition"
                 )
 
         occupancy_has_carrier = self.occupancy_status in {"valid", "invalid"}
@@ -950,8 +983,8 @@ class ApplyInvariantAccount:
 class AppliedOp(Generic[State]):
     """The result of one :func:`apply_op` call (design §3.1).
 
-    * ``new_state`` — the post-op state (``is`` the input when the op was
-      skipped / a no-op).
+    * ``new_state`` — the admitted post-op state (``is`` the input when the op
+      was skipped, was a no-op, or its candidate mutation was invariant-rejected).
     * ``write_receipt`` — the per-op landed-write receipt, or ``None`` when the
       op landed no write or ``profile.emit_receipts`` is ``False``.
     * ``findings`` — the materializer's per-op findings PLUS any boundary-gate
@@ -959,18 +992,11 @@ class AppliedOp(Generic[State]):
     * ``coverage_delta`` — the units this op claimed (additive; empty for a
       skip).
     * ``applied`` — whether the op landed a write.
-    * ``declared_recovery_prefixes`` — the concrete parent paths the
-      materializer's recovery lane INTENTIONALLY retargeted the write to (passed
-      through verbatim from :attr:`MaterializeResult.declared_recovery_prefixes`).
-      A frontend that runs its OWN per-op mutation-boundary probe in the fold
-      (``boundary_mode="off"``, the single-producer pattern NO/SE/EE use) reads
-      this to declare the authorized recovery retarget to that probe, so the
-      seam does not have to be the boundary-audit producer for the prefixes to
-      survive the materialize→audit handoff. ``()`` when the materializer
-      declared none (the common case).
-    * ``declared_recovery_rule_ids`` — the named recovery rule(s) carried with
-      those paths. The full-statute boundary audit will not trust recovery
-      paths without at least one non-empty rule id.
+    * ``declared_recovery_prefixes`` / ``declared_recovery_rule_ids`` — only the
+      path/rule associations admitted by the profile's exact-operation,
+      exact-state recovery validator. Legacy unpaired tuples remain visible on
+      :class:`MaterializeResult` only as rejected compatibility evidence; they
+      never widen the mutation boundary.
     """
 
     new_state: State
@@ -1075,71 +1101,73 @@ def apply_op(
     new_state = result.new_state
     materializer_claimed_applied = result.applied
     findings: list[object] = list(result.findings)
+    recovery_observations: list[Finding] = []
 
     # Recovery ownership is a paired typed carrier, never two independently
-    # non-empty tuples.  A full-statute profile must validate each path/rule
-    # association against its registered frontend rule catalog before the
-    # boundary audit can admit it; malformed or unregistered declarations stay
-    # visible as a residual and are excluded from the allowed region.
-    admitted_recovery_prefixes = result.declared_recovery_prefixes
-    admitted_recovery_rule_ids = result.declared_recovery_rule_ids
+    # non-empty tuples. Every profile must validate each path/rule association
+    # against the exact operation and candidate state before the boundary audit
+    # can admit it; malformed, legacy, or unregistered declarations stay visible
+    # as residue and are excluded from the allowed region.
+    admitted_recovery_prefixes: tuple[TreePath, ...] = ()
+    admitted_recovery_rule_ids: tuple[str, ...] = ()
     recovery_allowances = result.declared_recovery_allowances
     recovery_allowance_issues: list[str] = []
-    if isinstance(profile.region_metric, _IRStatutePathMetric):
-        if recovery_allowances:
-            for allowance in recovery_allowances:
-                recovery_allowance_issues.extend(
-                    validate_declared_mutation_allowance(allowance)
+    if recovery_allowances:
+        for allowance in recovery_allowances:
+            allowance_issues = list(validate_declared_mutation_allowance(allowance))
+            if not allowance.paths:
+                allowance_issues.append(
+                    "apply recovery allowance requires at least one declared path"
                 )
-                if profile.recovery_allowance_validator is None:
-                    recovery_allowance_issues.append(
-                        "full-statute recovery allowance has no registered validator"
-                    )
-                elif not profile.recovery_allowance_validator(typed_op, allowance):
-                    recovery_allowance_issues.append(
-                        f"recovery allowance rule is not registered for this op: {allowance.rule_id}"
-                    )
-            if not recovery_allowance_issues:
-                admitted_recovery_prefixes = tuple(
-                    path
-                    for allowance in recovery_allowances
-                    if allowance.kind in {"recovery", "recovery_path"}
-                    for path in allowance.paths
+            if allowance.kind not in {"recovery", "recovery_path"}:
+                allowance_issues.append(
+                    f"apply recovery allowance has unsupported kind: {allowance.kind}"
                 )
-                admitted_recovery_rule_ids = tuple(
-                    dict.fromkeys(
-                        allowance.rule_id
-                        for allowance in recovery_allowances
-                        if allowance.kind in {"recovery", "recovery_path"}
-                        and allowance.rule_id
-                    )
+            if profile.recovery_allowance_validator is None:
+                allowance_issues.append(
+                    "recovery allowance has no registered profile validator"
                 )
-            else:
-                admitted_recovery_prefixes = ()
-                admitted_recovery_rule_ids = ()
-        elif result.declared_recovery_prefixes or result.declared_recovery_rule_ids:
-            recovery_allowance_issues.append(
-                "full-statute recovery declarations must use paired allowances"
+            elif not allowance_issues and not profile.recovery_allowance_validator(
+                typed_op,
+                allowance,
+                base_state,
+                new_state,
+            ):
+                allowance_issues.append(
+                    "recovery allowance rule/path is not valid for the exact "
+                    f"operation candidate: {allowance.rule_id}"
+                )
+            recovery_allowance_issues.extend(allowance_issues)
+        if not recovery_allowance_issues:
+            admitted_recovery_prefixes = tuple(
+                path for allowance in recovery_allowances for path in allowance.paths
             )
-            admitted_recovery_prefixes = ()
-            admitted_recovery_rule_ids = ()
-        if recovery_allowance_issues:
-            findings.append(
-                Finding(
-                    kind=RECOVERY_ALLOWANCE_REJECTED_FINDING_CODE,
-                    role="observation",
-                    stage="apply",
-                    blocking=False,
-                    source_statute=source_statute,
-                    detail={
-                        "op_id": typed_op.op_id or "",
-                        "issues": tuple(recovery_allowance_issues),
-                        "declared_recovery_rule_ids": tuple(
-                            result.declared_recovery_rule_ids
-                        ),
-                    },
-                )
+            admitted_recovery_rule_ids = tuple(
+                dict.fromkeys(allowance.rule_id for allowance in recovery_allowances)
             )
+    elif result.declared_recovery_prefixes or result.declared_recovery_rule_ids:
+        recovery_allowance_issues.append(
+            "recovery declarations must use paired DeclaredMutationAllowance records"
+        )
+    if recovery_allowance_issues:
+        admitted_recovery_prefixes = ()
+        admitted_recovery_rule_ids = ()
+        recovery_observations.append(
+            Finding(
+                kind=RECOVERY_ALLOWANCE_REJECTED_FINDING_CODE,
+                role="observation",
+                stage="apply",
+                blocking=False,
+                source_statute=source_statute,
+                detail={
+                    "op_id": typed_op.op_id or "",
+                    "issues": tuple(recovery_allowance_issues),
+                    "declared_recovery_rule_ids": tuple(
+                        result.declared_recovery_rule_ids
+                    ),
+                },
+            )
+        )
     has_recovery_declaration = bool(
         recovery_allowances
         or result.declared_recovery_prefixes
@@ -1150,27 +1178,22 @@ def apply_op(
         recovery_declaration_status = "rejected"
     elif not has_recovery_declaration:
         recovery_declaration_status = "not_applicable"
-    elif isinstance(profile.region_metric, _IRStatutePathMetric):
-        recovery_declaration_status = "validated"
     else:
-        # Single-root lanes predate the paired path→rule carrier and still admit
-        # their legacy declaration tuples into the boundary proof.  Expose that
-        # debt explicitly; do not mislabel the declaration as validator-backed.
-        recovery_declaration_status = "legacy_unvalidated"
+        recovery_declaration_status = "validated"
 
-    # Landed reality is owned by the profile's typed metric, not by a mutable
-    # boolean supplied by the materializer.  A contradictory ``applied=False``
-    # with a non-empty observed region must still be accounted as a write; an
-    # equal CoW result is normalized back to the exact input identity so the
-    # no-op carrier contract cannot leak a fresh state object.
+    # Candidate-write reality is owned by the profile's typed metric, not by a
+    # mutable boolean supplied by the materializer. The candidate remains
+    # distinct from the write that is ultimately admitted to the returned state:
+    # an enforcing invariant gate may reject the candidate and restore the exact
+    # input head without losing the attempted-write proof.
     observed_region = profile.region_metric.observed_region(base_state, new_state)
-    landed = not profile.region_metric.is_empty(observed_region)
-    if not landed:
+    candidate_write = not profile.region_metric.is_empty(observed_region)
+    if not candidate_write:
         new_state = base_state
 
     write_receipt: Optional[WriteReceipt] = None
     coverage_delta = CoverageDelta()
-    observations: tuple[Finding, ...] = ()
+    observations: tuple[Finding, ...] = tuple(recovery_observations)
     authorization_assessment: ExecutionAuthorization | None = None
     authorization_assessment_status: AuthorizationAssessmentStatus = "not_applicable"
     phase_local_admission_status: PhaseLocalAdmissionStatus = "not_applicable"
@@ -1181,9 +1204,9 @@ def apply_op(
     mutation_boundary_status: MutationBoundaryAccountStatus = "not_applicable"
     mutation_boundary_proof: MutationBoundaryProof | None = None
 
-    if landed:
+    if candidate_write:
         # ── EV-05/FW-01/OV-01 ExecutionAuthorization OBSERVE gate (universal). ──
-        # A landed write is a state mutation.  Record the non-granting
+        # A candidate write would mutate state. Record the non-granting
         # ExecutionAuthorization assessment here, while keeping actual
         # phase-local admission separate as required by §2.10. We check it for
         # ALL 6 frontends, OBSERVE-first: a mutating op with no resolvable proof
@@ -1200,15 +1223,18 @@ def apply_op(
         # exact-state phase-local admission gate.  Record that absence
         # explicitly; never infer it from the non-granting assessment above.
         phase_local_admission_status = "not_evaluated"
-        observations = _execution_authorization_observe(
-            typed_op,
-            assessment=authorization_assessment,
-            profile=profile,
-            source_statute=source_statute,
+        observations = (
+            *observations,
+            *_execution_authorization_observe(
+                typed_op,
+                assessment=authorization_assessment,
+                profile=profile,
+                source_statute=source_statute,
+            ),
         )
 
         # ── LS-03 occupancy-transition gate (universal). ────────────────────
-        # A landed write is a slot occupancy transition; the occupancy table
+        # A candidate write is a prospective slot transition; the occupancy table
         # (``core/occupancy.VALID_TRANSITIONS``) names which (action,
         # from-occupancy) pairs are valid. The apply path never enforced this
         # outside FI (the audit-registry LS-03 guard-liveness hole). When a
@@ -1238,7 +1264,7 @@ def apply_op(
         # occupancy_mode == "off": gate disabled, nothing emitted.
 
         # ── AM-01 provenance-acceptance OBSERVE gate (universal). ───────────
-        # A landed write is a state mutation; the typed-acceptance closure
+        # A candidate write would mutate state; the typed-acceptance closure
         # (``mode_for``/``admits`` over the op's ``OpProvenance``) decides whether
         # a strict consumer may accept it given how it was derived. The apply path
         # never enforced this outside FI (FI-only + strict-only). When a profile
@@ -1267,17 +1293,7 @@ def apply_op(
             ),
         )
 
-    if landed:
-        if profile.emit_receipts:
-            write_receipt = _synthesize_receipt(
-                base_state,
-                new_state,
-                typed_op,
-                profile=profile,
-            )
-        if profile.emit_coverage:
-            coverage_delta = _coverage_delta_for_op(typed_op, profile=profile)
-
+    if candidate_write:
         # ── Per-op mutation-boundary gate (design §3.1 step 4; §3.4). ────────
         # The tree instantiation covers both a single ``IRNode`` root and the
         # full multi-root ``IRStatute`` forest.  The latter is projected through
@@ -1319,6 +1335,43 @@ def apply_op(
             # recovery retarget reads as within-boundary, exactly as the probes do.
             observations = (*observations, *boundary_findings)
 
+    # Enforcing gates reject the candidate before it can leave the canonical
+    # seam. A blocking finding without this state rollback is guard theatre: the
+    # caller would still receive and potentially publish the illegal mutation.
+    invariant_rejection_codes: list[str] = []
+    if (
+        candidate_write
+        and profile.boundary_mode == "block"
+        and mutation_boundary_status == "violated"
+    ):
+        invariant_rejection_codes.append("mutation_boundary_violation")
+    if (
+        candidate_write
+        and profile.occupancy_mode == "block"
+        and occupancy_status == "invalid"
+    ):
+        invariant_rejection_codes.append("invalid_occupancy_transition")
+    landed = candidate_write and not invariant_rejection_codes
+    phase_local_admission_status = (
+        "not_applicable"
+        if not candidate_write
+        else "not_evaluated"
+        if landed
+        else "rejected_by_invariant_gate"
+    )
+    if not landed:
+        new_state = base_state
+    else:
+        if profile.emit_receipts:
+            write_receipt = _synthesize_receipt(
+                base_state,
+                new_state,
+                typed_op,
+                profile=profile,
+            )
+        if profile.emit_coverage:
+            coverage_delta = _coverage_delta_for_op(typed_op, profile=profile)
+
     # ── B-enforcement increment 5: the receipt-totality CONTRACT (observe). ──
     # The seam already SYNTHESIZES the per-op WriteReceipt above (gated on
     # ``profile.emit_receipts``). This runs the receipt-totality contract — the
@@ -1359,7 +1412,9 @@ def apply_op(
         else "not_asserted"
     )
     materializer_claim_status: MaterializerClaimStatus = (
-        "consistent" if materializer_claimed_applied == landed else "contradicted"
+        "consistent"
+        if materializer_claimed_applied == candidate_write
+        else "contradicted"
     )
     coverage_status: CoverageAccountStatus = (
         "not_applicable"
@@ -1373,7 +1428,9 @@ def apply_op(
     invariant_account = ApplyInvariantAccount(
         materializer_claimed_applied=materializer_claimed_applied,
         materializer_claim_status=materializer_claim_status,
+        candidate_write=candidate_write,
         landed_write=landed,
+        invariant_rejection_codes=tuple(invariant_rejection_codes),
         recovery_disposition=recovery_disposition,
         recovery_reason_code=recovery_reason_code,
         recovery_declaration_status=recovery_declaration_status,
@@ -1401,10 +1458,9 @@ def apply_op(
         coverage_delta=coverage_delta,
         applied=landed,
         invariant_account=invariant_account,
-        # Pass the materializer's recovery-retarget prefixes through verbatim so
-        # a frontend running its own fold-side boundary probe (``boundary_mode=
-        # "off"``) can declare the authorized retarget without the seam being the
-        # audit producer. Empty when the materializer declared none.
+        # Expose only validator-admitted path/rule associations to downstream
+        # compatibility probes. Keep the original paired proposals separately so
+        # the evidence ledger retains accepted and rejected declarations alike.
         declared_recovery_prefixes=admitted_recovery_prefixes,
         declared_recovery_rule_ids=admitted_recovery_rule_ids,
         declared_recovery_allowances=recovery_allowances,
