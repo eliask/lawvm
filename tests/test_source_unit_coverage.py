@@ -76,10 +76,27 @@ def test_source_unit_coverage_mapping_adapter_keeps_projection_normalization() -
     ]
 
 
+def test_source_unit_coverage_rejects_malformed_row_collections() -> None:
+    valid = _coverage()
+    with pytest.raises(
+        TypeError,
+        match=r"SourceUnitCoverage\.coverage_rows\[1\].*coverage row or mapping",
+    ):
+        source_unit_coverage_evidence_report(
+            cast(Any, (valid, object())),
+            jurisdiction="fi",
+        )
+
+    with pytest.raises(TypeError, match="SourceUnitCoverage.coverage_rows.*list/tuple"):
+        source_unit_coverage_evidence_report(
+            cast(Any, "not-a-row-collection"),
+            jurisdiction="fi",
+        )
+
+
 def test_source_unit_coverage_keeps_valid_metadata_typed() -> None:
     coverage = _coverage()
     assert coverage.source_role == "lineage"
     assert coverage.refs == ("2020/1",)
     assert coverage.required_proofs == ("source_artifact_unit_inventory",)
     assert coverage.safe_default == "accounting_only"
-

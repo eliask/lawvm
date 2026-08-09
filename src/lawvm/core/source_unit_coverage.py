@@ -196,7 +196,19 @@ def _coverage_sequence(
 ) -> tuple[SourceUnitCoverage | Mapping[str, Any], ...]:
     if isinstance(value, SourceUnitCoverage) or isinstance(value, Mapping):
         return (cast(SourceUnitCoverage | Mapping[str, Any], value),)
-    return tuple(value)
+    if isinstance(value, str) or not isinstance(value, (list, tuple)):
+        raise TypeError(
+            "SourceUnitCoverage.coverage_rows must be a coverage row, mapping, "
+            "or list/tuple of coverage rows"
+        )
+    rows: list[SourceUnitCoverage | Mapping[str, Any]] = []
+    for index, row in enumerate(value):
+        if not isinstance(row, SourceUnitCoverage) and not isinstance(row, Mapping):
+            raise TypeError(
+                f"SourceUnitCoverage.coverage_rows[{index}] must be a coverage row or mapping"
+            )
+        rows.append(row)
+    return tuple(rows)
 
 
 def _source_unit_coverage_mapping(
