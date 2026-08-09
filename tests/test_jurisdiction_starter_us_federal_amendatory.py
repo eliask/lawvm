@@ -25,6 +25,7 @@ from lawvm.us_federal.amendatory import (
     CHAPTER_TABLE_INSERT_FINDING_RULE_ID,
     COMPOUND_STRIKE_INSERT_FINDING_RULE_ID,
     CROSS_ACT_EFFECTIVE_DATE_RESOLUTION_FINDING_RULE_ID,
+    LOCAL_EFFECTIVE_DATE_REFERENCE_RULE_ID,
     CONTEXTUAL_STRIKE_INSERT_UNPARSED_FINDING_RULE_ID,
     RULE_COMPOUND_GROUP_ATOMIC,
     DEFERRED_AMEND_TO_READ_FINDING_RULE_ID,
@@ -5207,6 +5208,34 @@ def test_effective_date_scope_resolves_at_named_kind_and_marks_covered_ops_pendi
     assert op.source.legal_status is PENDING_CONDITION_STATUS
 
 
+def test_local_effective_date_reference_stays_pending_with_typed_provenance():
+    # A branch whose chapeau delegates commencement to a sibling subsection carries
+    # a temporal condition, but this parser waist does not own the sibling-date
+    # resolution. Preserve the condition as a pending operation instead of silently
+    # treating it as enacted immediately.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<subsection identifier="/us/pl/116/900/s1/j">'
+        '<num value="j">(j)</num>'
+        '<paragraph identifier="/us/pl/116/900/s1/j/1">'
+        '<num value="1">(1)</num>'
+        '<chapeau>Effective on the effective date specified in subsection (a)(1)—</chapeau>'
+        '<subparagraph identifier="/us/pl/116/900/s1/j/1/B" role="instruction">'
+        '<num value="B">(B)</num><content><ref href="/us/usc/t10/s142">'
+        'section 142 of such title</ref> is amended by '
+        '<amendingAction type="delete">striking</amendingAction> subsection (c).'
+        '</content></subparagraph></paragraph></subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body))
+    ops = report.operations()
+    assert len(ops) == 1
+    op = ops[0]
+    assert op.source is not None
+    assert op.source.effective == ""
+    assert op.source.legal_status is PENDING_CONDITION_STATUS
+    assert LOCAL_EFFECTIVE_DATE_REFERENCE_RULE_ID in op.provenance_tags
+
+
 def test_effective_date_scope_does_not_leak_across_subsections_at_different_levels():
     # A temporal subparagraph under subsection (f)(1)(B) naming "subparagraph (A)" must
     # not mark an unrelated subsection (a) amendment as pending just because both have
@@ -5296,6 +5325,7 @@ def test_section_level_effective_date_scope_handles_date_of_the_enactment():
     assert op.source is not None
     assert op.source.effective == "2021-01-01"
     assert op.source.legal_status is not PENDING_CONDITION_STATUS
+    assert LOCAL_EFFECTIVE_DATE_REFERENCE_RULE_ID not in op.provenance_tags
 
 
 def test_section_level_effective_date_scope_does_not_cross_sections():

@@ -1015,6 +1015,26 @@ _EFFECTIVE_ABSOLUTE_RE = re.compile(
     r"(?:effective|take\s+effect)\s+(?:on\s+)?(?P<month>[A-Z][a-z]+)\s+(?P<day>\d{1,2}),?\s+(?P<year>\d{4})",
     re.IGNORECASE,
 )
+# Some amendatory branches defer to a date declared by a sibling provision:
+# ``effective on the effective date specified in subsection (a)(1)``.  The
+# referenced declaration is a separate source unit, so this parser can preserve
+# the condition as pending when it cannot resolve the sibling date at this waist;
+# it must never default the branch to enactment.  This is a scope predicate only,
+# not replay authority (§1.11).
+LOCAL_EFFECTIVE_DATE_REFERENCE_RULE_ID = (
+    "us_amend_local_effective_date_reference"
+)
+_LOCAL_EFFECTIVE_DATE_REFERENCE_RE = compile_classifier_regex(
+    r"\b(?:effective|take\s+effect)\s+"
+    r"(?:effective\s+date|on (?:the )?effective\s+date)\s+"
+    r"(?:specified|set\s+forth)\s+in\s+"
+    r"(?:subsection|paragraph|subparagraph|clause|subclause)\s+"
+    # The atomic, bounded segment chain keeps the classifier's repeated body
+    # from re-entering the inner label quantifier (regex-safety gate §2.4).
+    r"(?>(?:\([0-9A-Za-z]{1,16}\))){1,8}",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.local_effective_date_reference",
+)
 # "shall take effect upon the expiration of the 1-year period beginning on the
 # date of the enactment of this Act" — the drafting sibling of the "N years
 # after enactment" form (same resolved date: enactment + N units). Pervasive in
@@ -1326,6 +1346,7 @@ def _has_effective_date_phrase(text: str) -> bool:
         # lawvm-regex: owning_parser amendatory effective-date drafting-form recognizer
         or _EFFECTIVE_ON_ENACTMENT_WITH_APPLY_RE.search(text) is not None
         or _EFFECTIVE_ABSOLUTE_RE.search(text) is not None
+        or _LOCAL_EFFECTIVE_DATE_REFERENCE_RE.search(text) is not None
     )
 
 
@@ -6536,6 +6557,9 @@ def _lower_instruction(
     has_cross_act_effective_condition = bool(
         _cross_act_effective_date_matches(effective_scope_text)
     )
+    has_local_effective_date_reference = (
+        _LOCAL_EFFECTIVE_DATE_REFERENCE_RE.search(effective_scope_text) is not None
+    )
     expires = _parse_sunset_expiry(expires_text or raw_text, enacted)
     # An effective-date scope was recognized (ancestor or sibling) but could not be
     # reduced to a concrete ISO date.  Mark the operation as pending a condition
@@ -6543,7 +6567,12 @@ def _lower_instruction(
     # conditional amendment look immediately in force.
     legal_status = (
         PENDING_CONDITION_STATUS
-        if (effective_text or has_cross_act_effective_condition) and not effective
+        if (
+            effective_text
+            or has_cross_act_effective_condition
+            or has_local_effective_date_reference
+        )
+        and not effective
         else COMMENCED_STATUS
     )
     source = OperationSource(
@@ -9172,6 +9201,20 @@ def _lower_instruction(
             _dc_replace(
                 op_obj,
                 provenance_tags=(*op_obj.provenance_tags, *explicit_scope_provenance),
+            )
+            for op_obj in (op, *extra_ops)
+        )
+        op = stamped[0]
+        extra_ops = list(stamped[1:])
+
+    if has_local_effective_date_reference and op is not None:
+        stamped = tuple(
+            _dc_replace(
+                op_obj,
+                provenance_tags=(
+                    *op_obj.provenance_tags,
+                    LOCAL_EFFECTIVE_DATE_REFERENCE_RULE_ID,
+                ),
             )
             for op_obj in (op, *extra_ops)
         )
