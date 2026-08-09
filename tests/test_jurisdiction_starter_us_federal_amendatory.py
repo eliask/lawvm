@@ -3673,6 +3673,51 @@ def test_relative_of_such_title_head_inherits_unique_sibling_title_scope():
     assert instr.operation.text_patch.replacement == "19"
 
 
+def test_relative_such_title_scope_reads_explicit_target_from_prior_branch_child():
+    # A prior branch can establish the title on a nested amendatory child while
+    # later top-level siblings say ``Section X of such title``. The title-only
+    # carrier may inspect those typed descendant targets, but must not infer a
+    # section from the prior branch itself.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<subsection identifier="/us/pl/116/900/s1/a"><num value="a">(a) </num>'
+        '<paragraph identifier="/us/pl/116/900/s1/a/1"><num value="1">(1) </num>'
+        '<content><ref href="/us/usc/t10/s1481/a">Section 1481(a) of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new text</quotedText>”.</content></paragraph></subsection>'
+        '<subsection identifier="/us/pl/116/900/s1/b"><num value="b">(b) </num>'
+        '<content>Section 1482(a)(9) of such title '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>or inurnment</quotedText>”.</content></subsection>'
+        '<subsection identifier="/us/pl/116/900/s1/c"><num value="c">(c) </num>'
+        '<content>Section 1482(f) of such title '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old sentence</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new sentence</quotedText>”.</content></subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    b = next(item for item in report.instructions if item.instruction_id.endswith("/s1/b"))
+    c = next(item for item in report.instructions if item.instruction_id.endswith("/s1/c"))
+    assert b.target_address == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "1482"),
+            ("subsection", "a"),
+            ("paragraph", "9"),
+        )
+    )
+    assert c.target_address == LegalAddress(
+        path=(("title", "10"), ("section", "1482"), ("subsection", "f"))
+    )
+    assert b.operation is not None and c.operation is not None
+    assert RULE_RELATIVE_SIBLING_TITLE_SCOPE in b.operation.provenance_tags
+    assert RULE_RELATIVE_SIBLING_TITLE_SCOPE in c.operation.provenance_tags
+
+
 def test_relative_of_such_title_head_rejects_conflicting_sibling_titles():
     # Two explicit sibling titles are evidence of ambiguity, not an XML-order
     # choice.  The relative middle sibling remains a typed target residual.

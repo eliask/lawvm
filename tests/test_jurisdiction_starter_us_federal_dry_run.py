@@ -3516,6 +3516,69 @@ def test_real_title10_491_subsection_repeal_removes_nested_paragraphs() -> None:
     not _usc_editions_present((2012, 2014), 10),
     reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
 )
+def test_real_title10_1482_relative_such_title_amendments_replay() -> None:
+    """PL 113-66 §651(b)/(c) resolves through §651(a)(1)'s nested title witness."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+        pl11366 = read_plaw(archive, 113, 66)
+    finally:
+        archive.close()
+
+    assert pl11366 is not None
+    lowered = lower_plaw_amendatory(
+        pl11366,
+        statute_id="PL 113-66",
+        enacted="2013-12-26",
+        proof_title="10",
+    )
+    b = next(
+        item for item in lowered.instructions if item.instruction_id.endswith("/s651/b")
+    )
+    c = next(
+        item for item in lowered.instructions if item.instruction_id.endswith("/s651/c")
+    )
+    assert b.operation is not None
+    assert RULE_RELATIVE_SIBLING_TITLE_SCOPE in b.operation.provenance_tags
+    assert c.operation is None
+    assert c.finding is not None
+    assert c.finding.rule_id == SENTENCE_STRIKE_FINDING_RULE_ID
+    assert c.target_address == LegalAddress(
+        path=(('title', '10'), ('section', '1482'), ('subsection', 'f'))
+    )
+
+    row = {item.section_key: item for item in report.rows}["10:1482"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_MISSING_SOURCE
+    assert row.rule_id == SENTENCE_STRIKE_FINDING_RULE_ID
+    assert "or inurnment" in row.materialized_text
+    # §651(c) is an ordinal sentence surgery held out by the lowerer; the
+    # unresolved first sentence must remain source-faithful rather than being
+    # replaced at subsection granularity.
+    assert "all other expenses authorized to be paid under this subsection" in row.materialized_text
+    assert "/us/pl/113/66/dA/tVI/stF/s651/b" in row.op_id
+    assert "/us/pl/113/66/dA/tVI/stF/s651/c" not in row.op_id
+    assert "10:1482" in report.lowering_sentence_strike_sections
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
 def test_real_title10_5942_nested_marker_spacing_is_oracle_suspect() -> None:
     """PL 113-291 §507's marker insertion is an OLRC spacing projection."""
     from lawvm.us_federal.bench import derive_window_law_locators

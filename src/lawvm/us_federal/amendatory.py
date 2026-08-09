@@ -10062,19 +10062,21 @@ def _prior_sibling_title_resolution(
         unit,
         exclude=_amendatory_unit_children(unit),
     )
+    # A nested leaf under a singular section-bearing branch must let the dedicated
+    # relative-section parser consume that branch head first (the §8744 witness).
+    # For a direct branch, however, the title-only carrier is still needed when its
+    # explicit title witness lives on a nested prior branch child (§651(b)/(c)); the
+    # direct-unit lane below combines this exact title with the current section.
     branch_section_match = _RELATIVE_PROSE_TARGET_RE.search(branch_head)
-    if (
-        branch_section_match is not None
-        and branch_section_match.group("section_word").casefold() == "section"
-    ):
-        # A singular section-bearing branch already has a dedicated
-        # ``such section``/relative-section resolver.  Do not let this
-        # title-only recovery pre-empt that narrower section scope for nested
-        # leaves (the 10 U.S.C. §8744 shape is the regression witness).
-        return _PriorSiblingTitleResolution()
     if (
         _SUCH_TITLE_TARGET_RE.search(branch_head) is None
         and _SUCH_TITLE_TARGET_RE.search(unit_head) is None
+    ):
+        return _PriorSiblingTitleResolution()
+    if (
+        branch is not unit
+        and branch_section_match is not None
+        and branch_section_match.group("section_word").casefold() == "section"
     ):
         return _PriorSiblingTitleResolution()
     parent = parent_of.get(branch)
@@ -10091,13 +10093,32 @@ def _prior_sibling_title_resolution(
         return _PriorSiblingTitleResolution()
     titles: set[str] = set()
     for prior in siblings[:branch_index]:
-        target = _unit_own_target(
-            prior,
-            exclude=_amendatory_unit_children(prior),
+        # A prior amendatory branch may carry its explicit USC target on a nested
+        # child rather than on the branch chapeau itself (for example, §651(a)(1)
+        # establishes title 10 before top-level §651(b)/(c) say ``of such title``).
+        # Descendant targets are still source-owned and exact-title evidence; collect
+        # all of them so conflicting titles remain ambiguous instead of choosing by
+        # XML order.
+        candidates = [
+            _unit_own_target(prior, exclude=_amendatory_unit_children(prior))
+        ]
+        candidates.extend(
+            _unit_own_target(
+                descendant,
+                exclude=_amendatory_unit_children(descendant),
+            )
+            for descendant in prior.iter()
+            if descendant is not prior
+            and _localname(descendant.tag) in _UNIT_TAGS
+            and _amending_actions(descendant)
         )
-        title = _address_title(target)
-        if title:
-            titles.add(title)
+        titles.update(
+            title
+            for candidate in candidates
+            if candidate is not None
+            for title in (_address_title(candidate),)
+            if title
+        )
     if len(titles) == 1:
         title = next(iter(titles))
         return _PriorSiblingTitleResolution(
@@ -10348,6 +10369,16 @@ def _iter_instruction_units(
                         inherited, _shallow_text(ancestor, exclude=exclusions)
                     )
                 ancestor = parent_of.get(ancestor)
+            if inherited is None:
+                # Top-level amendatory branches have no amendatory parent in the
+                # nearest-ancestor map. They still may rely on a title established
+                # by a nested target in an earlier sibling branch (for example,
+                # §651(b)/(c) following §651(a)(1)); run the same exact-title,
+                # ambiguity-safe carrier for this direct-unit lane.
+                prior_title = _prior_sibling_title_resolution(section, elem)
+                if prior_title.title is not None:
+                    inherited = LegalAddress(path=(("title", prior_title.title),))
+                    inherited_via_sibling_title = True
             if inherited is None:
                 # Fall back to the section's own chapeau/content ref. Direct
                 # child amendatory units are excluded so a descendant leaf cannot
