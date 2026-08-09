@@ -6,7 +6,7 @@ from typing import Any, cast
 
 import pytest
 
-from lawvm.core.source_locator import SourceLocator
+from lawvm.core.source_locator import SourceLocator, source_ref_from_locator
 
 
 def _locator(
@@ -16,6 +16,8 @@ def _locator(
     source_id: str = "finlex:2024/1",
     document_uri: str = "",
     structural_path: str = "",
+    char_span: tuple[int, int] | None = None,
+    byte_span: tuple[int, int] | None = None,
     artifact_digest: str = "",
 ) -> SourceLocator:
     return SourceLocator(
@@ -24,6 +26,8 @@ def _locator(
         source_id=source_id,
         document_uri=document_uri,
         structural_path=structural_path,
+        char_span=char_span,
+        byte_span=byte_span,
         artifact_digest=artifact_digest,
     )
 
@@ -60,3 +64,20 @@ def test_source_locator_keeps_valid_empty_optional_fields() -> None:
     assert locator.document_uri == ""
     assert locator.structural_path == ""
     assert locator.artifact_digest == ""
+
+
+def test_source_locator_rejects_untyped_or_inverted_spans() -> None:
+    with pytest.raises(TypeError, match="char_span must be a 2-tuple"):
+        _locator(char_span=cast(Any, [0, 1]))
+    with pytest.raises(TypeError, match="char_span values must be ints"):
+        _locator(char_span=cast(Any, (0, True)))
+    with pytest.raises(ValueError, match="byte_span must satisfy"):
+        _locator(byte_span=cast(Any, (4, 2)))
+
+
+def test_source_ref_from_locator_rejects_untyped_explicit_span() -> None:
+    locator = _locator()
+    with pytest.raises(TypeError, match="byte_range must be a 2-tuple"):
+        source_ref_from_locator(locator, artifact_digest="a" * 64, byte_range=cast(Any, [0, 1]))
+    with pytest.raises(TypeError, match="byte_range values must be ints"):
+        source_ref_from_locator(locator, artifact_digest="a" * 64, byte_range=cast(Any, (0, True)))

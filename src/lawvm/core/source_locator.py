@@ -138,12 +138,17 @@ def source_ref_from_locator(
 
     digest = artifact_digest or locator.artifact_digest
     _validate_sha256_digest("artifact_digest", digest)
+    if byte_range is not None:
+        resolved_byte_range = _optional_span("byte_range", byte_range)
+        assert resolved_byte_range is not None
+    else:
+        resolved_byte_range = locator.byte_span or (0, 0)
     return SourceRef(
         artifact_digest=_required_string("artifact_digest", digest),
         structural_locator=_structural_locator(locator),
         bounded_quote_hash=bounded_quote_hash or locator.quote_hash,
         normalization_policy_id=locator.normalization_policy or "source_locator.v1",
-        byte_range=byte_range or locator.byte_span or (0, 0),
+        byte_range=resolved_byte_range,
     )
 
 
@@ -185,10 +190,12 @@ def _optional_string(field_name: str, value: Any) -> str:
 def _optional_span(field_name: str, value: tuple[int, int] | None) -> tuple[int, int] | None:
     if value is None:
         return None
-    if not isinstance(value, tuple) or len(value) != 2:
-        raise ValueError(f"SourceLocator.{field_name} must be a 2-tuple")
+    if type(value) is not tuple or len(value) != 2:
+        raise TypeError(f"SourceLocator.{field_name} must be a 2-tuple")
     start, end = value
-    if not isinstance(start, int) or not isinstance(end, int) or start < 0 or end < start:
+    if type(start) is not int or type(end) is not int:
+        raise TypeError(f"SourceLocator.{field_name} values must be ints")
+    if start < 0 or end < start:
         raise ValueError(f"SourceLocator.{field_name} must satisfy 0 <= start <= end")
     return (start, end)
 
