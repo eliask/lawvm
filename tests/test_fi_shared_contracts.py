@@ -1041,6 +1041,34 @@ def test_source_bundle_evidence_report_projects_passive_admissions() -> None:
     )
 
 
+def test_source_bundle_evidence_report_rejects_malformed_row_collections() -> None:
+    malformed_inputs = (
+        (
+            "admissions",
+            [object()],
+            "source_bundle_evidence_report.admissions[0] must be a source bundle admission",
+        ),
+        (
+            "assertions",
+            [object()],
+            "source_bundle_evidence_report.assertions[0] must be a source acquisition assertion",
+        ),
+        (
+            "attestations",
+            [object()],
+            "source_bundle_evidence_report.attestations[0] must be a source acquisition attestation",
+        ),
+    )
+    for field_name, value, expected_detail in malformed_inputs:
+        with pytest.raises(TypeError) as exc_info:
+            source_bundle_evidence_report(
+                cast(Any, value) if field_name == "admissions" else (),
+                jurisdiction="fi",
+                **({field_name: cast(Any, value)} if field_name != "admissions" else {}),
+            )
+        assert expected_detail in str(exc_info.value)
+
+
 def test_frontend_phase_surface_marks_compatibility_output_without_replay_claims() -> None:
     diagnostic = FrontendDiagnostic(
         diagnostic_id="fi-demo-residual",
