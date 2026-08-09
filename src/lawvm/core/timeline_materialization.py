@@ -37,7 +37,12 @@ _ActiveChildOverrides = dict[
     dict[LegalAddress, Optional[IRNode]],
 ]
 _MATERIALIZATION_SELECTION_STATUSES = frozenset(
-    {"selected", "inactive", "ambiguous_missing_scope"}
+    {
+        "selected",
+        "inactive",
+        "ambiguous_missing_scope",
+        "ambiguous_equal_rank",
+    }
 )
 
 

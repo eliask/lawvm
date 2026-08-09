@@ -39,6 +39,7 @@ from lawvm.new_zealand.chain_replay import (
     _op_local_divergence,
     _similarity_point,
     _stable_path,
+    _is_leading_part_segment,
     apply_nz_transition_conserved,
     build_archived_work_chain_replay,
     build_chain_replay,
@@ -201,6 +202,69 @@ def test_evolving_tree_target_index_preserves_live_and_part_wrapper_resolution()
     assert [node.text for node in tree.target_nodes(("prov:1",))] == ["live"]
     assert [node.text for node in tree.target_nodes(("prov:2",))] == ["wrapped"]
     assert [node.text for node in tree.target_nodes(("prov:dup",))] == ["a", "b"]
+
+
+def test_evolving_tree_indexes_conserve_every_emitted_node_after_mutations() -> None:
+    """The carried-tree index must stay a lossless document index.
+
+    This drives every mutation shape (tombstone, text substitution, subtree
+    replacement, and insertion) and checks the cached first-wins and duplicate
+    buckets against the actual carried tuple after each write.  This is a
+    production-path invariant witness rather than a unit test of a helper in
+    isolation.
+    """
+
+    def assert_indexes_match_document(current: _EvolvingTree) -> None:
+        expected_first: dict[tuple[str, ...], NZSourceNode] = {}
+        expected_duplicates: dict[tuple[str, ...], list[NZSourceNode]] = {}
+        expected_leading: dict[tuple[str, ...], NZSourceNode] = {}
+        expected_leading_duplicates: dict[
+            tuple[str, ...], list[NZSourceNode]
+        ] = {}
+        for node in current.document.nodes:
+            if node.path in expected_first:
+                expected_duplicates.setdefault(node.path, []).append(node)
+            else:
+                expected_first[node.path] = node
+            if node.path and _is_leading_part_segment(node.path[0]):
+                suffix = node.path[1:]
+                if suffix in expected_leading:
+                    expected_leading_duplicates.setdefault(suffix, []).append(node)
+                else:
+                    expected_leading[suffix] = node
+        assert current.node_index() == expected_first
+        assert current._duplicate_nodes_by_path == {
+            path: tuple(nodes) for path, nodes in expected_duplicates.items()
+        }
+        assert current._leading_part_nodes_by_suffix == expected_leading
+        assert current._duplicate_leading_part_nodes_by_suffix == {
+            path: tuple(nodes) for path, nodes in expected_leading_duplicates.items()
+        }
+
+    tree = _EvolvingTree(
+        _doc(
+            (
+                _node(("prov:1",), text="old"),
+                _node(("part:1", "prov:2"), text="first"),
+                _node(("part:1", "prov:2"), text="duplicate"),
+                _node(("prov:3",), text="tail"),
+            )
+        )
+    )
+    assert_indexes_match_document(tree)
+
+    tree.tombstone(("prov:1",))
+    assert_indexes_match_document(tree)
+    tree.substitute_text(("prov:3",), "tail", "new tail")
+    assert_indexes_match_document(tree)
+
+    replacement = _node(("prov:9",), text="replacement")
+    tree.swap_subtree(("prov:1",), replacement, ())
+    assert_indexes_match_document(tree)
+
+    inserted = _node(("prov:8",), text="inserted")
+    tree.insert_node(("prov:3",), "before", ("prov:4",), inserted, ())
+    assert_indexes_match_document(tree)
 
 
 def test_apply_transition_emits_write_receipt_for_landed_repeal() -> None:

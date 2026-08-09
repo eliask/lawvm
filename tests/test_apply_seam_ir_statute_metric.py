@@ -23,6 +23,7 @@ from lawvm.core.statute_tree_paths import (
     root_statute_tree_path,
     statute_forest_root_path,
 )
+import lawvm.core.statute_tree_paths as statute_tree_paths
 from lawvm.uk_legislation.canonicalize import uk_is_schedule_address
 from lawvm.uk_legislation.replay_executor import _uk_recovery_allowance_validator
 
@@ -82,6 +83,26 @@ def test_body_and_supplement_equal_relative_labels_are_distinct_paths() -> None:
         ),
     )
     assert root_statute_tree_path((("section", "1"),), root=None) not in changed
+
+
+def test_body_only_diff_does_not_build_unchanged_supplement_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The statute diff must retain the supplements compartment proof."""
+    before = _statute()
+    after = dc_replace(
+        before,
+        body=dc_replace(before.body, children=(_section("1", "changed"),)),
+    )
+    assert before.supplements is after.supplements
+
+    def fail_projection(_statute: IRStatute) -> IRNode:
+        raise AssertionError("unchanged supplements must not be projected")
+
+    monkeypatch.setattr(statute_tree_paths, "_supplements_projection", fail_projection)
+    assert diff_ir_statute_paths_identity_pruned(before, after) == (
+        root_statute_tree_path((("section", "1"),), root=None),
+    )
 
 
 def test_explicit_uk_root_is_not_overridden_by_legacy_schedule_path_sniff() -> None:

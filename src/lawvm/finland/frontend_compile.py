@@ -61,7 +61,6 @@ from lawvm.core.ir import (
     OperationSource,
     TargetVersionDependency,
 )
-from lawvm.core.target_selector import ScopeStatus
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.regex_recognition_coverage import RegexRecognitionCoverage
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction

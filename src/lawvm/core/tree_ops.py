@@ -1721,6 +1721,12 @@ _ORDERED_INVARIANT_KINDS = frozenset(
     }
 )
 _SOURCE_ORDER_MIXED_LABEL_KINDS = frozenset({"paragraph", "subparagraph", "item", "sentence"})
+# Rank only the container kinds whose relative placement is checked by the
+# mixed-hierarchy invariant.  Keep this immutable at module scope: the scan is
+# on a replay hot path and recreating the mapping once per node is needless
+# allocation.  (The values are an implementation detail of the invariant, not
+# legal-state semantics.)
+_MIXED_HIERARCHY_CONTAINER_RANK = {"part": 0, "chapter": 1, "section": 2}
 
 
 @lru_cache(maxsize=65536)
@@ -2004,35 +2010,79 @@ def iter_tree_invariant_violations(
                 for index, (_child, kind_value, label_value) in enumerate(child_entries)
                 if label_value
             ]
-            container_rank = {"part": 0, "chapter": 1, "section": 2}
             ranked_children = [
-                (index, kind_value, label_value, container_rank[kind_value])
+                (index, kind_value, label_value, _MIXED_HIERARCHY_CONTAINER_RANK[kind_value])
                 for index, kind_value, label_value in ranked_children
-                if kind_value in container_rank
+                if kind_value in _MIXED_HIERARCHY_CONTAINER_RANK
             ]
-            for child_index, child_kind, child_label, child_rank in ranked_children:
-                previous_containers = [
-                    (container_index, container_kind, container_label)
-                    for container_index, container_kind, container_label, container_rank_value in ranked_children
-                    if container_index < child_index and container_rank_value < child_rank
-                ]
-                following_containers = [
-                    (container_index, container_kind, container_label)
-                    for container_index, container_kind, container_label, container_rank_value in ranked_children
-                    if container_index > child_index and container_rank_value < child_rank
-                ]
-                container = (
-                    previous_containers[-1]
-                    if previous_containers
-                    else (following_containers[0] if following_containers else None)
+            # The old implementation rebuilt the prefix and suffix candidate
+            # lists for every child, making a wide sibling run O(n²).  A
+            # prefix/suffix nearest-lower-rank scan is equivalent: for each
+            # child, preserve the last earlier lower-rank container, or the
+            # first later lower-rank container when no earlier one exists.
+            previous_by_rank: list[tuple[int, str, Optional[str], int] | None] = [None, None, None]
+            previous_by_position: list[tuple[int, str, Optional[str]] | None] = []
+            for entry in ranked_children:
+                _child_index, _child_kind, _child_label, child_rank = entry
+                if child_rank == 0:
+                    previous = None
+                elif child_rank == 1:
+                    previous = previous_by_rank[0]
+                else:
+                    part = previous_by_rank[0]
+                    chapter = previous_by_rank[1]
+                    if part is None:
+                        previous = chapter
+                    elif chapter is None or part[0] > chapter[0]:
+                        previous = part
+                    else:
+                        previous = chapter
+                previous_by_position.append(
+                    None
+                    if previous is None
+                    else (previous[0], previous[1], previous[2])
                 )
+                previous_by_rank[child_rank] = entry
+
+            following_by_rank: list[tuple[int, str, Optional[str], int] | None] = [None, None, None]
+            following_by_position: list[tuple[int, str, Optional[str]] | None] = [
+                None
+            ] * len(ranked_children)
+            for position in range(len(ranked_children) - 1, -1, -1):
+                entry = ranked_children[position]
+                _child_index, _child_kind, _child_label, child_rank = entry
+                if child_rank == 0:
+                    following = None
+                elif child_rank == 1:
+                    following = following_by_rank[0]
+                else:
+                    part = following_by_rank[0]
+                    chapter = following_by_rank[1]
+                    if part is None:
+                        following = chapter
+                    elif chapter is None or part[0] < chapter[0]:
+                        following = part
+                    else:
+                        following = chapter
+                following_by_position[position] = (
+                    None
+                    if following is None
+                    else (following[0], following[1], following[2])
+                )
+                following_by_rank[child_rank] = entry
+
+            parent_kind = _kind_str(node.kind)
+            for position, (_child_index, child_kind, child_label, _child_rank) in enumerate(
+                ranked_children
+            ):
+                container = previous_by_position[position] or following_by_position[position]
                 if container is None:
                     continue
                 _container_index, container_kind, container_label = container
                 yield TreeInvariantViolation(
                     kind="mixed_hierarchy_child",
                     path=path,
-                    parent_kind=_kind_str(node.kind),
+                    parent_kind=parent_kind,
                     child_kind=child_kind,
                     label=child_label,
                     container_kind=container_kind,

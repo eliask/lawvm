@@ -114,6 +114,14 @@ def test_materialization_selection_state_rejects_unowned_combinations() -> None:
             materialization_status="inactive",
             version=version,
         )
+    # Equal-rank precedence is an explicit ambiguity, not a Python-order
+    # winner.  The production PIT materializer emits this state and it must be
+    # admitted by the carrier with no version selected.
+    equal_rank = MaterializationSelectionState(
+        address=address,
+        materialization_status="ambiguous_equal_rank",
+    )
+    assert equal_rank.version is None
 
 
 def test_selected_typed_repeal_placeholder_emits_sourced_tombstone() -> None:

@@ -1218,7 +1218,10 @@ class UKReplayStateMixin:
                 new_node,
             )
             self.statute = dc_replace(self.statute, body=new_body)
-            self._rekey_eid_index_after_cow_chain(chain)
+            self._rekey_eid_index_after_cow_chain(
+                chain,
+                preserve_existing_children=True,
+            )
             self._rekey_node_tree_path_index_after_cow_chain(chain)
             return True
         for s_idx, root in enumerate(self.statute.supplements):
@@ -1227,7 +1230,10 @@ class UKReplayStateMixin:
                 new_supplements[s_idx] = new_node
                 self.statute = dc_replace(self.statute, supplements=tuple(new_supplements))
                 chain = [(old_node, new_node)]
-                self._rekey_eid_index_after_cow_chain(chain)
+                self._rekey_eid_index_after_cow_chain(
+                    chain,
+                    preserve_existing_children=True,
+                )
                 self._rekey_node_tree_path_index_after_cow_chain(chain)
                 return True
             supp_path = self._find_path_to_node(root, old_node)
@@ -1240,7 +1246,10 @@ class UKReplayStateMixin:
                 new_supplements = list(self.statute.supplements)
                 new_supplements[s_idx] = new_supp_root
                 self.statute = dc_replace(self.statute, supplements=tuple(new_supplements))
-                self._rekey_eid_index_after_cow_chain(chain)
+                self._rekey_eid_index_after_cow_chain(
+                    chain,
+                    preserve_existing_children=True,
+                )
                 self._rekey_node_tree_path_index_after_cow_chain(chain)
                 return True
         return False
@@ -1834,6 +1843,8 @@ class UKReplayStateMixin:
     def _rekey_eid_index_after_cow_chain(
         self,
         chain: list[tuple[IRNode, IRNode]],
+        *,
+        preserve_existing_children: bool = False,
     ) -> None:
         """After a CoW ancestor rebuild, patch the warm EID index entries in
         place: only entries whose ``node`` or ``parent`` is one of the rebuilt
@@ -1848,6 +1859,14 @@ class UKReplayStateMixin:
         entries whose ``id(node)`` or ``id(parent)`` is in the chain remap.
         The candidate set is derived from each rebuilt node and its direct
         children; no unrelated survivor entry can point at a rebuilt object.
+        Insert-style CoW callers set ``preserve_existing_children`` because
+        their rebuilt ancestors retain every existing child by identity and
+        add the new subtree only after this re-key step.  In that case the
+        candidate set is derived from the old owner only: the new owner would
+        otherwise scan the same survivor children a second time, while the
+        not-yet-indexed inserted subtree is handled by
+        ``_record_child_inserted``.  Replacement/removal callers keep the
+        conservative old-and-new scan because their child sets can differ.
         For replaces deep in the tree (paragraph / subsection leaves) the
         chain remap is short, so survivor subtrees outside the rebuilt ancestor
         path keep their allocated entries — previously every entry was
@@ -1871,7 +1890,12 @@ class UKReplayStateMixin:
         candidate_exact_keys: set[str] = set()
         suffix_keys_to_rekey: set[tuple[str, str]] = set()
         for old_node, new_node in chain:
-            for owner in (old_node, new_node):
+            owners = (
+                (old_node,)
+                if preserve_existing_children
+                else (old_node, new_node)
+            )
+            for owner in owners:
                 for node_eid in self._node_eid_values(owner):
                     candidate_exact_keys.add(node_eid)
                     lower_eid = node_eid.lower()
