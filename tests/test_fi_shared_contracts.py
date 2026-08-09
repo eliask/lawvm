@@ -2759,6 +2759,34 @@ def test_evidence_surface_report_declares_non_replay_claims() -> None:
     assert data["statute_id"] == "ukpga/2000/1"
 
 
+def test_evidence_surface_report_rows_are_immutable_snapshots() -> None:
+    row = {
+        "effect_id": "eff-1",
+        "witness": {"source_units": ["section:1"]},
+    }
+    report = EvidenceSurfaceReport(
+        jurisdiction="uk",
+        report_kind="uk_effects_frontier_report",
+        schema="lawvm.uk_effects_frontier_report.v1",
+        truth_claim="evidence rows are committed snapshots",
+        replay_claims=False,
+        canonical_effect_claims=False,
+        candidate_effect_claims=False,
+        dry_run_claims=False,
+        agreement_claims=False,
+        rows=(row,),
+    )
+
+    row["effect_id"] = "mutated"
+    row["witness"]["source_units"].append("section:2")
+
+    assert report.rows[0]["effect_id"] == "eff-1"
+    assert report.rows[0]["witness"]["source_units"] == ("section:1",)
+    assert isinstance(report.rows[0], FrozenDict)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        report.rows[0]["effect_id"] = "rewritten"
+
+
 def test_proof_surface_rows_are_queryable_without_replay_authority() -> None:
     row = ProofSurfaceRow(
         row_id="row-1",

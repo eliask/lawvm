@@ -53,7 +53,12 @@ class EvidenceSurfaceReport:
         rows = tuple(self.rows)
         if not all(isinstance(row, Mapping) for row in rows):
             raise ValueError("EvidenceSurfaceReport.rows must contain mappings")
-        object.__setattr__(self, "rows", rows)
+        # Rows are evidence owned by this report, not a live view over a
+        # frontend's working dictionaries. Snapshot each row at the typed
+        # waist so a caller cannot rewrite a committed report (including
+        # nested lists/dicts) after construction and silently change a later
+        # projection or digest.
+        object.__setattr__(self, "rows", tuple(freeze_mapping(row) for row in rows))
         object.__setattr__(self, "summary", freeze_mapping(self.summary))
         object.__setattr__(self, "filters", freeze_mapping(self.filters))
         object.__setattr__(
