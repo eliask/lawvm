@@ -427,6 +427,37 @@ def test_align_semantic_children_uses_content_anchor_before_fallback_labels() ->
     assert got[3] == (None, right[0], "right_only")
 
 
+def test_align_semantic_children_cross_basis_insertion_does_not_cascade() -> None:
+    """Explicit replay labels must align to a numeric ordinal oracle list by content."""
+
+    left = (
+        SemanticStructureNode(kind="item", label="1", text="Alpha"),
+        SemanticStructureNode(kind="item", label="2", text="Beta"),
+        SemanticStructureNode(kind="item", label="3", text="Gamma"),
+    )
+    right = (
+        SemanticStructureNode(
+            kind="item", label="1", label_basis="ordinal_fallback", text="Inserted"
+        ),
+        SemanticStructureNode(
+            kind="item", label="2", label_basis="ordinal_fallback", text="Alpha"
+        ),
+        SemanticStructureNode(
+            kind="item", label="3", label_basis="ordinal_fallback", text="Beta"
+        ),
+        SemanticStructureNode(
+            kind="item", label="4", label_basis="ordinal_fallback", text="Gamma"
+        ),
+    )
+
+    assert align_semantic_children(left, right) == [
+        (left[0], right[1], "content_anchor"),
+        (left[1], right[2], "content_anchor"),
+        (left[2], right[3], "content_anchor"),
+        (None, right[0], "right_only"),
+    ]
+
+
 def test_align_semantic_children_does_not_pair_unrelated_fallback_siblings_by_ordinal() -> None:
     left = (
         SemanticStructureNode(

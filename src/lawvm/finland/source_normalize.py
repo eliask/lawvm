@@ -102,6 +102,7 @@ statute with multiple pathological nodes produces one fact per corrected node.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
 from lawvm.core.ir import IRNode
@@ -134,6 +135,8 @@ from lawvm.finland.source_normalization_kinds import (
     BASE_INTRO_LIST_TAIL_MOMENT_SPLIT,
     BASE_TREATY_PROTOCOL_MOMENT_SPLIT,
     BASE_DUPLICATE_SIBLING_DROP,
+    BASE_DUPLICATE_NUM_CONTENT_RECOVERED,
+    BASE_DUPLICATE_SUBNUM_CONTENT_RECOVERED,
     BASE_DUPLICATE_TAIL_SPLIT,
     BASE_DASH_BULLET_ITEM_CONTINUATION,
     BASE_NUM_IN_INTRO_MISMATCH,
@@ -164,6 +167,12 @@ _LETTER_LABEL_RE = re.compile(r"^[a-z]$")
 _ARABIC_LABEL_RE = re.compile(r"^\d+[a-z]?$")
 _GLUED_ITEM_COORDINATORS = ("seka", "sekä", "ja")
 _SUBSECTION_EID_LABEL_RE = re.compile(r"(?:^|__)subsec_(?P<label>\d+[a-z]?)$")
+_PARAGRAPH_EID_ORDINAL_RE = re.compile(r"(?:^|__)para_(?P<ordinal>\d+)$")
+_SUBPARAGRAPH_EID_ORDINAL_RE = re.compile(r"(?:^|__)subpara_(?P<ordinal>\d+)$")
+_DUPLICATE_NUM_CONTENT_RE = re.compile(
+    r"^\s*(?P<label>\d+(?:\.\d+)*)(?P<punct>[.)])\s+(?P<body>.+?)\s*$",
+    re.S,
+)
 
 
 def source_normalization_fact_finding_kind(kind_value: str) -> str | None:
@@ -3714,6 +3723,294 @@ _NUMBERED_SIBLING_KINDS = frozenset({
 })
 
 
+@dataclass(frozen=True, slots=True)
+class _RepeatedNumRecoverySpec:
+    """Typed policy for one repeated-``<num>`` source shape."""
+
+    node_kind: IRNodeKind
+    source_ordinal_re: re.Pattern[str]
+    fact_kind: str
+    rule_attr: str
+    hierarchical: bool
+    source_name: str
+
+
+_PARAGRAPH_NUM_RECOVERY = _RepeatedNumRecoverySpec(
+    node_kind=IRNodeKind.PARAGRAPH,
+    source_ordinal_re=_PARAGRAPH_EID_ORDINAL_RE,
+    fact_kind=BASE_DUPLICATE_NUM_CONTENT_RECOVERED,
+    rule_attr="fi_duplicate_num_content_recovery_v1",
+    hierarchical=False,
+    source_name="para_N",
+)
+_SUBPARAGRAPH_NUM_RECOVERY = _RepeatedNumRecoverySpec(
+    node_kind=IRNodeKind.SUBPARAGRAPH,
+    source_ordinal_re=_SUBPARAGRAPH_EID_ORDINAL_RE,
+    fact_kind=BASE_DUPLICATE_SUBNUM_CONTENT_RECOVERED,
+    rule_attr="fi_duplicate_subnum_content_recovery_v1",
+    hierarchical=True,
+    source_name="subpara_N",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _RepeatedNumCandidate:
+    node: IRNode
+    ordinal: str
+    punctuation: str
+    body: str
+    source_ordinal: int
+
+
+def _repeated_num_content_match(node: IRNode) -> re.Match[str] | None:
+    text = next(
+        (
+            (child.text or "").strip()
+            for child in node.children
+            if child.kind in {IRNodeKind.CONTENT, IRNodeKind.INTRO} and child.text
+        ),
+        (node.text or "").strip(),
+    )
+    return _DUPLICATE_NUM_CONTENT_RE.match(text)
+
+
+def _repeated_num_parent_label(
+    parent_path: Tuple[str, ...], spec: _RepeatedNumRecoverySpec
+) -> str:
+    wanted_prefix = "paragraph:" if spec.hierarchical else "subsection:"
+    parent = next(
+        (segment for segment in reversed(parent_path) if segment.startswith(wanted_prefix)),
+        None,
+    )
+    if parent is None:
+        return ""
+    return _norm_num_token(parent.split(":", 1)[1])
+
+
+def _rewrite_repeated_num_candidate(
+    candidate: _RepeatedNumCandidate,
+    spec: _RepeatedNumRecoverySpec,
+) -> IRNode:
+    new_children: list[IRNode] = []
+    replaced_num = False
+    replaced_body = False
+    for child in candidate.node.children:
+        if child.kind == IRNodeKind.NUM and not replaced_num:
+            new_children.append(
+                IRNode(
+                    kind=child.kind,
+                    label=child.label,
+                    text=f"{candidate.ordinal}{candidate.punctuation}",
+                    attrs=child.attrs,
+                    children=child.children,
+                )
+            )
+            replaced_num = True
+        elif (
+            child.kind in {IRNodeKind.CONTENT, IRNodeKind.INTRO}
+            and child.text
+            and not replaced_body
+        ):
+            new_children.append(
+                IRNode(
+                    kind=child.kind,
+                    label=child.label,
+                    text=candidate.body,
+                    attrs=child.attrs,
+                    children=child.children,
+                )
+            )
+            replaced_body = True
+        else:
+            new_children.append(child)
+    attrs = dict(candidate.node.attrs)
+    attrs["lawvm_source_normalization_rule"] = spec.rule_attr
+    label = (
+        candidate.ordinal.split(".", 1)[1]
+        if spec.hierarchical
+        else candidate.ordinal
+    )
+    return IRNode(
+        kind=candidate.node.kind,
+        label=label,
+        text=candidate.node.text,
+        attrs=attrs,
+        children=tuple(new_children),
+    )
+
+
+def _recover_repeated_num_content_labels(
+    children: List[IRNode],
+    statute_id: str,
+    parent_path: Tuple[str, ...],
+    facts: List[SourceNormalizationFact],
+    *,
+    spec: _RepeatedNumRecoverySpec,
+) -> List[IRNode]:
+    """Recover one typed repeated-``<num>`` family before duplicate pruning.
+
+    Paragraph runs are homogeneous at the current container.  Subparagraph
+    runs may be nested below an unnumbered list-intro subparagraph, so they are
+    discovered as contiguous runs.  Both families share the same witnesses,
+    rewrite, and typed finding; only the parent anchor and ordinal shape differ.
+    """
+    parent_label = _repeated_num_parent_label(parent_path, spec)
+    if not parent_label.isdigit():
+        return children
+
+    if spec.hierarchical:
+        runs: list[list[IRNode]] = []
+        index = 0
+        while index < len(children):
+            child = children[index]
+            run_label = _norm_num_token(str(child.label or ""))
+            if child.kind != spec.node_kind or not run_label:
+                index += 1
+                continue
+            run: list[IRNode] = []
+            cursor = index
+            while cursor < len(children):
+                candidate = children[cursor]
+                candidate_label = _norm_num_token(str(candidate.label or ""))
+                if (
+                    candidate.kind != spec.node_kind
+                    or not candidate_label
+                    or candidate_label != run_label
+                    or not any(grandchild.kind == IRNodeKind.NUM for grandchild in candidate.children)
+                    or _repeated_num_content_match(candidate) is None
+                ):
+                    break
+                run.append(candidate)
+                cursor += 1
+            if len(run) >= 2:
+                runs.append(run)
+            index = max(cursor, index + 1)
+    else:
+        candidates = [
+            child
+            for child in children
+            if child.kind == spec.node_kind and child.label is not None
+        ]
+        labels = {_norm_num_token(str(child.label or "")) for child in candidates}
+        if len(candidates) < 2 or len(labels) != 1 or not next(iter(labels), ""):
+            return children
+        if not all(any(grandchild.kind == IRNodeKind.NUM for grandchild in child.children) for child in candidates):
+            return children
+        runs = [candidates]
+
+    if not runs:
+        return children
+    rewritten = list(children)
+    changed = False
+    for run in runs:
+        run_label = _norm_num_token(str(run[0].label or ""))
+        inferred: list[_RepeatedNumCandidate] = []
+        valid = True
+        for candidate in run:
+            match = _repeated_num_content_match(candidate)
+            if match is None:
+                valid = False
+                break
+            ordinal = match.group("label")
+            parts = ordinal.split(".")
+            if spec.hierarchical:
+                if len(parts) != 2 or parts[0] != parent_label or not all(part.isdigit() for part in parts):
+                    valid = False
+                    break
+            elif len(parts) > 1 and parts[0] == parent_label and parent_label.isdigit():
+                ordinal = ".".join(parts[1:])
+            if not spec.hierarchical and not ordinal.isdigit():
+                valid = False
+                break
+            source_match = spec.source_ordinal_re.search(str(candidate.attrs.get("eId") or ""))
+            if source_match is None:
+                valid = False
+                break
+            inferred.append(
+                _RepeatedNumCandidate(
+                    node=candidate,
+                    ordinal=ordinal if not spec.hierarchical else ".".join(parts),
+                    punctuation=match.group("punct"),
+                    body=match.group("body"),
+                    source_ordinal=int(source_match.group("ordinal")),
+                )
+            )
+        if not valid:
+            continue
+
+        ordinal_values = [
+            int(candidate.ordinal.split(".", 1)[-1]) for candidate in inferred
+        ]
+        expected = (
+            list(range(1, len(ordinal_values) + 1))
+            if not spec.hierarchical
+            else list(range(ordinal_values[0], ordinal_values[0] + len(ordinal_values)))
+        )
+        source_values = [candidate.source_ordinal for candidate in inferred]
+        source_expected = (
+            ordinal_values
+            if not spec.hierarchical
+            else list(range(source_values[0], source_values[0] + len(source_values)))
+        )
+        if ordinal_values != expected or source_values != source_expected:
+            continue
+
+        replacements = {
+            id(candidate.node): _rewrite_repeated_num_candidate(candidate, spec)
+            for candidate in inferred
+        }
+        for index, child in enumerate(rewritten):
+            replacement = replacements.get(id(child))
+            if replacement is not None:
+                rewritten[index] = replacement
+        changed = True
+        facts.append(
+            SourceNormalizationFact(
+                statute_id=statute_id,
+                kind=spec.fact_kind,
+                basis=SourceNormalizationBasis.MONOTONIC_LOCAL_REPAIR,
+                before=(
+                    f"{len(run)} {spec.node_kind.value} siblings under {parent_label!r} "
+                    f"shared explicit label {run_label!r}; printed ordinals were present in content"
+                ),
+                after=(
+                    f"recovered {spec.node_kind.value} labels "
+                    f"{ordinal_values[0]}..{ordinal_values[-1]} from content and {spec.source_name} order"
+                ),
+                explanation=(
+                    f"The source transport repeated one <num> value across a {spec.node_kind.value} run. "
+                    f"The printed ordinal and {spec.source_name} source order agree, so preserving the "
+                    "later legal units is safer than duplicate-label deletion."
+                ),
+                path=parent_path,
+                confidence=0.98 if spec.hierarchical else 0.99,
+            )
+        )
+    return rewritten if changed else children
+
+
+def _recover_duplicate_num_content_labels(
+    children: List[IRNode],
+    statute_id: str,
+    parent_path: Tuple[str, ...],
+    facts: List[SourceNormalizationFact],
+) -> List[IRNode]:
+    return _recover_repeated_num_content_labels(
+        children, statute_id, parent_path, facts, spec=_PARAGRAPH_NUM_RECOVERY
+    )
+
+
+def _recover_duplicate_subnum_content_labels(
+    children: List[IRNode],
+    statute_id: str,
+    parent_path: Tuple[str, ...],
+    facts: List[SourceNormalizationFact],
+) -> List[IRNode]:
+    return _recover_repeated_num_content_labels(
+        children, statute_id, parent_path, facts, spec=_SUBPARAGRAPH_NUM_RECOVERY
+    )
+
+
 def _detect_numbering_anomalies(
     children: List[IRNode],
     statute_id: str,
@@ -5148,6 +5445,44 @@ def normalize_source_ir(
                 text=working.text,
                 attrs=working.attrs,
                 children=tuple(split_children),
+            )
+
+    # Step 8.9: recover source-transport duplicate <num> labels before the
+    # generic duplicate pass.  The recovery is deliberately narrower than a
+    # duplicate-label heuristic: content ordinals and para_N eIds must agree.
+    if working.kind in {IRNodeKind.SUBSECTION, IRNodeKind.SECTION}:
+        new_children = list(working.children)
+        recovered_children = _recover_duplicate_num_content_labels(
+            new_children, statute_id, current_path, facts
+        )
+        if len(recovered_children) != len(new_children) or any(
+            a is not b for a, b in zip(recovered_children, new_children, strict=True)
+        ):
+            working = IRNode(
+                kind=working.kind,
+                label=working.label,
+                text=working.text,
+                attrs=working.attrs,
+                children=tuple(recovered_children),
+            )
+
+    # Step 8.95: recover repeated subparagraph <num> labels from a witnessed
+    # hierarchical content run before the generic duplicate pass.  This lives
+    # at paragraph scope because subparagraphs are direct children of a kohta.
+    if working.kind in {IRNodeKind.PARAGRAPH, IRNodeKind.SUBPARAGRAPH}:
+        new_children = list(working.children)
+        recovered_children = _recover_duplicate_subnum_content_labels(
+            new_children, statute_id, current_path, facts
+        )
+        if len(recovered_children) != len(new_children) or any(
+            a is not b for a, b in zip(recovered_children, new_children, strict=True)
+        ):
+            working = IRNode(
+                kind=working.kind,
+                label=working.label,
+                text=working.text,
+                attrs=working.attrs,
+                children=tuple(recovered_children),
             )
 
     # Step 9: detect numbering anomalies (gaps/duplicates) among siblings.

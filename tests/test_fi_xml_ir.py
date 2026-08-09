@@ -363,6 +363,35 @@ def test_real_1999_785_section_4_preserves_repeated_dotted_digit_rows() -> None:
     assert "heinää ja olkea" in irnode_to_text(subparagraphs[-1])
 
 
+def test_real_2002_1000_preserves_hierarchical_subparagraph_runs() -> None:
+    """The 2002/1000 base export repeats parent ``<num>`` values in subitems."""
+    xml_bytes = get_corpus_store().read_source("2002/1000")
+    assert xml_bytes is not None
+    root = etree.fromstring(xml_bytes)
+    section_el = next(element for element in root.findall(".//{*}section") if element.get("eId") == "sec_1")
+
+    raw = fi_xml_to_ir_node(section_el, _fi_label_postprocessor)
+    normalized, facts = normalize_source_ir(raw, "2002/1000")
+
+    subsection_2 = next(child for child in normalized.children if child.attrs.get("eId") == "sec_1__subsec_2")
+    first_item = next(child for child in subsection_2.children if child.attrs.get("eId") == "sec_1__subsec_2__para_1")
+    subparagraphs = [child for child in first_item.children if child.kind == IRNodeKind.SUBPARAGRAPH]
+    assert [child.label for child in subparagraphs] == ["1", "2", "3", "4"]
+    assert [next(grandchild.text for grandchild in child.children if grandchild.kind == IRNodeKind.NUM) for child in subparagraphs] == [
+        "1.1.",
+        "1.2.",
+        "1.3.",
+        "1.4.",
+    ]
+
+    subsection_3 = next(child for child in normalized.children if child.attrs.get("eId") == "sec_1__subsec_3")
+    nested_item = next(child for child in subsection_3.children if child.attrs.get("eId") == "sec_1__subsec_3__para_2")
+    nested_container = next(child for child in nested_item.children if child.kind == IRNodeKind.SUBPARAGRAPH)
+    tail_subparagraphs = [child for child in nested_container.children if child.kind == IRNodeKind.SUBPARAGRAPH and child.label]
+    assert [child.label for child in tail_subparagraphs[-2:]] == ["2", "3"]
+    assert any(fact.kind_value == "base_duplicate_subnum_content_recovered" for fact in facts)
+
+
 def test_fi_xml_to_ir_node_nests_unique_letter_subparagraphs_under_introducer_item() -> None:
     """A colon-introducer digit item owns following lettered subitems even in a short list."""
     xml = etree.fromstring(

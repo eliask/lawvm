@@ -85,6 +85,18 @@ _ORDINAL_ALIGNMENT_KINDS = frozenset({"subsection", "item", "subitem"})
 _SEQUENCE_ALIGNMENT_MIN_SIMILARITY = 0.55
 _SEQUENCE_ALIGNMENT_MAX_CELLS = 200_000
 _ALIGNMENT_WS_RE = re.compile(r"\s+")
+_ALIGNMENT_LEADING_ORDINAL_RE = re.compile(r"^\s*\d+(?:\.\d+)*[.)]\s+")
+
+
+def _is_positional_fallback_label(node: SemanticStructureNode) -> bool:
+    """Whether a fallback label has the shape emitted by ordinal projection.
+
+    Comparison-only cross-basis alignment must not treat arbitrary labels on a
+    hand-built/test node as positional evidence.  Production fallback labels
+    are numeric ordinals (or opaque ``__ord_N__`` markers).
+    """
+
+    return node.label.isdigit() or node.label.startswith("__ord_")
 
 
 def _alignment_text(node: SemanticStructureNode) -> str:
@@ -97,7 +109,12 @@ def _alignment_text(node: SemanticStructureNode) -> str:
 
     parts = [node.text]
     parts.extend(facet.text for facet in node.facets)
-    return _ALIGNMENT_WS_RE.sub(" ", " ".join(parts)).strip().casefold()
+    text = _ALIGNMENT_WS_RE.sub(" ", " ".join(parts)).strip().casefold()
+    # Some official XML projections repeat a printed list ordinal in the
+    # wording while replay carries it structurally in the label/NUM node.  It
+    # is a comparison-only presentation witness, so remove one leading ordinal
+    # before content anchoring.  Replay authority never consumes this value.
+    return _ALIGNMENT_LEADING_ORDINAL_RE.sub("", text, count=1)
 
 
 def _alignment_similarity(left: SemanticStructureNode, right: SemanticStructureNode) -> float:
@@ -243,15 +260,22 @@ def align_semantic_children(
             unmatched_left.append((idx, child))
             continue
         # Synthetic ordinal labels are not canonical identity.  Defer a pair
-        # when both sides are ordinal fallbacks so a unique content anchor can
-        # undo an insertion-induced label cascade first.
+        # when both sides are ordinal fallbacks, or when a cross-basis pair has
+        # no local wording witness.  This lets the normal exact-label case
+        # retain its established behaviour while preventing an inserted
+        # oracle sibling from cascading later explicit replay labels.
         candidate_index = next(
             (
                 pos
                 for pos, (_right_idx, candidate) in enumerate(bucket)
-                if not (
+                if len(bucket) == 1
+                and not (
                     child.label_basis == _ORDINAL_FALLBACK_BASIS
                     and candidate.label_basis == _ORDINAL_FALLBACK_BASIS
+                )
+                and not (
+                    _ORDINAL_FALLBACK_BASIS in {child.label_basis, candidate.label_basis}
+                    and _alignment_text(child) != _alignment_text(candidate)
                 )
             ),
             None,
@@ -286,15 +310,40 @@ def align_semantic_children(
             entry
             for entry in unmatched_left
             if entry[1].kind == kind
-            and entry[1].label_basis == _ORDINAL_FALLBACK_BASIS
         ]
         right_kind = [
             entry
             for entry in unmatched_right
             if entry[1].kind == kind
-            and entry[1].label_basis == _ORDINAL_FALLBACK_BASIS
         ]
         if not left_kind or not right_kind:
+            continue
+        # Cross-basis alignment is comparison evidence only.  Admit it when
+        # one sibling side is entirely synthetic/ordinal, which is the
+        # source/oracle shape that makes numeric labels a positional cascade;
+        # do not turn two independently explicit lists into prose matching.
+        duplicate_label_lane = any(
+            sum(1 for entry in (*left_kind, *right_kind) if entry[1].label == label) > 1
+            for label in {entry[1].label for entry in (*left_kind, *right_kind)}
+        )
+        if not (
+            all(entry[1].label_basis == _ORDINAL_FALLBACK_BASIS for entry in left_kind)
+            or all(entry[1].label_basis == _ORDINAL_FALLBACK_BASIS for entry in right_kind)
+            or duplicate_label_lane
+        ):
+            continue
+        if not (
+            all(
+                entry[1].label_basis != _ORDINAL_FALLBACK_BASIS
+                or _is_positional_fallback_label(entry[1])
+                for entry in left_kind
+            )
+            and all(
+                entry[1].label_basis != _ORDINAL_FALLBACK_BASIS
+                or _is_positional_fallback_label(entry[1])
+                for entry in right_kind
+            )
+        ):
             continue
 
         for left_entry, right_entry, basis in _fallback_content_anchor_pairs(
@@ -311,7 +360,9 @@ def align_semantic_children(
 
         # A same-label fallback is retained only when it has a local wording
         # witness.  This preserves ordinary wording edits while refusing a
-        # blind ordinal pair after a sibling insertion.
+        # blind ordinal pair after a sibling insertion.  The witness may be
+        # cross-basis (explicit replay label vs synthetic oracle label), but
+        # only inside the guarded lane above.
         left_by_label: dict[str, list[tuple[int, SemanticStructureNode]]] = {}
         right_by_label: dict[str, list[tuple[int, SemanticStructureNode]]] = {}
         for entry in left_remaining:
