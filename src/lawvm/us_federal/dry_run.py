@@ -5665,6 +5665,65 @@ def _materialize_one(
                         replacement=replacement or "",
                         count=count,
                     )
+                # An open-ended ``all that follows`` strike owns the complete
+                # typed target subtree, not merely the target node's chapeau.
+                # Annual-edition source trees commonly expose paragraph children
+                # as separate nodes (e.g. paragraph (2) followed by (A)/(B)/(C));
+                # applying the tail to the parent alone would retain those
+                # explicitly targeted descendants, while applying it to the whole
+                # section would delete later siblings.  Use the typed subtree span
+                # and keep the replacement bounded to that span.
+                if (
+                    RULE_STRIKE_INSERT_TAIL in operation.provenance_tags
+                    and node_text is not None
+                ):
+                    subtree_text = _running_subtree_text(
+                        before_section,
+                        operation.target,
+                        before_text,
+                        node_overrides,
+                        op_id=op_id,
+                        recoveries=recoveries,
+                        include_unlabeled_tail_descendants=True,
+                    )
+                    if (
+                        subtree_text is not None
+                        and subtree_text != node_text
+                        and _token_in_text(subtree_text, effective_match_text)
+                    ):
+                        new_subtree_text = _apply_text_patch_with_tail_dispatch(
+                            operation,
+                            subtree_text,
+                            match_text=effective_match_text,
+                            replacement=replacement or "",
+                            count=count,
+                        )
+                        if new_subtree_text is None:
+                            return _refuse_absent_text_target(
+                                operation,
+                                absent_kind="match anchor in target subtree",
+                                absent_text=effective_match_text,
+                            )
+                        materialized = before_text.replace(
+                            subtree_text, new_subtree_text, 1
+                        )
+                        if node_overrides is not None:
+                            target_segments = _subsection_segments(operation.target)
+                            for key in list(node_overrides):
+                                if _subsection_segments_prefix(key, target_segments):
+                                    del node_overrides[key]
+                            _index_node_text(
+                                new_subtree_text,
+                                target_segments,
+                                node_overrides,
+                                as_root=True,
+                            )
+                            _refresh_sibling_overrides(
+                                node_overrides,
+                                target_segments,
+                                running=materialized,
+                            )
+                        return (materialized, "", "")
                 if new_node_text is None:
                     # Bounded through-tail: refuse when either anchor is absent from
                     # the running node, or when out of order; never fall through to a

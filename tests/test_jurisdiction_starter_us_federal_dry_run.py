@@ -54,6 +54,7 @@ from lawvm.us_federal.amendatory import (
     RULE_REPEAL_SECTION_NUMBER,
     RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING,
     RULE_STRIKE_INSERT,
+    RULE_STRIKE_INSERT_TAIL,
     RULE_STRIKE_INSERT_END_PUNCT,
     RULE_STRIKE_INSERT_CONTEXTUAL,
     RULE_STRIKE_INSERT_UNIT_LIST,
@@ -3640,6 +3641,47 @@ def _usc_editions_present(years: tuple[int, ...], title: int) -> bool:
         return all(read_usc_annual(archive, year, title) is not None for year in years)
     finally:
         archive.close()
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2022, 2023), 50),
+    reason="canonical USC 2022/2023 Title 50 editions not present in the archive",
+)
+def test_real_title50_98g_compound_tail_preserves_later_paragraphs() -> None:
+    """PL 118-31 §1411(e)(2)(B) must not tank §98g after paragraph (2)."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=50, before_year=2022, after_year=2023
+        )
+        assert locators is not None
+        assert locators == {"PL 118-31": "us://plaw/118/publ31.xml"}
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=50,
+            before_year=2022,
+            after_year=2023,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["50:98g"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert row.materialized_text == row.oracle_text
+    assert "(3) Investigations under paragraph (1)" in row.materialized_text
+    assert "determine and develop new domestic sources" not in row.materialized_text
+    assert "/us/pl/118/31/dA/tXIV/stB/s1411/e/2/B/i" in row.op_id
+    assert "/us/pl/118/31/dA/tXIV/stB/s1411/e/2/B/ii" in row.op_id
+    assert not any(
+        "/us/pl/118/31/dA/tXIV/stB/s1411/e/2/B/" in refusal.op_id
+        for refusal in report.refusals
+    )
 
 
 @pytest.mark.skipif(
@@ -8511,6 +8553,61 @@ def test_through_tail_patch_can_span_target_heading_into_descendant() -> None:
         "shall be authorized in writing."
     ) in materialized
     assert "(2) Written notice shall be retained." in materialized
+
+
+def test_open_tail_patch_removes_typed_descendants_but_preserves_next_sibling() -> None:
+    """An open-ended tail owns the target subtree, not the enclosing section.
+
+    This is the synthetic witness for the PL 118-31 §1411(e)(2)(B)(ii) shape:
+    paragraph (2)'s child list is part of ``all that follows``, while paragraph
+    (3) is a later sibling and must survive.
+    """
+    section = synthetic_usc_section(
+        title=50,
+        section="98g",
+        text=(
+            "(a) Materials.— (1) Keep this paragraph. "
+            "(2) Replace from here— (A) old branch. (B) old branch. "
+            "(3) Later paragraph survives."
+        ),
+    )
+    nodes, findings = split_statutory_subsections(section)
+    assert findings == []
+    node_overrides = {_subsection_segments(n.address): n.text for n in nodes}
+    op = LegalOperation(
+        op_id="open-tail-subtree",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(
+                ("title", "50"),
+                ("section", "98g"),
+                ("subsection", "a"),
+                ("paragraph", "2"),
+            )
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="Replace from here—"),
+            replacement="New paragraph body.",
+        ),
+        provenance_tags=("us_amendatory", RULE_STRIKE_INSERT_TAIL),
+    )
+
+    outcome = _materialize_one(
+        op,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert "New paragraph body." in materialized
+    assert "old branch" not in materialized
+    assert "(3) Later paragraph survives." in materialized
 
 
 def test_insert_after_subsection_splices_after_unlabeled_tail_descendant() -> None:

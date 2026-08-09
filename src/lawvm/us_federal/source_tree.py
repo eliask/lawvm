@@ -442,11 +442,19 @@ def _statutory_indent_depth(css_class: str) -> int | None:
 
 @dataclass(frozen=True)
 class UscStatutoryParagraph:
-    """One ``statutory-body*`` paragraph: its indent depth and normalized text."""
+    """One ``statutory-body*`` paragraph: depth, text, and source container.
+
+    ``source_parent_path`` carries a structural container that the annual-edition
+    publisher rendered as a ``subsection-head`` rather than as a leading ``(a)``
+    marker in the statutory paragraph itself.  It is source shape, not an inferred
+    replay target; the subsection splitter consumes it only as a typed parent
+    witness.  Ordinary paragraphs and synthetic fixtures keep the empty default.
+    """
 
     indent_depth: int
     css_class: str
     text: str
+    source_parent_path: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -817,6 +825,10 @@ def _walk_sections(container: etree._Element, *, title: int) -> list[UscSection]
                 "expcite": pending_expcite,
                 "paragraphs": [],
                 "source_credit": "",
+                # Typed publisher structure for paragraphs whose subsection
+                # marker appears in an ``h4.subsection-head`` rather than in the
+                # statutory paragraph text.
+                "statutory_parent_path": (),
                 # list[tuple[head, list[body]]] in document order.
                 "notes": [],
             }
@@ -827,13 +839,34 @@ def _walk_sections(container: etree._Element, *, title: int) -> list[UscSection]
         if current is None:
             continue
 
+        if in_statute and css == "subsection-head":
+            heading_path = _subsection_heading_path(_normalize_text(_element_text(el)))
+            # A valid publisher heading is a source witness. An unrecognised
+            # heading does not authorize a guessed parent; clear the context so
+            # subsequent paragraphs remain on the conservative unscoped lane.
+            current["statutory_parent_path"] = heading_path or ()
+            continue
+
         if in_statute and css.startswith("statutory-body"):
             depth = _statutory_indent_depth(css)
+            paragraph_text = _normalize_text(_element_text(el))
+            parent_path = current["statutory_parent_path"]
+            # Some releases repeat the subsection marker in the first body line
+            # even after carrying it in the heading. Keep that line self-owned;
+            # following children continue to inherit the typed heading path.
+            first_marker = _MARKER_RE.match(paragraph_text)
+            if (
+                parent_path
+                and first_marker is not None
+                and first_marker.group("token") == parent_path[-1][1]
+            ):
+                parent_path = ()
             current["paragraphs"].append(
                 UscStatutoryParagraph(
                     indent_depth=depth if depth is not None else -1,
                     css_class=css,
-                    text=_normalize_text(_element_text(el)),
+                    text=paragraph_text,
+                    source_parent_path=parent_path,
                 )
             )
             continue
@@ -874,6 +907,29 @@ def _section_heading(head_text: str) -> str:
     if m is None:
         return head_text
     return head_text[m.end():].strip().rstrip("]").strip()
+
+
+def _subsection_heading_path(heading_text: str) -> tuple[tuple[str, str], ...] | None:
+    """Return the typed subsection path carried by an annual-edition heading.
+
+    A ``subsection-head`` is publisher structure, not statutory body prose. When
+    it opens with a single-letter subsection marker (``(a)``), preserve that
+    marker as a parent witness for following ``statutory-body`` paragraphs.
+    Other heading shapes remain unresolved; callers never fabricate a path from
+    their text.
+    """
+    marker = _MARKER_RE.match(heading_text.strip())
+    if marker is None:
+        return None
+    token = marker.group("token")
+    interpretations = tuple(
+        (level, ordinal)
+        for level, ordinal in _marker_interpretations(token)
+        if level == _LEVEL_SUBSECTION
+    )
+    if len(interpretations) != 1:
+        return None
+    return (("subsection", token),)
 
 
 # An "amend ... to read as follows" payload supplies the WHOLE replacement
@@ -1060,6 +1116,62 @@ def split_statutory_subsections(
     label_stack: list[str] = []
     base_path = section.address.path
 
+    def _seed_source_parent(parent_path: tuple[tuple[str, str], ...]) -> bool:
+        """Seed the marker stack from a publisher-owned parent path.
+
+        The annual-edition parser records only paths whose heading class proves
+        the level. A malformed hand-built carrier is therefore refused with a
+        typed split finding instead of being coerced into a guessed level.
+        """
+        if not parent_path:
+            return True
+        seeded: list[tuple[int, int]] = []
+        labels: list[str] = []
+        for kind, label in parent_path:
+            try:
+                level = _USC_LADDER.index(kind)
+            except ValueError:
+                findings.append(
+                    {
+                        "rule_id": _SUBSECTION_PARSE_AMBIGUOUS,
+                        "section": section.section,
+                        "reason": "source parent path names an unknown USC level",
+                        "marker": label,
+                        "text_preview": label[:80],
+                    }
+                )
+                return False
+            interpretations = tuple(
+                (candidate_level, ordinal)
+                for candidate_level, ordinal in _marker_interpretations(label)
+                if candidate_level == level
+            )
+            if len(interpretations) != 1:
+                findings.append(
+                    {
+                        "rule_id": _SUBSECTION_PARSE_AMBIGUOUS,
+                        "section": section.section,
+                        "reason": "source parent path marker is not unique at its level",
+                        "marker": label,
+                        "text_preview": label[:80],
+                    }
+                )
+                return False
+            seeded.append((level, interpretations[0][1]))
+            labels.append(label)
+        if (
+            len(stack) >= len(seeded)
+            and stack[: len(seeded)] == seeded
+            and label_stack[: len(labels)] == labels
+        ):
+            # The current node is already inside this publisher-owned container;
+            # retain its deeper typed ancestors so a following ``(A)`` remains
+            # under paragraph ``(2)`` rather than being re-rooted at the section.
+            return True
+        stack[:] = seeded
+        label_stack[:] = labels
+        return True
+
     def _attach_continuation(text: str) -> None:
         """Append a flush/continuation line's text to the currently-open node."""
         if nodes:
@@ -1082,6 +1194,8 @@ def split_statutory_subsections(
             )
 
     for para in section.paragraphs:
+        if para.source_parent_path:
+            _seed_source_parent(para.source_parent_path)
         # A paragraph's leading text may carry a RUN of markers (``(b)(1) ...``),
         # each opening one level deeper than the last. Peel the leading run.
         run_tokens: list[str] = []
@@ -1150,6 +1264,30 @@ def split_statutory_subsections(
                                 nested_tail = nested_tail[nested_marker.end() :]
 
         if not run_tokens:
+            # In some annual editions the subsection catchline is an ``h4`` and
+            # the first body paragraph has no statutory marker at all. The
+            # heading path is a typed source witness for a subsection carrier;
+            # emit that carrier instead of attaching its body to the previous
+            # numbered sibling. Later numbered children seed the same parent and
+            # remain addressable below it.
+            if para.source_parent_path and para.indent_depth == 0:
+                parent_address = LegalAddress(
+                    path=base_path + para.source_parent_path
+                )
+                if nodes and nodes[-1].address == parent_address:
+                    _attach_continuation(para.text)
+                else:
+                    kind, label = para.source_parent_path[-1]
+                    nodes.append(
+                        UscSubsectionNode(
+                            address=parent_address,
+                            label=label,
+                            kind=kind,
+                            indent_depth=len(para.source_parent_path) - 1,
+                            text=_normalize_text(para.text),
+                        )
+                    )
+                continue
             # A flush, unindented block paragraph (e.g. ``Paragraph (4) shall not
             # be construed...``) is a structural sibling under the current open
             # unit, not a continuation of its deepest child. Closing to the parent

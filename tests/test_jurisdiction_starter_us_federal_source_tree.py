@@ -138,6 +138,46 @@ def test_subsection_split_maps_pinned_convention(fixture_bytes: bytes) -> None:
     assert {"subsection", "paragraph", "subparagraph", "clause"} <= kinds
 
 
+def test_subsection_head_is_typed_parent_for_flat_body_paragraphs() -> None:
+    """Publisher subsection headings remain addressable when body markers omit ``(a)``."""
+    htm = b"""\
+<html xmlns="http://www.w3.org/1999/xhtml"><head>
+<!-- AUTHORITIES-USC-TITLE-ENUM:50 -->
+</head><body><div>
+<!-- expcite:TITLE 50-SYNTHETIC!@!Sec. 98g -->
+<h3 class="section-head">&sect;98g. Heading witness</h3>
+<!-- field-start:statute -->
+<h4 class="subsection-head">(a) First heading</h4>
+<p class="statutory-body">(1) First paragraph.</p>
+<p class="statutory-body-1em">(A) First branch.</p>
+<p class="statutory-body">(2) Second paragraph.</p>
+<h4 class="subsection-head">(b) Second heading</h4>
+<p class="statutory-body">Unnumbered subsection body.</p>
+<!-- field-end:statute -->
+<!-- field-start:sourcecredit -->
+<p class="source-credit">(Synthetic.)</p>
+<!-- field-end:sourcecredit -->
+</div></body></html>
+"""
+    doc = parse_usc_title_document(htm, title=50, year="2022")
+    section = doc.section_by_number("98g")
+    assert section is not None
+    assert "First heading" not in section.statutory_text
+    assert section.paragraphs[0].source_parent_path == (("subsection", "a"),)
+    assert section.paragraphs[-1].source_parent_path == (("subsection", "b"),)
+
+    nodes, findings = split_statutory_subsections(section)
+    assert findings == []
+    addresses = {node.address.path[2:] for node in nodes}
+    assert (("subsection", "a"), ("paragraph", "1")) in addresses
+    assert (
+        ("subsection", "a"),
+        ("paragraph", "1"),
+        ("subparagraph", "A"),
+    ) in addresses
+    assert (("subsection", "b"),) in addresses
+
+
 def test_split_run_in_dash_marker_chain_preserves_nested_levels() -> None:
     # OLRC run-in heads commonly flatten ``(1)(A)`` after a catchline dash into
     # one source paragraph.  The complete marker chain is still typed structure;
