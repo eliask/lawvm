@@ -114,6 +114,7 @@ from lawvm.us_federal.amendatory import (
     STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID,
     TAIL_STRIKE_FINDING_RULE_ID,
     TAIL_STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID,
+    NAMED_ACT_TARGET_UNRESOLVED_FINDING_RULE_ID,
     TARGET_UNRESOLVED_FINDING_RULE_ID,
     UNDESIGNATED_PARAGRAPH_OCCURRENCE_PROVENANCE,
     UNLOWERED_FINDING_RULE_ID,
@@ -2551,7 +2552,7 @@ def test_named_act_target_yields_unresolved_finding_not_silent_skip():
     assert instr.instruction_status == "unsupported"
     assert instr.operation is None
     assert instr.finding is not None
-    assert instr.finding.rule_id == TARGET_UNRESOLVED_FINDING_RULE_ID
+    assert instr.finding.rule_id == NAMED_ACT_TARGET_UNRESOLVED_FINDING_RULE_ID
     # The unparsed instruction is recorded, never silently dropped.
     assert instr.raw_text
     from lawvm.us_federal.nonpositive import parse_named_act_citation
@@ -2559,6 +2560,46 @@ def test_named_act_target_yields_unresolved_finding_not_silent_skip():
     cite = parse_named_act_citation(instr.raw_text)
     assert cite is not None
     assert cite.origin_act_key == "110-438"
+
+
+def test_named_act_note_target_blocks_amending_pl_classification_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Section 586 of the FY2012 NDAA is cited as ``10 U.S.C. 1561 note``.  A
+    # classification row for the *amending* PL section must not hijack this
+    # uncodified Act-note target and turn it into a body edit at 10:854.
+    from lawvm.us_federal.classification_tables import (
+        ClassificationEntry,
+        ClassificationIndex,
+    )
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.table3.load_default_table3_resolver",
+        lambda: None,
+    )
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>Section 586 of the National Defense Authorization Act for "
+        "Fiscal Year 2012 (Public Law 112–81; 125 Stat. 1434; 10 U.S.C. 1561 "
+        'note) is amended by <amendingAction type="insert">adding</amendingAction> '
+        '“<quotedText>new note text</quotedText>”.</content></section>'
+    )
+    classification = ClassificationIndex(
+        [ClassificationEntry(116, 900, "1", 10, "854")]
+    )
+    report = lower_plaw_amendatory(
+        _synthetic_plaw(body),
+        statute_id="PL 116-900",
+        proof_title="10",
+        classification_index=classification,
+    )
+    instr = report.instructions[0]
+    assert instr.target_address is None
+    assert instr.operation is None
+    assert instr.instruction_status == us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert instr.finding is not None
+    assert instr.finding.rule_id == NAMED_ACT_TARGET_UNRESOLVED_FINDING_RULE_ID
+    assert "classification row was not used" in instr.finding.message
 
 
 def test_named_act_target_uses_grounded_table3_lane_when_refs_are_flattened(

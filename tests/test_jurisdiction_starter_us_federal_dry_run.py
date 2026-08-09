@@ -35,6 +35,7 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKin
 from lawvm.us_federal.amendatory import (
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
     HEADING_REPLACE_FINDING_RULE_ID,
+    NAMED_ACT_TARGET_UNRESOLVED_FINDING_RULE_ID,
     INSERT_AFTER_HEADING_MISSING_PROOF_FINDING_RULE_ID,
     RULE_INSERT_AFTER_TABLE_OF_SECTIONS,
     RULE_INSERT_AFTER_CONTAINER_HEADING,
@@ -3222,6 +3223,18 @@ def test_real_title10_2364_cross_kind_redesignation_with_lineage_layout_tail_rep
         "/us/pl/113/291/dA/tII/stB/s213/2/C" in refusal.op_id
         for refusal in report.refusals
     )
+
+    note_instruction = next(
+        item
+        for item in lowered.instructions
+        if item.instruction_id.endswith("/s538")
+    )
+    assert note_instruction.operation is None
+    assert note_instruction.target_address is None
+    assert note_instruction.finding is not None
+    assert note_instruction.finding.rule_id == NAMED_ACT_TARGET_UNRESOLVED_FINDING_RULE_ID
+    assert "classification row was not used" in note_instruction.finding.message
+    assert "10:854" not in {item.section_key for item in report.rows}
 
 
 @pytest.mark.skipif(

@@ -132,6 +132,22 @@ _PAREN_CITE_RE = re.compile(
     # section target. A negative lookahead drops it so it is never mapped.
     r"(?!\s+(?:note\b|et\s+seq))"
 )
+# The note-bearing form is a distinct source citation, not a codified USC
+# address.  Keep it separate from ``_PAREN_CITE_RE`` so the ordinary parser can
+# continue refusing note rows while the named-Act lane can carry an explicit,
+# typed witness that the cited provision is an uncodified note.
+_NOTE_PAREN_CITE_RE = re.compile(
+    # The citation often shares a parenthetical with the originating Public Law
+    # and Statutes-at-Large cites (``(...; 10 U.S.C. 1561 note)``), so anchor at
+    # the typed USC token rather than requiring it to be the first parenthetical
+    # member.
+    r"(?<![0-9A-Za-z])(?P<title>\d+)\s+U\.?\s*S\.?\s*C\.?\s+(?:App\.\s+)?"
+    r"(?P<section>\d+[A-Za-z]*(?:[-‐‑‒–]\d+)?)"
+    r"(?![0-9A-Za-z])"
+    r"(?P<segments>(?:\s*\([0-9A-Za-z]+\))*)"
+    r"\s+note\b",
+    re.IGNORECASE,
+)
 _SEGMENT_RE = re.compile(r"\(([0-9A-Za-z]+)\)")
 
 # USLM structural href: /us/usc/t15/s77e/a/1  (NOT /us/pl/..., /us/stat/...).
@@ -240,6 +256,14 @@ class NonPositiveTargetWitness:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class UscNoteCitation:
+    """Typed inline citation to an uncodified ``(N U.S.C. M note)`` provision."""
+
+    address: LegalAddress
+    surface: str
+
+
 def parse_usc_paren_cite(text: str) -> LegalAddress | None:
     """Parse an inline ``(N U.S.C. M(...))`` parenthetical into a USC address.
 
@@ -257,6 +281,29 @@ def parse_usc_paren_cite(text: str) -> LegalAddress | None:
     for i, seg in enumerate(_SEGMENT_RE.findall(match.group("segments") or "")):
         path.append((_label_level(seg, i), seg))
     return LegalAddress(path=tuple(path))
+
+
+def parse_usc_note_cite(text: str) -> UscNoteCitation | None:
+    """Parse an inline ``(N U.S.C. M note)`` citation as a typed note witness.
+
+    A note citation is deliberately not returned by :func:`parse_usc_paren_cite`:
+    it does not authorize mutation of the codified section named by the number.
+    The named-Act resolver uses this carrier to prevent a Table III body landing
+    from overriding the enacted note witness.
+    """
+    match = _NOTE_PAREN_CITE_RE.search(text or "")
+    if match is None:
+        return None
+    path: list[tuple[str, str]] = [
+        ("title", str(int(match.group("title")))),
+        ("section", match.group("section")),
+    ]
+    for i, seg in enumerate(_SEGMENT_RE.findall(match.group("segments") or "")):
+        path.append((_label_level(seg, i), seg))
+    return UscNoteCitation(
+        address=LegalAddress(path=tuple(path)),
+        surface=match.group(0),
+    )
 
 
 def _is_structural_href(href: str) -> bool:
@@ -585,10 +632,17 @@ def resolve_nonpositive_target(
 
     paren_t = int(paren_addr.path[0][1]) if paren_addr is not None and paren_addr.path else None
 
+    named_source = act_name_source or target_phrase or raw_text
+    named_citation = parse_named_act_citation(named_source)
+    note_citation = parse_usc_note_cite(named_source)
+    note_named_target = named_citation is not None and note_citation is not None
+
     # Step 2 (NEW): the deterministic Table III classification. Computed once;
     # ``None`` unless a resolver + act key + act-section were supplied AND the
     # lookup yields a *codified* address (uncodified ``nt`` rows stay held out).
-    t3 = _resolve_table3(table3, act_key, act_section)
+    # An explicit named-Act note citation is a stronger source witness than a
+    # classification row that happens to land on a nearby codified section.
+    t3 = None if note_named_target else _resolve_table3(table3, act_key, act_section)
     t3_addr = t3.address if t3 is not None else None
     t3_usckey = t3.usckey if t3 is not None else ""
     t3_status = t3.usc_status if t3 is not None else ""
@@ -677,6 +731,20 @@ def resolve_nonpositive_target(
     # ambiguous/uncodified section — so this lane only ever yields a codified
     # address, never a guess (§1.7). It is purely ADDITIONAL: it fires only after
     # every existing channel and refusal above has been exhausted.
+    if named_citation is not None and note_citation is not None:
+        # An explicit ``... (N U.S.C. M note)`` is a source-owned note witness.
+        # Do not let a Table III act-section row that happens to land on a nearby
+        # body section turn this note amendment into a codified-body mutation.
+        return NonPositiveTargetWitness(
+            resolve_status=NonPositiveResolveStatus.NOTE_ONLY,
+            rule_id=NOTE_ONLY_FINDING_RULE_ID,
+            address=None,
+            paren_cite=note_citation.surface,
+            paren_title=int(note_citation.address.path[0][1]),
+            target_phrase=target_phrase,
+            act_name=named_citation.act_name,
+            act_name_key=named_citation.origin_act_key,
+        )
     an = _resolve_via_act_name(
         registry=act_name_registry,
         table3=table3,

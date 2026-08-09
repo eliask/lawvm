@@ -371,6 +371,13 @@ RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD = (
 
 UNLOWERED_FINDING_RULE_ID = "us_amendatory_unlowered"
 TARGET_UNRESOLVED_FINDING_RULE_ID = "us_amendatory_target_unresolved"
+# A named Act citation whose own Table III row is missing/uncodified is a typed
+# target holdout.  It must not fall through to the amending Public Law's
+# section→USC classification row, which can point at a different codified body
+# (or a nearby editorial section) and would silently hijack the Act-note target.
+NAMED_ACT_TARGET_UNRESOLVED_FINDING_RULE_ID = (
+    "us_amendatory_named_act_target_unresolved"
+)
 NON_TITLE_TARGET_RULE_ID = "us_amendatory_target_non_us_code"
 # A strike-and-insert that also splices a whole new structural node is a positional
 # compound (multiple end-of-paragraph conjunction edits + a block add) that a single
@@ -3747,6 +3754,11 @@ def _resolve_target(
         )
         if witness.address is not None:
             return witness.address, f"nonpositive_{witness.resolve_status}"
+        # The source explicitly names an Act section.  If the Act-name/Table III
+        # lane cannot prove a codified USC body (including an uncodified ``note``
+        # row), stop here: the later amending-PL classification table is a
+        # different subject and cannot authorize this target (§1.1 / §1.5).
+        return None, "named_act_unresolved"
 
     # (4) PLAW short-title metadata scope: the enacted preamble names exactly one
     # USC title, and the instruction itself names a section but no title. This is an
@@ -7016,12 +7028,20 @@ def _lower_instruction(
         unresolved_rule = (
             PRIOR_SIBLING_TARGET_AMBIGUOUS_FINDING_RULE_ID
             if prior_sibling_target_ambiguous
+            else NAMED_ACT_TARGET_UNRESOLVED_FINDING_RULE_ID
+            if resolution_status == "named_act_unresolved"
             else TARGET_UNRESOLVED_FINDING_RULE_ID
         )
         unresolved_message = (
             "prior amendatory siblings name conflicting USC targets for the source "
             "'Such section' branch; target selection remains unresolved"
             if prior_sibling_target_ambiguous
+            else (
+                "named Act section could not be proven as a codified USC body; "
+                "the amending Public Law's classification row was not used as a "
+                "fallback target"
+            )
+            if resolution_status == "named_act_unresolved"
             else (
                 f"could not resolve amendment target for {family!r} instruction "
                 f"(phrase={target_phrase!r}, href={target_href!r})"
