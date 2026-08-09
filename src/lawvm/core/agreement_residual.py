@@ -363,11 +363,9 @@ def agreement_surface_evidence_report(
 def _agreement_surface(surface: AgreementSurface | Mapping[str, Any]) -> AgreementSurface:
     if isinstance(surface, AgreementSurface):
         return surface
-    residual_rows = surface.get("residuals", ())
-    if not isinstance(residual_rows, tuple | list):
-        residual_rows = ()
+    residual_rows = _agreement_residual_rows(surface.get("residuals", ()))
     return agreement_surface_from_residuals(
-        tuple(row for row in residual_rows if isinstance(row, AgreementResidual | Mapping)),
+        residual_rows,
         jurisdiction=str(surface.get("jurisdiction") or ""),
         agreement_surface=str(surface.get("agreement_surface") or ""),
         materialization_id=str(surface.get("materialization_id") or ""),
@@ -379,6 +377,29 @@ def _agreement_surface(surface: AgreementSurface | Mapping[str, Any]) -> Agreeme
         profile_id=str(surface.get("profile_id") or ""),
         exact_ratio=surface.get("exact_ratio") if surface.get("exact_ratio") is not None else None,
     )
+
+
+def _agreement_residual_rows(
+    value: Any,
+) -> tuple[AgreementResidual | Mapping[str, Any], ...]:
+    """Validate mapping-backed residual rows without silently dropping them."""
+
+    if value is None:
+        return ()
+    if not isinstance(value, (list, tuple)):
+        raise TypeError(
+            "AgreementSurface.residuals must be a list/tuple of "
+            "AgreementResidual or mappings"
+        )
+    rows: list[AgreementResidual | Mapping[str, Any]] = []
+    for index, row in enumerate(value):
+        if not isinstance(row, (AgreementResidual, Mapping)):
+            raise TypeError(
+                "AgreementSurface.residuals["
+                f"{index}] must be an AgreementResidual or mapping"
+            )
+        rows.append(cast(AgreementResidual | Mapping[str, Any], row))
+    return tuple(rows)
 
 
 def _residual(row: AgreementResidual | Mapping[str, Any]) -> AgreementResidual:

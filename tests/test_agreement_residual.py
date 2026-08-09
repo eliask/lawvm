@@ -10,6 +10,7 @@ import pytest
 from lawvm.core.agreement_residual import (
     AgreementResidual,
     AgreementSurface,
+    agreement_surface_evidence_report,
     agreement_surface_from_residuals,
 )
 
@@ -76,6 +77,37 @@ def test_agreement_mapping_boundary_normalizes_wire_sequences() -> None:
 
     assert surface.residuals[0].missing_proofs == ("compare_projection_review",)
     assert surface.residuals[0].forbidden_shortcuts == ("oracle_as_source_truth",)
+
+
+def test_agreement_mapping_boundary_rejects_malformed_residual_rows() -> None:
+    base = {
+        "jurisdiction": "fi",
+        "agreement_surface": "replay_vs_oracle",
+        "materialization_id": "fi:2001/1234:materialization",
+        "comparison_target_id": "oracle:2001/1234",
+        "comparison_kind": "residual_classification",
+    }
+    with pytest.raises(
+        TypeError,
+        match=r"AgreementSurface\.residuals\[1\].*AgreementResidual or mapping",
+    ):
+        agreement_surface_evidence_report(
+            cast(
+                Any,
+                {
+                    **base,
+                    "residuals": [_residual().to_dict(), object()],
+                },
+            )
+        )
+
+    with pytest.raises(
+        TypeError,
+        match="AgreementSurface.residuals.*list/tuple",
+    ):
+        agreement_surface_evidence_report(
+            cast(Any, {**base, "residuals": object()})
+        )
 
 
 def test_agreement_residual_keeps_optional_source_artifact_empty() -> None:
