@@ -2266,6 +2266,23 @@ function parseFamilyJson(raw, diagnostic, fallback) {
   catch (e) { throw manifestDiagnostic(diagnostic, e.message); }
 }
 
+// Keep boundary-effect parsing in one small, explicitly scoped helper.  This
+// is deliberately separate from the boundary row mapper: older generated
+// family databases did not have effects_json, and a missing/invalid value is
+// a presentation diagnostic rather than an unbound variable at render time.
+function familyBoundaryEffects(row, diagnostics) {
+  const parsed = parseFamilyJson(
+    row && row.effects_json,
+    'family_graph_boundary_effects_invalid',
+    [],
+  );
+  if (!Array.isArray(parsed) || parsed.some(effect => typeof effect !== 'string')) {
+    diagnostics.push('effects_invalid');
+    return [];
+  }
+  return parsed.slice();
+}
+
 function loadFamilyGraphDescriptor(entry) {
   const required = [
     'meta', 'family_segments', 'family_boundaries', 'family_timeline_points',
@@ -2429,14 +2446,7 @@ function loadFamilyGraphDescriptor(entry) {
       relationStatus = 'invalid';
       boundaryDiagnostics.push('accepted_boundary_witness_incomplete');
     }
-    const effects = parseFamilyJson(
-      row.effects_json, 'family_graph_boundary_effects_invalid', []
-    );
-    if (!Array.isArray(effects) || effects.some(effect => typeof effect !== 'string')) {
-      boundaryDiagnostics.push('effects_invalid');
-    }
-    const safeEffects = Array.isArray(effects)
-      ? effects.filter(effect => typeof effect === 'string') : [];
+    const safeEffects = familyBoundaryEffects(row, boundaryDiagnostics);
     const effectEvidence = effectEvidenceByBoundary.get(String(row.boundary_id || '')) || [];
     return {
       boundary_id: String(row.boundary_id || ''),
