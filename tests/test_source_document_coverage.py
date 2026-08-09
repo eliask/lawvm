@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 from datetime import datetime
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -126,6 +127,28 @@ def test_coverage_report_zero_scope_is_safe() -> None:
     report = coverage_report(empty, residuals=(), page_count=0)
     assert report.page_coverage_ratio == 0.0
     assert report.owned_pages == ()
+
+
+def test_coverage_report_rejects_malformed_typed_collections() -> None:
+    root = _root(())
+    with pytest.raises(TypeError) as residual_error:
+        coverage_report(root, cast(Any, (object(),)), page_count=1)
+    assert (
+        "coverage_report.residuals[0] must be a residual"
+        in str(residual_error.value)
+    )
+
+    with pytest.raises(TypeError) as quality_error:
+        coverage_report(
+            root,
+            residuals=(),
+            page_count=1,
+            quality_issues=cast(Any, (object(),)),
+        )
+    assert (
+        "coverage_report.quality_issues[0] must be a quality issue"
+        in str(quality_error.value)
+    )
 
 
 # ---------------------------------------------------------------------------
