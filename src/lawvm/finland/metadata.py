@@ -1726,10 +1726,7 @@ def _separate_commencement_witness_index_for_targets(
     index: dict[str, list[SeparateCommencementLawWitness]] = {}
     wanted = frozenset(valid_targets)
     for source_id, xml_bytes in source_rows:
-        if xml_bytes is None or (
-            b"tulevat voimaan" not in xml_bytes
-            and b"tulee voimaan" not in xml_bytes
-        ):
+        if xml_bytes is None:
             continue
         if target_citation_pattern is None:
             # This is a routing prefilter only; the typed tree extractor below
@@ -1744,6 +1741,15 @@ def _separate_commencement_witness_index_for_targets(
             if not has_target_citation:
                 continue
         elif target_citation_pattern.search(xml_bytes) is None:
+            continue
+        # Check the rare target citation before the broad commencement phrases.
+        # This keeps the routing-only scan from searching both phrases in every
+        # source that cannot mention one of the finite requested targets; the
+        # structural extractor below remains the sole witness producer.
+        if (
+            b"tulevat voimaan" not in xml_bytes
+            and b"tulee voimaan" not in xml_bytes
+        ):
             continue
         tree = parse_corpus_xml(xml_bytes)
         # See the all-target index for why these caches are cleared around each

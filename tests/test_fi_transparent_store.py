@@ -292,6 +292,57 @@ class TestFreshnessCheck:
         with pytest.raises(KnownMissingSourceRegistryInvalid):
             next(store.iter_source_bytes_for_internal_scan())
 
+    def test_known_missing_validation_reuses_successful_archive_reads(
+        self,
+        archive: Farchive,
+        monkeypatch,
+    ):
+        from lawvm.corpus_store import statute_url
+
+        sid = "2099/73"
+        archive.store(statute_url(sid), b"<not-parseable", storage_class="xml")
+        monkeypatch.setattr(
+            "lawvm.finland.transparent_store._KNOWN_MISSING_SOURCES",
+            frozenset({sid}),
+        )
+        store = TransparentCorpusStore(archive=archive, cache_only=True)
+        original_read = archive.read
+        read_calls = 0
+
+        def counting_read(digest: str) -> bytes | None:
+            nonlocal read_calls
+            read_calls += 1
+            return original_read(digest)
+
+        monkeypatch.setattr(archive, "read", counting_read)
+        store.validate_known_missing_source_registry()
+        store.validate_known_missing_source_registry()
+
+        assert read_calls == 1
+
+    def test_known_missing_validation_rechecks_when_registry_changes(
+        self,
+        archive: Farchive,
+        monkeypatch,
+    ):
+        from lawvm.corpus_store import statute_url
+
+        sid = "2099/74"
+        xml = _make_xml(sid)
+        locator = statute_url(sid)
+        archive.store(locator, xml, storage_class="xml")
+        store = TransparentCorpusStore(archive=archive, cache_only=True)
+
+        store.validate_known_missing_source_registry()
+        monkeypatch.setattr(
+            "lawvm.finland.transparent_store._KNOWN_MISSING_SOURCES",
+            frozenset({sid}),
+        )
+
+        with pytest.raises(KnownMissingSourceRegistryInvalid) as exc_info:
+            store.validate_known_missing_source_registry()
+        assert exc_info.value.conflicts[0].statute_id == sid
+
     def test_newly_acquired_canonical_sources_are_not_declared_missing(self):
         assert not is_known_missing_source("1938/83")
         assert not is_known_missing_source("2026/174")
