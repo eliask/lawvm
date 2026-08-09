@@ -1,6 +1,6 @@
 """Conformance test for the θ (theta) TotalizationTable (#186, §2.3).
 
-Design reference: ``notes_internal/FABLE_UNIVERSAL_ALGEBRA.md`` §2.3 + §7 delta #2.
+Design reference:  §2.3 + §7 delta #2.
 
 WHAT THIS GUARDS. The θ tables in ``sweden/totalization_table.py`` (strict) and
 ``norway/totalization_table.py`` (rich recovery) are a DECLARED SPEC of the
@@ -29,6 +29,8 @@ the declared table honest until that routing lands.
 """
 
 from __future__ import annotations
+
+from typing import MutableMapping, cast
 
 import pytest
 
@@ -1005,6 +1007,25 @@ def test_lookup_falls_back_to_default_for_unlisted_cell() -> None:
     # Unlisted cell → the default.
     unlisted = table.lookup(StructuralAction.INSERT, FailureClass.DEST_OCCUPIED)
     assert unlisted is table.default
+
+
+def test_table_rows_are_frozen_and_input_alias_isolated() -> None:
+    """The declared θ cells cannot drift after table construction."""
+    cell = (StructuralAction.REPLACE, FailureClass.TARGET_ABSENT)
+    rows = {cell: Reject("x_absent")}
+    table = TotalizationTable(jurisdiction="x", rows=rows)
+
+    # Mutating the caller-owned mapping must not alter the table snapshot.
+    rows[cell] = Reject("changed_after_construction")
+    declared = table.lookup(*cell)
+    assert isinstance(declared, Reject)
+    assert declared.code == "x_absent"
+
+    # The table's own mapping is immutable as well.
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(
+            MutableMapping[tuple[StructuralAction, FailureClass], Reject], table.rows
+        )[cell] = Reject("direct_mutation")
 
 
 def test_table_rejects_empty_jurisdiction() -> None:

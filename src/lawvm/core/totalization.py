@@ -1,6 +1,6 @@
 """The θ (theta) TotalizationTable — a first-class, typed totalization policy.
 
-Design reference: ``notes_internal/FABLE_UNIVERSAL_ALGEBRA.md`` §2.3
+Design reference:  §2.3
 ("Totalization: the real per-jurisdiction semantic parameter") and §7 delta #2
 ("θ TotalizationTable on the profile … the biggest semantic unification").
 
@@ -43,8 +43,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Union
+from typing import Any, Mapping, Union, cast
 
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.semantic_types import StructuralAction
 
 __all__ = [
@@ -246,15 +247,27 @@ class TotalizationTable:
     """
 
     jurisdiction: str
-    rows: dict[tuple[StructuralAction, FailureClass], Disposition]
+    rows: Mapping[tuple[StructuralAction, FailureClass], Disposition]
     default: Disposition = Reject("totalization_default_reject")
 
     def __post_init__(self) -> None:
         if not self.jurisdiction:
             raise ValueError("TotalizationTable requires a non-empty jurisdiction tag")
-        # Freeze the rows mapping to an immutable snapshot (the dataclass is
-        # frozen but a plain dict field is still mutable through aliasing).
-        object.__setattr__(self, "rows", dict(self.rows))
+        # Freeze the rows mapping to an immutable snapshot.  A frozen dataclass
+        # does not freeze a plain dict field: callers could otherwise mutate the
+        # table after construction and silently change the declared disposition
+        # used by replay/conformance checks.
+        rows_snapshot = {cell: disposition for cell, disposition in self.rows.items()}
+        # ``FrozenDict`` is typed for the string-keyed JSON-facing metadata
+        # maps used elsewhere in core; θ cells deliberately use a typed enum
+        # pair as their key.  The cast documents that this local immutable
+        # wrapper preserves the non-string cell key rather than serializing it.
+        frozen_rows = FrozenDict(cast(Mapping[str, Any], rows_snapshot))
+        object.__setattr__(
+            self,
+            "rows",
+            cast(Mapping[tuple[StructuralAction, FailureClass], Disposition], frozen_rows),
+        )
         for cell, disposition in self.rows.items():
             self._validate_disposition(cell, disposition)
         self._validate_disposition(None, self.default)
