@@ -1028,7 +1028,14 @@ def _has_oracle_punctuation_after_source_patch(
     oracle_text: str,
     operations: Sequence[LegalOperation],
 ) -> bool:
-    """Prove a one-comma OLRC cleanup adjacent to a typed source replacement."""
+    """Prove a one-character oracle punctuation projection at a source boundary.
+
+    The source-faithful materialization may carry one comma/period that the OLRC
+    projection omits, or the projection may add that one punctuation character
+    after the typed replacement.  Either direction is admitted only when removing
+    exactly that adjacent character makes the two surfaces agree; punctuation
+    elsewhere remains an ordinary replay mismatch.
+    """
     if not before_text or not materialized or not oracle_text:
         return False
     if _norm_editorial(materialized) == _norm_editorial(oracle_text):
@@ -1054,10 +1061,25 @@ def _has_oracle_punctuation_after_source_patch(
         if replacement_start < 0:
             continue
         comma_position = replacement_start + len(replacement)
-        if materialized[comma_position : comma_position + 1] != ",":
+        materialized_punctuation = materialized[comma_position : comma_position + 1]
+        if materialized_punctuation in {",", "."}:
+            projected = (
+                materialized[:comma_position]
+                + materialized[comma_position + 1 :]
+            )
+            if _norm_editorial(projected) == _norm_editorial(oracle_text):
+                return True
+        oracle_start = oracle_text.find(replacement)
+        if oracle_start < 0:
             continue
-        projected = materialized[:comma_position] + materialized[comma_position + 1 :]
-        if _norm_editorial(projected) == _norm_editorial(oracle_text):
+        oracle_position = oracle_start + len(replacement)
+        oracle_punctuation = oracle_text[oracle_position : oracle_position + 1]
+        if oracle_punctuation not in {",", "."}:
+            continue
+        projected = (
+            oracle_text[:oracle_position] + oracle_text[oracle_position + 1 :]
+        )
+        if _norm_editorial(projected) == _norm_editorial(materialized):
             return True
     return False
 

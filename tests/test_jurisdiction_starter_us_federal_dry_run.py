@@ -9685,6 +9685,109 @@ def test_source_witnessed_boundary_comma_cleanup_is_oracle_projection(
     assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
 
 
+def test_source_witnessed_oracle_terminal_period_is_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A source patch must not invent a terminal period the oracle adds."""
+    def _htm(body: str) -> bytes:
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body>"
+            '<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 40 -->'
+            '<!-- field-start:head --><h3 class="section-head">&sect;40. Test</h3>'
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f'<p class="statutory-body">{body}</p>'
+            "<!-- field-end:statute --></body></html>"
+        ).encode("utf-8")
+
+    operation = LegalOperation(
+        op_id="PL 99-404#punctuation",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "40"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="old phrase"),
+            replacement="new phrase",
+        ),
+        source=OperationSource(statute_id="PL 99-404", enacted="2023-01-01"),
+    )
+
+    class _Report:
+        enacted = "2023-01-01"
+        instructions = ()
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    report = build_us_dry_run(
+        before_htm=_htm("The old phrase"),
+        after_htm=_htm("The new phrase."),
+        plaw_blobs={"PL 99-404": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    row = report.rows[0]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_PUNCTUATION_AFTER_SOURCE_PATCH_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.materialized_text.endswith("new phrase")
+    assert row.oracle_text.endswith("new phrase.")
+
+    # A terminal period unrelated to the replacement boundary remains a normal
+    # mismatch; the classifier must not launder arbitrary punctuation changes.
+    negative = build_us_dry_run(
+        before_htm=_htm("The old phrase remains. Later."),
+        after_htm=_htm("The new phrase remains. Later"),
+        plaw_blobs={"PL 99-404": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 23),
+    reason="USC 2014/2016 Title 23 editions not present in the canonical archive",
+)
+def test_real_title23_607_source_patch_terminal_period_is_oracle_projection() -> None:
+    # Real-corpus witness: PL 114-94 §2001(f) replaces ``this chapter`` with
+    # ``the TIFIA program``.  The source-faithful before/after body omits the
+    # terminal period, while the OLRC projection supplies one at the replacement
+    # boundary; classify that one-character oracle surface delta only.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=23, before_year=2014, after_year=2016
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=23,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["23:607"]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_PUNCTUATION_AFTER_SOURCE_PATCH_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.materialized_text.endswith("the TIFIA program")
+    assert row.oracle_text.endswith("the TIFIA program.")
+
+
 # ---------------------------------------------------------------------------
 # Section-level rekey followed by reinsertion: preserve both identities
 # ---------------------------------------------------------------------------
