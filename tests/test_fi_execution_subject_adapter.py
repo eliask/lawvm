@@ -584,6 +584,65 @@ def test_lowering_factory_carries_descendant_scope_without_late_reparse(
     assert validation.failure.value == "scope_carrier_source_text_mismatch"
 
 
+def test_lowering_reuses_exact_upstream_parse_without_second_grammar_pass(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.finland.johtolause.api import parse_clause
+    from lawvm.finland import scope
+    from lawvm.finland.scope import source_descendant_scope_parse_from_result
+
+    text = "Muutetaan 1 §:n 2 momentti seuraavasti:"
+    source = OperationSource(statute_id="1234/2020", raw_text=text)
+    target = LegalAddress(path=(("section", "1"),))
+    payload = IRNode(kind=IRNodeKind.SECTION, label="1", text="new")
+    parsed_scope = source_descendant_scope_parse_from_result(
+        parse_clause(text),
+        source_text=text,
+    )
+    legacy_scope = scope._parse_source_descendant_scope_targets(text)
+    assert (
+        parsed_scope.authority_blocked,
+        parsed_scope.matched,
+        parsed_scope.whole_section,
+        parsed_scope.unresolved,
+    ) == (
+        legacy_scope.authority_blocked,
+        legacy_scope.matched,
+        legacy_scope.whole_section,
+        legacy_scope.unresolved,
+    )
+    with pytest.raises(ValueError, match="minted by the canonical projector"):
+        dc_replace(parsed_scope, authority_blocked=not parsed_scope.authority_blocked)
+    monkeypatch.setattr(
+        "lawvm.finland.scope._parse_source_descendant_scope_targets",
+        lambda _text: pytest.fail("exact upstream parse was reparsed"),
+    )
+    op = AmendmentOp.from_lo(
+        LegalOperation(
+            op_id="op:scope:preparsed",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=target,
+            payload=payload,
+            source=source,
+        ),
+        0,
+    )[0]
+
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="1",
+        target_chapter=None,
+        source_descendant_scope_parse=parsed_scope,
+    )
+
+    carried = rop._source_descendant_scope_result
+    assert carried is not None and carried.matched is True
+
+
 def test_lowering_factory_binds_exact_homonym_section_hosts_from_real_formula() -> None:
     from lawvm.finland.johtolause import extract_legal_ops
     from lawvm.finland.scope import SourceDescendantScopeDisposition

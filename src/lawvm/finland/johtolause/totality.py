@@ -21,15 +21,17 @@ Design (mirrors the established whitelist-audit requirements):
      may additionally own child selectors inside its own witness span; generic
      surface-parser consumption never authorizes coverage.
 
-This is a pure measure-only function. It has no effect on a parse. Because it
-roughly DOUBLES per-parse cost (it re-runs the full parse on the raw tape),
-``parse_clause`` receives an explicit :class:`ParseTotalityPolicy`. The low-level
-parser defaults to ``off``; the production frontend compiler explicitly carries a
-deterministic ``sampled`` policy, while corpus characterization and CI use
-``full``. Environment variables are interpreted only by CLI adapters, never by
-this parser module. On a flagged drop the caller emits typed coverage and residual
-rows plus the compatibility ``silent_drop`` residual; the predicate itself never
-raises a parse-affecting error.
+This is a pure measure-only function. It has no effect on a parse.
+``parse_clause`` passes the exact typed operation list it has already produced, so
+the raw-tape audit does not recursively invoke a second compiler. Standalone
+``predicate`` callers still parse once with totality OFF to obtain that same typed
+waist. ``parse_clause`` receives an explicit :class:`ParseTotalityPolicy`: the
+low-level parser defaults to ``off``; the production frontend compiler explicitly
+carries a deterministic ``sampled`` policy, while corpus characterization and CI
+use ``full``. Environment variables are interpreted only by CLI adapters, never
+by this parser module. On a flagged drop the caller emits typed coverage and
+residual rows plus the compatibility ``silent_drop`` residual; the predicate
+itself never raises a parse-affecting error.
 
 ``predicate(text) -> (list[FlaggedDrop], n_ops)``. ``n_ops`` lets a corpus harness
 separate true silent-DROPs (``n_ops > 0``: an op was produced but a sibling target
@@ -57,9 +59,11 @@ import hashlib
 import re
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Sequence
 
 from lawvm.finland.johtolause.lexer import tokenize
 from lawvm.finland.johtolause.lexicon import Token
+from lawvm.finland.johtolause.types import ParsedOp
 from lawvm.finland.johtolause.scan import (
     AnnotatedStream,
     annotate_end_sentinels,
@@ -392,7 +396,10 @@ def _raw_annotations(tokens: list[Token]) -> list[RawAnnSpan]:
 
 
 def _filtered_to_raw_coverage(
-    text: str, raw_tokens: list[Token]
+    text: str,
+    raw_tokens: list[Token],
+    *,
+    parsed_ops: Sequence[ParsedOp],
 ) -> FilteredRawCoverage:
     """Compute raw coverage and the target granularity owned by produced ops.
 
@@ -400,8 +407,6 @@ def _filtered_to_raw_coverage(
     (apply_annotations output). We rebuild that stream's view->raw map so typed
     broad appendix-op witness spans can own their raw child selectors.
     """
-    from lawvm.finland.johtolause.api import parse_clause as _parse_clause
-
     # Rebuild the filtered stream + a filtered->raw position map by re-running the
     # same phase pipeline (structural_view_with_map gives the final-view map).
     cite_anns = annotate_statute_citations(raw_tokens)
@@ -429,9 +434,10 @@ def _filtered_to_raw_coverage(
     # witness-fidelity guard: a label that IS already a produced op-target but
     # whose RAW tokens are uncovered is a re-mention (provenance `niistä N §
     # sellaisina kuin ne ovat`, range-expansion witness gap), NOT a drop.
-    # Pass PARSE_TOTALITY_OFF so this inner parse never re-enters the
-    # predicate. Parse totality is an explicit typed policy, never ambient state.
-    _ops = _parse_clause(text, totality_policy=PARSE_TOTALITY_OFF).parsed_ops or []
+    # ``parse_clause`` already owns a typed operation list before it evaluates
+    # totality. Consume that exact waist instead of re-running the whole parser
+    # merely to reconstruct the same targets.
+    _ops = parsed_ops
     n_ops = len(_ops)
     appendix_owned_raw: set[int] = set()
     for op in _ops:
@@ -1064,7 +1070,10 @@ def _label_text(text: str, tokens: list[Token], lab: OperativeLabel) -> str:
     return lab.label
 
 
-def predicate(text: str) -> tuple[list[FlaggedDrop], int]:
+def _predicate_with_parsed_ops(
+    text: str,
+    parsed_ops: Sequence[ParsedOp],
+) -> tuple[list[FlaggedDrop], int]:
     """The raw-tape no-silent-drop totality predicate. Returns (flagged labels, n_ops).
 
     A label is FLAGGED (a candidate DROP) iff:
@@ -1084,7 +1093,11 @@ def predicate(text: str) -> tuple[list[FlaggedDrop], int]:
     """
     raw_tokens = tokenize(text)
     anns = _raw_annotations(raw_tokens)
-    coverage = _filtered_to_raw_coverage(text, raw_tokens)
+    coverage = _filtered_to_raw_coverage(
+        text,
+        raw_tokens,
+        parsed_ops=parsed_ops,
+    )
     labels = _scan_operative_labels(raw_tokens)
 
     flagged: list[FlaggedDrop] = []
@@ -1248,9 +1261,23 @@ def predicate(text: str) -> tuple[list[FlaggedDrop], int]:
         )
     return flagged, coverage.n_ops
 
+
+def predicate(text: str) -> tuple[list[FlaggedDrop], int]:
+    """Evaluate totality as a standalone owner, parsing the source exactly once."""
+
+    from lawvm.finland.johtolause.api import parse_clause as _parse_clause
+
+    parsed_ops = _parse_clause(
+        text,
+        totality_policy=PARSE_TOTALITY_OFF,
+    ).parsed_ops
+    return _predicate_with_parsed_ops(text, parsed_ops)
+
 def evaluate_parse_totality(
     text: str,
     policy: ParseTotalityPolicy,
+    *,
+    parsed_ops: Sequence[ParsedOp] | None = None,
 ) -> ParseTotalityEvaluation:
     """Evaluate one typed policy and conserve coverage plus residual rows.
 
@@ -1282,7 +1309,10 @@ def evaluate_parse_totality(
         )
 
     try:
-        flagged, n_ops = predicate(text)
+        if parsed_ops is None:
+            flagged, n_ops = predicate(text)
+        else:
+            flagged, n_ops = _predicate_with_parsed_ops(text, parsed_ops)
     except RuntimeError as exc:
         residual = ParseTotalityResidualRow(
             residual_kind=ParseTotalityResidualKind.CHECK_ERROR,

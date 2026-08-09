@@ -677,7 +677,11 @@ def parse_clause(
     # OFF and sampled-out clauses do not invoke the expensive second parse. FULL
     # runs the exact historical predicate. Every selected production sample emits
     # a typed coverage row; any flagged drop/error also emits a typed residual row.
-    totality_evaluation = evaluate_parse_totality(text, totality_policy)
+    totality_evaluation = evaluate_parse_totality(
+        text,
+        totality_policy,
+        parsed_ops=ops,
+    )
     for totality_residual in totality_evaluation.residuals:
         if totality_residual.residual_kind is ParseTotalityResidualKind.SILENT_DROP:
             residuals.append(

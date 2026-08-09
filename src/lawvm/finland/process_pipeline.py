@@ -1537,6 +1537,7 @@ def process_muutoslaki_resolved(
                 target_statute=ctx.id,
                 canonical_op_stage_out=canonical_stage_sink,
                 upstream_findings=frontend_normalization_findings,
+                parse_result=canonical_parse_result,
             )
         resolved = compile_result.output
         if source_group_binding_requested:
