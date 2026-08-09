@@ -152,12 +152,21 @@ def validate_execution_authorization(row: Mapping[str, Any]) -> tuple[str, ...]:
     required_proofs = row.get("required_proofs", ())
     if not isinstance(required_proofs, (list, tuple)):
         issues.append("required_proofs must be a sequence")
-    elif effect_execution_authorization is False and not required_proofs:
-        issues.append("non-authorized row must list required_proofs")
+    else:
+        if not all(isinstance(item, str) for item in required_proofs):
+            issues.append("required_proofs must contain strings")
+        if effect_execution_authorization is False and not required_proofs:
+            issues.append("non-authorized row must list required_proofs")
     forbidden_shortcuts = row.get("forbidden_shortcuts", ())
     if not isinstance(forbidden_shortcuts, (list, tuple)):
         issues.append("forbidden_shortcuts must be a sequence")
-    if not row.get("safe_default"):
+    elif not all(isinstance(item, str) for item in forbidden_shortcuts):
+        issues.append("forbidden_shortcuts must contain strings")
+    validator_status = row.get("validator_status")
+    if validator_status is not None and not isinstance(validator_status, str):
+        issues.append("validator_status must be a string")
+    safe_default = row.get("safe_default")
+    if not isinstance(safe_default, str) or not safe_default:
         issues.append("safe_default is required")
     detail = row.get("detail", {})
     if detail is not None and not isinstance(detail, Mapping):

@@ -6,7 +6,11 @@ from typing import Any, cast
 
 import pytest
 
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import (
+    ExecutionAuthorization,
+    execution_authorization_evidence_report,
+    validate_execution_authorization,
+)
 
 
 def _authorization(
@@ -46,3 +50,26 @@ def test_authorization_keeps_valid_non_granting_metadata_typed() -> None:
     assert authorization.effect_execution_authorization is False
     assert authorization.required_proofs == ("phase_local_replay_authorization",)
     assert authorization.safe_default == "block_until_phase_local_gate"
+
+
+@pytest.mark.parametrize(
+    ("field_name", "field_value", "diagnostic"),
+    (
+        ("validator_status", 1, "validator_status must be a string"),
+        ("safe_default", 1, "safe_default is required"),
+        ("required_proofs", [1], "required_proofs must contain strings"),
+        ("forbidden_shortcuts", [object()], "forbidden_shortcuts must contain strings"),
+    ),
+)
+def test_authorization_mapping_boundary_rejects_untyped_optional_fields(
+    field_name: str,
+    field_value: Any,
+    diagnostic: str,
+) -> None:
+    row = _authorization().to_dict()
+    row[field_name] = field_value
+
+    issues = validate_execution_authorization(row)
+    assert diagnostic in issues
+    with pytest.raises(ValueError, match=diagnostic):
+        execution_authorization_evidence_report(row, jurisdiction="fi")
