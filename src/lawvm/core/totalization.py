@@ -175,7 +175,9 @@ class Reject:
     code: str
 
     def __post_init__(self) -> None:
-        if not self.code:
+        if not isinstance(self.code, str):
+            raise TypeError("Reject.code must be a string")
+        if not self.code.strip():
             raise ValueError("Reject requires a non-empty rejection code")
 
 
@@ -193,7 +195,9 @@ class NoopIdempotent:
     code: str
 
     def __post_init__(self) -> None:
-        if not self.code:
+        if not isinstance(self.code, str):
+            raise TypeError("NoopIdempotent.code must be a string")
+        if not self.code.strip():
             raise ValueError("NoopIdempotent requires a non-empty code")
 
 
@@ -215,11 +219,15 @@ class Recover:
     rewritten_action: StructuralAction
 
     def __post_init__(self) -> None:
-        if not self.rule_id:
+        if not isinstance(self.rule_id, str):
+            raise TypeError("Recover.rule_id must be a string")
+        if not self.rule_id.strip():
             raise ValueError(
                 "Recover requires a non-empty recovery rule_id (a recovery must "
                 "be witnessed by a rule the WriteReceipt/adjudication cites)"
             )
+        if not isinstance(self.rewritten_action, StructuralAction):
+            raise TypeError("Recover.rewritten_action must be a StructuralAction")
 
 
 #: A θ disposition sum type: what the totalization does off-domain for one
@@ -251,13 +259,21 @@ class TotalizationTable:
     default: Disposition = Reject("totalization_default_reject")
 
     def __post_init__(self) -> None:
-        if not self.jurisdiction:
+        if not isinstance(self.jurisdiction, str):
+            raise TypeError("TotalizationTable.jurisdiction must be a string")
+        if not self.jurisdiction.strip():
             raise ValueError("TotalizationTable requires a non-empty jurisdiction tag")
+        if not isinstance(self.rows, Mapping):
+            raise TypeError("TotalizationTable.rows must be a mapping")
         # Freeze the rows mapping to an immutable snapshot.  A frozen dataclass
         # does not freeze a plain dict field: callers could otherwise mutate the
         # table after construction and silently change the declared disposition
         # used by replay/conformance checks.
-        rows_snapshot = {cell: disposition for cell, disposition in self.rows.items()}
+        rows_snapshot: dict[tuple[StructuralAction, FailureClass], Disposition] = {}
+        for cell, disposition in self.rows.items():
+            typed_cell = self._validate_cell(cell)
+            self._validate_disposition(typed_cell, disposition)
+            rows_snapshot[typed_cell] = disposition
         # ``FrozenDict`` is typed for the string-keyed JSON-facing metadata
         # maps used elsewhere in core; θ cells deliberately use a typed enum
         # pair as their key.  The cast documents that this local immutable
@@ -268,15 +284,31 @@ class TotalizationTable:
             "rows",
             cast(Mapping[tuple[StructuralAction, FailureClass], Disposition], frozen_rows),
         )
-        for cell, disposition in self.rows.items():
-            self._validate_disposition(cell, disposition)
         self._validate_disposition(None, self.default)
+
+    @staticmethod
+    def _validate_cell(cell: object) -> tuple[StructuralAction, FailureClass]:
+        if not isinstance(cell, tuple) or len(cell) != 2:
+            raise TypeError(
+                "TotalizationTable.rows keys must be (StructuralAction, FailureClass) tuples"
+            )
+        action, failure_class = cell
+        if not isinstance(action, StructuralAction):
+            raise TypeError("TotalizationTable cell action must be a StructuralAction")
+        if not isinstance(failure_class, FailureClass):
+            raise TypeError("TotalizationTable cell failure class must be a FailureClass")
+        return action, failure_class
 
     @staticmethod
     def _validate_disposition(
         cell: tuple[StructuralAction, FailureClass] | None,
         disposition: Disposition,
     ) -> None:
+        if not isinstance(disposition, (Reject, NoopIdempotent, Recover)):
+            where = "default" if cell is None else f"cell {cell!r}"
+            raise TypeError(
+                f"TotalizationTable {where} must contain a Reject, NoopIdempotent, or Recover"
+            )
         if isinstance(disposition, Recover) and not disposition.rule_id:
             where = "default" if cell is None else f"cell {cell!r}"
             raise ValueError(
@@ -292,4 +324,5 @@ class TotalizationTable:
         Returns the declared row for the cell, or ``default`` (the §2.3 strict
         default) for any unlisted cell — the table is total over the grid.
         """
-        return self.rows.get((action, failure_class), self.default)
+        cell = self._validate_cell((action, failure_class))
+        return self.rows.get(cell, self.default)

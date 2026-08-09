@@ -30,7 +30,7 @@ the declared table honest until that routing lands.
 
 from __future__ import annotations
 
-from typing import MutableMapping, cast
+from typing import Any, MutableMapping, cast
 
 import pytest
 
@@ -969,6 +969,27 @@ def test_recover_requires_non_empty_rule_id() -> None:
     """A recovery must be witnessed by a non-empty rule_id (§2.3)."""
     with pytest.raises(ValueError, match="non-empty recovery rule_id"):
         Recover(rule_id="", rewritten_action=StructuralAction.REPLACE)
+
+
+def test_totalization_carriers_reject_untyped_direct_metadata() -> None:
+    with pytest.raises(TypeError, match="Reject.code.*string"):
+        Reject(cast(Any, 1))
+    with pytest.raises(TypeError, match="NoopIdempotent.code.*string"):
+        NoopIdempotent(cast(Any, 1))
+    with pytest.raises(TypeError, match="Recover.rule_id.*string"):
+        Recover(rule_id=cast(Any, 1), rewritten_action=StructuralAction.REPLACE)
+    with pytest.raises(TypeError, match="Recover.rewritten_action.*StructuralAction"):
+        Recover(rule_id="rule", rewritten_action=cast(Any, "replace"))
+    with pytest.raises(TypeError, match="TotalizationTable.jurisdiction.*string"):
+        TotalizationTable(jurisdiction=cast(Any, 1), rows={})
+    with pytest.raises(TypeError, match="cell action.*StructuralAction"):
+        TotalizationTable(
+            jurisdiction="x",
+            rows={(cast(Any, "replace"), FailureClass.TARGET_ABSENT): Reject("x")},
+        )
+    table = TotalizationTable(jurisdiction="x", rows={})
+    with pytest.raises(TypeError, match="cell action.*StructuralAction"):
+        table.lookup(cast(Any, "replace"), FailureClass.TARGET_ABSENT)
 
 
 def test_table_construction_rejects_empty_recovery_rule_id() -> None:
