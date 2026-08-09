@@ -7462,11 +7462,42 @@ def build_us_dry_run(
                     oracle_changed=oracle_changed_here,
                 )
             )
+        elif _heading_projection_matches(
+            materialized,
+            oracle_text,
+            tuple(
+                projection
+                for projection in heading_projections
+                if projection.section_key == section_key
+            ),
+        ):
+            # A typed heading-only source finding explains the exact remaining
+            # delta. The body-text waist intentionally held that operation out;
+            # classify the capability gap as missing_source and preserve every
+            # source-faithful body edit rather than inventing a heading mutation.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_HEADING_NOT_SECTION_REPRESENTABLE_RULE_ID,
+                    disposition=DISPOSITION_MISSING_SOURCE,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
         elif oracle_editorial_finding is not None:
-            # The annual-edition note explicitly records that the substitution
-            # was projected into multiple structural locations to reflect
-            # Congress's probable intent.  Preserve the source operation and
-            # classify this exact comparison gap on the oracle side.
+            # A probable-intent note is an oracle-side explanation only when no
+            # exact typed heading projection already accounts for the remaining
+            # delta.  Keep the narrower source-owned capability gap authoritative
+            # over the broader editorial note; do not let a note hide a held-out
+            # heading operation.
             oracle_editorial_findings.append(oracle_editorial_finding)
             rows.append(
                 USDryRunSectionRow(
@@ -7489,7 +7520,9 @@ def build_us_dry_run(
             # The residual vanishes once the OLRC quote-stripping/spacing editorial
             # projection is applied: our materialization is faithful to the enacted
             # instruction; the gap is on the oracle's editorial side. Disposition
-            # oracle_suspect (generalized F1). We do NOT repair our text to match.
+            # oracle_suspect (generalized F1). Typed heading projections are tested
+            # first, so this broad class cannot hide a known capability gap. We do
+            # NOT repair our text to match.
             rows.append(
                 USDryRunSectionRow(
                     op_id=row_op_id,
@@ -7499,36 +7532,6 @@ def build_us_dry_run(
                     row_status=USDryRunRowStatus.RESIDUAL,
                     rule_id=US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID,
                     disposition=DISPOSITION_ORACLE_SUSPECT,
-                    match_text=row_match,
-                    replacement=row_replacement,
-                    before_text=before_text,
-                    materialized_text=materialized,
-                    oracle_text=oracle_text,
-                    oracle_changed=oracle_changed_here,
-                )
-            )
-        elif _heading_projection_matches(
-            materialized,
-            oracle_text,
-            tuple(
-                projection
-                for projection in heading_projections
-                if projection.section_key == section_key
-            ),
-        ):
-            # A typed heading-only source finding explains the exact remaining
-            # delta.  The body-text waist intentionally held that operation out;
-            # classify the capability gap as missing_source and preserve every
-            # source-faithful body edit rather than inventing a heading mutation.
-            rows.append(
-                USDryRunSectionRow(
-                    op_id=row_op_id,
-                    action=row_action,
-                    target_address=target_address,
-                    section_key=section_key,
-                    row_status=USDryRunRowStatus.RESIDUAL,
-                    rule_id=US_DRY_RUN_RESIDUAL_HEADING_NOT_SECTION_REPRESENTABLE_RULE_ID,
-                    disposition=DISPOSITION_MISSING_SOURCE,
                     match_text=row_match,
                     replacement=row_replacement,
                     before_text=before_text,

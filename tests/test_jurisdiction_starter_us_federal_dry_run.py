@@ -117,7 +117,9 @@ from lawvm.us_federal.dry_run import (
     USDryRunTextAnchorRecovery,
     USDryRunIdempotentTextInsertObservation,
     USDryRunInsertAfterUnlabeledTailObservation,
+    USDryRunHeadingProjection,
     USDryRunWindowError,
+    _heading_projection_matches,
     _has_source_truncated_clause_payload,
     _index_node_text,
     _locate_subsection_text,
@@ -9771,6 +9773,29 @@ def test_source_truncated_clause_payload_is_detected() -> None:
         "(B) does not include—(i) any member (ii) any debtor."
     )
     assert _has_source_truncated_clause_payload(complete, short_oracle) is False
+
+
+def test_typed_heading_projection_is_exact_and_not_a_generic_text_fallback() -> None:
+    projection = USDryRunHeadingProjection(
+        section_key="99:40",
+        source_instruction_id="synthetic-heading",
+        source_rule_id=HEADING_REPLACE_FINDING_RULE_ID,
+        old_text="Old Heading",
+        new_text="New Heading",
+        raw_text='replace “Old Heading” with “New Heading”',
+    )
+    materialized = "(a) Old Heading.—The body remains source-faithful."
+    oracle = "(a) New Heading.—The body remains source-faithful."
+
+    # The typed substitution proves the held-out capability gap exactly.
+    assert _heading_projection_matches(materialized, oracle, (projection,))
+    # A nearby body change is not explained by the heading witness; generic
+    # editorial normalization must not turn it into a heading residual.
+    assert not _heading_projection_matches(
+        materialized,
+        "(a) New Heading.—A different body.",
+        (projection,),
+    )
 
 
 def test_quoted_block_insert_residual_is_typed_oracle_suspect_not_lawvm_wrong(
