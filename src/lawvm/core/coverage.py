@@ -123,10 +123,22 @@ class CoverageUnit:
     tags: FrozenSet[str] = frozenset()
 
     def __post_init__(self) -> None:
-        if not self.unit_id:
+        if not isinstance(self.unit_id, str):
+            raise TypeError("CoverageUnit.unit_id must be a string")
+        if not self.unit_id.strip():
             raise ValueError("CoverageUnit.unit_id must be non-empty")
-        if not self.kind:
+        if not isinstance(self.kind, str):
+            raise TypeError("CoverageUnit.kind must be a string")
+        if not self.kind.strip():
             raise ValueError("CoverageUnit.kind must be non-empty")
+        if self.observed_label is not None and not isinstance(
+            self.observed_label, str
+        ):
+            raise TypeError("CoverageUnit.observed_label must be a string or None")
+        if self.parent_label is not None and not isinstance(self.parent_label, str):
+            raise TypeError("CoverageUnit.parent_label must be a string or None")
+        if isinstance(self.tags, str):
+            raise TypeError("CoverageUnit.tags must be an iterable of strings")
         tags = frozenset(self.tags)
         if not all(isinstance(tag, str) for tag in tags):
             raise ValueError("CoverageUnit.tags must contain strings")

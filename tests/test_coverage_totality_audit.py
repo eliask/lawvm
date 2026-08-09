@@ -25,7 +25,9 @@ anti-drift checks in ``tests/test_finding_registry.py`` cover the wire binding).
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional, cast
+
+import pytest
 
 from lawvm.core.coverage import (
     CoverageClaim,
@@ -77,6 +79,42 @@ def _op(op_id: str = "o1") -> LegalOperation:
 def _reject_none(_unit: CoverageUnit) -> Optional[CoverageDisposition]:
     """A strict classifier that refuses to place any unit (always unclassified)."""
     return None
+
+
+def test_coverage_unit_rejects_untyped_identity_labels_and_tags() -> None:
+    with pytest.raises(TypeError, match="unit_id"):
+        CoverageUnit(
+            unit_id=cast(Any, 42),
+            kind="section",
+            observed_label="1",
+            parent_label=None,
+            payload_ref=None,
+        )
+    with pytest.raises(TypeError, match="observed_label"):
+        CoverageUnit(
+            unit_id="section_1",
+            kind="section",
+            observed_label=cast(Any, 1),
+            parent_label=None,
+            payload_ref=None,
+        )
+    with pytest.raises(TypeError, match="tags"):
+        CoverageUnit(
+            unit_id="section_1",
+            kind="section",
+            observed_label="1",
+            parent_label=None,
+            payload_ref=None,
+            tags=cast(Any, "nonoperative"),
+        )
+    with pytest.raises(ValueError, match="kind"):
+        CoverageUnit(
+            unit_id="section_1",
+            kind=" ",
+            observed_label="1",
+            parent_label=None,
+            payload_ref=None,
+        )
 
 
 # --- covered -----------------------------------------------------------------
