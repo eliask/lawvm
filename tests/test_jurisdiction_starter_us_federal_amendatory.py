@@ -3091,6 +3091,45 @@ def test_structural_strike_insert_range_replaces_each_named_payload_member():
     ]
 
 
+def test_strike_insert_paragraph_with_redesignated_qualifier_targets_named_child():
+    # PL 117-58 §12001(i)(1)(C) strikes paragraph (6) ``as so redesignated``
+    # and supplies its replacement.  The qualifier is lineage context, not a
+    # reason to replace the enclosing subsection (a).
+    body = (
+        '<section identifier="/us/pl/117/58/dA/tII/s12001/i/1/C"><num value="C">'
+        '(C) </num><content><ref href="/us/usc/t23/s608/a">Section 608(a) of title 23, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="delete">striking</amendingAction> paragraph (6) '
+        '(as so redesignated) and <amendingAction type="insert">inserting</amendingAction> '
+        'the following:<quotedContent><paragraph><num value="6">“(6) </num>'
+        '<content>Administrative costs are limited to $10,000,000.</content>'
+        '</paragraph></quotedContent>.</content></section>'
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(
+            _synthetic_plaw_with_title(
+                "To amend title 23, United States Code, and for other purposes.", body
+            ),
+            proof_title="23",
+        )
+    )
+    assert instr.action == "strike_insert"
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT
+    op = instr.operation
+    assert op is not None
+    assert op.action is StructuralAction.REPLACE
+    assert op.target == LegalAddress(
+        path=(
+            ("title", "23"),
+            ("section", "608"),
+            ("subsection", "a"),
+            ("paragraph", "6"),
+        )
+    )
+    assert op.payload is not None
+    assert "(6) Administrative costs" in op.payload.text
+
+
 def test_structural_strike_insert_range_missing_payload_member_stays_held_out():
     # A malformed/flattened block must not fall back to replacing the enclosing
     # subsection.  The typed payload residual keeps the source lane visible.

@@ -50,6 +50,7 @@ from lawvm.us_federal.amendatory import (
     RULE_RELATIVE_SIBLING_TITLE_SCOPE,
     RULE_REPEAL_SECTION_NUMBER,
     RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING,
+    RULE_STRIKE_INSERT,
     RULE_STRIKE_INSERT_CONTEXTUAL,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
     SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
@@ -2470,6 +2471,68 @@ def test_real_title18_2243_adding_after_subsection_replays_before_redesignated_s
     state_of_mind = row.materialized_text.index("(e) State of Mind Proof Requirement")
     assert inserted < defenses < state_of_mind
     assert row.materialized_text == row.oracle_text
+
+
+def test_real_title23_608_redesignated_paragraph_replacement_preserves_siblings() -> None:
+    # Real-corpus witness: PL 117-58 §12001(i)(1)(C) says ``striking paragraph
+    # (6) (as so redesignated)``.  The qualifier must not widen a paragraph
+    # replacement into a whole-subsection replacement; the surrounding funding
+    # paragraphs and the newly inserted paragraph (4) must survive.
+    if not _usc_editions_present((2020, 2022), 23):
+        pytest.skip(
+            "USC 2020/2022 Title 23 editions not present in the canonical archive"
+        )
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        pl11758 = read_plaw_locator(archive, plaw_locator(117, 58))
+        locators = derive_window_law_locators(
+            archive, title=23, before_year=2020, after_year=2022
+        )
+        assert pl11758 is not None
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=23,
+            before_year=2020,
+            after_year=2022,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    lowered = lower_plaw_amendatory(
+        pl11758,
+        statute_id="PL 117-58",
+        enacted="2021-11-15",
+        proof_title="23",
+    )
+    replacement = next(
+        instruction
+        for instruction in lowered.instructions
+        if instruction.instruction_id.endswith("/s12001/i/1/C")
+    )
+    assert replacement.action == "strike_insert"
+    assert replacement.witness_rule_id == RULE_STRIKE_INSERT
+    assert replacement.operation is not None
+    assert str(replacement.operation.target) == (
+        "title:23/section:608/subsection:a/paragraph:6"
+    )
+
+    row = {item.section_key: item for item in report.rows}["23:608"]
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "(1) Spending and borrowing authority" in row.materialized_text
+    assert "(4) Limitation for certain projects" in row.materialized_text
+    assert "(6) Administrative costs" in row.materialized_text
 
 
 def test_real_title23_section102_structural_payload_phrase_swap_agrees_when_archive_present() -> None:
@@ -7853,6 +7916,93 @@ def test_insert_node_after_subsection_binds_repeated_flush_tail_to_anchor() -> N
     second_tail_at = materialized.index("or attempts to do so.", first_tail_at + 1)
     following_at = materialized.index("(d) Following subsection.")
     assert first_tail_at < second_tail_at < inserted_at < following_at
+
+
+def test_same_wave_paragraph_renumber_insert_replace_preserves_section_siblings() -> None:
+    # Synthetic replay witness for PL 117-58 §12001(i)(1): paragraphs (4)/(5)
+    # move to (5)/(6), a new (4) is inserted, and the now-(6) paragraph is
+    # replaced.  The qualifier-aware lowerer must keep all three operations on
+    # their child nodes, never replace subsection (a) with the final payload.
+    paragraphs = (
+        UscStatutoryParagraph(0, "statutory-body", "(a) Funding.—"),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(1) First."),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(2) Second."),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(3) Third."),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(4) Availability."),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(5) Old administrative costs."),
+        UscStatutoryParagraph(0, "statutory-body", "(b) Contract Authority.—"),
+    )
+    section = UscSection(
+        title=23,
+        section="608-synthetic-chain",
+        heading="",
+        address=LegalAddress(
+            path=(("title", "23"), ("section", "608-synthetic-chain"))
+        ),
+        statutory_text=" ".join(p.text for p in paragraphs),
+        source_credit_raw="",
+        repealed=False,
+        paragraphs=paragraphs,
+    )
+    plaw = (
+        '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm"><meta><congress>117</congress>'
+        '<docNumber>902</docNumber><approvedDate>2021-11-15</approvedDate></meta><main>'
+        '<section identifier="/us/pl/117/902/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t23/s608/a">Section 608(a) of title 23, United '
+        'States Code</ref>, <amendingAction type="redesignate">redesignating</amendingAction> '
+        'paragraphs (4) and (5) as paragraphs (5) and (6), respectively;</content></section>'
+        '<section identifier="/us/pl/117/902/s2"><num value="2">SEC. 2. </num>'
+        '<content><ref href="/us/usc/t23/s608/a">Section 608(a) of title 23, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="insert">inserting</amendingAction> after paragraph (3) '
+        'the following:<quotedContent><paragraph><num value="4">(4) </num>'
+        '<content>Limitation for certain projects.</content></paragraph></quotedContent>;</content>'
+        '</section>'
+        '<section identifier="/us/pl/117/902/s3"><num value="3">SEC. 3. </num>'
+        '<content><ref href="/us/usc/t23/s608/a">Section 608(a) of title 23, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> paragraph (6) '
+        '(as so redesignated) and <amendingAction type="insert">inserting</amendingAction> '
+        'the following:<quotedContent><paragraph><num value="6">(6) </num>'
+        '<content>New administrative costs.</content></paragraph></quotedContent>.</content>'
+        '</section></main></lawDoc>'
+    ).encode("utf-8")
+    lowered = lower_plaw_amendatory(plaw, statute_id="PL 117-902", proof_title="23")
+    operations = lowered.operations()
+    assert [operation.action for operation in operations] == [
+        StructuralAction.RENUMBER,
+        StructuralAction.RENUMBER,
+        StructuralAction.INSERT,
+        StructuralAction.REPLACE,
+    ]
+    assert str(operations[-1].target) == (
+        "title:23/section:608/subsection:a/paragraph:6"
+    )
+    node_overrides = {
+        _subsection_segments(node.address): node.text
+        for node in split_statutory_subsections(section)[0]
+    }
+    running = section.statutory_text
+    for operation in operations:
+        outcome = _materialize_one(
+            operation,
+            running,
+            before_section=section,
+            node_overrides=node_overrides,
+        )
+        assert not isinstance(outcome, USDryRunRefusal), outcome
+        running, signal_rule_id, disposition = outcome
+        assert signal_rule_id == ""
+        assert disposition == ""
+    assert "(1) First." in running
+    assert "(3) Third." in running
+    assert "(4) Limitation for certain projects." in running
+    assert "(6) New administrative costs." in running
+    assert "(5) Old administrative costs." not in running
+    assert "(b) Contract Authority.—" in running
+    assert running.index("(3) Third.") < running.index(
+        "(4) Limitation for certain projects."
+    ) < running.index("(5) Availability.")
 
 
 def test_insert_node_before_a_paragraph_prepends_payload_and_preserves_anchor_state() -> None:

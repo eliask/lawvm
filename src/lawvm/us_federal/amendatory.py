@@ -5295,7 +5295,13 @@ _STRIKE_UNIT_INSERT_NODE_RE = re.compile(
 # and not a flat phrase swap.
 _STRIKE_INSERT_UNIT_RE = re.compile(
     rf"striking\s+(?P<kind>{_KIND_WORDS})\s+\((?P<label>[0-9A-Za-z]+)\)"
-    r"(?:\s*\([0-9A-Za-z]+\))*\s+and\s+inserting\s+the\s+following"
+    r"(?:\s*\([0-9A-Za-z]+\))*"
+    # A redesignation qualifier can sit between the struck label and the
+    # compound connector (``paragraph (6) (as so redesignated) and inserting``).
+    # It is lineage context, not a second address segment; admit this exact
+    # witnessed phrase so the typed structural target remains paragraph (6).
+    r"(?:\s*\(as\s+so\s+redesignated\))*"
+    r"\s+and\s+inserting\s+the\s+following"
     # Block the compound "inserting the following new subparagraph(s) ..." form that
     # the rule above holds out as a node-restructure.
     rf"(?!\s+new\s+(?:{_KIND_WORDS})s?\b)",
