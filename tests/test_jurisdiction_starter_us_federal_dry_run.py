@@ -121,6 +121,8 @@ from lawvm.us_federal.dry_run import (
     USDryRunWindowError,
     _heading_projection_matches,
     _has_source_truncated_clause_payload,
+    _has_source_truncated_section_insert_payload,
+    _has_source_truncated_headingless_subsection_payload,
     _index_node_text,
     _locate_subsection_text,
     _locate_subsection_text_resolved,
@@ -4371,6 +4373,45 @@ def test_real_title10_usc_reference_rekeys_are_oracle_projections() -> None:
     assert section2409.disposition == DISPOSITION_ORACLE_SUSPECT
     assert "50 U.S.C. 401a(4)" in section2409.materialized_text
     assert "50 U.S.C. 3003(4)" in section2409.oracle_text
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_2926_catchline_only_insert_is_source_truncated() -> None:
+    # Real-corpus witness: PL 113-291 §901(g)(1)(A) carries only the §2926
+    # catchline in its typed whole-section INSERT.  The 2014 Code supplies the
+    # statutory body, so the residual must stay on the source/oracle surface
+    # instead of treating the catchline-only materialization as a replay failure.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:2926"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_SOURCE_TRUNCATED_PAYLOAD_RULE_ID
+    assert row.before_text == ""
+    assert row.materialized_text == "§ 2926. Operational energy activities"
+    assert row.oracle_text.startswith("(a) Alternative Fuel Activities.—")
+    assert "/us/pl/113/291/dA/tIX/stA/s901/g/1/A" in row.op_id
 
 
 @pytest.mark.skipif(
@@ -9528,6 +9569,65 @@ def test_renumber_chain_preserves_an_occupied_source_destination() -> None:
     ]
 
 
+def test_run_in_renumber_stays_pending_when_destination_is_occupied() -> None:
+    # A flattened annual-edition span can expose the parent marker and child
+    # marker together (``(a)(4)``).  Relabelling that full run into an occupied
+    # destination changes the rendered surface but cannot complete the address
+    # migration until the incumbent moves; the production lane must therefore
+    # emit only ``pending`` (not a misleading ``materialized`` state as well).
+    section = synthetic_usc_section(
+        title=11,
+        section="9997",
+        text="(a)(4) source four. (a)(5) incumbent five.",
+    )
+    nodes, findings = split_statutory_subsections(section)
+    assert not findings
+    node_overrides = {
+        _subsection_segments(node.address): node.text for node in nodes
+    }
+    pending_rekeys = []
+    migration_observations = []
+    operation = LegalOperation(
+        op_id="run-in-4-to-5",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=LegalAddress(
+            path=(
+                ("title", "11"),
+                ("section", "9997"),
+                ("subsection", "a"),
+                ("paragraph", "4"),
+            )
+        ),
+        destination=LegalAddress(
+            path=(
+                ("title", "11"),
+                ("section", "9997"),
+                ("subsection", "a"),
+                ("paragraph", "5"),
+            )
+        ),
+    )
+    outcome = _materialize_one(
+        operation,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=node_overrides,
+        pending_rekeys=pending_rekeys,
+        migration_observations=migration_observations,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    running, signal, disposition = outcome
+    assert signal == ""
+    assert disposition == ""
+    assert "(a)(5) source four." in running
+    assert "(a)(5) incumbent five." in running
+    assert len(pending_rekeys) == 1
+    assert [observation.state for observation in migration_observations] == [
+        "pending"
+    ]
+
+
 def test_index_node_text_indexes_run_in_heads() -> None:
     # A synthetic payload can carry a run-in head like ``(B)(i) ...; and (ii)(I)``,
     # where the child marker follows the parent's closing parenthesis with no space.
@@ -9773,6 +9873,114 @@ def test_source_truncated_clause_payload_is_detected() -> None:
         "(B) does not include—(i) any member (ii) any debtor."
     )
     assert _has_source_truncated_clause_payload(complete, short_oracle) is False
+
+
+def test_source_truncated_section_insert_requires_typed_catchline_witness() -> None:
+    operation = LegalOperation(
+        op_id="synthetic-section-insert",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("title", "99"), ("section", "40"))),
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="40",
+            text="§ 40. Catchline-only source section",
+        ),
+        source=OperationSource(
+            statute_id="PL 99-1",
+            enacted="2024-01-01",
+            raw_text=(
+                '(A) by adding at the end the following new section:“§ 40. '
+                'Catchline-only source section” ;'
+            ),
+        ),
+    )
+    oracle = "(a) Full statutory body. " + ("The omitted source body continues. " * 8)
+    payload = operation.payload
+    source = operation.source
+    assert payload is not None
+    assert source is not None
+    assert _has_source_truncated_section_insert_payload(
+        before_text="",
+        materialized=payload.text,
+        oracle=oracle,
+        operations=(operation,),
+    )
+
+    # A source witness that actually carries a nested statutory unit is not
+    # catchline-only, even if the materializer is currently shorter than the
+    # after-edition oracle.
+    body_operation = replace(
+        operation,
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="40",
+            text="§ 40. Catchline-only source section“(a) Complete body.",
+        ),
+        source=replace(
+            source,
+            raw_text=(
+                '(A) by adding at the end the following new section:“§ 40. '
+                'Catchline-only source section“(a) Complete body.” ;'
+            ),
+        ),
+    )
+    body_payload = body_operation.payload
+    assert body_payload is not None
+    assert not _has_source_truncated_section_insert_payload(
+        before_text="",
+        materialized=body_payload.text,
+        oracle=oracle,
+        operations=(body_operation,),
+    )
+
+
+def test_source_truncated_headingless_subsection_payload_requires_body_witness() -> None:
+    body = "The Assistant Secretary shall maintain the strategy and submit a report."
+    operation = LegalOperation(
+        op_id="synthetic-headingless-subsection",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(
+                ("title", "99"),
+                ("section", "40"),
+                ("subsection", "e"),
+            )
+        ),
+        payload=IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label="e",
+            text=f"(e) (1) {body}",
+        ),
+        source=OperationSource(
+            statute_id="PL 99-2",
+            enacted="2024-01-01",
+            raw_text=f'(c) subsection (e) is amended to read as follows:“(1) {body}” ;',
+        ),
+    )
+    materialized = f"(e) (1) {body}"
+    oracle = f"(e) Operational Energy Strategy.—(1) {body}"
+    assert _has_source_truncated_headingless_subsection_payload(
+        materialized=materialized,
+        oracle=oracle,
+        operations=(operation,),
+    )
+    # A heading-bearing payload is not source-truncated, even against the same
+    # oracle body; the typed source carrier already owns that heading.
+    heading_operation = replace(
+        operation,
+        payload=IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label="e",
+            text=f"(e) Existing Heading.—(1) {body}",
+        ),
+    )
+    assert not _has_source_truncated_headingless_subsection_payload(
+        materialized=materialized,
+        oracle=oracle,
+        operations=(heading_operation,),
+    )
 
 
 def test_typed_heading_projection_is_exact_and_not_a_generic_text_fallback() -> None:

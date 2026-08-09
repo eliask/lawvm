@@ -1499,6 +1499,13 @@ def _source_tree_gap_rule_for_address(
 _SOURCE_TRUNCATED_CLAUSE_RE = re.compile(
     r"(?P<intro>[—–:])\s*\((?P<label>[a-z]+)\)\s*(?P<body>(?:[^\s()]+\s*){1,3})"
 )
+_STATUTORY_BODY_UNIT_RE = re.compile(r"^\s*\([A-Za-z0-9]+(?:[)\.])")
+_SOURCE_BODY_MARKER_RE = re.compile(r"[\"“]\s*\([A-Za-z0-9]+(?:[)\.])")
+_HEADINGLESS_SUBSECTION_PAYLOAD_RE = re.compile(
+    r"^\s*(?P<parent>\([A-Za-z0-9]+\))\s*"
+    r"(?P<child>\([A-Za-z0-9]+\))\s+(?P<body>.+)$",
+    re.DOTALL,
+)
 
 
 def _has_source_truncated_clause_payload(materialized: str, oracle: str) -> bool:
@@ -1539,6 +1546,143 @@ def _has_source_truncated_clause_payload(materialized: str, oracle: str) -> bool
                 ):
                     return True
     return False
+
+
+def _has_source_truncated_section_insert_payload(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle: str,
+    operations: Sequence[LegalOperation],
+) -> bool:
+    """Detect a typed whole-section INSERT whose source ends at its catchline.
+
+    A small number of USLM amendments introduce a new USC section but the source
+    clause carries only the section catchline: the typed payload has no structural
+    child and the source witness ends after ``§ <num>. <heading>``.  When the
+    after-edition has a substantial statutory body, that mismatch belongs to the
+    source/oracle surface.  This is deliberately an evidence-only classifier: it
+    does not synthesize the missing body or grant replay authority.
+
+    The operation and raw-source witnesses are required so an oracle body cannot,
+    by itself, turn an ordinary failed INSERT into an ``oracle_suspect`` residual.
+    Requiring exactly one active section INSERT and an empty before body keeps the
+    rule conservative around compound same-window compositions.
+    """
+    if before_text.strip() or len(operations) != 1:
+        return False
+    operation = operations[0]
+    if operation.action is not StructuralAction.INSERT:
+        return False
+    target_path = operation.target.path
+    if (
+        len(target_path) != 2
+        or target_path[0][0] != "title"
+        or target_path[1][0] != "section"
+    ):
+        return False
+    payload = operation.payload
+    if payload is None or not payload.text or payload.children:
+        return False
+    if _SOURCE_BODY_MARKER_RE.search(payload.text) is not None:
+        return False
+    payload_section = _insert_payload_catchline_section_number(payload.text)
+    if payload_section is None or not US_LABEL_ALGEBRA.collides(
+        US_LABEL_ALGEBRA.parse(payload_section),
+        (US_LABEL_ALGEBRA.parse(target_path[1][1]),),
+    ):
+        return False
+    # The materialized section must still be the catchline-only payload.  A
+    # later body-bearing operation would make this rule inapplicable rather than
+    # laundering that composition failure into a source residual.
+    if len(materialized.strip()) > len(payload.text.strip()) + 16:
+        return False
+    if _STATUTORY_BODY_UNIT_RE.match(materialized) is not None:
+        return False
+    source = operation.source
+    if source is None or not source.raw_text:
+        return False
+    payload_start = source.raw_text.find(payload.text)
+    if payload_start < 0:
+        return False
+    source_tail = source.raw_text[payload_start + len(payload.text) :]
+    if _SOURCE_BODY_MARKER_RE.search(source_tail) is not None:
+        return False
+    # A body-shaped oracle with enough continuation is required; a short heading
+    # or formatting-only difference is not a source-truncated section payload.
+    return (
+        len(oracle.strip()) >= 128
+        and _STATUTORY_BODY_UNIT_RE.match(oracle) is not None
+    )
+
+
+def _has_source_truncated_headingless_subsection_payload(
+    *,
+    materialized: str,
+    oracle: str,
+    operations: Sequence[LegalOperation],
+) -> bool:
+    """Detect a source-owned subsection replacement that omits its catchline.
+
+    A source ``amended to read as follows`` payload can begin with the parent
+    marker immediately followed by its first child marker (``(e) (1) ...``), while
+    the consolidated oracle retains a heading between them (``(e) Heading.—(1)``).
+    Admit this residual only when a typed subsection ``REPLACE`` carries that
+    headingless payload, its raw clause has the quoted body marker, the payload's
+    body is present in our materialization, and the oracle has the same body after
+    the inserted heading.  This is comparison evidence, never a heading repair.
+    """
+    materialized_norm = _norm_editorial(materialized)
+    for operation in operations:
+        if operation.action is not StructuralAction.REPLACE:
+            continue
+        target_path = operation.target.path
+        if (
+            len(target_path) != 3
+            or target_path[0][0] != "title"
+            or target_path[1][0] != "section"
+            or target_path[2][0] != "subsection"
+        ):
+            continue
+        payload = operation.payload
+        source = operation.source
+        if (
+            payload is None
+            or not payload.text
+            or payload.children
+            or source is None
+            or not source.raw_text
+            or "amended to read as follows" not in source.raw_text.casefold()
+            or _SOURCE_BODY_MARKER_RE.search(source.raw_text) is None
+        ):
+            continue
+        match = _HEADINGLESS_SUBSECTION_PAYLOAD_RE.match(payload.text)
+        if match is None or match.group("parent")[1:-1].casefold() != target_path[2][1].casefold():
+            continue
+        source_body = match.group("body").strip()
+        if len(source_body) < 40:
+            continue
+        body_probe = source_body[:160]
+        payload_norm = _norm_editorial(payload.text)
+        if payload_norm not in materialized_norm:
+            continue
+        parent = re.escape(match.group("parent"))
+        child = re.escape(match.group("child"))
+        for oracle_parent in re.finditer(rf"(?<!\w){parent}\s+", oracle):
+            remainder = oracle[oracle_parent.end() :]
+            oracle_child = re.search(rf"(?<!\w){child}\s+", remainder)
+            if oracle_child is None or oracle_child.start() == 0:
+                continue
+            heading = remainder[: oracle_child.start()].strip()
+            if "—" not in heading and not re.search(r"[.-]\s*$", heading):
+                continue
+            oracle_body = remainder[oracle_child.end() :]
+            if _norm_editorial(oracle_body[: len(body_probe) + 20]).startswith(
+                _norm_editorial(body_probe)
+            ):
+                return True
+    return False
+
 
 def _locate_subsection_text(
     section: UscSection | None, address: LegalAddress
@@ -6469,16 +6613,7 @@ def _materialize_one(
         else:
             new_node_text, full_run_projection = projected
         materialized = before_text.replace(node_text, new_node_text, 1)
-        if full_run_projection and migration_observations is not None:
-            migration_observations.append(
-                USDryRunMigrationObservation(
-                    op_id=op_id,
-                    from_address=str(operation.target),
-                    to_address=str(operation.destination),
-                    state="materialized",
-                    rule_id=US_DRY_RUN_RENUMBER_RUN_IN_MARKER_PROJECTION_RULE_ID,
-                )
-            )
+        destination_occupied = False
         if node_overrides is not None:
             # Keep the live source-tree index in step with the relabelled text.
             # When a later operation names an absent destination, rekey the whole
@@ -6508,6 +6643,25 @@ def _materialize_one(
                 and not _subsection_segments_prefix(key, target_index_segments)
                 for key in node_overrides
             )
+            # A full run-in marker projection is a materialized migration only
+            # when its destination is free. If the destination is occupied, the
+            # source identity is still pending; emitting both states for the same
+            # operation would falsely report a completed canonical rekey before
+            # the incumbent moves.
+            if (
+                full_run_projection
+                and not destination_occupied
+                and migration_observations is not None
+            ):
+                migration_observations.append(
+                    USDryRunMigrationObservation(
+                        op_id=op_id,
+                        from_address=str(operation.target),
+                        to_address=str(operation.destination),
+                        state="materialized",
+                        rule_id=US_DRY_RUN_RENUMBER_RUN_IN_MARKER_PROJECTION_RULE_ID,
+                    )
+                )
             if destination_occupied and pending_rekeys is not None:
                 # The relabelled source is physically present in ``materialized``
                 # but cannot yet be indexed at its destination because the
@@ -6564,6 +6718,16 @@ def _materialize_one(
                     running=materialized,
                     observations=migration_observations,
                 )
+        elif full_run_projection and migration_observations is not None:
+            migration_observations.append(
+                USDryRunMigrationObservation(
+                    op_id=op_id,
+                    from_address=str(operation.target),
+                    to_address=str(operation.destination),
+                    state="materialized",
+                    rule_id=US_DRY_RUN_RENUMBER_RUN_IN_MARKER_PROJECTION_RULE_ID,
+                )
+            )
         return (materialized, "", "")
 
     # REPEAL / RENUMBER / HEADING_* are structural at the section level: a section
@@ -7540,11 +7704,22 @@ def build_us_dry_run(
                     oracle_changed=oracle_changed_here,
                 )
             )
-        elif _has_source_truncated_clause_payload(materialized, oracle_text):
-            # The source XML supplied a truncated structural redesignation payload
-            # (e.g., a clause introduced as "(i) any member"); our materialization
-            # faithfully reproduces that source, while the oracle shows the completed
-            # clause body.  The gap is on the source/oracle surface, not the lowering.
+        elif _has_source_truncated_section_insert_payload(
+            before_text=before_text,
+            materialized=materialized,
+            oracle=oracle_text,
+            operations=operations,
+        ) or _has_source_truncated_headingless_subsection_payload(
+            materialized=materialized,
+            oracle=oracle_text,
+            operations=operations,
+        ) or _has_source_truncated_clause_payload(materialized, oracle_text):
+            # The source XML supplied either a catchline-only whole-section INSERT,
+            # a headingless subsection replacement, or a truncated structural
+            # clause (e.g. "(i) any member"); our materialization faithfully
+            # reproduces that source, while the oracle shows the completed body.
+            # The gap is on the source/oracle surface, not the lowering, and no
+            # body is synthesized here.
             rows.append(
                 USDryRunSectionRow(
                     op_id=row_op_id,
