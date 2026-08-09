@@ -289,6 +289,8 @@ def test_uk_apply_seam_matches_conserved_wrapper_statute_and_lo_ops() -> None:
             f"{name}: lo_ops_out diverged between bare fold and conserved wrapper"
         )
         fr = conserved.filter_result
+        assert conserved.conservation_report.is_conserved
+        assert conserved.conservation_report.input_count == len(ops)
         assert len(fr.accepted_items) + len(fr.rejected_items) == len(ops), (
             f"{name}: conserved partition is not total"
         )
@@ -338,6 +340,8 @@ def test_uk_apply_seam_conserved_tolerates_duplicate_op_ids() -> None:
     #     (both "dup" legs + the "skipdup" REPLACE) + 1 apply-skipped (the
     #     "skipdup" unresolved REPEAL).
     fr = conserved.filter_result
+    assert conserved.conservation_report.is_conserved
+    assert conserved.conservation_report.input_count == len(ops)
     assert len(fr.accepted_items) + len(fr.rejected_items) == len(ops)
     from collections import Counter as _Counter
 

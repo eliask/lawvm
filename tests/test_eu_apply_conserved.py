@@ -79,6 +79,8 @@ def test_apply_eu_ops_conserved_partitions_accepted_and_skipped() -> None:
 
     assert isinstance(result, EUApplyResult)
     assert isinstance(result.filter_result, FilterResult)
+    assert result.conservation_report.is_conserved
+    assert result.conservation_report.input_count == len(ops)
     # The returned statute IS the replayed IRStatute — §1's children were
     # replaced; §2's op was skipped (payload missing).
     assert result.statute.body is not baseline.body

@@ -31,7 +31,13 @@ from lawvm.core.archive_safety import (
     safe_tar_read,
 )
 from lawvm.core.diagnostic_records import diagnostic_detail
-from lawvm.core.filter_result import FilterResult, RejectedItem
+from lawvm.core.filter_result import (
+    FilterConservationReport,
+    FilterResult,
+    RejectedItem,
+    assert_filter_conservation_report_matches_result,
+    assert_filter_result_conservation,
+)
 from lawvm.core.invariant_profiles import CORE_REPLAY_DELTA_MINIMAL_FAMILIES
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.op_ordering import OrderingProfile, order_ops
@@ -4687,7 +4693,13 @@ class NOApplyResult:
 
     statute: IRStatute
     filter_result: "FilterResult[LegalOperation]"
+    conservation_report: "FilterConservationReport"
     write_receipts: tuple["WriteReceipt", ...] = ()
+
+    def __post_init__(self) -> None:
+        assert_filter_conservation_report_matches_result(
+            self.filter_result, self.conservation_report
+        )
 
     @property
     def applied_ops(self) -> tuple["LegalOperation", ...]:
@@ -4857,12 +4869,14 @@ def apply_no_ops_conserved(
         # conserved wrapper here makes the receipt lane reachable from
         # production (the §2.9 fix). Mirrors SE at ``sweden/grafter.py:3903``.
         _, write_receipts = no_replay_write_receipts(statute, ops_list)
+    filter_result = FilterResult(
+        accepted_items=tuple(accepted),
+        rejected_items=tuple(rejected),
+    )
     return NOApplyResult(
         statute=applied_statute,
-        filter_result=FilterResult(
-            accepted_items=tuple(accepted),
-            rejected_items=tuple(rejected),
-        ),
+        filter_result=filter_result,
+        conservation_report=assert_filter_result_conservation(ops_list, filter_result),
         write_receipts=write_receipts,
     )
 

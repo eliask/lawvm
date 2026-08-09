@@ -21,8 +21,8 @@ v1 algebra composition (fixed precedence):
      ``op.sequence`` (the universal stable secondary). ``default_temporal_key``
      is a *sequence-identity* key, so a frontend with no temporal dating (SE)
      is byte-unaffected: the ops come back in their input order.
-  2. **prospective/commencement gating** — optional hook
-     (``profile.prospective_gate``); ``None`` = no-op. (UK, a later wave.)
+  2. **prospective/commencement partitioning** — optional conserved
+     ``FilterResult`` hook (``profile.prospective_gate``); ``None`` = no-op.
   3. **same-moment cross-act conflict** — DELEGATES to
      ``detect_cross_act_same_moment_conflicts`` passing the profile's
      ``finder_kind_prefix`` / ``incompatible_payload_predicate`` /
@@ -49,12 +49,18 @@ from __future__ import annotations
 
 from collections.abc import Sequence as AbcSequence
 from dataclasses import dataclass
-from typing import Any, Callable, Optional, Sequence
+from typing import Any, Callable, Literal, Optional, Sequence
 
 from lawvm.core.cross_act_same_moment import (
     DEFAULT_UNPROVEN_RESOLUTION_LABEL,
     SameMomentPrecedenceClaim,
     detect_cross_act_same_moment_conflicts,
+)
+from lawvm.core.filter_result import (
+    FilterConservationReport,
+    FilterResult,
+    assert_filter_conservation_report_matches_result,
+    assert_filter_result_conservation,
 )
 from lawvm.core.ir import LegalOperation
 from lawvm.core.semantic_types import StructuralAction
@@ -62,10 +68,12 @@ from lawvm.replay_adjudication import CompileAdjudication
 
 __all__ = [
     "PayloadPredicate",
+    "ProspectiveGate",
     "TemporalKey",
     "default_temporal_key",
     "OrderingProfile",
     "OrderingDecision",
+    "OrderingInvariantAccount",
     "OrderedOps",
     "order_ops",
 ]
@@ -78,6 +86,9 @@ PayloadPredicate = Callable[[LegalOperation, LegalOperation], bool]
 # The opaque key the temporal sort orders by. It must be a stable, comparable
 # value (any tuple of comparables). The kernel never interprets its internals.
 TemporalKey = Any
+ProspectiveGate = Callable[
+    [tuple[LegalOperation, ...], str], FilterResult[LegalOperation]
+]
 
 
 def default_temporal_key(op: LegalOperation) -> TemporalKey:
@@ -112,10 +123,9 @@ class OrderingProfile:
       NO). UK sets ``True`` in a later wave.
     - ``unproven_resolution_label``: the detector's ``resolution`` label for the
       no-claim case; default ``"sequence_order_unproven"`` (UK overrides).
-    - ``prospective_gate`` / ``renumber_vacate``: OPTIONAL hooks for later waves
-      (UK PIT-in-force gating / NO topological vacate ordering). They are
-      no-ops when unset (``None`` / ``False``), so the SE contract is unaffected
-      and the signatures extend without breaking it.
+    - ``prospective_gate`` / ``renumber_vacate``: optional hooks for PIT-in-force
+      partitioning / topological vacate ordering. Prospective partitioning must
+      return a conserved ``FilterResult``; both are no-ops when unset.
     """
 
     finder_kind_prefix: str
@@ -135,9 +145,12 @@ class OrderingProfile:
     # affects the temporal sort (stage 1 uses ``temporal_key``).
     same_moment_effective_date_of: Optional[Callable[[LegalOperation], str]] = None
     # ── Later-wave hooks (no-ops today; design §3.2 steps 2 and 5). ──────────
-    # UK PIT-in-force commencement gate: ``(op, jurisdiction_or_date) -> bool``.
-    # None today = every op passes (no gating). Implemented in the UK wave.
-    prospective_gate: Optional[Callable[[LegalOperation, str], bool]] = None
+    # PIT/in-force commencement partition.  A configured gate consumes the
+    # complete ordered tuple and MUST return a conserved ``FilterResult``;
+    # rejected/pending operations remain first-class.  The former per-op bool
+    # hook silently discarded false items and is forbidden by §1.8.
+    prospective_gate: Optional[ProspectiveGate] = None
+    prospective_context: str = ""
     # NO topological renumber vacate-ordering / UK text-patch chain ordering.
     # False today = no structural reordering. ``True`` enables the §3.2 step 5
     # structural-vacate stage (REPEAL-first, then topological RENUMBER so a
@@ -175,13 +188,74 @@ class OrderingDecision:
     stage: str
 
 
+ProspectiveGateStatus = Literal["not_configured", "conserved"]
+OperationIdentityStatus = Literal[
+    "not_applicable", "unique_nonempty_op_ids", "missing_or_duplicate_op_ids"
+]
+StableInputTiebreakStatus = Literal["not_present", "present"]
+SameMomentConflictStatus = Literal[
+    "not_present", "resolved_by_validated_claim", "unresolved_blocking"
+]
+ConflictAdmissionStatus = Literal["not_applicable", "not_evaluated"]
+
+
+@dataclass(frozen=True, slots=True)
+class OrderingInvariantAccount:
+    """Total invariant account for one canonical ordering pass.
+
+    Conservation is an exact-instance transport proof, not a legal-identity
+    claim.  ``stable_input_tiebreak_status='present'`` makes Python stable-sort
+    dependence explicit; it never asserts that such a tie is legally resolved.
+    Likewise, an unresolved same-moment conflict records phase-local admission
+    as ``not_evaluated`` rather than allowing the existence of a blocking
+    finding to masquerade as enforcement.
+    """
+
+    conservation_report: FilterConservationReport
+    prospective_gate_status: ProspectiveGateStatus
+    operation_identity_status: OperationIdentityStatus
+    stable_input_tiebreak_status: StableInputTiebreakStatus
+    input_order_tie_op_ids: tuple[tuple[str, ...], ...]
+    same_moment_conflict_status: SameMomentConflictStatus
+    conflict_admission_status: ConflictAdmissionStatus
+
+    def __post_init__(self) -> None:
+        if not self.conservation_report.is_conserved:
+            raise ValueError("OrderingInvariantAccount requires conserved dispositions")
+        has_ties = bool(self.input_order_tie_op_ids)
+        expected_tie_status = "present" if has_ties else "not_present"
+        if self.stable_input_tiebreak_status != expected_tie_status:
+            raise ValueError(
+                "stable_input_tiebreak_status contradicts input_order_tie_op_ids"
+            )
+        expected_admission = (
+            "not_evaluated"
+            if self.same_moment_conflict_status == "unresolved_blocking"
+            else "not_applicable"
+        )
+        if self.conflict_admission_status != expected_admission:
+            raise ValueError(
+                "conflict_admission_status contradicts same-moment conflict status"
+            )
+
+
 @dataclass(frozen=True, slots=True)
 class OrderedOps:
-    """Result of :func:`order_ops`: the ordered ops + justification + findings."""
+    """Ordered accepted ops plus total dispositions and invariant account."""
 
     ops: tuple[LegalOperation, ...]
+    invariant_account: OrderingInvariantAccount
     justification: tuple[OrderingDecision, ...] = ()
     findings: tuple[CompileAdjudication, ...] = ()
+    dispositions: FilterResult[LegalOperation] = FilterResult()
+
+    def __post_init__(self) -> None:
+        if self.ops != self.dispositions.accepted_items:
+            raise ValueError("OrderedOps.ops must equal dispositions.accepted_items")
+        assert_filter_conservation_report_matches_result(
+            self.dispositions,
+            self.invariant_account.conservation_report,
+        )
 
 
 def order_ops(
@@ -199,8 +273,6 @@ def order_ops(
     precedence of the composed stages.
     """
     ops_list = list(ops)
-    if not ops_list:
-        return OrderedOps(ops=(), justification=(), findings=())
 
     # ── Stage 1: temporal sort (stable; secondary key is op.sequence). ───────
     # ``sorted`` is stable, so equal (temporal_key, sequence) pairs keep their
@@ -209,13 +281,23 @@ def order_ops(
     temporal_key = profile.temporal_key
     ordered = sorted(ops_list, key=lambda op: (temporal_key(op), op.sequence))
 
-    # ── Stage 2: prospective/commencement gating (optional hook; no-op now). ─
-    # UK (later wave) supplies a gate that drops not-yet-in-force ops. Unset =>
-    # every op passes, so the list is unchanged. The hook is threaded here so
-    # the signature is stable across waves; SE never sets it.
+    # ── Stage 2: prospective/commencement partition (optional). ─────────────
+    # False/not-yet-in-force is never a list-comprehension drop: the hook must
+    # classify every op into the accepted/rejected/pending FilterResult lanes,
+    # and exact-instance conservation is checked before ordering continues.
     gate = profile.prospective_gate
-    if gate is not None:  # pragma: no cover — exercised in the UK wave
-        ordered = [op for op in ordered if gate(op, "")]
+    prospective_gate_status: ProspectiveGateStatus = "not_configured"
+    dispositions = FilterResult[LegalOperation](accepted_items=tuple(ordered))
+    if gate is not None:
+        gated = gate(tuple(ordered), profile.prospective_context)
+        if type(gated) is not FilterResult:
+            raise TypeError(
+                "OrderingProfile.prospective_gate must return exact FilterResult"
+            )
+        assert_filter_result_conservation(tuple(ordered), gated)
+        dispositions = gated
+        ordered = list(gated.accepted_items)
+        prospective_gate_status = "conserved"
 
     # ── Stage 3: same-moment cross-act conflict — DELEGATE verbatim. ─────────
     # This is the orchestration boundary: ``order_ops`` does NOT reimplement the
@@ -259,6 +341,15 @@ def order_ops(
             ),
         )
 
+    ordering_key = (
+        (lambda op: (temporal_key(op), _affecting_act_id(op), op.sequence))
+        if profile.lex_posterior
+        else (lambda op: (temporal_key(op), op.sequence))
+    )
+    input_order_tie_op_ids = _adjacent_equal_key_op_id_groups(
+        ordered, key=ordering_key
+    )
+
     # ── Stage 5: structural vacate ordering (optional hook). ─────────────────
     # NO topological renumber vacate / UK text-patch chain ordering. False =>
     # no reordering (SE/EE byte-unaffected). When set, partition into groups by
@@ -284,10 +375,48 @@ def order_ops(
         )
         for position, op in enumerate(ordered)
     )
+    dispositions = FilterResult(
+        accepted_items=tuple(ordered),
+        rejected_items=dispositions.rejected_items,
+        pending_items=dispositions.pending_items,
+    )
+    conservation_report = assert_filter_result_conservation(ops_list, dispositions)
+    op_ids = tuple(op.op_id.strip() for op in ops_list)
+    operation_identity_status: OperationIdentityStatus = (
+        "not_applicable"
+        if not op_ids
+        else "unique_nonempty_op_ids"
+        if all(op_ids) and len(set(op_ids)) == len(op_ids)
+        else "missing_or_duplicate_op_ids"
+    )
+    same_moment_conflict_status: SameMomentConflictStatus = (
+        "not_present"
+        if not adjudications_out
+        else "unresolved_blocking"
+        if any(finding.blocking for finding in adjudications_out)
+        else "resolved_by_validated_claim"
+    )
+    invariant_account = OrderingInvariantAccount(
+        conservation_report=conservation_report,
+        prospective_gate_status=prospective_gate_status,
+        operation_identity_status=operation_identity_status,
+        stable_input_tiebreak_status=(
+            "present" if input_order_tie_op_ids else "not_present"
+        ),
+        input_order_tie_op_ids=input_order_tie_op_ids,
+        same_moment_conflict_status=same_moment_conflict_status,
+        conflict_admission_status=(
+            "not_evaluated"
+            if same_moment_conflict_status == "unresolved_blocking"
+            else "not_applicable"
+        ),
+    )
     return OrderedOps(
         ops=tuple(ordered),
+        invariant_account=invariant_account,
         justification=justification,
         findings=tuple(adjudications_out),
+        dispositions=dispositions,
     )
 
 
@@ -301,6 +430,30 @@ def _affecting_act_id(op: LegalOperation) -> str:
     if op.source is None:
         return ""
     return str(getattr(op.source, "statute_id", "") or "")
+
+
+def _adjacent_equal_key_op_id_groups(
+    ordered: Sequence[LegalOperation],
+    *,
+    key: Callable[[LegalOperation], Any],
+) -> tuple[tuple[str, ...], ...]:
+    """Witness stable-sort ties without inventing a legal tiebreak.
+
+    ``ordered`` is already sorted by ``key`` at this point, so equal-key items
+    are adjacent and this scan is linear.  The witness carries existing op ids
+    (including blanks); it never creates positional identities.
+    """
+    groups: list[tuple[str, ...]] = []
+    index = 0
+    while index < len(ordered):
+        current_key = key(ordered[index])
+        end = index + 1
+        while end < len(ordered) and key(ordered[end]) == current_key:
+            end += 1
+        if end - index > 1:
+            groups.append(tuple(op.op_id for op in ordered[index:end]))
+        index = end
+    return tuple(groups)
 
 
 # ── Stage 5 helpers: structural vacate ordering (shared lift of NO's group

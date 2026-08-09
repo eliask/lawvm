@@ -17,7 +17,13 @@ from lawvm.core.apply_seam import (
 )
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.diagnostic_records import diagnostic_detail
-from lawvm.core.filter_result import FilterResult, RejectedItem
+from lawvm.core.filter_result import (
+    FilterConservationReport,
+    FilterResult,
+    RejectedItem,
+    assert_filter_conservation_report_matches_result,
+    assert_filter_result_conservation,
+)
 from lawvm.core.invariant_profiles import CORE_REPLAY_DELTA_MINIMAL_FAMILIES
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource, StructuralAction
 from lawvm.core.semantic_types import legacy_text_action_value
@@ -995,7 +1001,13 @@ class EUApplyResult:
 
     statute: IRStatute
     filter_result: "FilterResult[LegalOperation]"
+    conservation_report: "FilterConservationReport"
     write_receipts: tuple["WriteReceipt", ...] = ()
+
+    def __post_init__(self) -> None:
+        assert_filter_conservation_report_matches_result(
+            self.filter_result, self.conservation_report
+        )
 
     @property
     def applied_ops(self) -> tuple["LegalOperation", ...]:
@@ -1173,12 +1185,14 @@ def apply_eu_ops_conserved(
         # RENUMBER apply implementation (deferred per the EU frontend's
         # current scope).
         _, write_receipts = eu_replay_write_receipts(base, ops_list)
+    filter_result = FilterResult(
+        accepted_items=tuple(accepted),
+        rejected_items=tuple(rejected),
+    )
     return EUApplyResult(
         statute=applied_statute,
-        filter_result=FilterResult(
-            accepted_items=tuple(accepted),
-            rejected_items=tuple(rejected),
-        ),
+        filter_result=filter_result,
+        conservation_report=assert_filter_result_conservation(ops_list, filter_result),
         write_receipts=write_receipts,
     )
 

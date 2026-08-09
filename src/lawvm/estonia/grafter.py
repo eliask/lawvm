@@ -57,7 +57,13 @@ from lawvm.core.ir import (
     TextSelector,
 )
 from lawvm.core.diagnostic_records import diagnostic_detail, QuirksDisposition
-from lawvm.core.filter_result import FilterResult, RejectedItem
+from lawvm.core.filter_result import (
+    FilterConservationReport,
+    FilterResult,
+    RejectedItem,
+    assert_filter_conservation_report_matches_result,
+    assert_filter_result_conservation,
+)
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.semantic_types import (
     IRNodeKind,
@@ -10422,6 +10428,12 @@ class EEApplyResult:
 
     statute: IRStatute
     filter_result: "FilterResult[LegalOperation]"
+    conservation_report: "FilterConservationReport"
+
+    def __post_init__(self) -> None:
+        assert_filter_conservation_report_matches_result(
+            self.filter_result, self.conservation_report
+        )
 
     @property
     def applied_ops(self) -> tuple["LegalOperation", ...]:
@@ -10572,10 +10584,12 @@ def apply_ee_ops_conserved(
     # silently dropped bare-apply's partial adjudication witness when bare
     # apply raised mid-fold (the §1.0 evidence-loss failure); routing the
     # caller's list directly closes that hole.
+    filter_result = FilterResult(
+        accepted_items=tuple(accepted),
+        rejected_items=tuple(rejected),
+    )
     return EEApplyResult(
         statute=applied_statute,
-        filter_result=FilterResult(
-            accepted_items=tuple(accepted),
-            rejected_items=tuple(rejected),
-        ),
+        filter_result=filter_result,
+        conservation_report=assert_filter_result_conservation(ops_list, filter_result),
     )

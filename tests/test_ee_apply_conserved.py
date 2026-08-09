@@ -61,6 +61,8 @@ def test_apply_ee_ops_conserved_partitions_accepted_and_skipped() -> None:
 
     assert isinstance(result, EEApplyResult)
     assert isinstance(result.filter_result, FilterResult)
+    assert result.conservation_report.is_conserved
+    assert result.conservation_report.input_count == len(ops)
     # The returned statute IS the replayed IRStatute — §5's text was replaced,
     # but §99's failed op did not change anything.
     assert result.statute.body is not statute.body

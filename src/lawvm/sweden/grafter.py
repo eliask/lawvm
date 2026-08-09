@@ -70,7 +70,13 @@ from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.op_ordering import OrderingProfile, order_ops
 from lawvm.core.provenance import compute_source_anchor
 from lawvm.core.diagnostic_records import diagnostic_detail, QuirksDisposition
-from lawvm.core.filter_result import FilterResult, RejectedItem
+from lawvm.core.filter_result import (
+    FilterConservationReport,
+    FilterResult,
+    RejectedItem,
+    assert_filter_conservation_report_matches_result,
+    assert_filter_result_conservation,
+)
 from lawvm.core.phase_result import Finding
 from lawvm.core.ir import (
     IRNode,
@@ -4893,7 +4899,13 @@ class SEApplyResult:
 
     statute: IRStatute
     filter_result: "FilterResult[LegalOperation]"
+    conservation_report: "FilterConservationReport"
     write_receipts: tuple["WriteReceipt", ...] = ()
+
+    def __post_init__(self) -> None:
+        assert_filter_conservation_report_matches_result(
+            self.filter_result, self.conservation_report
+        )
 
     @property
     def applied_ops(self) -> tuple["LegalOperation", ...]:
@@ -5055,9 +5067,13 @@ def apply_se_ops_conserved(
         # through the conserved wrapper here makes the receipt lane reachable
         # from production (the §2.9 fix).
         _, write_receipts = se_replay_write_receipts(statute, ops_list)
+    filter_result = FilterResult(
+        accepted_items=tuple(accepted), rejected_items=tuple(rejected)
+    )
     return SEApplyResult(
         statute=applied,
-        filter_result=FilterResult(accepted_items=tuple(accepted), rejected_items=tuple(rejected)),
+        filter_result=filter_result,
+        conservation_report=assert_filter_result_conservation(ops_list, filter_result),
         write_receipts=write_receipts,
     )
 

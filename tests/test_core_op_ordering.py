@@ -9,10 +9,20 @@ asserted to DELEGATE to the shared detector (it is not reimplemented here).
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
+import pytest
+
 from lawvm.core.cross_act_same_moment import (
     BASIS_LATER_ENACTMENT,
     SAME_MOMENT_PRECEDENCE_CLAIM_KIND,
     SameMomentPrecedenceClaim,
+)
+from lawvm.core.filter_result import (
+    FilterConservationError,
+    FilterResult,
+    PendingItem,
+    RejectedItem,
 )
 from lawvm.core.ir import (
     IRNode,
@@ -21,10 +31,8 @@ from lawvm.core.ir import (
     OperationSource,
     StructuralAction,
 )
-from dataclasses import replace
 
 from lawvm.core.op_ordering import (
-    OrderedOps,
     OrderingProfile,
     default_temporal_key,
     order_ops,
@@ -79,7 +87,13 @@ def _se_profile(**overrides: object) -> OrderingProfile:
 
 def test_empty_ops_returns_empty_result() -> None:
     result = order_ops([], _se_profile())
-    assert result == OrderedOps(ops=(), justification=(), findings=())
+    assert result.ops == ()
+    assert result.justification == ()
+    assert result.findings == ()
+    assert result.dispositions == FilterResult()
+    assert result.invariant_account is not None
+    assert result.invariant_account.conservation_report.is_conserved
+    assert result.invariant_account.operation_identity_status == "not_applicable"
 
 
 # ── default temporal key preserves input order; justification is total ───────
@@ -188,6 +202,10 @@ def test_same_moment_incompatible_pair_yields_blocking_finding() -> None:
         "act-a/2025",
         "act-b/2025",
     }
+    account = result.invariant_account
+    assert account is not None
+    assert account.same_moment_conflict_status == "unresolved_blocking"
+    assert account.conflict_admission_status == "not_evaluated"
 
 
 def test_two_repeals_same_target_not_incompatible_no_finding() -> None:
@@ -275,6 +293,154 @@ def test_validated_precedence_claim_resolves_collision() -> None:
     assert (
         finding.detail["resolved_by_claim_winner_affecting_act_id"] == "act-b/2025"
     )
+    account = result.invariant_account
+    assert account is not None
+    assert account.same_moment_conflict_status == "resolved_by_validated_claim"
+    assert account.conflict_admission_status == "not_applicable"
+
+
+def test_exact_sort_key_tie_is_reported_as_input_order_dependent() -> None:
+    ops = [
+        _replace_op(
+            op_id="first",
+            sequence=1,
+            section_label="1",
+            source_id="act-a",
+            effective="2026-01-01",
+        ),
+        _replace_op(
+            op_id="second",
+            sequence=1,
+            section_label="2",
+            source_id="act-b",
+            effective="2026-01-01",
+        ),
+    ]
+
+    result = order_ops(ops, _se_profile())
+    account = result.invariant_account
+
+    assert account is not None
+    assert account.stable_input_tiebreak_status == "present"
+    assert account.input_order_tie_op_ids == (("first", "second"),)
+    assert account.operation_identity_status == "unique_nonempty_op_ids"
+
+
+def test_missing_or_duplicate_operation_ids_are_not_called_addressable() -> None:
+    ops = [
+        _replace_op(
+            op_id="",
+            sequence=1,
+            section_label="1",
+            source_id="act-a",
+            effective="",
+        ),
+        _replace_op(
+            op_id="",
+            sequence=2,
+            section_label="2",
+            source_id="act-a",
+            effective="",
+        ),
+    ]
+
+    result = order_ops(ops, _se_profile())
+
+    assert result.invariant_account is not None
+    assert (
+        result.invariant_account.operation_identity_status
+        == "missing_or_duplicate_op_ids"
+    )
+
+
+def test_prospective_gate_must_return_conserved_typed_partition() -> None:
+    apply_now = _replace_op(
+        op_id="now",
+        sequence=1,
+        section_label="1",
+        source_id="act-a",
+        effective="2026-01-01",
+    )
+    reject = _replace_op(
+        op_id="reject",
+        sequence=2,
+        section_label="2",
+        source_id="act-a",
+        effective="2027-01-01",
+    )
+    pending = _replace_op(
+        op_id="pending",
+        sequence=3,
+        section_label="3",
+        source_id="act-a",
+        effective="2028-01-01",
+    )
+
+    def _gate(
+        ordered: tuple[LegalOperation, ...], context: str
+    ) -> FilterResult[LegalOperation]:
+        assert ordered == (apply_now, reject, pending)
+        assert context == "as-of:2026-06-01"
+        return FilterResult(
+            accepted_items=(apply_now,),
+            rejected_items=(
+                RejectedItem(
+                    item=reject,
+                    reason="not applicable in selected branch",
+                    reason_code="synthetic_branch_rejection",
+                ),
+            ),
+            pending_items=(
+                PendingItem(
+                    item=pending,
+                    reason="awaiting external commencement event",
+                    reason_code="synthetic_pending_commencement",
+                    condition="external_event",
+                ),
+            ),
+        )
+
+    result = order_ops(
+        (apply_now, reject, pending),
+        _se_profile(
+            prospective_gate=_gate,
+            prospective_context="as-of:2026-06-01",
+        ),
+    )
+
+    assert result.ops == (apply_now,)
+    assert result.dispositions.rejected_payloads == (reject,)
+    assert result.dispositions.pending_payloads == (pending,)
+    assert result.invariant_account is not None
+    assert result.invariant_account.prospective_gate_status == "conserved"
+    assert result.invariant_account.conservation_report.is_conserved
+
+
+def test_prospective_gate_cannot_silently_drop_an_operation() -> None:
+    first = _replace_op(
+        op_id="first",
+        sequence=1,
+        section_label="1",
+        source_id="act-a",
+        effective="",
+    )
+    dropped = _replace_op(
+        op_id="dropped",
+        sequence=2,
+        section_label="2",
+        source_id="act-a",
+        effective="",
+    )
+
+    with pytest.raises(FilterConservationError, match="missing=1"):
+        order_ops(
+            (first, dropped),
+            _se_profile(
+                prospective_gate=lambda _ops, _context: FilterResult(
+                    accepted_items=(first,)
+                )
+            ),
+        )
 
 
 # ── lex-posterior tiebreak only when enabled ─────────────────────────────────

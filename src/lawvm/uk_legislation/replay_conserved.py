@@ -44,7 +44,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, List, Mapping, Optional, Sequence
 
-from lawvm.core.filter_result import FilterResult, RejectedItem
+from lawvm.core.filter_result import (
+    FilterConservationReport,
+    FilterResult,
+    RejectedItem,
+    assert_filter_conservation_report_matches_result,
+    assert_filter_result_conservation,
+)
 from lawvm.core.ir import IRStatute, LegalOperation
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.provenance import MigrationEvent
@@ -87,8 +93,14 @@ class UKApplyResult:
 
     statute: IRStatute
     filter_result: "FilterResult[LegalOperation]"
+    conservation_report: FilterConservationReport
     write_receipts: tuple["WriteReceipt", ...] = ()
     migration_events: tuple[MigrationEvent, ...] = ()
+
+    def __post_init__(self) -> None:
+        assert_filter_conservation_report_matches_result(
+            self.filter_result, self.conservation_report
+        )
 
     @property
     def applied_ops(self) -> tuple["LegalOperation", ...]:
@@ -303,12 +315,14 @@ def replay_uk_ops_conserved(
             allow_oracle_alignment=allow_oracle_alignment,
         )
 
+    filter_result = FilterResult(
+        accepted_items=tuple(accepted),
+        rejected_items=tuple(rejected),
+    )
     return UKApplyResult(
         statute=applied_statute,
-        filter_result=FilterResult(
-            accepted_items=tuple(accepted),
-            rejected_items=tuple(rejected),
-        ),
+        filter_result=filter_result,
+        conservation_report=assert_filter_result_conservation(ops_list, filter_result),
         write_receipts=write_receipts,
         migration_events=tuple(migration_sink[migration_sink_start:]),
     )
