@@ -13,6 +13,7 @@ from typing import Any, Literal, Mapping
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.frozen_values import FrozenDict, freeze_mapping
+from lawvm.core.projection_rows import require_mapping_string
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 
@@ -244,8 +245,18 @@ def target_resolution_candidate_from_mapping(row: Mapping[str, Any]) -> TargetRe
 
     detail = {key: value for key, value in row.items() if key not in {"target", "reason"}}
     return TargetResolutionCandidate(
-        target=str(row.get("target") or ""),
-        reason=str(row.get("reason") or ""),
+        target=require_mapping_string(
+            row.get("target"),
+            owner="TargetResolutionCandidate",
+            field_name="target",
+            required=False,
+        ),
+        reason=require_mapping_string(
+            row.get("reason"),
+            owner="TargetResolutionCandidate",
+            field_name="reason",
+            required=False,
+        ),
         detail=detail,
     )
 
