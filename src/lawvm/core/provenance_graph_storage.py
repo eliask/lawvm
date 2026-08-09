@@ -52,6 +52,9 @@ from lawvm.core.provenance_graph import (
 )
 
 
+PROVENANCE_MATERIAL_DISCRIMINATOR_RULE_ID = "provenance_graph.material_discriminator"
+
+
 # ---------------------------------------------------------------------------
 # JSON serialization helpers
 # ---------------------------------------------------------------------------
@@ -186,18 +189,30 @@ def _serialize_attestation(a: ProvenanceAttestation) -> dict[str, Any]:
 
 def _deserialize_attestation(d: dict[str, Any]) -> ProvenanceAttestation:
     def _deser_material(m: dict[str, Any]) -> ArtifactRef | SourceRef:
-        if m.get("_type") == "ArtifactRef":
+        if not isinstance(m, dict):
+            raise TypeError(
+                "ProvenanceAttestation.materials entries must be mappings; "
+                f"rule_id={PROVENANCE_MATERIAL_DISCRIMINATOR_RULE_ID}"
+            )
+        material_type = m.get("_type")
+        if material_type == "ArtifactRef":
             return ArtifactRef(
                 artifact_type=m["artifact_type"],
                 artifact_id=m["artifact_id"],
                 content_hash=m["content_hash"],
             )
-        return SourceRef(
-            artifact_digest=m["artifact_digest"],
-            structural_locator=m["structural_locator"],
-            bounded_quote_hash=m["bounded_quote_hash"],
-            normalization_policy_id=m["normalization_policy_id"],
-            byte_range=(m["byte_range"][0], m["byte_range"][1]),
+        if material_type == "SourceRef":
+            return SourceRef(
+                artifact_digest=m["artifact_digest"],
+                structural_locator=m["structural_locator"],
+                bounded_quote_hash=m["bounded_quote_hash"],
+                normalization_policy_id=m["normalization_policy_id"],
+                byte_range=(m["byte_range"][0], m["byte_range"][1]),
+            )
+        raise ValueError(
+            "ProvenanceAttestation.materials entry has unsupported _type "
+            f"{material_type!r}; expected 'ArtifactRef' or 'SourceRef'; "
+            f"rule_id={PROVENANCE_MATERIAL_DISCRIMINATOR_RULE_ID}"
         )
 
     producer_d = d["producer"]

@@ -25,6 +25,7 @@ from lawvm.core.provenance_graph import (
     ProvenanceAssertion,
     ProvenanceAttestation,
     ProvenanceGraph,
+    SourceRef,
     _sha256,
     assertion_canonical_payload,
     attestation_canonical_payload,
@@ -268,3 +269,54 @@ def test_registry_write(tmp_path: Path) -> None:
     assert "_registry_hash" in data
     assert "kinds" in data
     assert len(data["kinds"]) == 20
+
+
+def _attestation_with_source_material() -> ProvenanceAttestation:
+    subject = ArtifactRef(
+        artifact_type="assertion",
+        artifact_id="assertion-1",
+        content_hash="assertion-1",
+    )
+    source = SourceRef(
+        artifact_digest="a" * 64,
+        structural_locator="section:1",
+        bounded_quote_hash="b" * 64,
+        normalization_policy_id="test.v1",
+        byte_range=(0, 12),
+    )
+    producer = Producer(producer_id="test.producer", producer_kind="script")
+    temp = ProvenanceAttestation(
+        attestation_id="__placeholder__",
+        attestation_kind="reviewed",
+        subject=subject,
+        materials=(source,),
+        producer=producer,
+        produced_at=datetime(2024, 1, 1, tzinfo=timezone.utc),
+        payload={"accepted": True},
+    )
+    attestation_id = _sha256(attestation_canonical_payload(temp))
+    return ProvenanceAttestation(
+        attestation_id=attestation_id,
+        attestation_kind=temp.attestation_kind,
+        subject=temp.subject,
+        materials=temp.materials,
+        producer=temp.producer,
+        produced_at=temp.produced_at,
+        payload=temp.payload,
+    )
+
+
+def test_graph_store_rejects_unknown_attestation_material_discriminator(
+    tmp_path: Path,
+) -> None:
+    store = GraphStore(tmp_path / "provenance_graph")
+    attestation = _attestation_with_source_material()
+    store.write_attestation(attestation)
+
+    path = store._objects_dir() / f"{attestation.attestation_id}.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["materials"][0]["_type"] = "NotAReference"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="provenance_graph\\.material_discriminator"):
+        store.read_attestation(attestation.attestation_id)
