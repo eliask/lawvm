@@ -147,6 +147,15 @@ US_DRY_RUN_SECTION_AGREES_RULE_ID = "us_dry_run_section_materialized_text_matche
 # Our materialized text disagrees with the oracle after-text. Disposition decides
 # whether it is our bug, an oracle pathology, or a missing lowering.
 US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID = "us_dry_run_residual_materialized_text_mismatch_with_oracle"
+# The annual-edition source tree may carry two distinct nodes under one section
+# label (for example, Title 10 §4094 in the 2022 edition).  A plain
+# ``{section: text}`` projection silently selected one by iteration order.  When
+# the source-faithful materialization matches one of the explicitly retained
+# candidates, preserve the ambiguity as an oracle-side residual instead of
+# billing the materialization as a replay bug.
+US_DRY_RUN_RESIDUAL_ORACLE_DUPLICATE_SECTION_LABEL_RULE_ID = (
+    "us_dry_run_residual_oracle_duplicate_section_label"
+)
 # A claimed section that the oracle did not change at all (we touched a section the
 # source did not). Never an agreement.
 US_DRY_RUN_RESIDUAL_CLAIMED_BUT_ORACLE_UNCHANGED_RULE_ID = (
@@ -1889,6 +1898,35 @@ class USDryRunSectionRow:
 
 
 @dataclass(frozen=True, slots=True)
+class USDryRunDuplicateSectionWitness:
+    """Typed source-shape witness for one duplicate annual-edition label.
+
+    Duplicate labels are retained as evidence rather than collapsed into one
+    dictionary entry.  ``edition_year`` identifies the source document carrying
+    the ambiguity and ``candidate_text_lengths`` preserves a bounded, re-runnable
+    witness without copying the full oracle bodies into every report row.
+    """
+
+    section_key: str
+    edition_year: str
+    candidate_text_lengths: tuple[int, ...]
+    rule_id: str = US_DRY_RUN_RESIDUAL_ORACLE_DUPLICATE_SECTION_LABEL_RULE_ID
+
+    @property
+    def candidate_count(self) -> int:
+        return len(self.candidate_text_lengths)
+
+    def to_jsonable(self) -> dict[str, Any]:
+        return {
+            "section_key": self.section_key,
+            "edition_year": self.edition_year,
+            "candidate_count": self.candidate_count,
+            "candidate_text_lengths": list(self.candidate_text_lengths),
+            "rule_id": self.rule_id,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class USDryRunSectionPartition:
     """Disjoint ownership of oracle-changed sections for one dry-run report.
 
@@ -2143,6 +2181,10 @@ class USDryRunReport:
     # Typed heading-only findings held out by the body-text waist.  These are
     # comparison witnesses only; they never authorize heading mutation.
     heading_projections: tuple[USDryRunHeadingProjection, ...] = ()
+    # Source-shape witnesses for duplicate annual-edition section labels.  The
+    # section-text maps retain their historical comparison projection, but every
+    # duplicate candidate is surfaced here so no label disappears silently.
+    duplicate_section_witnesses: tuple[USDryRunDuplicateSectionWitness, ...] = ()
     # task #105: same-moment cross-act conflict findings from the unified ordering
     # kernel. A blocking ``CompileAdjudication`` (kind
     # ``us_same_moment_cross_act_incompatible_payload_ambiguous``) is emitted
@@ -2572,6 +2614,10 @@ class USDryRunReport:
             "text_anchor_recovery_count": len(self.text_anchor_recoveries),
             "structural_projection_count": len(self.structural_projections),
             "heading_projection_count": len(self.heading_projections),
+            "duplicate_section_witness_count": len(self.duplicate_section_witnesses),
+            "duplicate_section_witnesses": [
+                witness.to_jsonable() for witness in self.duplicate_section_witnesses
+            ],
             "lowering_sentence_strike_sections": list(
                 self.lowering_sentence_strike_sections
             ),
@@ -2614,6 +2660,9 @@ class USDryRunReport:
         ]
         payload["heading_projections"] = [
             projection.to_jsonable() for projection in self.heading_projections
+        ]
+        payload["duplicate_section_witnesses"] = [
+            witness.to_jsonable() for witness in self.duplicate_section_witnesses
         ]
         payload["same_moment_findings"] = [
             {
@@ -5686,15 +5735,83 @@ def _oracle_changed_section_keys(
 ) -> tuple[str, ...]:
     """The set of section keys whose normalized statutory text changed.
 
-    A fact of the source editions: the witness denominator for the window.
+    A fact of the source editions: the witness denominator for the window.  The
+    established section-text projection remains byte-stable for benchmark
+    consumers; duplicate candidates are carried separately by the typed source
+    witness and never treated as an implicit precedence rule.
     """
-    before_map = {s.section: s.statutory_text for s in before.sections}
-    after_map = {s.section: s.statutory_text for s in after.sections}
+    before_map = _section_text_projection(before)
+    after_map = _section_text_projection(after)
     changed: list[str] = []
     for section in set(before_map) | set(after_map):
         if _norm(before_map.get(section, "")) != _norm(after_map.get(section, "")):
             changed.append(f"{before.title}:{section}")
     return tuple(sorted(changed, key=_section_sort_key))
+
+
+def _section_text_candidates(
+    document: UscSourceDocument,
+) -> dict[str, tuple[str, ...]]:
+    """Group every source-tree statutory body by section label.
+
+    This is deliberately a candidate carrier, not a resolver: duplicate labels
+    remain ordered source candidates and no candidate is granted semantic
+    precedence here.  Callers that need a single comparison projection must keep
+    the duplicate witness alongside that projection.
+    """
+    grouped: dict[str, list[str]] = {}
+    for section in document.sections:
+        grouped.setdefault(section.section, []).append(section.statutory_text)
+    return {label: tuple(texts) for label, texts in grouped.items()}
+
+
+def _section_text_projection(document: UscSourceDocument) -> dict[str, str]:
+    """Return the legacy comparison projection, with duplicate evidence separate.
+
+    The final candidate preserves the historical report bytes for consumers that
+    compare the annual-edition surface.  This is explicitly *not* a legal target
+    resolver: callers must pair it with :func:`_duplicate_section_witnesses`, and
+    claimed rows use the retained candidate set to classify a matching source
+    materialization as an oracle-side ambiguity.
+    """
+    candidates = _section_text_candidates(document)
+    return {label: texts[-1] for label, texts in candidates.items()}
+
+
+def _duplicate_section_witnesses(
+    document: UscSourceDocument,
+) -> tuple[USDryRunDuplicateSectionWitness, ...]:
+    """Return typed witnesses for every duplicate label in one USC edition."""
+    candidates = _section_text_candidates(document)
+    return tuple(
+        USDryRunDuplicateSectionWitness(
+            section_key=f"{document.title}:{section}",
+            edition_year=document.year,
+            candidate_text_lengths=tuple(len(text) for text in texts),
+        )
+        for section, texts in sorted(candidates.items())
+        if len(texts) > 1
+    )
+
+
+def _matches_duplicate_oracle_candidate(
+    materialized: str,
+    candidates: Sequence[str],
+) -> bool:
+    """Whether a materialization matches one retained duplicate oracle body.
+
+    Exact and already-owned editorial normalization are both comparison-only
+    witnesses.  This helper never chooses a candidate or rewrites the
+    materialization; the caller emits the duplicate-label residual when a match
+    proves the disagreement is on the ambiguous oracle surface.
+    """
+    if not candidates or (not materialized and all(not text for text in candidates)):
+        return False
+    return any(
+        _norm(materialized) == _norm(candidate)
+        or _norm_editorial(materialized) == _norm_editorial(candidate)
+        for candidate in candidates
+    )
 
 
 def _section_sort_key(section_key: str) -> tuple[int, str, str]:
@@ -5797,11 +5914,19 @@ def build_us_dry_run(
     prior_docs: dict[str, UscSourceDocument] = {}
     for year, htm in (prior_edition_htms or {}).items():
         prior_docs[year] = parse_usc_title_document(htm, title=title, year=year)
-    before_text_by_section = {s.section: s.statutory_text for s in before_doc.sections}
+    before_text_by_section = _section_text_projection(before_doc)
     original_before_text_by_section = dict(before_text_by_section)
     before_section_by_number = {s.section: s for s in before_doc.sections}
     original_before_section_by_number = dict(before_section_by_number)
-    after_text_by_section = {s.section: s.statutory_text for s in after_doc.sections}
+    after_text_by_section = _section_text_projection(after_doc)
+    # Keep every duplicate oracle candidate for comparison classification.  The
+    # legacy single-text map remains a projection for existing row payloads, but
+    # it is never the sole evidence for a duplicate label.
+    after_text_candidates_by_section = _section_text_candidates(after_doc)
+    duplicate_section_witnesses = (
+        *_duplicate_section_witnesses(before_doc),
+        *_duplicate_section_witnesses(after_doc),
+    )
 
     oracle_changed = _oracle_changed_section_keys(before_doc, after_doc)
 
@@ -6446,6 +6571,36 @@ def build_us_dry_run(
                     oracle_changed=oracle_changed_here,
                 )
             )
+        elif (
+            len(after_text_candidates_by_section.get(section, ())) > 1
+            and _matches_duplicate_oracle_candidate(
+                materialized,
+                after_text_candidates_by_section[section],
+            )
+        ):
+            # The after-edition carries more than one body under this label.  A
+            # source-faithful materialization matches one retained candidate (or
+            # its already-owned editorial projection), but no deterministic rule
+            # proves which duplicate is the legal oracle node.  Preserve the
+            # ambiguity and classify the residual on the oracle/source surface;
+            # never select a candidate by dict/list order or rewrite our text.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_ORACLE_DUPLICATE_SECTION_LABEL_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
         elif _norm_editorial(materialized) == _norm_editorial(oracle_text):
             # The residual vanishes once the OLRC quote-stripping/spacing editorial
             # projection is applied: our materialization is faithful to the enacted
@@ -6891,6 +7046,7 @@ def build_us_dry_run(
         text_anchor_recoveries=tuple(text_anchor_recoveries),
         structural_projections=tuple(structural_projections),
         heading_projections=tuple(heading_projections),
+        duplicate_section_witnesses=duplicate_section_witnesses,
         same_moment_findings=same_moment_findings,
         lowering_deferred_sections=tuple(
             sorted(f"{title}:{s}" for s in lowering_deferred_sections)
@@ -6913,8 +7069,8 @@ def _detect_sunsets(
     claimed: set[str],
 ) -> tuple[tuple[SunsetClassification, ...], tuple[SunsetFinding, ...]]:
     """Run the sunset detector over the unclaimed oracle-changed sections."""
-    before_text_by_section = {s.section: s.statutory_text for s in before_doc.sections}
-    after_by_section = {s.section: s for s in after_doc.sections}
+    before_candidates = _section_text_candidates(before_doc)
+    after_candidates = _section_text_candidates(after_doc)
 
     reversions: list[SunsetClassification] = []
     findings: list[SunsetFinding] = []
@@ -6922,9 +7078,18 @@ def _detect_sunsets(
         if section_key in claimed:
             continue
         _t, _, section = section_key.partition(":")
-        after_section = after_by_section.get(section)
+        before_texts = before_candidates.get(section, ())
+        after_texts = after_candidates.get(section, ())
+        # Sunset classification needs one before/after body as its temporal
+        # witness.  Duplicate labels are source-shape ambiguity, not a license to
+        # pick a body by dict order; leave that section on the ordinary residual
+        # surface where the duplicate witness remains visible.
+        if len(before_texts) != 1 or len(after_texts) != 1:
+            # The section is absent or structurally ambiguous: not a proven text
+            # reversion.
+            continue
+        after_section = after_doc.section_by_number(section)
         if after_section is None:
-            # The section vanished from the after edition: not a text reversion.
             continue
         prior_texts: dict[str, str] = {}
         for year, doc in prior_docs.items():
@@ -6936,8 +7101,8 @@ def _detect_sunsets(
             section=section,
             before_year=before_year,
             after_year=after_year,
-            before_text=before_text_by_section.get(section, ""),
-            after_text=after_section.statutory_text,
+            before_text=before_texts[0],
+            after_text=after_texts[0],
             after_section=after_section,
             prior_edition_texts=prior_texts,
         )

@@ -70,6 +70,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_DEFERRED_OP_INFLATED_AS_MISSING_SOURCE_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_DUPLICATE_SECTION_LABEL_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_PUNCTUATION_AFTER_SOURCE_PATCH_RULE_ID,
     US_DRY_RUN_RESIDUAL_CLAIMED_BUT_ORACLE_UNCHANGED_RULE_ID,
@@ -135,6 +136,52 @@ def _build(plaw_blobs: dict[str, bytes] | None = None) -> USDryRunReport:
         title=99,
         before_year="2023",
         after_year="2024",
+    )
+
+
+def test_duplicate_oracle_section_label_is_typed_without_selecting_a_winner() -> None:
+    """A duplicate after-edition label remains an oracle residual, not a replay bug.
+
+    The first §10 candidate is the source-faithful 19-year materialization.  A
+    second candidate under the same label deliberately carries a stale 17-year
+    body.  A last-write dictionary projection used to compare against the stale
+    body and bill the valid source patch as ``lawvm_wrong``; the production dry-run
+    now retains both candidates and emits the duplicate-label witness.
+    """
+    first_start = AFTER_HTM.index(
+        b"<!-- expcite:TITLE 99-SYNTHETIC!@!CHAPTER 1-PROVISIONS!@!Sec. 10 -->"
+    )
+    second_start = AFTER_HTM.index(
+        b"<!-- expcite:TITLE 99-SYNTHETIC!@!CHAPTER 1-PROVISIONS!@!Sec. 20 -->"
+    )
+    duplicate = AFTER_HTM[first_start:second_start].replace(
+        b"19-year", b"17-year", 1
+    )
+    after_with_duplicate = (
+        AFTER_HTM[:second_start] + duplicate + AFTER_HTM[second_start:]
+    )
+
+    report = build_us_dry_run(
+        before_htm=BEFORE_HTM,
+        after_htm=after_with_duplicate,
+        plaw_blobs={"PL 99-2": PLAW_STRIKE_INSERT},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+
+    row = next(row for row in report.rows if row.section_key == "99:10")
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_DUPLICATE_SECTION_LABEL_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    witness = next(
+        witness
+        for witness in report.duplicate_section_witnesses
+        if witness.section_key == "99:10" and witness.edition_year == "2024"
+    )
+    assert witness.candidate_text_lengths == (
+        len(row.materialized_text),
+        len(row.oracle_text),
     )
 
 
@@ -4693,6 +4740,26 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
     assert _norm_editorial(section_2168.materialized_text) == _norm_editorial(
         section_2168.oracle_text
     )
+
+    # The 2022 annual edition carries two distinct §4094 bodies under the same
+    # label (the new PL 117-263 insertion and the older transferred §2358c body).
+    # The source-faithful insertion matches one candidate; retaining both source
+    # candidates keeps the residual on the oracle side instead of charging a
+    # last-write dictionary projection as a replay defect.
+    section_4094 = {item.section_key: item for item in report.rows}["10:4094"]
+    assert section_4094.row_status is USDryRunRowStatus.RESIDUAL
+    assert section_4094.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert (
+        section_4094.rule_id
+        == US_DRY_RUN_RESIDUAL_ORACLE_DUPLICATE_SECTION_LABEL_RULE_ID
+    )
+    duplicate_4094 = [
+        witness
+        for witness in report.duplicate_section_witnesses
+        if witness.section_key == "10:4094" and witness.edition_year == "2022"
+    ]
+    assert len(duplicate_4094) == 1
+    assert duplicate_4094[0].candidate_count == 2
 
     row = {item.section_key: item for item in report.rows}["10:482"]
     assert row.row_status == USDryRunRowStatus.RESIDUAL
