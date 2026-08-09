@@ -124,6 +124,29 @@ def _expression_lane_source_unavailable(
     return "SOURCE_UNAVAILABLE", Counter({key: 1})
 
 
+def _sv_oracle_commensurability(
+    master: Any,
+    diagnostics: Counter[str],
+) -> tuple[str | None, Counter[str]]:
+    """Return the non-scored SV status when replay and oracle are not commensurate.
+
+    The replay already carries the selected-artifact adjudication.  Reusing that
+    typed carrier keeps the FI→SV bench from independently re-reading metadata
+    (and from turning a cache miss into a crash).  Raw score computation remains
+    available through the existing oracle-aware diagnostic report; normal SV
+    headlines must not charge a known stale oracle to replay.
+    """
+
+    source_adjudication = getattr(master, "source_adjudication", None)
+    suspect = str(getattr(source_adjudication, "oracle_suspect", "") or "").strip()
+    if not suspect:
+        return None, diagnostics
+    merged = Counter(diagnostics)
+    merged["oracle_commensurability:ORACLE_STALE"] += 1
+    merged["oracle_suspect"] += 1
+    return _ORACLE_STALE_DIAGNOSIS, merged
+
+
 def _format_error_for_display(similarity: float, unit_status: str) -> str:
     if similarity >= 0:
         return f"{(1 - similarity) * 100:.2f}%"
@@ -1498,6 +1521,13 @@ def _score_one_with_warning_summary(
         finally:
             if replay_elapsed_out is not None:
                 replay_elapsed_out.append(time.perf_counter() - replay_started)
+        if lang == "sv":
+            stale_status, warning_counts = _sv_oracle_commensurability(
+                master,
+                warning_counts,
+            )
+            if stale_status is not None:
+                return sid, -1.0, stale_status, -1.0, warning_counts
         if fast:
             lev_sim = _lev_sim_fast(sid, master, lang=lang) if text_scores else -1.0
             # Use lev as primary metric too; skip structural diff
@@ -1803,6 +1833,14 @@ def _section_score_with_warning_summary(
         finally:
             if replay_elapsed_out is not None:
                 replay_elapsed_out.append(time.perf_counter() - replay_started)
+
+        if lang == "sv":
+            stale_status, warning_counts = _sv_oracle_commensurability(
+                master,
+                warning_counts,
+            )
+            if stale_status is not None:
+                return sid, -1.0, -1.0, stale_status, warning_counts
 
         c_res = _clean(_levenshtein_comparison_text(master))
         c_truth = _clean_pre_normalized_oracle(
@@ -2899,9 +2937,15 @@ def _show_summary(
                 f"  Oracle-aware mean error : {(1 - float(oracle_stale_adjusted['mean'])) * 100:.2f}%"
                 f"  (excluded {len(oracle_stale_adjusted['excluded'])} ORACLE_STALE statutes)"
             )
-        print(f"  Raw mean error          : {(1 - stats['mean']) * 100:.2f}%")
+        if stats["n"] == 0:
+            print("  Raw mean error          : n/a")
+        else:
+            print(f"  Raw mean error          : {(1 - stats['mean']) * 100:.2f}%")
     else:
-        print(f"  Mean error : {(1 - stats['mean']) * 100:.2f}%")
+        if stats["n"] == 0:
+            print("  Mean error : n/a")
+        else:
+            print(f"  Mean error : {(1 - stats['mean']) * 100:.2f}%")
     print(
         f"  Perfect  : {stats['perfect']}  >=99%: {stats['above_99']}  "
         f">=95%: {stats['above_95']}  <90%: {stats['below_90']}"

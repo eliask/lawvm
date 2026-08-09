@@ -1032,6 +1032,66 @@ def test_score_one_with_warning_summary_preserves_structural_event_counts(monkey
     assert counts["structural:missing_section"] == 2
 
 
+def test_score_one_with_warning_summary_does_not_charge_stale_sv_oracle(monkeypatch) -> None:
+    monkeypatch.setattr(bench, "is_known_missing_source", lambda sid: False)
+    monkeypatch.setattr(
+        bench,
+        "_run_replay_with_bench_warning_capture",
+        lambda sid, *, mode, diagnostic_replay, replay_kwargs, lang="fi": (
+            SimpleNamespace(
+                source_adjudication=SimpleNamespace(
+                    oracle_suspect="2024/1011 eff 2025-03-01 > cutoff 2024-12-19"
+                )
+            ),
+            Counter({"coverage_degraded": 1}),
+        ),
+    )
+    monkeypatch.setattr(
+        bench,
+        "_semantic_section_score",
+        lambda *args, **kwargs: pytest.fail("stale SV oracle must not be scored"),
+    )
+
+    sid, sim, status, lev_sim, counts = bench._score_one_with_warning_summary(
+        "2015/147", lang="sv"
+    )
+
+    assert (sid, sim, status, lev_sim) == ("2015/147", -1.0, "ORACLE_STALE", -1.0)
+    assert counts["coverage_degraded"] == 1
+    assert counts["oracle_commensurability:ORACLE_STALE"] == 1
+
+
+def test_section_score_with_warning_summary_does_not_charge_stale_sv_oracle(monkeypatch) -> None:
+    monkeypatch.setattr(bench, "is_known_missing_source", lambda sid: False)
+    monkeypatch.setattr(
+        bench,
+        "_run_replay_with_bench_warning_capture",
+        lambda sid, *, mode, diagnostic_replay, replay_kwargs, lang="fi": (
+            SimpleNamespace(
+                source_adjudication=SimpleNamespace(oracle_suspect="stale oracle")
+            ),
+            Counter(),
+        ),
+    )
+    monkeypatch.setattr(
+        bench,
+        "get_ground_truth",
+        lambda *args, **kwargs: pytest.fail("stale SV oracle must not be read"),
+    )
+
+    sid, text_sim, section_sim, status, counts = bench._section_score_with_warning_summary(
+        "2015/147", lang="sv"
+    )
+
+    assert (sid, text_sim, section_sim, status) == (
+        "2015/147",
+        -1.0,
+        -1.0,
+        "ORACLE_STALE",
+    )
+    assert counts["oracle_commensurability:ORACLE_STALE"] == 1
+
+
 def test_score_one_with_warning_summary_classifies_missing_sv_expression(monkeypatch) -> None:
     from lawvm.finland.expression_lane import ExpressionLaneSourceMissing
     from lawvm.finland.language import FinlandExpressionLanguage
@@ -1446,6 +1506,18 @@ def test_show_summary_prints_oracle_aware_headline(capsys) -> None:
     out = capsys.readouterr().out
     assert "Oracle-aware mean error" in out
     assert "Raw mean error" in out
+
+
+def test_show_summary_does_not_report_zero_scored_rows_as_100_percent_error(capsys) -> None:
+    bench._show_summary(
+        [(1, "2015/147", -1.0, "ORACLE_STALE", 0.1)],
+        "sv-demo",
+    )
+
+    out = capsys.readouterr().out
+    assert "0 scored" in out
+    assert "Mean error : n/a" in out
+    assert "100.00%" not in out
 
 
 # ---------------------------------------------------------------------------

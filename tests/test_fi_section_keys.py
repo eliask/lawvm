@@ -73,6 +73,22 @@ def test_normalize_address_filter_normalizes_roman_suffix_part_label() -> None:
     assert normalize_address_filter("part:IV A/section:1") == "part:4a/section:1"
 
 
+def test_normalize_address_filter_strips_swedish_container_markers_idempotently() -> None:
+    for raw in (
+        "chapter:7 kap./section:36",
+        "chapter:7kap/section:36",
+        "part:II avdelningen/chapter:7 kap./section:36",
+    ):
+        normalized = normalize_address_filter(raw)
+        assert normalized == normalize_address_filter(normalized)
+        assert "kap" not in normalized
+        assert "avdelning" not in normalized
+
+    assert normalize_address_filter("chapter:7kap/section:36") == (
+        "chapter:7/section:36"
+    )
+
+
 def test_extract_oracle_sections_strips_inline_prior_wording_duplicates() -> None:
     oracle = etree.fromstring(
         """
@@ -712,6 +728,31 @@ def test_extract_oracle_sections_excludes_kumottu_tombstone_without_original_ver
 
     # Only the live section 6 should appear; kumottu stubs 4 and 5 must be excluded
     assert set(oracle_keys) == {"chapter:2/section:6"}
+
+
+def test_extract_oracle_sections_excludes_swedish_har_upphavts_tombstone() -> None:
+    oracle = etree.fromstring(
+        """
+        <statute xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <body>
+            <chapter>
+              <num>7 kap.</num>
+              <section eId="chp_7__sec_36v20180355">
+                <num>36 §</num>
+                <content><p>36 § har upphävts genom L 4.5.2018/355.</p></content>
+              </section>
+              <section eId="chp_7__sec_39">
+                <num>39 §</num>
+                <heading>En live paragraf</heading>
+                <subsection><content><p>live text</p></content></subsection>
+              </section>
+            </chapter>
+          </body>
+        </statute>
+        """
+    )
+
+    assert set(extract_oracle_sections(oracle)) == {"chapter:7/section:39"}
 
 
 def test_extract_oracle_sections_excludes_kumottu_tombstone_with_original_version() -> None:

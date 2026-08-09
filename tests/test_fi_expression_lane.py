@@ -106,6 +106,42 @@ def test_expression_lane_only_normalizes_structural_sv_part_markers() -> None:
     assert headings == ["II osa", "Avdelningen för sjöfart"]
 
 
+def test_expression_lane_preserves_sv_payload_subtree_shape() -> None:
+    """FI metadata is joined to the complete SV subtree, never ordinal-fitted."""
+
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    fi = b"""
+    <akomaNtoso><act><preamble>FI johtolause</preamble><body>
+      <chapter><num>7 luku</num></chapter>
+    </body></act></akomaNtoso>
+    """
+    sv = """
+    <akomaNtoso><act><body>
+      <chapter><num>7 kap.</num>
+        <section><num>36 §</num>
+          <subsection><num>1 mom.</num><content><p>första svenska delen</p></content></subsection>
+          <subsection><num>2 mom.</num><content><p>andra svenska delen</p></content></subsection>
+        </section>
+      </chapter>
+    </body></act></akomaNtoso>
+    """.encode("utf-8")
+
+    pair = lane.source_pair_from_bytes(
+        "359/2015", operation_bytes=fi, payload_bytes=sv
+    )
+    projected = etree.fromstring(lane.compose_document_bytes(pair))
+    chapter = projected.find(".//chapter")
+    assert chapter is not None
+    assert chapter.findtext("num") == "7 luku"
+    subsections = chapter.findall(".//subsection")
+    assert [sub.findtext("num") for sub in subsections] == ["1 mom.", "2 mom."]
+    assert ["".join(sub.itertext()).strip() for sub in subsections] == [
+        "1 mom.första svenska delen",
+        "2 mom.andra svenska delen",
+    ]
+    assert "FI johtolause" in etree.tostring(projected, encoding="unicode")
+
+
 def test_source_model_reuses_fi_structure_with_sv_payload_body() -> None:
     lane = FinlandExpressionLane.fi_johtolause_sv_body()
     fi = b"""

@@ -60,7 +60,11 @@ def normalize_address_filter(address: str) -> str:
         kind = kind.strip().lower()
         if kind not in (*_CONTAINER_KINDS, "section"):
             continue
-        norm = norm_section_label(label.strip())
+        norm = (
+            _normalize_container_label(kind, label.strip())
+            if kind != "section"
+            else norm_section_label(label.strip())
+        )
         if not norm:
             continue
         parts.append(f"{kind}:{norm}")
@@ -74,7 +78,11 @@ def section_key_from_path(path: Iterable[Tuple[str, str]]) -> str:
     for kind, label in path:
         if kind not in (*_CONTAINER_KINDS, "section"):
             continue
-        norm = norm_section_label(label)
+        norm = (
+            _normalize_container_label(kind, label)
+            if kind != "section"
+            else norm_section_label(label)
+        )
         if not norm:
             continue
         parts.append(f"{kind}:{norm}")
@@ -85,9 +93,19 @@ def section_key_from_path(path: Iterable[Tuple[str, str]]) -> str:
 
 def _normalize_container_label(kind: str, label: str) -> str:
     if kind == "chapter":
-        label = re.sub(r"\s+luku\s*$", "", label, flags=re.IGNORECASE)
+        # Finnish ``7 luku`` and Swedish ``7 kap.`` are the same structural
+        # coordinate.  The suffix is presentation syntax, never part of an
+        # address; normalize both spaced and compact source spellings.
+        label = re.sub(r"\s*(?:luku|kap)\.?\s*$", "", label, flags=re.IGNORECASE)
     elif kind == "part":
-        label = re.sub(r"\s+(?:osa|osasto)\s*$", "", label, flags=re.IGNORECASE)
+        # Likewise ``II avdelningen``/``II avdelning`` map to the canonical
+        # part label used by the FI structural code.
+        label = re.sub(
+            r"\s*(?:osa|osasto|avdelning(?:en)?)\.?\s*$",
+            "",
+            label,
+            flags=re.IGNORECASE,
+        )
     return norm_section_label(label)
 
 
@@ -98,7 +116,7 @@ def section_key_from_target_dict(target: dict[str, Any]) -> str:
     for kind in _CONTAINER_KINDS:
         label = target.get(kind)
         if label:
-            parts.append(f"{kind}:{norm_section_label(str(label))}")
+            parts.append(f"{kind}:{_normalize_container_label(kind, str(label))}")
     section = target.get("section")
     if not section:
         return ""
@@ -143,7 +161,7 @@ def section_key_from_compile_failure(failure: Any) -> str:
     parts = []
     chapter = getattr(failure, "target_chapter", "") or ""
     if chapter:
-        parts.append(f"chapter:{norm_section_label(str(chapter))}")
+        parts.append(f"chapter:{_normalize_container_label('chapter', str(chapter))}")
     section = getattr(failure, "target_section", "") or ""
     if not section:
         return ""
@@ -278,7 +296,8 @@ def _choose_oracle_section_candidate(secs: list[etree._Element]) -> etree._Eleme
 
 
 _KUMOTTU_NOTICE_RE = re.compile(
-    r"\d+(?:\s+[a-z])?\s*§\s+on kumottu\b",
+    r"(?:\d+(?:\s+[a-zåäö])?\s*§\s+on kumottu\b|"
+    r"\d+(?:\s+[a-zåäö])?\s*§\s+har upphävts\b)",
     re.IGNORECASE,
 )
 

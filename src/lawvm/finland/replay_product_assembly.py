@@ -18,6 +18,9 @@ from lawvm.finland.effect_lifecycle_projection import (
     authorize_cross_act_commencement_candidate,
     build_finland_effect_lifecycle,
 )
+from lawvm.finland.effect_terminal_account import (
+    build_fi_sv_effect_terminal_account,
+)
 from lawvm.finland.effect_lifecycle_signals import EffectLifecycleOverride
 from lawvm.finland.ops import AmendmentOp, _apply_law_level_text_patches
 from lawvm.finland.corpus import (
@@ -220,6 +223,28 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             )
         )
         products.materialized_state = products.materialized_state.with_ir(split_materialized_ir)
+    if (
+        plan.expression_lane is not None
+        and plan.expression_lane.payload_language.value == "sv"
+    ):
+        resolved_operations = tuple(
+            operation
+            for stage in request.signals.canonical_op_stages
+            for operation in stage.value
+        )
+        terminal_account = build_fi_sv_effect_terminal_account(
+            legal_operations=tuple(request.capture_sinks.legal_operations or ()),
+            resolved_operations=resolved_operations,
+            observations=tuple(request.signals.elaboration_observations),
+            findings=tuple(request.signals.findings),
+        )
+        request.signals.elaboration_observations.extend(
+            row.to_observation() for row in terminal_account
+        )
+        products = replace(
+            products,
+            fi_sv_effect_terminal_account=terminal_account,
+        )
     return products
 
 
