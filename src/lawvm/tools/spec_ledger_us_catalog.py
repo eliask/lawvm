@@ -796,6 +796,13 @@ _US_RULE_SPECS: Dict[str, str] = {
         " the complete structural path is unique; duplicate normalized paths remain"
         " unresolved rather than selecting a source node by iteration order."
     ),
+    "us_dry_run_recovered_subsection_target_via_intervening_source_container": (
+        "A source edition may expose an explicitly cited child under an intervening"
+        " run-in container (for example subsection (d), paragraph (1), subparagraph"
+        " (A)) while the amendatory citation names subsection (d), subparagraph (A)."
+        " Resolve only the unique ordered same-parent source path; duplicate children"
+        " remain unresolved rather than widening the citation scope."
+    ),
     "us_dry_run_recovered_text_anchor_article_variant": (
         "A text op whose exact quoted match_text is absent from the located target node "
         "may recover only the witnessed 'a State'/'the State' article variant when the "
@@ -1290,6 +1297,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_dry_run_residual_oracle_cross_reference_rekey": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_recovered_bare_leaf_target_via_unique_suffix_match": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_recovered_subsection_target_via_case_normalized_label": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_recovered_subsection_target_via_intervening_source_container": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_recovered_text_anchor_article_variant": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_deferred_amend_to_read": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_unrecognized_redesignate_shape": US_CONFIDENCE_HEURISTIC,

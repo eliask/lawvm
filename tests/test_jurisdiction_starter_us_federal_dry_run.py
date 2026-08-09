@@ -76,6 +76,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_SECTION_AGREES_RULE_ID,
     US_DRY_RUN_RECOVERED_BARE_LEAF_TARGET_VIA_UNIQUE_SUFFIX_RULE_ID,
     US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_CASE_NORMALIZED_LABEL_RULE_ID,
+    US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_INTERVENING_SOURCE_CONTAINER_RULE_ID,
     US_DRY_RUN_RECOVERED_TEXT_ANCHOR_APOSTROPHE_VARIANT_RULE_ID,
     US_DRY_RUN_RECOVERED_TEXT_ANCHOR_ARTICLE_VARIANT_RULE_ID,
     USDryRunConservedAccount,
@@ -93,13 +94,20 @@ from lawvm.us_federal.dry_run import (
     _materialize_one,
     _norm_editorial,
     _replace_token_tail_in_text,
+    _renumber_destination_used_later,
     _running_node_text,
     _subsection_segments,
     build_us_dry_run,
     build_us_dry_run_conserved_account,
 )
 from lawvm.us_federal.us_ordering import US_SAME_MOMENT_CONFLICT_KIND
-from lawvm.us_federal.source_tree import UscSection, parse_usc_title_document, synthetic_usc_section, split_statutory_subsections
+from lawvm.us_federal.source_tree import (
+    UscSection,
+    UscStatutoryParagraph,
+    parse_usc_title_document,
+    synthetic_usc_section,
+    split_statutory_subsections,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures" / "us_federal"
 BEFORE_HTM = (FIXTURES / "usc-dryrun-before.htm").read_bytes()
@@ -1085,6 +1093,189 @@ def test_locate_subsection_text_resolved_refuses_when_suffix_match_is_ambiguous(
     )
     resolved = _locate_subsection_text_resolved(section, bare_leaf)
     assert resolved is None
+
+
+def _intervening_source_container_section(*, duplicate_child: bool = False) -> UscSection:
+    """Build a flat-edition witness with a source-only paragraph container.
+
+    The amendatory citation can name ``subsection:d/subparagraph:A`` while the
+    annual source exposes ``subsection:d/paragraph:1/subparagraph:A``.  The
+    leading paragraph (1) outside ``(d)`` seeds the marker resolver so the
+    deliberately ambiguous single-letter subsection opener is still typed.
+    """
+    paragraphs = [
+        UscStatutoryParagraph(1, "statutory-body-1em", "(1) Prefix context."),
+        UscStatutoryParagraph(0, "statutory-body", "(d) Defined—"),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(1) Existing intro."),
+        UscStatutoryParagraph(2, "statutory-body-2em", "(A) alpha; or"),
+        UscStatutoryParagraph(2, "statutory-body-2em", "(B) beta."),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(2) Existing removed."),
+    ]
+    if duplicate_child:
+        paragraphs.extend(
+            (
+                UscStatutoryParagraph(1, "statutory-body-1em", "(3) Another container."),
+                UscStatutoryParagraph(2, "statutory-body-2em", "(A) duplicate."),
+            )
+        )
+    paragraphs.append(UscStatutoryParagraph(0, "statutory-body", "(e) Next."))
+    return UscSection(
+        title=10,
+        section="2036-container",
+        heading="",
+        address=LegalAddress(
+            path=(("title", "10"), ("section", "2036-container"))
+        ),
+        statutory_text=" ".join(paragraph.text for paragraph in paragraphs),
+        source_credit_raw="",
+        repealed=False,
+        paragraphs=tuple(paragraphs),
+    )
+
+
+def test_target_recovery_preserves_explicit_parent_through_source_container() -> None:
+    section = _intervening_source_container_section()
+    target = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2036-container"),
+            ("subsection", "d"),
+            ("subparagraph", "A"),
+        )
+    )
+    resolved = _locate_subsection_text_resolved(section, target)
+    assert resolved is not None
+    assert resolved.text == "(A) alpha; or"
+    assert resolved.resolved_segments == (
+        ("subsection", "d"),
+        ("paragraph", "1"),
+        ("subparagraph", "A"),
+    )
+    assert resolved.recovery_rule_id == (
+        US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_INTERVENING_SOURCE_CONTAINER_RULE_ID
+    )
+
+
+def test_target_recovery_refuses_duplicate_intervening_source_containers() -> None:
+    section = _intervening_source_container_section(duplicate_child=True)
+    target = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2036-container"),
+            ("subsection", "d"),
+            ("subparagraph", "A"),
+        )
+    )
+    # The explicit subsection scope is not enough to choose between two source
+    # containers; §1.1 keeps the target unresolved instead of taking the first
+    # dictionary/source occurrence.
+    assert _locate_subsection_text_resolved(section, target) is None
+
+
+def test_parent_add_at_end_preserves_source_container_paths_for_renumbering() -> None:
+    section = _intervening_source_container_section()
+    section_path = (("title", "10"), ("section", "2036-container"))
+
+    def address(*segments: tuple[str, str]) -> LegalAddress:
+        return LegalAddress(path=section_path + segments)
+
+    operations = (
+        LegalOperation(
+            op_id="container-patch",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=address(("subsection", "d")),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text="(1) Existing intro.", occurrence=1),
+                replacement="Existing intro.",
+            ),
+        ),
+        LegalOperation(
+            op_id="container-repeal",
+            sequence=2,
+            action=StructuralAction.REPEAL,
+            target=address(("subsection", "d"), ("paragraph", "2")),
+        ),
+        LegalOperation(
+            op_id="container-renumber-a",
+            sequence=3,
+            action=StructuralAction.RENUMBER,
+            target=address(("subsection", "d"), ("subparagraph", "A")),
+            destination=address(("subsection", "d"), ("paragraph", "1")),
+        ),
+        LegalOperation(
+            op_id="container-renumber-b",
+            sequence=3,
+            action=StructuralAction.RENUMBER,
+            target=address(("subsection", "d"), ("subparagraph", "B")),
+            destination=address(("subsection", "d"), ("paragraph", "2")),
+        ),
+        LegalOperation(
+            op_id="container-patch-renumbered-b",
+            sequence=4,
+            action=StructuralAction.TEXT_PATCH,
+            target=address(("subsection", "d"), ("paragraph", "2")),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text="beta.", occurrence=1),
+                replacement="beta amended.",
+            ),
+        ),
+        LegalOperation(
+            op_id="container-add-at-end",
+            sequence=5,
+            action=StructuralAction.INSERT,
+            target=address(("subsection", "d")),
+            anchor=address(("subsection", "d")),
+            payload=IRNode(kind=IRNodeKind.CONTENT, text="(3) New paragraph."),
+        ),
+    )
+    nodes, findings = split_statutory_subsections(section)
+    assert findings == []
+    overrides = {_subsection_segments(node.address): node.text for node in nodes}
+    running = section.statutory_text
+    recoveries: list[USDryRunTargetRecovery] = []
+    pending_rekeys = []
+    observations = []
+    for index, operation in enumerate(operations):
+        outcome = _materialize_one(
+            operation,
+            running,
+            before_section=section,
+            node_overrides=overrides,
+            recoveries=recoveries,
+            pending_rekeys=pending_rekeys,
+            migration_observations=observations,
+            rekey_destination=_renumber_destination_used_later(
+                operation,
+                operations[index + 1 :],
+                section,
+                operations[:index],
+            ),
+        )
+        assert not isinstance(outcome, USDryRunRefusal), outcome
+        materialized, signal_rule_id, disposition = outcome
+        assert signal_rule_id == ""
+        assert disposition == ""
+        running = materialized
+
+    assert "(1) alpha;" in running
+    assert "(2) beta amended." in running
+    assert "(3) New paragraph." in running
+    # Paragraph (1) remains an occupied native destination in this synthetic
+    # witness, so the A→(1) lineage stays pending; it is visible through the
+    # typed migration observation rather than overwriting that incumbent.
+    assert len(pending_rekeys) == 1
+    assert pending_rekeys[0].to_address.endswith("/paragraph:1")
+    assert observations[0].state == "pending"
+    assert {
+        recovery.rule_id
+        for recovery in recoveries
+        if recovery.op_id.startswith("container-renumber")
+    } == {
+        US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_INTERVENING_SOURCE_CONTAINER_RULE_ID
+    }
 
 
 def test_renumber_resolves_case_normalized_source_marker_and_preserves_style() -> None:
@@ -2699,6 +2890,25 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
     assert section_2484.rule_id == US_DRY_RUN_RESIDUAL_SOURCE_TRUNCATED_PAYLOAD_RULE_ID
     assert "/us/pl/117/81/dA/tVI/stD/s631/1" in section_2484.op_id
     assert "/us/pl/117/81/dA/tVI/stD/s631/2" in section_2484.op_id
+
+    # PL 117-81 §1042 is the companion source-container witness: the annual
+    # edition renders (A)/(B) under a run-in paragraph, while the amendment
+    # redesignates those subparagraphs directly as paragraphs (1)/(2) after
+    # repealing the incumbent paragraph (2).  The parent add-at-end must not
+    # rebuild the mutated subsection from prose and lose that lineage.
+    section_130f = {item.section_key: item for item in report.rows}["10:130f"]
+    assert section_130f.row_status == USDryRunRowStatus.AGREE
+    assert section_130f.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert "(1) a lethal operation or capture operation" in section_130f.materialized_text
+    assert "(2) an operation conducted by the armed forces" in section_130f.materialized_text
+    assert "(3) an operation conducted by the armed forces to free" in section_130f.materialized_text
+    assert {
+        recovery.rule_id
+        for recovery in report.target_recoveries
+        if "s1042/3#p" in recovery.op_id
+    } == {
+        US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_INTERVENING_SOURCE_CONTAINER_RULE_ID
+    }
 
     # Real-corpus heading-placement witnesses from PL 117-81 §716(a)(2) and
     # §215(a): §1110 receives the new subsection at the body start, while §4121 is

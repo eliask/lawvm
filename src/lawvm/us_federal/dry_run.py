@@ -407,6 +407,15 @@ US_DRY_RUN_RECOVERED_BARE_LEAF_TARGET_VIA_UNIQUE_SUFFIX_RULE_ID = (
 US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_CASE_NORMALIZED_LABEL_RULE_ID = (
     "us_dry_run_recovered_subsection_target_via_case_normalized_label"
 )
+# A source edition can expose a run-in child under an intermediate container
+# (for example ``subsection:d/paragraph:1/subparagraph:A``) while the amendatory
+# citation names that child directly under the subsection (``subsection:d/
+# subparagraph:A``).  Admit this shape only when the target's ordered segments
+# map to exactly one source node with source-owned intermediate containers; the
+# ambiguity firewall remains the same as the other target recoveries.
+US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_INTERVENING_SOURCE_CONTAINER_RULE_ID = (
+    "us_dry_run_recovered_subsection_target_via_intervening_source_container"
+)
 US_DRY_RUN_RECOVERED_TEXT_ANCHOR_ARTICLE_VARIANT_RULE_ID = (
     "us_dry_run_recovered_text_anchor_article_variant"
 )
@@ -883,6 +892,36 @@ def _subsection_segments_equal(
     )
 
 
+def _ordered_intervening_subsection_path_matches(
+    source_segments: tuple[tuple[str, str], ...],
+    target_segments: tuple[tuple[str, str], ...],
+) -> bool:
+    """Whether ``target_segments`` survives in order inside a source path.
+
+    The source-only container recovery may admit extra structural levels, but it
+    must not turn an unordered set of labels into a legal path.  The cited first
+    and last segments remain the explicit scope boundary; any cited intermediate
+    segments must occur as an ordered subsequence between them.
+    """
+    if len(source_segments) <= len(target_segments):
+        return False
+    if not _subsection_segments_equal(source_segments[:1], target_segments[:1]):
+        return False
+    if not _subsection_segments_equal(source_segments[-1:], target_segments[-1:]):
+        return False
+    source_cursor = 1
+    source_end = len(source_segments) - 1
+    for target_segment in target_segments[1:-1]:
+        while source_cursor < source_end and not _subsection_segments_equal(
+            (source_segments[source_cursor],), (target_segment,)
+        ):
+            source_cursor += 1
+        if source_cursor >= source_end:
+            return False
+        source_cursor += 1
+    return True
+
+
 def _subsection_segments_prefix(
     value: tuple[tuple[str, str], ...],
     prefix: tuple[tuple[str, str], ...],
@@ -1119,6 +1158,29 @@ def _locate_subsection_text_resolved(
     ]
     if len(normalized_matches) == 1:
         return normalized_matches[0]
+    # Some annual-edition run-in shapes retain a publisher container that is
+    # absent from the amendatory citation: the cited ``subsection:d /
+    # subparagraph:A`` is rendered by the source tree as
+    # ``subsection:d / paragraph:1 / subparagraph:A``.  This is not the bare-leaf
+    # suffix case: the citation's parent is explicit and must remain the scope
+    # boundary.  Recover only an ordered, same-parent path with exactly one
+    # source node; duplicate children under the same parent stay unresolved.
+    if target_segments:
+        intervening_matches = [
+            _ResolvedSubsectionNode(
+                text=node.text,
+                resolved_segments=_subsection_segments(node.address),
+                recovery_rule_id=(
+                    US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_INTERVENING_SOURCE_CONTAINER_RULE_ID
+                ),
+            )
+            for node in nodes
+            if _ordered_intervening_subsection_path_matches(
+                _subsection_segments(node.address), target_segments
+            )
+        ]
+        if len(intervening_matches) == 1:
+            return intervening_matches[0]
     # Suffix-match fallback (AGENTS.md §0 owned heuristic, family
     # ``target_resolution_recovery``). When the lowerer emitted a bare-leaf
     # address (no parent subsection prefix) and exactly one source-tree node ends
@@ -2787,16 +2849,17 @@ def _renumber_destination_used_later(
     operation: LegalOperation,
     later_operations: Sequence[LegalOperation],
     before_section: UscSection | None,
+    prior_operations: Sequence[LegalOperation] = (),
 ) -> bool:
     """Whether a RENUMBER destination is named by a later operation.
 
     Rekeying an entire live subtree is only needed when a later source instruction
     explicitly addresses a newly named node (or one of its descendants) that is
-    absent from the before-edition source tree. Doing it eagerly for every
-    redesignation lets an unoccupied destination overwrite a source sibling's
-    address and changes otherwise independent replay. The look-ahead is local to
-    one ordered section composition and carries no semantic authority beyond that
-    explicit later target.
+    absent from the before-edition source tree. A prior typed repeal that frees an
+    otherwise occupied destination is an equivalent witness: the later target must
+    see the live destination created by this operation. The look-ahead
+    is local to one ordered section composition and carries no semantic authority
+    beyond those explicit source operations.
     """
     if operation.destination is None:
         return False
@@ -2809,6 +2872,15 @@ def _renumber_destination_used_later(
                 continue
             if _locate_subsection_text_resolved(before_section, address) is None:
                 return True
+            # The destination can be present in the pristine tree but be freed by
+            # an earlier source operation in this same composition.  Keep the
+            # rekeyed node addressable for the later typed target; the live
+            # pending-crosswalk carrier still prevents an occupied overwrite.
+            for prior in prior_operations:
+                if prior.action is StructuralAction.REPEAL and _address_path_prefix(
+                    prior.target.path, destination_path
+                ):
+                    return True
     return False
 
 
@@ -4002,11 +4074,20 @@ def _materialize_one(
                 if is_before:
                     node_overrides.update(payload_sibling_overrides)
                 elif str(operation.target) == str(operation.anchor):
+                    # The anchor already owns a typed live subtree.  Re-indexing
+                    # the entire post-patch parent from surface prose can change
+                    # marker interpretation after an earlier sibling edit (for
+                    # example, removing a paragraph's run-in opener makes its
+                    # ``(A)/(B)`` children look like direct children of the
+                    # subsection).  Preserve those existing paths and admit only
+                    # the newly appended payload under the anchor's known level.
+                    # This keeps later renumber/repeal targets bound to the source
+                    # tree rather than to a lossy re-parse of the mutated text.
                     _index_node_text(
-                        new_anchor_text,
+                        payload_text,
                         anchor_index_segments,
                         node_overrides,
-                        as_root=True,
+                        as_root=False,
                     )
                 else:
                     _index_node_text(
@@ -5124,6 +5205,7 @@ def build_us_dry_run(
                     operation,
                     operations[operation_index + 1 :],
                     before_section,
+                    operations[:operation_index],
                 ),
             )
             if isinstance(outcome, USDryRunRefusal):
