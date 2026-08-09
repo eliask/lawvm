@@ -834,6 +834,7 @@ def iter_nonpositive_targets(
             _effective,
             _expires,
             _via_class,
+            _via_sibling_title,
             _scope_text,
         ) in _iter_instruction_units(section):
             if not _amending_actions(unit):

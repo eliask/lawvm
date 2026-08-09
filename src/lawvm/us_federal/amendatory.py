@@ -6044,6 +6044,7 @@ def _lower_instruction(
     inherited_address: LegalAddress | None = None,
     sibling_title_scope: LegalAddress | None = None,
     inherited_via_classification: bool = False,
+    inherited_via_sibling_title: bool = False,
     inherited_via_prior_sibling: bool = False,
     prior_sibling_target_ambiguous: bool = False,
     scope_text: str = "",
@@ -6224,6 +6225,8 @@ def _lower_instruction(
         if resolution_status == "metadata_title":
             provenance.append(TARGET_TITLE_FROM_PLAW_METADATA)
         if resolution_status == "sibling_title_relative":
+            provenance.append(RULE_RELATIVE_SIBLING_TITLE_SCOPE)
+        if inherited_via_sibling_title:
             provenance.append(RULE_RELATIVE_SIBLING_TITLE_SCOPE)
         if inherited_via_prior_sibling:
             provenance.append(RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING)
@@ -9009,14 +9012,19 @@ def _inherited_title_from_section_classification(section: ET.Element, raw_text: 
 
 def _iter_instruction_units(
     section: ET.Element,
-) -> Iterable[tuple[str, ET.Element, LegalAddress | None, str, str, bool, str]]:
-    """Yield ``(unit_id, element, inherited_address, effective_text, expires_text, inherited_via_classification, scope_text)`` for each amendatory unit.
+) -> Iterable[tuple[str, ET.Element, LegalAddress | None, str, str, bool, bool, str]]:
+    """Yield typed inherited scope and evidence for each amendatory unit.
 
     A unit is either the section's own direct ``<content>`` (flat instruction) or
     each nested ``<paragraph>/<subparagraph>`` that carries its own amendingAction
     ("(1) in subsection (b)— (A) by striking…"). ``inherited_address`` is the USC
     address resolved by the nearest ENCLOSING instruction, threaded down so a leaf
     that names no title of its own can be resolved.
+
+    The two boolean carriers distinguish an address whose title came from the
+    section classification from one recovered through a unique sibling's
+    title-only scope. The latter can carry a relative section head on an ancestor
+    down to nested leaves without turning sibling order into replay authority.
 
     ``effective_text`` is the nearest ancestor chapeau (including the section's own
     head) that carries an "Effective …" date phrase, or the leaf's own text if no
@@ -9076,6 +9084,7 @@ def _iter_instruction_units(
     section_chapeau = _shallow_text(
         section, exclude=_amendatory_unit_children(section)
     )
+    sibling_title_scopes = _sibling_title_scopes(section)
 
     if leaf_units:
         sibling_sunset_scopes = _collect_sibling_sunset_scopes(section, parent_of, xml_parent_of)
@@ -9124,12 +9133,27 @@ def _iter_instruction_units(
             # (ii)" lands on the FULL ladder, not a truncated section/clause path.
             intermediate_anchors: list[str] = []
             intermediate_scope_texts: list[str] = []
+            inherited_via_sibling_title = False
             # Title-only chapeau ("(a) Title 11.—") gives the enacted title for any
             # nested relative "in section X" reference that appears on an ancestor.
             scope_title = _ancestor_title_only_scope(section, elem, parent_of)
             while ancestor is not None and inherited is None:
                 exclusions = _amendatory_unit_children(ancestor)
                 inherited = _unit_own_target(ancestor, exclude=exclusions)
+                if inherited is None:
+                    sibling_scope = sibling_title_scopes.get(ancestor)
+                    sibling_title = _address_title(sibling_scope)
+                    if sibling_title:
+                        sibling_relative = parse_relative_usc_target(
+                            _shallow_text(ancestor, exclude=exclusions),
+                            inherited_title=sibling_title,
+                        )
+                        if sibling_relative is not None:
+                            inherited = _refine_with_any_subunit_anchor(
+                                sibling_relative,
+                                _shallow_text(ancestor, exclude=exclusions),
+                            )
+                            inherited_via_sibling_title = True
                 if inherited is None and scope_title:
                     # Ancestor prose may itself name a target section without saying
                     # "is amended" ("(2) in section 1102(g), by redesignating ...").
@@ -9229,6 +9253,7 @@ def _iter_instruction_units(
                 effective_text,
                 expires_text,
                 inherited_via_classification,
+                inherited_via_sibling_title,
                 scope_text,
             )
         return
@@ -9252,6 +9277,7 @@ def _iter_instruction_units(
         flat_inherited,
         flat_effective,
         "",
+        False,
         False,
         "",
     )
@@ -9727,6 +9753,7 @@ def _lower_plaw_amendatory_body(
             str,
             str,
             bool,
+            bool,
             str,
             str,
             str,
@@ -9753,6 +9780,7 @@ def _lower_plaw_amendatory_body(
             effective_text,
             expires_text,
             inherited_via_classification,
+            inherited_via_sibling_title,
             scope_text,
         ) in _iter_instruction_units(section):
             actions = _amending_actions(unit)
@@ -9787,6 +9815,7 @@ def _lower_plaw_amendatory_body(
                     effective_text,
                     expires_text,
                     inherited_via_classification,
+                    inherited_via_sibling_title,
                     scope_text,
                     sec_phrase,
                     sec_href,
@@ -9821,7 +9850,7 @@ def _lower_plaw_amendatory_body(
                 (
                     rec
                     if rec[3]
-                    else (rec[0], rec[1], rec[2], _act_scope_for(rec[9]), *rec[4:])
+                    else (rec[0], rec[1], rec[2], _act_scope_for(rec[10]), *rec[4:])
                 )
                 for rec in unit_records
             ]
@@ -9849,6 +9878,7 @@ def _lower_plaw_amendatory_body(
         effective_text,
         expires_text,
         inherited_via_classification,
+        inherited_via_sibling_title,
         scope_text,
         sec_phrase,
         sec_href,
@@ -9969,6 +9999,7 @@ def _lower_plaw_amendatory_body(
             inherited_address=effective_inherited_address,
             sibling_title_scope=sibling_scope_for_instruction,
             inherited_via_classification=inherited_via_classification,
+            inherited_via_sibling_title=inherited_via_sibling_title,
             inherited_via_prior_sibling=inherited_via_prior_sibling,
             prior_sibling_target_ambiguous=prior_sibling_target_ambiguous,
             scope_text=scope_text,

@@ -2767,6 +2767,44 @@ def test_real_title10_526_strike_is_node_scoped_and_source_typo_fix_replays() ->
 
 
 @pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_8744_nested_relative_sibling_scope_replays() -> None:
+    # PL 113-66 §562(b) carries the Air Force target as ``Section 8744 of such
+    # title`` on a sibling subsection. Its nested leaves name paragraph/subsection
+    # operands but omit the section; the typed sibling-title scope must thread the
+    # section through that parent so the 3→5 and 2→3 changes are not lost.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:8744"]
+    assert row.row_status == USDryRunRowStatus.AGREE
+    assert row.disposition == ""
+    assert "within five years after the date of the act" in row.materialized_text
+    assert "within three years after the distinguished service" in row.materialized_text
+    assert "/us/pl/113/66/dA/tV/stG/s562/b/1/A" in row.op_id
+    assert "/us/pl/113/66/dA/tV/stG/s562/b/2" in row.op_id
+
+
+@pytest.mark.skipif(
     not _usc_editions_present((2020, 2022), 10),
     reason="USC 2020/2022 Title 10 editions not present in the canonical archive",
 )

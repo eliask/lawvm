@@ -3218,6 +3218,93 @@ def test_relative_of_such_title_head_rejects_conflicting_sibling_titles():
     assert instr.finding.rule_id == TARGET_UNRESOLVED_FINDING_RULE_ID
 
 
+def test_nested_relative_sibling_title_scope_threads_section_to_leaves():
+    # PL 113-66 §562(b) gives the Air Force branch only the relative head
+    # ``Section 8744 of such title is amended—``.  The preceding Army sibling
+    # proves title 10; nested leaves then name paragraph/subsection operands but
+    # do not repeat the section.  The section-bearing sibling scope must thread
+    # through the parent before the leaf anchor refines it.
+    body = (
+        '<section identifier="/us/pl/113/66/dA/tV/stG/s562">'
+        '<num value="562">SEC. 562. </num>'
+        '<subsection identifier="/us/pl/113/66/dA/tV/stG/s562/a">'
+        '<num value="a">(a) </num><content>'
+        '<ref href="/us/usc/t10/s3744">Section 3744 of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>three years</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>five years</quotedText>”.'
+        '</content></subsection>'
+        '<subsection identifier="/us/pl/113/66/dA/tV/stG/s562/b">'
+        '<num value="b">(b) </num><chapeau>Section 8744 of such title '
+        '<amendingAction type="amend">is amended</amendingAction>—</chapeau>'
+        '<paragraph identifier="/us/pl/113/66/dA/tV/stG/s562/b/1">'
+        '<num value="1">(1) </num><chapeau>in subsection (b)—</chapeau>'
+        '<subparagraph identifier="/us/pl/113/66/dA/tV/stG/s562/b/1/A">'
+        '<num value="A">(A) </num><content>in paragraph (1), by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>three years</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>five years</quotedText>”.</content></subparagraph>'
+        '<subparagraph identifier="/us/pl/113/66/dA/tV/stG/s562/b/1/B">'
+        '<num value="B">(B) </num><content>in paragraph (2), by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>two years</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>three years</quotedText>”.</content></subparagraph>'
+        '</paragraph>'
+        '<paragraph identifier="/us/pl/113/66/dA/tV/stG/s562/b/2">'
+        '<num value="2">(2) </num><content>in subsection (d)(1), by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>two years</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>three years</quotedText>”.</content></paragraph>'
+        '</subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    targets = {
+        instruction.instruction_id: instruction.target_address
+        for instruction in report.instructions
+        if "/s562/b/" in instruction.instruction_id
+    }
+    assert set(targets) == {
+        "/us/pl/113/66/dA/tV/stG/s562/b/1/A",
+        "/us/pl/113/66/dA/tV/stG/s562/b/1/B",
+        "/us/pl/113/66/dA/tV/stG/s562/b/2",
+    }
+    assert targets["/us/pl/113/66/dA/tV/stG/s562/b/1/A"] == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "8744"),
+            ("subsection", "b"),
+            ("paragraph", "1"),
+        )
+    )
+    assert targets["/us/pl/113/66/dA/tV/stG/s562/b/1/B"] == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "8744"),
+            ("subsection", "b"),
+            ("paragraph", "2"),
+        )
+    )
+    assert targets["/us/pl/113/66/dA/tV/stG/s562/b/2"] == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "8744"),
+            ("subsection", "d"),
+            ("paragraph", "1"),
+        )
+    )
+    for instruction in report.instructions:
+        if "/s562/b/" not in instruction.instruction_id:
+            continue
+        assert instruction.operation is not None
+        assert instruction.instruction_status.value == "accepted"
+        assert RULE_RELATIVE_SIBLING_TITLE_SCOPE in instruction.operation.provenance_tags
+
+
 def test_relative_head_is_not_threaded_when_section_multi_classified():
     # The head names "section 100", but the section's classification refs pin
     # section 100 under TWO different titles (26 and 42). The title is ambiguous, so
