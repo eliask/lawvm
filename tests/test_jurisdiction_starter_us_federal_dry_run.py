@@ -1610,6 +1610,77 @@ def test_repeated_bare_leaf_patches_compose_via_resolved_node_overrides() -> Non
     )
 
 
+def test_subsection_replace_uses_next_typed_boundary_after_section_patch_growth() -> None:
+    # A section-level patch may grow a child span before a later structural
+    # replacement targets that child.  The stale override length must not become
+    # the replacement boundary; the next typed subsection marker owns the seam.
+    section = synthetic_usc_section(
+        title=10,
+        section="2168",
+        text=(
+            "(a) The Defense Language Institute has a long established statutory "
+            "lead-in for this synthetic witness before Old wording. "
+            "(b) Keep this sibling."
+        ),
+    )
+    section_target = LegalAddress(path=(("title", "10"), ("section", "2168")))
+    subsection_target = LegalAddress(
+        path=(("title", "10"), ("section", "2168"), ("subsection", "a"))
+    )
+    grow = LegalOperation(
+        op_id="section-grow",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=section_target,
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="Old wording"),
+            replacement="Expanded old wording",
+        ),
+    )
+    replace = LegalOperation(
+        op_id="subsection-replace",
+        sequence=2,
+        action=StructuralAction.REPLACE,
+        target=subsection_target,
+        payload=IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label="a",
+            text=(
+                "(a) The Defense Language Institute has a long established "
+                "statutory lead-in for this synthetic witness before New wording."
+            ),
+        ),
+    )
+    nodes, _ = split_statutory_subsections(section)
+    overrides = {_subsection_segments(node.address): node.text for node in nodes}
+    first = _materialize_one(
+        grow,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=overrides,
+    )
+    assert not isinstance(first, USDryRunRefusal), first
+    running, rule_id, disposition = first
+    assert rule_id == ""
+    assert disposition == ""
+    second = _materialize_one(
+        replace,
+        running,
+        before_section=section,
+        node_overrides=overrides,
+    )
+    assert not isinstance(second, USDryRunRefusal), second
+    materialized, rule_id, disposition = second
+    assert rule_id == ""
+    assert disposition == ""
+    assert materialized == (
+        "(a) The Defense Language Institute has a long established statutory "
+        "lead-in for this synthetic witness before New wording. (b) Keep this "
+        "sibling."
+    )
+
+
 def test_build_us_dry_run_carries_target_recoveries_through_the_report() -> None:
     # The §0 ownership surface: when the suffix-match recovery fires inside
     # ``_materialize_one``, the typed ``USDryRunTargetRecovery`` observation MUST
@@ -4611,6 +4682,17 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
     phrase = "or amphibious force structure and capability"
     assert section_8026.materialized_text.count(phrase) == 1
     assert section_8026.materialized_text == section_8026.oracle_text
+
+    # §556(a)(2) replaces the complete subsection (a) subtree after §556(a)(1)
+    # grows the same node's text.  The live-span resolver must use the typed
+    # ``(b)`` boundary, not the stale pre-patch length, or it leaves a duplicate
+    # terminal ``that degree.`` tail behind.
+    section_2168 = {item.section_key: item for item in report.rows}["10:2168"]
+    assert section_2168.disposition != DISPOSITION_LAWVM_WRONG
+    assert "degree.that degree." not in section_2168.materialized_text
+    assert _norm_editorial(section_2168.materialized_text) == _norm_editorial(
+        section_2168.oracle_text
+    )
 
     row = {item.section_key: item for item in report.rows}["10:482"]
     assert row.row_status == USDryRunRowStatus.RESIDUAL

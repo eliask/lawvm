@@ -3408,6 +3408,95 @@ def _refresh_sibling_overrides(
                 del node_overrides[key]
 
 
+def _running_structural_boundary(
+    before_section: UscSection | None,
+    target_segments: tuple[tuple[str, str], ...],
+    running: str,
+    node_overrides: NodeOverrides | None,
+    *,
+    start: int,
+    include_descendants: bool,
+    own_text: str,
+) -> int | None:
+    """Find a typed node boundary after a stale live-node prefix.
+
+    A section-level text patch can grow or shrink a child node while its
+    ``node_overrides`` entry still carries the pre-patch text.  Slicing the live
+    text by that stale length silently truncates a replacement (the PL 117-81
+    §556(a)(2) ``10:2168`` witness).  Use the canonical before-edition source
+    tree to name the next structural node and locate that node's *current* text
+    in the running surface.  This is span bookkeeping only; it does not infer a
+    target or authorize a new operation from rendered prose.
+
+    ``include_descendants`` controls whether descendants belong to the span:
+    ``False`` ends at the next source node (for a node-local text patch), while
+    ``True`` skips all descendants and ends at the next sibling/ancestor node
+    (for a subtree replacement).  If no typed next node is available, the
+    target is the final live node and the running surface itself is the proven
+    boundary.  Without a source section there is no safe length-free fallback.
+    """
+    if before_section is None:
+        return None
+    source_nodes, _findings = split_statutory_subsections(before_section)
+    normalized_target = _normalized_subsection_segments(target_segments)
+    target_index: int | None = None
+    for index, node in enumerate(source_nodes):
+        node_segments = _subsection_segments(node.address)
+        if _normalized_subsection_segments(node_segments) == normalized_target:
+            target_index = index
+            break
+    if target_index is None:
+        return None
+
+    minimum_start = start + min(60, len(own_text))
+    for node in source_nodes[target_index + 1 :]:
+        candidate_segments = _subsection_segments(node.address)
+        if include_descendants and _subsection_segments_prefix(
+            candidate_segments, target_segments
+        ):
+            continue
+        candidate_key = (
+            _node_override_key(node_overrides, candidate_segments)
+            if node_overrides is not None
+            else None
+        )
+        candidate_text = (
+            node_overrides[candidate_key]
+            if node_overrides is not None and candidate_key is not None
+            else node.text
+        )
+        candidate_start = running.find(candidate_text, minimum_start)
+        if candidate_start >= 0:
+            return candidate_start
+        # A prior operation may have changed the candidate's text too.  Its
+        # typed leading marker remains a structural witness, so use a bounded
+        # prefix to locate the live node, never the stale full length.
+        candidate_prefix = candidate_text[: min(60, len(candidate_text))]
+        if candidate_prefix:
+            candidate_start = running.find(candidate_prefix, minimum_start)
+            if candidate_start >= 0:
+                return candidate_start
+    # A prior typed INSERT/RENUMBER may have added a live sibling that is not
+    # present in the pristine source-node list.  Its override is still a typed
+    # structural boundary; prefer the earliest exact live span over extending a
+    # stale target through that newly introduced node.
+    live_starts: list[int] = []
+    if node_overrides is not None:
+        for candidate_segments, candidate_text in node_overrides.items():
+            if _subsection_segments_equal(candidate_segments, target_segments):
+                continue
+            if include_descendants and _subsection_segments_prefix(
+                candidate_segments, target_segments
+            ):
+                continue
+            candidate_start = running.find(candidate_text, minimum_start)
+            if candidate_start >= 0:
+                live_starts.append(candidate_start)
+    if live_starts:
+        return min(live_starts)
+    return len(running)
+
+
 def _running_node_text(
     before_section: UscSection | None,
     address: LegalAddress,
@@ -3476,12 +3565,17 @@ def _running_node_text(
         prefix = current[:prefix_len]
         start = running.find(prefix)
         if start != -1:
-            # Find the end of the node: scan forward to the next structural
-            # marker at the same or shallower depth, or to the end of running.
-            # For now, use the stored text's length as the upper bound (the
-            # node's text length shouldn't change drastically from a sibling).
-            end = min(start + len(current), len(running))
-            return running[start:end]
+            end = _running_structural_boundary(
+                before_section,
+                override_key or segments,
+                running,
+                node_overrides,
+                start=start,
+                include_descendants=False,
+                own_text=current,
+            )
+            if end is not None:
+                return running[start:end].rstrip()
         # Prefix also not found → fall through to pristine re-split
     resolved = _locate_subsection_text_resolved(before_section, address)
     if resolved is None:
@@ -3544,11 +3638,13 @@ def _running_subtree_text(
             recoveries=recoveries,
         )
     own: str | None = None
+    own_segments = segments
     case_recovery_emitted = False
     if node_overrides is not None:
         own_key = _node_override_key(node_overrides, segments)
         if own_key is not None:
             own = node_overrides[own_key]
+            own_segments = own_key
             if own_key != segments and recoveries is not None:
                 recoveries.append(
                     USDryRunTargetRecovery(
@@ -3603,8 +3699,18 @@ def _running_subtree_text(
             prefix = own[:prefix_len]
             start = running.find(prefix)
             if start != -1:
-                end = min(start + len(own), len(running))
-                own = running[start:end]
+                end = _running_structural_boundary(
+                    before_section,
+                    own_segments,
+                    running,
+                    node_overrides,
+                    start=start,
+                    include_descendants=True,
+                    own_text=own,
+                )
+                if end is None:
+                    return None
+                own = running[start:end].rstrip()
             else:
                 return None
         else:
