@@ -1,3 +1,4 @@
+from dataclasses import replace
 from typing_extensions import override
 from typing import Any, cast
 
@@ -1473,6 +1474,51 @@ def test_payload_elaboration_projection_has_shared_report_read_model() -> None:
         "slot_binding_report",
         "slot_binding",
     }
+
+
+def test_payload_elaboration_carriers_reject_untyped_direct_metadata() -> None:
+    completeness = PayloadCompletenessWitness(kind="complete", reasons=("exact",))
+    with pytest.raises(TypeError, match="kind.*string"):
+        replace(completeness, kind=cast(Any, 1))
+    with pytest.raises(TypeError, match="reasons.*strings"):
+        replace(completeness, reasons=cast(Any, (1,)))
+
+    binding = SlotBinding(
+        binding_id="binding-1",
+        source_slot_id="source-1",
+        target_slot_id="target-1",
+        binding_status="bound",
+    )
+    with pytest.raises(TypeError, match="operation_id.*string"):
+        replace(binding, operation_id=cast(Any, 1))
+    with pytest.raises(TypeError, match="binding_rule_id.*string"):
+        replace(binding, binding_rule_id=cast(Any, 1))
+
+    report = SlotBindingReport(
+        subject_id="fi:demo",
+        jurisdiction="fi",
+        owner_phase="payload_elaboration",
+        binding_status="complete",
+        completeness_kind="complete",
+        bindings=(binding,),
+    )
+    with pytest.raises(TypeError, match="subject_id.*string"):
+        replace(report, subject_id=cast(Any, 1))
+
+    result = PayloadElaborationResult(
+        result_id="fi:demo:payload",
+        jurisdiction="fi",
+        owner_phase="payload_elaboration",
+        elaboration_status="elaborated",
+        payload_surface_kind="IRNode",
+        completeness_kind="complete",
+        payload_completeness=completeness,
+        slot_binding_report=report,
+    )
+    with pytest.raises(TypeError, match="result_id.*string"):
+        replace(result, result_id=cast(Any, 1))
+    with pytest.raises(ValueError, match="elaborated_op_count.*non-negative"):
+        replace(result, elaborated_op_count=cast(Any, True))
 
 
 def test_execution_authorization_rejects_hidden_promotion() -> None:
