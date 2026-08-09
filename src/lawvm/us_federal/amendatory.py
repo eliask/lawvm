@@ -194,6 +194,12 @@ RULE_REDESIGNATE_RANGE_CROSS_KIND = "us_amend_redesignate_range_cross_kind"
 # rest is held out as a typed finding so the held-out portion stays visible
 # (§1.8 — no unsupported lane disappears).
 RULE_REDESIGNATE_COMPOUND_HELD_OUT = "us_amend_redesignate_compound_held_out"
+# A narrow source-owned compound whose vacated label is immediately reinserted
+# as a new sibling (redesignating subsection (b) as subsection (c) and
+# inserting after subsection (a) the following new subsection (b)).  The
+# recognizer emits the RENUMBER and INSERT as one typed atomic group; generic
+# compound redesignate forms remain on the held-out lane above.
+RULE_REDESIGNATE_INSERT_COMPOUND = "us_amend_redesignate_insert_compound"
 # 'redesignating clauses (i) through (iv) as clauses (ii) through (v)' — a
 # contiguous range whose endpoints are roman-numeral labels. Mapping a roman
 # range to its member-by-member relabel requires enumerating the roman numerals
@@ -4722,6 +4728,20 @@ _REDESIGNATE_COMPOUND_CUT_RE = re.compile(
     r"\s+and\s+(?:by\s+)?(?:inserting|transferring|adding|striking|renumbering|designating|redesignating|amending)\b.*$",
     re.IGNORECASE,
 )
+# A source-owned vacate/reinsert compound.  The exact single-unit shape is
+# intentionally narrower than the generic held-out detector: the typed payload
+# must later prove that it starts with the vacated source label before an INSERT
+# is admitted.
+_REDESIGNATE_INSERT_COMPOUND_RE = compile_classifier_regex(
+    rf"redesignating\s+(?P<src_kind>{_KIND_WORDS})\s+"
+    rf"\((?P<src_label>[0-9A-Za-z]{{1,16}})\)\s+as\s+"
+    rf"(?P<dst_kind>{_KIND_WORDS})\s+\((?P<dst_label>[0-9A-Za-z]{{1,16}})\)"
+    rf"(?P<secondary>[ \t]+and[ \t]+(?:by[ \t]+inserting|inserting)[ \t]+"
+    rf"(?P<where>after|before)[ \t]+(?P<anchor_kind>{_KIND_WORDS})[ \t]+"
+    rf"\((?P<anchor_label>[0-9A-Za-z]{{1,16}})\)[ \t]+the[ \t]+following)",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_insert_compound",
+)
 # "redesignating section 311 as section 312" (and the plural pairs form
 # ``redesignating sections 624 (...), 625 (...), and 626 (...) as sections 625,
 # 626, and 627, respectively``) — section labels are BARE numerals, never
@@ -6331,6 +6351,73 @@ def _extract_redesignate_prefix(raw_text: str) -> tuple[str, bool]:
     # operand tail — preserves the ``_STRUCTURAL_ACTION_TRAIL`` match shape
     # (the recognizers' regex requires ``[.,;]? and? $`` at end-of-string).
     return prefix, True
+
+
+@dataclass(frozen=True, slots=True)
+class _RedesignateInsertCompound:
+    """Typed proof for the narrow vacate/reinsert redesignation family."""
+
+    redesignate_prefix: str
+    source_kind: str
+    source_label: str
+    destination_kind: str
+    destination_label: str
+    where: str
+    anchor_kind: str
+    anchor_label: str
+
+
+def _redesignate_insert_compound(
+    raw_text: str,
+    *,
+    payload_node: IRNode | None,
+    address: LegalAddress,
+) -> _RedesignateInsertCompound | None:
+    """Admit a source-label reinsertion only after all typed witnesses agree.
+
+    The surface recognizer identifies the compound connector; the address and
+    typed payload still have to prove one same-kind source/destination pair and
+    a payload whose leading label is exactly the vacated source label. Generic
+    redesignate-plus-insert prose therefore remains on the held-out lane.
+    """
+    if payload_node is None or not payload_node.text:
+        return None
+    match = _REDESIGNATE_INSERT_COMPOUND_RE.search(raw_text)
+    if match is None:
+        return None
+    source_kind = match.group("src_kind").lower()
+    source_label = match.group("src_label")
+    destination_kind = match.group("dst_kind").lower()
+    destination_label = match.group("dst_label")
+    anchor_kind = match.group("anchor_kind").lower()
+    anchor_label = match.group("anchor_label")
+    if not (
+        source_kind == destination_kind == anchor_kind
+        and source_kind in _USC_LEVELS
+        and address.path
+    ):
+        return None
+    payload_label = _leading_payload_label(payload_node.text)
+    if payload_label is None or payload_label.casefold() != source_label.casefold():
+        return None
+    if address.path[-1] == (source_kind, source_label):
+        host = address.parent()
+    elif address.path[-1][0] == "section":
+        host = address
+    else:
+        return None
+    if host is None or anchor_label.casefold() == source_label.casefold():
+        return None
+    return _RedesignateInsertCompound(
+        redesignate_prefix=raw_text[: match.start("secondary")].rstrip(),
+        source_kind=source_kind,
+        source_label=source_label,
+        destination_kind=destination_kind,
+        destination_label=destination_label,
+        where=(match.group("where") or "after").lower(),
+        anchor_kind=anchor_kind,
+        anchor_label=anchor_label,
+    )
 
 
 def _redesignate_table_pairs(
@@ -8185,24 +8272,54 @@ def _lower_instruction(
                 )
                 witness_rule_id = RULE_INSERT_NESTED_SECTION_AFTER_HOST
         elif len(quoted) >= 2 and node_anchor is None:
-            new_text, anchor_text = quoted[0], quoted[1]
-            if _insert_word_anchor_direction(raw_text) == "before":
-                replacement = _join_insert_before(anchor_text, new_text)
-                rule_id = RULE_INSERT_BEFORE
+            following_match = _INSERT_AFTER_QUOTED_CONTENT_RE.search(raw_text)
+            if following_match is not None:
+                # The after-anchor following drafting order carries the anchor
+                # first, unlike the ordinary two-quote insert order. Require
+                # the typed anchor capture to equal the first quoted operand
+                # before constructing the patch.
+                anchor_text = _collapse_inner_ws(
+                    following_match.group("anchor") or ""
+                )
+                if anchor_text != _collapse_inner_ws(quoted[0]):
+                    finding = _finding(
+                        INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
+                        "following-insert anchor did not match the first typed "
+                        "quoted operand; held out rather than swapping operands",
+                    )
+                else:
+                    new_text = quoted[1]
+                    replacement = _join_insert_after(anchor_text, new_text)
+                    op = _make_op(
+                        StructuralAction.TEXT_PATCH,
+                        rule_id=RULE_INSERT_AFTER,
+                        text_patch=TextPatchSpec(
+                            kind=TextPatchKindEnum.REPLACE,
+                            selector=_text_selector(anchor_text),
+                            replacement=replacement,
+                        ),
+                        extra_provenance_tags=_selector_provenance(),
+                    )
+                    witness_rule_id = RULE_INSERT_AFTER
             else:
-                replacement = _join_insert_after(anchor_text, new_text)
-                rule_id = RULE_INSERT_AFTER
-            op = _make_op(
-                StructuralAction.TEXT_PATCH,
-                rule_id=rule_id,
-                text_patch=TextPatchSpec(
-                    kind=TextPatchKindEnum.REPLACE,
-                    selector=_text_selector(anchor_text),
-                    replacement=replacement,
-                ),
-                extra_provenance_tags=_selector_provenance(),
-            )
-            witness_rule_id = rule_id
+                new_text, anchor_text = quoted[0], quoted[1]
+                if _insert_word_anchor_direction(raw_text) == "before":
+                    replacement = _join_insert_before(anchor_text, new_text)
+                    rule_id = RULE_INSERT_BEFORE
+                else:
+                    replacement = _join_insert_after(anchor_text, new_text)
+                    rule_id = RULE_INSERT_AFTER
+                op = _make_op(
+                    StructuralAction.TEXT_PATCH,
+                    rule_id=rule_id,
+                    text_patch=TextPatchSpec(
+                        kind=TextPatchKindEnum.REPLACE,
+                        selector=_text_selector(anchor_text),
+                        replacement=replacement,
+                    ),
+                    extra_provenance_tags=_selector_provenance(),
+                )
+                witness_rule_id = rule_id
         elif node_anchor is not None and payload_node is not None:
             # "inserting [after|before] section/paragraph/subsection (N) the
             # following: <block>" — splice the quoted block as a NEW node positioned
@@ -8662,7 +8779,16 @@ def _lower_instruction(
         #    The held-out portion becomes RULE_REDESIGNATE_COMPOUND_HELD_OUT
         #    so it doesn't silently disappear (§1.8).
         ordinal_present = _ORDINAL_TIEBREAKER_DETECT_RE.search(raw_text) is not None
-        redesignate_text, compound_cut = _extract_redesignate_prefix(raw_text)
+        compound_insert = _redesignate_insert_compound(
+            raw_text,
+            payload_node=payload_node,
+            address=address,
+        )
+        if compound_insert is not None:
+            redesignate_text = compound_insert.redesignate_prefix
+            compound_cut = False
+        else:
+            redesignate_text, compound_cut = _extract_redesignate_prefix(raw_text)
         paired_parent_shape = _redesignate_paired_parent_shape_present(redesignate_text)
         each_parent_shape = _redesignate_each_parent_shape_present(redesignate_text)
         parent_context_shape = paired_parent_shape or each_parent_shape
@@ -9047,6 +9173,62 @@ def _lower_instruction(
                 "(ordinal-prefixed duplicate) or redesignate-with-indenting-"
                 "appropriately suffix.",
             )
+        if compound_insert is not None and op is not None:
+            host = address.parent()
+            destination_matches = (
+                op.action is StructuralAction.RENUMBER
+                and bool(op.target.path)
+                and op.target.path[-1]
+                == (compound_insert.source_kind, compound_insert.source_label)
+                and op.destination is not None
+                and bool(op.destination.path)
+                and op.destination.path[-1]
+                == (
+                    compound_insert.destination_kind,
+                    compound_insert.destination_label,
+                )
+            )
+            if host is not None and destination_matches:
+                anchor = LegalAddress(
+                    path=(
+                        *host.path,
+                        (compound_insert.anchor_kind, compound_insert.anchor_label),
+                    )
+                )
+                target = LegalAddress(
+                    path=(
+                        *host.path,
+                        (compound_insert.source_kind, compound_insert.source_label),
+                    )
+                )
+                insert_rule = (
+                    RULE_INSERT_NODE_BEFORE
+                    if compound_insert.where == "before"
+                    else RULE_INSERT_NODE_AFTER
+                )
+                extra_ops.append(
+                    _make_op(
+                        StructuralAction.INSERT,
+                        rule_id=insert_rule,
+                        operation_id=f"{instruction_id}#insert",
+                        payload=payload_node,
+                        anchor=anchor,
+                        target=target,
+                        extra_provenance_tags=(RULE_INSERT_NODE_EXPLICIT_SUBUNIT_SCOPE,),
+                    )
+                )
+                witness_rule_id = RULE_REDESIGNATE_INSERT_COMPOUND
+                finding = _finding(
+                    RULE_REDESIGNATE_INSERT_COMPOUND,
+                    "source-label reinsertion was split into a typed RENUMBER "
+                    "and INSERT pair and grouped atomically",
+                )
+            elif not destination_matches:
+                finding = _finding(
+                    RULE_REDESIGNATE_INSERT_COMPOUND,
+                    "compound reinsertion proof disagreed with the typed "
+                    "redesignation destination; INSERT held out",
+                )
         # Append prefix-strip witnesses AFTER the recognizer result. The op's
         # ``provenance_tags`` carries the strip trail so the lowered RENUMBER(s)
         # remain auditable; a single finding is emitted only when a strip was
@@ -9061,6 +9243,8 @@ def _lower_instruction(
                 extra_prov.append(RULE_REDESIGNATE_ORDINAL_DROPPED)
             if compound_cut:
                 extra_prov.append(RULE_REDESIGNATE_COMPOUND_HELD_OUT)
+            if compound_insert is not None:
+                extra_prov.append(RULE_REDESIGNATE_INSERT_COMPOUND)
             if extra_prov:
                 # Re-issue the op(s) with the additional provenance tags so the
                 # strip trail is preserved on every lowered operation (§0).

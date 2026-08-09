@@ -64,6 +64,7 @@ from lawvm.us_federal.amendatory import (
     RULE_REDESIGNATE_EXPLICIT_PARENT_CONTEXT,
     RULE_REDESIGNATE_OPERAND_DESCRIPTOR,
     RULE_REDESIGNATE_COMPOUND_CHAIN,
+    RULE_REDESIGNATE_INSERT_COMPOUND,
     RULE_REDESIGNATE_PAIRED_PARENT_CONTEXT,
     RULE_REDESIGNATE_EACH_PARENT_CONTEXT,
     RULE_REDESIGNATE_RANGE,
@@ -1161,6 +1162,29 @@ def test_insert_after_classifies_and_assigns_operands_at_the_anchor():
     # anchor is the match; inserted clause is appended AFTER it (not inverted).
     assert op.text_patch.selector.match_text == "may"
     assert op.text_patch.replacement == "may, based on reasonable due diligence,"
+
+
+def test_insert_after_following_order_keeps_anchor_before_inserted_quote():
+    # PL 113-66 §1072(a)(1)(B): the after-anchor following form names the
+    # anchor first. The typed patch must preserve that source order rather than
+    # swapping the two quoted operands.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t11/s101">Section 101 of title 11, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="insert">inserting</amendingAction> after '
+        '“<quotedText>Secretary of Defense</quotedText>” the following: '
+        '“<quotedText>, in consultation with the Director of National Intelligence '
+        'and the Secretary of Commerce,</quotedText>”.</content></section>'
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body)))
+    assert instr.witness_rule_id == RULE_INSERT_AFTER
+    patch = _patch(instr)
+    assert patch.selector.match_text == "Secretary of Defense"
+    assert patch.replacement == (
+        "Secretary of Defense, in consultation with the Director of National "
+        "Intelligence and the Secretary of Commerce,"
+    )
 
 
 def test_insert_after_word_anchor_preserves_boundary_space():
@@ -4286,6 +4310,42 @@ def test_compound_redesignate_and_inserting_lowers_redesignate_prefix_only():
     # The compound-held-out finding is emitted.
     assert instr.finding is not None
     assert instr.finding.rule_id == RULE_REDESIGNATE_COMPOUND_HELD_OUT
+
+
+def test_compound_redesignate_reinserts_vacated_subsection_as_atomic_pair():
+    # A vacated source label can be immediately reinserted as a new sibling.
+    # The source-owned compound lowers to one RENUMBER plus one INSERT; generic
+    # paragraph-level compounds with a mismatched payload remain held out.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t11/s101">Section 101 of title 11, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'subsection (b) as subsection (c) and inserting after subsection (a) the '
+        'following new subsection (b): <quotedContent><subsection>'
+        '<num value="b">“(b) New subsection.</num><content>New text.”</content>'
+        '</subsection></quotedContent>.</content></section>'
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body)))
+    assert instr.witness_rule_id == RULE_REDESIGNATE_INSERT_COMPOUND
+    assert instr.finding is not None
+    assert instr.finding.rule_id == RULE_REDESIGNATE_INSERT_COMPOUND
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 2
+    renumber, insert = ops
+    assert renumber is not None and insert is not None
+    assert renumber.action is StructuralAction.RENUMBER
+    assert renumber.target.leaf_label() == "b"
+    assert renumber.destination is not None
+    assert renumber.destination.leaf_label() == "c"
+    assert insert.action is StructuralAction.INSERT
+    assert insert.anchor is not None
+    assert insert.anchor.leaf_label() == "a"
+    assert insert.target.leaf_label() == "b"
+    assert insert.payload is not None
+    assert insert.payload.text.startswith("(b)")
+    assert renumber.group_id == insert.group_id
+    assert RULE_REDESIGNATE_INSERT_COMPOUND in insert.provenance_tags
 
 
 def test_nested_subunit_children_inherit_parent_target_for_add_at_end():

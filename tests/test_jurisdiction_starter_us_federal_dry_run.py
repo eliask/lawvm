@@ -3252,7 +3252,58 @@ def test_real_title10_142_conditional_subsection_repeal_is_deferred_before_effec
         archive.close()
 
     row = {item.section_key: item for item in report.rows}["10:142"]
-    # The 2014 edition predates the source's §901(a)(1) commencement date, so the\n+    # conditional subsection repeal must remain visible as a deferred refusal. Its\n+    # retained (c) text is source-faithful; only OLRC's quote normalization remains.\n+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT\n+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)\n+    assert \"(c) The Chief Information Officer takes precedence\" in row.materialized_text\n+    assert not any(\n+        item.section_key == \"10:142\" and item.disposition == DISPOSITION_LAWVM_WRONG\n+        for item in report.rows\n+    )\n+    refusals = [\n+        refusal\n+        for refusal in report.refusals\n+        if refusal.op_id.endswith(\"/s901/j/1/B\")\n+    ]\n+    assert len(refusals) == 1\n+    assert refusals[0].rule_id == US_DRY_RUN_REFUSED_DEFERRED_OP_NOT_YET_EFFECTIVE_RULE_ID\n+
+    # The 2014 edition predates the source's §901(a)(1) commencement date, so
+    # the conditional subsection repeal remains a typed deferred refusal. Its
+    # retained (c) text is source-faithful; only OLRC quote normalization remains.
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "(c) The Chief Information Officer takes precedence" in row.materialized_text
+    assert not any(
+        item.section_key == "10:142" and item.disposition == DISPOSITION_LAWVM_WRONG
+        for item in report.rows
+    )
+    refusals = [
+        refusal
+        for refusal in report.refusals
+        if refusal.op_id.endswith("/s901/j/1/B")
+    ]
+    assert len(refusals) == 1
+    assert refusals[0].rule_id == US_DRY_RUN_REFUSED_DEFERRED_OP_NOT_YET_EFFECTIVE_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_488_rekeys_and_reinserts_the_vacated_subsection() -> None:
+    """PL 113-66 §1072(a)(2) composes a rekey with a new subsection (b)."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:488"]
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "(b) Periods Covered by Strategic Plan" in row.materialized_text
+    assert "/s1072/a/2" in row.op_id
+    assert not any("/s1072/a/2" in refusal.op_id for refusal in report.refusals)
+
 
 @pytest.mark.skipif(
     not _usc_editions_present((2012, 2014), 10),
