@@ -259,10 +259,19 @@ def test_recovery_skip_is_mechanically_state_preserving() -> None:
 
     assert not applied.applied
     assert applied.new_state is before
-    assert applied.findings == ("typed-failure-witness",)
+    assert applied.findings[0] == "typed-failure-witness"
+    assert any(
+        getattr(finding, "kind", None) == "REPLAY_FAILED_OP_MUTATED_TREE"
+        and getattr(finding, "blocking", False)
+        for finding in applied.findings[1:]
+    )
     assert applied.invariant_account.recovery_disposition == "skipped"
     assert applied.invariant_account.recovery_reason_code == "SYNTHETIC.FAILURE"
     assert applied.invariant_account.materializer_claim_status == "contradicted"
+    assert applied.invariant_account.failed_candidate_write
+    assert "failed_materializer_mutation" in (
+        applied.invariant_account.invariant_rejection_codes
+    )
 
 
 def test_block_gate_rejects_candidate_and_preserves_its_typed_proof() -> None:

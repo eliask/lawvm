@@ -64,6 +64,13 @@ candidate can leave the seam; the contradiction remains in the typed
 diff remains an explicit, harmless no-op contradiction rather than a legal
 state write.
 
+The same accounting applies when the materializer signals a typed failure and
+the recovery policy chooses ``skip``: the seam measures the discarded
+candidate before restoring the exact input state, emits the same hard finding,
+and records ``failed_candidate_write`` separately from ``candidate_write`` so a
+failed attempt cannot be mistaken for either a landed write or an untouched
+skip.
+
 ### 2.3 `REPLAY_PLACEHOLDER_STATE_CONTRADICTION`
 
 Meaning:

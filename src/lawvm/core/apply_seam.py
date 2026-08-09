@@ -988,6 +988,10 @@ class ApplyInvariantAccount:
     materializer_claimed_applied: bool
     materializer_claim_status: MaterializerClaimStatus
     candidate_write: bool
+    #: A failed materializer returned a changed candidate before the recovery
+    #: policy selected ``skip``.  This is not a landed candidate: it is a
+    #: separate attempted-write witness that must remain visible after rollback.
+    failed_candidate_write: bool
     landed_write: bool
     invariant_rejection_codes: tuple[str, ...]
     recovery_disposition: RecoveryDisposition
@@ -1024,8 +1028,25 @@ class ApplyInvariantAccount:
             )
         if self.landed_write and not self.candidate_write:
             raise ValueError("a landed write requires a materialized candidate write")
+        if self.failed_candidate_write:
+            if self.recovery_disposition != "skipped":
+                raise ValueError(
+                    "a failed candidate write requires a skipped recovery disposition"
+                )
+            if self.candidate_write or self.landed_write:
+                raise ValueError(
+                    "a failed candidate write cannot be a live or landed candidate"
+                )
+            if "failed_materializer_mutation" not in self.invariant_rejection_codes:
+                raise ValueError(
+                    "a failed candidate write requires its rejection code"
+                )
+        elif "failed_materializer_mutation" in self.invariant_rejection_codes:
+            raise ValueError(
+                "failed-materializer rejection code requires a failed candidate write"
+            )
         if self.candidate_write == self.landed_write:
-            if self.invariant_rejection_codes:
+            if self.invariant_rejection_codes and not self.failed_candidate_write:
                 raise ValueError(
                     "invariant rejection codes require a rejected candidate write"
                 )
@@ -1359,6 +1380,8 @@ def apply_op(
     result = profile.materializer(base_state, typed_op)
     recovery_disposition: RecoveryDisposition = "not_invoked"
     recovery_reason_code = ""
+    failed_candidate_write = False
+    failed_candidate_region: object = ()
 
     # Recovery disposition (design §3.1 step 5). The materializer signals a
     # failure only when it wants the kernel's mechanism to decide; the common
@@ -1384,9 +1407,18 @@ def apply_op(
         else:
             # A skip is mechanically state-preserving even if a malformed
             # materializer returned a changed ``new_state`` alongside failure.
-            # Preserve its typed findings but discard all mutation/recovery
-            # declarations: a skipped op owns no legal-state write.
+            # Measure that attempted candidate before rollback so the failed-op
+            # mutation invariant remains visible; discard all mutation/recovery
+            # declarations after the witness because a skipped op owns no
+            # legal-state write.
             recovery_disposition = "skipped"
+            failed_candidate_region = profile.region_metric.observed_region(
+                base_state,
+                result.new_state,
+            )
+            failed_candidate_write = not profile.region_metric.is_empty(
+                failed_candidate_region
+            )
             result = MaterializeResult(
                 new_state=base_state,
                 findings=result.findings,
@@ -1397,6 +1429,31 @@ def apply_op(
     materializer_claimed_applied = result.applied
     findings: list[object] = list(result.findings)
     recovery_observations: list[Finding] = []
+    if failed_candidate_write:
+        findings.append(
+            Finding(
+                kind=FAILED_OP_MUTATED_TREE_FINDING_CODE,
+                role="violation",
+                stage="apply",
+                blocking=True,
+                source_statute=source_statute,
+                detail={
+                    "message": (
+                        "The materializer signalled failure after returning a "
+                        "changed candidate. The failed operation is rolled back "
+                        "before leaving the universal apply seam."
+                    ),
+                    "op_id": typed_op.op_id or "",
+                    "jurisdiction": profile.jurisdiction,
+                    "action": legacy_text_action_value(typed_op)
+                    if typed_op.action
+                    else "",
+                    "failure_reason_code": recovery_reason_code,
+                    "observed_region": failed_candidate_region,
+                    "owner": "apply_seam_failed_recovery_accounting",
+                },
+            )
+        )
 
     # Recovery ownership is a paired typed carrier, never two independently
     # non-empty tuples. Every profile must validate each path/rule association
@@ -1749,6 +1806,8 @@ def apply_op(
         invariant_rejection_codes.append("phase_local_admission_required")
     if materializer_claim_contradiction:
         invariant_rejection_codes.append("materializer_claim_contradiction")
+    if failed_candidate_write:
+        invariant_rejection_codes.append("failed_materializer_mutation")
     landed = candidate_write and not invariant_rejection_codes
     if not landed:
         new_state = base_state
@@ -1833,6 +1892,7 @@ def apply_op(
         materializer_claimed_applied=materializer_claimed_applied,
         materializer_claim_status=materializer_claim_status,
         candidate_write=candidate_write,
+        failed_candidate_write=failed_candidate_write,
         landed_write=landed,
         invariant_rejection_codes=tuple(invariant_rejection_codes),
         recovery_disposition=recovery_disposition,
