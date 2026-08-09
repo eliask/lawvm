@@ -2859,8 +2859,9 @@ def test_real_title10_usc_reference_rekeys_are_oracle_projections() -> None:
 )
 def test_real_title10_retained_source_patch_is_oracle_projection() -> None:
     # PL 113-67 §403(b) explicitly changes the unique ``paragraph (3)``
-    # reference in §1410(1).  The after-edition retains the exact before text;
-    # the source-faithful patch is therefore an oracle-retention residual.
+    # reference in §1410(1).  PL 113-76 §10001(b)(1) supplies two source-backed
+    # replacements in §1413a(b)(3).  The after-edition retains both exact before
+    # texts; the source-faithful patches are therefore oracle-retention residuals.
     from lawvm.us_federal.bench import derive_window_law_locators
     from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
     from lawvm.us_federal.sources import open_us_federal_farchive
@@ -2887,6 +2888,14 @@ def test_real_title10_retained_source_patch_is_oracle_projection() -> None:
     assert "paragraph (3) or (4)" in row.materialized_text
     assert "paragraph (3) or (4)" not in row.oracle_text
     assert "/us/pl/113/67/dA/tIV/s403/b" in row.op_id
+
+    row_1413a = {item.section_key: item for item in report.rows}["10:1413a"]
+    assert row_1413a.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID
+    assert row_1413a.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "with adjustment under paragraph (2) of section 1401a(b)" in row_1413a.materialized_text
+    assert "with adjustment under paragraph (2) of section 1401a(b)" not in row_1413a.oracle_text
+    assert "/us/pl/113/76/dC/tX/s10001/b/1/A" in row_1413a.op_id
+    assert "/us/pl/113/76/dC/tX/s10001/b/1/B" in row_1413a.op_id
 
 
 @pytest.mark.skipif(
@@ -7862,19 +7871,31 @@ def test_source_witnessed_retained_text_patch_is_oracle_projection(
         ),
         source=source,
     )
+    second_operation = LegalOperation(
+        op_id="PL 99-402#retained-patch-2",
+        sequence=2,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "40"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="section 101"),
+            replacement="section 102",
+        ),
+        source=source,
+    )
 
     class _Report:
         enacted = "2023-01-01"
         instructions = ()
 
         def operations(self) -> tuple[LegalOperation, ...]:
-            return (operation,)
+            return (operation, second_operation)
 
     monkeypatch.setattr(
         "lawvm.us_federal.dry_run.lower_plaw_amendatory",
         lambda *a, **k: _Report(),
     )
-    before = _htm("The rule refers to paragraph (3).")
+    before = _htm("The rule refers to paragraph (3) under section 101.")
     report = build_us_dry_run(
         before_htm=before,
         after_htm=before,
@@ -7887,14 +7908,19 @@ def test_source_witnessed_retained_text_patch_is_oracle_projection(
     assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID
     assert row.disposition == DISPOSITION_ORACLE_SUSPECT
     assert "paragraph (3) or (4)" in row.materialized_text
+    assert "section 102" in row.materialized_text
     assert row.oracle_text == row.before_text
 
     # An ambiguous repeated anchor is not admitted by the projection; the
     # source patch remains a billable mismatch instead of being laundered as
     # oracle retention.
     ambiguous = build_us_dry_run(
-        before_htm=_htm("paragraph (3) appears twice: paragraph (3)."),
-        after_htm=_htm("paragraph (3) appears twice: paragraph (3)."),
+        before_htm=_htm(
+            "paragraph (3) appears twice: paragraph (3) under section 101."
+        ),
+        after_htm=_htm(
+            "paragraph (3) appears twice: paragraph (3) under section 101."
+        ),
         plaw_blobs={"PL 99-402": b"<uslm/>"},
         title=99,
         before_year="2023",

@@ -235,11 +235,11 @@ US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_TITLE_SCOPE_STRIKE_RULE_ID = (
 US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID = (
     "us_dry_run_residual_oracle_cross_reference_rekey"
 )
-# A single explicit source text patch can change a unique phrase while the
-# after-edition retains the exact before text (for example, 10 U.S.C. §1410's
-# ``paragraph (3)`` -> ``paragraph (3) or (4)`` correction).  This comparison
-# projection is admitted only when the typed patch uniquely reproduces the
-# materialized text; ambiguous/mis-routed patches remain lawvm_wrong.
+# Explicit source text patches can change unique phrases while the after-edition
+# retains the exact before text (for example, 10 U.S.C. §1410's ``paragraph
+# (3)`` -> ``paragraph (3) or (4)`` correction).  This comparison projection is
+# admitted only when the typed patches uniquely reproduce the materialized text;
+# ambiguous/mis-routed patches remain lawvm_wrong.
 US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID = (
     "us_dry_run_residual_oracle_retained_source_text_patch"
 )
@@ -936,20 +936,22 @@ def _has_oracle_retained_source_text_patch(
     oracle_text: str,
     operations: Sequence[LegalOperation],
 ) -> bool:
-    """Prove that an explicit unique source patch was retained by the oracle.
+    """Prove that explicit unique source patches were retained by the oracle.
 
     This is deliberately narrower than a generic ``before == oracle`` check:
-    the operation must be a source-backed, section-scoped REPLACE with one
-    unique anchor, and applying that typed patch to the before text must
-    reproduce the materialization.  The oracle is classified as stale only
-    after those two independent witnesses agree; replay text is never changed.
+    each admitted operation must be a source-backed, section-scoped REPLACE with
+    one unique anchor, and composing those typed patches onto the before text
+    must reproduce the materialization.  The oracle is classified as stale only
+    after those independent witnesses agree; replay text is never changed.
     """
     if not before_text or not materialized or not oracle_text:
         return False
-    if _norm(before_text) != _norm(oracle_text):
+    if _norm_editorial(before_text) != _norm_editorial(oracle_text):
         return False
     if _norm(before_text) == _norm(materialized):
         return False
+    projected = before_text
+    applied = False
     for operation in operations:
         patch = operation.text_patch
         if (
@@ -964,17 +966,19 @@ def _has_oracle_retained_source_text_patch(
         ):
             continue
         match_text = patch.selector.match_text
-        if before_text.count(match_text) != 1:
+        if projected.count(match_text) != 1:
             continue
-        projected = _replace_token_in_text(
-            before_text,
+        candidate = _replace_token_in_text(
+            projected,
             match_text,
             patch.replacement,
             1,
         )
-        if _norm(projected) == _norm(materialized):
-            return True
-    return False
+        if candidate == projected:
+            continue
+        projected = candidate
+        applied = True
+    return applied and _norm_editorial(projected) == _norm_editorial(materialized)
 
 
 def _cross_reference_rekey_pairs(
