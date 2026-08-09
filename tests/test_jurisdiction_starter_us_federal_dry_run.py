@@ -34,6 +34,7 @@ from lawvm.core.ir import (
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.us_federal.amendatory import (
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
+    HEADING_REPLACE_FINDING_RULE_ID,
     INSERT_AFTER_HEADING_MISSING_PROOF_FINDING_RULE_ID,
     RULE_INSERT_AFTER_TABLE_OF_SECTIONS,
     RULE_INSERT_AFTER_CONTAINER_HEADING,
@@ -3573,6 +3574,76 @@ def test_real_title10_1482_relative_such_title_amendments_replay() -> None:
     assert "/us/pl/113/66/dA/tVI/stF/s651/b" in row.op_id
     assert "/us/pl/113/66/dA/tVI/stF/s651/c" not in row.op_id
     assert "10:1482" in report.lowering_sentence_strike_sections
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_7306_nested_such_section_edits_replay() -> None:
+    """PL 113-66 §1022(c) inherits §7306 across child-target witnesses."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+        pl11366 = read_plaw(archive, 113, 66)
+    finally:
+        archive.close()
+
+    assert pl11366 is not None
+    lowered = lower_plaw_amendatory(
+        pl11366,
+        statute_id="PL 113-66",
+        enacted="2013-12-26",
+        proof_title="10",
+    )
+    expected_subsection = LegalAddress(
+        path=(("title", "10"), ("section", "7306"), ("subsection", "c"))
+    )
+    for suffix in ("/s1022/c/1/A", "/s1022/c/1/B", "/s1022/c/2"):
+        instruction = next(
+            item for item in lowered.instructions if item.instruction_id.endswith(suffix)
+        )
+        assert instruction.target_address == expected_subsection
+        assert instruction.operation is not None
+        assert instruction.operation.target == expected_subsection
+        assert RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING in instruction.operation.provenance_tags
+
+    heading_instruction = next(
+        item for item in lowered.instructions if item.instruction_id.endswith("/s1022/e/1")
+    )
+    assert heading_instruction.target_address == LegalAddress(
+        path=(("title", "10"), ("section", "7306"))
+    )
+    assert heading_instruction.operation is None
+    assert heading_instruction.finding is not None
+    assert heading_instruction.finding.rule_id == HEADING_REPLACE_FINDING_RULE_ID
+
+    row = {item.section_key: item for item in report.rows}["10:7306"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert "No Cost to United States" not in row.materialized_text
+    assert "No Cost to Department of Defense" in row.materialized_text
+    assert "maintenance and preservation of that vessel" in row.materialized_text
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "/us/pl/113/66/dA/tX/stC/s1022/c/1/A" in row.op_id
+    assert "/us/pl/113/66/dA/tX/stC/s1022/c/1/B" in row.op_id
+    assert "/us/pl/113/66/dA/tX/stC/s1022/c/2" in row.op_id
+    assert "/us/pl/113/66/dA/tX/stC/s1022/e/1" not in row.op_id
 
 
 @pytest.mark.skipif(

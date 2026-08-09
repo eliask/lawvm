@@ -464,6 +464,7 @@ NEW_SECTION_INSERT_FINDING_RULE_ID = "us_amendatory_new_section_insert"
 # the generic unlowered bucket.
 SENTENCE_STRIKE_FINDING_RULE_ID = "us_amendatory_sentence_strike_not_section_representable"
 HEADING_STRIKE_FINDING_RULE_ID = "us_amendatory_heading_strike_not_section_representable"
+HEADING_REPLACE_FINDING_RULE_ID = "us_amendatory_heading_replace_not_section_representable"
 TAIL_STRIKE_FINDING_RULE_ID = "us_amendatory_tail_strike_not_section_representable"
 DESIGNATION_STRIKE_FINDING_RULE_ID = "us_amendatory_designation_strike_not_section_representable"
 # Inserting relative to a SENTENCE anchor ("after the first sentence",
@@ -2292,6 +2293,10 @@ _EXPLICIT_SCOPE_REDESIGNATION_SUFFIX_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.explicit_scope_redesignation_suffix",
 )
+_HEADING_FOR_SCOPE_PREFIX_RE = re.compile(
+    r"(?:^|[—–-]\s*)(?:the\s+)?heading\s+for\s+",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -2346,6 +2351,12 @@ def _parse_explicit_subunit_scope(raw_text: str) -> _ExplicitSubunitScope | None
         if preceding and preceding[-1] in "—–-":
             chain = chain[candidate_start:]
             break
+    heading_prefix = _HEADING_FOR_SCOPE_PREFIX_RE.search(chain)
+    if heading_prefix is not None:
+        # ``The heading for subsection (c) of such section ...`` owns the
+        # subsection as a typed target scope even though the amendatory verb
+        # applies to the heading surface rather than the body.
+        chain = chain[heading_prefix.end() :].lstrip()
     lineage_match = _EXPLICIT_SCOPE_REDESIGNATION_SUFFIX_RE.search(chain)
     if lineage_match is not None:
         lineage_suffix = chain[lineage_match.start() :]
@@ -4261,6 +4272,15 @@ _SENTENCE_STRIKE_RE = re.compile(
 _HEADING_STRIKE_RE = re.compile(
     r"striking\s+(?:the\s+)?(?:section|subsection|paragraph|subparagraph|clause|subclause)\s+(?:heading|(?:designation\s+and\s+)?heading)\b",
     re.IGNORECASE,
+)
+# A heading-only ``amended to read`` clause carries a section target for
+# placement, but its payload is not the section body. Keep it out of the generic
+# amend-to-read REPLACE path, whose target granularity would otherwise erase every
+# sibling subsection (the PL 113-66 §1022(e)(1) witness).
+_HEADING_AMEND_TO_READ_RE = compile_classifier_regex(
+    r"\bheading\s+(?:of|for)\b.{0,160}?\bamended\s+to\s+read\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.heading_amend_to_read",
 )
 # Exact source-family prefilter; the typed branch below owns the heading finding,
 # so this predicate never authorizes a body mutation (§1.11).
@@ -6746,13 +6766,20 @@ def _lower_instruction(
         instruction_id=instruction_id,
         statute_id=statute_id,
     )
-    if address is not None and scope_text:
+    if address is not None:
         # A nested leaf may inherit the enclosing section from a sibling/ref
         # lane while the intermediate chapeau owns the child scope (for example,
         # ``Subsection (e)(2) of such section is amended—``).  The scope carrier
         # is typed source structure; apply only its proven singular chain and
-        # never broaden or overwrite a conflicting same-level target.
-        address, _ = _refine_with_explicit_subunit_scope(address, scope_text)
+        # never broaden or overwrite a conflicting same-level target.  The full
+        # target-scope witness is also checked for heading clauses such as
+        # ``The heading for subsection (c) of such section ...``; quoted operands
+        # remain excluded by the typed scope parser.
+        for scope_candidate in (scope_text, target_scope_text):
+            if scope_candidate:
+                address, _ = _refine_with_explicit_subunit_scope(
+                    address, scope_candidate
+                )
     raw_scope_prefix = (
         re.split(r'["“]', target_scope_text, maxsplit=1)[0]
         if target_scope_text
@@ -8861,6 +8888,12 @@ def _lower_instruction(
                 DEFERRED_AMEND_TO_READ_FINDING_RULE_ID,
                 "future-effective / sunset amend-to-read not lowered as immediate amendment",
             )
+        elif _HEADING_AMEND_TO_READ_RE.search(target_scope_text) is not None:
+            finding = _finding(
+                HEADING_REPLACE_FINDING_RULE_ID,
+                "heading-only amend-to-read is not section-body representable; "
+                "held out rather than replacing the enclosing section",
+            )
         elif payload_node is not None:
             normalized_payload_text, reconstituted = _reconstitute_target_label(
                 payload_node.text, address
@@ -9950,6 +9983,8 @@ def _prior_sibling_target_resolution(
 
     def _resolve_candidates(
         prior_units: list[ET.Element],
+        *,
+        collapse_to_section: bool,
     ) -> _PriorSiblingTargetResolution:
         candidates: list[LegalAddress] = []
         for prior in prior_units:
@@ -9957,8 +9992,26 @@ def _prior_sibling_target_resolution(
                 prior,
                 exclude=_amendatory_unit_children(prior),
             )
-            if target is not None and target not in candidates:
-                candidates.append(target)
+            if target is None:
+                continue
+            if collapse_to_section:
+                # ``Such section`` names the section identity, not the child
+                # unit carried by a preceding outer branch.  Two source
+                # witnesses such as ``§7306(a)`` and ``§7306(b)`` therefore
+                # corroborate one section; section-scoping here keeps that
+                # agreement deterministic while retaining conflicting
+                # title/section pairs as ambiguity.
+                candidate = _section_scoped(target)
+            else:
+                # A direct nested sibling can use ``such section`` while the
+                # preceding sibling's own target establishes a deeper parent
+                # (``section 638a(b)(2)`` followed by ``Subparagraph (B)``).
+                # Preserve that source-owned parent so the current typed child
+                # scope is appended below it; collapsing to the bare section
+                # would lose ``(b)(2)`` and mis-target the replacement.
+                candidate = target
+            if candidate not in candidates:
+                candidates.append(candidate)
         if len(candidates) == 1:
             return _PriorSiblingTargetResolution(
                 target=candidates[0],
@@ -9971,45 +10024,55 @@ def _prior_sibling_target_resolution(
             )
         return _PriorSiblingTargetResolution()
 
-    # Nested amendatory children can carry the alias in their own prose while
-    # their enclosing unit's chapeau contains no target text.  Resolve against
-    # direct prior siblings under that same source parent first; this is the
-    # narrowest source-owned scope and avoids broadening to unrelated branches.
-    unit_head = _shallow_text(
-        unit,
-        exclude=_amendatory_unit_children(unit),
-    )
-    if _SUCH_SECTION_TARGET_RE.search(unit_head) is not None:
-        direct_parent = parent_of.get(unit)
-        if direct_parent is not None:
-            siblings = [
-                child
-                for child in direct_parent
-                if _localname(child.tag) in _UNIT_TAGS
-                and _amending_actions(child)
-            ]
-            try:
-                sibling_index = siblings.index(unit)
-            except ValueError:
-                sibling_index = -1
-            if sibling_index > 0:
-                direct_resolution = _resolve_candidates(
-                    siblings[:sibling_index]
-                )
-                if (
-                    direct_resolution.target is not None
-                    or direct_resolution.ambiguous
-                ):
-                    return direct_resolution
-
-    branch = _outermost_branch(unit)
-    if branch is None:
+    # Nested amendatory children can carry the alias on an enclosing paragraph
+    # while their outer subsection is only a presentation/container branch (the
+    # §7306(c)(1)(A/B) witness). Find the nearest source unit whose own shallow
+    # prose says ``such section``; quoted payloads and sibling descendants remain
+    # excluded by the typed shallow-text carrier.
+    scope_branch: ET.Element | None = None
+    current: ET.Element | None = unit
+    while current is not None and current is not section:
+        if _localname(current.tag) in _UNIT_TAGS and _amending_actions(current):
+            unit_head = _shallow_text(
+                current,
+                exclude=_amendatory_unit_children(current),
+            )
+            if _SUCH_SECTION_TARGET_RE.search(unit_head) is not None:
+                scope_branch = current
+                break
+        current = parent_of.get(current)
+    if scope_branch is None:
         return _PriorSiblingTargetResolution()
-    branch_head = _shallow_text(
-        branch,
-        exclude=_amendatory_unit_children(branch),
-    )
-    if _SUCH_SECTION_TARGET_RE.search(branch_head) is None:
+
+    # Resolve against direct prior siblings under the same source parent first;
+    # this is the narrowest source-owned scope and avoids broadening to unrelated
+    # branches. If that paragraph has no prior target, the outer branch lane below
+    # supplies the section established by earlier top-level siblings.
+    direct_parent = parent_of.get(scope_branch)
+    if direct_parent is not None:
+        siblings = [
+            child
+            for child in direct_parent
+            if _localname(child.tag) in _UNIT_TAGS
+            and _amending_actions(child)
+        ]
+        try:
+            sibling_index = siblings.index(scope_branch)
+        except ValueError:
+            sibling_index = -1
+        if sibling_index > 0:
+            direct_resolution = _resolve_candidates(
+                siblings[:sibling_index],
+                collapse_to_section=False,
+            )
+            if (
+                direct_resolution.target is not None
+                or direct_resolution.ambiguous
+            ):
+                return direct_resolution
+
+    branch = _outermost_branch(scope_branch)
+    if branch is None:
         return _PriorSiblingTargetResolution()
 
     branches: list[ET.Element] = []
@@ -10023,7 +10086,10 @@ def _prior_sibling_target_resolution(
     except ValueError:
         return _PriorSiblingTargetResolution()
 
-    return _resolve_candidates(branches[:branch_index])
+    return _resolve_candidates(
+        branches[:branch_index],
+        collapse_to_section=True,
+    )
 
 
 def _prior_sibling_title_resolution(

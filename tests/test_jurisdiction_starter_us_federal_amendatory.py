@@ -31,6 +31,7 @@ from lawvm.us_federal.amendatory import (
     DEFERRED_AMEND_TO_READ_FINDING_RULE_ID,
     DESIGNATION_STRIKE_FINDING_RULE_ID,
     HEADING_STRIKE_FINDING_RULE_ID,
+    HEADING_REPLACE_FINDING_RULE_ID,
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
     INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
     INSERT_AFTER_TABLE_OF_SECTIONS_MISSING_CATCHLINE_FINDING_RULE_ID,
@@ -470,6 +471,99 @@ def test_nested_prior_sibling_scope_conflict_stays_unresolved() -> None:
     assert ambiguous.operation is None
     assert ambiguous.finding is not None
     assert ambiguous.finding.rule_id == PRIOR_SIBLING_TARGET_AMBIGUOUS_FINDING_RULE_ID
+
+
+def test_nested_such_section_scope_uses_prior_section_and_preserves_heading_granularity():
+    # A nested paragraph can say ``Subsection (c) of such section`` while prior
+    # branches establish the same section on different child targets. Collapse
+    # those witnesses to one exact section identity, then refine the current
+    # child scope. A heading-only strike/insert must land on subsection (c), not
+    # patch the first matching word across the whole section.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<subsection identifier="/us/pl/116/900/s1/a"><num value="a">(a) </num><content>'
+        '<ref href="/us/usc/t10/s7306/a">Section 7306(a) of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> "<quotedText>old a</quotedText>" '
+        'and <amendingAction type="insert">inserting</amendingAction> "<quotedText>new a</quotedText>".'
+        '</content></subsection>'
+        '<subsection identifier="/us/pl/116/900/s1/b"><num value="b">(b) </num><content>'
+        '<ref href="/us/usc/t10/s7306/b">Section 7306(b) of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> "<quotedText>old b</quotedText>" '
+        'and <amendingAction type="insert">inserting</amendingAction> "<quotedText>new b</quotedText>".'
+        '</content></subsection>'
+        '<subsection identifier="/us/pl/116/900/s1/c"><num value="c">(c) </num>'
+        '<paragraph identifier="/us/pl/116/900/s1/c/1"><num value="1">(1) </num>'
+        '<heading>In general.—</heading>'
+        '<chapeau>Subsection (c) of such section '
+        '<amendingAction type="amend">is amended</amendingAction>—</chapeau>'
+        '<subparagraph identifier="/us/pl/116/900/s1/c/1/A"><num value="A">(A) </num><content>'
+        'by <amendingAction type="delete">striking</amendingAction> "<quotedText>old c</quotedText>" '
+        'and <amendingAction type="insert">inserting</amendingAction> "<quotedText>new c</quotedText>".'
+        '</content></subparagraph></paragraph>'
+        '<paragraph identifier="/us/pl/116/900/s1/c/2"><num value="2">(2) </num><content>'
+        'The heading for subsection (c) of such section '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> "<quotedText>Old</quotedText>" '
+        'and <amendingAction type="insert">inserting</amendingAction> "<quotedText>New</quotedText>".'
+        '</content></paragraph></subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    leaf = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s1/c/1/A")
+    )
+    heading = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s1/c/2")
+    )
+    expected = LegalAddress(
+        path=(("title", "10"), ("section", "7306"), ("subsection", "c"))
+    )
+    assert leaf.target_address == expected
+    assert leaf.operation is not None and leaf.operation.target == expected
+    assert RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING in leaf.operation.provenance_tags
+    assert heading.target_address == expected
+    assert heading.operation is not None and heading.operation.target == expected
+    assert heading.operation.text_patch is not None
+    assert heading.operation.text_patch.selector.match_text == "Old"
+    assert heading.operation.text_patch.replacement == "New"
+
+
+def test_nested_such_section_scope_preserves_prior_parent_context() -> None:
+    # A direct nested sibling may inherit a parent below the section: the first
+    # unit names §638a(b)(2), while the next names subparagraph (B) of such
+    # section.  The recovery lane must retain ``(b)(2)`` before appending the
+    # typed child scope, rather than collapsing to the bare section.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<subsection identifier="/us/pl/116/900/s1/a"><num value="a">(a) </num>'
+        '<paragraph identifier="/us/pl/116/900/s1/a/1"><num value="1">(1) </num>'
+        '<content>Subparagraph (A) of <ref href="/us/usc/t10/s638a/b/2">section 638a(b)(2) of title 10, '
+        'United States Code</ref> is amended by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old A</quotedText>” and <amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new A</quotedText>”.</content></paragraph>'
+        '<paragraph identifier="/us/pl/116/900/s1/a/2"><num value="2">(2) </num>'
+        '<content>Subparagraph (B) of such section is amended by '
+        '<amendingAction type="delete">striking</amendingAction> “<quotedText>old B</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> “<quotedText>new B</quotedText>”.'
+        '</content></paragraph></subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    recovered = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s1/a/2")
+    )
+    expected = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "638a"),
+            ("subsection", "b"),
+            ("paragraph", "2"),
+            ("subparagraph", "b"),
+        )
+    )
+    assert recovered.target_address == expected
+    assert recovered.operation is not None and recovered.operation.target == expected
+    assert RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING in recovered.operation.provenance_tags
 
 
 def test_quoted_anchor_is_not_a_direct_target_scope_negative() -> None:
@@ -5401,11 +5495,14 @@ def test_real_pl116_283_heading_amendment_ignores_historical_redesignated_contex
         i for i in report.instructions if i.instruction_id.endswith("/s1836/c")
     )
     assert instr.action == "amend_to_read"
-    assert instr.instruction_status == us_amendatory.USInstructionStatus.ACCEPTED
-    assert instr.finding is None
-    assert instr.operation is not None
-    assert instr.operation.action is StructuralAction.REPLACE
-    assert str(instr.operation.target) == "title:10/section:3861"
+    # The heading payload is not a complete section body. Preserve the exact
+    # section target and hold the heading-only surgery rather than erasing the
+    # section's surviving body through a whole-node REPLACE.
+    assert instr.instruction_status == us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert instr.finding is not None
+    assert instr.finding.rule_id == HEADING_REPLACE_FINDING_RULE_ID
+    assert instr.operation is None
+    assert str(instr.target_address) == "title:10/section:3861"
 
 
 def test_historical_redesignated_context_does_not_hijack_add_at_end_family():
