@@ -34,6 +34,10 @@ normalization. It does not depend on any frontend's transient receipt count
 """
 from __future__ import annotations
 
+from typing import Any, cast
+
+import pytest
+
 from lawvm.core import tree_ops
 from lawvm.core.apply_seam import (
     RECEIPT_TOTALITY_OBSERVED_FINDING_CODE,
@@ -208,6 +212,24 @@ def test_missing_receipt_is_silent_when_receipts_not_expected() -> None:
     report = check_receipt_totality(ledger, receipts_expected=False)
     assert report.is_total
     assert report.findings == ()
+
+
+def test_receipt_ledger_entry_rejects_non_boolean_landed() -> None:
+    """A truthy non-bool must not masquerade as a landed write."""
+    with pytest.raises(TypeError, match="landed must be a boolean"):
+        ReceiptLedgerEntry(op_id="bad", landed=cast(Any, 1), receipt=None)
+
+
+def test_receipt_ledger_entry_rejects_non_receipt_payload() -> None:
+    """An arbitrary non-None object must not masquerade as a WriteReceipt."""
+    with pytest.raises(TypeError, match="receipt must be a WriteReceipt"):
+        ReceiptLedgerEntry(op_id="bad", landed=False, receipt=cast(Any, object()))
+
+
+def test_receipt_totality_requires_boolean_expectation_flag() -> None:
+    """The profile contract must not branch on truthiness of a malformed flag."""
+    with pytest.raises(TypeError, match="receipts_expected must be a boolean"):
+        check_receipt_totality((), receipts_expected=cast(Any, 1))
 
 
 # ── The seam runs the contract per-op and routes the witness to observations ───

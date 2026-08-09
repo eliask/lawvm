@@ -104,6 +104,27 @@ class ReceiptLedgerEntry:
     landed: bool
     receipt: Optional[WriteReceipt] = None
 
+    def __post_init__(self) -> None:
+        """Reject malformed per-op accounting records at the typed waist.
+
+        ``check_receipt_totality`` deliberately treats the ledger as an audit
+        record, so it must not coerce truthy values or accept a look-alike
+        receipt.  A string such as ``"false"`` would otherwise count as a
+        landed write, and an arbitrary non-``None`` object would count as a
+        receipt; both silently corrupt the bijection the contract is meant to
+        prove.  Keep the intentionally allowed empty ``op_id`` (the seam uses
+        it when an operation has no id), but require the semantic fields to
+        retain their declared types.
+        """
+        if not isinstance(self.op_id, str):
+            raise TypeError("ReceiptLedgerEntry.op_id must be a string")
+        if type(self.landed) is not bool:
+            raise TypeError("ReceiptLedgerEntry.landed must be a boolean")
+        if self.receipt is not None and not isinstance(self.receipt, WriteReceipt):
+            raise TypeError(
+                "ReceiptLedgerEntry.receipt must be a WriteReceipt or None"
+            )
+
 
 @dataclass(frozen=True, slots=True)
 class ReceiptTotalityReport:
@@ -200,6 +221,9 @@ def check_receipt_totality(
     only a broken bijection is the witness). The function is PURE and
     dependency-light — it never mutates the ledger and never imports a frontend.
     """
+    if type(receipts_expected) is not bool:
+        raise TypeError("receipts_expected must be a boolean")
+
     landed_writes = sum(1 for e in ledger if e.landed)
     receipts = sum(1 for e in ledger if e.receipt is not None)
 
