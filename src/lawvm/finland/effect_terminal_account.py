@@ -12,11 +12,17 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+import hashlib
 from typing import cast
 
-from lawvm.core.ir import LegalOperation
+from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.phase_result import Finding
+from lawvm.core.stage_result import Residual
 from lawvm.finland.ops import ResolvedOp
+from lawvm.finland.helpers import (
+    canonical_structural_address,
+    canonical_structural_label,
+)
 
 
 FI_SV_EFFECT_TERMINAL_KIND = "APPLY.SV_EFFECT_TERMINAL"
@@ -57,6 +63,11 @@ class FiSvEffectTerminal:
     payload_mode: str
     reason: str
     witness_rule_id: str = FI_SV_EFFECT_TERMINAL_RULE_ID
+    # The bare ``target_norm`` is retained for compatibility with the apply
+    # audit, but it is not a legal address.  Resolved occurrences carry their
+    # typed full path here so comparison tooling never has to guess a chapter
+    # or section from a bare label.
+    target_address: LegalAddress | None = None
 
     def __post_init__(self) -> None:
         for field_name in (
@@ -74,6 +85,8 @@ class FiSvEffectTerminal:
                 raise ValueError(f"{field_name} must be non-empty text")
         if type(self.status) is not FiSvEffectTerminalStatus:
             raise TypeError("status must be FiSvEffectTerminalStatus")
+        if self.target_address is not None and type(self.target_address) is not LegalAddress:
+            raise TypeError("target_address must be LegalAddress or None")
         if len(self.reason) > 400:
             raise ValueError("reason must be at most 400 characters")
 
@@ -92,6 +105,9 @@ class FiSvEffectTerminal:
                 "status": self.status.value,
                 "payload_mode": self.payload_mode,
                 "reason": self.reason,
+                "target_address": (
+                    str(self.target_address) if self.target_address is not None else ""
+                ),
             },
         }
 
@@ -104,6 +120,17 @@ def _resolved_action_name(operation: ResolvedOp) -> str:
     return str(operation.resolved_action_type.value).strip().lower()
 
 
+def _canonical_target_address(address: LegalAddress | None) -> LegalAddress | None:
+    """Project a structural address into the FI live-tree identity form.
+
+    Source-shaped labels such as ``7kap`` are valid acquisition witnesses, but
+    they are never legal/comparison coordinates.  Keep the normalizer confined
+    to this evidence projection; source text itself remains untouched.
+    """
+
+    return canonical_structural_address(address)
+
+
 def _resolved_payload_present(operation: ResolvedOp) -> bool:
     """Return whether the canonical resolved op owns a source payload subtree."""
 
@@ -111,6 +138,13 @@ def _resolved_payload_present(operation: ResolvedOp) -> bool:
         operation.muutos_ir is not None
         or operation.cross_ir is not None
         or operation.amend_sub_ir is not None
+        # Recovery lowering keeps the same typed payload on the neutral
+        # LegalOperation carried by the compatibility shell.  A few recovery
+        # families intentionally leave the late-waist IR slots empty while the
+        # ``lo.payload`` carrier is still the source-owned subtree consumed by
+        # replay.  Do not mistake that representation split for a missing
+        # payload (or re-scan source text to recover one).
+        or (operation.op.lo is not None and operation.op.lo.payload is not None)
     )
 
 
@@ -159,6 +193,106 @@ def _payload_ambiguous(findings: Sequence[Finding], *, source_statute: str, op_i
 
 def _finding_text(finding: Finding) -> str:
     return f"{finding.kind} {finding.detail}".upper()
+
+
+def _canonical_target_address_from_detail(
+    detail: Mapping[str, object],
+) -> LegalAddress | None:
+    """Build the rejected candidate's address from typed scope fields.
+
+    Rejected operations have no ``ResolvedOp`` (and therefore no late-waist
+    address), but their constraint finding carries the explicit target scope.
+    This is a projection of those fields, not a parse of the human description.
+    A missing section/part/chapter is deliberately left unresolved.
+    """
+
+    unit_kind = str(detail.get("target_unit_kind") or "section").strip().lower()
+    if unit_kind not in {"section", "chapter", "part"}:
+        return None
+    path: list[tuple[str, str]] = []
+
+    def append(kind: str, key: str) -> None:
+        raw = str(detail.get(key) or "").strip()
+        if not raw:
+            return
+        label = raw
+        if kind in {"chapter", "part"}:
+            label = canonical_structural_label(kind, raw)
+        if label:
+            path.append((kind, label))
+
+    append("part", "target_part")
+    append("chapter", "target_chapter")
+    if unit_kind == "part":
+        if not any(kind == "part" for kind, _ in path):
+            append("part", "target_section")
+    elif unit_kind == "chapter":
+        if not any(kind == "chapter" for kind, _ in path):
+            append("chapter", "target_section")
+    else:
+        append("section", "target_section")
+        append("subsection", "target_subsection")
+        append("item", "target_item")
+    return LegalAddress(path=tuple(path)) if path else None
+
+
+def _rejected_occurrence_id(
+    *,
+    source_statute: str,
+    detail: Mapping[str, object],
+    residual: Residual,
+) -> str:
+    """Derive an intrinsic id for a declined candidate without ordinal ids."""
+
+    pieces = (
+        source_statute,
+        str(detail.get("description") or ""),
+        str(detail.get("reason_code") or ""),
+        str(detail.get("target_unit_kind") or ""),
+        str(detail.get("target_section") or residual.text or ""),
+        str(detail.get("target_chapter") or ""),
+        str(detail.get("target_part") or ""),
+        str(detail.get("target_subsection") or ""),
+        str(detail.get("target_item") or ""),
+        str(detail.get("source_snippet") or ""),
+        residual.scope,
+        residual.reason,
+    )
+    digest = hashlib.sha256("\x1f".join(pieces).encode("utf-8")).hexdigest()[:20]
+    return f"rejected:{digest}"
+
+
+def _rejected_action(detail: Mapping[str, object]) -> str:
+    description = str(detail.get("description") or "").strip()
+    if description:
+        action = description.split(maxsplit=1)[0].strip().lower()
+        if action in _KNOWN_ACTIONS:
+            return action
+    return "unknown"
+
+
+def _rejected_terminal_status(
+    *, detail: Mapping[str, object], residual: Residual
+) -> tuple[FiSvEffectTerminalStatus, str, str]:
+    reason_code = str(detail.get("reason_code") or "").upper()
+    reason = str(detail.get("reason") or residual.reason).strip()
+    if "NO_SOURCE_PAYLOAD" in reason_code or "NO_HEADING_PAYLOAD" in reason_code:
+        return (
+            FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_MISSING,
+            reason or "source payload was absent at canonical-op lowering",
+            "missing",
+        )
+    if "PAYLOAD" in reason_code or "PAYLOAD" in residual.scope.upper():
+        return (
+            FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_AMBIGUOUS,
+            reason or "canonical-op lowering rejected an unsafe payload shape",
+            "ambiguous",
+        )
+    return (
+        FiSvEffectTerminalStatus.SOURCE_EXPRESSION_CONTRADICTION,
+        reason or "canonical operation was rejected before apply",
+        "unknown",
+    )
 
 
 def _temporal_binding_unresolved(
@@ -271,6 +405,7 @@ def build_fi_sv_effect_terminal_account(
     *,
     legal_operations: Sequence[LegalOperation],
     resolved_operations: Sequence[ResolvedOp] = (),
+    canonical_op_residuals: Sequence[Residual] = (),
     observations: Sequence[Mapping[str, object]],
     findings: Sequence[Finding],
 ) -> tuple[FiSvEffectTerminal, ...]:
@@ -295,7 +430,7 @@ def build_fi_sv_effect_terminal_account(
     # source apply audit.  When the canonical resolved-op stage is available,
     # it is the source-backed occurrence owner; fall back to LegalOperation
     # only for callers that do not expose that stage yet.
-    occurrence_rows: list[tuple[str, str, str, bool, str]] = []
+    occurrence_rows: list[tuple[str, str, str, bool, str, LegalAddress | None]] = []
     if resolved_operations:
         for operation in resolved_operations:
             source_ref = operation.resolved_op_source
@@ -305,7 +440,7 @@ def build_fi_sv_effect_terminal_account(
                 or "<unbound-source>"
             )
             op_id = str(operation.op_id or "").strip() or "<unbound-op>"
-            target = operation.resolved_target_address
+            target = _canonical_target_address(operation.resolved_target_address)
             occurrence_rows.append(
                 (
                     source_statute,
@@ -313,6 +448,7 @@ def build_fi_sv_effect_terminal_account(
                     _resolved_action_name(operation),
                     _resolved_payload_present(operation),
                     str(target) if target is not None else operation.target_norm or "<unbound-target>",
+                    target,
                 )
             )
     else:
@@ -320,15 +456,93 @@ def build_fi_sv_effect_terminal_account(
             source = operation.source
             if operation.op_id.startswith("snapshot_"):
                 continue
+            target = _canonical_target_address(operation.target)
             occurrence_rows.append(
                 (
                     source.statute_id if source is not None and source.statute_id else "<unbound-source>",
                     str(operation.op_id or "").strip() or "<unbound-op>",
                     _action_name(operation),
                     operation.payload is not None,
-                    str(operation.target) or "<unbound-target>",
+                    str(target) if target is not None else "<unbound-target>",
+                    target,
                 )
             )
+
+    # The canonical-op StageResult is the producer-owned inventory for
+    # candidates that were rejected before a ResolvedOp could exist.  Keep one
+    # terminal row for every such residual; selecting only ``resolved_operations``
+    # would silently turn a non-empty violation partition into an apparently
+    # complete SV rail.
+    strict_findings = [
+        finding
+        for finding in findings
+        if finding.kind == "ELAB.STRICT_REJECTED_OPERATION"
+    ]
+    used_strict_findings: set[int] = set()
+    rejected_rows: list[tuple[str, str, str, bool, str, LegalAddress | None, FiSvEffectTerminalStatus, str, str]] = []
+    for residual in canonical_op_residuals:
+        match_index: int | None = None
+        for index, finding in enumerate(strict_findings):
+            if index in used_strict_findings:
+                continue
+            detail = finding.detail
+            source = str(detail.get("amendment_id") or finding.source_statute or "").strip()
+            if residual.source_unit_id and source != residual.source_unit_id:
+                continue
+            if residual.scope and finding.kind != residual.scope:
+                continue
+            residual_section = str(residual.text or "").strip()
+            finding_section = str(detail.get("target_section") or "").strip()
+            if residual_section and finding_section and residual_section != finding_section:
+                continue
+            match_index = index
+            break
+        detail: Mapping[str, object]
+        if match_index is None:
+            detail = {}
+            source_statute = residual.source_unit_id.strip() or "<unbound-source>"
+            action = "unknown"
+            operation_target = "<unbound-target>"
+            target_address = None
+            op_id = _rejected_occurrence_id(
+                source_statute=source_statute,
+                detail=detail,
+                residual=residual,
+            )
+        else:
+            used_strict_findings.add(match_index)
+            finding = strict_findings[match_index]
+            detail = finding.detail
+            source_statute = str(
+                detail.get("amendment_id") or finding.source_statute or residual.source_unit_id
+            ).strip() or "<unbound-source>"
+            action = _rejected_action(detail)
+            target_address = _canonical_target_address_from_detail(detail)
+            operation_target = (
+                str(detail.get("target_section") or residual.text or "<unbound-target>")
+            )
+            op_id = _rejected_occurrence_id(
+                source_statute=source_statute,
+                detail=detail,
+                residual=residual,
+            )
+        status, reason, payload_mode = _rejected_terminal_status(
+            detail=detail,
+            residual=residual,
+        )
+        rejected_rows.append(
+            (
+                source_statute,
+                op_id,
+                action,
+                False,
+                operation_target,
+                target_address,
+                status,
+                reason,
+                payload_mode,
+            )
+        )
 
     expected = {(source_statute, op_id) for source_statute, op_id, *_ in occurrence_rows}
     occurrence_counts: dict[tuple[str, str], int] = {}
@@ -336,7 +550,14 @@ def build_fi_sv_effect_terminal_account(
         key = (source_statute, op_id)
         occurrence_counts[key] = occurrence_counts.get(key, 0) + 1
     rows: list[FiSvEffectTerminal] = []
-    for source_statute, op_id, action, payload_present, operation_target in occurrence_rows:
+    for (
+        source_statute,
+        op_id,
+        action,
+        payload_present,
+        operation_target,
+        target_address,
+    ) in occurrence_rows:
         key = (source_statute, op_id)
         if source_statute == "<unbound-source>":
             rows.append(
@@ -349,6 +570,7 @@ def build_fi_sv_effect_terminal_account(
                     status=FiSvEffectTerminalStatus.BLOCKED_SV_SOURCE_MISSING,
                     payload_mode="unknown",
                     reason="source-backed occurrence has no bound source statute",
+                    target_address=target_address,
                 )
             )
             continue
@@ -363,6 +585,7 @@ def build_fi_sv_effect_terminal_account(
                     status=FiSvEffectTerminalStatus.BLOCKED_TARGET_BINDING_AMBIGUOUS,
                     payload_mode="unknown",
                     reason="more than one source-backed operation occurrence has the same identity",
+                    target_address=target_address,
                 )
             )
             continue
@@ -387,6 +610,7 @@ def build_fi_sv_effect_terminal_account(
                         if not matching
                         else "more than one APPLY.RESOLVED_OP_AUDIT matched the operation"
                     ),
+                    target_address=target_address,
                 )
             )
             continue
@@ -410,6 +634,32 @@ def build_fi_sv_effect_terminal_account(
                 status=status,
                 payload_mode=payload_mode,
                 reason=reason,
+                target_address=target_address,
+            )
+        )
+
+    for (
+        source_statute,
+        op_id,
+        action,
+        _payload_present,
+        operation_target,
+        target_address,
+        status,
+        reason,
+        payload_mode,
+    ) in rejected_rows:
+        rows.append(
+            FiSvEffectTerminal(
+                source_statute=source_statute,
+                op_id=op_id,
+                action_type=action,
+                target_norm=operation_target,
+                disposition="CANONICAL_OP_REJECTED",
+                status=status,
+                payload_mode=payload_mode,
+                reason=reason,
+                target_address=target_address,
             )
         )
 
@@ -427,6 +677,7 @@ def build_fi_sv_effect_terminal_account(
                 status=FiSvEffectTerminalStatus.SOURCE_EXPRESSION_CONTRADICTION,
                 payload_mode="unknown",
                 reason="apply audit has no matching source-backed legal operation",
+                target_address=None,
             )
         )
     return tuple(rows)

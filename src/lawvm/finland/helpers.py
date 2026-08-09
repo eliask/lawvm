@@ -16,7 +16,7 @@ from lawvm.core.regex_safety import compile_classifier_regex
 import datetime as dt
 from typing import List, Literal, Optional, Tuple
 
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.roman import roman_to_arabic as _roman_to_arabic_shared
@@ -464,6 +464,38 @@ def canonical_structural_label(tag: str, norm: str) -> str:
         if arabic is not None:
             norm = arabic
     return norm
+
+
+def canonical_structural_address(address: LegalAddress | None) -> LegalAddress | None:
+    """Return a FI/SV structural address in the live-tree label form.
+
+    Acquisition and expression XML may spell structural labels as ``7 luku``
+    or ``7 kap.`` (and parts as ``II avdelningen``). Those markers are source
+    syntax, never identity. Keep the conversion at this one typed address seam
+    so terminal accounts, replay lowering, and comparison projections do not
+    grow bespoke path normalizers. Non-structural descendants and all address
+    metadata are carried unchanged.
+    """
+
+    if address is None or not address.path:
+        return address
+    canonical_path = tuple(
+        (
+            kind,
+            canonical_structural_label(kind, label)
+            if kind in {"part", "chapter"}
+            else label,
+        )
+        for kind, label in address.path
+    )
+    if canonical_path == address.path:
+        return address
+    return LegalAddress(
+        path=canonical_path,
+        special=address.special,
+        ordinals=address.ordinals,
+        root=address.root,
+    )
 
 
 def _fi_label_postprocessor(tag: str, norm: str) -> str:

@@ -6,6 +6,8 @@ from lawvm.finland.effect_terminal_account import (
     FiSvEffectTerminalStatus,
     build_fi_sv_effect_terminal_account,
 )
+from lawvm.finland.helpers import canonical_structural_address
+from lawvm.finland.ops import OpType
 
 
 def _operation(op_id: str, action: StructuralAction, *, payload: bool) -> LegalOperation:
@@ -129,3 +131,148 @@ def test_fi_sv_effect_terminal_account_does_not_collapse_duplicate_occurrences()
         row.status is FiSvEffectTerminalStatus.BLOCKED_TARGET_BINDING_AMBIGUOUS
         for row in rows
     )
+
+
+def test_fi_sv_effect_terminal_account_keeps_canonical_declines_visible() -> None:
+    from lawvm.core.stage_result import Residual
+
+    finding = Finding(
+        kind="ELAB.STRICT_REJECTED_OPERATION",
+        role="obligation",
+        stage="frontend_compile",
+        detail={
+            "amendment_id": "2020/2",
+            "description": "REPLACE 2 luku 8 §",
+            "reason_code": "ELAB.REJECTED_NO_SOURCE_PAYLOAD",
+            "reason": "no source payload node",
+            "target_unit_kind": "section",
+            "target_section": "8",
+            "target_chapter": "2 luku",
+        },
+        blocking=True,
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(),
+        canonical_op_residuals=(
+            Residual(
+                kind="unowned_violation",
+                reason="operation rejected before apply",
+                scope="ELAB.STRICT_REJECTED_OPERATION",
+                source_unit_id="2020/2",
+                text="8",
+                blocking=True,
+            ),
+        ),
+        observations=(),
+        findings=(finding,),
+    )
+
+    assert len(rows) == 1
+    assert rows[0].status is FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_MISSING
+    assert rows[0].target_address is not None
+    assert str(rows[0].target_address) == "chapter:2/section:8"
+    assert rows[0].target_norm == "8"
+
+
+def test_fi_sv_effect_terminal_account_uses_typed_lo_payload_for_recovery() -> None:
+    """A recovery ROP may carry its payload only on the neutral LO shell."""
+
+    from dataclasses import replace
+
+    from lawvm.finland.uncovered_recovery_support import (
+        UncoveredRopDraft,
+        build_uncovered_rop,
+    )
+
+    payload = IRNode(kind=IRNodeKind.SECTION, label="7")
+    rop = build_uncovered_rop(
+        UncoveredRopDraft(
+            op_type=OpType.REPLACE,
+            target_label="7",
+            target_chapter="3",
+            target_part=None,
+            muutos_ir=payload,
+            op_id="uncovered_replace_7",
+        ),
+        amendment_id="2020/3",
+        op_source=OperationSource(statute_id="2020/3"),
+    )
+    # Model the representation split that prompted this seam: the typed LO
+    # still owns the source subtree even when the late IR slots are empty.
+    rop = replace(rop, muutos_ir=None, cross_ir=None, amend_sub_ir=None)
+
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(),
+        resolved_operations=(rop,),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": "2020/3",
+                "detail": {
+                    "op_id": "uncovered_replace_7",
+                    "action_type": "replace",
+                    "target_norm": "7",
+                    "disposition": "APPLIED",
+                },
+            },
+        ),
+        findings=(),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
+    assert str(rows[0].target_address) == "chapter:3/section:7"
+
+
+def test_fi_sv_effect_terminal_account_never_emits_source_shaped_chapter() -> None:
+    row = build_fi_sv_effect_terminal_account(
+        legal_operations=(
+            LegalOperation(
+                op_id="replace-7",
+                sequence=0,
+                action=StructuralAction.REPLACE,
+                target=LegalAddress(
+                    path=(("chapter", "7kap"), ("section", "4"))
+                ),
+                payload=IRNode(kind=IRNodeKind.SECTION, label="4"),
+                source=OperationSource(statute_id="2020/4"),
+            ),
+        ),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": "2020/4",
+                "detail": {
+                    "op_id": "replace-7",
+                    "action_type": "replace",
+                    "target_norm": "4",
+                    "disposition": "APPLIED",
+                },
+            },
+        ),
+        findings=(),
+    )
+
+    assert str(row[0].target_address) == "chapter:7/section:4"
+
+
+def test_canonical_structural_address_preserves_typed_address_metadata() -> None:
+    address = LegalAddress(
+        path=(
+            ("part", "II avdelningen"),
+            ("chapter", "7 kap."),
+            ("section", "4"),
+        ),
+        ordinals=((1, 2),),
+        root="supplements",
+    )
+
+    canonical = canonical_structural_address(address)
+
+    assert canonical is not None
+    assert canonical.path == (
+        ("part", "2"),
+        ("chapter", "7"),
+        ("section", "4"),
+    )
+    assert canonical.ordinals == ((1, 2),)
+    assert canonical.root == "supplements"

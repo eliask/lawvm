@@ -1786,6 +1786,7 @@ def process_muutoslaki_resolved(
             ApplyOpsSinks(
                 compiled_ops_out=compiled_ops_out,
                 lo_ops_out=amendment_timeline_candidates,
+                canonical_op_stages_out=canonical_op_stages_out,
                 failed_ops_out=compat_failed_ops,
                 source_pathologies_out=compat_source_pathologies,
                 mutation_events_out=apply_mutation_events,

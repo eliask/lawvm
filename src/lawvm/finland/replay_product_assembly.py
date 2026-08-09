@@ -283,6 +283,11 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         terminal_account = build_fi_sv_effect_terminal_account(
             legal_operations=tuple(request.capture_sinks.legal_operations or ()),
             resolved_operations=resolved_operations,
+            canonical_op_residuals=tuple(
+                residual
+                for stage in request.signals.canonical_op_stages
+                for residual in stage.residuals
+            ),
             observations=tuple(request.signals.elaboration_observations),
             findings=tuple(request.signals.findings),
         )

@@ -1242,6 +1242,33 @@ def _semantic_section_score(
             text_scores = False
     section_keys = list(oracle_sections)
     section_keys.extend(key for key in replay_sections if key not in oracle_sections)
+    # The late FI operation waist may intentionally omit an editorial ``part``
+    # wrapper that the comparison projection retains.  Join only when the typed
+    # target path has exactly one structural section-key suffix match; a bare
+    # label or an ambiguous suffix remains unjoined rather than widening scope.
+    terminal_section_key_by_target: dict[str, str] = {}
+    for row in getattr(getattr(master, "products", None), "fi_sv_effect_terminal_account", ()) or ():
+        address = getattr(row, "target_address", None)
+        if address is None:
+            continue
+        structural_path: list[str] = []
+        for kind, label in address.path:
+            if kind in {"part", "chapter", "section"}:
+                structural_path.append(f"{kind}:{label}")
+            if kind == "section":
+                break
+        rendered = "/".join(structural_path)
+        if not rendered or not any(kind == "section" for kind, _label in address.path):
+            continue
+        candidates = tuple(
+            key
+            for key in section_keys
+            if rendered == key
+            or rendered.endswith("/" + key)
+            or key.endswith("/" + rendered)
+        )
+        if len(candidates) == 1:
+            terminal_section_key_by_target.setdefault(rendered, candidates[0])
 
     non_editorial_count = 0
     penalized_count = 0
@@ -1253,6 +1280,85 @@ def _semantic_section_score(
     amb_witnesses: list[str] = []
     replay_chunks: list[str] = []
     oracle_chunks: list[str] = []
+
+    def terminal_rows_for_section(section_key: str) -> tuple[Any, ...]:
+        """Join typed terminal rows to a section without inventing a label.
+
+        ``FiSvEffectTerminal.target_address`` is the only admissible join key.
+        A bare ``target_norm`` such as ``"8"`` is intentionally not used: the
+        same section label can occur in several chapters/parts.
+        """
+
+        terminal_account = getattr(
+            getattr(master, "products", None),
+            "fi_sv_effect_terminal_account",
+            (),
+        )
+        matched: list[Any] = []
+        for row in terminal_account or ():
+            address = getattr(row, "target_address", None)
+            if address is None:
+                continue
+            structural_path: list[str] = []
+            for kind, label in address.path:
+                if kind in {"part", "chapter", "section"}:
+                    structural_path.append(f"{kind}:{label}")
+                if kind == "section":
+                    break
+            rendered = "/".join(structural_path)
+            if not rendered:
+                continue
+            joined_key = terminal_section_key_by_target.get(rendered, rendered)
+            if joined_key == section_key or joined_key.startswith(section_key + "/"):
+                matched.append(row)
+        return tuple(matched)
+
+    def terminal_evidence(section_key: str) -> dict[str, str]:
+        rows = terminal_rows_for_section(section_key)
+        if not rows:
+            return {}
+        # A blocked occurrence is the load-bearing residual for this comparison
+        # slot.  If several typed rows join the same section, choose the most
+        # specific blocking status; otherwise retain the exact applied status.
+        priorities = {
+            "BLOCKED_PAYLOAD_MISSING": 70,
+            "BLOCKED_PAYLOAD_AMBIGUOUS": 65,
+            "BLOCKED_TARGET_BINDING_MISSING": 60,
+            "BLOCKED_TARGET_BINDING_AMBIGUOUS": 60,
+            "TEMPORAL_BINDING_UNRESOLVED": 55,
+            "BLOCKED_SV_SOURCE_MISSING": 50,
+            "SOURCE_EXPRESSION_CONTRADICTION": 45,
+            "UNSUPPORTED_OPERATION_FAMILY": 40,
+            "APPLIED_WITH_EXACT_SV_PAYLOAD": 10,
+            "APPLIED_PAYLOAD_FREE": 10,
+            "DECLARED_NOOP": 5,
+        }
+        ranked = sorted(
+            rows,
+            key=lambda row: priorities.get(str(row.status.value), 0),
+            reverse=True,
+        )
+        winner = ranked[0]
+        status = str(winner.status.value)
+        return {
+            "fi_effect_occurrence_id": "|".join(
+                sorted({str(row.op_id) for row in rows if str(row.op_id)})
+            ),
+            "sv_source_manifestation_id": "|".join(
+                sorted({str(row.source_statute) for row in rows if str(row.source_statute)})
+            ),
+            "sv_target_binding_status": (
+                "blocked"
+                if "TARGET_BINDING" in status
+                else "proved"
+            ),
+            "sv_payload_binding_status": (
+                "blocked"
+                if "PAYLOAD" in status
+                else "proved"
+            ),
+            "operation_terminal_status": status,
+        }
 
     for key in section_keys:
         replay_node = replay_sections.get(key)
@@ -1304,6 +1410,7 @@ def _semantic_section_score(
                     ),
                     oracle_commensurability=raw_status,
                     exact_text_relayout=bool(sd.get("exact_text_relayout")),
+                    **terminal_evidence(key),
                 ),
                 events=events,
             )

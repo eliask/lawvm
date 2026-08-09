@@ -47,6 +47,7 @@ from lawvm.core.target_selector import (
 from lawvm.finland.helpers import (
     _expand_section_range,
     _norm_num_token,
+    canonical_structural_address,
     canonical_structural_label,
 )
 from lawvm.finland.op_provenance import (
@@ -2685,21 +2686,7 @@ def _canonicalize_replay_address(address: LegalAddress | None) -> LegalAddress |
     surfaces may still expose source-shaped labels, but the late execution waist
     must canonicalize them before grouping or path resolution.
     """
-    if address is None or not address.path:
-        return address
-    changed = False
-    canonical_path: list[tuple[str, str]] = []
-    for kind, label in address.path:
-        if kind in {"part", "chapter"}:
-            canonical_label = canonical_structural_label(kind, _norm_num_token(label))
-            if canonical_label != label:
-                changed = True
-            canonical_path.append((kind, canonical_label))
-            continue
-        canonical_path.append((kind, label))
-    if not changed:
-        return address
-    return LegalAddress(path=tuple(canonical_path), special=address.special)
+    return canonical_structural_address(address)
 
 
 def _augment_replay_address_with_op_descendant_scope(
