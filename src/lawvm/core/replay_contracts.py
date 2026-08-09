@@ -220,6 +220,17 @@ class ReplayCheckpoint:
             )
         return snapshot
 
+    def require_serialized_text(self) -> str:
+        """Return checkpoint text, rejecting an untyped lazy result."""
+
+        text = self.serialize_text()
+        if not isinstance(text, str):
+            raise TypeError(
+                "ReplayCheckpoint.serialize_text must return a string; "
+                f"got {type(text).__name__}"
+            )
+        return text
+
 
 class ReplayCheckpointCallback(Protocol):
     """Protocol for replay checkpoint consumers.

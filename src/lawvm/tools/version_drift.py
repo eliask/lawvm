@@ -69,7 +69,7 @@ class VersionDriftCollector:
         if not self._clean_oracle:
             return
 
-        replay_text = _clean(checkpoint.serialize_text())
+        replay_text = _clean(checkpoint.require_serialized_text())
         if not replay_text:
             self._scores[idx] = 0.0
             return

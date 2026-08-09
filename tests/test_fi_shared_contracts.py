@@ -3764,6 +3764,25 @@ def test_replay_checkpoint_requires_typed_ir_snapshot() -> None:
     with pytest.raises(TypeError, match="ir_snapshot.*IRNode"):
         malformed.require_ir_snapshot()
 
+    text_checkpoint = ReplayCheckpoint(
+        parent_id="base",
+        amendment_id="amending",
+        step_index=0,
+        total_steps=1,
+        serialize_text=lambda: "text",
+    )
+    assert text_checkpoint.require_serialized_text() == "text"
+
+    malformed_text = ReplayCheckpoint(
+        parent_id="base",
+        amendment_id="amending",
+        step_index=0,
+        total_steps=1,
+        serialize_text=cast(Any, lambda: 7),
+    )
+    with pytest.raises(TypeError, match="serialize_text.*string"):
+        malformed_text.require_serialized_text()
+
 
 def test_replay_contracts_freeze_detail_and_normalize_steps() -> None:
     step_detail = {"events": ["applied"]}
