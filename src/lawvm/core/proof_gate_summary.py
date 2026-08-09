@@ -209,12 +209,16 @@ class ProofGateSummary:
                 self.recovery_authorization_status_counts,
             ),
         ):
-            object.__setattr__(self, field_name, freeze_mapping(_count_mapping(value)))
+            object.__setattr__(
+                self,
+                field_name,
+                freeze_mapping(_count_mapping(value, strict_keys=True)),
+            )
         object.__setattr__(self, "safe_default", _required_string("safe_default", self.safe_default))
         object.__setattr__(
             self,
             "does_not_claim",
-            tuple(str(item) for item in self.does_not_claim if str(item)),
+            _string_tuple("does_not_claim", self.does_not_claim),
         )
         if "replay_authorization" not in self.does_not_claim:
             raise ValueError("ProofGateSummary.does_not_claim must include replay_authorization")
@@ -541,10 +545,22 @@ def proof_gate_summary_from_surfaces(
 
 
 def _required_string(field_name: str, value: Any) -> str:
-    text = str(value or "")
+    if not isinstance(value, str):
+        raise TypeError(f"ProofGateSummary.{field_name} must be a string")
+    text = value.strip()
     if not text:
         raise ValueError(f"ProofGateSummary.{field_name} is required")
     return text
+
+
+def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
+    if isinstance(values, str) or not isinstance(values, tuple):
+        raise TypeError(f"ProofGateSummary.{field_name} must be a tuple of strings")
+    if not all(isinstance(value, str) for value in values):
+        raise TypeError(f"ProofGateSummary.{field_name} must contain strings")
+    if not all(value for value in values):
+        raise ValueError(f"ProofGateSummary.{field_name} must not contain empty strings")
+    return values
 
 
 def _require_nonnegative_int(field_name: str, value: Any) -> None:
@@ -582,23 +598,34 @@ def _summary_count_mapping(evidence: Mapping[str, Any], field_name: str) -> dict
         raise ValueError(f"ProofGateSummary.{field_name}: {exc}") from exc
 
 
-def _count_mapping(value: Mapping[str, Any]) -> dict[str, int]:
+def _count_mapping(
+    value: Mapping[str, Any],
+    *,
+    strict_keys: bool = False,
+) -> dict[str, int]:
     if not isinstance(value, Mapping):
         raise ValueError("ProofGateSummary count fields must be mappings")
-    return _nonzero_count_mapping(value)
+    return _nonzero_count_mapping(value, strict_keys=strict_keys)
 
 
-def _nonzero_count_mapping(value: Mapping[str, Any]) -> dict[str, int]:
+def _nonzero_count_mapping(
+    value: Mapping[str, Any],
+    *,
+    strict_keys: bool = False,
+) -> dict[str, int]:
     counts: dict[str, int] = {}
     for key, count in value.items():
-        if not str(key):
+        if strict_keys and not isinstance(key, str):
+            raise TypeError("ProofGateSummary count keys must be strings")
+        key_text = key if isinstance(key, str) else str(key)
+        if not key_text:
             continue
         if not isinstance(count, int) or isinstance(count, bool):
             raise ValueError("ProofGateSummary count values must be non-negative integers")
         if count < 0:
             raise ValueError("ProofGateSummary count values must be non-negative integers")
         if count:
-            counts[str(key)] = count
+            counts[key_text] = count
     return counts
 
 
