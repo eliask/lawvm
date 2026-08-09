@@ -53,7 +53,12 @@ from lawvm.core.clause_ast import (
 from lawvm.core.ir import LegalAddress
 from lawvm.core.semantic_types import FacetKind, LabelAction, StructuralAction
 from lawvm.core.xml_parse import parse_corpus_xml
-from lawvm.finland.helpers import _normalize_source_part_num, _normalize_source_section_num, _norm_num_token
+from lawvm.finland.helpers import (
+    _normalize_source_part_num,
+    _normalize_source_section_num,
+    _norm_num_token,
+    canonical_structural_label,
+)
 from lawvm.finland.johtolause.surface_model import TargetKind
 from lawvm.finland.johtolause.types import ParsedOp
 from lawvm.finland.ops import AmendmentOp, OpType
@@ -155,8 +160,14 @@ def _normalize_section_label(raw: str) -> str:
 
 
 def _normalize_chapter_label(raw: str) -> str:
-    """Normalize a chapter <num> text, stripping 'luku' suffix."""
-    return _norm_num_token(raw).removesuffix("luku")
+    """Normalize a chapter ``<num>`` into the live FI structural label.
+
+    ``kap``/``luku`` are source-language markers, not chapter identity.  The
+    shared FI structural normalizer is the single owner for both forms; using
+    the older ``luku``-only stripper here let Swedish ``7 kap.`` leak into
+    body-unit ids as ``chapter:7kap``.
+    """
+    return canonical_structural_label("chapter", _norm_num_token(raw))
 
 
 def _normalize_part_label(raw: str) -> str:
@@ -196,7 +207,7 @@ def _is_pseudo_chapter_marker_section(raw_num: str) -> bool:
     enclosing previous chapter.
     """
     norm = _norm_num_token(raw_num)
-    return norm.endswith("luku")
+    return norm.endswith(("luku", "kap"))
 
 
 def _body_with_orphan_subsections_attached(body: etree._Element) -> etree._Element:
@@ -481,7 +492,7 @@ def _extract_target_fields(node: Union[RefAmend, LabelAmend]) -> ExtractedTarget
 
     label = _norm_num_token(leaf_label) if leaf_label else ""
     if kind is TargetKind.CHAPTER:
-        label = label.removesuffix("luku")
+        label = canonical_structural_label("chapter", label)
     elif kind is TargetKind.PART:
         label = _normalize_part_label(leaf_label)
 
@@ -492,7 +503,7 @@ def _extract_target_fields(node: Union[RefAmend, LabelAmend]) -> ExtractedTarget
         if path_kind == "part":
             part = _normalize_part_label(path_label)
         if path_kind == "chapter":
-            chapter = _norm_num_token(path_label).removesuffix("luku")
+            chapter = canonical_structural_label("chapter", path_label)
 
     return ExtractedTargetFields(kind=kind, label=label, chapter=chapter, part=part)
 
@@ -511,7 +522,7 @@ def _claims_from_node(
         block_chapter = scope_chapter
         for path_kind, path_label in node.scope.path:
             if path_kind == "chapter":
-                block_chapter = _norm_num_token(path_label).removesuffix("luku")
+                block_chapter = canonical_structural_label("chapter", path_label)
         for child in node.children:
             if isinstance(child, (RefAmend, LabelAmend, ScopedBlock)):
                 claims.extend(_claims_from_node(child, verb_action, target_statute_id, block_chapter))
@@ -545,6 +556,7 @@ def _claims_from_node(
 
     # Use node-level chapter if present, else scope chapter
     ch = target_fields.chapter if target_fields.chapter else scope_chapter
+    ch = canonical_structural_label("chapter", ch) if ch else ""
 
     claims.append(
         ClauseClaim(
@@ -639,13 +651,11 @@ def build_clause_claims_from_ops(
 
         label = _norm_num_token(number)
         if kind is TargetKind.CHAPTER:
-            label = label.removesuffix("luku")
+            label = canonical_structural_label("chapter", label)
         elif kind is TargetKind.PART:
             label = _normalize_part_label(number)
 
-        ch = _norm_num_token(chapter) if chapter else ""
-        if ch:
-            ch = ch.removesuffix("luku")
+        ch = canonical_structural_label("chapter", chapter) if chapter else ""
         pt = _normalize_part_label(part) if part else ""
 
         claims.append(
@@ -1155,7 +1165,7 @@ def should_use_body_section(
         True if the section is safe to use as payload for the current statute.
     """
     norm_label = _norm_num_token(label)
-    norm_chapter = _norm_num_token(chapter) if chapter else ""
+    norm_chapter = canonical_structural_label("chapter", chapter) if chapter else ""
 
     for assignment in assignments:
         # Match by parsing the unit_id back to (kind, chapter, label)

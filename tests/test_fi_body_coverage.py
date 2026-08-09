@@ -187,6 +187,28 @@ def test_extract_body_coverage_payload_ref_is_typed_and_part_scoped() -> None:
     )
 
 
+def test_extract_body_coverage_canonicalizes_swedish_chapter_marker() -> None:
+    tree = _body(
+        """
+        <chapter>
+          <num>7 kap.</num>
+          <section>
+            <num>4 §</num>
+            <content><p>Svensk text.</p></content>
+          </section>
+        </chapter>
+        """
+    )
+
+    units = extract_body_coverage(tree)
+
+    assert [unit.unit_id for unit in units] == ["chapter_7", "section_7_4"]
+    section = units[1]
+    assert section.parent_label == "7"
+    assert isinstance(section.payload_ref, BodyCoveragePayloadRef)
+    assert section.payload_ref.chapter == "7"
+
+
 def test_extract_body_coverage_part_heading_with_title_scopes_payload_ref() -> None:
     tree = _body(
         """

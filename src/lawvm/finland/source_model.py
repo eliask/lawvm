@@ -47,6 +47,7 @@ from lawvm.finland.helpers import (
     _normalize_source_part_num,
     _normalize_source_section_num,
     _norm_num_token,
+    canonical_structural_label,
 )
 from lawvm.finland.source_language import (
     SourceExpressionLanguageWitness,
@@ -392,7 +393,7 @@ def _xml_num_text(el: etree._Element) -> str | None:
 def _is_pseudo_chapter_marker(el: etree._Element) -> bool:
     """Return true for section-shaped source markers such as ``16 b luku``."""
     return _xml_localname(el) == "section" and bool(
-        _norm_num_token(_xml_num_text(el) or "").endswith("luku")
+        _norm_num_token(_xml_num_text(el) or "").endswith(("luku", "kap"))
     )
 
 
@@ -419,7 +420,11 @@ def _source_body_inventory_index(
     for unit in inventory:
         kind = str(unit.kind or "")
         label = _norm_num_token(unit.label)
-        chapter = _norm_num_token(unit.chapter_label) if unit.chapter_label else None
+        chapter = (
+            canonical_structural_label("chapter", unit.chapter_label)
+            if unit.chapter_label
+            else None
+        )
         part = _norm_num_token(unit.part_label) if unit.part_label else None
         keys = {
             (kind, label, None, None),
@@ -498,7 +503,7 @@ def _source_body_section_wrapper_index(
                 chapter_num = _xml_num_text(parent)
                 if not chapter_num:
                     return None
-                return _norm_num_token(chapter_num).removesuffix("luku") or None
+                return canonical_structural_label("chapter", chapter_num) or None
             parent = parent.getparent()
         return None
 
@@ -621,7 +626,9 @@ def _source_payload_ir_index(muutos_tree: etree._Element) -> SourcePayloadIrInde
             if kind == "chapter":
                 raw_num = _xml_num_text(child)
                 if raw_num:
-                    chapter_label = _norm_num_token(raw_num).removesuffix("luku")
+                    chapter_label = canonical_structural_label(
+                        "chapter", _norm_num_token(raw_num)
+                    )
                     if chapter_label:
                         append_payload("chapter", chapter_label, "", child)
                         walk_children(child, chapter_label)
@@ -630,8 +637,10 @@ def _source_payload_ir_index(muutos_tree: etree._Element) -> SourcePayloadIrInde
             if kind == "section":
                 raw_num = _xml_num_text(child)
                 if raw_num:
-                    if _norm_num_token(raw_num).endswith("luku"):
-                        pseudo_chapter = _norm_num_token(raw_num).removesuffix("luku")
+                    if _norm_num_token(raw_num).endswith(("luku", "kap")):
+                        pseudo_chapter = canonical_structural_label(
+                            "chapter", _norm_num_token(raw_num)
+                        )
                         if pseudo_chapter:
                             append_payload("chapter", pseudo_chapter, "", child)
                             walk_children(child, pseudo_chapter)
@@ -1004,24 +1013,24 @@ class AmendmentSourceModel:
 
     def body_has_pseudo_chapter_marker(self, chapter_label: str) -> bool:
         """Return True if the observed body has a section-shaped chapter marker."""
-        wanted = _norm_num_token(chapter_label)
+        wanted = canonical_structural_label("chapter", chapter_label)
         return wanted in self._body_inventory_index().pseudo_chapter_labels
 
     def body_has_real_chapter_container(self, chapter_label: str) -> bool:
         """Return True if the observed body has a real chapter container."""
-        wanted = _norm_num_token(chapter_label)
+        wanted = canonical_structural_label("chapter", chapter_label)
         return wanted in self._body_inventory_index().real_chapter_labels
 
     def body_real_chapter_section_labels(self, chapter_label: str) -> tuple[str, ...]:
         """Return section labels observed under one real source chapter wrapper."""
-        wanted = _norm_num_token(chapter_label)
+        wanted = canonical_structural_label("chapter", chapter_label)
         if wanted not in self._body_inventory_index().real_chapter_labels:
             return ()
         labels: list[str] = []
         for unit in self.observed_body_inventory():
             if unit.kind != "section":
                 continue
-            if _norm_num_token(unit.chapter_label or "") != wanted:
+            if canonical_structural_label("chapter", unit.chapter_label or "") != wanted:
                 continue
             labels.append(_norm_num_token(unit.label))
         return tuple(labels)
@@ -1038,7 +1047,7 @@ class AmendmentSourceModel:
         topology defect, not reliable chapter-scope evidence for every
         contained section.
         """
-        body_chapter_norm = _norm_num_token(chapter_label)
+        body_chapter_norm = canonical_structural_label("chapter", chapter_label)
         real_chapter_labels = {
             _norm_num_token(unit.label)
             for unit in self.observed_body_inventory()
@@ -1051,7 +1060,8 @@ class AmendmentSourceModel:
         for unit in self.observed_body_inventory():
             if (
                 unit.kind != "section"
-                or _norm_num_token(unit.chapter_label) != body_chapter_norm
+                or canonical_structural_label("chapter", unit.chapter_label)
+                != body_chapter_norm
             ):
                 continue
             section_label = _norm_num_token(unit.label)
@@ -1074,8 +1084,12 @@ class AmendmentSourceModel:
                 (label for kind, label in section_path if kind == "chapter"),
                 "",
             )
-            if live_chapter and _norm_num_token(live_chapter) != body_chapter_norm:
-                foreign_live_chapters.add(_norm_num_token(live_chapter))
+            if live_chapter and canonical_structural_label(
+                "chapter", live_chapter
+            ) != body_chapter_norm:
+                foreign_live_chapters.add(
+                    canonical_structural_label("chapter", live_chapter)
+                )
         return len(foreign_live_chapters) >= 2
 
     def lookup_body_unit(
@@ -1090,7 +1104,11 @@ class AmendmentSourceModel:
         query = SourceBodyUnitQuery(
             unit_kind=str(target_unit_kind or ""),
             label=_norm_num_token(target_norm),
-            chapter=_norm_num_token(target_chapter or "") if target_chapter else None,
+            chapter=(
+                canonical_structural_label("chapter", target_chapter)
+                if target_chapter
+                else None
+            ),
             part=_norm_num_token(target_part or "") if target_part else None,
         )
         candidates = self._body_inventory_index().units_by_lookup_key.get(
@@ -1250,7 +1268,11 @@ class AmendmentSourceModel:
         key = SourceUnitLookup(
             unit_kind=str(target_unit_kind or ""),
             label=_norm_num_token(target_norm),
-            chapter=_norm_num_token(target_chapter or "") if target_chapter else None,
+            chapter=(
+                canonical_structural_label("chapter", target_chapter)
+                if target_chapter
+                else None
+            ),
             part=_norm_num_token(target_part or "") if target_part else None,
         )
         if key not in self._payload_ir_cache:
@@ -1303,7 +1325,11 @@ class AmendmentSourceModel:
         query = SourceBodyUnitQuery(
             unit_kind=source_ref.unit_kind,
             label=_norm_num_token(source_ref.label),
-            chapter=_norm_num_token(source_ref.chapter or "") if source_ref.chapter else None,
+            chapter=(
+                canonical_structural_label("chapter", source_ref.chapter)
+                if source_ref.chapter
+                else None
+            ),
             part=_norm_num_token(source_ref.part or "") if source_ref.part else None,
         )
         matching_units = self._coverage_units_by_payload_ref_id().get(source_ref.unit_id, ())
@@ -1364,7 +1390,11 @@ class AmendmentSourceModel:
         key = SourceUnitLookup(
             unit_kind="section",
             label=_norm_num_token(section_label),
-            chapter=_norm_num_token(target_chapter or "") if target_chapter else None,
+            chapter=(
+                canonical_structural_label("chapter", target_chapter)
+                if target_chapter
+                else None
+            ),
             part=_norm_num_token(target_part or "") if target_part else None,
         )
         cached = self._section_payload_text_cache.get(key)
