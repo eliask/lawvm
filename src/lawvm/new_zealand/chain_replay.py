@@ -47,6 +47,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -895,6 +896,13 @@ def _rebase_descendants(
     return rebased
 
 
+@lru_cache(maxsize=512)
+def _cached_is_leading_part_segment(path_segment: str) -> bool:
+    """Cache the shared wrapper predicate across repeated carried-tree scans."""
+
+    return _is_leading_part_segment(path_segment)
+
+
 @dataclass
 class _EvolvingTree:
     """A mutable wrapper over the carried document for in-chain amendments.
@@ -950,7 +958,7 @@ class _EvolvingTree:
                     duplicates.append(node)
             else:
                 node_index[node.path] = node
-            if node.path and _is_leading_part_segment(node.path[0]):
+            if node.path and _cached_is_leading_part_segment(node.path[0]):
                 suffix = node.path[1:]
                 first = leading_part.get(suffix)
                 if first is not None:
