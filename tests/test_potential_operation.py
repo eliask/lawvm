@@ -80,6 +80,24 @@ def test_potential_operation_mapping_adapter_keeps_projection_normalization() ->
     ]
 
 
+def test_potential_operation_report_rejects_malformed_row_collections() -> None:
+    operation = _operation()
+    with pytest.raises(
+        TypeError,
+        match=r"PotentialOperation\.operations\[1\].*potential operation or mapping",
+    ):
+        potential_operation_evidence_report(
+            cast(Any, (operation, object())),
+            jurisdiction="fi",
+        )
+
+    with pytest.raises(TypeError, match="PotentialOperation.operations.*list/tuple"):
+        potential_operation_evidence_report(
+            cast(Any, "not-a-potential-operation-collection"),
+            jurisdiction="fi",
+        )
+
+
 def test_potential_operation_keeps_valid_metadata_typed() -> None:
     operation = _operation()
     assert operation.action == "REPLACE"

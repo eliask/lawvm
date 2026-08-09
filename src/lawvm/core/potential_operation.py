@@ -12,6 +12,7 @@ from typing import Any, Literal, Mapping, cast
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import require_typed_rows
 
 
 PotentialOperationClassification = Literal[
@@ -200,9 +201,13 @@ def _operation_sequence(
         | tuple[PotentialOperation | Mapping[str, Any], ...]
     ),
 ) -> tuple[PotentialOperation | Mapping[str, Any], ...]:
-    if isinstance(value, PotentialOperation) or isinstance(value, Mapping):
-        return (cast(PotentialOperation | Mapping[str, Any], value),)
-    return tuple(value)
+    return require_typed_rows(
+        value,
+        owner="PotentialOperation",
+        field_name="operations",
+        row_types=(PotentialOperation,),
+        row_description="potential operation",
+    )
 
 
 def _potential_operation_mapping(
