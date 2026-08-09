@@ -224,12 +224,24 @@ def check_receipt_totality(
     if type(receipts_expected) is not bool:
         raise TypeError("receipts_expected must be a boolean")
 
-    landed_writes = sum(1 for e in ledger if e.landed)
-    receipts = sum(1 for e in ledger if e.receipt is not None)
+    # Keep the typed waist explicit. Without this check a look-alike object can
+    # reach the accounting loop and fail with an incidental ``AttributeError``
+    # (or contribute fields with the wrong semantics). The report is meaningful
+    # only for records produced by the ``ReceiptLedgerEntry`` carrier itself.
+    entries = tuple(ledger)
+    for index, entry in enumerate(entries):
+        if not isinstance(entry, ReceiptLedgerEntry):
+            raise TypeError(
+                "receipt ledger entries must be ReceiptLedgerEntry instances "
+                f"(index {index} was {type(entry).__name__})"
+            )
+
+    landed_writes = sum(1 for e in entries if e.landed)
+    receipts = sum(1 for e in entries if e.receipt is not None)
 
     missing_receipt_op_ids: list[str] = []
     spurious_receipt_op_ids: list[str] = []
-    for entry in ledger:
+    for entry in entries:
         has_receipt = entry.receipt is not None
         if entry.landed and not has_receipt and receipts_expected:
             missing_receipt_op_ids.append(entry.op_id)

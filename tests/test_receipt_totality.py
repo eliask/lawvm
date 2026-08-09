@@ -257,6 +257,12 @@ def test_receipt_ledger_entry_rejects_non_receipt_payload() -> None:
         ReceiptLedgerEntry(op_id="bad", landed=False, receipt=cast(Any, object()))
 
 
+def test_receipt_totality_rejects_non_ledger_entries_at_the_typed_waist() -> None:
+    """Look-alike rows fail explicitly instead of incidental attribute access."""
+    with pytest.raises(TypeError, match="receipt ledger entries must be ReceiptLedgerEntry"):
+        check_receipt_totality((cast(Any, object()),), receipts_expected=True)
+
+
 def test_receipt_totality_requires_boolean_expectation_flag() -> None:
     """The profile contract must not branch on truthiness of a malformed flag."""
     with pytest.raises(TypeError, match="receipts_expected must be a boolean"):
