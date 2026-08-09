@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.provenance_graph import Producer
 from lawvm.core.source_document import (
     Adjudication,
@@ -237,6 +238,31 @@ def test_node_tree_carries_per_node_assurance_and_anchor() -> None:
     )
     assert root.children[0].assurance_tier.admits_clean_text_state
     assert not root.children[1].assurance_tier.admits_clean_text_state
+
+
+def test_source_document_node_attrs_are_frozen_and_closed() -> None:
+    attrs = {"source": "pdf"}
+    node = SourceDocumentNode(
+        kind=SourceDocumentNodeKind.PARAGRAPH,
+        assurance_tier=AssuranceTier.SINGLE_WITNESS,
+        anchor=SourceAnchor(artifact_digest=_DIGEST, locator="page=1", page_num=1),
+        attrs=attrs,
+    )
+
+    attrs["source"] = "mutated"
+
+    assert isinstance(node.attrs, FrozenDict)
+    assert node.attrs["source"] == "pdf"
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        node.attrs["source"] = "rewritten"
+    bad_attrs: Any = {"source": 1}
+    with pytest.raises(TypeError, match="keys and values must be strings"):
+        SourceDocumentNode(
+            kind=SourceDocumentNodeKind.PARAGRAPH,
+            assurance_tier=AssuranceTier.SINGLE_WITNESS,
+            anchor=SourceAnchor(artifact_digest=_DIGEST, locator="page=1", page_num=1),
+            attrs=bad_attrs,
+        )
 
 
 def test_adjudication_node_tier_must_match_its_assurance() -> None:
