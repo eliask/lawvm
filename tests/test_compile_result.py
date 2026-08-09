@@ -1358,6 +1358,30 @@ def test_compiled_op_evidence_row_requires_typed_carriers_and_drives_tag_sets() 
         CompiledOpEvidenceRow(scope_witness=cast(Any, object()))
 
 
+def test_compiled_op_provenance_bag_boundary_rejects_malformed_rows() -> None:
+    """A malformed serialized bag must not masquerade as absent evidence."""
+
+    profile = StrictProfile(name="strict")
+    malformed_rows = (
+        {
+            "provenance": {
+                "bags": {"extraction_provenance_tags": [object()]},
+            }
+        },
+        {"provenance": {"bags": object()}},
+        {"provenance": object()},
+    )
+    for row in malformed_rows:
+        with pytest.raises(TypeError, match=r"CompiledOpEvidenceRow\.provenance"):
+            strict_fail_reasons_from_finding_ledger(
+                profile,
+                compiled_ops=[row],
+                canonical_ops=[],
+                failures=[],
+                findings=[],
+            )
+
+
 def test_compiled_op_scope_witness_rejects_empty_or_untyped_fields() -> None:
     with pytest.raises(ValueError, match="kind"):
         CompiledOpScopeWitness(kind="", source="explicit_chunk", confidence="explicit")

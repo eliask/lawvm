@@ -820,6 +820,26 @@ class TestComputeChainCompleteness:
         assert "2020/100" in _blocker_sources(result["section:1"], EXTRACTION_FALLBACK_BLOCKER)
         assert result["section:2"].is_complete is True
 
+    def test_malformed_extraction_provenance_bag_is_rejected(self) -> None:
+        with pytest.raises(
+            TypeError,
+            match=r"ChainCompleteness\.compiled_ops\.provenance",
+        ):
+            compute_chain_completeness(
+                section_labels=["section:1"],
+                strict_fail_reasons=[],
+                failed_ops=[],
+                compiled_ops=[
+                    {
+                        "target_section": "section:1",
+                        "source_statute": "2020/100",
+                        "provenance": {
+                            "bags": {"extraction_provenance_tags": [object()]},
+                        },
+                    }
+                ],
+            )
+
     def test_source_pathology_reason_alone_does_not_trigger_missing(self) -> None:
         """source-pathology-only strict reasons should NOT mark as source-incomplete."""
         result = compute_chain_completeness(

@@ -47,6 +47,7 @@ from lawvm.core.target_scope import (
     TargetUnitKind,
 )
 from lawvm.core.provenance import MigrationEvent, migration_event_sort_key
+from lawvm.core.projection_rows import require_string_sequence
 from lawvm.core.temporal import TemporalEvent
 from lawvm.core.timeline_results import MaterializationLineagePlan
 from lawvm.core.timeline import (
@@ -1005,16 +1006,28 @@ def _provenance_bag_view(row: Mapping[str, Any], bag_key: str) -> list[str]:
     extraction / target-guessing / scope tag sets a strict-finding consumer keys
     on are reconstructed from the typed field.
     """
+    if "provenance" not in row or row.get("provenance") is None:
+        return []
     provenance = row.get("provenance")
     if not isinstance(provenance, Mapping):
+        raise TypeError("CompiledOpEvidenceRow.provenance must be a mapping")
+    # Older parsed rows may omit the derived bag view entirely.  A present
+    # malformed view, however, must not be downgraded to an empty evidence set.
+    if "bags" not in provenance:
         return []
     bags = provenance.get("bags")
     if not isinstance(bags, Mapping):
+        raise TypeError("CompiledOpEvidenceRow.provenance.bags must be a mapping")
+    if bag_key not in bags:
         return []
     view = bags.get(bag_key)
-    if not isinstance(view, (list, tuple)):
-        return []
-    return [str(part).strip() for part in view if str(part).strip()]
+    return list(
+        require_string_sequence(
+            view,
+            owner="CompiledOpEvidenceRow",
+            field_name=f"provenance.bags.{bag_key}",
+        )
+    )
 
 
 def _provenance_bag_set(row: Mapping[str, Any], bag_key: str) -> frozenset[str]:

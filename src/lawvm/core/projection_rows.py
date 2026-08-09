@@ -36,3 +36,32 @@ def require_mapping_rows(
             raise TypeError(f"{subject}[{index}] must be a mapping")
         rows.append(cast(Mapping[str, Any], row))
     return tuple(rows)
+
+
+def require_string_sequence(
+    value: object,
+    *,
+    owner: str,
+    field_name: str,
+) -> tuple[str, ...]:
+    """Return a validated string sequence from a projection/transport field.
+
+    ``None`` is the explicit absent-value representation used by optional
+    projection fields.  Once a field is present, its container and every row
+    must retain their typed shape; stringification would turn malformed evidence
+    into a plausible-looking tag and silently erase the failure.
+    """
+
+    subject = f"{owner}.{field_name}"
+    if value is None:
+        return ()
+    if isinstance(value, str) or not isinstance(value, (list, tuple)):
+        raise TypeError(f"{subject} must be a list/tuple of strings")
+    normalized: list[str] = []
+    for index, item in enumerate(value):
+        if not isinstance(item, str):
+            raise TypeError(f"{subject}[{index}] must be a string")
+        text = item.strip()
+        if text:
+            normalized.append(text)
+    return tuple(normalized)

@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 
 from lawvm.core.target_scope import matching_sections_for_scope, resolve_internal_target_scope
+from lawvm.core.projection_rows import require_string_sequence
 
 SOURCE_INCOMPLETE_BLOCKER = "APPLY.SOURCE_INCOMPLETE"
 EXTRACTION_FALLBACK_BLOCKER = "PARSE.EXTRACTION_FALLBACK"
@@ -60,16 +61,28 @@ def _row_extraction_provenance_tags(row: Any) -> set[str]:
     """
     if not isinstance(row, Mapping):
         return set()
+    if "provenance" not in row or row.get("provenance") is None:
+        return set()
     provenance = row.get("provenance")
     if not isinstance(provenance, Mapping):
+        raise TypeError("ChainCompleteness.compiled_ops.provenance must be a mapping")
+    # A legacy parsed row may omit the derived bag view.  A present malformed
+    # view is different: it is load-bearing evidence and must not disappear.
+    if "bags" not in provenance:
         return set()
     bags = provenance.get("bags")
     if not isinstance(bags, Mapping):
+        raise TypeError("ChainCompleteness.compiled_ops.provenance.bags must be a mapping")
+    if "extraction_provenance_tags" not in bags:
         return set()
     view = bags.get("extraction_provenance_tags")
-    if not isinstance(view, (list, tuple)):
-        return set()
-    return {str(part).strip() for part in view if str(part).strip()}
+    return set(
+        require_string_sequence(
+            view,
+            owner="ChainCompleteness.compiled_ops",
+            field_name="provenance.bags.extraction_provenance_tags",
+        )
+    )
 
 
 CompletenessBlockerKind = Literal[
