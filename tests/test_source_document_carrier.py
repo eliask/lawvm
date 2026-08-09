@@ -82,6 +82,36 @@ def test_bbox_rejects_inverted_geometry() -> None:
         BBox(x0=10.0, y0=0.0, x1=5.0, y1=20.0)
 
 
+def test_bbox_rejects_untyped_coordinates() -> None:
+    kwargs: Any = {"x0": "0", "y0": 0.0, "x1": 1.0, "y1": 1.0}
+    with pytest.raises(TypeError, match="must be a finite real number"):
+        BBox(**kwargs)
+
+
+def test_bbox_rejects_non_finite_coordinates() -> None:
+    kwargs: Any = {"x0": float("nan"), "y0": 0.0, "x1": 1.0, "y1": 1.0}
+    with pytest.raises(ValueError, match="must be finite"):
+        BBox(**kwargs)
+
+
+def test_anchor_rejects_untyped_optional_geometry_and_ranges() -> None:
+    bad_digest: Any = object()
+    with pytest.raises(TypeError, match="artifact_digest must be a string"):
+        SourceAnchor(artifact_digest=bad_digest, locator="page=1")
+    bad_locator: Any = object()
+    with pytest.raises(TypeError, match="locator must be a string"):
+        SourceAnchor(artifact_digest=_DIGEST, locator=bad_locator)
+    bad_page_num: Any = 1.5
+    with pytest.raises(TypeError, match="page_num must be an int"):
+        SourceAnchor(artifact_digest=_DIGEST, locator="page=1", page_num=bad_page_num)
+    bad_bbox: Any = object()
+    with pytest.raises(TypeError, match="bbox must be a BBox"):
+        SourceAnchor(artifact_digest=_DIGEST, locator="page=1", bbox=bad_bbox)
+    bad_range: Any = [0, 1]
+    with pytest.raises(TypeError, match="byte_range must be a 2-tuple"):
+        SourceAnchor(artifact_digest=_DIGEST, locator="page=1", byte_range=bad_range)
+
+
 def test_manifestation_requires_source_role() -> None:
     with pytest.raises(ValueError):
         SourceManifestation(
