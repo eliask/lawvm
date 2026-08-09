@@ -9167,6 +9167,41 @@ class TestApplySubsectionReplace:
         text = " ".join(c.text or "" for c in sub1.children)
         assert "replacement text" in text
 
+    def test_replace_subsection_preserves_coincident_earlier_sibling_text(self) -> None:
+        """A target write cannot delete an earlier sibling on text equality."""
+
+        sec = _sec(
+            "1",
+            _sub("1", _content("Repeated sentence. Preserved remainder.")),
+            _sub("2", _content("old target")),
+        )
+        state = _make_state(_body(sec))
+        result = _apply_subsection_replace(
+            state,
+            _op(op_type=OpType.REPLACE, target_section="1", target_paragraph=2),
+            [("section", "1")],
+            sec,
+            [child for child in sec.children if child.kind is IRNodeKind.SUBSECTION],
+            _sub("2", _content("Repeated sentence.")),
+            None,
+            _FINLEX_ORACLE,
+            "1 § 2 mom",
+        )
+
+        result = _modified(state, result)
+        new_section = next(
+            child for child in result.ir.children if child.kind is IRNodeKind.SECTION
+        )
+        new_subsections = [
+            child
+            for child in new_section.children
+            if child.kind is IRNodeKind.SUBSECTION
+        ]
+        assert irnode_to_text(new_subsections[0]) == (
+            "Repeated sentence. Preserved remainder."
+        )
+        assert irnode_to_text(new_subsections[1]) == "Repeated sentence."
+
     def test_replace_subsection_does_not_collapse_intro_list_payload_without_live_intro_list_shape(self):
         """Intro-list collapse is only valid when the live section already has that shape.
 
