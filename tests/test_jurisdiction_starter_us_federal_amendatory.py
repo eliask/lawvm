@@ -742,6 +742,45 @@ def test_plaw_116_51_each_place_text_replace():
     assert op.target == LegalAddress(path=(("title", "11"), ("section", "101"), ("paragraph", "18")))
 
 
+def test_whole_title_each_place_strike_resolves_title_root_target():
+    """A flattened whole-title chapeau owns a title-root text patch.
+
+    The source has no ``<ref>`` target; the typed title-scope recognizer is the
+    source witness.  Resolving it as a title-only scope would silently drop the
+    enacted each-place strike, while resolving it through an incidental citation
+    would hijack the target.
+    """
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>(1) In general.—Title 35, United States Code, is amended by "
+        "striking <amendingAction type=\"delete\">“<quotedText>of this title"
+        "</quotedText>” each place that term appears.</amendingAction></content></section>"
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="35")
+    instruction = report.instructions[0]
+    assert instruction.finding is None
+    assert instruction.operation is not None
+    assert instruction.operation.target == LegalAddress(path=(("title", "35"),))
+    assert instruction.operation.text_patch is not None
+    assert instruction.operation.text_patch.selector.occurrence == -1
+    assert instruction.operation.applicability
+
+
+def test_lowercase_title_each_place_chapeau_stays_unresolved():
+    """A nearby non-canonical surface form cannot authorize a title mutation."""
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>(1) In general.—title 35, United States Code, is amended by "
+        "striking <amendingAction type=\"delete\">“<quotedText>of this title"
+        "</quotedText>” each place that term appears.</amendingAction></content></section>"
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="35")
+    instruction = report.instructions[0]
+    assert instruction.operation is None
+    assert instruction.finding is not None
+    assert instruction.finding.rule_id == TARGET_UNRESOLVED_FINDING_RULE_ID
+
+
 def test_both_places_wording_sets_all_occurrence_selector():
     # USLM uses ``both places it appears`` as an equivalent all-occurrence
     # instruction. It must not fall through to the first-occurrence default.

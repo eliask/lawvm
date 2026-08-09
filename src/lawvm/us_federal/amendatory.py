@@ -3795,6 +3795,19 @@ def _resolve_target(
     if container_addr is not None:
         return container_addr, "container"
 
+    # A whole-title each-place strike is itself a mutation target, not merely a
+    # title-only scope for a nested section instruction.  USLM often flattens the
+    # title chapeau into ordinary prose and emits no ``<ref>``/target phrase, so
+    # the typed title-scope recognizer is the owning target witness here.  Keep
+    # this branch narrower than the general title-only scope lane: only the
+    # enacted ``Title N, United States Code, is amended by striking ...`` family
+    # may authorize a title-root TEXT_PATCH.
+    title_scope_match = _TITLE_SCOPE_EACH_PLACE_RE.search(raw_prefix)
+    if title_scope_match is not None:
+        return LegalAddress(
+            path=(("title", title_scope_match.group("title")),)
+        ), "title_scope_each_place"
+
     # Strip the quoted amendment operands before inferring a target from the prose;
     # a USC cross-reference inside the text being struck or inserted is part of the
     # payload, not the target address. The unquoted prefix still carries "Section X",

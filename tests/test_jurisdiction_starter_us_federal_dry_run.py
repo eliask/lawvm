@@ -4330,6 +4330,45 @@ def test_real_title35_section123_does_not_duplicate_already_present_insert() -> 
 
 
 @pytest.mark.skipif(
+    not _usc_editions_present((2010, 2012), 35),
+    reason="USC 2010/2012 Title 35 editions not present in the canonical archive",
+)
+def test_real_title35_whole_title_each_place_strike_replays_before_comparison() -> None:
+    """PL 112-29 §20(j)'s title-wide strike is not an unresolved residual.
+
+    The source chapeau is flattened without a target ref.  Its typed title-scope
+    resolver must fan the operation onto §121, where the enacted strike and the
+    later AIA patch compose to the after-edition body.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=35, before_year=2010, after_year=2012
+        )
+        assert locators
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=35,
+            before_year=2010,
+            after_year=2012,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["35:121"]
+    assert row.row_status == USDryRunRowStatus.AGREE
+    assert row.disposition == ""
+    assert "PL 112-29#instr153@s121" in row.op_id
+    assert "of this title" not in row.materialized_text
+    assert "of this title" not in row.oracle_text
+
+
+@pytest.mark.skipif(
     not _usc_editions_present((2012, 2014), 10),
     reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
 )
