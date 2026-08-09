@@ -282,6 +282,13 @@ _US_RULE_SPECS: Dict[str, str] = {
         "instead of duplicating the source-witnessed phrase; each-place and ambiguous "
         "anchors remain ordinary text patches."
     ),
+    "us_dry_run_insert_after_node_before_unlabeled_tail": (
+        "When a lowered structural INSERT_NODE_AFTER names a typed anchor followed by "
+        "an unlabeled source-tree flush node, the materializer inserts the new sibling "
+        "before that flush tail, carries the exact preserved tail as a typed witness, "
+        "and leaves direct calls without the lowerer's witness on the established "
+        "full-subtree path."
+    ),
     "us_amend_add_at_end": (
         "An 'add at the end' instruction appends the quoted payload (a block or a "
         "string) as a new child at the end of the target section."
@@ -1373,6 +1380,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_plaw_metadata_scope_conflict": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_recovered_text_anchor_apostrophe_variant": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_idempotent_text_insert_already_present": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_insert_after_node_before_unlabeled_tail": US_CONFIDENCE_HEURISTIC,
     "us_amend_relative_sibling_title_scope": US_CONFIDENCE_HEURISTIC,
     "us_amend_add_at_end": US_CONFIDENCE_HEURISTIC,
     "us_amend_add_at_end_new_sections": US_CONFIDENCE_HEURISTIC,

@@ -81,6 +81,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_BEFORE_QUOTED_CONTENT,
     RULE_INSERT_AFTER_SECTION_HEADING,
     RULE_INSERT_NODE_BEFORE,
+    RULE_INSERT_NODE_AFTER,
     RULE_INSERT_PUNCT_WORD_ANCHOR,
     RULE_STRIKE_INSERT_TAIL,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
@@ -484,6 +485,14 @@ US_DRY_RUN_RECOVERED_TEXT_ANCHOR_APOSTROPHE_VARIANT_RULE_ID = (
 # than duplicating the suffix; this is evidence only and never replay authorization.
 US_DRY_RUN_IDEMPOTENT_TEXT_INSERT_ALREADY_PRESENT_RULE_ID = (
     "us_dry_run_idempotent_text_insert_already_present"
+)
+# A lowered structural insert-after whose typed source-tree anchor is followed
+# by an unlabeled flush node must splice the new sibling before that flush text.
+# The ordinary direct-call path intentionally keeps its historical "after the
+# full subtree" behavior; this rule is admitted only for the lowerer's explicit
+# INSERT_NODE_AFTER witness and emits the preserved flush span for audit.
+US_DRY_RUN_INSERT_AFTER_NODE_BEFORE_UNLABELED_TAIL_RULE_ID = (
+    "us_dry_run_insert_after_node_before_unlabeled_tail"
 )
 # A run-in annual-edition node may carry its ancestor marker in the same source
 # span as the targeted child (``(b)(1) ...``).  A child REPLACE payload repeats
@@ -2127,6 +2136,36 @@ class USDryRunIdempotentTextInsertObservation:
 
 
 @dataclass(frozen=True, slots=True)
+class USDryRunInsertAfterUnlabeledTailObservation:
+    """One typed structural splice before a source-tree flush node.
+
+    The boundary is derived from the typed before-edition split: the anchor's
+    structural span ends before one or more unlabeled flush descendants, whose
+    exact live text is carried as a witness.  This is an evidence lane only; it
+    never grants replay authority or broadens the named anchor.
+    """
+
+    op_id: str
+    target_address: str
+    anchor_address: str
+    inserted_text: str
+    preserved_tail: str
+    family: str = "structural_insert_after_unlabeled_tail"
+    rule_id: str = US_DRY_RUN_INSERT_AFTER_NODE_BEFORE_UNLABELED_TAIL_RULE_ID
+
+    def to_jsonable(self) -> dict[str, Any]:
+        return {
+            "op_id": self.op_id,
+            "rule_id": self.rule_id,
+            "target_address": self.target_address,
+            "anchor_address": self.anchor_address,
+            "inserted_text": self.inserted_text,
+            "preserved_tail": self.preserved_tail,
+            "family": self.family,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class USDryRunStructuralProjection:
     """One source-owned structural projection observation.
 
@@ -2227,6 +2266,10 @@ class USDryRunReport:
     # exact inserted operand is already present at the unique anchor.  This is an
     # evidence lane only; the dry-run gate remains closed.
     idempotent_text_insertions: tuple[USDryRunIdempotentTextInsertObservation, ...] = ()
+    # Typed source-tree boundary observations for structural INSERT_NODE_AFTER ops
+    # whose anchor is followed by an unlabeled flush node.  Evidence only; the
+    # dry-run gate remains closed.
+    insert_after_tail_observations: tuple[USDryRunInsertAfterUnlabeledTailObservation, ...] = ()
     # Source-owned run-in marker projections used by child structural replaces.
     structural_projections: tuple[USDryRunStructuralProjection, ...] = ()
     # Typed heading-only findings held out by the body-text waist.  These are
@@ -2664,6 +2707,7 @@ class USDryRunReport:
             "migration_observation_count": len(self.migration_observations),
             "text_anchor_recovery_count": len(self.text_anchor_recoveries),
             "idempotent_text_insert_count": len(self.idempotent_text_insertions),
+            "insert_after_tail_observation_count": len(self.insert_after_tail_observations),
             "structural_projection_count": len(self.structural_projections),
             "heading_projection_count": len(self.heading_projections),
             "duplicate_section_witness_count": len(self.duplicate_section_witnesses),
@@ -2710,6 +2754,10 @@ class USDryRunReport:
         payload["idempotent_text_insertions"] = [
             observation.to_jsonable()
             for observation in self.idempotent_text_insertions
+        ]
+        payload["insert_after_tail_observations"] = [
+            observation.to_jsonable()
+            for observation in self.insert_after_tail_observations
         ]
         payload["structural_projections"] = [
             projection.to_jsonable() for projection in self.structural_projections
@@ -3877,6 +3925,104 @@ def _running_subtree_text(
     return running[start:end]
 
 
+@dataclass(frozen=True, slots=True)
+class _USDryRunInsertAfterTailBoundary:
+    """Typed live span split for an INSERT_NODE_AFTER anchor.
+
+    ``structural_text`` is the anchor plus its labeled descendants; the
+    ``preserved_tail`` is the contiguous suffix contributed by one or more
+    unlabeled source-tree flush nodes.  Keeping this carrier private prevents a
+    raw string pair from becoming a semantic operation outside the materializer.
+    """
+
+    full_text: str
+    structural_text: str
+    preserved_tail: str
+
+
+def _insert_after_unlabeled_tail_boundary(
+    operation: LegalOperation,
+    anchor_text: str,
+    running: str,
+    *,
+    before_section: UscSection | None,
+    node_overrides: NodeOverrides | None,
+) -> _USDryRunInsertAfterTailBoundary | None:
+    """Return a witnessed anchor/flush split for a lowered node insert.
+
+    The split is deliberately narrower than the ordinary full-subtree anchor
+    behavior.  It requires the amendatory lowerer's explicit
+    ``RULE_INSERT_NODE_AFTER`` witness, a typed source-tree node with an empty
+    label under the anchor, and a unique live span whose structural-only prefix
+    is contiguous.  Any ambiguity leaves the established full-subtree path in
+    place rather than guessing a new boundary.
+    """
+    if operation.witness_rule_id != RULE_INSERT_NODE_AFTER:
+        return None
+    anchor = operation.anchor
+    if anchor is None or before_section is None:
+        return None
+    anchor_segments = _subsection_segments(anchor)
+    if not anchor_segments:
+        return None
+    # The source witness is the paragraph-level construction at issue here.
+    # Subsection-level inserts intentionally retain the established full-subtree
+    # boundary: their unlabeled tail is part of the subsection's legal body (the
+    # Title 23 §313 regression is the negative witness).
+    if anchor_segments[-1][0] != "paragraph":
+        return None
+
+    # The source split is the authority for whether an unlabeled flush child
+    # exists.  Include live override keys as well because an earlier typed patch
+    # may have changed that child's text while retaining its identity.
+    empty_tail_present = any(
+        _subsection_segments_prefix(_subsection_segments(node.address), anchor_segments)
+        and any(
+            label == ""
+            for _kind, label in _subsection_segments(node.address)[len(anchor_segments) :]
+        )
+        for node in split_statutory_subsections(before_section)[0]
+    )
+    if not empty_tail_present and node_overrides is not None:
+        empty_tail_present = any(
+            _subsection_segments_prefix(key, anchor_segments)
+            and any(label == "" for _kind, label in key[len(anchor_segments) :])
+            for key in node_overrides
+        )
+    if not empty_tail_present:
+        return None
+
+    structural_text = _running_subtree_text(
+        before_section,
+        anchor,
+        running,
+        node_overrides,
+        include_unlabeled_tail_descendants=False,
+    )
+    if structural_text is None or structural_text == anchor_text:
+        return None
+    if not anchor_text.startswith(structural_text):
+        return None
+
+    # Require one exact live occurrence and the same start offset for both
+    # spans.  This keeps repeated prose from becoming an implicit target
+    # resolver and makes the preserved suffix a source-owned witness.
+    if running.count(anchor_text) != 1 or running.count(structural_text) != 1:
+        return None
+    full_start = running.find(anchor_text)
+    structural_start = running.find(structural_text)
+    if full_start < 0 or structural_start != full_start:
+        return None
+    preserved_tail = anchor_text[len(structural_text) :]
+    if not preserved_tail.strip():
+        return None
+    return _USDryRunInsertAfterTailBoundary(
+        full_text=anchor_text,
+        structural_text=structural_text,
+        preserved_tail=preserved_tail,
+    )
+
+
 def _renumber_destination_used_later(
     operation: LegalOperation,
     later_operations: Sequence[LegalOperation],
@@ -4717,6 +4863,8 @@ def _materialize_one(
     text_anchor_recoveries: list[USDryRunTextAnchorRecovery] | None = None,
     idempotent_text_insertions: list[USDryRunIdempotentTextInsertObservation]
     | None = None,
+    insert_after_tail_observations: list[USDryRunInsertAfterUnlabeledTailObservation]
+    | None = None,
     structural_projections: list[USDryRunStructuralProjection] | None = None,
     pending_rekeys: list[_PendingNodeRekey] | None = None,
     migration_observations: list[USDryRunMigrationObservation] | None = None,
@@ -4773,6 +4921,11 @@ def _materialize_one(
     ``idempotent_text_insertions`` (mutated in place, optional) collects typed
     no-op observations when a bounded insert-family operation's exact operand is
     already present at its unique target anchor.  This is evidence only; the dry-run
+    remains non-authoritative.
+
+    ``insert_after_tail_observations`` (mutated in place, optional) collects typed
+    source-tree boundary observations when a lowered structural INSERT_NODE_AFTER
+    is spliced before an unlabeled flush tail.  This is evidence only; the dry-run
     remains non-authoritative.
     """
     action = operation.action
@@ -5232,6 +5385,15 @@ def _materialize_one(
                 disposition,
             )
         is_before = operation.witness_rule_id == RULE_INSERT_NODE_BEFORE
+        tail_boundary = None
+        if not is_before:
+            tail_boundary = _insert_after_unlabeled_tail_boundary(
+                operation,
+                anchor_text,
+                before_text,
+                before_section=before_section,
+                node_overrides=node_overrides,
+            )
         payload_sibling_overrides: NodeOverrides = {}
         payload_starts_structural = (
             payload_text.lstrip().lstrip('"“').lstrip().startswith("(")
@@ -5268,12 +5430,55 @@ def _materialize_one(
                     ),
                     target_address=str(operation.anchor),
                 )
-        new_anchor_text = (
-            f"{payload_text} {anchor_text}"
-            if is_before
-            else f"{anchor_text} {payload_text}"
-        ).strip()
-        materialized = before_text.replace(anchor_text, new_anchor_text, 1)
+        if tail_boundary is None:
+            new_anchor_text = (
+                f"{payload_text} {anchor_text}"
+                if is_before
+                else f"{anchor_text} {payload_text}"
+            ).strip()
+            ancestor_new_text = new_anchor_text
+            materialized = before_text.replace(anchor_text, new_anchor_text, 1)
+        else:
+            # The lowerer's paragraph-level witness names the structural anchor,
+            # not the following unlabelled flush continuation.  Keep that tail in
+            # place after the inserted node while retaining the anchor override as
+            # the anchor-plus-payload span for later append-after composition.
+            new_anchor_text = (
+                f"{tail_boundary.structural_text} {payload_text}"
+            ).strip()
+            ancestor_new_text = (
+                f"{new_anchor_text} {tail_boundary.preserved_tail.lstrip()}"
+            ).strip()
+            start = before_text.find(tail_boundary.full_text)
+            if start < 0 or before_text.count(tail_boundary.full_text) != 1:
+                # The helper already proved the running span; this guard keeps a
+                # direct caller from turning a stale source span into a broad
+                # replacement if the section changed between the two checks.
+                return USDryRunRefusal(
+                    op_id=op_id,
+                    rule_id=US_DRY_RUN_RESIDUAL_SUBSECTION_NODE_NOT_LOCATED_RULE_ID,
+                    message=(
+                        "typed insert-after flush boundary became non-unique in the "
+                        "running section; refusing rather than widening the splice"
+                    ),
+                    target_address=str(operation.anchor),
+                )
+            end = start + len(tail_boundary.full_text)
+            materialized = (
+                before_text[:start]
+                + ancestor_new_text
+                + before_text[end:]
+            )
+            if insert_after_tail_observations is not None:
+                insert_after_tail_observations.append(
+                    USDryRunInsertAfterUnlabeledTailObservation(
+                        op_id=op_id,
+                        target_address=str(operation.target),
+                        anchor_address=str(operation.anchor),
+                        inserted_text=payload_text,
+                        preserved_tail=tail_boundary.preserved_tail.strip(),
+                    )
+                )
         if node_overrides is not None:
             anchor_segments = _subsection_segments(operation.anchor)
             anchor_index_segments = (
@@ -5322,7 +5527,7 @@ def _materialize_one(
                 node_overrides,
                 anchor_index_segments,
                 old_text=anchor_text,
-                new_text=new_anchor_text,
+                new_text=ancestor_new_text,
                 running=materialized,
             )
             if is_before:
@@ -6126,6 +6331,9 @@ def build_us_dry_run(
     migration_observations: list[USDryRunMigrationObservation] = []
     text_anchor_recoveries: list[USDryRunTextAnchorRecovery] = []
     idempotent_text_insertions: list[USDryRunIdempotentTextInsertObservation] = []
+    insert_after_tail_observations: list[
+        USDryRunInsertAfterUnlabeledTailObservation
+    ] = []
     structural_projections: list[USDryRunStructuralProjection] = []
     heading_projections: list[USDryRunHeadingProjection] = []
     claimed_sections: set[str] = set()
@@ -6646,6 +6854,7 @@ def build_us_dry_run(
                 recoveries=target_recoveries,
                 text_anchor_recoveries=text_anchor_recoveries,
                 idempotent_text_insertions=idempotent_text_insertions,
+                insert_after_tail_observations=insert_after_tail_observations,
                 structural_projections=structural_projections,
                 pending_rekeys=pending_rekeys,
                 migration_observations=migration_observations,
@@ -7237,6 +7446,7 @@ def build_us_dry_run(
         migration_observations=tuple(migration_observations),
         text_anchor_recoveries=tuple(text_anchor_recoveries),
         idempotent_text_insertions=tuple(idempotent_text_insertions),
+        insert_after_tail_observations=tuple(insert_after_tail_observations),
         structural_projections=tuple(structural_projections),
         heading_projections=tuple(heading_projections),
         duplicate_section_witnesses=duplicate_section_witnesses,

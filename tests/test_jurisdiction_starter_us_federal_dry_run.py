@@ -44,6 +44,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_AFTER_SECTION_HEADING,
     RULE_INSERT_BEFORE_QUOTED_CONTENT,
     RULE_INSERT_END_PUNCT,
+    RULE_INSERT_NODE_AFTER,
     RULE_EXPLICIT_SUBUNIT_SCOPE,
     RULE_EXPLICIT_TEXT_OCCURRENCE,
     RULE_RELATIVE_SIBLING_TITLE_SCOPE,
@@ -95,6 +96,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_RECOVERED_TEXT_ANCHOR_APOSTROPHE_VARIANT_RULE_ID,
     US_DRY_RUN_RECOVERED_TEXT_ANCHOR_ARTICLE_VARIANT_RULE_ID,
     US_DRY_RUN_IDEMPOTENT_TEXT_INSERT_ALREADY_PRESENT_RULE_ID,
+    US_DRY_RUN_INSERT_AFTER_NODE_BEFORE_UNLABELED_TAIL_RULE_ID,
     USDryRunConservedAccount,
     USDryRunRefusal,
     USDryRunReport,
@@ -103,6 +105,7 @@ from lawvm.us_federal.dry_run import (
     USDryRunTargetRecovery,
     USDryRunTextAnchorRecovery,
     USDryRunIdempotentTextInsertObservation,
+    USDryRunInsertAfterUnlabeledTailObservation,
     USDryRunWindowError,
     _has_source_truncated_clause_payload,
     _index_node_text,
@@ -2724,6 +2727,54 @@ def test_real_pl117_103_title18_2242_preserves_terminal_semicolon_word_boundary(
     assert disposition == ""
     assert "; or" in materialized
     assert ";or" not in materialized
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl117_103_title18_2242_insert_precedes_flush_tail_in_full_window():
+    # Full production-path witness: PL 117-103 §1202(b)(1)-(3) first edits the
+    # terminal ``or``/semicolon and then inserts paragraph (3) after paragraph
+    # (2).  The annual source exposes the trailing ``or attempts ...`` as an
+    # unlabeled flush node, so the new paragraph must land before that tail.
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, plaw_locator
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=18,
+            before_year=2020,
+            after_year=2022,
+            plaw_locators={"PL 117-103": plaw_locator(117, 103)},
+            enacted="2022-03-15",
+        )
+    finally:
+        archive.close()
+
+    row = {r.section_key: r for r in report.rows}["18:2242"]
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert (
+        "(B) is physically incapable of declining participation in, or "
+        "communicating unwillingness to engage in, that sexual act; (3) engages "
+        "in a sexual act with another person without that other person’s consent"
+    ) in row.materialized_text
+    assert "; or (3) engages" in row.materialized_text
+    assert "; (3) engages" not in row.materialized_text
+    assert "; or or attempts to do so" not in row.materialized_text
+    observations = [
+        observation
+        for observation in report.insert_after_tail_observations
+        if observation.anchor_address.endswith("/paragraph:2")
+    ]
+    assert len(observations) == 1
+    assert (
+        observations[0].rule_id
+        == US_DRY_RUN_INSERT_AFTER_NODE_BEFORE_UNLABELED_TAIL_RULE_ID
+    )
+    assert observations[0].preserved_tail.startswith("or attempts to do so")
 
 
 @pytest.mark.skipif(
@@ -7275,6 +7326,162 @@ def test_insert_after_subsection_splices_after_unlabeled_tail_descendant() -> No
     ) in materialized
 
 
+def test_lowered_insert_after_paragraph_splices_before_unlabeled_tail() -> None:
+    # A source ``statutory-body-block`` flush node is a typed continuation after
+    # paragraph (2), not part of paragraph (2)'s structural span.  The lowerer's
+    # explicit INSERT_NODE_AFTER witness therefore places a new paragraph (3)
+    # before that tail.  Direct callers without the witness keep the historical
+    # full-subtree behavior pinned by the neighboring regression.
+    paragraphs = (
+        UscStatutoryParagraph(0, "statutory-body", "(b) Defined—"),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(1) First item;"),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(2) Second item—"),
+        UscStatutoryParagraph(2, "statutory-body-2em", "(A) First branch;"),
+        UscStatutoryParagraph(2, "statutory-body-2em", "(B) Second branch;"),
+        UscStatutoryParagraph(1, "statutory-body-block", "or attempts to do so."),
+        UscStatutoryParagraph(0, "statutory-body", "(c) Next."),
+    )
+    section = UscSection(
+        title=18,
+        section="2242-synthetic-tail",
+        heading="",
+        address=LegalAddress(
+            path=(("title", "18"), ("section", "2242-synthetic-tail"))
+        ),
+        statutory_text=" ".join(p.text for p in paragraphs),
+        source_credit_raw="",
+        repealed=False,
+        paragraphs=paragraphs,
+    )
+    anchor = LegalAddress(
+        path=(
+            ("title", "18"),
+            ("section", "2242-synthetic-tail"),
+            ("subsection", "b"),
+            ("paragraph", "2"),
+        )
+    )
+    operation = LegalOperation(
+        op_id="insert-before-flush-tail",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(
+            path=(
+                ("title", "18"),
+                ("section", "2242-synthetic-tail"),
+                ("paragraph", "3"),
+            )
+        ),
+        anchor=anchor,
+        payload=IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            label="3",
+            text="(3) Inserted item;",
+        ),
+        witness_rule_id=RULE_INSERT_NODE_AFTER,
+    )
+    node_overrides = {
+        _subsection_segments(node.address): node.text
+        for node in split_statutory_subsections(section)[0]
+    }
+    observations: list[USDryRunInsertAfterUnlabeledTailObservation] = []
+    outcome = _materialize_one(
+        operation,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=node_overrides,
+        insert_after_tail_observations=observations,
+    )
+
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert (
+        "(2) Second item— (A) First branch; (B) Second branch; "
+        "(3) Inserted item; or attempts to do so."
+        in materialized
+    )
+    assert (
+        "(2) Second item— (A) First branch; (B) Second branch; "
+        "or attempts to do so. (3) Inserted item;"
+        not in materialized
+    )
+    assert len(observations) == 1
+    observation = observations[0]
+    assert (
+        observation.rule_id
+        == US_DRY_RUN_INSERT_AFTER_NODE_BEFORE_UNLABELED_TAIL_RULE_ID
+    )
+    assert observation.preserved_tail == "or attempts to do so."
+
+
+def test_build_reports_insert_after_tail_observation_on_synthetic_window() -> None:
+    # Full Acquire→Parse→Lower→Replay→Compare witness for the same source shape.
+    # The synthetic Public Law supplies the typed INSERT_NODE_AFTER operation; the
+    # annual-edition HTML supplies a real ``statutory-body-block`` flush node.
+    def _htm(*, include_insert: bool) -> bytes:
+        inserted = (
+            '<p class="statutory-body-1em">(3) Inserted item.</p>'
+            if include_insert
+            else ""
+        )
+        return (
+            '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Title 18 '
+            'tail witness</title><!-- AUTHORITIES-USC-TITLE-ENUM:18 --></head><body><div>'
+            '<!-- expcite:TITLE 18!@!CHAPTER 1!@!Sec. 2242 -->'
+            '<h3 class="section-head">&sect;2242. Tail witness</h3>'
+            '<!-- field-start:statute -->'
+            '<p class="statutory-body-1em">(1) First item.</p>'
+            '<p class="statutory-body-1em">(2) Second item—</p>'
+            '<p class="statutory-body-2em">(A) First branch;</p>'
+            '<p class="statutory-body-2em">(B) Second branch;</p>'
+            + inserted
+            + '<p class="statutory-body-block">or attempts to do so.</p>'
+            '<!-- field-end:statute -->'
+            '<!-- field-start:sourcecredit --><p class="source-credit">'
+            '(Synthetic source.)</p><!-- field-end:sourcecredit -->'
+            '</div></body></html>'
+        ).encode("utf-8")
+
+    plaw = (
+        '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm"><meta>'
+        '<congress>117</congress><docNumber>900</docNumber>'
+        '<approvedDate>2021-01-01</approvedDate></meta><main>'
+        '<section identifier="/us/pl/117/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t18/s2242">Section 2242 of title 18, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="insert">inserting</amendingAction> after paragraph '
+        '(2) the following new paragraph:<quotedContent><paragraph><num value="3">'
+        '“(3) </num><content>Inserted item.</content></paragraph></quotedContent>.'
+        '</content></section></main></lawDoc>'
+    ).encode("utf-8")
+    before = _htm(include_insert=False)
+    after = _htm(include_insert=True)
+    report = build_us_dry_run(
+        before_htm=before,
+        after_htm=after,
+        plaw_blobs={"PL 117-900": plaw},
+        title=18,
+        before_year="2020",
+        after_year="2021",
+    )
+    row = {item.section_key: item for item in report.rows}["18:2242"]
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    branch_end = row.materialized_text.index("(B) Second branch;")
+    inserted_at = row.materialized_text.index("(3) Inserted item.")
+    tail_at = row.materialized_text.index("or attempts to do so.")
+    assert branch_end < inserted_at < tail_at
+    assert "(B) Second branch; or attempts" not in row.materialized_text
+    assert len(report.insert_after_tail_observations) == 1
+    assert (
+        report.insert_after_tail_observations[0].rule_id
+        == US_DRY_RUN_INSERT_AFTER_NODE_BEFORE_UNLABELED_TAIL_RULE_ID
+    )
+    assert report.summary()["insert_after_tail_observation_count"] == 1
+    assert len(report.to_jsonable()["insert_after_tail_observations"]) == 1
+
+
 def test_section_level_insert_with_plain_text_payload_still_materializes() -> None:
     # An INSERT whose target IS the section (add-at-end of the section body) remains
     # representable: the payload is appended. Only sub-section targets are refused.
@@ -7651,6 +7858,7 @@ def test_insert_after_paragraph_appends_after_full_subtree() -> None:
             path=(("title", "11"), ("section", "9999"), ("subsection", "b"), ("paragraph", "1"))
         ),
         payload=IRNode(kind=IRNodeKind.PARAGRAPH, label="1C", text="(1C) inserted."),
+        witness_rule_id=RULE_INSERT_NODE_AFTER,
     )
     outcome = _materialize_one(
         insert_op, before_text, before_section=section, node_overrides={}
