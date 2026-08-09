@@ -530,6 +530,7 @@ UK_REPLAY_SOURCE_SHAPE_ADJUDICATION_KINDS = frozenset(
         "uk_replay_nested_renumber_split_preimage_gap",
         "uk_replay_nested_renumber_split_shape_gap",
         "uk_replay_renumber_root_mismatch",
+        "uk_replay_insertion_anchor_root_mismatch",
         "uk_replay_crossheading_target_gap",
         "uk_replay_paragraph_order_shape_gap",
         "uk_replay_subparagraph_order_shape_gap",
@@ -776,6 +777,10 @@ _UK_REPLAY_SOURCE_SHAPE_RESIDUAL_KIND_PRIORITY: tuple[tuple[str, str], ...] = (
     (
         "uk_replay_renumber_root_mismatch",
         "uk_renumber_root_mismatch",
+    ),
+    (
+        "uk_replay_insertion_anchor_root_mismatch",
+        "uk_insertion_anchor_root_mismatch",
     ),
     ("uk_replay_absent_sibling_range_gap", "uk_absent_sibling_range_gap"),
     ("uk_replay_absent_child_repeal_target_gap", "uk_absent_child_repeal_target_gap"),
