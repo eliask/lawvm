@@ -2251,6 +2251,11 @@ class _ExplicitSubunitScope:
     # Stored in canonical shallow-to-deep USC ladder order, regardless of the
     # source's ``child of parent`` wording.
     segments: tuple[tuple[str, str], ...]
+    # When the chapeau names its parent explicitly (``Subsection (a) of
+    # section 1501 ...``), retain that section label as a witness.  The section
+    # is already resolved by the citation parser; this field only authorizes the
+    # child refinement when both source lanes name the same section.
+    parent_section: str | None = None
 
 
 def _parse_explicit_subunit_scope(raw_text: str) -> _ExplicitSubunitScope | None:
@@ -2320,13 +2325,34 @@ def _parse_explicit_subunit_scope(raw_text: str) -> _ExplicitSubunitScope | None
                 return None
             cursor = close + 1
         chain = chain[: lineage_match.start()].rstrip()
+    # Absolute singular scopes may carry the fully qualified parent section:
+    # ``Subsection (a) of section 1501 of title 10, United States Code``.  The
+    # title/citation suffix is evidence for the already-resolved section, not a
+    # second legal-address level.  Strip only this bounded citation tail.
+    chain = re.sub(
+        r"\s+of\s+title\s+[0-9A-Za-z]+\s*,\s*United States Code\s*,?\s*$",
+        "",
+        chain,
+        flags=re.IGNORECASE,
+    ).strip()
     parts_list = list(chain.casefold().split(" of "))
     # ``such section`` is a typed alias for the inherited section target, not a
     # structural level that LegalAddress should materialize.  It is accepted
     # only as the terminal parent phrase; an alias in any other position remains
     # unresolved rather than widening the scope.
+    parent_section: str | None = None
     if parts_list and parts_list[-1].strip() == "such section":
         parts_list.pop()
+        if not parts_list:
+            return None
+    elif parts_list and parts_list[-1].strip().startswith("section "):
+        section_fields = parts_list.pop().strip().split()
+        if (
+            len(section_fields) != 2
+            or not re.fullmatch(r"[0-9A-Za-z]+", section_fields[1])
+        ):
+            return None
+        parent_section = section_fields[1]
         if not parts_list:
             return None
     if any(part.strip() == "such section" for part in parts_list):
@@ -2362,7 +2388,10 @@ def _parse_explicit_subunit_scope(raw_text: str) -> _ExplicitSubunitScope | None
         # not a safe refinement; leave it for the existing unresolved/residual
         # accounting instead of inventing an address.
         return None
-    return _ExplicitSubunitScope(segments=ordered)
+    return _ExplicitSubunitScope(
+        segments=ordered,
+        parent_section=parent_section,
+    )
 
 
 def _refine_with_explicit_subunit_scope(
@@ -2375,6 +2404,16 @@ def _refine_with_explicit_subunit_scope(
     if not any(kind == "section" for kind, _ in address.path):
         # A title/container target does not authorize inventing a section parent.
         return address, False
+    if scope.parent_section is not None:
+        resolved_section = next(
+            (label for kind, label in address.path if kind == "section"),
+            None,
+        )
+        if resolved_section != scope.parent_section:
+            # The explicit source parent and the citation parser disagree.  Do
+            # not refine a different section; the existing target-resolution
+            # lane keeps the disagreement visible instead of hijacking scope.
+            return address, False
 
     path = list(address.path)
     frontier = -1
@@ -2512,6 +2551,9 @@ def _direct_singular_subunit_anchor(
     operand and may refine a converter-truncated section href.  Keep this seam
     distinct from the broader ``in ...`` recovery used for inherited targets.
     """
+    refined, applied = _refine_with_explicit_subunit_scope(address, raw_text)
+    if applied:
+        return refined, True
     last_match: re.Match[str] | None = None
     for match in _ANY_SUBUNIT_ANCHOR_RE.finditer(raw_text):
         if match.group("verb").casefold() != "in":

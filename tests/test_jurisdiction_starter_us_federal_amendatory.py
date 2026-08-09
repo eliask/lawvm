@@ -845,6 +845,41 @@ def test_explicit_singular_subunit_scope_refines_inherited_target_and_is_witness
     assert RULE_EXPLICIT_SUBUNIT_SCOPE in instr.operation.provenance_tags
 
 
+def test_explicit_singular_subunit_scope_accepts_named_parent_section() -> None:
+    # PL 113-291 §916(a) says ``Subsection (a) of section 1501 of title 10 ...
+    # is amended``.  The citation parser resolves section 1501, while the
+    # singular scope recognizer owns the subsection descent.  Keeping the two
+    # typed witnesses separate prevents a subsection replacement from widening
+    # to the whole section and deleting untouched siblings.
+    body = (
+        '<section identifier="/us/pl/113/900/dA/tIX/stB/s916">'
+        '<num value="916">SEC. 916. </num>'
+        '<subsection identifier="/us/pl/113/900/dA/tIX/stB/s916/a" role="instruction">'
+        '<num value="a">(a) </num>'
+        '<content>Subsection (a) of section 1501 of title 10, United States Code, '
+        '<amendingAction type="amend">is amended</amendingAction> to read as '
+        'follows: <quotedContent><subsection><num value="a">“(a) </num>'
+        '<content>Replacement responsibility for missing persons.</content>'
+        '</subsection></quotedContent></content>'
+        '</subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    assert len(report.instructions) == 1
+    instr = report.instructions[0]
+    expected = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "1501"),
+            ("subsection", "a"),
+        )
+    )
+    assert instr.target_address == expected
+    assert instr.operation is not None
+    assert instr.operation.action is StructuralAction.REPLACE
+    assert instr.operation.target == expected
+    assert RULE_EXPLICIT_SUBUNIT_SCOPE in instr.operation.provenance_tags
+
+
 def test_redesignated_such_section_scope_refines_inherited_target() -> None:
     # Real-corpus witness: PL 117-81 §351(c) says ``Subsection (e) of such
     # section, as redesignated by subsection (b)(2), is amended``.  The

@@ -2880,6 +2880,69 @@ def test_real_title10_691_range_strike_insert_preserves_subsection_lead_in() -> 
 
 
 @pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_1501_named_subsection_scope_preserves_other_subsections() -> None:
+    # PL 113-291 §916(a) amends only subsection (a) of §1501.  The source
+    # citation names the enclosing section, so a section-wide REPLACE would
+    # silently delete the surviving (b)–(f) text.  The typed explicit-scope
+    # refinement keeps the source-owned subsection target; the remaining
+    # smart-quote wrapper is an OLRC projection residual, not replay authority.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+        pl113291 = read_plaw(archive, 113, 291)
+    finally:
+        archive.close()
+
+    assert pl113291 is not None
+    lowered = lower_plaw_amendatory(
+        pl113291,
+        statute_id="PL 113-291",
+        enacted="2014-12-19",
+        proof_title="10",
+    )
+    instruction = next(
+        item for item in lowered.instructions if item.instruction_id.endswith("/s916/a")
+    )
+    expected = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "1501"),
+            ("subsection", "a"),
+        )
+    )
+    assert instruction.target_address == expected
+    assert instruction.operation is not None
+    assert instruction.operation.target == expected
+    assert instruction.operation.action is StructuralAction.REPLACE
+    assert RULE_EXPLICIT_SUBUNIT_SCOPE in instruction.operation.provenance_tags
+
+    row = {item.section_key: item for item in report.rows}["10:1501"]
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert len(row.materialized_text) > 6000
+    for label in ("(b) Uniform DoD Procedures", "(c)", "(d) Primary Next of Kin", "(e) Termination", "(f) Secretary Concerned"):
+        assert label in row.materialized_text
+    assert "/us/pl/113/291/dA/tIX/stB/s916/a" in row.op_id
+
+
+@pytest.mark.skipif(
     not _usc_editions_present((2020, 2022), 10),
     reason="USC 2020/2022 Title 10 editions not present in the canonical archive",
 )
