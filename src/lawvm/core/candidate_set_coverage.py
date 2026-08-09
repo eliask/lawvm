@@ -109,7 +109,7 @@ class CandidateSetCoverage:
         next_requires = _string_tuple("next_promotion_requires", self.next_promotion_requires)
         if self.candidate_count < len(candidate_ids):
             raise ValueError("CandidateSetCoverage.candidate_count must cover candidate_ids")
-        if candidate_ids and not set(selected_ids).issubset(set(candidate_ids)):
+        if not set(selected_ids).issubset(set(candidate_ids)):
             raise ValueError(
                 "CandidateSetCoverage.selected_candidate_ids must be a subset of candidate_ids"
             )
@@ -253,7 +253,10 @@ def _candidate_set_mapping(value: CandidateSetCoverage | Mapping[str, Any]) -> M
         ),
         blocker_counts=_mapping_str_int(value.get("blocker_counts")),
         blocker_families=tuple(str(item) for item in _sequence(value.get("blocker_families"))),
-        next_promotion_allowed=bool(value.get("next_promotion_allowed")),
+        next_promotion_allowed=_mapping_bool(
+            "next_promotion_allowed",
+            value.get("next_promotion_allowed"),
+        ),
         next_promotion_requires=tuple(
             str(item) for item in _sequence(value.get("next_promotion_requires"))
         ),
@@ -313,6 +316,14 @@ def _mapping_str_int(value: Any) -> Mapping[str, int]:
         str(key): _required_nonnegative_int_value(f"blocker_counts.{key}", count)
         for key, count in value.items()
     }
+
+
+def _mapping_bool(field_name: str, value: Any) -> bool:
+    if value is None:
+        return False
+    if not isinstance(value, bool):
+        raise ValueError(f"CandidateSetCoverage.{field_name} must be boolean")
+    return value
 
 
 def _mapping_detail_without_certificate_keys(value: Mapping[str, Any]) -> Mapping[str, Any]:
