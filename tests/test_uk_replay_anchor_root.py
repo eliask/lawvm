@@ -1,0 +1,140 @@
+"""Production insertion-anchor root scoping regressions."""
+
+from __future__ import annotations
+
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.uk_legislation.replay_executor import UKReplayExecutor
+from lawvm.uk_legislation.witness_sidecars import _payload_with_rewrite_witness
+from lawvm.uk_legislation.witnesses import (
+    UKApplicabilityWitness,
+    UKEffectWitness,
+    UKInsertionAnchorWitness,
+    UKLoweredOperationWitness,
+    UKProvisionExtractionWitness,
+    UKTargetExpansionWitness,
+)
+
+
+def _section(label: str, text: str, eid: str) -> IRNode:
+    return IRNode(
+        kind=IRNodeKind.SECTION,
+        label=label,
+        text=text,
+        attrs={"eId": eid},
+    )
+
+
+def _insertion_with_body_only_anchor(
+    payload: IRNode,
+    target: LegalAddress,
+) -> LegalOperation:
+    witness = UKLoweredOperationWitness(
+        op_id="schedule-anchor-root",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=target,
+        payload=payload,
+        source=OperationSource(
+            statute_id="ukpga/2000/1",
+            title="Test Act",
+            effective="",
+            raw_text="insert the new schedule section",
+        ),
+        effect_witness=UKEffectWitness(
+            effect_id="effect-1",
+            affected_provisions_raw="Sch. 1 s. 2",
+            affecting_provisions_raw="s. 2",
+            effect_type_raw="insert",
+            comments_raw="",
+            authority_layer="AFFECTING_ACT_TEXT",
+            applicability=UKApplicabilityWitness(
+                effective_date=None,
+                in_force_dates=(),
+                requires_applied=False,
+                applied=True,
+                effect_type_raw="insert",
+            ),
+        ),
+        extraction_witness=UKProvisionExtractionWitness(
+            effect_id="effect-1",
+            authority_layer="AFFECTING_ACT_TEXT",
+            extracted_tag=None,
+            extracted_text="insert the new schedule section",
+            extracted_source_present=True,
+            metadata_fallback_used=False,
+            extraction_failure_kind=None,
+        ),
+        target_expansion_witness=UKTargetExpansionWitness(
+            original_ref="Sch. 1 s. 2",
+            expanded_refs=("Sch. 1 s. 2",),
+            expansion_source="explicit_source",
+        ),
+        text_rewrite_witness=None,
+        insertion_anchor_witness=UKInsertionAnchorWitness(
+            preceding_eid="section-0",
+            anchor_source="test_body_only_anchor",
+        ),
+    )
+    return LegalOperation(
+        op_id=witness.op_id,
+        sequence=witness.sequence,
+        action=witness.action,
+        target=target,
+        payload=_payload_with_rewrite_witness(payload, witness),
+        source=witness.source,
+    )
+
+
+def test_schedule_insert_anchor_cannot_cross_body_root() -> None:
+    """A body-only anchor must not steal an explicitly schedule-rooted insert."""
+
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        label="",
+        children=(_section("0", "body anchor", "section-0"),),
+    )
+    schedule = IRNode(
+        kind=IRNodeKind.SCHEDULE,
+        label="1",
+        attrs={"eId": "schedule-1"},
+        children=(_section("1", "existing schedule section", "schedule-1-section-1"),),
+    )
+    before = IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Test Act",
+        body=body,
+        supplements=(schedule,),
+    )
+    target = LegalAddress(
+        path=(("schedule", "1"), ("section", "2")),
+        root="supplements",
+    )
+    operation = _insertion_with_body_only_anchor(
+        _section("2", "new schedule section", ""),
+        target,
+    )
+    adjudications = []
+    executor = UKReplayExecutor(before, adjudications_out=adjudications)
+
+    applied = executor.seam_apply_op(operation)
+
+    assert applied.applied is True
+    assert tuple((node.label, node.text) for node in executor.statute.body.children) == (
+        ("0", "body anchor"),
+    )
+    assert tuple(
+        (node.label, node.text) for node in executor.statute.supplements[0].children
+    ) == (
+        ("1", "existing schedule section"),
+        ("2", "new schedule section"),
+    )
+    mismatch = [
+        item
+        for item in adjudications
+        if item.kind == "uk_replay_insertion_anchor_root_mismatch"
+    ]
+    assert len(mismatch) == 1
+    assert mismatch[0].detail["reason_code"] == "insertion_anchor_root_mismatch"
+    assert mismatch[0].detail["anchor_eid"] == "section-0"
+

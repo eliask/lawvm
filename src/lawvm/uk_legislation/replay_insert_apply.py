@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Protocol, cast
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import (
     _addr_container,
     _addr_field,
@@ -41,7 +42,10 @@ from lawvm.uk_legislation.replay_target_gaps import (
     uk_existing_target_insert_conflict_detail,
     uk_existing_target_insert_gap,
 )
-from lawvm.uk_legislation.replay_target_lookup import _uk_statute_is_eur_metadata
+from lawvm.uk_legislation.replay_target_lookup import (
+    _uk_node_in_target_root,
+    _uk_statute_is_eur_metadata,
+)
 from lawvm.uk_legislation.target_anchors import _body_target_eid_suffixes, uk_match_kind_label
 from lawvm.uk_legislation.source_definition_structural_insert import (
     UK_DEFINITION_CHILD_STRUCTURAL_INSERT_BEFORE_TAIL_CONNECTOR_RULE_ID,
@@ -56,6 +60,10 @@ _TOP_SCOPED_EID_PREFIXES = frozenset(
     {"annex", "article", "chapter", "division", "part", "schedule", "section"}
 )
 
+UK_REPLAY_BODY_ROOT_FALLBACK_INSERT_RULE_ID = (
+    "uk_replay_body_root_fallback_insert_resolved"
+)
+
 # A structural cross-heading is a sibling of the section-bearing wrapper, not
 # a child of the transparent ``p1group``/``crossheading`` chain that often
 # carries the named section in the live UK IR.  The recovery is deliberately
@@ -63,6 +71,12 @@ _TOP_SCOPED_EID_PREFIXES = frozenset(
 # only to the nearest ancestor whose children admit a cross-heading.
 UK_CROSSHEADING_STRUCTURAL_WRAPPER_PARENT_RECOVERY_RULE_ID = (
     "uk_replay_crossheading_structural_wrapper_parent_recovered"
+)
+UK_REPLAY_TOP_LEVEL_SCHEDULE_INSERT_RECOVERY_RULE_ID = (
+    "uk_replay_top_level_schedule_insert_recovered"
+)
+UK_REPLAY_INSERTION_ANCHOR_ROOT_MISMATCH_RULE_ID = (
+    "uk_replay_insertion_anchor_root_mismatch"
 )
 _UK_CROSSHEADING_PARENT_KINDS = frozenset(
     {
@@ -176,6 +190,15 @@ class _InsertReplaySelf(Protocol):
         target: LegalAddress,
         parent: IRNode | None,
     ) -> None: ...
+
+    def _declare_uk_recovery_path(
+        self,
+        path: tuple[tuple[str, str], ...],
+        *,
+        rule_id: str,
+        address: LegalAddress | None = None,
+        root: str | None = None,
+    ) -> bool: ...
 
     def _find_node_and_parent_statute(
         self,
@@ -1099,6 +1122,52 @@ class UKReplayInsertApplyMixin:
 
         prec_eid = _preceding_eid(op)
         following_eid = _following_eid(op)
+
+        anchor_root_mismatch_reported = False
+
+        def _find_root_scoped_anchor(eid: str) -> NodeLookupResult:
+            """Resolve an insertion anchor only inside the target compartment.
+
+            Anchor EIDs are historical side-channel hints and are not globally
+            unique across the UK body/supplements forest.  A body anchor with
+            the same EID shape as a schedule operation must never win before
+            the explicit target root is consulted.  Keep the mismatch visible
+            as a typed adjudication, then let the explicit target/path resolver
+            choose the parent or fail closed.
+            """
+
+            nonlocal anchor_root_mismatch_reported
+            result = self._find_node_and_parent_statute(eid)
+            if result.node is None or _uk_node_in_target_root(
+                self.statute,
+                target,
+                result.node,
+            ):
+                return result
+            if not anchor_root_mismatch_reported:
+                anchor_root_mismatch_reported = True
+                _append_uk_replay_adjudication(
+                    replay.adjudications_out,
+                    kind=UK_REPLAY_INSERTION_ANCHOR_ROOT_MISMATCH_RULE_ID,
+                    message=(
+                        "UK replay ignored an insertion anchor resolved outside "
+                        "the operation's explicit compartment root; the anchor "
+                        "cannot reroute the target into another forest root."
+                    ),
+                    op=op,
+                    detail=uk_replay_blocking_action_target_detail(
+                        op,
+                        target,
+                        family="target_resolution_recovery",
+                        reason_code="insertion_anchor_root_mismatch",
+                        anchor_eid=eid,
+                        anchor_target=legal_address_identity_token(target),
+                        target_root=target.root,
+                        strict_disposition="record",
+                    ),
+                )
+            return NodeLookupResult(node=None, parent=None, index=None)
+
         parent_node, insert_idx = uk_resolve_insertion_parent(
             target=target,
             body_root=self.statute.body,
@@ -1107,7 +1176,7 @@ class UKReplayInsertApplyMixin:
             preceding_eid=prec_eid,
             following_eid=following_eid,
             find_node_by_target=replay._find_node_by_target,
-            find_node_and_parent_statute=self._find_node_and_parent_statute,
+            find_node_and_parent_statute=_find_root_scoped_anchor,
             label_sort_key=uk_label_sort_key,
         )
         replay._declare_uk_insert_parent_boundary(op, target, parent_node)
@@ -1229,7 +1298,30 @@ class UKReplayInsertApplyMixin:
             new_kind = str(new_node.kind).lower()
             if new_kind == "schedule":
                 replay._log(f"  EXECUTOR: inserting schedule {new_node.label} at top-level")
-                return replay._insert_supplement_sorted(new_node)
+                replay._declare_uk_recovery_path(
+                    (),
+                    rule_id=UK_REPLAY_TOP_LEVEL_SCHEDULE_INSERT_RECOVERY_RULE_ID,
+                    root="supplements",
+                )
+                inserted = replay._insert_supplement_sorted(new_node)
+                if inserted:
+                    _append_uk_replay_adjudication(
+                        replay.adjudications_out,
+                        kind=UK_REPLAY_TOP_LEVEL_SCHEDULE_INSERT_RECOVERY_RULE_ID,
+                        message=(
+                            "UK replay recovered a top-level schedule insertion "
+                            "into the supplements compartment."
+                        ),
+                        op=op,
+                        detail=uk_replay_recovery_action_target_detail(
+                            op,
+                            target,
+                            family="target_resolution_recovery",
+                            recovery_target="supplements_root",
+                            source_shape="top_level_schedule_payload",
+                        ),
+                    )
+                return inserted
             if new_kind in _sch_structural:
                 sch_node, _, _ = replay._find_node_by_target(target)
                 if sch_node:
@@ -1353,11 +1445,22 @@ class UKReplayInsertApplyMixin:
             inserted = replay._cow_insert_child_sorted_and_record(
                 self.statute.body, new_node
             )
+            if not inserted:
+                return False
+        # A sorted supplement insert can reject an occupied label.  Do not
+        # claim a body/supplement-root recovery (or return success) when the
+        # write did not land; the normal missing-parent classifier owns the
+        # rejected lane and preserves the duplicate witness.
         if not inserted:
             return False
+        replay._declare_uk_recovery_path(
+            (),
+            rule_id=UK_REPLAY_BODY_ROOT_FALLBACK_INSERT_RULE_ID,
+            address=target,
+        )
         _append_uk_replay_adjudication(
             replay.adjudications_out,
-            kind="uk_replay_body_root_fallback_insert_resolved",
+            kind=UK_REPLAY_BODY_ROOT_FALLBACK_INSERT_RULE_ID,
             message=(
                 "UK replay inserted a payload at body/supplement root after "
                 "target parent resolution failed."

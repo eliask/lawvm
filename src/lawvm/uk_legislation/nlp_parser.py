@@ -366,6 +366,12 @@ UK_REFERENT_QUALIFIED_SUBSTITUTION_RULE_ID = (
 )
 UK_PASSIVE_QUOTED_SUBSTITUTION_RULE_ID = "uk_effect_passive_quoted_substitution_text_patch"
 UK_BARE_QUOTED_SUBSTITUTION_RULE_ID = "uk_effect_bare_quoted_substitution_text_patch"
+UK_REVERSED_ORDER_SUBSTITUTION_RULE_ID = (
+    "uk_effect_reversed_order_substitution_text_patch"
+)
+UK_IS_REPLACED_WITH_SUBSTITUTION_RULE_ID = (
+    "uk_effect_is_replaced_with_substitution_text_patch"
+)
 UK_IMPERATIVE_REPLACE_WITH_SUBSTITUTION_RULE_ID = (
     "uk_effect_imperative_replace_with_substitution_text_patch"
 )
@@ -871,30 +877,34 @@ def _strip_optional_child_label(text: str, label: str) -> str:
 
 
 def _deduplicate_fragment_substitutions(subs: list[Dict[str, str]]) -> list[Dict[str, str]]:
-    definition_child_labels = set()
-    for sub in subs:
-        orig = sub.get("original") or ""
-        if orig.startswith("TEXT_DEFINITION_CHILD_PARAGRAPH_"):
-            parts = orig.split(US)
-            if len(parts) >= 2:
-                lbl = parts[-1].strip(" \x1f")
-                definition_child_labels.add(lbl)
-    filtered = []
-    for sub in subs:
-        orig = sub.get("original") or ""
-        if orig.startswith("TEXT_OMIT_PARAGRAPH_"):
-            lbl = orig[len("TEXT_OMIT_PARAGRAPH_") :].strip()
-            if lbl in definition_child_labels:
-                continue
-        filtered.append(sub)
+    """Remove only semantically identical fragment candidates.
 
+    ``original`` is a legacy selector serialization, not the complete
+    fragment identity.  The same selector/replacement can legitimately target
+    different source children, range endpoints, suffix nodes, or connector
+    tails.  Collapsing those candidates before the typed fragment waist drops
+    executable scope.  Keep provenance out of the key so two recognizers that
+    prove the same rewrite still coalesce, but include every semantic optional
+    field carried by :class:`UKTextRewriteFragment`.
+    """
     deduped: list[Dict[str, str]] = []
-    by_key: dict[tuple[str, str, str], int] = {}
-    for sub in filtered:
-        key = (
-            str(sub.get("original") or ""),
-            str(sub.get("replacement") or ""),
-            str(sub.get("occurrence") or ""),
+    by_key: dict[tuple[str, ...], int] = {}
+    for sub in subs:
+        # ``rule_id`` is provenance, not semantic identity.  All remaining
+        # fields are selector/scope semantics and must participate in the key.
+        key = tuple(
+            str(sub.get(field) or "")
+            for field in (
+                "original",
+                "replacement",
+                "occurrence",
+                "end_occurrence",
+                "source_child_kind",
+                "source_child_label",
+                "target_suffix_kind",
+                "target_suffix_label",
+                "tail_connector",
+            )
         )
         existing_index = by_key.get(key)
         if existing_index is None:
@@ -3035,7 +3045,13 @@ def _parse_trailing_inserts(text: str, subs: list[FragmentSubstitutionDict]) -> 
         re.I,
     )
     for m in matches_is_replaced_with:
-        subs.append({"original": m.group(1), "replacement": m.group(2)})
+        subs.append(
+            {
+                "original": m.group(1),
+                "replacement": m.group(2),
+                "rule_id": UK_IS_REPLACED_WITH_SUBSTITUTION_RULE_ID,
+            }
+        )
 
     # Pattern 1b: Insertion after a quoted fragment.
     # Treat this as a text replacement on the matched fragment so replay can
@@ -3904,6 +3920,7 @@ def _parse_trailing_inserts(text: str, subs: list[FragmentSubstitutionDict]) -> 
                 }
             )
 
+    definition_child_omission_spans: list[tuple[int, int]] = []
     matches_definition_child_repeal = re.finditer(
         r"in the definition of [“\"'‘](.*?)[”\"'’],?\s+"
         r"omit\s+(paragraph)\s+\(([0-9A-Za-z]+)\)",
@@ -3911,6 +3928,7 @@ def _parse_trailing_inserts(text: str, subs: list[FragmentSubstitutionDict]) -> 
         re.I,
     )
     for m in matches_definition_child_repeal:
+        definition_child_omission_spans.append(m.span())
         subs.append(
             {
                 "original": (
@@ -3929,6 +3947,7 @@ def _parse_trailing_inserts(text: str, subs: list[FragmentSubstitutionDict]) -> 
         re.I,
     )
     for m in matches_definition_child_repeal_postpositive:
+        definition_child_omission_spans.append(m.span())
         subs.append(
             {
                 "original": (
@@ -3945,6 +3964,12 @@ def _parse_trailing_inserts(text: str, subs: list[FragmentSubstitutionDict]) -> 
         re.I,
     )
     for m in matches_omit_paragraphs:
+        # A generic ``omit paragraph`` recognizer overlaps a scoped
+        # definition-child production for the same source clause.  Suppress
+        # only that overlapping surface hit; a later, independently scoped
+        # paragraph omission with the same label must remain visible.
+        if _span_overlaps(m.span(), definition_child_omission_spans):
+            continue
         labels_str = m.group("labels")
         labels = [lbl.strip("() ") for lbl in re.split(r",|\band\b|&", labels_str) if lbl.strip()]
         for lbl in labels:
@@ -5358,7 +5383,13 @@ def _parse_fragment_substitution_cached(text: str) -> tuple[UKTextRewriteFragmen
     if not subs:
         m = re.search(r"substitute (.*?) for ([\"'\u201c\u201d\u2018\u2019].*)", text, re.I)
         if m:
-            subs.append({"original": m.group(2).strip(), "replacement": m.group(1).strip()})
+            subs.append(
+                {
+                    "original": m.group(2).strip(),
+                    "replacement": m.group(1).strip(),
+                    "rule_id": UK_REVERSED_ORDER_SUBSTITUTION_RULE_ID,
+                }
+            )
 
     subs = _mark_compound_lettered_text_patches(text, subs)
     return tuple(

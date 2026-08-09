@@ -769,6 +769,11 @@ def legal_address_wire(address: Optional[LegalAddress]) -> Optional[dict[str, ob
     # wire shape (§5.3 / §7 delta #6).
     if address.root is not None:
         payload["root"] = address.root
+    # Sparse duplicate-label selectors are part of address identity.  Keep the
+    # legacy body/rootless shape byte-compatible, but never drop an explicit
+    # ordinal frame at this projection waist (§1.9, §2.8).
+    if address.ordinals:
+        payload["ordinals"] = address.ordinals
     return payload
 
 

@@ -8,7 +8,9 @@ from dataclasses import replace as dc_replace
 from typing import TYPE_CHECKING, Optional, cast
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, TextPatchSpec
+from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.semantic_types import TextPatchKindEnum
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.roman import roman_to_arabic as _shared_roman_to_arabic
 from lawvm.uk_legislation.addressing import _addr_container, _addr_leaf_kind, _uk_kind_value
@@ -37,16 +39,36 @@ from lawvm.uk_legislation.source_labeled_child_parts import (
 from lawvm.uk_legislation.source_fragment_context import (
     UK_SOURCE_PARENT_FLATTENED_CHILD_RANGE_REPLACEMENT_RULE_ID,
 )
-from lawvm.uk_legislation.source_text_reclassifications import source_structured_tail_substitution_trim_selector
 from lawvm.uk_legislation.text_matching import _text_match_has_word_punctuation_elision_candidate, _text_patch_pattern
 from lawvm.uk_legislation.text_rewrite_fragments import _text_rewrite_rule_ids_for_op
 from lawvm.uk_legislation.uk_grafter import _clean_num
 from lawvm.uk_legislation.witness_sidecars import _witness_for_op
+from lawvm.uk_legislation.source_parent_payloads import (
+    UK_SOURCE_CARRIED_STRUCTURED_TAIL_SUBSTITUTION_RULE_ID,
+)
 
 
 _UK_REPLAY_SOURCE_CARRIED_LABELED_CHILD_TEXT_SUBSTITUTION_RULE_ID = (
     "uk_replay_source_carried_labeled_child_text_substitution_recovered"
 )
+UK_REPLAY_SOURCE_PARENT_FLATTENED_CHILD_RANGE_RECOVERED_RULE_ID = (
+    "uk_replay_source_parent_flattened_child_range_recovered"
+)
+
+
+def _uk_recovery_target(target: LegalAddress, path: TreePath) -> LegalAddress:
+    """Derive a recovery lookup target without dropping address metadata."""
+
+    return dc_replace(
+        target,
+        path=path,
+        special=None,
+        ordinals=tuple(
+            (index, ordinal)
+            for index, ordinal in target.ordinals
+            if index < len(path)
+        ),
+    )
 
 
 def _descendant_labels_by_kind(node: IRNode, *, kinds: set[str]) -> list[str]:
@@ -304,6 +326,15 @@ class UKReplayTargetDiagnosticsMixin:
 
         _uk_declared_recovery_paths: list[tuple[tuple[str, str], ...]]
 
+        def _declare_uk_recovery_path(
+            self,
+            path: tuple[tuple[str, str], ...],
+            *,
+            rule_id: str,
+            address: LegalAddress | None = None,
+            root: str | None = None,
+        ) -> bool: ...
+
         def _find_node_by_target(
             self,
             target: LegalAddress,
@@ -455,7 +486,7 @@ class UKReplayTargetDiagnosticsMixin:
             if first_kind == "schedule" and not _clean_num(first_label or ""):
                 return True
         if len(path) >= 2:
-            parent_target = LegalAddress(path=path[:-1], special=None)
+            parent_target = _uk_recovery_target(target, path[:-1])
             parent_node, _, _ = self._find_node_by_target(parent_target)
             leaf_kind, leaf_label = path[-1]
             textual_leaf = re.sub(r"[^0-9a-z]+", "", str(leaf_label or "").lower())
@@ -740,7 +771,7 @@ class UKReplayTargetDiagnosticsMixin:
         leaf_kind, _ = path[-1]
         if str(leaf_kind or "").lower() != "paragraph":
             return None
-        parent_target = LegalAddress(path=path[:-1], special=None)
+        parent_target = _uk_recovery_target(target, path[:-1])
         parent_node, _, _ = self._find_node_by_target(parent_target)
         if parent_node is None or str(getattr(parent_node, "kind", "") or "").lower() != "schedule":
             return None
@@ -776,7 +807,7 @@ class UKReplayTargetDiagnosticsMixin:
         path = tuple(getattr(target, "path", ()) or ())
         if len(path) < 2:
             return False
-        parent_target = LegalAddress(path=path[:-1], special=None)
+        parent_target = _uk_recovery_target(target, path[:-1])
         parent_node, _, _ = self._find_node_by_target(parent_target)
         if parent_node is None:
             return False
@@ -797,7 +828,7 @@ class UKReplayTargetDiagnosticsMixin:
         leaf_kind = str(path[-1][0] or "").lower()
         if leaf_kind not in {"subsection", "paragraph", "subparagraph", "item", "point"}:
             return False
-        parent_target = LegalAddress(path=path[:-1], special=None)
+        parent_target = _uk_recovery_target(target, path[:-1])
         parent_node, _, _ = self._find_node_by_target(parent_target)
         if parent_node is None or getattr(parent_node, "children", None):
             return False
@@ -828,7 +859,7 @@ class UKReplayTargetDiagnosticsMixin:
                 op,
                 target,
                 family="target_resolution_recovery",
-                recovery_target=str(parent_target),
+                recovery_target=legal_address_identity_token(parent_target),
                 text_match=match_text,
                 replacement_text=replacement,
             ),
@@ -843,7 +874,7 @@ class UKReplayTargetDiagnosticsMixin:
         leaf_label = _clean_num(str(path[-1][1] or ""))
         if leaf_kind != "subparagraph" or leaf_label != "1":
             return False
-        parent_target = LegalAddress(path=path[:-1], special=None)
+        parent_target = _uk_recovery_target(target, path[:-1])
         parent_node, _, _ = self._find_node_by_target(parent_target)
         if parent_node is None or _uk_kind_value(parent_node.kind).lower() != "paragraph":
             return False
@@ -863,7 +894,7 @@ class UKReplayTargetDiagnosticsMixin:
     ) -> bool:
         if not self._implicit_first_subparagraph_parent_text_gap(target):
             return False
-        parent_target = LegalAddress(path=tuple(target.path[:-1]), special=None, root=target.root)
+        parent_target = _uk_recovery_target(target, target.path[:-1])
         parent_node, _, _ = self._find_node_by_target(parent_target)
         if parent_node is None:
             return False
@@ -895,7 +926,7 @@ class UKReplayTargetDiagnosticsMixin:
                 op,
                 target,
                 family="target_resolution_recovery",
-                recovery_target=str(parent_target),
+                recovery_target=legal_address_identity_token(parent_target),
                 text_match=match_text,
                 replacement_text=replacement,
                 source_shape="implicit_first_subparagraph_parent_text",
@@ -910,11 +941,17 @@ class UKReplayTargetDiagnosticsMixin:
         new_node: IRNode,
     ) -> bool:
         witness = _witness_for_op(op)
-        extraction = getattr(witness, "extraction_witness", None)
-        source_text = str(getattr(extraction, "extracted_text", "") or getattr(op.source, "raw_text", "") or "")
-        trim_selector_context = source_structured_tail_substitution_trim_selector(source_text)
-        if not trim_selector_context.selector:
+        if (
+            witness is None
+            or op.witness_rule_id
+            != UK_SOURCE_CARRIED_STRUCTURED_TAIL_SUBSTITUTION_RULE_ID
+            or witness.structured_tail_witness is None
+        ):
+            # The source parser/lowerer must prove the trim selector.  Replay
+            # deliberately does not re-parse OperationSource.raw_text or an
+            # extraction witness here (§1.12 representation-regression gate).
             return False
+        trim_selector_context = witness.structured_tail_witness
         path = tuple(getattr(target, "path", ()) or ())
         if len(path) < 2:
             return False
@@ -929,7 +966,7 @@ class UKReplayTargetDiagnosticsMixin:
             target_label=leaf_label,
         ):
             return False
-        parent_target = LegalAddress(path=path[:-1], special=None)
+        parent_target = _uk_recovery_target(target, path[:-1])
         parent_node, _, _ = self._find_node_by_target(parent_target)
         if parent_node is None:
             return False
@@ -942,7 +979,7 @@ class UKReplayTargetDiagnosticsMixin:
         if not parent_had_children:
             parent_node, parent_tail_trimmed = self._apply_text_replace_on_node_text_only(
                 parent_node,
-                trim_selector_context.selector,
+                trim_selector_context.trim_selector,
                 "",
                 occurrence=0,
             )
@@ -978,10 +1015,10 @@ class UKReplayTargetDiagnosticsMixin:
                 op,
                 target,
                 family="source_carried_structured_tail_substitution",
-                recovery_target=str(parent_target),
-                source_anchor=trim_selector_context.anchor,
-                trim_selector=trim_selector_context.selector,
-                trim_mode=trim_selector_context.mode,
+                recovery_target=legal_address_identity_token(parent_target),
+                source_anchor=trim_selector_context.source_anchor,
+                trim_selector=trim_selector_context.trim_selector,
+                trim_mode=trim_selector_context.trim_mode,
                 payload_kind=str(new_node.kind),
                 payload_label=str(new_node.label or ""),
                 parent_had_children_before=parent_had_children,
@@ -1067,7 +1104,10 @@ class UKReplayTargetDiagnosticsMixin:
         children: list[IRNode] = []
         canonical_child_kind = uk_ir_node_kind(child_kind).value
         for label, child_text in parts:
-            child_target = LegalAddress(path=(*tuple(target.path), (canonical_child_kind, label)), special=None)
+            child_target = _uk_recovery_target(
+                target,
+                (*tuple(target.path), (canonical_child_kind, label)),
+            )
             child_eid = self._derive_target_eid(child_target)
             attrs = {"source_rule_id": _UK_REPLAY_SOURCE_CARRIED_LABELED_CHILD_TEXT_SUBSTITUTION_RULE_ID}
             if child_eid:
@@ -1136,7 +1176,7 @@ class UKReplayTargetDiagnosticsMixin:
             return False
         if self._schedule_paragraph_carrier_gap(target):
             return False
-        parent_target = LegalAddress(path=path[:-1], special=None)
+        parent_target = _uk_recovery_target(target, path[:-1])
         parent_node, _, _ = self._find_node_by_target(parent_target)
         return parent_node is None
 
@@ -1146,7 +1186,7 @@ class UKReplayTargetDiagnosticsMixin:
             return False
         if not self._missing_parent_shape_gap(target):
             return False
-        grandparent_target = LegalAddress(path=path[:-2], special=None)
+        grandparent_target = _uk_recovery_target(target, path[:-2])
         grandparent_node, _, _ = self._find_node_by_target(grandparent_target)
         return grandparent_node is not None
 
@@ -1169,18 +1209,18 @@ class UKReplayTargetDiagnosticsMixin:
         leaf_kind = str(path[-1][0] or "").lower()
         if leaf_kind not in {"subparagraph", "item", "point"}:
             return False
-        parent_target = LegalAddress(path=path[:-1], special=None)
+        parent_target = _uk_recovery_target(target, path[:-1])
         parent_node, _, _ = self._find_node_by_target(parent_target)
         if parent_node is not None and str(getattr(parent_node, "kind", "") or "").lower() == "p1group":
             return True
-        grandparent_target = LegalAddress(path=path[:-2], special=None)
+        grandparent_target = _uk_recovery_target(target, path[:-2])
         grandparent_node, _, _ = self._find_node_by_target(grandparent_target)
         return grandparent_node is not None and parent_node is None
 
     def _schedule_paragraph_carrier_gap_kind(self, target: LegalAddress) -> str:
         path = tuple(getattr(target, "path", ()) or ())
         if len(path) >= 2:
-            parent_target = LegalAddress(path=path[:-1], special=None)
+            parent_target = _uk_recovery_target(target, path[:-1])
             parent_node, _, _ = self._find_node_by_target(parent_target)
             if parent_node is not None and str(getattr(parent_node, "kind", "") or "").lower() == "p1group":
                 return "uk_replay_schedule_p1group_wrapper_carrier_gap"
@@ -1195,7 +1235,7 @@ class UKReplayTargetDiagnosticsMixin:
         label = re.sub(r"[^0-9a-z]+", "", str(path[1][1] or "").lower())
         if not re.fullmatch(r"[a-z]", label):
             return False
-        parent_node, _, _ = self._find_node_by_target(LegalAddress(path=path[:1], special=None))
+        parent_node, _, _ = self._find_node_by_target(_uk_recovery_target(target, path[:1]))
         if parent_node is None or str(getattr(parent_node, "kind", "") or "").lower() not in {
             "section",
             "article",
@@ -1266,7 +1306,7 @@ class UKReplayTargetDiagnosticsMixin:
         ):
             return False
 
-        parent_target = LegalAddress(path=path[:2], special=None, root=target.root)
+        parent_target = _uk_recovery_target(target, path[:2])
         parent_node, _, _ = self._find_node_by_target(
             parent_target,
             # This recovery proves that the named subsection is absent.  A
@@ -1278,7 +1318,7 @@ class UKReplayTargetDiagnosticsMixin:
         )
         if parent_node is not None:
             return False
-        host_target = LegalAddress(path=path[:1], special=None, root=target.root)
+        host_target = _uk_recovery_target(target, path[:1])
         host_node, _, _ = self._find_node_by_target(
             host_target,
             allow_recursive_match=False,
@@ -1310,7 +1350,7 @@ class UKReplayTargetDiagnosticsMixin:
             "source_parent_range_start": source_start,
             "source_parent_range_end": "END",
         }
-        wrapper_target = LegalAddress(path=path[:2], special=None, root=target.root)
+        wrapper_target = _uk_recovery_target(target, path[:2])
         wrapper_eid = self._derive_target_eid(wrapper_target)
         if wrapper_eid:
             wrapper_attrs["eId"] = wrapper_eid
@@ -1329,18 +1369,26 @@ class UKReplayTargetDiagnosticsMixin:
         )
         if not self._replace_node_in_statute(host_node, rebuilt_host):
             return False
-        if host_path is not None and host_path not in self._uk_declared_recovery_paths:
-            self._uk_declared_recovery_paths.append(host_path)
+        if host_path is not None:
+            self._declare_uk_recovery_path(
+                host_path,
+                rule_id=UK_SOURCE_PARENT_FLATTENED_CHILD_RANGE_REPLACEMENT_RULE_ID,
+                address=target,
+            )
         wrapper_path = (
             (*host_path, ("subsection", str(parent_label or "")))
             if host_path is not None
             else ()
         )
-        if wrapper_path and wrapper_path not in self._uk_declared_recovery_paths:
-            self._uk_declared_recovery_paths.append(wrapper_path)
+        if wrapper_path:
+            self._declare_uk_recovery_path(
+                wrapper_path,
+                rule_id=UK_SOURCE_PARENT_FLATTENED_CHILD_RANGE_REPLACEMENT_RULE_ID,
+                address=target,
+            )
         _append_uk_replay_adjudication(
             self.adjudications_out,
-            kind="uk_replay_source_parent_flattened_child_range_recovered",
+            kind=UK_REPLAY_SOURCE_PARENT_FLATTENED_CHILD_RANGE_RECOVERED_RULE_ID,
             message=(
                 "UK replay materialized the explicitly source-named subsection "
                 "carrier and its first labelled child from a flat section text "
@@ -1352,14 +1400,14 @@ class UKReplayTargetDiagnosticsMixin:
                 op,
                 target,
                 family="target_resolution_recovery",
-                recovery_target=str(wrapper_target),
+                recovery_target=legal_address_identity_token(wrapper_target),
                 source_parent_id=str(attrs.get("source_parent_id") or ""),
                 source_parent_instruction=str(
                     attrs.get("source_parent_instruction") or ""
                 ),
                 source_range_start=source_start,
                 source_range_end="END",
-                host_section_path=str(host_target),
+                host_section_path=legal_address_identity_token(host_target),
                 source_shape="flat_section_text_with_explicit_subsection_child_range",
                 strict_disposition="proceed",
             ),
@@ -1376,7 +1424,7 @@ class UKReplayTargetDiagnosticsMixin:
         if not self._direct_section_paragraph_carrier_gap(target):
             return False
         path = tuple(getattr(target, "path", ()) or ())
-        parent_target = LegalAddress(path=path[:1], special=None)
+        parent_target = _uk_recovery_target(target, path[:1])
         parent_node, _, _ = self._find_node_by_target(parent_target)
         if parent_node is None:
             return False
@@ -1415,13 +1463,13 @@ class UKReplayTargetDiagnosticsMixin:
                 op,
                 target,
                 family="target_resolution_recovery",
-                recovery_target=str(
-                    LegalAddress(
-                        path=(
+                recovery_target=legal_address_identity_token(
+                    _uk_recovery_target(
+                        target,
+                        (
                             *parent_target.path,
                             (_uk_kind_value(recovered_target.kind), recovered_target.label or ""),
                         ),
-                        special=None,
                     )
                 ),
                 text_match=match_text,
@@ -1449,7 +1497,7 @@ class UKReplayTargetDiagnosticsMixin:
             want_num = want_pair[0]
         else:
             return False
-        parent_target = LegalAddress(path=path[:-1], special=None)
+        parent_target = _uk_recovery_target(target, path[:-1])
         parent_node, _, _ = self._find_node_by_target(parent_target)
         if parent_node is None or str(getattr(parent_node, "kind", "") or "").lower() != "paragraph":
             return False
@@ -1484,12 +1532,12 @@ class UKReplayTargetDiagnosticsMixin:
         path = tuple(getattr(target, "path", ()) or ())
         if len(path) < 2 or not uk_is_schedule_address(target):
             return False
-        schedule_target = LegalAddress(path=path[:1], special=None, root=target.root)
+        schedule_target = _uk_recovery_target(target, path[:1])
         schedule_node, _, _ = self._find_node_by_target(schedule_target)
         return schedule_node is None
 
     def _prior_same_target_gap_kind(self, target: LegalAddress) -> str | None:
-        want = str(target)
+        want = legal_address_identity_token(target)
         prior = getattr(self, "adjudications_out", None) or []
         preferred = {
             "uk_replay_annex_schedule_reference_gap",
@@ -1552,7 +1600,7 @@ class UKReplayTargetDiagnosticsMixin:
         if len(path) == 1:
             parent_node = self.statute.body
         else:
-            parent_target = LegalAddress(path=path[:-1], special=None)
+            parent_target = _uk_recovery_target(target, path[:-1])
             parent_node, _, _ = self._find_node_by_target(parent_target)
             if parent_node is None:
                 return False
@@ -1755,7 +1803,7 @@ class UKReplayTargetDiagnosticsMixin:
         leaf_kind, _ = path[-1]
         if str(leaf_kind or "").lower() not in {"part", "chapter"}:
             return False
-        schedule_node, _, _ = self._find_node_by_target(LegalAddress(path=path[:1], special=None))
+        schedule_node, _, _ = self._find_node_by_target(_uk_recovery_target(cast(LegalAddress, target), path[:1]))
         if schedule_node is None:
             return False
         if any(
@@ -1789,7 +1837,7 @@ class UKReplayTargetDiagnosticsMixin:
         leaf_label = str(path[1][1] or "").strip().lower()
         if not re.fullmatch(r"[a-z]+", leaf_label):
             return False
-        parent_node, _, _ = self._find_node_by_target(LegalAddress(path=path[:1], special=None))
+        parent_node, _, _ = self._find_node_by_target(_uk_recovery_target(cast(LegalAddress, target), path[:1]))
         if parent_node is None:
             return False
         subsection_labels = [
@@ -1842,7 +1890,7 @@ class UKReplayTargetDiagnosticsMixin:
         text = str(leaf_label or "").strip().lower()
         if not re.fullmatch(r"([a-z])\1+", text):
             return False
-        parent_target = LegalAddress(path=path[:-1], special=None)
+        parent_target = _uk_recovery_target(target, path[:-1])
         parent_node, _, _ = self._find_node_by_target(parent_target)
         if parent_node is None:
             return False

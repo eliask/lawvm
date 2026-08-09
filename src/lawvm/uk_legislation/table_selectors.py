@@ -3,7 +3,7 @@ from __future__ import annotations
 import functools
 import re
 from lxml import etree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dc_replace
 from typing import Any, NamedTuple, Optional
 
 from lawvm.core.ir import IRNode, LegalAddress
@@ -95,6 +95,14 @@ UK_TABLE_EACH_COLUMN_ENTRY_INDEPENDENT_ANCHOR_RULE_ID = (
 # scope: replay must leave any later third (or subsequent) column untouched.
 UK_TABLE_FIRST_SECOND_COLUMNS_INSERT_RULE_ID = (
     "uk_effect_table_first_second_columns_row_insert"
+)
+# Current UK XML may carry the same source-owned first/second-column row as a
+# quoted ``InlineAmendment`` text node instead of an ``UnorderedList``.  This
+# payload-shape rule records that source normalization; it does not broaden
+# target scope or authorize replay without the parent selector and unique live
+# anchors already proved by the canonical row recognizer.
+UK_TABLE_SELECTED_COLUMNS_INLINE_TEXT_PAYLOAD_RULE_ID = (
+    "uk_effect_table_selected_columns_inline_text_payload"
 )
 # Source construction witness for the coordinated UK form
 # ``after the entry in the first column ... and after the entry in the second
@@ -4868,7 +4876,15 @@ def _uk_parent_target_before_table_marker(target: LegalAddress) -> LegalAddress 
         path.append((str(kind), str(label or "")))
     if not path or len(path) == len(target.path):
         return None
-    return LegalAddress(path=tuple(path), special=target.special)
+    return dc_replace(
+        target,
+        path=tuple(path),
+        ordinals=tuple(
+            (index, ordinal)
+            for index, ordinal in target.ordinals
+            if index < len(path)
+        ),
+    )
 
 
 def _uk_schedule_table_end_rows_selector(
@@ -5141,7 +5157,18 @@ def _uk_column_entry_list_row_payload(
     selected_columns = tuple(sorted(selected_column_set))
     if not selected_columns and column_index >= 1:
         selected_columns = (column_index,)
-    if amendment is None or _tag(amendment) != "BlockAmendment" or not selected_columns:
+    if (
+        amendment is None
+        or not selected_columns
+        or (
+            _tag(amendment) != "BlockAmendment"
+            and not (
+                allow_direct_text
+                and len(selected_columns) > 1
+                and _tag(amendment) == "InlineAmendment"
+            )
+        )
+    ):
         return None
     lists = [
         el
@@ -5150,6 +5177,7 @@ def _uk_column_entry_list_row_payload(
     ]
     payload_shape = "unordered_list"
     direct_children: tuple[ET._Element, ...] = ()
+    direct_text_payloads: tuple[str, ...] = ()
     if len(lists) != 1:
         if allow_direct_text:
             # A small historical UK source lane carries one row entry as a
@@ -5159,11 +5187,22 @@ def _uk_column_entry_list_row_payload(
             # parent construction.  Never flatten a multi-child or mixed
             # BlockAmendment here.
             direct_children = tuple(amendment)
-            if len(direct_children) != 1 or _tag(direct_children[0]) != "Text":
+            if len(direct_children) == 1 and _tag(direct_children[0]) == "Text":
+                if not _normalized_element_text(direct_children[0]):
+                    return None
+                payload_shape = "direct_text"
+            elif _tag(amendment) == "InlineAmendment" and not direct_children:
+                # The current publication lane sometimes stores the quoted
+                # entry directly as the InlineAmendment's text (without a
+                # child Text element).  Admit only this one-payload shape
+                # under the already-proven selected-column selector.
+                inline_text = _normalized_element_text(amendment)
+                if not inline_text:
+                    return None
+                direct_text_payloads = (inline_text,)
+                payload_shape = "inline_text"
+            else:
                 return None
-            if not _normalized_element_text(direct_children[0]):
-                return None
-            payload_shape = "direct_text"
         else:
             # Current UK XML sometimes preserves the same source list as direct
             # P2para siblings instead of an UnorderedList (the enacted lane for
@@ -5183,15 +5222,22 @@ def _uk_column_entry_list_row_payload(
             payload_shape = "direct_p2para_list"
     list_items = tuple(lists[0]) if lists else ()
     rows: list[IRNode] = []
-    entries = list_items if list_items else direct_children
+    if list_items:
+        entry_texts = tuple(
+            _normalized_element_text(item)
+            for item in list_items
+            if _tag(item) == "ListItem"
+        )
+    elif direct_text_payloads:
+        entry_texts = direct_text_payloads
+    else:
+        entry_texts = tuple(_normalized_element_text(item) for item in direct_children)
     max_column_index = max(selected_columns)
     column_scope = (
         "selected_columns" if len(selected_columns) > 1 else "column"
     )
-    for item in entries:
-        if list_items and _tag(item) != "ListItem":
-            continue
-        text = _strip_schedule_entry_payload(_normalized_element_text(item))
+    for raw_text in entry_texts:
+        text = _strip_schedule_entry_payload(raw_text)
         if not text:
             continue
         rows.append(
@@ -5225,6 +5271,15 @@ def _uk_column_entry_list_row_payload(
         attrs={
             "source_rule_id": "uk_table_column_entry_list_rows_payload",
             "source_payload_shape": payload_shape,
+            **(
+                {
+                    "source_payload_rule_id": (
+                        UK_TABLE_SELECTED_COLUMNS_INLINE_TEXT_PAYLOAD_RULE_ID
+                    )
+                }
+                if payload_shape == "inline_text"
+                else {}
+            ),
             "target_column_index": str(column_index) if column_index >= 1 else "",
             "target_column_scope": column_scope,
             "target_column_indices": ",".join(str(index) for index in selected_columns),

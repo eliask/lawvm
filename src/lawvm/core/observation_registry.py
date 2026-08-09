@@ -1279,6 +1279,10 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 "quirks-mode accounting for a per-op mutation-boundary escape "
                 "(same condition as APPLY.MUTATION_BOUNDARY_VIOLATION_AT_OP, recorded not blocked)",
                 ("safety_invariant",), role="observation"),
+    FindingSpec("APPLY.RECOVERY_ALLOWANCE_REJECTED", "apply",
+                "recovery", "warn", "apply_resolved_op",
+                "a recovery path/rule allowance was malformed, unregistered, or carried through the legacy unpaired carrier",
+                ("safety_invariant", "strictness"), role="observation"),
     FindingSpec("APPLY.US_CHAR_SPAN_BOUNDARY_VIOLATION", "apply",
                 "violation", "hard_fail", "us_char_span_boundary_audit",
                 "per-op char-span mutation-boundary REJECT (US §3.4): a US op's edited char "

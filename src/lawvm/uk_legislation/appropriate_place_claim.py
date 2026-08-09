@@ -33,8 +33,10 @@ Contract (mirrors ``contingent_commencement_claim.py`` / M1):
   appropriate-place insert with NO source-named anchor (rejecting free-form
   overrides and anchored inserts that lowering can already place), then checks
   the claimed position is admissible against the target list.
-- A validated claim, and only a validated claim, gates the emission of an INSERT
-  operation at the claimed position.
+- A validated claim is necessary, but not sufficient, to cross into replay:
+  the final gate also requires a typed replay carrier for the owned container.
+  This is why the current generic list/entry form remains evidence-only while
+  the table-row form can emit an INSERT operation.
 - With NO claim authored, lowering is byte-unchanged: the effect stays on the
   manual frontier exactly as today.
 
@@ -49,8 +51,9 @@ The owned position is one of two witnessed forms:
 
 The owned CONTAINER is one of two shapes (``container_kind``):
 
-- the default list/entry container — the entry is an ITEM child of the claimed
-  list; or
+- the default list/entry container — retained as an evidence-only placement
+  claim. The current IR/replay waist has no typed ``list``/``entry`` carrier, so
+  the gate deliberately withholds it until a local-list selector is owned; or
 - a ``table_row`` container — the affected provision is a ``SECTION → TABLE →
   ROW*`` index/definition table (e.g. ``ukpga/2008/17`` s.276 "Index of defined
   terms"). The gate then emits the SAME table-row INSERT op the production
@@ -71,6 +74,7 @@ from typing import Any, Optional, Sequence
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.uk_legislation.canonicalize import UK_SUPPLEMENTS_ROOT
 from lawvm.uk_legislation.effect_lowering_tail import (
     _looks_like_appropriate_place_insert_text,
 )
@@ -130,6 +134,14 @@ APPROPRIATE_PLACE_INSERT_EMITTED_RULE_ID = (
 APPROPRIATE_PLACE_INSERT_WITHHELD_RULE_ID = (
     "uk_appropriate_place_insert_withheld_unvalidated"
 )
+# The generic list/entry claim shape predates the typed UK replay carrier.  It
+# may still be useful as a placement-review record, but there is no IR node kind
+# or replay selector for ``list/<eid>/entry/<label>`` today.  Keep a validated
+# editorial claim from crossing the evidence → legal-state boundary until a
+# named local-list carrier owns that shape.
+APPROPRIATE_PLACE_INSERT_WITHHELD_UNSUPPORTED_CONTAINER_RULE_ID = (
+    "uk_appropriate_place_insert_withheld_unsupported_container"
+)
 
 # Position kinds. The claim owns exactly one.
 POSITION_PRECEDING_SIBLING = "preceding_sibling"
@@ -139,8 +151,8 @@ _POSITION_KINDS = frozenset(
     {POSITION_PRECEDING_SIBLING, POSITION_FOLLOWING_SIBLING, POSITION_ALPHABETICAL_INDEX}
 )
 
-# Container kinds. The default ("") is a list/entry container, where the entry is
-# inserted as a child ITEM under the claimed list at the resolved anchor. The
+# Container kinds. The default ("") is a list/entry placement record, retained
+# as evidence until a typed local-list replay carrier exists. The
 # ``table_row`` container is the index/definition TABLE shape (SECTION → TABLE →
 # ROW*): the entry is a table ROW of cells inserted after the resolved preceding
 # ROW. The container kind is OWNED, not inferred — the reviewer who verified the
@@ -721,15 +733,6 @@ class AppropriatePlaceInsertGateResult:
         }
 
 
-def _claim_entry_payload(claim: AppropriatePlaceInsertClaim) -> IRNode:
-    """Build the IR payload for the inserted entry from the owned claim text."""
-    return IRNode(
-        kind=IRNodeKind.ITEM,
-        label=claim.entry_label or None,
-        text=claim.entry_text,
-    )
-
-
 def _claim_table_row_payload(claim: AppropriatePlaceInsertClaim) -> IRNode:
     """Build the ROW payload (two CELL cells) for a table-row appropriate-place insert.
 
@@ -766,7 +769,10 @@ def _table_row_insert_operation(
     wrong anchor never over-applies.
     """
     container_kind, container_label = _table_container_path_part(claim)
-    target = LegalAddress(path=((container_kind, container_label),))
+    target = LegalAddress(
+        path=((container_kind, container_label),),
+        root=UK_SUPPLEMENTS_ROOT if container_kind == "schedule" else None,
+    )
     selector = {
         "selector_mode": "column_entry",
         "column_index": claim.relating_column_index,
@@ -816,33 +822,6 @@ def _table_container_path_part(claim: AppropriatePlaceInsertClaim) -> tuple[str,
     return "section", eid
 
 
-def _resolved_anchor_eid(
-    claim: AppropriatePlaceInsertClaim,
-    target_list: Optional[Sequence[str]],
-) -> str:
-    """Resolve the preceding-sibling eid the insert anchors after.
-
-    - ``preceding_sibling``: the claimed preceding sibling.
-    - ``following_sibling``: the member immediately before the claimed follower,
-      or "" when the follower is first (insert at the head of the list).
-    - ``alphabetical_index``: the member at ``index - 1``, or "" at index 0.
-    """
-    if claim.position_kind == POSITION_PRECEDING_SIBLING:
-        return claim.preceding_sibling_eid
-    members = [str(m) for m in (target_list or ())]
-    if claim.position_kind == POSITION_FOLLOWING_SIBLING:
-        if claim.following_sibling_eid in members:
-            pos = members.index(claim.following_sibling_eid)
-            return members[pos - 1] if pos > 0 else ""
-        return ""
-    # alphabetical_index
-    if claim.alphabetical_index <= 0:
-        return ""
-    if members and claim.alphabetical_index - 1 < len(members):
-        return members[claim.alphabetical_index - 1]
-    return ""
-
-
 def gate_appropriate_place_insert(
     claim: AppropriatePlaceInsertClaim,
     *,
@@ -851,15 +830,17 @@ def gate_appropriate_place_insert(
     validated: bool = False,
     source: Optional[OperationSource] = None,
 ) -> AppropriatePlaceInsertGateResult:
-    """Emit the appropriate-place insert at the claimed position, iff validated.
+    """Emit a replayable appropriate-place insert at the claimed position.
 
     Precondition: ``validated`` reflects the result of
-    ``validate_appropriate_place_claim`` for this claim. Only a VALIDATED claim
-    produces an INSERT ``LegalOperation``; an unvalidated claim withholds (returns
-    no operation), so an unvalidated/mismatched/occupied-slot claim never inserts.
+    ``validate_appropriate_place_claim`` for this claim. An unvalidated claim
+    withholds (returns no operation), and a validated generic list/entry claim is
+    also withheld because that carrier has no typed UK replay owner yet.
 
-    The emitted op targets a new entry under the claimed list, anchored after the
-    resolved preceding sibling (empty anchor ⇒ insert at the head of the list).
+    Only a validated ``table_row`` claim currently emits a replay operation. A
+    validated generic list/entry claim remains evidence-only and is withheld by
+    the named unsupported-container residual until a typed local-list carrier is
+    available.
     """
     if not validated:
         return AppropriatePlaceInsertGateResult(
@@ -870,6 +851,26 @@ def gate_appropriate_place_insert(
             reason=(
                 "appropriate-place claim is not validated; the insert is withheld "
                 "and the effect stays on the manual frontier"
+            ),
+        )
+
+    # The default list/entry form is still an evidence-only claim shape.  The
+    # current IR vocabulary has no ``list``/``entry`` node kinds and the UK
+    # replay waist has no selector that could resolve this address without
+    # inventing a parent/container.  Do not let a caller bypass that missing
+    # typed carrier merely by passing ``validated=True``: table-row claims have
+    # a real production owner, while generic list claims remain on the manual
+    # frontier with a named gate residual.
+    if claim.container_kind != CONTAINER_TABLE_ROW:
+        return AppropriatePlaceInsertGateResult(
+            claim_id=claim.claim_id,
+            effect_id=claim.effect_id,
+            emitted=False,
+            rule_id=APPROPRIATE_PLACE_INSERT_WITHHELD_UNSUPPORTED_CONTAINER_RULE_ID,
+            reason=(
+                "appropriate-place claim has no typed UK replay carrier for its "
+                "generic list/entry container; the placement remains on the "
+                "manual frontier until a local-list selector is owned"
             ),
         )
 
@@ -895,36 +896,7 @@ def gate_appropriate_place_insert(
             operation=operation,
         )
 
-    anchor_eid = _resolved_anchor_eid(claim, target_list)
-    list_path = (("list", claim.target_list_eid),)
-    target = LegalAddress(path=(*list_path, ("entry", claim.entry_label or "")))
-    anchor = (
-        LegalAddress(path=(*list_path, ("entry", anchor_eid))) if anchor_eid else None
-    )
-    operation = LegalOperation(
-        op_id=f"{claim.effect_id}_appropriate_place_{claim.claim_id}",
-        sequence=sequence,
-        action=StructuralAction.INSERT,
-        target=target,
-        payload=_claim_entry_payload(claim),
-        anchor=anchor,
-        source=source,
-        provenance_tags=(
-            "uk_manual_claim",
-            APPROPRIATE_PLACE_POSITION_PROOF_SEMANTIC,
-            f"position_kind:{claim.position_kind}",
-        ),
-        witness_rule_id=APPROPRIATE_PLACE_INSERT_EMITTED_RULE_ID,
-    )
-    return AppropriatePlaceInsertGateResult(
-        claim_id=claim.claim_id,
-        effect_id=claim.effect_id,
-        emitted=True,
-        rule_id=APPROPRIATE_PLACE_INSERT_EMITTED_RULE_ID,
-        reason=(
-            f"validated appropriate-place claim emits the insert at the claimed "
-            f"{claim.position_kind} position"
-        ),
-        anchor_eid=anchor_eid,
-        operation=operation,
+    raise AssertionError(
+        "validated appropriate-place claim reached an unsupported container "
+        "after the gate guard"
     )

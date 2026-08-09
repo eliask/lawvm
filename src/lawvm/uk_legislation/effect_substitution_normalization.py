@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dc_replace
 from lxml import etree as ET
 from typing import Any, Optional
 
@@ -16,8 +16,13 @@ from lawvm.uk_legislation.source_payload_elaboration import (
     _substituted_series_new_sibling_insert_detail,
     _substituted_series_pre_anchor_sibling_insert_detail,
 )
+from lawvm.uk_legislation.provision_extractor import (
+    _instruction_text_before_amendment_container,
+)
 from lawvm.uk_legislation.target_anchors import (
+    UKInsertionAnchorResult,
     _fallback_target_eid,
+    _source_after_insertion_anchor,
 )
 from lawvm.uk_legislation.target_parser import _parse_affected_target
 from lawvm.uk_legislation.uk_grafter import _clean_num
@@ -89,7 +94,43 @@ def _letter_suffix_anchor_address(target: LegalAddress) -> Optional[LegalAddress
     anchor_label = _letter_suffix_anchor_label(leaf_label)
     if not anchor_label:
         return None
-    return LegalAddress(path=(*target.path[:-1], (leaf_kind, anchor_label)), root=target.root)
+    return dc_replace(
+        target,
+        path=(*target.path[:-1], (leaf_kind, anchor_label)),
+        special=None,
+        ordinals=tuple(
+            (index, ordinal)
+            for index, ordinal in target.ordinals
+            if index < len(target.path) - 1
+        ),
+    )
+
+
+def _explicit_after_anchor_insert_witness(
+    *,
+    extracted_el: Optional[ET._Element],
+    extracted_text: Optional[str],
+    target: LegalAddress,
+) -> Optional[UKInsertionAnchorResult]:
+    """Return the typed source anchor only for an explicit ``after … insert`` clause.
+
+    A letter-suffix label is not, by itself, authority to change a ``REPLACE``
+    action into an ``INSERT``.  In particular, ``For subsection (1A)
+    substitute—`` is a substitution instruction even when the payload happens
+    to look like a complete new leaf.  The source anchor recognizer already
+    distinguishes its scoped ``after … insert`` production from a bare
+    ``after …`` mention; use that typed witness here rather than re-deciding
+    the action from the target label or payload shape.
+    """
+    source_text = ""
+    if extracted_el is not None:
+        source_text = _instruction_text_before_amendment_container(extracted_el)
+    if not source_text:
+        source_text = str(extracted_text or "")
+    anchor = _source_after_insertion_anchor(source_text, target)
+    if anchor.source != "extracted_source_insert_scoped_after_clause" or not anchor.eid:
+        return None
+    return anchor
 
 
 def _block_substitution_tail_insert_detail(
@@ -328,37 +369,33 @@ def lower_substituted_payload_insert_normalization(
                 witness_rule_id=UK_EFFECT_BLOCK_SUBSTITUTION_TAIL_PROMOTED_RULE_ID,
             )
 
-    # --- Letter-suffix new-leaf insert promotion (A13 widened for Pattern C) ---
-    # When a Replace op targets a provision with an alphanumeric-suffix label
-    # (e.g. section:19/subsection:3a, section:1a) and the payload matches the
-    # target leaf exactly, the source is inserting a genuinely new provision
-    # that did not exist before. UK drafting uses "3A" to mean "inserted between
-    # 3 and 4". Emitting Replace here relies on replay-time recovery
-    # (uk_replay_replace_materialized_as_insert_for_missing_leaf). Promoting to
-    # Insert with the numeric-stem anchor is the correct lowering shape.
-    #
-    # Guard 4 (original A13): instruction text contained "after [anchor] insert".
-    # This was too defensive — Pattern C cases are pure substitutions of a
-    # letter-suffix leaf ("For subsection (1A) substitute—") whose target doesn't
-    # yet exist in the replayed state because an earlier insertion wasn't replayed.
-    # The instruction-text guard excluded them. Widened guard: target leaf label
-    # is structurally a letter-suffix (digits + letters, e.g. 3A, 1B, 6ZA). This
-    # is the same structural signal A13 already uses via _letter_suffix_anchor_address.
-    # Guards 1–3 (real XML payload, payload matches target leaf) are unchanged and
-    # remain the primary false-positive filter: genuine in-place edits on existing
-    # letter-suffix leaves normally carry a text-fragment payload that does NOT
-    # structurally match the leaf, so _source_payload_matches_target_leaf rejects them.
-    #
-    # Pattern B (block-substitution group tail) is handled above by A15 and cannot
-    # reach here (A15 guard requires target_index > 0 within a group of >= 2).
+    # --- Explicit after-anchor insert promotion ---
+    # A letter-suffix target and a matching structural payload are useful
+    # corroborating evidence, but they do not authorize changing the source
+    # action family. Only the source-language ``after … insert`` production
+    # may promote REPLACE to INSERT. A literal ``For subsection (1A)
+    # substitute—`` remains a typed REPLACE and is allowed to reach replay's
+    # normal missing-target failure/manual frontier.
     if (
         curr_action == "replace"
         and source_payload_actual_el is not None
         and _source_payload_matches_target_leaf(content_ir, target)
     ):
+        source_anchor = _explicit_after_anchor_insert_witness(
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            target=target,
+        )
         anchor_addr = _letter_suffix_anchor_address(target)
-        if anchor_addr is not None:
-            anchor_eid = _fallback_target_eid(anchor_addr)
+        expected_anchor_eid = (
+            _fallback_target_eid(anchor_addr) if anchor_addr is not None else None
+        )
+        if (
+            source_anchor is not None
+            and anchor_addr is not None
+            and source_anchor.eid == expected_anchor_eid
+        ):
+            anchor_eid = source_anchor.eid
             leaf_kind = _addr_leaf_kind(target) or ""
             leaf_label = _addr_leaf_label(target) or ""
             payload_label = str(content_ir.get("label") or "") if content_ir else ""
@@ -390,6 +427,7 @@ def lower_substituted_payload_insert_normalization(
                     "payload_label": payload_label,
                     "anchor_address": str(anchor_addr),
                     "anchor_eid": anchor_eid,
+                    "anchor_source": source_anchor.source,
                     "strict_disposition": "apply",
                     "quirks_disposition": QuirksDisposition.APPLY,
                 },

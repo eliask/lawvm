@@ -76,8 +76,11 @@ NONE. Every ``TreePath`` carried in ``MutationEvent.renumbered_paths`` /
 ``parent_path + ((_kind_str(new_node.kind), new_node.label or ""),)``. The
 ``op.source`` field on the original ``MutationEvent`` is the source-statute
 identifier; the emitter re-uses it, never deriving semantics from rendered
-or oracle text. The emitter's `from_address`/`to_address` are pure
-``LegalAddress(path=tree_path)`` constructions — no semantic re-derivation.
+or oracle text. The emitter's ``from_address``/``to_address`` are pure typed
+constructions from the mutation-event paths — no semantic re-derivation. The
+replay seam carries the source operation's effective date as
+``MutationEvent.source_effective``; the emitter forwards that field to the
+lineage event instead of consulting a later timeline or raw source text.
 """
 from __future__ import annotations
 
@@ -88,6 +91,37 @@ from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.provenance import MigrationEvent
 
 MigrationKind = Literal["renumber", "move", "split", "merge"]
+
+
+def _address_from_mutation_path(
+    path: tuple[tuple[str, str], ...],
+    *,
+    ordinals: tuple[tuple[int, int], ...] = (),
+) -> LegalAddress:
+    """Decode the evidence-only statute-root prefix into ``LegalAddress.root``.
+
+    UK mutation events are projected through ``lawvm_root/{body,supplements}``
+    before this emitter runs.  Keeping that prefix in ``LegalAddress.path``
+    loses the compartment carrier and makes a migration event look rootless.
+    Synthetic/non-forest events retain their historical rootless shape.
+    """
+    root = None
+    address_path = tuple(path)
+    if path and path[0][0] == "lawvm_root":
+        address_path = tuple(path[1:])
+        root = path[0][1]
+    # Ordinal indices are relative to the address path, not the evidence-only
+    # ``lawvm_root`` prefix.  Keep only coordinates that are valid for this
+    # particular event path: descendant mutation events may share the
+    # operation's ancestor frame while carrying a longer or shorter physical
+    # path, and an out-of-range index must remain non-authoritative rather than
+    # making the projection fail.
+    valid_ordinals = tuple(
+        (index, ordinal)
+        for index, ordinal in ordinals
+        if 0 <= index < len(address_path) and ordinal >= 1
+    )
+    return LegalAddress(path=address_path, ordinals=valid_ordinals, root=root)
 
 
 def _make_event_id(
@@ -114,8 +148,10 @@ def _classify_pair_kind(old_path: tuple, new_path: tuple) -> MigrationKind:
     distinction: same parent path → ``"renumber"`` (relabel-in-place);
     different parent → ``"move"`` (cross-parent transfer).
     """
-    old_parent = old_path[:-1] if old_path else ()
-    new_parent = new_path[:-1] if new_path else ()
+    old_address = _address_from_mutation_path(old_path)
+    new_address = _address_from_mutation_path(new_path)
+    old_parent = (old_address.root, old_address.path[:-1]) if old_address.path else (old_address.root, ())
+    new_parent = (new_address.root, new_address.path[:-1]) if new_address.path else (new_address.root, ())
     return "move" if old_parent != new_parent else "renumber"
 
 
@@ -153,17 +189,24 @@ def derive_uk_migration_events(
         # jurisdiction traceability (an audit consumer can group events by
         # source statute).
         source_statute = str(event.source_statute or "")
-        effective = ""  # v0: no source-carried effective date on MutationEvent
-                          # today — the structural ledger doesn't carry it. The
-                          # temporal_events axis is the right home for that
-                          # provenance (Tier B PR3/PR4 territory).
+        # The replay seam carries this source-owned date on the structural
+        # witness before projection. Do not reach back to an operation or raw
+        # source surface here; synthetic legacy events legitimately retain an
+        # empty date.
+        effective = str(event.source_effective or "")
         # 1. renumbered_paths — the canonical renumber case.
         for old_path, new_path in event.renumbered_paths:
             if not old_path or not new_path or old_path == new_path:
                 continue
             kind = _classify_pair_kind(old_path, new_path)
-            from_address = LegalAddress(path=tuple(old_path))
-            to_address = LegalAddress(path=tuple(new_path))
+            from_address = _address_from_mutation_path(
+                old_path,
+                ordinals=event.resolved_target_ordinals,
+            )
+            to_address = _address_from_mutation_path(
+                new_path,
+                ordinals=event.resolved_destination_ordinals,
+            )
             emitted.append(
                 MigrationEvent(
                     event_id=_make_event_id(
@@ -198,8 +241,14 @@ def derive_uk_migration_events(
                 if not old_path or not new_path or old_path == new_path:
                     continue
                 kind = _classify_pair_kind(old_path, new_path)
-                from_address = LegalAddress(path=tuple(old_path))
-                to_address = LegalAddress(path=tuple(new_path))
+                from_address = _address_from_mutation_path(
+                    old_path,
+                    ordinals=event.resolved_target_ordinals,
+                )
+                to_address = _address_from_mutation_path(
+                    new_path,
+                    ordinals=event.resolved_destination_ordinals,
+                )
                 emitted.append(
                     MigrationEvent(
                         event_id=_make_event_id(

@@ -165,6 +165,23 @@ def _locate_span_in(blob: str, fragment: str) -> Optional[Span]:
     return (idx, idx + len(fragment))
 
 
+def _section_text(value: object, *, operation: str) -> str:
+    """Project a char-span state (or legacy raw text) to section text.
+
+    The apply seam threads the metric's typed state carrier, while the
+    standalone char-span audit API historically accepts raw strings.  Keep
+    both entry points explicit at this metric boundary; callers must not
+    reach into the carrier or silently coerce an unrelated object.
+    """
+    if isinstance(value, CharSpanState):
+        return value.section_text
+    if isinstance(value, str):
+        return value
+    raise TypeError(
+        f"CHAR_SPAN_METRIC.{operation} requires CharSpanState or str text"
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class CharSpanRegionMetric:
     """Char-span instantiation of the §3.4 region metric (US text materializer).
@@ -198,10 +215,15 @@ class CharSpanRegionMetric:
 
     def observed_region(self, before: object, after: object) -> Span:
         """The minimal char span that changed between before/after section text."""
-        assert isinstance(before, str) and isinstance(after, str), (
-            "CHAR_SPAN_METRIC.observed_region requires str before/after section text"
+        return _minimal_changed_span(
+            _section_text(before, operation="observed_region"),
+            _section_text(after, operation="observed_region"),
         )
-        return _minimal_changed_span(before, after)
+
+    def is_empty(self, region: Span) -> bool:
+        """Return true for the zero-width span emitted by an equal-text diff."""
+        start, end = region
+        return start == end
 
     def within(self, observed: Span, declared: Span) -> bool:
         """``observed ⊆ declared`` (the edited span sits inside the target span).
@@ -234,16 +256,18 @@ class CharSpanRegionMetric:
         whole blob. This is the char-span analogue of the IR metric's "no changed
         path outside the declared prefix set".
         """
-        assert isinstance(before, str) and isinstance(after, str), (
-            "CHAR_SPAN_METRIC.disjoint_elsewhere requires str before/after text"
-        )
+        before_text = _section_text(before, operation="disjoint_elsewhere")
+        after_text = _section_text(after, operation="disjoint_elsewhere")
         start, end = declared
-        prefix_ok = before[:start] == after[:start]
-        suffix = before[end:]
+        prefix_ok = before_text[:start] == after_text[:start]
+        suffix = before_text[end:]
         # The unchanged suffix must be the tail of ``after`` at the same byte
         # length (the region between prefix and suffix is the only edited part).
         if suffix:
-            suffix_ok = len(after) >= len(suffix) and after[len(after) - len(suffix):] == suffix
+            suffix_ok = (
+                len(after_text) >= len(suffix)
+                and after_text[len(after_text) - len(suffix) :] == suffix
+            )
         else:
             suffix_ok = True
         return prefix_ok and suffix_ok

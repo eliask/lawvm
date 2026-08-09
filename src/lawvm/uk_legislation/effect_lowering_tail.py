@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dc_replace
 import re
 from lxml import etree as ET
 from typing import Any, Optional
@@ -876,6 +876,36 @@ def append_chained_insertion_anchor_observation(
     )
 
 
+def _first_crossheading_payload_anchor_label(
+    extracted_el: Optional[ET._Element],
+) -> str:
+    """Return the first numbered structural child carried by a Pblock payload.
+
+    A combined ``... and cross-heading`` amendment can name several section
+    targets. When the standalone Pblock contains multiple payload groups, its
+    first numbered child is the source-owned witness for which named section
+    receives the preceding heading; an absent or non-unique witness stays
+    unresolved rather than falling back to list order.
+    """
+    if extracted_el is None:
+        return ""
+    candidate = extracted_el
+    if _tag(candidate) in {"BlockAmendment", "InlineAmendment"} and len(list(candidate)) == 1:
+        candidate = list(candidate)[0]
+    if _tag(candidate) != "Pblock":
+        return ""
+    for descendant in candidate.iter():
+        if _tag(descendant) not in {"P1", "P2", "P3", "P4"}:
+            continue
+        for child in descendant:
+            if _tag(child) != "Pnumber":
+                continue
+            text = " ".join(str(part) for part in child.itertext()).strip()
+            if text:
+                return _clean_num(text)
+    return ""
+
+
 def build_crossheading_insert_ops(
     *,
     effect: UKEffectRecord,
@@ -934,8 +964,54 @@ def build_crossheading_insert_ops(
             },
         )
     else:
-        crossheading_target = canonicalize_uk_address(
-            LegalAddress(path=(("crossheading", ""),))
+        # A standalone Pblock payload is source-owned only when the effect feed
+        # names the existing section/article whose preceding cross-heading is
+        # being inserted.  The old synthetic ``crossheading:`` target carried
+        # no placement identity and was intentionally blocked by replay, so it
+        # could never materialize the source payload (and could not safely pick
+        # a compartment when body and schedule headings shared labels).
+        candidate_targets: list[tuple[str, LegalAddress]] = []
+        for candidate_ref in target_refs or ():
+            parsed_candidate = canonicalize_uk_address(
+                _parse_affected_target(candidate_ref)
+            )
+            candidate_path = tuple(parsed_candidate.path)
+            if not candidate_path or candidate_path[-1][0] not in {"section", "article"}:
+                continue
+            candidate_targets.append((candidate_ref, parsed_candidate))
+        if len(candidate_targets) == 1:
+            structural_target_ref, crossheading_target = candidate_targets[0]
+        elif len(candidate_targets) > 1:
+            first_payload_label = _first_crossheading_payload_anchor_label(extracted_el)
+            matching_targets = [
+                item
+                for item in candidate_targets
+                if _clean_num(item[1].path[-1][1]) == first_payload_label
+            ]
+            if len(matching_targets) == 1:
+                structural_target_ref, crossheading_target = matching_targets[0]
+        if structural_target_ref is None:
+            # Pblock text without a named section/article anchor remains a
+            # typed source residual; never mint an empty crossheading address
+            # that replay can only reject after lowering.
+            return []
+        if crossheading_target is None:
+            return []
+        target_kind, target_label = crossheading_target.path[-1]
+        crossheading_payload = dc_replace(
+            crossheading_payload,
+            attrs={
+                **dict(crossheading_payload.attrs),
+                "source_rule_id": UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID,
+                "placement_mode": "before",
+                "target_ref": structural_target_ref,
+                "target_kind": target_kind,
+                "target_label": target_label,
+                "identity_key": (
+                    "crossheading-before-"
+                    f"{target_kind}-{_clean_num(target_label)}"
+                ),
+            },
         )
 
     # The structural branch can only authorize an insertion after it has
@@ -955,7 +1031,7 @@ def build_crossheading_insert_ops(
             following_eid=_fallback_target_eid(crossheading_target),
             anchor_source="source_structural_crossheading_before_named_target",
         )
-        if structural_fragment is not None
+        if structural_target_ref is not None
         else None
     )
     crossheading_lowered_witness = UKLoweredOperationWitness(
@@ -976,16 +1052,17 @@ def build_crossheading_insert_ops(
         text_rewrite_witness=None,
         insertion_anchor_witness=insertion_anchor_witness,
     )
-    if structural_fragment is not None:
+    if structural_target_ref is not None:
         _append_uk_effect_lowering_observation(
             lowering_rejections_out,
             rule_id=UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID,
             family="crossheading_structural_insert",
             reason_code="explicit_crossheading_before_named_target",
             reason=(
-                "UK source explicitly inserts one quoted cross-heading before a "
-                "named section/article; lowering emits a typed wrapper payload "
-                "with an exact following-target anchor and stable identity key."
+                "UK source carries one standalone cross-heading payload and the "
+                "effect feed names its section/article anchor; lowering emits a "
+                "typed wrapper payload with an exact target and stable identity "
+                "key."
             ),
             effect=effect,
             extracted_el=extracted_el,
@@ -994,7 +1071,9 @@ def build_crossheading_insert_ops(
                 "target_ref": structural_target_ref,
                 "target": str(crossheading_target),
                 "identity_key": crossheading_payload.attrs.get("identity_key", ""),
-                "placement_mode": structural_fragment["placement"],
+                "placement_mode": str(
+                    crossheading_payload.attrs.get("placement_mode") or "before"
+                ),
                 "strict_disposition": "record",
             },
         )

@@ -1,10 +1,9 @@
-"""Tests for letter-suffix new-leaf insert promotion in UK lowering.
+"""Tests for explicit after-anchor insert promotion in UK lowering.
 
-AGENTS.md §6 phase-ownership: when a Replace operation targets a
-letter-suffix label (3A, 1B, 6ZA) and the source payload matches the target
-leaf, lowering should directly emit Insert with a numeric-stem anchor rather
-than emitting Replace and relying on replay-time recovery
-(uk_replay_replace_materialized_as_insert_for_missing_leaf).
+AGENTS.md action-family ownership: a Replace operation is promoted only when
+the typed source witness proves an ``after … insert`` production. A
+letter-suffix label (3A, 1B, 6ZA) and matching payload alone do not authorize
+an Insert; literal ``For X substitute—`` remains Replace.
 
 Rule ID : uk_effect_after_anchor_insert_promoted
 Family  : targeted_after_anchor_insert
@@ -16,7 +15,7 @@ AGENTS.md obligations covered:
   §1.2  no action-family mutation without ownership
   §6    phase ownership — lowering detects the pattern, relay-time recovers only as fallback
   §15.1 synthetic unit test (positive)
-  §15.2 negative test (genuine replace, plain numeric target)
+  §15.2 negative tests (genuine replace and substitution-family preservation)
   §15.3 finding/observation test (witness fields)
   §15.4 disposition test (apply/apply — not block)
 """
@@ -258,6 +257,20 @@ def test_letter_suffix_anchor_address_section_1a() -> None:
     assert anchor == _addr_section_1()
 
 
+def test_letter_suffix_anchor_address_preserves_root_and_ancestor_ordinals() -> None:
+    target = LegalAddress(
+        path=(("schedule", "1"), ("paragraph", "3A")),
+        ordinals=((0, 2), (1, 3)),
+        root="supplements",
+    )
+
+    assert _letter_suffix_anchor_address(target) == LegalAddress(
+        path=(("schedule", "1"), ("paragraph", "3")),
+        ordinals=((0, 2),),
+        root="supplements",
+    )
+
+
 def test_letter_suffix_anchor_address_plain_numeric_returns_none() -> None:
     """Plain numeric leaf → None (cannot derive letter-suffix anchor)."""
     target = _addr_section_19_subsection_3_plain()
@@ -312,6 +325,33 @@ def test_letter_suffix_replace_promotion_anchor_eid_source() -> None:
         f"Expected anchor_preceding_eid_source={UK_EFFECT_AFTER_ANCHOR_INSERT_PROMOTED_RULE_ID!r}, "
         f"got {result.anchor_preceding_eid_source!r}"
     )
+
+
+def test_letter_suffix_promotion_rejects_mismatched_source_anchor() -> None:
+    """An explicit insert anchor must agree with the target's numeric stem."""
+    extracted_el = ET.fromstring(
+        f"""
+        <P2 xmlns="{_LEG_NS}" id="section-19-3">
+          <Pnumber>3</Pnumber>
+          <P2para>
+            <Text>after subsection (99) insert—</Text>
+            <BlockAmendment>
+              <P2><Pnumber>3A</Pnumber><P2para><Text>New text.</Text></P2para></P2>
+            </BlockAmendment>
+          </P2para>
+        </P2>
+        """
+    )
+    observations: list[dict[str, Any]] = []
+    result = _call_normalization(
+        curr_action="replace",
+        extracted_el=extracted_el,
+        lowering_rejections_out=observations,
+    )
+    assert result.curr_action == "replace"
+    assert UK_EFFECT_AFTER_ANCHOR_INSERT_PROMOTED_RULE_ID not in {
+        str(obs.get("rule_id")) for obs in observations
+    }
 
 
 # ===========================================================================
@@ -462,14 +502,12 @@ def test_promotion_with_none_rejections_out_does_not_crash() -> None:
     assert result.curr_action == "insert"
 
 
-def test_substitute_instruction_text_promoted_pattern_c() -> None:
-    """Replace for letter-suffix target where source says 'For X substitute' IS promoted (Pattern C).
+def test_substitute_instruction_text_preserves_replace_pattern_c() -> None:
+    """A literal ``For X substitute—`` keeps the REPLACE action family.
 
-    Guard 4 was widened: the original guard required instruction text to contain
-    'after [anchor] insert', which excluded Pattern C — pure substitutions of a letter-suffix
-    leaf ('For subsection (1A) substitute—') whose target didn't yet exist in the replayed
-    state. The widened structural guard fires whenever the leaf label is a letter-suffix,
-    regardless of instruction text.
+    A letter-suffix label and source-backed payload are not authority to invent
+    an INSERT. The source says substitution, so the operation remains a typed
+    REPLACE and any missing-target recovery stays visible to replay.
     """
     for_substitute_el = ET.fromstring(
         f"""
@@ -508,15 +546,13 @@ def test_substitute_instruction_text_promoted_pattern_c() -> None:
         extracted_el=for_substitute_el,
         lowering_rejections_out=observations,
     )
-    # Pattern C: 'For X substitute' on a letter-suffix target with matching structural
-    # payload is now promoted to insert (A16 widened guard).
-    assert result.curr_action == "insert", (
-        f"Pattern C 'For X substitute' on letter-suffix target must be promoted to insert, "
+    assert result.curr_action == "replace", (
+        f"Pattern C 'For X substitute' on letter-suffix target must stay replace, "
         f"got {result.curr_action!r}"
     )
     rule_ids = [obs.get("rule_id") for obs in observations]
-    assert UK_EFFECT_AFTER_ANCHOR_INSERT_PROMOTED_RULE_ID in rule_ids, (
-        "Promotion observation must fire for Pattern C 'For X substitute' letter-suffix case"
+    assert UK_EFFECT_AFTER_ANCHOR_INSERT_PROMOTED_RULE_ID not in rule_ids, (
+        "Promotion observation must not fire for Pattern C 'For X substitute' letter-suffix case"
     )
 
 
@@ -598,13 +634,11 @@ def test_toplevel_section_1a_promoted() -> None:
 
 
 # ===========================================================================
-# Pattern C tests (widened structural guard)
+# Pattern C tests (action-family preservation)
 # ===========================================================================
 #
-# These tests verify that the widened A13 guard (drop instruction-text
-# requirement, use structural letter-suffix check) correctly handles Pattern C:
-# single letter-suffix substitution with a structural payload where the
-# instruction text says "For X substitute—" not "after X insert".
+# These tests verify that a structural letter-suffix payload does not override
+# the source action family when the instruction says "For X substitute—".
 
 
 def _pattern_c_actual_el(label: str = "4A") -> ET._Element:
@@ -636,17 +670,17 @@ def _pattern_c_extracted_el_for_substitute(label: str = "4A") -> ET._Element:
 
 
 # ---------------------------------------------------------------------------
-# Test PC-1: Pattern C positive — single letter-suffix substitution promoted
+# Test PC-1: Pattern C negative — single letter-suffix substitution preserved
 # ---------------------------------------------------------------------------
 
 
-def test_pattern_c_single_letter_suffix_substitution_promoted() -> None:
-    """Pattern C: single 'substituted' effect on letter-suffix leaf → Insert.
+def test_pattern_c_single_letter_suffix_substitution_preserves_replace() -> None:
+    """Pattern C: single 'substituted' effect on letter-suffix leaf → Replace.
 
     Case: ukpga/1978/29 effect from uksi/2005/2011 targeting
     schedule:1/paragraph:6A with effect_type='substituted'. Instruction text
-    is 'For paragraph 6A substitute—'. The widened A13 guard must promote this
-    to Insert using the numeric-stem anchor (paragraph:6).
+    is 'For paragraph 6A substitute—'. The lowering must preserve REPLACE;
+    the phrase does not prove an after-anchor insertion.
     """
     target = LegalAddress(path=(("schedule", "1"), ("paragraph", "6a")))
     payload: dict[str, Any] = {
@@ -686,25 +720,22 @@ def test_pattern_c_single_letter_suffix_substitution_promoted() -> None:
         extracted_el=extracted_el,
         lowering_rejections_out=observations,
     )
-    assert result.curr_action == "insert", (
-        f"Pattern C: single letter-suffix substitution must be promoted to insert, "
+    assert result.curr_action == "replace", (
+        f"Pattern C: single letter-suffix substitution must stay replace, "
         f"got {result.curr_action!r}"
     )
-    assert result.anchor_preceding_eid is not None, (
-        "anchor_preceding_eid must be set for Pattern C promotion"
-    )
     rule_ids = [obs.get("rule_id") for obs in observations]
-    assert UK_EFFECT_AFTER_ANCHOR_INSERT_PROMOTED_RULE_ID in rule_ids, (
-        f"Expected {UK_EFFECT_AFTER_ANCHOR_INSERT_PROMOTED_RULE_ID!r} in {rule_ids!r}"
+    assert UK_EFFECT_AFTER_ANCHOR_INSERT_PROMOTED_RULE_ID not in rule_ids, (
+        f"Unexpected {UK_EFFECT_AFTER_ANCHOR_INSERT_PROMOTED_RULE_ID!r} in {rule_ids!r}"
     )
 
 
-def test_pattern_c_section_32d_substitution_promoted() -> None:
-    """Pattern C: section:32d substitution promoted.
+def test_pattern_c_section_32d_substitution_preserves_replace() -> None:
+    """Pattern C: section:32d substitution preserves REPLACE.
 
     ukpga/1978/29, effect from asp/2005/13 targeting section:32d with
-    effect_type='substituted'. Predecessors 32A-32C exist. At replay time
-    section:32d is absent. Widened guard must promote to Insert(anchor=32).
+    effect_type='substituted'. Predecessors 32A-32C exist. Even if the target
+    is absent at replay time, the source action remains REPLACE.
     """
     target = LegalAddress(path=(("section", "32d"),))
     payload: dict[str, Any] = {
@@ -744,11 +775,11 @@ def test_pattern_c_section_32d_substitution_promoted() -> None:
         extracted_el=extracted_el,
         lowering_rejections_out=observations,
     )
-    assert result.curr_action == "insert", (
-        f"Pattern C section:32D must be promoted to insert, got {result.curr_action!r}"
+    assert result.curr_action == "replace", (
+        f"Pattern C section:32D must stay replace, got {result.curr_action!r}"
     )
     rule_ids = [obs.get("rule_id") for obs in observations]
-    assert UK_EFFECT_AFTER_ANCHOR_INSERT_PROMOTED_RULE_ID in rule_ids
+    assert UK_EFFECT_AFTER_ANCHOR_INSERT_PROMOTED_RULE_ID not in rule_ids
 
 
 # ---------------------------------------------------------------------------

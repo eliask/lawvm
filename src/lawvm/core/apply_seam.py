@@ -58,7 +58,7 @@ from typing import Generic, Literal, Optional, Protocol, TypeVar
 
 from lawvm.core.coverage import CoverageClaim
 from lawvm.core.execution_authorization import ExecutionAuthorization
-from lawvm.core.ir import IRNode, LegalOperation, OperationSource
+from lawvm.core.ir import IRNode, IRStatute, LegalOperation, OperationSource
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.semantic_types import legacy_text_action_value
 from lawvm.core.occupancy import (
@@ -74,10 +74,20 @@ from lawvm.core.mutation_boundary import (
     diff_ir_paths_identity_pruned,
 )
 from lawvm.core.mutation_boundary_proof import audit_op_mutation_boundary
+from lawvm.core.mutation_events import (
+    DeclaredMutationAllowance,
+    validate_declared_mutation_allowance,
+)
 from lawvm.core.receipt_totality import (
     RECEIPT_TOTALITY_OBSERVED_FINDING_CODE,
     ReceiptLedgerEntry,
     check_receipt_totality,
+)
+from lawvm.core.statute_tree_paths import (
+    diff_ir_statute_paths_identity_pruned,
+    resolve_ir_statute_tree_path,
+    rooted_operation_for_statute_audit,
+    rooted_tree_path_from_legal_address,
 )
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 
@@ -86,6 +96,7 @@ __all__ = [
     "Region",
     "RegionMetric",
     "IR_PATH_METRIC",
+    "IR_STATUTE_PATH_METRIC",
     "MaterializeResult",
     "Materializer",
     "BoundaryMode",
@@ -113,6 +124,16 @@ __all__ = [
     "ApplyProfile",
     "AppliedOp",
     "apply_op",
+]
+
+
+RECOVERY_ALLOWANCE_REJECTED_FINDING_CODE = (
+    "APPLY.RECOVERY_ALLOWANCE_REJECTED"
+)
+
+
+RecoveryAllowanceValidator = Callable[
+    [LegalOperation, DeclaredMutationAllowance], bool
 ]
 
 
@@ -386,6 +407,10 @@ class RegionMetric(Protocol[Region]):
         """The region the op actually edited (before → after)."""
         ...
 
+    def is_empty(self, region: Region) -> bool:
+        """Whether an observed region represents a content-identical no-op."""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class _IRPathMetric:
@@ -404,10 +429,40 @@ class _IRPathMetric:
         )
         return frozenset(diff_ir_paths_identity_pruned(before, after))
 
+    def is_empty(self, region: frozenset[TreePath]) -> bool:
+        return not region
+
 
 #: The IR-path / tree-CoW region metric (design §3.4 ``IR_PATH_METRIC``). NO is
 #: IR-path (design §3.4: "NO uses the IR-path metric").
 IR_PATH_METRIC: _IRPathMetric = _IRPathMetric()
+
+
+@dataclass(frozen=True, slots=True)
+class _IRStatutePathMetric:
+    """Collision-free IR-path metric over every ``IRStatute`` compartment.
+
+    Unlike :data:`IR_PATH_METRIC`, this metric threads the exact immutable
+    statute rather than only its body.  Changed paths carry a reserved
+    ``lawvm_root`` step, so an equal-looking body and supplement address remain
+    distinct evidence coordinates.
+    """
+
+    def observed_region(self, before: object, after: object) -> frozenset[TreePath]:
+        if type(before) is not IRStatute or type(after) is not IRStatute:
+            raise TypeError(
+                "IR_STATUTE_PATH_METRIC.observed_region requires exact "
+                "IRStatute before/after state"
+            )
+        return frozenset(diff_ir_statute_paths_identity_pruned(before, after))
+
+    def is_empty(self, region: frozenset[TreePath]) -> bool:
+        return not region
+
+
+#: The multi-root tree metric for frontends whose legal state is the full
+#: ``IRStatute`` forest (body + supplements), rather than one body ``IRNode``.
+IR_STATUTE_PATH_METRIC: _IRStatutePathMetric = _IRStatutePathMetric()
 
 
 # ── Materializer: the per-op tree mutation (frontend-pluggable) ───────────────
@@ -439,6 +494,10 @@ class MaterializeResult(Generic[State]):
       by INSERT at a resolved parent / body root), so the boundary audit reads
       the landed write as an authorized within-boundary recovery rather than an
       unexplained escape. Mirrors NO's per-op ``_no_declared_recovery_paths``.
+    * ``declared_recovery_rule_ids`` — the named rule(s) that own those
+      retargeted paths. A full ``IRStatute`` seam does not admit a path-only
+      widening; the boundary observer treats recovery paths without a rule id
+      as unexplained changes.
     """
 
     new_state: State
@@ -446,6 +505,11 @@ class MaterializeResult(Generic[State]):
     applied: bool = True
     failure: Optional["ApplyFailure"] = None
     declared_recovery_prefixes: tuple[TreePath, ...] = ()
+    declared_recovery_rule_ids: tuple[str, ...] = ()
+    #: Paired path→rule ownership carriers.  Full-statute metrics admit only
+    #: validated allowances through the profile's typed validator; the legacy
+    #: parallel tuples remain as evidence compatibility for single-root lanes.
+    declared_recovery_allowances: tuple[DeclaredMutationAllowance, ...] = ()
 
 
 # A Materializer is the frontend per-op tree dispatch: ``(before_state, op) ->
@@ -592,6 +656,10 @@ class ApplyProfile(Generic[State]):
     materializer: Materializer[State]
     region_metric: RegionMetric = IR_PATH_METRIC
     boundary_mode: BoundaryMode = "observe"
+    #: Typed owner for recovery allowances.  ``None`` means no recovery path is
+    #: executable through this profile; a full-statute frontend must register
+    #: its jurisdiction-local rule catalog and path association here.
+    recovery_allowance_validator: RecoveryAllowanceValidator | None = None
     recover: Callable[[ApplyFailure], RecoveryDecision[State]] = default_recover
     emit_receipts: bool = True
     emit_coverage: bool = True
@@ -671,6 +739,9 @@ class AppliedOp(Generic[State]):
       seam does not have to be the boundary-audit producer for the prefixes to
       survive the materialize→audit handoff. ``()`` when the materializer
       declared none (the common case).
+    * ``declared_recovery_rule_ids`` — the named recovery rule(s) carried with
+      those paths. The full-statute boundary audit will not trust recovery
+      paths without at least one non-empty rule id.
     """
 
     new_state: State
@@ -679,6 +750,8 @@ class AppliedOp(Generic[State]):
     coverage_delta: CoverageDelta
     applied: bool
     declared_recovery_prefixes: tuple[TreePath, ...] = ()
+    declared_recovery_rule_ids: tuple[str, ...] = ()
+    declared_recovery_allowances: tuple[DeclaredMutationAllowance, ...] = ()
     #: The SEPARATE observe lane (B-enforcement increments 1+2+3+4). Carries the
     #: universal apply-seam OBSERVE-mode findings: (1) the
     #: ``EVID.REPLAY_AUTHORIZATION_PROOF_OBSERVED`` firewall-hole witness emitted
@@ -754,7 +827,80 @@ def apply_op(
     new_state = result.new_state
     findings: list[object] = list(result.findings)
 
-    landed = result.applied and new_state is not base_state
+    # Recovery ownership is a paired typed carrier, never two independently
+    # non-empty tuples.  A full-statute profile must validate each path/rule
+    # association against its registered frontend rule catalog before the
+    # boundary audit can admit it; malformed or unregistered declarations stay
+    # visible as a residual and are excluded from the allowed region.
+    admitted_recovery_prefixes = result.declared_recovery_prefixes
+    admitted_recovery_rule_ids = result.declared_recovery_rule_ids
+    recovery_allowances = result.declared_recovery_allowances
+    recovery_allowance_issues: list[str] = []
+    if isinstance(profile.region_metric, _IRStatutePathMetric):
+        if recovery_allowances:
+            for allowance in recovery_allowances:
+                recovery_allowance_issues.extend(
+                    validate_declared_mutation_allowance(allowance)
+                )
+                if profile.recovery_allowance_validator is None:
+                    recovery_allowance_issues.append(
+                        "full-statute recovery allowance has no registered validator"
+                    )
+                elif not profile.recovery_allowance_validator(typed_op, allowance):
+                    recovery_allowance_issues.append(
+                        f"recovery allowance rule is not registered for this op: {allowance.rule_id}"
+                    )
+            if not recovery_allowance_issues:
+                admitted_recovery_prefixes = tuple(
+                    path
+                    for allowance in recovery_allowances
+                    if allowance.kind in {"recovery", "recovery_path"}
+                    for path in allowance.paths
+                )
+                admitted_recovery_rule_ids = tuple(
+                    dict.fromkeys(
+                        allowance.rule_id
+                        for allowance in recovery_allowances
+                        if allowance.kind in {"recovery", "recovery_path"}
+                        and allowance.rule_id
+                    )
+                )
+            else:
+                admitted_recovery_prefixes = ()
+                admitted_recovery_rule_ids = ()
+        elif result.declared_recovery_prefixes or result.declared_recovery_rule_ids:
+            recovery_allowance_issues.append(
+                "full-statute recovery declarations must use paired allowances"
+            )
+            admitted_recovery_prefixes = ()
+            admitted_recovery_rule_ids = ()
+        if recovery_allowance_issues:
+            findings.append(
+                Finding(
+                    kind=RECOVERY_ALLOWANCE_REJECTED_FINDING_CODE,
+                    role="observation",
+                    stage="apply",
+                    blocking=False,
+                    source_statute=source_statute,
+                    detail={
+                        "op_id": typed_op.op_id or "",
+                        "issues": tuple(recovery_allowance_issues),
+                        "declared_recovery_rule_ids": tuple(
+                            result.declared_recovery_rule_ids
+                        ),
+                    },
+                )
+            )
+
+    # Landed reality is owned by the profile's typed metric, not by a mutable
+    # boolean supplied by the materializer.  A contradictory ``applied=False``
+    # with a non-empty observed region must still be accounted as a write; an
+    # equal CoW result is normalized back to the exact input identity so the
+    # no-op carrier contract cannot leak a fresh state object.
+    observed_region = profile.region_metric.observed_region(base_state, new_state)
+    landed = not profile.region_metric.is_empty(observed_region)
+    if not landed:
+        new_state = base_state
 
     write_receipt: Optional[WriteReceipt] = None
     coverage_delta = CoverageDelta()
@@ -831,32 +977,24 @@ def apply_op(
             coverage_delta = _coverage_delta_for_op(typed_op, profile=profile)
 
         # ── Per-op mutation-boundary gate (design §3.1 step 4; §3.4). ────────
-        # The block FI's ``_enforce_per_op_apply_authority`` runs at the apply
-        # site, hoisted to the kernel. ``observe`` emits a non-blocking
-        # accounting finding into the PRODUCTION ``findings`` lane; ``block``
-        # emits a blocking violation there. The ``isinstance`` guard narrows
-        # ``State`` to ``IRNode`` (the tree metric's state) so the core audit's
-        # ``IRNode`` contract is satisfied without an unchecked cast; under any
-        # other metric the gate is skipped (a char-span lane carries its own
-        # §3.4 boundary instantiation — US audits char-span in
-        # ``us_federal/apply_profile``).
-        on_tree_metric = (
-            _is_tree_metric(profile.region_metric)
-            and isinstance(base_state, IRNode)
-            and isinstance(new_state, IRNode)
+        # The tree instantiation covers both a single ``IRNode`` root and the
+        # full multi-root ``IRStatute`` forest.  The latter is projected through
+        # the collision-free ``lawvm_root:<compartment>`` coordinate frame; no
+        # body/supplement write can disappear merely because the other root was
+        # threaded through the seam.
+        boundary_findings = _tree_mutation_boundary_findings(
+            base_state,
+            new_state,
+            typed_op,
+            profile=profile,
+            source_statute=source_statute,
+            declared_recovery_prefixes=admitted_recovery_prefixes,
+            declared_recovery_rule_ids=admitted_recovery_rule_ids,
+            is_strict=(profile.boundary_mode == "block"),
         )
-        if profile.boundary_mode != "off" and on_tree_metric:
-            audit = audit_op_mutation_boundary(
-                base_state,
-                new_state,
-                typed_op,
-                op_id=typed_op.op_id or "",
-                source_statute=source_statute,
-                is_strict=(profile.boundary_mode == "block"),
-                declared_recovery_prefixes=result.declared_recovery_prefixes,
-            )
-            findings.extend(audit.findings)
-        elif profile.boundary_mode == "off" and on_tree_metric:
+        if profile.boundary_mode != "off":
+            findings.extend(boundary_findings)
+        elif boundary_findings:
             # ── B-enforcement increment 2 (LS-01): the UNIVERSAL always-on
             # mutation-boundary observer. ``boundary_mode="off"`` means the
             # profile does NOT want the boundary in its PRODUCTION ``findings``
@@ -874,16 +1012,7 @@ def apply_op(
             # (proven in tests/test_apply_seam_boundary_unification.py).
             # ``declared_recovery_prefixes`` are threaded so an authorized
             # recovery retarget reads as within-boundary, exactly as the probes do.
-            boundary_audit = audit_op_mutation_boundary(
-                base_state,
-                new_state,
-                typed_op,
-                op_id=typed_op.op_id or "",
-                source_statute=source_statute,
-                is_strict=False,
-                declared_recovery_prefixes=result.declared_recovery_prefixes,
-            )
-            observations = (*observations, *boundary_audit.findings)
+            observations = (*observations, *boundary_findings)
 
     # ── B-enforcement increment 5: the receipt-totality CONTRACT (observe). ──
     # The seam already SYNTHESIZES the per-op WriteReceipt above (gated on
@@ -928,7 +1057,9 @@ def apply_op(
         # a frontend running its own fold-side boundary probe (``boundary_mode=
         # "off"``) can declare the authorized retarget without the seam being the
         # audit producer. Empty when the materializer declared none.
-        declared_recovery_prefixes=result.declared_recovery_prefixes,
+        declared_recovery_prefixes=admitted_recovery_prefixes,
+        declared_recovery_rule_ids=admitted_recovery_rule_ids,
+        declared_recovery_allowances=recovery_allowances,
         # The SEPARATE observe lane: the universal ExecutionAuthorization
         # firewall-hole witness, ADDITIVE and never folded into ``findings``.
         observations=observations,
@@ -943,7 +1074,84 @@ def _is_tree_metric(metric: RegionMetric) -> bool:
     char-span metric carries its own boundary instantiation (§3.4) and is not
     routed here.
     """
-    return isinstance(metric, _IRPathMetric)
+    return isinstance(metric, (_IRPathMetric, _IRStatutePathMetric))
+
+
+def _tree_mutation_boundary_findings(
+    before_state: object,
+    after_state: object,
+    op: LegalOperation,
+    *,
+    profile: ApplyProfile[State],
+    source_statute: str,
+    declared_recovery_prefixes: tuple[TreePath, ...],
+    declared_recovery_rule_ids: tuple[str, ...],
+    is_strict: bool,
+) -> tuple[Finding, ...]:
+    """Audit one tree-state transition in its metric's exact coordinate frame."""
+
+    if not _is_tree_metric(profile.region_metric):
+        return ()
+    if (
+        isinstance(profile.region_metric, _IRPathMetric)
+        and isinstance(before_state, IRNode)
+        and isinstance(after_state, IRNode)
+    ):
+        return audit_op_mutation_boundary(
+            before_state,
+            after_state,
+            op,
+            op_id=op.op_id or "",
+            source_statute=source_statute,
+            is_strict=is_strict,
+            declared_recovery_prefixes=declared_recovery_prefixes,
+        ).findings
+    if (
+        isinstance(profile.region_metric, _IRStatutePathMetric)
+        and type(before_state) is IRStatute
+        and type(after_state) is IRStatute
+    ):
+        # A full-statute recovery declaration must carry a named rule. Keep the
+        # raw paths in the result for diagnosis, but do not admit them into the
+        # legal mutation boundary when the ownership carrier is absent.
+        admitted_recovery_prefixes = (
+            declared_recovery_prefixes
+            if declared_recovery_prefixes and declared_recovery_rule_ids
+            else ()
+        )
+        rooted_op = rooted_operation_for_statute_audit(op)
+        observed_paths = diff_ir_statute_paths_identity_pruned(
+            before_state,
+            after_state,
+        )
+        # ``audit_op_mutation_boundary`` consumes supplied ``observed_paths``
+        # without re-diffing these IRNode arguments.  The body nodes are honest
+        # typed carriers for the existing verifier API; every observed path and
+        # every allowed path is already in the full-statute rooted frame.
+        return audit_op_mutation_boundary(
+            before_state.body,
+            after_state.body,
+            rooted_op,
+            op_id=op.op_id or "",
+            source_statute=source_statute,
+            is_strict=is_strict,
+            declared_recovery_prefixes=admitted_recovery_prefixes,
+            observed_paths=observed_paths,
+            detail_extra={
+                "address_frame": "ir_statute_rooted_v1",
+                "original_target": str(op.target),
+                "original_target_root": str(op.target.root or "body"),
+                "declared_recovery_rule_ids": list(declared_recovery_rule_ids),
+                "recovery_paths_without_rule_id": bool(
+                    declared_recovery_prefixes and not declared_recovery_rule_ids
+                ),
+            },
+        ).findings
+    raise TypeError(
+        "tree RegionMetric does not match the materialized state type: "
+        f"metric={type(profile.region_metric).__name__}, "
+        f"before={type(before_state).__name__}, after={type(after_state).__name__}"
+    )
 
 
 # ── EV-05/FW-01/OV-01 ExecutionAuthorization OBSERVE gate ─────────────────────
@@ -1252,18 +1460,40 @@ def _synthesize_receipt(
     relabel; ``profile.renumber_migration_rule_ids`` (NO's
     ``no_section_renumber_relabel``) owns it so ``divergence_explained`` holds.
 
-    Only callable with the IR-path metric (the receipt path fields are the
-    IR-metric view; a char-span lane would carry a span view, §3.4 open detail).
-    Returns ``None`` only when the op landed no diff (a skip the caller already
-    excluded; defensive).
+    Callable with either tree metric: a single ``IRNode`` root retains the
+    historical relative receipt paths, while a full ``IRStatute`` emits
+    compartment-prefixed paths.  A char-span lane would carry a span receipt
+    view (§3.4 open detail).  Returns ``None`` only when the op landed no diff
+    (a skip the caller already excluded; defensive).
     """
-    assert isinstance(before_state, IRNode) and isinstance(after_state, IRNode), (
-        "_synthesize_receipt requires the IR-path metric (IRNode before/after state)"
-    )
-    before_body: IRNode = before_state
-    after_body: IRNode = after_state
-
-    changed = diff_ir_paths_identity_pruned(before_body, after_body)
+    # Bind concrete locals at the metric boundary so the generic ``State``
+    # type is narrowed before the typed diff/path helpers are called.  A
+    # boolean shape flag is not enough for static analysis: it loses the
+    # relationship between the metric and each concrete state value.
+    statute_before: IRStatute | None = None
+    statute_after: IRStatute | None = None
+    node_before: IRNode | None = None
+    node_after: IRNode | None = None
+    if isinstance(profile.region_metric, _IRStatutePathMetric):
+        if not isinstance(before_state, IRStatute) or not isinstance(after_state, IRStatute):
+            raise TypeError(
+                "_synthesize_receipt requires IRStatute states for the statute metric"
+            )
+        statute_before = before_state
+        statute_after = after_state
+        changed = diff_ir_statute_paths_identity_pruned(statute_before, statute_after)
+    elif isinstance(profile.region_metric, _IRPathMetric):
+        if not isinstance(before_state, IRNode) or not isinstance(after_state, IRNode):
+            raise TypeError(
+                "_synthesize_receipt requires IRNode states for the tree metric"
+            )
+        node_before = before_state
+        node_after = after_state
+        changed = diff_ir_paths_identity_pruned(node_before, node_after)
+    else:
+        raise TypeError(
+            "_synthesize_receipt requires a matching IRNode/IRStatute tree metric"
+        )
     if not changed:
         return None
 
@@ -1275,14 +1505,22 @@ def _synthesize_receipt(
         else f"{profile.jurisdiction}::apply_op"
     )
     helper = f"{helper_prefix}::{action_value}::{leaf_kind}"
-    bound_target_path = _legal_path_to_tree_path(op.target)
+    bound_target_path = (
+        rooted_tree_path_from_legal_address(op.target)
+        if statute_before is not None
+        else _legal_path_to_tree_path(op.target)
+    )
 
     landed_primary_path: TreePath | None
     if action_value in {"insert", "repeal", "replace", "text_replace"}:
         landed_primary_path = bound_target_path or None
     elif action_value == "renumber":
         landed_primary_path = (
-            _legal_path_to_tree_path(op.destination)
+            (
+                rooted_tree_path_from_legal_address(op.destination)
+                if statute_before is not None
+                else _legal_path_to_tree_path(op.destination)
+            )
             if op.destination is not None
             else None
         ) or None
@@ -1299,9 +1537,20 @@ def _synthesize_receipt(
     elif action_value == "insert":
         created_paths = (bound_target_path,) if bound_target_path else ()
     elif action_value == "repeal":
-        removed_paths = (bound_target_path,) if bound_target_path else ()
+        # WHOLE_ACT is represented by a synthetic forest subject in the
+        # address frame, but its landed footprint is the concrete body and
+        # supplements roots.  Recording only the synthetic subject loses the
+        # actual removed units (and cannot be resolved for hashing).
+        if statute_before is not None and str(op.target.special or "") == "whole_act":
+            removed_paths = changed
+        else:
+            removed_paths = (bound_target_path,) if bound_target_path else ()
     elif action_value == "renumber" and op.destination is not None:
-        destination_path = _legal_path_to_tree_path(op.destination)
+        destination_path = (
+            rooted_tree_path_from_legal_address(op.destination)
+            if statute_before is not None
+            else _legal_path_to_tree_path(op.destination)
+        )
         renumbered_paths = ((bound_target_path, destination_path),)
 
     migration_rule_ids: tuple[str, ...] = ()
@@ -1310,10 +1559,24 @@ def _synthesize_receipt(
 
     pre_hashes: dict[str, str] = {}
     post_hashes: dict[str, str] = {}
-    if landed_primary_path:
-        key = receipt_address_string(landed_primary_path)
-        before_node = _resolve_or_find(before_body, landed_primary_path)
-        after_node = _resolve_or_find(after_body, landed_primary_path)
+    hash_paths: TreePaths = (landed_primary_path,) if landed_primary_path else ()
+    if (
+        statute_before is not None
+        and str(op.target.special or "") == "whole_act"
+    ):
+        # Hash each concrete compartment root; the synthetic forest path has
+        # no IRNode to resolve and must not be the sole receipt evidence.
+        hash_paths = changed
+    for hash_path in hash_paths:
+        key = receipt_address_string(hash_path)
+        if statute_before is not None and statute_after is not None:
+            before_node = resolve_ir_statute_tree_path(statute_before, hash_path)
+            after_node = resolve_ir_statute_tree_path(statute_after, hash_path)
+        else:
+            if node_before is None or node_after is None:
+                raise TypeError("tree receipt states were not narrowed")
+            before_node = _resolve_or_find(node_before, hash_path)
+            after_node = _resolve_or_find(node_after, hash_path)
         pre_hashes[key] = (
             structural_subtree_hash(before_node) if before_node is not None else ""
         )

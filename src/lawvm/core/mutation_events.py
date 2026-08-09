@@ -30,12 +30,39 @@ class DeclaredMutationAllowance:
 
 
 @dataclass(frozen=True)
+class MutationEventCoordinate:
+    """Typed identity for one event path in a compartmentalized tree.
+
+    ``TreePath`` is intentionally label-only because it is the shared boundary
+    vocabulary. A replay event that fans out over duplicate labels therefore
+    needs this additive evidence carrier to retain the selected compartment and
+    sparse ordinal frame without smuggling ordinals into the path itself.
+    """
+
+    root: str | None
+    path: TreePath
+    ordinals: tuple[tuple[int, int], ...] = ()
+
+
+@dataclass(frozen=True)
 class MutationEvent:
     op_id: str
     source_statute: str
     action: str
     helper: str
     outcome: str
+    # Source-owned effective date carried through replay side-channel
+    # projection. Structural helpers do not interpret this value; lineage
+    # consumers may use it to order a typed MigrationEvent without reaching
+    # back to the LegalOperation that caused the write.
+    source_effective: str = ""
+    # Optional address-coordinate witnesses for the operation that produced
+    # the event. Mutation paths remain label paths on this jurisdiction-neutral
+    # carrier, so duplicate-label targets would otherwise lose their sparse
+    # ordinal frame at the replay-to-lineage seam. Frontends stamp these from
+    # typed target/destination addresses; they are evidence, not resolver input.
+    resolved_target_ordinals: tuple[tuple[int, int], ...] = ()
+    resolved_destination_ordinals: tuple[tuple[int, int], ...] = ()
     intrinsic_operation_id: str = ""
     operation_parse_witness: ParseWitness | None = None
     resolved_target_path: TreePath | None = None
@@ -45,6 +72,11 @@ class MutationEvent:
     created_paths: TreePaths = ()
     removed_paths: TreePaths = ()
     replaced_paths: TreePaths = ()
+    # Additive coordinate evidence for fan-out events whose label paths are not
+    # injective. Existing path lanes remain backward-compatible boundary
+    # projections; consumers needing exact duplicate identity use this typed
+    # carrier instead of re-deriving it from rendered text or iteration order.
+    replaced_coordinates: tuple[MutationEventCoordinate, ...] = ()
     renumbered_paths: RenumberedTreePaths = ()
     placeholder_created_paths: TreePaths = ()
     placeholder_consumed_paths: TreePaths = ()
@@ -110,6 +142,19 @@ def validate_mutation_event_paths(event: MutationEvent) -> tuple[str, ...]:
         issues.extend(validate_tree_path(path, field_name="mutation event removed_paths path"))
     for path in event.replaced_paths:
         issues.extend(validate_tree_path(path, field_name="mutation event replaced_paths path"))
+    for coordinate in event.replaced_coordinates:
+        if type(coordinate) is not MutationEventCoordinate:
+            issues.append(
+                "mutation event replaced_coordinates entry must be "
+                "MutationEventCoordinate"
+            )
+            continue
+        issues.extend(
+            validate_tree_path(
+                coordinate.path,
+                field_name="mutation event replaced_coordinates path",
+            )
+        )
     for path in event.placeholder_created_paths:
         issues.extend(validate_tree_path(path, field_name="mutation event placeholder_created_paths path"))
     for path in event.placeholder_consumed_paths:

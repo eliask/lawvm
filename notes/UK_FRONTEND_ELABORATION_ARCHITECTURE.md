@@ -2728,3 +2728,445 @@ pass through unchanged.  Order-paired parser regressions and the production
 effect compiler prove that both explicit source targets lower to two typed
 operations, closing the silent-drop/conservation defect without adding a new
 target inference.
+
+### v216 archive effect generations require a complete page certificate (2026-08-08)
+
+Archive-backed effect loading now treats page one’s nonnegative
+legislation:totalPages as a generation witness, not merely stale-page cleanup
+metadata.  The loader builds a typed page certificate before parsing: every
+declared page must have exactly one locator and a payload whose root is an
+effects feed; duplicate/invalid locators, missing payloads, conflicting page
+counts, and missing declared pages remain blocking source-pathology residuals.
+The complete page-one witness is retained for an explicit totalPages=0 empty
+generation, while stale numbered history beyond the declaration remains
+withheld under the existing nonblocking receipt.  A partial or uncertified
+archive generation therefore cannot leak its valid prefix into replay.
+Production regressions cover missing pages, duplicate page-one history, absent
+page counts, and the real ukpga/1961/33 page-33 gap.
+
+### v217 duplicate effect identities are adjudicated before lowering (2026-08-08)
+
+The effects parser now groups non-empty EffectId values within one parsed feed
+generation before any source selection or lowering. Semantically identical
+duplicates retain the first deterministic row and emit
+uk_effect_feed_duplicate_effect_id_deduplicated_recorded. Competing variants
+are all withheld under the blocking
+uk_effect_feed_duplicate_effect_id_conflict_rejected residual; unrelated effect
+ids remain available, so one ambiguous source identity cannot erase the whole
+feed. The semantic identity key excludes only the editorial Modified timestamp
+and retains action, target, source, extent, savings, and temporal witnesses.
+Synthetic identical/conflicting rows and the real asp/2002/13 duplicate
+variants exercise the production loader.
+
+### v218 substitution action families are not inferred from letter suffixes (2026-08-08)
+
+The letter-suffix payload normalizer no longer blanket-promotes a structural
+``REPLACE`` to ``INSERT`` merely because the target label is alphanumeric and
+the payload label matches.  Promotion now requires the typed source-anchor
+recognizer's scoped ``after … insert`` production, and the recognized anchor
+must equal the target's numeric-stem sibling.  A literal ``For … substitute—``
+therefore remains REPLACE; if the target is absent, replay's existing
+strict-visible recovery/manual frontier owns that uncertainty rather than a
+lowering heuristic inventing an action family.  Synthetic positive, mismatched
+anchor, and substitution-family negatives plus the real-shaped
+``ukpga/2006/52 s.132(1A)`` compiler regression cover the boundary.
+
+### v219 mixed effect-feed pages remain an acquisition frontier (2026-08-08)
+
+The read-only effect-feed acquisition classifier no longer treats any
+non-empty page as complete when another indexed page is absent, malformed, or
+an HTTP error.  Such a page set is classified as the typed
+``feed_partial`` frontier, with the successful page and every hard coverage
+defect retained in deterministic ``reasons`` and per-page diagnostics.  A
+well-formed empty sibling remains compatible with the existing pagination
+contract; it does not by itself turn a non-empty generation into a frontier.
+Synthetic production-path regressions cover missing payloads, parse failures,
+order independence, total enum reachability, and nonblocking diagnostic
+emission.  The current archive census has no mixed page set, so this closes a
+latent false-green class without claiming a corpus witness.
+
+### v220 source action inference requires a typed amendment instruction (2026-08-08)
+
+The missing-action lane no longer lets a raw ``repeal``/``replace``/``insert``
+substring or an unrelated ``from … to`` range select a replay action.  A single
+bounded source-action recognizer now owns explicit imperative/passive amendment
+productions (including plural and ``omitting`` forms), preserves the existing
+repeal/replace/insert family precedence for mixed instructions, and emits the
+blocking ``uk_effect_source_action_inference_unresolved_rejected`` residual when
+an action-like surface mention has no complete instruction.  Repeal-table
+inference additionally requires the extracted XML table shape and the existing
+repeal-table source witness; a title or contextual mention alone cannot self-
+declare a table.  Compound lettered text patches use the bounded section /
+subsection target bridge, preserving one typed text patch per source fragment.
+Synthetic contextual/negated/range negatives, explicit-formula witnesses,
+production compiler guard-liveness, and the full UK schedule/action shard
+exercise the boundary. The archived ``ukpga/1961/33`` feed-generation miss
+assertions are owned by the page-certificate frontier, not this parser change;
+when the typed incomplete-generation residual is present, the miss tool keeps
+those claims on the source-pathology frontier instead of pretending replay had
+a complete effect stream.
+
+### v221 explicit UK address roots survive canonicalization (2026-08-08)
+
+UK address canonicalization now preserves an explicit ``root`` selector even
+when the path is schedule-shaped or otherwise inconsistent.  Only a rootless
+legacy schedule receives the migration stamp ``root="supplements"``; an
+explicit ``body`` or unknown root is retained so the replay root firewall can
+reject it with ``root_path_mismatch_body_schedule`` or
+``root_unknown_for_uk_statute`` instead of silently rerouting to the schedule
+compartment.  The production replay regression canonicalizes an explicit body
+schedule target, proves the statute is unchanged, and asserts the typed
+root-mismatch adjudication; rootless schedules retain their existing
+supplements routing.
+
+### v222 target refinements preserve address-compartment and ordinal witnesses (2026-08-08)
+
+UK lowerers frequently refine a parsed target into a heading facet, a carried
+child text target, or an explicitly numbered schedule entry.  Those operations
+change only the facet/path shape; they must not erase the address's compartment
+root or duplicate-label ordinal witness.  The refinement paths now use typed
+`LegalAddress` replacement that preserves unchanged metadata, while a payload
+selector that changes the leaf kind deliberately drops only the old leaf's
+ordinal and retains ancestor witnesses.  Production heading compilation,
+source-carried child text, and numbered schedule-entry regressions cover the
+rooted/ordinal-preservation boundary; no fallback routing or new replay
+authority is introduced.
+
+### v224 recovery allowances are compartment-bound (2026-08-08)
+
+The UK seam's recovery validator now checks more than a catalogued rule id.  A
+declared recovery allowance must use the registered recovery kind and carry a
+rooted path whose compartment matches the operation target (with whole-act's
+explicit body/supplements union as the only broad case).  A valid rule cannot
+therefore be reused to authorize a supplement write from a body operation, and
+path-only or unregistered carriers remain rejected findings.  The guard-liveness
+test drives a wrong-root allowance through the full `IRStatute` apply seam and
+asserts both allowance rejection and the resulting boundary observation.
+
+### v223 rootless schedule targets are stamped before replay (2026-08-08)
+
+The UK replay waist now treats a schedule-shaped `LegalAddress` with no
+explicit root as a legacy surface carrier only.  It creates one typed
+`root="supplements"` operation before target validation, lookup, mutation,
+receipt, and event production; the original rootless address survives only as
+the source-facing normalization witness.  This prevents a later lookup from
+re-authorizing a raw path-kind sniff, and rooted recovery helpers carry the same
+compartment through their parent targets.  Production replay regressions prove
+the schedule mutates, body state stays unchanged, and mutation events/receipts
+use the supplements coordinate.
+
+### v225 derived UK targets retain the complete address carrier (2026-08-08)
+
+The secondary UK lowering/replay helpers now derive child, parent, table, and
+pseudo-parent targets with typed `LegalAddress` replacement. Path truncation
+filters ordinal coordinates to the surviving prefix; leaf replacement drops
+only the obsolete leaf witness; path extension carries ancestor witnesses. In
+all cases the explicit compartment root remains attached, so a derived target
+cannot silently fall back to body or lose duplicate-label disambiguation. The
+synthetic metadata suite covers definition-child, word-level child, sibling,
+table-marker, pseudo-parent, schedule-part, and schedule-table transformations,
+while existing schedule/table/definition production cases remain green. This
+is a bounded secondary-carrier closure; the ledger's full inventory remains
+open for constructors not yet audited.
+
+### v226 replay recovery diagnostics retain rooted lookup coordinates (2026-08-08)
+
+Replay's malformed-target and source-carried recovery helpers now derive every
+parent, grandparent, host, wrapper, and synthesized child lookup through one
+typed prefix carrier. The helper preserves the operation's explicit address
+root and trims only ordinal witnesses that point beyond the derived path. This
+keeps a recovery probe in the same compartment as the operation and prevents a
+duplicate-label witness from being discarded while the diagnostic is being
+constructed. The focused replay/write-receipt regressions remain green; the
+broader secondary `LegalAddress` constructor inventory is still tracked as an
+open totality item.
+
+### v227 replay and lowering refinements preserve address metadata (2026-08-08)
+
+The remaining high-traffic UK refiners now carry complete address metadata
+through invariant-scope lookup, replace/renumber recovery, source-text target
+rebound, insertion-anchor construction, metadata destination correction,
+enacted schedule-row refinement, and whole-Act snapshot emission. Leaf
+replacement filters obsolete leaf ordinals while preserving ancestor
+witnesses; schedule-derived evidence remains explicitly supplements-rooted.
+This closes several rootless side-channel paths without widening target scope;
+the constructor inventory remains a live audit until every remaining
+path-derived carrier is classified.
+
+### v228 lowered-witness sidecars preserve rooted addresses (2026-08-08)
+
+The JSON-safe UK lowered-witness carrier now persists both `root` and sparse
+duplicate-label `ordinals` alongside path and facet. Rehydration restores those
+typed fields; present malformed roots or ordinal entries produce the existing
+blocking typed-shape residual, while legacy sidecars that omit the optional
+fields remain readable with the historical defaults. This prevents evidence
+from changing target identity merely by crossing the persistence boundary.
+
+### v229 replay snapshot projections retain compartment roots (2026-08-08)
+
+UK timeline/snapshot evidence now roots physical leaf and top-level snapshot
+targets in the same compartment as the operation; schedule-shaped physical
+paths receive the typed supplements root when the legacy operation was
+rootless. This keeps a `lo_ops_out` projection from becoming a body lookup on a
+duplicate schedule/body label, without changing replay state or inventing a
+new target. A production snapshot witness pins the rooted target.
+
+### v230 source and table target refinements retain complete address metadata (2026-08-08)
+
+The remaining audited source/table refiners now derive letter-suffix anchors,
+pseudo-definition parents and children, mixed repeal-table parents and child
+targets, and fee-table child refinements through typed `LegalAddress`
+replacement. Prefix truncation keeps only ordinal witnesses for surviving
+coordinates; path extension carries the parent's compartment and ancestor
+witnesses. Existing heading/cross-heading expectations now assert the explicit
+supplements root in their emitted target/diagnostic projection. The focused
+schedule/replay family (606 tests) and metadata/write-receipt family (450
+tests) pass with targeted ruff and `ty`; the broader secondary constructor
+inventory remains open under the totality ledger.
+
+### v231 replay target reductions retain ordinal coordinate frames (2026-08-08)
+
+Schedule-parent retargets, inserted schedule-part payload normalization, table
+marker parent reductions, mixed repeal-table splits, table-cell text context,
+and source-carried structural sibling extensions now use typed address
+replacement rather than path-only reconstruction. A prefix reduction drops
+only the removed leaf's ordinal; a child extension keeps the existing root and
+all ancestor witnesses. The production schedule compiler (1,436 tests), replay
+and write-receipt shard (407 tests), and rooted/ordinal metadata suite (10
+tests) are green with targeted ruff and `ty`; the remaining constructor
+inventory is still tracked as an open totality item.
+
+### v232 replay recovery projections retain target compartments (2026-08-08)
+
+Root-scoped replay recovery now carries the target compartment into recursive
+descent, source-parent schedule-item, and ambiguous-candidate diagnostic
+addresses. The table ancestor-candidate lane likewise preserves the explicit
+root and surviving ordinal prefix instead of retrying a body-only candidate;
+nested-renumber child EID derivation carries the destination ordinal frame.
+These are evidence/projection fixes only: replay authority remains the typed
+operation and resolver. The focused target-resolution set (270 tests), full
+replay/write-receipt shard (407 tests), and metadata suite (12 tests) pass with
+targeted ruff and `ty`; the wider constructor inventory remains open.
+
+### v233 appropriate-place schedule claims emit rooted table targets (2026-08-08)
+
+The authored appropriate-place claim gate already owns a validated table-row
+container, but a `schedule-*` claim still emitted a rootless target and relied
+on replay's legacy schedule stamp. The gate now maps that typed container kind
+to `root="supplements"` at emission; body-section claims remain rootless body
+addresses. This moves the compartment proof to the claim/lowering waist while
+leaving unvalidated claims withheld. Appropriate-place claim/realization and
+source-adjudication tests (58 combined) plus targeted ruff and `ty` pass.
+
+### v234 schedule Group-note residuals retain their compartment root (2026-08-08)
+
+The typed parser for explicit `Schedule + Group + Note` references already
+preserves the modeled note carrier as a non-executable residual, but returned a
+rootless address while the general schedule parser stamped the supplements
+compartment. The parser now emits the typed `supplements` root without applying
+the executable schedule path canonicalizer, so `subparagraph` note carriers
+remain intact in rejection diagnostics and modeled-target projections. The
+direct parser and production `affected_provisions` path are covered, including
+the child-item and multi-child negative forms; the full UK schedule compiler
+(1,437 tests) and targeted ruff/`ty` pass.
+
+### v235 replay preparation preserves move-destination address aliases (2026-08-08)
+
+The UK replay-preparation alias seam normalized `point` to the executable
+`item` kind on operation targets, anchors, and renumber destinations, but left
+the neutral `move_destination` address-bearing rider untouched. Preparation now
+normalizes that carrier through the same typed alias path and retains its root
+and duplicate-label ordinal witnesses. A production prepare-path regression
+drives a rooted schedule move-destination carrier; the full replay/adjudication
+shard (393 tests) and targeted ruff/`ty` pass. No current UK source producer
+emits this rider, so this closes the carrier seam without widening replay.
+
+### v236 replay target lookup honors rooted ordinal coordinates (2026-08-08)
+
+UK replay target lookup now treats `LegalAddress.ordinals` as an executable
+coordinate frame instead of resolving every duplicate `(kind, label)` by the
+first candidate. The EID fast path is bypassed when an ordinal is present;
+schedule-root selection admits the requested duplicate schedule label; direct
+child and named recovery candidates select the requested sibling occurrence;
+and the target-lookup cache key includes both the explicit compartment root and
+ordinal frame. Out-of-range ordinals remain unresolved rather than falling back
+to a different sibling. Production-path regressions replace the second of
+duplicate body sections and resolve the second of duplicate schedules through
+both rooted and legacy rootless carriers; the full replay/adjudication shard
+(395 tests), full schedule compiler (1,437 tests), and targeted ruff/`ty` pass.
+
+### v237 conserved replay partitions duplicate operation ids positionally (2026-08-08)
+
+The UK conserved replay wrapper previously counted landed writes by `op_id` and
+then assigned that budget back to input order. Because UK lowering legitimately
+reuses an id for sibling legs, a prepare-filtered leg could be reported as
+accepted while a later landed leg received the rejection witness. Preparation
+now carries original input positions through alias normalization and ordering;
+the seam emits one landed boolean per preparation-accepted position; and the
+conserved `FilterResult` joins those positions directly. Duplicate ids remain
+allowed, but no longer act as identity. A production same-id malformed-then-
+landed witness pins the rejected target-carrier receipt and the landed
+replacement; the UK replay/adjudication/apply/receipt/guard set (422 tests),
+full schedule compiler (1,437 tests), and targeted ruff/`ty` pass.
+
+### v238 structured-tail replay consumes typed source evidence (2026-08-08)
+
+Structured-tail child replacement lowering now carries a validated typed
+selector witness (`trim_selector`, quoted source anchor, and range mode) in
+the UK lowered-operation sidecar. Replay requires that carrier together with
+the registered lowering rule and no longer re-parses `OperationSource.raw_text`
+or an extraction witness to decide how to trim a parent. Missing or malformed
+selectors remain blocking lowering residuals; raw-only operations therefore
+cannot silently acquire the parent-tail mutation. Production-shaped replay,
+raw-only negative, sidecar projection, malformed-carrier, and compiler
+regressions pass; the UK replay/adjudication/source/write-receipt set (788
+tests), full schedule compiler (1,437 tests), and targeted ruff/`ty` pass. The
+broader UK audit still tracks other replay recovery helpers for the same
+typed-waist/reach-back property.
+
+### v239 RENUMBER destination roots are compartment-consistent (2026-08-08)
+
+UK RENUMBER replay now canonicalizes the source and destination addresses and
+rejects a destination whose compartment differs from the source before any
+descendant, sibling, promotion, or nested-split shape can run. A destination
+root is not a relocation permission; cross-compartment identity changes need a
+typed MOVE/migration lane. The new source-shape residual preserves both roots
+and the exact destination witness, while same-compartment rootless legacy
+addresses retain their existing body/supplements normalization. The production
+cross-root relabel reproduction, replay ownership/catalog checks, full replay
+shard (398 tests), schedule compiler (1,438 tests), write-receipt/apply/guard
+set (26 tests), and targeted ruff/`ty` pass.
+
+### v240 unsupported MOVE operations remain conserved (2026-08-08)
+
+The neutral `StructuralAction.MOVE` member can now cross the UK replay waist
+without an unhandled enum exception. Because UK has no typed relocation or
+migration lowerer yet, dispatch emits the existing strict-blocking
+`uk_replay_unsupported_action` finding with the explicit
+`uk_move_relocation_unlowered` reason, keeps the destination witness in the
+receipt, and leaves the statute state unchanged. The conserved wrapper places
+the op in the rejected lane rather than dropping it or pretending a relabel is
+a move. Production unsupported-MOVE replay, full replay shard (399 tests),
+schedule compiler (1,438 tests), replay-conservation/guard/write-receipt set
+(35 tests, one expected skip), and targeted ruff/`ty` pass. A future MOVE
+implementation must add typed migration/lineage evidence before enabling
+replay.
+
+### v241 migration events retain rooted statute compartments (2026-08-08)
+
+UK replay mutation paths carry an evidence-only `lawvm_root/body` or
+`lawvm_root/supplements` prefix, but migration-event projection previously
+treated that prefix as an ordinary path segment. The resulting
+`LegalAddress` was rootless and made body/supplement lineage events
+compartment-ambiguous; move-versus-renumber classification could also ignore a
+cross-root parent difference. The migration emitter now decodes the rooted
+prefix into `LegalAddress.root` and compares root plus parent path when
+classifying a pair. Synthetic rooted-path and production body-RENUMBER
+regressions pass, along with the replay/migration/lineage set (422 tests), full
+schedule compiler (1,438 tests), replay-conservation/write-receipt set (34
+passed, one expected skip), and targeted ruff/`ty`. `MutationEvent` still has
+no ordinal carrier, so duplicate-label ordinal preservation remains an open
+follow-up rather than an inferred migration fact.
+
+### v242 migration events retain source effective dates (2026-08-08)
+
+UK structural mutation events previously had no typed carrier for the source
+operation's effective date, so the migration projection emitted a blank
+``MigrationEvent.effective`` and lineage consumers could not order a move or
+renumber in its legal-time wave without reaching back to the operation. The
+shared ``MutationEvent`` now carries ``source_effective``; UK replay stamps it
+at the same root-projection seam that owns the mutation paths, and the
+migration emitter forwards it as typed evidence. Synthetic legacy events still
+remain valid with an empty date. Effective-date projection, production replay
+wiring, replay/adjudication (427 tests), schedule compiler (1,438 tests),
+conservation/write-receipt (34 passed, one expected skip), and targeted
+ruff/``ty`` regressions pass. Ordinal coordinates remain unavailable on the
+structural event carrier and are not inferred here.
+
+### v243 miss reports conserve incomplete effect-feed frontiers (2026-08-08)
+
+The two live ``ukpga/1961/33`` ``uk-misses`` assertions previously treated the
+certified missing page 33 as a replay regression, even though acquisition had
+correctly withheld the incomplete effect generation. The tests now inspect the
+typed ``blocking_rejection_rule_counts`` surface and skip only when
+``uk_effect_feed_generation_incomplete_rejected`` is present; complete feeds
+still execute the original 6A–6E and 17(1B)/(1C) coverage assertions. The
+generation-certificate tests remain the owner of the missing-page witness.
+The full UK shard is now 5,454 passed and 16 skipped, with no failures; targeted
+ruff/``ty`` pass.
+
+### v244 migration events retain duplicate-label ordinal frames (2026-08-08)
+
+UK mutation-event paths are intentionally label paths, but lineage still needs
+to distinguish a second same-labelled provision from the first. A duplicate
+section RENUMBER previously replayed the right node while projecting both
+addresses as ordinal-free ``LegalAddress`` values, losing the identity witness
+at the replay-to-lineage waist. The shared ``MutationEvent`` carrier now
+transports the typed target and destination sparse ordinal frames; UK stamps
+them at the same root/effective-date projection seam, and the migration
+emitter filters coordinates against each physical path before constructing its
+typed addresses. No raw tree scan or source reach-back is used, and legacy
+events without the carrier remain valid. The production duplicate-section
+RENUMBER regression, replay/migration/lineage set (428 tests),
+replay/adjudication/apply set (409 tests), core mutation-event set (24 tests),
+and targeted ruff/``ty`` pass. The remaining address-constructor inventory is
+still tracked under UK-TOT-001.
+
+### v245 standalone Pblock cross-heading inserts keep a typed anchor (2026-08-08)
+
+Standalone UK ``Pblock`` cross-heading payloads previously lowered to the
+empty ``crossheading:`` target. Replay correctly rejected that unlabelled
+carrier, so the source heading disappeared; combined section lists could also
+lose the heading while their ordinary section inserts survived. Lowering now
+requires the effect feed's named section/article placement anchor, preserves
+its body/supplements root, and carries the registered structural-insert rule,
+placement mode, target kind/label, and stable identity in the payload wrapper.
+When several section/article targets are named, the first numbered Pblock
+child is used only as a source-owned witness when it matches exactly one target;
+an absent or non-unique match remains a typed residual. Paragraph-only combined
+targets are not widened into a heading insertion. Production body/schedule
+duplicate-label replay, combined-list, and unmatched-witness negatives pass;
+the heading-facet set is 19 tests, the focused schedule heading/cross-heading
+set is 80 tests, the full schedule compiler is 1,438 tests, and targeted
+ruff/``ty`` pass. The serial full UK shard reaches 5,458 passed and 16
+skipped; the parallel xdist attempt had archive/SQLite setup failures, so the
+serial result is the authoritative gate for this checkpoint.
+
+### v246 direct UK whole-act no-ops conserve identity and side channels (2026-08-08)
+
+The apply seam already normalized an equal whole-act repeal back to the exact
+prior ``IRStatute`` and retracted its event/receipt/snapshot side channels, but
+direct ``UKReplayExecutor.apply_op`` callers could still rebuild an already
+empty forest and emit ``whole_act_repealed``. The executor now proves the
+forest has at least one body child or supplement before entering the copy-on-
+write repeal branch; an empty forest returns with exact identity and no
+mutation event or receipt. The direct executor witness and existing conserved
+whole-act/no-op tests pass (21 focused tests), with targeted ruff/``ty`` clean.
+
+### v247 direct UK equal-diff transitions retract every side channel (2026-08-08)
+
+The direct executor's whole-act guard exposed the same contract gap for
+byte-identical section ``REPLACE`` and other copy-on-write helpers: a fresh
+equal statute could carry ``replaced_node``/text events or stale indexes even
+though the apply seam later derived ``applied=False``. Direct ``apply_op`` now
+derives the full-statute diff itself and restores the prior identity plus all
+per-op event, receipt, snapshot, recovery, invariant, serial, and lookup-cache
+state on an empty diff. Landed transitions keep their existing side channels.
+The direct no-op/root/receipt set is 38 tests, the replay/migration/lineage set
+is 428 tests, and targeted ruff/``ty`` pass.
+
+### v248 generic appropriate-place claims stay evidence-only without a replay carrier (2026-08-08)
+
+The generic ``appropriate_place`` claim gate previously emitted a
+``list/<eid>/entry/<label>`` address with an ``ITEM`` payload whenever a claim
+was marked validated. The UK IR vocabulary has no ``list``/``entry`` node kinds
+and the replay waist has no selector for that shape; a production compile →
+replay probe therefore produced the blocking
+``uk_replay_missing_root_parent_shape_gap`` residual instead of applying the
+claim. The gate now admits only the typed ``table_row`` carrier, which is owned
+by the production table-row insertion path. Generic list/entry claims remain
+validated placement evidence but emit the named
+``uk_appropriate_place_insert_withheld_unsupported_container`` residual and no
+operation. This preserves the manual frontier until a local-list target and
+payload selector are added together. The claim/realization/replay-gate set
+passes 47 tests, including a compile → replay guard-liveness witness.

@@ -164,6 +164,21 @@ def operation_storage_boundary_prefixes(
 
     target_path = tree_path_from_legal_address(op.target)
     if str(op.target.special or "") == "whole_act":
+        # A full-statute audit projects WHOLE_ACT onto the two physical
+        # compartments before calling this helper.  The synthetic ``forest``
+        # identity is useful as a receipt subject, but an empty prefix here
+        # would authorize every coordinate, including statute metadata fields.
+        # Keep the historical root-wide allowance for a single IRNode tree;
+        # recognize the rooted projection explicitly so only body and
+        # supplements are covered.
+        if target_path == (("lawvm_root", "forest"),):
+            return dedupe_tree_paths(
+                (
+                    (("lawvm_root", "body"),),
+                    (("lawvm_root", "supplements"),),
+                    *declared_extra_prefixes,
+                )
+            )
         return dedupe_tree_paths(((), *declared_extra_prefixes))
 
     action = op.action

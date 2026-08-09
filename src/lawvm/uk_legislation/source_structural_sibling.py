@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dc_replace
 import re
 from lxml import etree as ET
 from typing import Any, Optional
@@ -111,7 +111,16 @@ def _structural_sibling_insert_from_source(
         if len(target.path) < 2 or not target_leaf_kind:
             return None
         target_mode = "inserted_child"
-        child_parent = LegalAddress(path=target.path[:-1], root=target.root)
+        child_parent = dc_replace(
+            target,
+            path=target.path[:-1],
+            special=None,
+            ordinals=tuple(
+                (index, ordinal)
+                for index, ordinal in target.ordinals
+                if index < len(target.path) - 1
+            ),
+        )
     child_kind = _child_kind_for_structural_sibling_insert(
         target=child_parent,
         source_kind=match.group("source_kind"),
@@ -128,7 +137,13 @@ def _structural_sibling_insert_from_source(
     new_target = (
         canonicalize_uk_address(target)
         if target_mode == "inserted_child"
-        else canonicalize_uk_address(LegalAddress(path=(*target.path, (child_kind, inserted_label))))
+        else canonicalize_uk_address(
+            dc_replace(
+                target,
+                path=(*target.path, (child_kind, inserted_label)),
+                special=None,
+            )
+        )
     )
     return {
         "anchor_label": anchor_label,
@@ -171,14 +186,16 @@ def lower_source_structural_sibling_insert(
         canonicalize_uk_address(target)
         if detail["target_mode"] == "inserted_child"
         else canonicalize_uk_address(
-            LegalAddress(
+            dc_replace(
+                target,
                 path=(
                     *target.path,
                     (
                         detail["child_kind"],
                         detail["inserted_label"],
                     ),
-                )
+                ),
+                special=None,
             )
         )
     )

@@ -151,8 +151,11 @@ def uk_is_schedule_address(addr: LegalAddress) -> bool:
     path element.
     """
 
-    if addr.root == UK_SUPPLEMENTS_ROOT:
-        return True
+    if addr.root is not None:
+        # An explicit compartment selector owns routing.  A legacy path-kind
+        # sniff may fill an omitted root, but it must never override an
+        # explicit body, annex, or other frontend-local root.
+        return addr.root == UK_SUPPLEMENTS_ROOT
     return bool(addr.path) and addr.path[0][0] == "schedule"
 
 
@@ -757,13 +760,25 @@ def canonicalize_uk_address(addr: LegalAddress) -> LegalAddress:
     if not path:
         return addr
     is_schedule = uk_addr_container(addr) == "schedule"
-    # Stamp the schedules-compartment root selector on schedule addresses so the
-    # schedule lane is driven by the typed ``root`` (§5.3 / §7 delta #6), not a
-    # path-shape sniff. Body addresses keep ``root=None``. ``root`` participates
-    # in equality/hash but never appears in the UK replay *product* (the
-    # materialized statute IR) — it is an internal dispatch selector — so this is
-    # byte-identical to the pre-migration schedule address for replay output.
-    target_root = UK_SUPPLEMENTS_ROOT if is_schedule else None
+    # Stamp the schedules-compartment root selector on rootless schedule
+    # addresses so the schedule lane is driven by the typed ``root`` (§5.3 /
+    # §7 delta #6), not a path-shape sniff. An explicit root is authoritative;
+    # preserve it even when its path is inconsistent so the replay root guard
+    # can reject the address rather than silently rerouting it. Body addresses
+    # keep ``root=None``. ``root`` participates in equality/hash but never
+    # appears in the UK replay *product* (the materialized statute IR) — it is
+    # an internal dispatch selector — so this is byte-identical to the
+    # pre-migration schedule address for replay output.
+    # An explicit root is authoritative.  Only a rootless legacy schedule
+    # address receives the supplements stamp; never erase ``body`` or an
+    # unknown/foreign root merely because its path begins with ``schedule``.
+    target_root = (
+        addr.root
+        if addr.root is not None
+        else UK_SUPPLEMENTS_ROOT
+        if is_schedule
+        else None
+    )
     normalized: list[tuple[str, str]] = []
     if is_schedule:
         schedule_depth = 0

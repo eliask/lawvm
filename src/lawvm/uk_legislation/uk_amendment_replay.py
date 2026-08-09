@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import contextvars
 import hashlib
+import inspect
 import os
 from dataclasses import dataclass, replace as _dc_replace
 from enum import Enum
@@ -44,6 +45,10 @@ from lawvm.core.provenance import MigrationEvent, SourceAnchor, unique_byte_run_
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.uk_grafter import _LEG_NS as _LEG_NS
+
+UK_MANUAL_CLAIM_BOUND_EFFECT_MISSING_RULE_ID = (
+    "uk_manual_claim_bound_effect_missing_rejected"
+)
 from lawvm.uk_legislation.effects import (
     UKEffectRecord,
     get_affecting_act_enacted_xml_from_archive,
@@ -496,6 +501,11 @@ def _unique_byte_run_body_records(
             seen.add(text)
             continue
         if clause_haystack and text not in clause_haystack:
+            # Keep non-candidate bodies in the dedup set as well.  Structured
+            # amendment XML often repeats the same wrapper text; rechecking
+            # the long clause haystack for every occurrence is pure work and
+            # does not alter the candidate set.
+            seen.add(text)
             continue
         seen.add(text)
         candidates.append(text)
@@ -746,14 +756,54 @@ class UKReplayPipeline:
         # ── Load effects ────────────────────────────────────────────────────
         if preloaded_effects is not None:
             effects = list(preloaded_effects)
-        elif effect_feed_parse_rejections_out is None:
-            effects = load_effects_for_statute_from_archive(affected_act_id, archive)
         else:
-            effects = load_effects_for_statute_from_archive(
-                affected_act_id,
-                archive,
-                parse_rejections_out=effect_feed_parse_rejections_out,
-            )
+            # Keep acquisition residuals visible on the ordinary evidence
+            # path even when callers do not request the dedicated feed sink.
+            # Without this bridge, an incomplete or ambiguous archive feed
+            # returned ``[]`` and left ``effect_diagnostics_out`` empty: the
+            # statute then looked like a clean no-op rather than a blocked
+            # source generation. An explicitly supplied feed sink remains
+            # authoritative and is not duplicated into the general diagnostics
+            # stream, preserving the existing split for tooling callers.
+            feed_parse_sink = effect_feed_parse_rejections_out
+            bridge_feed_parse_rejections: Optional[list[dict[str, Any]]] = None
+            if feed_parse_sink is None and effect_diagnostics_out is not None:
+                bridge_feed_parse_rejections = []
+                feed_parse_sink = bridge_feed_parse_rejections
+            if feed_parse_sink is None:
+                # Preserve the narrow legacy call shape for lightweight test
+                # doubles and callers that intentionally request no evidence
+                # sink at all.
+                effects = load_effects_for_statute_from_archive(affected_act_id, archive)
+            else:
+                # A few embedders replace the loader with a two-argument
+                # adapter. Keep that explicit compatibility seam typed and
+                # avoid passing a keyword the adapter does not own; the real
+                # archive loader accepts the sink and therefore receives the
+                # bridge above.
+                loader_parameters = inspect.signature(
+                    load_effects_for_statute_from_archive
+                ).parameters
+                accepts_parse_sink = (
+                    "parse_rejections_out" in loader_parameters
+                    or any(
+                        parameter.kind is inspect.Parameter.VAR_KEYWORD
+                        for parameter in loader_parameters.values()
+                    )
+                )
+                if accepts_parse_sink:
+                    effects = load_effects_for_statute_from_archive(
+                        affected_act_id,
+                        archive,
+                        parse_rejections_out=feed_parse_sink,
+                    )
+                else:
+                    effects = load_effects_for_statute_from_archive(
+                        affected_act_id,
+                        archive,
+                    )
+            if bridge_feed_parse_rejections and effect_diagnostics_out is not None:
+                effect_diagnostics_out.extend(bridge_feed_parse_rejections)
         _mark_compile_phase("compile_load_effects")
 
         # §historical_source_chain: the effects feed can omit the original act
@@ -983,6 +1033,46 @@ class UKReplayPipeline:
             text = _extracted_tag_and_text(selection.extracted_el).text
             return text or None
 
+        def _append_bound_effect_missing_claim_rejection(
+            *,
+            claim_kind: str,
+            claim_id: str,
+            effect_id: str,
+        ) -> None:
+            """Keep an authored claim visible when its effect row is absent.
+
+            Claim validators intentionally support schema-only unit tests with
+            ``effect=None``.  The production promotion seam is stricter: a
+            persisted claim may not acquire a finding without an exact effect
+            subject in this statute's loaded feed.  Treat a missing row as an
+            evidence-plane residual instead of allowing the validator's
+            schema-only success to create a claim index that can never emit.
+            """
+
+            if effect_diagnostics_out is None:
+                return
+            effect_diagnostics_out.append(
+                {
+                    "rule_id": UK_MANUAL_CLAIM_BOUND_EFFECT_MISSING_RULE_ID,
+                    "family": "manual_claim_binding",
+                    "phase": "claim_validation",
+                    "owner_phase": "effect_metadata_frontend",
+                    "blocking": True,
+                    "strict_disposition": "block",
+                    "quirks_disposition": "record",
+                    "reason_code": "bound_effect_missing_from_effect_feed",
+                    "reason": (
+                        "The authored manual claim names an effect id that is not "
+                        "present in the loaded effects feed; the claim is withheld "
+                        "until an exact source-effect witness is available."
+                    ),
+                    "claim_kind": claim_kind,
+                    "claim_id": claim_id,
+                    "effect_id": effect_id,
+                    "affected_statute_id": affected_act_id,
+                }
+            )
+
         # §contingent_commencement: build an index of VALIDATED claims by bound
         # effect_id. This is opt-in: with no claims authored the index is empty
         # and the PIT filter below is byte-unchanged. Each claim is validated
@@ -997,6 +1087,13 @@ class UKReplayPipeline:
                 if claim.statute_id and claim.statute_id != affected_act_id:
                     continue
                 bound_effect = effect_by_id.get(str(claim.effect_id))
+                if bound_effect is None:
+                    _append_bound_effect_missing_claim_rejection(
+                        claim_kind="contingent_commencement",
+                        claim_id=str(claim.claim_id),
+                        effect_id=str(claim.effect_id),
+                    )
+                    continue
                 validation = validate_contingent_commencement_claim(
                     claim,
                     effect=bound_effect,
@@ -1015,9 +1112,11 @@ class UKReplayPipeline:
         # loop below is byte-unchanged — the appropriate-place insert stays on the
         # manual frontier exactly as today. Each claim is validated against the
         # bound effect (source-snippet binding + anchor-free check) before it can
-        # emit; an unvalidated/mismatched claim never reaches the gate. The target
-        # list (and thus position-consistency against the live siblings) is checked
-        # at emission time inside the loop, where the source element is available.
+        # emit; an unvalidated/mismatched claim never reaches the gate. The final
+        # gate also withholds validated generic list/entry claims until a typed
+        # local-list replay carrier exists. The target list (and thus
+        # position-consistency against the live siblings) is checked at
+        # validation time once an authored claim supplies it.
         validated_appropriate_place_claims: dict[str, AppropriatePlaceInsertClaim] = {}
         if appropriate_place_claims:
             effect_by_id_ap = {
@@ -1027,6 +1126,13 @@ class UKReplayPipeline:
                 if ap_claim.statute_id and ap_claim.statute_id != affected_act_id:
                     continue
                 bound_effect = effect_by_id_ap.get(str(ap_claim.effect_id))
+                if bound_effect is None:
+                    _append_bound_effect_missing_claim_rejection(
+                        claim_kind="appropriate_place_insert",
+                        claim_id=str(ap_claim.claim_id),
+                        effect_id=str(ap_claim.effect_id),
+                    )
+                    continue
                 ap_validation = validate_appropriate_place_claim(
                     ap_claim,
                     effect=bound_effect,
@@ -1058,6 +1164,13 @@ class UKReplayPipeline:
                 if dx_claim.statute_id and dx_claim.statute_id != affected_act_id:
                     continue
                 bound_effect = effect_by_id_dx.get(str(dx_claim.effect_id))
+                if bound_effect is None:
+                    _append_bound_effect_missing_claim_rejection(
+                        claim_kind="deixis_in_application",
+                        claim_id=str(dx_claim.claim_id),
+                        effect_id=str(dx_claim.effect_id),
+                    )
+                    continue
                 dx_validation = validate_deixis_in_application_claim(
                     dx_claim,
                     effect=bound_effect,
@@ -1088,6 +1201,13 @@ class UKReplayPipeline:
                 if sv_claim.statute_id and sv_claim.statute_id != affected_act_id:
                     continue
                 bound_effect = effect_by_id_sv.get(str(sv_claim.effect_id))
+                if bound_effect is None:
+                    _append_bound_effect_missing_claim_rejection(
+                        claim_kind="savings_scoped_omission",
+                        claim_id=str(sv_claim.claim_id),
+                        effect_id=str(sv_claim.effect_id),
+                    )
+                    continue
                 sv_validation = validate_savings_scoped_omission_claim(
                     sv_claim,
                     effect=bound_effect,
@@ -1115,6 +1235,13 @@ class UKReplayPipeline:
                 if rng_claim.statute_id and rng_claim.statute_id != affected_act_id:
                     continue
                 bound_effect = effect_by_id_rng.get(str(rng_claim.effect_id))
+                if bound_effect is None:
+                    _append_bound_effect_missing_claim_rejection(
+                        claim_kind="range_to_container",
+                        claim_id=str(rng_claim.claim_id),
+                        effect_id=str(rng_claim.effect_id),
+                    )
+                    continue
                 rng_validation = validate_range_to_container_claim(
                     rng_claim,
                     effect=bound_effect,
@@ -1144,6 +1271,13 @@ class UKReplayPipeline:
                 if ao_claim.statute_id and ao_claim.statute_id != affected_act_id:
                     continue
                 bound_effect = effect_by_id_ao.get(str(ao_claim.effect_id))
+                if bound_effect is None:
+                    _append_bound_effect_missing_claim_rejection(
+                        claim_kind="application_overlay",
+                        claim_id=str(ao_claim.claim_id),
+                        effect_id=str(ao_claim.effect_id),
+                    )
+                    continue
                 ao_validation = validate_application_overlay_claim(
                     ao_claim,
                     effect=bound_effect,
@@ -1176,6 +1310,13 @@ class UKReplayPipeline:
                 if sfr_claim.statute_id and sfr_claim.statute_id != affected_act_id:
                     continue
                 bound_effect = effect_by_id_sfr.get(str(sfr_claim.effect_id))
+                if bound_effect is None:
+                    _append_bound_effect_missing_claim_rejection(
+                        claim_kind="source_feed_target_reconciliation",
+                        claim_id=str(sfr_claim.claim_id),
+                        effect_id=str(sfr_claim.effect_id),
+                    )
+                    continue
                 sfr_validation = validate_source_feed_reconciliation_claim(
                     sfr_claim,
                     effect=bound_effect,

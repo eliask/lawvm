@@ -83,6 +83,9 @@ the architecture, keep it explanatory.
   and the hardest next boundary for every frontend/domain
 - [UK_FRONTEND_ELABORATION_ARCHITECTURE.md](UK_FRONTEND_ELABORATION_ARCHITECTURE.md)
 - [UK_REPLAY_REGIME_CONTRACT.md](UK_REPLAY_REGIME_CONTRACT.md)
+- [UK_TOTALITY_REVIEW_LEDGER.md](UK_TOTALITY_REVIEW_LEDGER.md) — descriptive,
+  living UK review/evidence account: ranked invariant and coverage findings,
+  cohesive closure commits, verification, and manual/oracle frontiers
 - [OPEN_LAW_FRONTEND_SPEC.md](OPEN_LAW_FRONTEND_SPEC.md)
 
 ## Evidence and Verification

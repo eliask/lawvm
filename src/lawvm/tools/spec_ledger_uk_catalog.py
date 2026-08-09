@@ -55,6 +55,20 @@ _UK_DYNAMIC_RULE_ID_SUFFIXES: Tuple[str, ...] = (
 
 
 _UK_RULE_SPECS: Dict[str, str] = {
+    "uk_transition_graph_enactment_date_unavailable":
+        "A UK transition-graph bundle without one unique valid enacted XML date records a source-pathology residual and withholds the commencement axis instead of deriving a date from the statute id.",
+    "uk_transition_graph_undated_operation_withheld":
+        "UK operations without a resolved effective date remain conserved in the transition-graph bundle but are withheld from point-in-time materialization rather than assigned to every date.",
+    "uk_effect_feed_generation_page_count_missing_rejected":
+        "An archived UK effect feed page set without a page-one nonnegative totalPages witness is withheld because completeness cannot be proved.",
+    "uk_effect_feed_generation_ambiguous_rejected":
+        "An archived UK effect feed page set with ambiguous, duplicate, or unparseable page locators is withheld rather than choosing a page history by iteration order.",
+    "uk_effect_feed_generation_incomplete_rejected":
+        "An archived UK effect feed page set is withheld when any page declared by page one is absent, payload-missing, malformed, or carries a conflicting page-count witness.",
+    "uk_effect_feed_duplicate_effect_id_deduplicated_recorded":
+        "Semantically identical duplicate effect rows retain one deterministic source row and emit a nonblocking dedup receipt before lowering.",
+    "uk_effect_feed_duplicate_effect_id_conflict_rejected":
+        "Competing rows sharing one effect id are withheld with a blocking ambiguity receipt until an explicit source precedence rule exists.",
     "uk_effect_crossheading_structural_insert_before_target":
         "An explicit 'immediately before section/article X insert — Y' instruction creates one typed cross-heading sibling immediately before the uniquely resolved named target; the target's identity and subtree remain unchanged, and the source anchor is retained as evidence.",
     "uk_replay_crossheading_structural_wrapper_parent_recovered":
@@ -112,6 +126,10 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "'for \"X\" substitute \"Y\"' replaces the quoted text X with Y at the target.",
     "uk_effect_passive_quoted_substitution_text_patch":
         "'\"X\" is substituted by \"Y\"' (passive voice) replaces quoted X with Y at the target.",
+    "uk_effect_is_replaced_with_substitution_text_patch":
+        "A generic 'the words X are replaced with Y' instruction rewrites X to Y at the target.",
+    "uk_effect_reversed_order_substitution_text_patch":
+        "A reversed-order 'substitute X for Y' instruction replaces quoted Y with X at the target.",
     "uk_effect_unquoted_anchor_quoted_substitution_text_patch":
         "A substitution anchored on an unquoted phrase replaces the quoted payload at that anchor.",
     "uk_effect_words_before_quoted_anchor_substitution_text_patch":
@@ -446,6 +464,10 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "Schedule definition-list items lowered as schedule_entry children of a subparagraph "
         "are promoted to paragraph siblings under the enclosing paragraph to match canonical "
         "nesting.",
+    "uk_effect_schedule_direct_p_entry_promoted_to_paragraph":
+        "A whole-schedule payload whose source-owned direct P prose was lowered as a schedule_entry "
+        "promotes that entry to an unlabelled paragraph, while leaving non-P list entries untouched "
+        "so the schedule root satisfies canonical nesting.",
 
     # -- Repeal-table feeds (Schedule of repeals; OPC §6.1) ---------------------
     "uk_effect_repeal_table_structural_repeal":
@@ -642,12 +664,24 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A replay target absent at the addressed level is resolved by recursive descent into descendants.",
     "uk_replay_target_physical_path_bound":
         "An explicitly resolved UK target is bound to its unique enacted physical wrapper path for mutation-boundary accounting; the binding remains a strict-mode recovery witness, not a silent target widening.",
+    "uk_replay_schedule_root_stamped":
+        "A legacy rootless schedule-shaped address is stamped with the typed supplements compartment before replay lookup; the surface path alone does not authorize routing.",
+    "uk_replay_top_level_schedule_insert_recovered":
+        "A top-level schedule insertion is recovered into the supplements root only when the typed payload is a schedule node.",
+    "uk_replay_insertion_anchor_root_mismatch":
+        "An insertion anchor EID resolved outside the operation's explicit UK compartment root is ignored and recorded so a side-channel anchor cannot reroute the insertion across the body/supplements forest.",
+    "uk_replay_body_root_fallback_insert_resolved":
+        "A missing parent insertion is recovered at the explicitly selected body or supplements root and retained as a boundary witness.",
+    "uk_replay_source_parent_flattened_child_range_recovered":
+        "A source-parent flattened child-range replacement is retained as an explicit replay recovery finding.",
     "uk_replay_physical_snapshot_path_bound":
         "When a replay-owned mutation path proves one physical wrapper/leaf for a source-named target, the ops-first timeline snapshot follows that path; ambiguous paths remain unresolved and never choose by iteration order.",
     "uk_replay_target_ambiguous_recursive_descent":
         "A recursive-descent target resolution that finds multiple candidates is reported ambiguous, not chosen.",
     "uk_replay_descendant_renumber_provision":
         "A renumber of a provision cascades to renumber its descendant labels accordingly.",
+    "uk_replay_renumber_root_mismatch":
+        "A UK RENUMBER whose source and destination compartments differ is withheld; cross-compartment relocation requires an explicit migration operation.",
     "uk_replay_replace_materialized_as_insert_for_missing_leaf":
         "A replace whose target leaf is missing is materialized as an insert of the replacement leaf.",
     "uk_replay_schedule_entry_repeal_granularity_blocked":
@@ -812,6 +846,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A validated appropriate-place insert claim emits the INSERT operation at the claimed preceding/following sibling or alphabetical-order slot.",
     "uk_appropriate_place_insert_withheld_unvalidated":
         "An appropriate-place insert claim is unvalidated, so the insert is withheld and the effect stays on the manual frontier.",
+    "uk_appropriate_place_insert_withheld_unsupported_container":
+        "An appropriate-place claim is validated as editorial evidence but withheld because its generic list/entry container has no typed UK replay carrier yet.",
     "uk_manual_frontier_table_appropriate_place_candidate":
         "An 'in the appropriate place' insert into a table needing manual placement judgement.",
     "uk_manual_frontier_repeal_table_candidate":
@@ -1053,6 +1089,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A validated application-overlay claim emits a non-replayable typed finding recording the scoped application/modification reading (target, overlay kind, scope predicate, temporal window, applying instrument), leaving the affected base text intact (the application dimension is an overlay relation, not a coordinate; the safe under-application default).",
     "uk_application_overlay_finding_withheld_unvalidated":
         "An unvalidated application-overlay claim withholds its recorded-overlay finding, so the application/modification effect stays on the manual frontier byte-unchanged.",
+    "uk_manual_claim_bound_effect_missing_rejected":
+        "An authored UK manual claim names an effect id absent from the loaded statute feed; production claim promotion is withheld and the missing source-effect binding remains a typed blocking residual.",
 
     # -- Nonstructural series admission / schedule words-before-table -----------
     "uk_effect_nonstructural_substituted_series_all_inserts_admitted":
@@ -1361,6 +1399,8 @@ _UK_RULE_SPECS.update(
             "A source-owned 'this Act' table-row alias resolves only when it matches the typed affecting and affected titles and the exact live table carrier.",
         "uk_effect_table_first_second_columns_row_insert":
             "A first-and-second-columns row insertion mutates only those explicitly selected columns with separate anchors and leaves any third column unchanged.",
+        "uk_effect_table_selected_columns_inline_text_payload":
+            "A selected first/second-column insertion may carry one source-owned InlineAmendment text payload; the typed parent selector and unique live anchors still bound replay to those columns.",
         "uk_effect_table_reference_group_cells_text_patch":
             "A reference group naming several statutory cells patches every uniquely resolved named cell atomically and refuses partial or extra-cell matches.",
         "uk_effect_table_regulations_principal_act_target_title_alias":

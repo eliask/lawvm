@@ -1045,7 +1045,17 @@ def overlay_on_container(
                     record_issue=record_issue,
                 )
                 normalized = normalize_base_node(c)
-                if (parent_address.root, raw_addr.path) in active_ordinal_path_prefixes:
+                # A unique container may carry an ordinal descendant below it;
+                # keep that descendant in the filtered lane so the recursive
+                # overlay can reach the selected duplicate.  Suppress the
+                # filter only when this very base child is itself a duplicate
+                # ordinal root, where applying one descendant map to every
+                # same-label occurrence would leak identity across siblings.
+                if (
+                    duplicate_raw_counts.get(raw_key, 0) > 1
+                    and (parent_address.root, raw_addr.path)
+                    in active_ordinal_path_prefixes
+                ):
                     child_active, child_active_prefixes = {}, set()
                 else:
                     child_active, child_active_prefixes = _filtered_active_for_base_child(
@@ -1316,12 +1326,45 @@ def materialize_root_nodes(
     base_nodes: Sequence[IRNode],
     active: dict[LegalAddress, Optional[IRNode]],
     *,
+    root: str | None = None,
     label_norm: Optional[Callable[[str], str]] = None,
     issue_sink: Any = None,
     emit_warnings: bool = True,
     record_issue: Callable[..., None],
 ) -> tuple[IRNode, ...]:
-    """Materialize a top-level IRNode list with timeline overlays applied."""
+    """Materialize one rooted top-level IRNode list with timeline overlays applied."""
+    if root is not None and base_nodes:
+        # Legacy timeline seeds predate explicit compartment roots and therefore
+        # carry schedule/appendix addresses with ``root=None``.  This helper is
+        # called only after the caller has selected the supplement lane from
+        # the base roots, so promote those legacy keys into that proven lane
+        # before the overlay walk.  Explicitly rooted keys win a duplicate
+        # legacy spelling; both spellings name the same selected supplement.
+        supplement_kinds = {str(node.kind) for node in base_nodes}
+        rooted_active: dict[LegalAddress, Optional[IRNode]] = {
+            address: content
+            for address, content in active.items()
+            if not (
+                address.root is None
+                and address.path
+                and address.path[0][0] in supplement_kinds
+            )
+        }
+        for address, content in active.items():
+            if (
+                address.root is not None
+                or not address.path
+                or address.path[0][0] not in supplement_kinds
+            ):
+                continue
+            rooted_address = LegalAddress(
+                path=address.path,
+                special=address.special,
+                ordinals=address.ordinals,
+                root=root,
+            )
+            rooted_active.setdefault(rooted_address, content)
+        active = rooted_active
     top_keys: set[LegalAddress] = {addr for addr in active if len(addr.path) == 1}
     active_child_overrides = _build_active_child_overrides(active)
     if not base_nodes:
@@ -1366,7 +1409,7 @@ def materialize_root_nodes(
         emit_warnings=emit_warnings,
         record_issue=record_issue,
         active_child_overrides=active_child_overrides,
-        parent_address=LegalAddress(path=()),
+        parent_address=LegalAddress(path=(), root=root),
         active_address_prefixes=active_address_prefixes,
         active_ordinal_path_prefixes=active_ordinal_path_prefixes,
     )

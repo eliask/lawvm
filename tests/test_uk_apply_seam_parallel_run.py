@@ -75,6 +75,7 @@ from lawvm.uk_legislation.replay_conserved import (
     uk_replay_write_receipts,
 )
 from lawvm.uk_legislation.replay_executor import replay_uk_ops
+from lawvm.core.statute_tree_paths import root_statute_tree_path
 
 
 # ── op + statute builders (mirror the UK production op shape) ─────────────────
@@ -456,8 +457,8 @@ def test_uk_missing_leaf_replace_recovery_declared_to_boundary() -> None:
 
     # (1) the materializer surfaces the recovery retarget on the MaterializeResult.
     ex = UKReplayExecutor(_statute())
-    result = ex._uk_materialize_one(ex.statute.body, op)
-    assert result.declared_recovery_prefixes == ((),), (
+    result = ex._uk_materialize_one(ex.statute, op)
+    assert result.declared_recovery_prefixes == (root_statute_tree_path((), root=None),), (
         "missing-leaf REPLACE→INSERT recovery did not declare the body-root "
         "write parent on the MaterializeResult"
     )
@@ -488,10 +489,10 @@ def test_uk_recovery_declaration_does_not_leak_across_ops() -> None:
 
     ex = UKReplayExecutor(_statute())
     # Recovering op populates the carrier.
-    rec = ex._uk_materialize_one(ex.statute.body, _replace("miss", 1, "999"))
-    assert rec.declared_recovery_prefixes == ((),)
+    rec = ex._uk_materialize_one(ex.statute, _replace("miss", 1, "999"))
+    assert rec.declared_recovery_prefixes == (root_statute_tree_path((), root=None),)
     # A subsequent ordinary REPLACE on an existing leaf declares nothing.
-    plain = ex._uk_materialize_one(ex.statute.body, _replace("r5", 2, "5"))
+    plain = ex._uk_materialize_one(ex.statute, _replace("r5", 2, "5"))
     assert plain.declared_recovery_prefixes == ()
 
 

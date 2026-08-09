@@ -2,9 +2,10 @@
 
 This is the UK counterpart of ``norway/grafter.py::_no_emit_one_op_receipt``
 (NO) and ``sweden/grafter.py::_se_emit_one_op_receipt`` (SE) — the second step
-of the AGENTS.md §2.3 receipt contract. Given the before/after body IR trees
+of the AGENTS.md §2.3 receipt contract. Given the before/after full statutes
 that bracket one applied :class:`LegalOperation`, it synthesizes a typed
-:class:`WriteReceipt` from the *landed* tree diff and the op's declared target.
+:class:`WriteReceipt` from the *landed* body/supplement diff and the op's
+declared target.
 
 Grounding-neutrality (the §2.7 byte-stable-bench invariant): receipts are
 additive evidence. The UK replay path produces them ONLY when a caller opts in
@@ -24,16 +25,26 @@ receipt is a §1.6 unstated-migration violation strict mode must reject.
 
 from __future__ import annotations
 
-from lawvm.core import tree_ops
-from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
+from lawvm.core.ir import IRStatute, LegalAddress, LegalOperation
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.mutation_boundary import (
     TreePath,
     TreePaths,
-    diff_ir_paths_identity_pruned,
+)
+from lawvm.core.statute_tree_paths import (
+    diff_ir_statute_paths_identity_pruned,
+    resolve_ir_statute_tree_path,
+    root_statute_tree_path,
+    statute_forest_root_path,
 )
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 from lawvm.core.semantic_types import legacy_text_action_value
+from lawvm.uk_legislation.canonicalize import (
+    UK_SUPPLEMENTS_ROOT,
+    uk_is_schedule_address,
+)
+from lawvm.uk_legislation.provenance_notes import _table_row_insert_selector
+from lawvm.uk_legislation.table_selectors import UK_TABLE_ENTRY_ROW_INSERT_RULE_ID
 
 #: Named migration rule id owning the bound→landed divergence on a UK RENUMBER
 #: op (source label → destination label). Mirrors SE's ``se_renumber_relabel``
@@ -44,37 +55,22 @@ UK_SECTION_RENUMBER_RELABEL_RULE_ID = "uk_section_renumber_relabel"
 
 
 def _uk_legal_path_to_tree_path(addr: LegalAddress) -> TreePath:
-    """Coerce a :class:`LegalAddress` path into the core ``TreePath`` shape.
+    """Project a UK address into the full-statute evidence coordinate frame.
 
-    ``LegalAddress.path`` is a tuple of ``(kind, label)`` pairs; the core
-    ``TreePath`` requires ``str`` labels (empty string for an absent label).
-    Mirrors ``norway/grafter.py::_no_legal_path_to_tree_path``.
+    Prepared addresses carry ``root="supplements"``.  The legacy first-step
+    schedule signal remains accepted here because direct executor callers can
+    still request receipts without passing through replay preparation.
     """
-    return tuple((str(kind), str(label or "")) for kind, label in addr.path)
-
-
-def _resolve_with_recursive_fallback(body: IRNode, path: TreePath) -> IRNode | None:
-    """Resolve ``path`` against ``body``, falling back to a recursive find.
-
-    UK sections live nested under schedules/parts/cross-headings, so a single
-    coordinate from ``op.target`` may not resolve by a strict top-down walk.
-    Mirrors NO's single-segment ``tree_ops.find`` fallback in
-    ``_no_emit_one_op_receipt`` (the production-lane case where the target lives
-    deeper than ``body``'s direct children).
-    """
-    node = tree_ops.resolve(body, list(path))
-    if node is None and len(path) == 1:
-        kind, label = path[0]
-        if label:
-            find_path = tree_ops.find(body, str(kind), str(label))
-            if find_path is not None:
-                node = tree_ops.resolve(body, list(find_path))
-    return node
+    if str(addr.special or "") == "whole_act":
+        return statute_forest_root_path()
+    root = UK_SUPPLEMENTS_ROOT if uk_is_schedule_address(addr) else addr.root
+    relative = tuple((str(kind), str(label or "")) for kind, label in addr.path)
+    return root_statute_tree_path(relative, root=root)
 
 
 def emit_uk_op_receipt(
-    before_body: IRNode,
-    after_body: IRNode,
+    before_statute: IRStatute,
+    after_statute: IRStatute,
     op: LegalOperation,
 ) -> WriteReceipt | None:
     """Emit a :class:`WriteReceipt` for one applied UK op, or ``None`` when skipped.
@@ -86,17 +82,21 @@ def emit_uk_op_receipt(
     adjudication); no receipt is emitted — the adjudication carries the witness.
 
     The mutation footprint is categorized by the op's action:
-    REPLACE/text-replace → ``replaced_paths``; INSERT → ``created_paths``;
-    REPEAL/text-repeal → ``removed_paths``; RENUMBER →
+    REPLACE/text-replace → ``replaced_paths``; ordinary INSERT →
+    ``created_paths``; REPEAL/text-repeal → ``removed_paths``; RENUMBER →
     ``renumbered_paths`` ``(from, to)`` sourced from ``op.target`` and
     ``op.destination`` with ``migration_rule_ids=(uk_section_renumber_relabel,)``.
+    A typed table-row INSERT is the narrow physical-write exception: replay
+    copy-on-writes the containing table, so its actual changed table path is
+    recorded in ``replaced_paths`` and the source-owned row-insert rule explains
+    the bound provision → landed table placement.
 
     Pre/post structural subtree hashes are taken at the landed primary path's
     covering region via :func:`structural_subtree_hash` (the canonical recipe
     from CERTIFIED_TREE_TRANSITION_TRACE_V0.md §2.2). For REPEAL the post hash
     is ``""`` (the hash of an absent subtree).
     """
-    changed = diff_ir_paths_identity_pruned(before_body, after_body)
+    changed = diff_ir_statute_paths_identity_pruned(before_statute, after_statute)
     if not changed:
         # Op filtered/skipped — the replay adjudication ledger carries the
         # witness instead; no receipt for a no-op apply.
@@ -105,26 +105,50 @@ def emit_uk_op_receipt(
     action_value = legacy_text_action_value(op)
     leaf_kind = op.target.leaf_kind() or "unknown"
     helper = f"UKReplayExecutor.apply_op::{action_value}::{leaf_kind}"
+    whole_act = str(op.target.special or "") == "whole_act"
     bound_target_path: TreePath = _uk_legal_path_to_tree_path(op.target)
 
     created_paths: TreePaths = ()
     replaced_paths: TreePaths = ()
     removed_paths: TreePaths = ()
     renumbered_paths: tuple[tuple[TreePath, TreePath], ...] = ()
+    recovery_rule_ids: tuple[str, ...] = ()
     migration_rule_ids: tuple[str, ...] = ()
 
-    # Landed primary path + footprint categorization. For INSERT/REPEAL/REPLACE
-    # the targeted legal address IS the landed address (bound == landed
-    # semantically; the deep ``changed[0]`` is a tree-nesting artifact, not a
-    # semantic divergence). RENUMBER lands at the destination — bound != landed
-    # by construction, explained by the named migration rule. Mirrors NO's
-    # action-keyed landed/footprint resolution.
-    if action_value in {"replace", "text_replace"}:
+    # The table-row selector is a typed provenance carrier.  Use it only to
+    # classify the already-observed landed diff; replay authority remains with
+    # the selector-aware apply helper.
+    table_row_insert = action_value == "insert" and _table_row_insert_selector(op) is not None
+
+    # Landed primary path + footprint categorization. Ordinary
+    # INSERT/REPEAL/REPLACE operations land at their bound legal address;
+    # typed table-row INSERT is the explicit physical-write exception below.
+    # RENUMBER lands at the destination — bound != landed by construction,
+    # explained by the named migration rule. Mirrors NO's action-keyed
+    # landed/footprint resolution.
+    if whole_act:
+        # A whole-act target owns the complete forest. Keep the synthetic
+        # forest root as the identity and expose concrete changed paths in the
+        # receipt footprint rather than pretending this is body-only.
+        landed_primary_path: TreePath | None = statute_forest_root_path()
+        if action_value in {"replace", "text_replace"}:
+            replaced_paths = changed
+        elif action_value in {"repeal", "text_repeal"}:
+            removed_paths = changed
+    elif action_value in {"replace", "text_replace"}:
         landed_primary_path: TreePath | None = bound_target_path or None
         replaced_paths = changed
     elif action_value == "insert":
-        landed_primary_path = bound_target_path or None
-        created_paths = (bound_target_path,) if bound_target_path else ()
+        if table_row_insert and changed:
+            # A row insertion rebuilds the existing table node.  The section
+            # or subsection is the semantic binding, while the table path is
+            # the physical write and therefore the receipt's landed primary.
+            landed_primary_path = changed[0]
+            replaced_paths = changed
+            recovery_rule_ids = (UK_TABLE_ENTRY_ROW_INSERT_RULE_ID,)
+        else:
+            landed_primary_path = bound_target_path or None
+            created_paths = (bound_target_path,) if bound_target_path else ()
     elif action_value in {"repeal", "text_repeal"}:
         landed_primary_path = bound_target_path or None
         removed_paths = (bound_target_path,) if bound_target_path else ()
@@ -142,10 +166,24 @@ def emit_uk_op_receipt(
     # pre/post hashes at the covering region of the landed primary path.
     pre_hashes: dict[str, str] = {}
     post_hashes: dict[str, str] = {}
-    if landed_primary_path:
+    if whole_act:
+        # ``lawvm_root:forest`` is evidence-only and cannot resolve to one
+        # IRNode. Hash every concrete changed path so both body and supplements
+        # remain represented in a whole-act receipt.
+        for path in changed:
+            key = receipt_address_string(path)
+            before_node = resolve_ir_statute_tree_path(before_statute, path)
+            after_node = resolve_ir_statute_tree_path(after_statute, path)
+            pre_hashes[key] = (
+                structural_subtree_hash(before_node) if before_node is not None else ""
+            )
+            post_hashes[key] = (
+                structural_subtree_hash(after_node) if after_node is not None else ""
+            )
+    elif landed_primary_path:
         key = receipt_address_string(landed_primary_path)
-        before_node = _resolve_with_recursive_fallback(before_body, landed_primary_path)
-        after_node = _resolve_with_recursive_fallback(after_body, landed_primary_path)
+        before_node = resolve_ir_statute_tree_path(before_statute, landed_primary_path)
+        after_node = resolve_ir_statute_tree_path(after_statute, landed_primary_path)
         pre_hashes[key] = structural_subtree_hash(before_node) if before_node is not None else ""
         post_hashes[key] = structural_subtree_hash(after_node) if after_node is not None else ""
 
@@ -159,6 +197,7 @@ def emit_uk_op_receipt(
         replaced_paths=replaced_paths,
         removed_paths=removed_paths,
         renumbered_paths=renumbered_paths,
+        recovery_rule_ids=recovery_rule_ids,
         migration_rule_ids=migration_rule_ids,
         pre_hashes=pre_hashes,
         post_hashes=post_hashes,

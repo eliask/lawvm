@@ -85,11 +85,15 @@ def test_direct_replay_projects_new_migration_events_without_rederiving_sink_his
     assert migration_events[0].event_id == "uk:mig:sentinel"
     assert len(migration_events) == 2
     assert migration_events[1].kind == "move"
-    assert migration_events[1].from_address.path == (("section", "12"),)
-    assert migration_events[1].to_address.path == (
-        ("section", "12"),
-        ("subsection", "1"),
+    assert migration_events[1].from_address == LegalAddress(
+        path=(("section", "12"),),
+        root="body",
     )
+    assert migration_events[1].to_address == LegalAddress(
+        path=(("section", "12"), ("subsection", "1")),
+        root="body",
+    )
+    assert migration_events[1].effective == "2026-01-01"
 
 
 def test_conserved_replay_returns_migration_evidence_and_conserves_op() -> None:

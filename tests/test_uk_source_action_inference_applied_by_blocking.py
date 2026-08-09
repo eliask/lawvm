@@ -31,7 +31,9 @@ from lawvm.uk_legislation.lowering_actions import (
 )
 from lawvm.uk_legislation.source_action_inference import (
     infer_uk_effect_action_from_source,
+    parse_uk_source_action_instruction,
 )
+from lawvm.uk_legislation.effect_compiler import compile_effect_to_ir_ops
 
 
 _APPLIED_BY_SCHEDULE_TEXT = (
@@ -171,6 +173,75 @@ def test_empty_effect_type_with_repeal_text_still_infers_repeal() -> None:
     assert "uk_effect_applied_by_action_inference_blocked" not in {
         str(r.get("rule_id")) for r in rejections
     }
+
+
+def test_source_action_recognizer_rejects_contextual_mentions_and_accepts_formulas() -> None:
+    """The routing surface is not replay authority (§1.11).
+
+    Contextual/negated mentions and date ranges must remain unresolved, while
+    the bounded amendment productions admit the typed action family.
+    """
+    assert parse_uk_source_action_instruction(
+        "These provisions replace the earlier wording in practice."
+    ) is None
+    assert parse_uk_source_action_instruction(
+        "The Act does not repeal any provision; it preserves the old law."
+    ) is None
+    assert parse_uk_source_action_instruction(
+        "This section has effect from 1 April to 2 April."
+    ) is None
+    assert parse_uk_source_action_instruction(
+        "Schedule 2 makes consequential changes and refers to the repeal of section 5."
+    ) is None
+    repeal = parse_uk_source_action_instruction("In section 4, repeal subsection (3).")
+    replacement = parse_uk_source_action_instruction(
+        "In section 4, for subsection (3) substitute— ‘new text’."
+    )
+    insertion = parse_uk_source_action_instruction(
+        "After subsection (3) insert— ‘new text’."
+    )
+    assert repeal is not None and repeal.action == "repeal"
+    assert replacement is not None and replacement.action == "replace"
+    assert insertion is not None and insertion.action == "insert"
+
+
+def test_unresolved_source_action_is_blocked_through_compiler() -> None:
+    """Guard-liveness: contextual action words cannot reach replay lowering."""
+    source = "The Act does not repeal any provision; it preserves the old law."
+    effect = UKEffectRecord(
+        effect_id="uk_test_contextual_source_action_rejected",
+        effect_type="",
+        applied=True,
+        requires_applied=True,
+        modified="2020-01-01",
+        affected_uri="/id/ukpga/2000/1/section/4/subsection/3",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2000",
+        affected_number="1",
+        affected_provisions="s. 4(3)",
+        affecting_uri="/id/ukpga/2020/1",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2020",
+        affecting_number="1",
+        affecting_provisions="s. 1",
+        affecting_title="Test Act",
+        in_force_dates=[{"date": "2020-01-01", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, object]] = []
+    ops = compile_effect_to_ir_ops(
+        effect,
+        _schedule(source),
+        lowering_rejections_out=lowering_records,
+    )
+    assert ops == []
+    rejection = next(
+        row
+        for row in lowering_records
+        if row.get("rule_id") == "uk_effect_source_action_inference_unresolved_rejected"
+    )
+    assert rejection["blocking"] is True
+    assert rejection["reason_code"] == "source_action_instruction_unresolved"
+    assert rejection["source_text_preview"] == source[:320]
 
 
 def test_canonical_repeal_effect_type_with_omit_text_uses_dict() -> None:

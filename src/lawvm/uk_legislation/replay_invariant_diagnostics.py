@@ -7,6 +7,7 @@ tree.
 
 from __future__ import annotations
 
+from dataclasses import replace as dc_replace
 from typing import NamedTuple, Optional, Protocol, cast
 
 from lawvm.core import tree_ops
@@ -37,6 +38,7 @@ from lawvm.uk_legislation.replay_target_gaps import (
     uk_source_anchored_order_observation,
     uk_subparagraph_order_shape_gap,
 )
+from lawvm.uk_legislation.replay_target_lookup import _uk_node_in_target_root
 
 
 class _InvariantTargetRoot(NamedTuple):
@@ -210,9 +212,13 @@ class UKReplayInvariantDiagnosticsMixin:
                 target_eid,
                 allow_sequence_match=False,
             )
-            if node is not None and not replay._eid_candidate_matches_target_leaf(
-                node,
-                address,
+            # EIDs are a forest-wide index, while invariant diagnostics must
+            # stay inside the operation's typed compartment.  A duplicate EID
+            # in body/supplements is therefore not a valid fast-path binding
+            # merely because its kind/label matches the parent address.
+            if node is not None and (
+                not _uk_node_in_target_root(self.statute, address, node)
+                or not replay._eid_candidate_matches_target_leaf(node, address)
             ):
                 node = None
         if node is None:
@@ -240,7 +246,16 @@ class UKReplayInvariantDiagnosticsMixin:
     ) -> list[_InvariantTargetRoot]:
         if len(op.target.path) <= 1:
             return []
-        parent_address = LegalAddress(path=op.target.path[:-1], special=None, root=op.target.root)
+        parent_address = dc_replace(
+            op.target,
+            path=op.target.path[:-1],
+            special=None,
+            ordinals=tuple(
+                (index, ordinal)
+                for index, ordinal in op.target.ordinals
+                if index < len(op.target.path) - 1
+            ),
+        )
         node, schedule_root = self._find_invariant_scope_node(parent_address)
         if node is None:
             return []
@@ -285,7 +300,14 @@ class UKReplayInvariantDiagnosticsMixin:
         if root_filter != {("body", "")}:
             return self._invariant_target_roots(root_filter)
         top_kind, top_label = op.target.path[0]
-        top_address = LegalAddress(path=((top_kind, top_label),), special=None)
+        top_address = dc_replace(
+            op.target,
+            path=((top_kind, top_label),),
+            special=None,
+            ordinals=tuple(
+                (index, ordinal) for index, ordinal in op.target.ordinals if index == 0
+            ),
+        )
         top_node = None
         replay = _invariant_replay_self(self)
         top_eid = replay._derive_target_eid(top_address)
@@ -294,7 +316,10 @@ class UKReplayInvariantDiagnosticsMixin:
                 top_eid,
                 allow_sequence_match=False,
             )
-            if top_node is not None and not replay._eid_candidate_matches_target_leaf(top_node, top_address):
+            if top_node is not None and (
+                not _uk_node_in_target_root(self.statute, top_address, top_node)
+                or not replay._eid_candidate_matches_target_leaf(top_node, top_address)
+            ):
                 top_node = None
         if top_node is None:
             top_node, _top_parent, _top_idx = replay._find_node_by_target(

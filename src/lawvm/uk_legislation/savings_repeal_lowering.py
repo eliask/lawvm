@@ -28,6 +28,7 @@ from lxml import etree as ET
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
+from lawvm.uk_legislation.canonicalize import uk_addr_container
 from lawvm.uk_legislation.effects import UKEffectRecord
 
 
@@ -96,6 +97,23 @@ def _operation_kind(op: LegalOperation) -> str:
     if op.action is StructuralAction.TEXT_PATCH and op.text_patch is not None:
         return f"text_patch:{op.text_patch.kind.value}"
     return op.action.value
+
+
+def _is_schedule_structural_repeal(op: LegalOperation) -> bool:
+    """Return whether *op* removes a whole UK schedule target.
+
+    A source-owned body provision can be admitted when the source row proves an
+    exact typed repeal. A structural repeal of a schedule is different: the
+    feed's savings reference can preserve all or part of that schedule, while
+    the operation carries no bounded text/scope witness. Keep it on the
+    conservative savings frontier. The address helper owns root routing,
+    including legacy path-only schedule addresses.
+    """
+
+    return (
+        op.action is StructuralAction.REPEAL
+        and uk_addr_container(op.target) == "schedule"
+    )
 
 
 def validate_source_owned_savings_repeal(
@@ -181,6 +199,21 @@ def validate_source_owned_savings_repeal(
                     "A savings-qualified repeal may enter this lane only when the "
                     "typed operation carries no replacement payload, destination, "
                     "or anchor that could widen the mutation boundary."
+                ),
+                operation_count=len(operations),
+                operation_kinds=kinds,
+                source_bound=True,
+            )
+        if _is_schedule_structural_repeal(op):
+            return UKSavingsRepealAdmission(
+                applicable=True,
+                admitted=False,
+                rule_id=UK_SAVINGS_REPEAL_REJECTED_RULE_ID,
+                reason_code="schedule_structural_repeal_requires_savings_scope",
+                reason=(
+                    "A source-owned structural repeal of a schedule is not a "
+                    "bounded savings text mutation: the savings provision may "
+                    "preserve the schedule or a portion of it."
                 ),
                 operation_count=len(operations),
                 operation_kinds=kinds,
