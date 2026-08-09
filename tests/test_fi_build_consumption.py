@@ -16,7 +16,7 @@ from __future__ import annotations
 import importlib
 import json
 from pathlib import Path
-from typing import Any, Optional, cast
+from typing import Any, MutableMapping, Optional, cast
 
 import pytest
 
@@ -212,6 +212,38 @@ def test_consumption_edge_refuses_build_id_mismatch() -> None:
             build_node_id="export:s:sha256:bb",  # != payload.build_id
             payload=payload,
         )
+
+
+def test_consumption_edge_payload_freezes_scope_evidence() -> None:
+    scope = {"statute_id": "711/2022", "nested": {"provision_ref": "section:3"}}
+    time_scope = {"kind": "open_interval", "from": "2020-01-01", "to": None}
+    decision_ids = ["decision-a"]
+    payload = BuildConsumptionEdgePayload(
+        schema="lawvm.consumed_by_build.v0",
+        build_id="export:s:sha256:aa",
+        build_kind="export",
+        build_schema="s",
+        build_artifact_id="art",
+        build_content_hash="sha256:aa",
+        consumption_role="direct_assertion",
+        composition_decision_ids=cast(tuple[str, ...], decision_ids),
+        scope=scope,
+        time_scope=time_scope,
+    )
+
+    decision_ids.append("post_construction")
+    scope["post_construction"] = "ignored"
+    time_scope["post_construction"] = "ignored"
+    assert payload.composition_decision_ids == ("decision-a",)
+    assert dict(payload.scope) == {
+        "statute_id": "711/2022",
+        "nested": {"provision_ref": "section:3"},
+    }
+    assert dict(payload.time_scope)["kind"] == "open_interval"
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(MutableMapping[str, object], payload.scope)["direct_mutation"] = "blocked"
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(MutableMapping[str, object], payload.scope["nested"])["direct_mutation"] = "blocked"
 
 
 def test_recorder_writes_node_record_and_edges(tmp_path: Path) -> None:
