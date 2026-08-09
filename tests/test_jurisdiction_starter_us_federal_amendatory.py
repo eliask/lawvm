@@ -40,6 +40,7 @@ from lawvm.us_federal.amendatory import (
     RULE_EXPLICIT_SUBUNIT_SCOPE,
     RULE_FOLLOWING_SECTION_LIST,
     RULE_RELATIVE_SIBLING_TITLE_SCOPE,
+    RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING,
     RULE_INSERT_AFTER,
     RULE_INSERT_AFTER_QUOTED_CONTENT,
     RULE_INSERT_BEFORE,
@@ -320,6 +321,113 @@ def test_empty_target_surface_stays_unresolved() -> None:
     # fast path must preserve the typed unresolved result rather than allowing
     # a later scope/default lane to invent an address.
     assert _resolve_target("", "", raw_text="") == (None, "unresolved")
+
+
+def test_direct_singular_subunit_scope_refines_target_without_phantom_child() -> None:
+    # A converter may expose only the enclosing section href even though the
+    # enacted verb names the singular child.  The source-owned operand refines the
+    # target exactly once; the redesignation lowerer must not append a second
+    # ladder level (the §716(a)(2) shape).
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s1079b">Section 1079b of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="amend">amending</amendingAction> subsection (b) '
+        'to read as follows: <quotedContent><subsection><num value="b">“(b) '
+        '</num><content>New b.</content></subsection></quotedContent>.</content></section>'
+        '<section identifier="/us/pl/116/900/s2"><num value="2">SEC. 2. </num>'
+        '<content><ref href="/us/usc/t10/s1079b">Section 1079b of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'subsection (c) as subsection (d).</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    amend, renumber = report.instructions
+
+    assert amend.target_address == LegalAddress(
+        path=(("title", "10"), ("section", "1079b"), ("subsection", "b"))
+    )
+    assert amend.operation is not None
+    assert amend.operation.target == amend.target_address
+    assert RULE_EXPLICIT_SUBUNIT_SCOPE in amend.operation.provenance_tags
+
+    assert renumber.target_address == LegalAddress(
+        path=(("title", "10"), ("section", "1079b"), ("subsection", "c"))
+    )
+    assert renumber.operation is not None
+    assert renumber.operation.target == renumber.target_address
+    assert renumber.operation.destination == LegalAddress(
+        path=(("title", "10"), ("section", "1079b"), ("subsection", "d"))
+    )
+    assert RULE_EXPLICIT_SUBUNIT_SCOPE in renumber.operation.provenance_tags
+    assert all(
+        len(address.path) == 3
+        for address in (renumber.operation.target, renumber.operation.destination)
+        if address is not None
+    )
+
+
+def test_prior_sibling_recovery_does_not_scan_quoted_payload_for_scope() -> None:
+    # ``Such section`` is recovered from one unique prior sibling.  The quoted
+    # insertion contains a valid-looking ``in subparagraph (A)—`` phrase, but it
+    # is payload, not target scope; the operation remains anchored after subsection
+    # (b), and the strict-rejectable prior-sibling finding is conserved.
+    body = (
+        '<section identifier="/us/pl/116/900/s716"><num value="716">SEC. 716. </num>'
+        '<subsection identifier="/us/pl/116/900/s716/a" role="instruction">'
+        '<num value="a">(a) </num><chapeau><ref href="/us/usc/t10/s1079b">'
+        'Section 1079b of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction>—</chapeau>'
+        '<paragraph identifier="/us/pl/116/900/s716/a/1" role="instruction">'
+        '<num value="1">(1) </num><content>by <amendingAction type="amend">'
+        'amending</amendingAction> subsection (b) to read as follows:'
+        '<quotedContent><subsection><num value="b">“(b) </num><content>New b.'
+        '</content></subsection></quotedContent>; and</content></paragraph>'
+        '</subsection>'
+        '<subsection identifier="/us/pl/116/900/s716/b" role="instruction">'
+        '<num value="b">(b) </num><chapeau>Such section is further amended—'
+        '</chapeau><paragraph identifier="/us/pl/116/900/s716/b/1" role="instruction">'
+        '<num value="1">(1) </num><content>by <amendingAction type="insert">'
+        'inserting</amendingAction> after subsection (b), as amended by subsection '
+        '(a), the following:<quotedContent><subsection><num value="c">“(c) '
+        '</num><content>Except with respect to the copays specified in subparagraph '
+        '(A)—</content></subsection></quotedContent>; and</content></paragraph>'
+        '</subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    recovered = next(
+        instruction
+        for instruction in report.instructions
+        if instruction.instruction_id.endswith("/s716/b/1")
+    )
+
+    assert recovered.target_address == LegalAddress(
+        path=(("title", "10"), ("section", "1079b"))
+    )
+    assert recovered.operation is not None
+    assert recovered.operation.target == LegalAddress(
+        path=(("title", "10"), ("section", "1079b"), ("subsection", "c"))
+    )
+    assert recovered.operation.anchor == LegalAddress(
+        path=(("title", "10"), ("section", "1079b"), ("subsection", "b"))
+    )
+    assert "subparagraph:A" not in str(recovered.operation.target)
+    assert "subparagraph:A" not in str(recovered.operation.anchor)
+    assert RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING in recovered.operation.provenance_tags
+    assert recovered.finding is not None
+    assert recovered.finding.rule_id == RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING
+
+
+def test_quoted_anchor_is_not_a_direct_target_scope_negative() -> None:
+    # Nearby valid prose inside a quoted operand must not refine a direct section
+    # href.  This is the negative guard for the singular-anchor recognizer.
+    address, status = _resolve_target(
+        "",
+        "/us/usc/t10/s1079b",
+        raw_text='is amended by inserting “in subparagraph (A)—”',
+    )
+    assert address == LegalAddress(path=(("title", "10"), ("section", "1079b")))
+    assert status == "href"
 
 
 # ---------------------------------------------------------------------------

@@ -626,7 +626,11 @@ PLAW_METADATA_SCOPE_CONFLICT_RULE_ID = "us_amend_plaw_metadata_scope_conflict"
 # source-language parser carries this witness onto every emitted operation so a
 # target-granularity refinement is auditable and strict consumers can reject it
 # independently of the action-family witness.  Source witness: PL 117-263 §553,
-# which repeats this family for 10 U.S.C. §§7448, 8459, and 9448.
+# which repeats this family for 10 U.S.C. §§7448, 8459, and 9448.  The same typed
+# scope carrier also covers a direct singular operand (``amending subsection
+# (b)`` / ``redesignating subsection (c)``) when the converter's href stops at
+# the enclosing section; the operand is still source-owned scope, not a live-tree
+# search.
 RULE_EXPLICIT_SUBUNIT_SCOPE = "us_amend_target_explicit_subunit_scope"
 
 # A text-replace instruction whose enacted text says "each place it appears" /
@@ -2193,15 +2197,16 @@ _LEADING_SUBUNIT_ANCHOR_RE = re.compile(
 # Same shape as ``_LEADING_SUBUNIT_ANCHOR_RE`` but not anchored to the start of
 # the string, used when an ancestor unit's chapeau carries the section target and
 # a scope anchor later in the same prose ("Section X ... is amended, in subsection
-# (a)—"). The terminator guard still keeps the match specific; we intentionally
-# do not require a leading word boundary because the match is applied to the
-# ancestor's own chapeau text, not arbitrary mid-prose.
+# (a)—"), or when a direct singular action owns its operand ("amending subsection
+# (b) to read ..."). The terminator guard still keeps the match specific; we
+# intentionally do not require a leading word boundary because the match is
+# applied to typed source chapeau text, not arbitrary mid-prose.
 _ANY_SUBUNIT_ANCHOR_RE = re.compile(
-    r"in\s+(?:(?:the\s+)?heading\s+of\s+)?"
+    r"(?P<verb>in|amending|redesignating)\s+(?:(?:the\s+)?heading\s+of\s+)?"
     r"(?P<kind>subsection|paragraph|subparagraph|clause|subclause)\s+"
     r"\((?P<label>[0-9A-Za-z]+)\)"
     r"(?P<more>(?:\s*\([0-9A-Za-z]+\))*)"
-    r"\s*(?:,|[—–-])",
+    r"\s*(?:,|[—–-]|to\b|is\b|as\b)",
     re.IGNORECASE,
 )
 
@@ -2315,11 +2320,14 @@ def _refine_with_explicit_subunit_scope(
 def _refine_with_subunit_scope_anchor(
     address: LegalAddress, raw_text: str
 ) -> LegalAddress:
-    """Apply explicit ``X of Y`` scope, then the existing leading ``in X`` form."""
+    """Apply explicit scope, leading ``in X``, or ``amending X`` scope."""
     refined, applied = _refine_with_explicit_subunit_scope(address, raw_text)
     if applied:
         return refined
-    return _refine_with_leading_subunit_anchor(address, raw_text)
+    refined = _refine_with_leading_subunit_anchor(address, raw_text)
+    if refined != address:
+        return refined
+    return _refine_with_any_subunit_anchor(address, raw_text)
 
 
 # A positional tail anchor: "in paragraph (9), in the matter following
@@ -2411,6 +2419,34 @@ def _refine_with_any_subunit_anchor(address: LegalAddress, raw_text: str) -> Leg
     if last_match is None:
         return address
     return _apply_subunit_anchor_match(address, last_match)
+
+
+def _direct_singular_subunit_anchor(
+    address: LegalAddress, raw_text: str
+) -> tuple[LegalAddress, bool]:
+    """Refine a direct section target only for an own singular action operand.
+
+    A direct ``in subsection (b), <ref>Section ...</ref>`` phrase scopes the
+    surrounding conforming-amendment list, not the separately named href.  The
+    ``amending``/``redesignating`` verbs, by contrast, own the singular child
+    operand and may refine a converter-truncated section href.  Keep this seam
+    distinct from the broader ``in ...`` recovery used for inherited targets.
+    """
+    last_match: re.Match[str] | None = None
+    for match in _ANY_SUBUNIT_ANCHOR_RE.finditer(raw_text):
+        if match.group("verb").casefold() != "in":
+            last_match = match
+    if last_match is None:
+        return address, False
+    return _apply_subunit_anchor_match(address, last_match), True
+
+
+def _has_direct_singular_subunit_anchor(raw_text: str) -> bool:
+    """Whether unquoted source text carries an owning singular action operand."""
+    return any(
+        match.group("verb").casefold() != "in"
+        for match in _ANY_SUBUNIT_ANCHOR_RE.finditer(raw_text)
+    )
 
 
 def _label_level(label: str, index: int) -> str:
@@ -3167,15 +3203,20 @@ def _resolve_target(
     )
     # Section target always beats container target (more specific). If both prose
     # and href give the same path, report agreement.
+    raw_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0] if raw_text else ""
     if prose_addr is not None and href_addr is not None:
         if prose_addr.path == href_addr.path:
-            return prose_addr, "prose_href_agree"
+            refined, _ = _direct_singular_subunit_anchor(prose_addr, raw_prefix)
+            return refined, "prose_href_agree"
         # Prose is canonical (the enacted language); href is a converter artifact.
-        return prose_addr, "prose"
+        refined, _ = _direct_singular_subunit_anchor(prose_addr, raw_prefix)
+        return refined, "prose"
     if prose_addr is not None:
-        return prose_addr, "prose"
+        refined, _ = _direct_singular_subunit_anchor(prose_addr, raw_prefix)
+        return refined, "prose"
     if href_addr is not None:
-        return href_addr, "href"
+        refined, _ = _direct_singular_subunit_anchor(href_addr, raw_prefix)
+        return refined, "href"
     if container_addr is not None:
         return container_addr, "container"
 
@@ -3401,12 +3442,40 @@ def _redesignate_destination(raw_text: str, target: LegalAddress) -> tuple[Legal
         m = _REDESIGNATE_BARE_CONTEXT_DESTINATION_RE.search(raw_text)
     if m is None:
         return None
-    from_label, to_label = m.group(1), m.group(2)
-    parent = target  # target already resolves to the enclosing section/subsection
+    named = m.groupdict()
+    if named.get("from_kind") is not None:
+        from_kind = named["from_kind"].lower()
+        to_kind = named["to_kind"].lower()
+        from_label = named["from_label"]
+        to_label = named["to_label"]
+    else:
+        # The lineage-marker recognizer has only positional label groups.  Its
+        # source/destination kind is necessarily the same and is inferred from
+        # the enclosing target's ladder position below.
+        from_label, to_label = m.group(1), m.group(2)
+        from_kind = ""
+        to_kind = ""
+    parent = target  # target resolves to the enclosing section/subsection
     leaf_index = max(parent.depth() - 2, 0)
-    from_kind = _label_level(from_label, leaf_index)
-    from_addr = LegalAddress(path=(*parent.path, (from_kind, from_label)))
-    to_addr = LegalAddress(path=(*parent.path, (from_kind, to_label)))
+    inferred_kind = from_kind
+    if not inferred_kind and target.path and target.path[-1][1] == from_label:
+        # The bare lineage-marker form omits the operand kinds.  When target
+        # resolution already refined to the named source label, its typed leaf
+        # kind is the authoritative witness; do not re-infer a lower level from
+        # the path depth and append a phantom child.
+        inferred_kind = target.path[-1][0]
+    inferred_kind = inferred_kind or _label_level(from_label, leaf_index)
+    # A direct target may already have been refined by the explicit singular
+    # operand (``... redesignating subsection (c) ...``).  Do not append the
+    # source label a second time: that would create a phantom child such as
+    # ``.../subsection:c/clause:c`` and violate target conservation.
+    if target.path and target.path[-1] == (inferred_kind, from_label):
+        from_addr = target
+        parent_path = target.path[:-1]
+    else:
+        from_addr = LegalAddress(path=(*parent.path, (inferred_kind, from_label)))
+        parent_path = parent.path
+    to_addr = LegalAddress(path=(*parent_path, (to_kind or inferred_kind, to_label)))
     return from_addr, to_addr
 
 
@@ -4102,9 +4171,9 @@ _REDESIGNATE_PAIRS_RE = re.compile(
 # are enforced). The ``redesignating`` literal anchors the prefilter; the two label
 # groups are bounded parenthesised tokens.
 _REDESIGNATE_DESTINATION_RE = compile_classifier_regex(
-    rf"redesignating\s+(?:{_KIND_WORDS})\s+"
-    r"\(([0-9A-Za-z]+)\)\s+as\s+"
-    rf"(?:{_KIND_WORDS})\s+\(([0-9A-Za-z]+)\)",
+    rf"redesignating\s+(?P<from_kind>{_KIND_WORDS})\s+"
+    r"\((?P<from_label>[0-9A-Za-z]+)\)\s+as\s+"
+    rf"(?P<to_kind>{_KIND_WORDS})\s+\((?P<to_label>[0-9A-Za-z]+)\)",
     re.IGNORECASE,
     classifier_id="us.amendatory.redesignate_destination_re",
 )
@@ -5958,10 +6027,12 @@ def _lower_instruction(
         instruction_id=instruction_id,
         statute_id=statute_id,
     )
+    raw_scope_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0] if raw_text else ""
     explicit_scope_provenance = (
         (RULE_EXPLICIT_SUBUNIT_SCOPE,)
         if _parse_explicit_subunit_scope(raw_text) is not None
         or _parse_explicit_subunit_scope(scope_text) is not None
+        or _has_direct_singular_subunit_anchor(raw_scope_prefix)
         else ()
     )
     family = _classify_action(actions, raw_text)
@@ -9803,7 +9874,8 @@ def _lower_plaw_amendatory_body(
             # still carry its own typed ``in subsection (b)/(c)`` scope.  Apply the
             # same source-owned anchor refinement used for ordinary inherited
             # targets, never a live-tree search or raw payload scan.
-            for anchor_text in (scope_text, raw_text):
+            raw_scope_text = re.split(r'["“]', raw_text, maxsplit=1)[0] if raw_text else ""
+            for anchor_text in (scope_text, raw_scope_text):
                 recovered_target = _refine_with_any_subunit_anchor(
                     recovered_target,
                     anchor_text,

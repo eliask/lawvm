@@ -2524,7 +2524,7 @@ def test_relative_sibling_title_scope_replays_only_the_named_subparagraph() -> N
     not _usc_editions_present((2018, 2020), 10),
     reason="USC 2018/2020 Title 10 editions not present in the canonical archive",
 )
-def test_real_title10_526_strike_is_node_scoped_and_section_stays_a_typed_residual() -> None:
+def test_real_title10_526_strike_is_node_scoped_and_source_typo_fix_replays() -> None:
     # §526(b)(3)(A) "may not exceed 20" -> "may not exceed 19" (NDAA FY2021,
     # PL 116-283 §501). The strike anchor "20" recurs all over the section
     # (122004, 120 days, January 1, 2014, December 31, 2022, ...). A whole-section
@@ -2532,11 +2532,10 @@ def test_real_title10_526_strike_is_node_scoped_and_section_stays_a_typed_residu
     # so ONLY that clause's "20" becomes "19" and every other "20" is untouched.
     #
     # The sibling-title scope resolver supplies title 10 for §501(c)(2), so the
-    # section-level operation is now lowered. The section nonetheless stays a typed residual:
-    # the 2020 edition ALSO fixed
-    # a pre-existing typo in subsection (k) ("number of" -> "the number of"), an
-    # OLRC editorial correction that is NOT in our window's public law. We never
-    # fabricate that "the" to force agreement (Prime Directive).
+    # section-level operation is now lowered.  PL 116-92 §1731(a)(17), also in
+    # this window, independently supplies the subsection-(k) ``number of`` →
+    # ``the number of`` correction; the source witness is replayed rather than
+    # treated as an editorial oracle change.
     from lawvm.us_federal.bench import derive_window_law_locators
     from lawvm.us_federal.sources import open_us_federal_farchive
     from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
@@ -2565,11 +2564,14 @@ def test_real_title10_526_strike_is_node_scoped_and_section_stays_a_typed_residu
     # The (b)(3)(B)/(C) limits keeping "68" and "144" prove no over-broad strike.
     assert "may not exceed 68;" in row.materialized_text
     assert "may not exceed 144." in row.materialized_text
-    # No false agreement: subsection (k) genuinely differs in the editions.
-    assert row.row_status == "residual"
-    assert row.disposition == DISPOSITION_LAWVM_WRONG
-    assert "shall not apply to number of" in row.materialized_text
+    # PL 116-92 §1731(a)(17) is in this 2018→2020 window and explicitly inserts
+    # ``the`` before ``number of general officers`` in subsection (k).  The
+    # source-backed text patch must therefore replay to agreement; treating it as
+    # an OLRC-only correction would be over-retention of a legal amendment.
+    assert row.row_status == USDryRunRowStatus.AGREE
+    assert row.disposition == ""
     assert "shall not apply to the number of" in row.oracle_text
+    assert "shall not apply to the number of" in row.materialized_text
 
 
 @pytest.mark.skipif(
@@ -2583,11 +2585,17 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
     # every RENUMBER against the pristine 2020 tree left ``(11)`` in materialized
     # text and was typed lawvm_wrong; the running-node index now carries the chain.
     from lawvm.us_federal.bench import derive_window_law_locators
-    from lawvm.us_federal.sources import open_us_federal_farchive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
     from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
 
     archive = open_us_federal_farchive(readonly=True)
     try:
+        pl117263 = read_plaw_locator(archive, plaw_locator(117, 263))
+        assert pl117263 is not None
         locators = derive_window_law_locators(
             archive, title=10, before_year=2020, after_year=2022
         )
@@ -2601,6 +2609,32 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
         )
     finally:
         archive.close()
+
+    # The same real source artifact is inspected at the lowering waist: the
+    # section-level href is refined by each singular operand exactly once, while
+    # the quoted ``in subparagraph (A)—`` payload in b/1 cannot hijack the prior-
+    # sibling section target.
+    lowered_716 = lower_plaw_amendatory(
+        pl117263,
+        statute_id="PL 117-263",
+        enacted="2022-12-23",
+        proof_title="10",
+    )
+    a1 = next(i for i in lowered_716.instructions if i.instruction_id.endswith("/s716/a/1"))
+    a2 = next(i for i in lowered_716.instructions if i.instruction_id.endswith("/s716/a/2"))
+    b1 = next(i for i in lowered_716.instructions if i.instruction_id.endswith("/s716/b/1"))
+    assert a1.operation is not None
+    assert a2.operation is not None
+    assert b1.operation is not None
+    assert str(a1.operation.target) == "title:10/section:1079b/subsection:b"
+    assert str(a2.operation.target) == "title:10/section:1079b/subsection:c"
+    assert str(a2.operation.destination) == "title:10/section:1079b/subsection:d"
+    assert str(b1.target_address) == "title:10/section:1079b"
+    assert str(b1.operation.target) == "title:10/section:1079b/subsection:c"
+    assert str(b1.operation.anchor) == "title:10/section:1079b/subsection:b"
+    assert "subparagraph:A" not in str(b1.operation.target)
+    assert b1.finding is not None
+    assert b1.finding.rule_id == "us_amend_target_inherited_from_prior_sibling"
 
     row = {item.section_key: item for item in report.rows}["10:482"]
     assert row.row_status == USDryRunRowStatus.RESIDUAL
@@ -2624,6 +2658,11 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
     assert "/us/pl/117/81/dA/tVII/stB/s716/a/2" in heading_insert_row.op_id
     assert _norm_editorial(heading_insert_row.materialized_text) == _norm_editorial(
         heading_insert_row.oracle_text
+    )
+    section_1079b = {item.section_key: item for item in report.rows}["10:1079b"]
+    assert section_1079b.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert _norm_editorial(section_1079b.materialized_text) == _norm_editorial(
+        section_1079b.oracle_text
     )
     migration_witnesses = [
         observation
