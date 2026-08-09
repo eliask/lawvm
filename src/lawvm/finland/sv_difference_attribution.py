@@ -35,6 +35,7 @@ class SvDifferenceCause(StrEnum):
     SV_PAYLOAD_SHAPE_DIVERGENCE = "SV_PAYLOAD_SHAPE_DIVERGENCE"
     SV_TEMPORAL_PAIRING_GAP = "SV_TEMPORAL_PAIRING_GAP"
     SV_SOURCE_MISSING = "SV_SOURCE_MISSING"
+    SV_SOURCE_INCOMPLETE = "SV_SOURCE_INCOMPLETE"
     SV_SOURCE_EXPRESSION_CONTRADICTION = "SV_SOURCE_EXPRESSION_CONTRADICTION"
     SV_ORACLE_OLDER = "SV_ORACLE_OLDER"
     SV_ORACLE_NEWER = "SV_ORACLE_NEWER"
@@ -263,6 +264,8 @@ def _cause_from_commensurability(
 
 def _cause_from_source_pathology(
     codes: tuple[str, ...],
+    *,
+    event_kind: str = "",
 ) -> SvDifferenceCause | None:
     """Map an exact typed source-pathology witness to a comparison cause.
 
@@ -273,6 +276,31 @@ def _cause_from_source_pathology(
     """
 
     upper_codes = tuple(code.upper() for code in codes)
+    if any("ABRIDGED_BASE" in code or "SOURCE_INCOMPLETE" in code for code in upper_codes):
+        return SvDifferenceCause.SV_SOURCE_INCOMPLETE
+    has_shape = any(
+        code.startswith("BASE_")
+        or "DUPLICATE_" in code
+        or "UNNUMBERED_" in code
+        for code in upper_codes
+    )
+    has_source_surface = any(
+        code.startswith("SCAN.XML_INGEST")
+        or "LABEL_EID_DIVERGENCE" in code
+        for code in upper_codes
+    )
+    # A source node may carry both an ingest label/eId witness and a later
+    # source-normalization witness.  Charge missing-unit structure to the
+    # shape repair that explains the lost/duplicated node; charge wording and
+    # intro events to the source-surface witness.  This keeps one event's mass
+    # from being silently double-counted or always assigned to whichever code
+    # sorts first.
+    if has_shape and event_kind.startswith("unit_missing"):
+        return SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
+    if has_source_surface:
+        return SvDifferenceCause.SV_SOURCE_OCR_OR_TRANSCRIPTION
+    if has_shape:
+        return SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
     if any("UNRESOLVED_DESCENDANT_SCOPE_CUE" in code for code in upper_codes):
         return SvDifferenceCause.SV_TARGET_BINDING_GAP
     if any(
@@ -336,10 +364,13 @@ def _classify_event(
     terminal_cause = _cause_from_terminal(evidence.operation_terminal_status)
     if terminal_cause is not None:
         return terminal_cause
-    pathology_cause = _cause_from_source_pathology(evidence.source_pathology_codes)
+    kind = _event_value(event, "kind").strip().lower()
+    pathology_cause = _cause_from_source_pathology(
+        evidence.source_pathology_codes,
+        event_kind=kind,
+    )
     if pathology_cause is not None:
         return pathology_cause
-    kind = _event_value(event, "kind").strip().lower()
     if kind in {"editorial_repeal_notice", "empty_oracle_shell", "editorial_only"}:
         return SvDifferenceCause.SV_TOMBSTONE_PRESENTATION
     if kind in {"canonical_label_changed", "visible_label_changed"}:

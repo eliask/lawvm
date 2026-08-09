@@ -215,6 +215,71 @@ def test_sv_source_pathology_join_accepts_exact_typed_operation_owner() -> None:
     ) == ()
 
 
+def test_sv_base_source_pathology_joins_by_work_id_without_terminal_rows() -> None:
+    finding = SimpleNamespace(
+        kind="SCAN.XML_INGEST_POSITIONAL_LABEL",
+        source_statute="2002/1000",
+        detail={
+            "code": "SCAN.XML_INGEST_POSITIONAL_LABEL",
+            "path": (("chapter", "1"), ("section", "1")),
+        },
+    )
+    event = {"semantic_path": ["chapter:1", "section:1"]}
+
+    assert bench._source_pathology_codes_for_event(
+        event,
+        (finding,),
+        (),
+        section_key="chapter:1/section:1",
+        work_id="2002/1000",
+    ) == ("SCAN.XML_INGEST_POSITIONAL_LABEL",)
+    assert bench._source_pathology_codes_for_event(
+        event,
+        (finding,),
+        (),
+        section_key="chapter:1/section:1",
+        work_id="2007/923",
+    ) == ()
+
+
+def test_sv_base_path_projection_accepts_typed_token_paths() -> None:
+    finding = SimpleNamespace(
+        kind="BASE_DUPLICATE_NUM_CONTENT_RECOVERED",
+        source_statute="2002/1000",
+        detail={
+            "path": ("body:?", "hcontainer:?", "section:1", "subsection:1"),
+        },
+    )
+    event = {
+        "semantic_path": ["section:1", "subsection:1", "item:2"],
+    }
+
+    assert bench._source_pathology_codes_for_event(
+        event,
+        (finding,),
+        (),
+        section_key="section:1",
+        work_id="2002/1000",
+    ) == ("BASE_DUPLICATE_NUM_CONTENT_RECOVERED",)
+
+
+def test_sv_label_eid_path_projection_uses_section_address() -> None:
+    finding = SimpleNamespace(
+        kind="LABEL_EID_DIVERGENCE",
+        source_statute="2002/1000",
+        detail={"section_address": "section:1/subsection:1"},
+    )
+    event = {"semantic_path": ["section:1", "subsection:1", "item:2"]}
+
+    assert bench._source_pathology_codes_for_event(
+        event,
+        (finding,),
+        (),
+        section_key="section:1",
+        work_id="2002/1000",
+    ) == ("LABEL_EID_DIVERGENCE",)
+
+
 def test_bench_comparison_text_prefers_materialized_pit_ir() -> None:
     fold_ir = IRNode(kind=IRNodeKind.BODY, children=(IRNode(kind=IRNodeKind.CONTENT, text="expired"),))
     materialized_ir = IRNode(kind=IRNodeKind.BODY, children=(IRNode(kind=IRNodeKind.CONTENT, text="live"),))

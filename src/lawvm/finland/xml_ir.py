@@ -37,7 +37,11 @@ from lawvm.xml_ingest import (
     _xml_table_to_ir,
 )
 from lawvm.core.semantic_types import IRNodeKind
-from lawvm.finland.helpers import _norm_num_token, _norm_row_anchor_text
+from lawvm.finland.helpers import (
+    _norm_num_token,
+    _norm_row_anchor_text,
+    canonical_structural_label,
+)
 from lawvm.finland.profile.normalize import (
     apply_section_rules,
     apply_subsection_pre_rules,
@@ -460,6 +464,7 @@ def fi_xml_to_ir_node(
     el: etree._Element,
     label_postprocessor=None,
     sink: Optional["_IngestSink"] = None,
+    _structural_path: tuple[tuple[str, str], ...] = (),
 ) -> IRNode:
     special = _parse_table_subsection(el, label_postprocessor)
     if special is not None:
@@ -469,6 +474,14 @@ def fi_xml_to_ir_node(
     tag = _kind_for_tag(tag_str)
     label = _node_label(el, tag_str, label_postprocessor)
     attrs = {k.split("}")[-1]: v for k, v in el.attrib.items()}
+    structural_path = _structural_path
+    if tag_str in {"part", "chapter", "section", "subsection"} and label:
+        structural_path = structural_path + (
+            (
+                tag_str,
+                canonical_structural_label(tag_str, _norm_num_token(str(label))),
+            ),
+        )
 
     # Note: item-style subsection reclassification (subsection with N) num and
     # letter-labeled paragraph children → paragraph/subparagraph) was moved to
@@ -562,7 +575,14 @@ def fi_xml_to_ir_node(
             if sink is not None:
                 sink.coverage.record_owned()
         elif child_kind in _STRUCTURAL_TAGS or child_kind in _TEXT_LEAF_TAGS:
-            children.append(fi_xml_to_ir_node(child, label_postprocessor, sink))
+            children.append(
+                fi_xml_to_ir_node(
+                    child,
+                    label_postprocessor,
+                    sink,
+                    structural_path,
+                )
+            )
             if sink is not None:
                 sink.coverage.record_owned()
         else:
@@ -617,6 +637,10 @@ def fi_xml_to_ir_node(
                         node_kind=child.kind.value,
                         assigned_label=assigned,
                         parent_tag=tag_str,
+                        section_address="/".join(
+                            f"{kind_name}:{path_label}"
+                            for kind_name, path_label in structural_path
+                        ),
                         snippet=irnode_to_text(child)[:400],
                     )
                 children[i] = IRNode(

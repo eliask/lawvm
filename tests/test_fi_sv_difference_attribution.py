@@ -217,6 +217,84 @@ def test_typed_source_pathology_witness_classifies_payload_shape_gap() -> None:
     )
 
 
+def test_source_ingest_pathology_witness_classifies_source_transcription() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2002/1000",
+            address="chapter:1/section:1",
+            source_pathology_codes=("SCAN.XML_INGEST_POSITIONAL_LABEL",),
+        ),
+        events=(
+            {
+                "kind": "unit_missing_left",
+                "semantic_path": ["chapter:1", "section:1"],
+                "left_text": "",
+                "right_text": "payload",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.SV_SOURCE_OCR_OR_TRANSCRIPTION
+
+
+def test_abridged_base_witness_classifies_source_incomplete() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="1982/182",
+            address="chapter:4/section:27",
+            source_pathology_codes=(
+                "SOURCE.ABRIDGED_BASE_CHAPTER_UNRECONSTRUCTABLE",
+            ),
+        ),
+        events=(
+            {
+                "kind": "unit_missing_left",
+                "semantic_path": ["chapter:4", "section:27"],
+                "left_text": "",
+                "right_text": "payload",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.SV_SOURCE_INCOMPLETE
+
+
+def test_mixed_source_witnesses_follow_event_family() -> None:
+    evidence = SvDifferenceEvidence(
+        work_id="2002/1000",
+        address="chapter:1/section:1",
+        source_pathology_codes=(
+            "BASE_DUPLICATE_NUM_CONTENT_RECOVERED",
+            "LABEL_EID_DIVERGENCE",
+        ),
+    )
+    structural = attribute_sv_difference_events(
+        evidence=evidence,
+        events=(
+            {
+                "kind": "unit_missing_left",
+                "semantic_path": ["chapter:1", "section:1", "subsection:1"],
+                "left_text": "",
+                "right_text": "payload",
+            },
+        ),
+    )
+    wording = attribute_sv_difference_events(
+        evidence=evidence,
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "semantic_path": ["chapter:1", "section:1", "subsection:1"],
+                "left_text": "old wording",
+                "right_text": "new wording",
+            },
+        ),
+    )
+
+    assert structural[0].cause is SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
+    assert wording[0].cause is SvDifferenceCause.SV_SOURCE_OCR_OR_TRANSCRIPTION
+
+
 def test_unresolved_scope_pathology_classifies_target_gap() -> None:
     rows = attribute_sv_difference_events(
         evidence=SvDifferenceEvidence(

@@ -2341,6 +2341,9 @@ def test_production_ingest_witnesses_drops_labels_and_repairs() -> None:
     assert INGEST_POSITIONAL_LABEL in codes
     assert INGEST_STRUCTURAL_REPAIR in codes
 
+    positional = next(o for o in observations if o["kind"] == INGEST_POSITIONAL_LABEL)
+    assert positional["section_address"] == "section:1"
+
     # Dropped-child witness embeds the offending tag + parent for triage.
     dropped = next(o for o in observations if o["kind"] == INGEST_DROPPED_CHILD)
     assert dropped["tag"] == "foobar"

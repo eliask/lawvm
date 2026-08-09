@@ -1362,8 +1362,14 @@ def _comparison_path_from_raw(value: object) -> tuple[tuple[str, str], ...]:
         value = cast(Mapping[str, object], value).get("path")
     else:
         value = getattr(value, "path", value)
+    if isinstance(value, str):
+        return _comparison_event_full_path(
+            {"semantic_path": tuple(part for part in value.split("/") if part)}
+        )
     if not isinstance(value, (tuple, list)):
         return ()
+    if value and all(isinstance(raw_step, str) for raw_step in value):
+        return _comparison_event_full_path({"semantic_path": value})
     path: list[tuple[str, str]] = []
     for raw_step in value:
         if isinstance(raw_step, Mapping):
@@ -1490,6 +1496,10 @@ def _source_pathology_finding_projection(
     if not (
         kind == "ELAB.SOURCE_PATHOLOGY"
         or kind.startswith("APPLY.UNCOVERED_BODY")
+        or kind.startswith("BASE_")
+        or kind.startswith("SCAN.XML_INGEST")
+        or kind == "LABEL_EID_DIVERGENCE"
+        or kind == "SOURCE.ABRIDGED_BASE_CHAPTER_UNRECONSTRUCTABLE"
     ):
         return "", (), "", ()
     source_statute = str(getattr(finding, "source_statute", "") or "").strip()
@@ -1503,7 +1513,7 @@ def _source_pathology_finding_projection(
 
     target_path: tuple[tuple[str, str], ...] = ()
     for mapping in mappings:
-        for key in ("target_path", "target_address"):
+        for key in ("target_path", "target_address", "section_address", "path"):
             candidate = _comparison_path_from_raw(mapping.get(key))
             if candidate:
                 target_path = candidate
@@ -1519,6 +1529,7 @@ def _source_pathology_finding_projection(
                 ("target_section", "section"),
                 ("target_subsection", "subsection"),
                 ("target_item", "item"),
+                ("chapter_label", "chapter"),
             ):
                 raw = str(mapping.get(key) or "").strip()
                 if not raw:
@@ -1565,6 +1576,7 @@ def _source_pathology_codes_for_event(
     terminal_rows: tuple[object, ...],
     *,
     section_key: str = "",
+    work_id: str = "",
 ) -> tuple[str, ...]:
     """Join source pathology findings to one event by exact typed scope."""
 
@@ -1590,11 +1602,21 @@ def _source_pathology_codes_for_event(
         )
         if not code:
             continue
+        source_owned_base_finding = code.startswith(
+            (
+                "BASE_",
+                "SCAN.XML_INGEST",
+                "LABEL_EID_DIVERGENCE",
+                "SOURCE.ABRIDGED_BASE",
+            )
+        )
         # A finding's source identity is load-bearing.  If this event has no
         # terminal row for that exact source, leave the cause unresolved rather
         # than allowing a path-only join to smear one act's pathology onto an
         # unrelated event.
-        if source_statute and source_statute not in source_ids:
+        if source_statute and source_statute not in source_ids and not (
+            source_owned_base_finding and source_statute == work_id
+        ):
             continue
         relative_target_path = _source_pathology_relative_target_path(
             target_path, section_path
@@ -1747,8 +1769,15 @@ def _semantic_section_score(
         tuple(
             finding
             for finding in (getattr(master, "findings", ()) or ())
-            if str(getattr(finding, "kind", "")) == "ELAB.SOURCE_PATHOLOGY"
-            or str(getattr(finding, "kind", "")).startswith("APPLY.UNCOVERED_BODY")
+            if (
+                str(getattr(finding, "kind", "")) == "ELAB.SOURCE_PATHOLOGY"
+                or str(getattr(finding, "kind", "")).startswith("APPLY.UNCOVERED_BODY")
+                or str(getattr(finding, "kind", "")).startswith("BASE_")
+                or str(getattr(finding, "kind", "")).startswith("SCAN.XML_INGEST")
+                or str(getattr(finding, "kind", "")) == "LABEL_EID_DIVERGENCE"
+                or str(getattr(finding, "kind", ""))
+                == "SOURCE.ABRIDGED_BASE_CHAPTER_UNRECONSTRUCTABLE"
+            )
         )
         if lang == "sv"
         else ()
@@ -1841,6 +1870,7 @@ def _semantic_section_score(
                             source_pathology_findings,
                             event_terminal_rows,
                             section_key=key,
+                            work_id=sid,
                         ),
                         **terminal_evidence,
                     ),
