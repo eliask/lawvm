@@ -78,16 +78,27 @@ class SourceUnitCoverage:
                 "SourceUnitCoverage.coverage_status must be one of "
                 f"{sorted(_VALID_STATUSES)}"
             )
-        object.__setattr__(self, "source_role", str(self.source_role or ""))
-        object.__setattr__(self, "source_lane", str(self.source_lane or ""))
+        object.__setattr__(
+            self,
+            "source_role",
+            _optional_string("source_role", self.source_role),
+        )
+        object.__setattr__(
+            self,
+            "source_lane",
+            _optional_string("source_lane", self.source_lane),
+        )
         object.__setattr__(self, "refs", _string_tuple("refs", self.refs))
         object.__setattr__(
             self,
             "required_proofs",
             _string_tuple("required_proofs", self.required_proofs),
         )
-        if not self.safe_default:
-            raise ValueError("SourceUnitCoverage.safe_default is required")
+        object.__setattr__(
+            self,
+            "safe_default",
+            _required_string("safe_default", self.safe_default),
+        )
         object.__setattr__(
             self,
             "forbidden_shortcuts",
@@ -203,10 +214,12 @@ def _source_unit_coverage_mapping(
         unit_family=str(value.get("unit_family") or ""),
         source_role=str(value.get("source_role") or ""),
         source_lane=str(value.get("source_lane") or ""),
-        refs=_string_tuple("refs", value.get("refs", ())),
-        required_proofs=_string_tuple("required_proofs", value.get("required_proofs", ())),
+        refs=_mapping_string_tuple("refs", value.get("refs", ())),
+        required_proofs=_mapping_string_tuple(
+            "required_proofs", value.get("required_proofs", ())
+        ),
         safe_default=str(value.get("safe_default") or ""),
-        forbidden_shortcuts=_string_tuple(
+        forbidden_shortcuts=_mapping_string_tuple(
             "forbidden_shortcuts",
             value.get("forbidden_shortcuts", _SOURCE_UNIT_COVERAGE_FORBIDDEN_SHORTCUTS),
         ),
@@ -227,13 +240,30 @@ def _source_unit_coverage_report_row(row: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _required_string(field_name: str, value: Any) -> str:
-    text = str(value or "").strip()
+    if not isinstance(value, str):
+        raise TypeError(f"SourceUnitCoverage.{field_name} must be a string")
+    text = value.strip()
     if not text:
         raise ValueError(f"SourceUnitCoverage.{field_name} is required")
     return text
 
 
+def _optional_string(field_name: str, value: Any) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"SourceUnitCoverage.{field_name} must be a string")
+    return value
+
+
 def _string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
+    if isinstance(value, str) or not isinstance(value, tuple):
+        raise TypeError(f"SourceUnitCoverage.{field_name} must be a tuple of strings")
+    if not all(isinstance(item, str) for item in value):
+        raise TypeError(f"SourceUnitCoverage.{field_name} must contain strings")
+    return value
+
+
+def _mapping_string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
+    """Normalize legacy report mappings before they cross the typed carrier."""
     if value is None:
         return ()
     if isinstance(value, str):

@@ -1,0 +1,85 @@
+"""Typed metadata invariants for source-unit coverage accounting."""
+
+from __future__ import annotations
+
+from typing import Any, cast
+
+import pytest
+
+from lawvm.core.source_unit_coverage import (
+    SOURCE_UNIT_LINEAGE_WITNESSED,
+    SourceUnitCoverage,
+    source_unit_coverage_evidence_report,
+)
+
+
+def _coverage(
+    *,
+    source_role: str = "lineage",
+    source_lane: str = "source_chain",
+    refs: tuple[str, ...] = ("2020/1",),
+    required_proofs: tuple[str, ...] = ("source_artifact_unit_inventory",),
+    safe_default: str = "accounting_only",
+) -> SourceUnitCoverage:
+    return SourceUnitCoverage(
+        coverage_id="fi:coverage:1",
+        jurisdiction="fi",
+        source_artifact_id="2020/1",
+        source_unit_id="2020/1",
+        owner_phase="source_chain_elaboration",
+        coverage_status=SOURCE_UNIT_LINEAGE_WITNESSED,
+        unit_family="source_lineage",
+        source_role=source_role,
+        source_lane=source_lane,
+        refs=refs,
+        required_proofs=required_proofs,
+        safe_default=safe_default,
+    )
+
+
+def test_source_unit_coverage_rejects_untyped_strings() -> None:
+    with pytest.raises(TypeError, match="source_role.*string"):
+        _coverage(source_role=cast(Any, 1))
+    with pytest.raises(TypeError, match="source_lane.*string"):
+        _coverage(source_lane=cast(Any, 1))
+    with pytest.raises(TypeError, match="safe_default.*string"):
+        _coverage(safe_default=cast(Any, 1))
+
+
+def test_source_unit_coverage_rejects_untyped_sequences() -> None:
+    with pytest.raises(TypeError, match="refs.*tuple"):
+        _coverage(refs=cast(Any, "2020/1"))
+    with pytest.raises(TypeError, match="required_proofs.*strings"):
+        _coverage(required_proofs=cast(Any, (1,)))
+
+
+def test_source_unit_coverage_mapping_adapter_keeps_projection_normalization() -> None:
+    report = source_unit_coverage_evidence_report(
+        {
+            "coverage_id": "fi:coverage:1",
+            "jurisdiction": "fi",
+            "source_artifact_id": "2020/1",
+            "source_unit_id": "2020/1",
+            "owner_phase": "source_chain_elaboration",
+            "coverage_status": SOURCE_UNIT_LINEAGE_WITNESSED,
+            "unit_family": "source_lineage",
+            "refs": ["2020/1"],
+            "required_proofs": ["source_artifact_unit_inventory"],
+            "safe_default": "accounting_only",
+        },
+        jurisdiction="fi",
+    ).to_dict()
+
+    assert report["rows"][0]["refs"] == ["2020/1"]
+    assert report["rows"][0]["required_proofs"] == [
+        "source_artifact_unit_inventory"
+    ]
+
+
+def test_source_unit_coverage_keeps_valid_metadata_typed() -> None:
+    coverage = _coverage()
+    assert coverage.source_role == "lineage"
+    assert coverage.refs == ("2020/1",)
+    assert coverage.required_proofs == ("source_artifact_unit_inventory",)
+    assert coverage.safe_default == "accounting_only"
+
