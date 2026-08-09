@@ -235,6 +235,11 @@ promote a Finlex `repealedBy` candidate. Its JSONL input must carry the explicit
 `predecessor_work_id`, `successor_work_id`, `effective_from`, `witness_id`,
 and `witness_text` for each boundary; `rule_id` is accepted when present and
 otherwise uses the named canonical default `fi.reference_successor.witnessed_edge`.
+The exporter binds an endpoint to an explicit segment artifact id only when it
+matches exactly (or is the unique reciprocal two-component spelling such as
+`1991/592` ↔ `592/1991`). Such a representation adapter is recorded in the
+boundary's `work_id_normalization` object; it never infers a segment from a
+title, date, or fuzzy match.
 The sidecar keeps each boundary’s comparison once in the top-level
 `comparisons[].matches` table; the viewer joins it to the boundary by the two
 work IDs (older nested-row descriptors are still read for compatibility).

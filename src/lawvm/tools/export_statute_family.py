@@ -34,6 +34,7 @@ SCHEMA_VERSION = "statute-family.v1"
 TRANSITION_GRAPH_SCHEMA_VERSION = "transition-graph.v1"
 INITIAL_STATE_KIND = "original_unamended_baseline"
 DEFAULT_EDGE_RULE_ID = "fi.reference_successor.witnessed_edge"
+EDGE_ID_ALIAS_RULE_ID = "core.statute_family.explicit_segment_id_alias_v1"
 _PROMOTION_CLAIM_FIELDS = frozenset(
     {
         "repealing_work_id",
@@ -76,6 +77,31 @@ class BaselineArtifact:
             selected_date = date_value
             selected = nodes
         return selected_date, selected
+
+
+@dataclass(frozen=True, slots=True)
+class EdgeIdResolution:
+    """Projection-only record for an edge endpoint representation adapter.
+
+    Successor witnesses are often authored in a source-facing work-id form,
+    while a certified transition artifact may expose the same work in its
+    canonical display form.  The family join may bridge that representation
+    only when the endpoint resolves exactly (or to one explicit reciprocal
+    ``a/b`` segment id).  Keeping the source spelling here makes that adapter
+    auditable instead of silently relabelling an edge.
+    """
+
+    predecessor_source_id: str
+    successor_source_id: str
+    predecessor_segment_id: str
+    successor_segment_id: str
+
+    @property
+    def changed(self) -> bool:
+        return (
+            self.predecessor_source_id != self.predecessor_segment_id
+            or self.successor_source_id != self.successor_segment_id
+        )
 
 
 def parse_segment_spec(value: str) -> tuple[str, Path]:
@@ -193,6 +219,8 @@ def read_baseline(path: str | Path) -> BaselineArtifact:
 def build_family_projection(
     family: StatuteFamily,
     baselines: Iterable[BaselineArtifact],
+    *,
+    edge_id_resolutions: Iterable[EdgeIdResolution] = (),
 ) -> dict[str, Any]:
     """Return a deterministic JSON-ready family projection.
 
@@ -224,6 +252,10 @@ def build_family_projection(
         )
 
     edge_by_pair = {(edge.predecessor_work_id, edge.successor_work_id): edge for edge in family.edges}
+    resolutions_by_pair = {
+        (resolution.predecessor_segment_id, resolution.successor_segment_id): resolution
+        for resolution in edge_id_resolutions
+    }
     comparisons: list[dict[str, Any]] = []
     boundaries: list[dict[str, Any]] = []
     ordered = family.ordered_segments
@@ -265,6 +297,20 @@ def build_family_projection(
                 "successor_snapshot_date": successor_snapshot_date,
             }
         )
+        resolution = resolutions_by_pair.get(
+            (edge.predecessor_work_id, edge.successor_work_id)
+        )
+        if resolution is not None and resolution.changed:
+            boundaries[-1]["source_predecessor_work_id"] = resolution.predecessor_source_id
+            boundaries[-1]["source_successor_work_id"] = resolution.successor_source_id
+            boundaries[-1]["work_id_normalization"] = {
+                "rule_id": EDGE_ID_ALIAS_RULE_ID,
+                "basis": "exact_segment_id_or_unique_reciprocal_slash_alias",
+                "predecessor_source_id": resolution.predecessor_source_id,
+                "predecessor_segment_id": resolution.predecessor_segment_id,
+                "successor_source_id": resolution.successor_source_id,
+                "successor_segment_id": resolution.successor_segment_id,
+            }
 
     return {
         "schema": SCHEMA_VERSION,
@@ -302,7 +348,8 @@ def export_statute_family(
         baselines_list.append(baseline)
     baselines = tuple(baselines_list)
 
-    edges = _read_edges(edge_path)
+    source_edges = _read_edges(edge_path)
+    edges, edge_id_resolutions = _resolve_edge_ids(source_edges, baselines)
     undated_segments = tuple(
         StatuteFamilySegment(
             work_id=baseline.work_id,
@@ -334,7 +381,11 @@ def export_statute_family(
         for segment in validated_undated_family.ordered_segments
     )
     family = StatuteFamily(family_id=family_id, segments=segments, edges=tuple(edges))
-    projection = build_family_projection(family, baselines)
+    projection = build_family_projection(
+        family,
+        baselines,
+        edge_id_resolutions=edge_id_resolutions,
+    )
     target = Path(out_path)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(projection, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -394,6 +445,84 @@ def _read_edges(path: str | Path) -> tuple[StatuteFamilyEdge, ...]:
         except FamilyValidationError as exc:
             raise StatuteFamilyExportError(f"edge JSONL line {line_no} lacks a valid witnessed edge") from exc
     return tuple(edges)
+
+
+def _resolve_edge_ids(
+    edges: Iterable[StatuteFamilyEdge],
+    baselines: Iterable[BaselineArtifact],
+) -> tuple[tuple[StatuteFamilyEdge, ...], tuple[EdgeIdResolution, ...]]:
+    """Bind witnessed edge ids to the explicit artifact ids.
+
+    The edge loader deliberately preserves the witness' original spelling.
+    At the family join boundary we permit one narrow representation adapter:
+    an endpoint written as ``a/b`` may resolve to the unique explicit segment
+    ``b/a``.  This covers the Finnish source-facing ``year/number`` form and
+    the transition export's ``number/year`` display form without accepting a
+    title, date, or fuzzy match.  Ambiguous or unrecognised endpoints remain a
+    load-bearing export error.
+    """
+    segment_ids = tuple(baseline.work_id for baseline in baselines)
+    segment_id_set = set(segment_ids)
+    resolved_edges: list[StatuteFamilyEdge] = []
+    resolutions: list[EdgeIdResolution] = []
+    for edge in edges:
+        predecessor_id = _resolve_edge_endpoint(
+            edge.predecessor_work_id,
+            segment_id_set,
+            endpoint="predecessor_work_id",
+        )
+        successor_id = _resolve_edge_endpoint(
+            edge.successor_work_id,
+            segment_id_set,
+            endpoint="successor_work_id",
+        )
+        resolved_edges.append(
+            StatuteFamilyEdge(
+                predecessor_work_id=predecessor_id,
+                successor_work_id=successor_id,
+                effective_from=edge.effective_from,
+                witness_id=edge.witness_id,
+                witness_text=edge.witness_text,
+                rule_id=edge.rule_id,
+            )
+        )
+        resolutions.append(
+            EdgeIdResolution(
+                predecessor_source_id=edge.predecessor_work_id,
+                successor_source_id=edge.successor_work_id,
+                predecessor_segment_id=predecessor_id,
+                successor_segment_id=successor_id,
+            )
+        )
+    return tuple(resolved_edges), tuple(resolutions)
+
+
+def _resolve_edge_endpoint(
+    source_id: str,
+    segment_ids: set[str],
+    *,
+    endpoint: str,
+) -> str:
+    if source_id in segment_ids:
+        return source_id
+    alias = _reciprocal_slash_alias(source_id)
+    if alias is not None and alias in segment_ids:
+        return alias
+    raise StatuteFamilyExportError(
+        f"successor edge {endpoint} {source_id!r} does not match an explicit "
+        "segment artifact id; pass the artifact's canonical id or provide an "
+        "explicit crosswalk"
+    )
+
+
+def _reciprocal_slash_alias(value: str) -> str | None:
+    parts = value.split("/")
+    if len(parts) != 2 or not all(part.strip() for part in parts):
+        return None
+    left, right = (part.strip() for part in parts)
+    if left == right:
+        return None
+    return f"{right}/{left}"
 
 
 def _load_blobs(conn: sqlite3.Connection) -> dict[str, tuple[str | None, str | None]]:
@@ -586,6 +715,8 @@ def main(argv: list[str] | None = None) -> int:
 __all__ = [
     "BaselineArtifact",
     "DEFAULT_EDGE_RULE_ID",
+    "EDGE_ID_ALIAS_RULE_ID",
+    "EdgeIdResolution",
     "SCHEMA_VERSION",
     "StatuteFamilyExportError",
     "build_family_projection",

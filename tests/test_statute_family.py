@@ -231,6 +231,79 @@ def test_export_family_reads_db_baselines_and_witnesses(tmp_path: Path) -> None:
     assert read_baseline(first).initial_state[0].text_hash
 
 
+def test_export_family_binds_unique_reciprocal_endpoint_alias(tmp_path: Path) -> None:
+    """Source-facing year/number ids join canonical number/year artifacts audibly."""
+    first = tmp_path / "old.db"
+    second = tmp_path / "new.db"
+    _write_db(first, "592/1991", "Old Act", [("section:1", "hash-a", "old")])
+    _write_db(second, "859/2018", "New Act", [("section:1", "hash-a", "old")])
+    edges = tmp_path / "edges.jsonl"
+    edges.write_text(
+        json.dumps(
+            {
+                "predecessor_work_id": "1991/592",
+                "successor_work_id": "2018/859",
+                "effective_from": "2018-12-15",
+                "witness_id": "finlex:2018/859:section:200",
+                "witness_text": "the source names the predecessor",
+                "rule_id": "fi.reference_successor.promoted_repealed_by_candidate",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    projection = export_statute_family(
+        family_id="fi:592-1991-859-2018",
+        segment_specs=(
+            parse_segment_spec(f"592/1991={first}"),
+            parse_segment_spec(f"859/2018={second}"),
+        ),
+        edge_path=edges,
+        out_path=tmp_path / "family.json",
+    )
+
+    boundary = projection["boundaries"][0]
+    assert boundary["predecessor_work_id"] == "592/1991"
+    assert boundary["successor_work_id"] == "859/2018"
+    assert boundary["source_predecessor_work_id"] == "1991/592"
+    assert boundary["source_successor_work_id"] == "2018/859"
+    assert boundary["work_id_normalization"]["rule_id"] == (
+        "core.statute_family.explicit_segment_id_alias_v1"
+    )
+
+
+def test_export_family_rejects_unbound_endpoint_alias(tmp_path: Path) -> None:
+    first = tmp_path / "old.db"
+    second = tmp_path / "new.db"
+    _write_db(first, "592/1991", "Old Act", [("section:1", "hash-a", "old")])
+    _write_db(second, "859/2018", "New Act", [("section:1", "hash-a", "old")])
+    edges = tmp_path / "edges.jsonl"
+    edges.write_text(
+        json.dumps(
+            {
+                "predecessor_work_id": "1991/999",
+                "successor_work_id": "2018/859",
+                "effective_from": "2018-12-15",
+                "witness_id": "witness",
+                "witness_text": "explicit witness",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(StatuteFamilyExportError, match="does not match an explicit segment"):
+        export_statute_family(
+            family_id="fi:unbound",
+            segment_specs=(
+                parse_segment_spec(f"592/1991={first}"),
+                parse_segment_spec(f"859/2018={second}"),
+            ),
+            edge_path=edges,
+            out_path=tmp_path / "family.json",
+        )
+
+
 def test_export_family_compares_predecessor_state_before_boundary(tmp_path: Path) -> None:
     first = tmp_path / "first.db"
     second = tmp_path / "second.db"

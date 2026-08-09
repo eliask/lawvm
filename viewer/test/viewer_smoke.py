@@ -246,6 +246,33 @@ with sync_playwright() as p:
           selected_family_statute == "423/2003", selected_family_statute)
     family_page.close()
 
+    # The checked-in manifest also carries the real promoted Finlex successor
+    # chain.  Exercise the generated databases and sidecar, not just the
+    # synthetic normalizer fixture above: both segments must verify
+    # independently, the accepted boundary must draw one major marker, and
+    # the exported comparison rows must reach Compare mode.
+    page.select_option("#statute-select", "592/1991")
+    page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    check("real predecessor act loads + verifies",
+          page.locator("#statute-select").input_value() == "592/1991")
+    check("real family draws accepted major marker",
+          page.locator(".family-boundary.accepted").count() == 1)
+    check("real family draws continuous major axis",
+          page.locator(".family-axis .family-axis-major").count() == 1)
+    page.click(".mode-btn[data-mode='compare']")
+    page.wait_for_timeout(500)
+    real_comparison_rows = page.locator("#family-compare-results .family-comparison-row").count()
+    check("real family comparison reaches viewer", real_comparison_rows > 700,
+          f"{real_comparison_rows} rows")
+    check("real family comparison renders text diffs",
+          page.locator("#family-compare-results .family-row-diff").count() > 0)
+    page.locator(".family-segment[data-family-statute='859/2018']").click()
+    page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    check("real successor act switches + verifies",
+          page.locator("#statute-select").input_value() == "859/2018")
+    page.select_option("#statute-select", "301/2004")
+    page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+
     # Document rendered with sections as rows, momentti as prose blocks
     n_sections = page.locator("#doc .node.kind-section").count()
     n_moms = page.locator("#doc .pblock.kind-subsection").count()
