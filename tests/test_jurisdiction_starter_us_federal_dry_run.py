@@ -2687,6 +2687,112 @@ def test_real_title23_133_subsection_list_insert_preserves_prior_siblings() -> N
     assert "(i) Treatment of Projects" in row.materialized_text
 
 
+def test_real_title23_143_nested_targets_preserve_paragraph_siblings() -> None:
+    # Real-corpus witness: PL 114-94 §1110 targets paragraph (2)(A), the
+    # heading for paragraph (8), and paragraph (9) inside §143(b).  Flattening
+    # any of those operands to subsection (b) either erased paragraph (2)(B) or
+    # applied a text patch to the first matching phrase.  The typed nested
+    # target/scope chain keeps all three edits at their named nodes.
+    if not _usc_editions_present((2014, 2016), 23):
+        pytest.skip(
+            "USC 2014/2016 Title 23 editions not present in the canonical archive"
+        )
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        pl11494 = read_plaw_locator(archive, plaw_locator(114, 94))
+        locators = derive_window_law_locators(
+            archive, title=23, before_year=2014, after_year=2016
+        )
+        assert pl11494 is not None
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=23,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    lowered = lower_plaw_amendatory(
+        pl11494,
+        statute_id="PL 114-94",
+        enacted="2015-12-04",
+        proof_title="23",
+    )
+    nested = next(
+        instruction
+        for instruction in lowered.instructions
+        if instruction.instruction_id.endswith("/s1110/1")
+    )
+    heading = next(
+        instruction
+        for instruction in lowered.instructions
+        if instruction.instruction_id.endswith("/s1110/2")
+    )
+    paragraph = next(
+        instruction
+        for instruction in lowered.instructions
+        if instruction.instruction_id.endswith("/s1110/3")
+    )
+    assert nested.operation is not None
+    assert str(nested.operation.target) == (
+        "title:23/section:143/subsection:b/paragraph:2/subparagraph:A"
+    )
+    assert heading.operation is not None
+    assert str(heading.operation.target) == (
+        "title:23/section:143/subsection:b/paragraph:8"
+    )
+    assert paragraph.operation is not None
+    assert str(paragraph.operation.target) == (
+        "title:23/section:143/subsection:b/paragraph:9"
+    )
+
+    row = {item.section_key: item for item in report.rows}["23:143"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert row.disposition == ""
+    assert row.materialized_text == row.oracle_text
+    assert "(2) Funding" in row.materialized_text
+    assert "(B) Allocation of funds" in row.materialized_text
+
+    # The same scope grammar is exercised by §610's nested paragraph chain and
+    # its ``(as so redesignated)`` paragraph-6 patch.  The body is source-faithful
+    # after the typed targets land; the remaining presentation residual is
+    # oracle-suspect, not a replay mismatch.
+    nested_d = next(
+        instruction
+        for instruction in lowered.instructions
+        if instruction.instruction_id.endswith("/s2001/i/2/A")
+    )
+    redesignated_f = next(
+        instruction
+        for instruction in lowered.instructions
+        if instruction.instruction_id.endswith("/s2001/i/2/F")
+    )
+    assert nested_d.operation is not None
+    assert str(nested_d.operation.target) == (
+        "title:23/section:610/subsection:d/paragraph:1/subparagraph:A"
+    )
+    assert redesignated_f.operation is not None
+    assert str(redesignated_f.operation.target) == (
+        "title:23/section:610/subsection:d/paragraph:6"
+    )
+    row610 = {item.section_key: item for item in report.rows}["23:610"]
+    assert row610.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row610.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert _norm_editorial(row610.materialized_text) == _norm_editorial(row610.oracle_text)
+
+
 def test_real_title23_130_bounded_tail_insert_replays_body_without_lawvm_wrong() -> None:
     # Real-corpus witness: PL 117-58 §11108(a)(2)(A) inserts a replacement after
     # a bounded tail whose first anchor is qualified by ``in the matter preceding

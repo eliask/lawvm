@@ -2280,9 +2280,11 @@ _RELATIVE_PROSE_TARGET_RE = re.compile(
 # ("(2) In subsection (b)—"); the captured kind is normalised to lowercase.
 _LEADING_SUBUNIT_ANCHOR_RE = re.compile(
     r"^\s*(?:\([0-9A-Za-z]+\)\s*)?"
-    r"in\s+(?P<kind>subsection|paragraph|subparagraph|clause|subclause)\s+"
+    r"in\s+(?:(?:the\s+)?heading\s+(?:of|for)\s+)?"
+    r"(?P<kind>subsection|paragraph|subparagraph|clause|subclause)\s+"
     r"\((?P<label>[0-9A-Za-z]+)\)"
     r"(?P<more>(?:\s*\([0-9A-Za-z]+\))*)"
+    r"(?:\s*\(as\s+so\s+redesignated\))*"
     # The anchor is terminated by a comma ("(i) in clause (ii), by striking …") OR a
     # list dash ("(A) in paragraph (1)(A)—(i) …" — an intermediate scope ancestor
     # whose own anchor heads a nested sub-instruction list). Both forms scope the
@@ -2290,7 +2292,10 @@ _LEADING_SUBUNIT_ANCHOR_RE = re.compile(
     # accumulated, not dropped. A trailing terminator (not just "of …") still
     # prevents a mid-prose cross-reference ("in paragraph (1) of section 1322") from
     # being mistaken for the edit's own scope.
-    r"\s*(?:,|[—–-])",
+    # Some enacted units omit the comma before the action connector:
+    # ``in paragraph (9) by inserting ...``.  ``by`` is a typed amendatory
+    # boundary here, not a free-text search fallback.
+    r"\s*(?:,|[—–-]|by\b)",
     re.IGNORECASE,
 )
 
@@ -2319,11 +2324,12 @@ _ADD_AT_END_SUBUNIT_ANCHOR_RE = compile_classifier_regex(
 # intentionally do not require a leading word boundary because the match is
 # applied to typed source chapeau text, not arbitrary mid-prose.
 _ANY_SUBUNIT_ANCHOR_RE = re.compile(
-    r"(?P<verb>in|amending|redesignating)\s+(?:(?:the\s+)?heading\s+of\s+)?"
+    r"(?P<verb>in|amending|redesignating)\s+(?:(?:the\s+)?heading\s+(?:of|for)\s+)?"
     r"(?P<kind>subsection|paragraph|subparagraph|clause|subclause)\s+"
     r"\((?P<label>[0-9A-Za-z]+)\)"
     r"(?P<more>(?:\s*\([0-9A-Za-z]+\))*)"
-    r"\s*(?:,|[—–-]|to\b|is\b|as\b)",
+    r"(?:\s*\(as\s+so\s+redesignated\))*"
+    r"\s*(?:,|[—–-]|by\b|to\b|is\b|as\b)",
     re.IGNORECASE,
 )
 
@@ -2720,9 +2726,26 @@ def _direct_singular_subunit_anchor(
     add_at_end_match = _ADD_AT_END_SUBUNIT_ANCHOR_RE.search(raw_text)
     if add_at_end_match is not None:
         return _apply_subunit_anchor_match(address, add_at_end_match), True
+    leading_match = _LEADING_SUBUNIT_ANCHOR_RE.match(raw_text)
+    leading_tail = (
+        raw_text[leading_match.end() :].lstrip().casefold()
+        if leading_match is not None
+        else ""
+    )
+    if leading_match is not None and (
+        leading_match.group(0).rstrip().casefold().endswith("by")
+        or leading_tail.startswith("by ")
+    ):
+        return _apply_subunit_anchor_match(address, leading_match), True
     last_match: re.Match[str] | None = None
     for match in _ANY_SUBUNIT_ANCHOR_RE.finditer(raw_text):
-        if match.group("verb").casefold() != "in":
+        # ``in <unit> by <action>`` is an own scope even when a leading
+        # section citation/enumerator precedes it.  Other ``in <unit>``
+        # mentions remain cross-reference evidence and are not target scope.
+        if (
+            match.group("verb").casefold() != "in"
+            or match.group(0).rstrip().casefold().endswith("by")
+        ):
             last_match = match
     if last_match is None:
         return address, False
@@ -5312,7 +5335,10 @@ _STRIKE_UNIT_INSERT_NODE_RE = re.compile(
 # and not a flat phrase swap.
 _STRIKE_INSERT_UNIT_RE = re.compile(
     rf"striking\s+(?P<kind>{_KIND_WORDS})\s+\((?P<label>[0-9A-Za-z]+)\)"
-    r"(?:\s*\([0-9A-Za-z]+\))*"
+    # A nested operand such as ``paragraph (2)(A)`` owns the complete target
+    # chain.  Capture the additional labels instead of silently dropping them
+    # and replacing the parent paragraph.
+    r"(?P<nested_labels>(?:\s*\([0-9A-Za-z]+\))*)"
     # A redesignation qualifier can sit between the struck label and the
     # compound connector (``paragraph (6) (as so redesignated) and inserting``).
     # It is lineage context, not a second address segment; admit this exact
@@ -5720,7 +5746,18 @@ def _strike_insert_unit_target(raw_text: str, target: LegalAddress) -> LegalAddr
         return None
     kind = m.group("kind").lower()
     label = m.group("label")
-    return LegalAddress(path=(*target.path, (kind, label)))
+    try:
+        kind_level = _USC_LEVELS.index(kind)
+    except ValueError:
+        return None
+    nested_labels = tuple(
+        segment.group(1)
+        for segment in _SEGMENT_RE.finditer(m.group("nested_labels") or "")
+    )
+    nested_path = _type_usc_segment_chain(
+        list(nested_labels), start_frontier=kind_level
+    )
+    return LegalAddress(path=(*target.path, (kind, label), *nested_path))
 
 
 # ---------------------------------------------------------------------------

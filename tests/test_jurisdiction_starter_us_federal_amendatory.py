@@ -3212,6 +3212,63 @@ def test_strike_insert_paragraph_with_redesignated_qualifier_targets_named_child
     assert "(6) Administrative costs" in op.payload.text
 
 
+def test_strike_insert_nested_paragraph_targets_subparagraph_not_parent():
+    # PL 114-94 §1110(1) says ``striking paragraph (2)(A)``.  The nested
+    # subparagraph is the named target; replacing paragraph (2) would erase its
+    # heading and the untouched sibling subparagraph (B).
+    body = (
+        '<section identifier="/us/pl/114/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t23/s143/b">Section 143(b) of title 23, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> paragraph (2)(A) '
+        'and <amendingAction type="insert">inserting</amendingAction> the following:'
+        '<quotedContent><subparagraph><num value="A">“(A) </num><content>new A.</content>'
+        '</subparagraph></quotedContent>.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="23")
+    instr = report.instructions[0]
+    assert instr.action == "strike_insert"
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT
+    assert instr.operation is not None
+    assert instr.operation.target == LegalAddress(
+        path=(
+            ("title", "23"),
+            ("section", "143"),
+            ("subsection", "b"),
+            ("paragraph", "2"),
+            ("subparagraph", "A"),
+        )
+    )
+
+
+def test_heading_for_nested_paragraph_scope_targets_named_paragraph():
+    # PL 114-94 §1110(2) uses ``in the heading for paragraph (8) by inserting``.
+    # The ``for`` heading form and the comma-less ``by`` boundary both carry a
+    # typed paragraph scope; patching subsection (b) would hit the wrong
+    # occurrence of the heading text.
+    body = (
+        '<section identifier="/us/pl/114/900/s2"><num value="2">SEC. 2. </num>'
+        '<content><ref href="/us/usc/t23/s143/b">Section 143(b) of title 23, United '
+        'States Code</ref>, (1) in the heading for paragraph (8) by '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>block grant</quotedText>” after '
+        '“<quotedText>surface transportation</quotedText>”.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="23")
+    instr = report.instructions[0]
+    expected = LegalAddress(
+        path=(
+            ("title", "23"),
+            ("section", "143"),
+            ("subsection", "b"),
+            ("paragraph", "8"),
+        )
+    )
+    assert instr.target_address == expected
+    assert instr.operation is not None
+    assert instr.operation.target == expected
+
+
 def test_structural_strike_insert_range_missing_payload_member_stays_held_out():
     # A malformed/flattened block must not fall back to replacing the enclosing
     # subsection.  The typed payload residual keeps the source lane visible.
