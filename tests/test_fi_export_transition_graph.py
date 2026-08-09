@@ -505,6 +505,7 @@ def test_export_produces_required_tables(patched_engine: None, tmp_path: Path) -
         assert json.loads(meta["statute_id"]) == "100/2010"
         assert json.loads(meta["schema_version"]) == etg.SCHEMA_VERSION
         assert json.loads(meta["change_dates"]) == _CHANGE_DATES
+        assert json.loads(meta["address_namespace_rule_id"]) == etg.ADDRESS_NAMESPACE_RULE_ID
 
         # --- at least one checkpoint, one per change-date ---
         cp = conn.execute("SELECT date, tree_hash, active_node_count FROM checkpoints").fetchall()
@@ -591,6 +592,69 @@ def test_export_produces_required_tables(patched_engine: None, tmp_path: Path) -
         assert json.loads(by_surface["failed_op"][9])["reason"] == "synthetic failure"
     finally:
         conn.close()
+
+
+def test_export_preserves_duplicate_labels_across_unlabeled_wrappers(
+    patched_engine: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Transparent wrappers must not reset the sibling address namespace.
+
+    A duplicate printed label is source pathology, not permission to overwrite
+    one node with another.  The production exporter must therefore retain both
+    covering units with deterministic addresses so the certified fold remains
+    lossless.
+    """
+    duplicate_tree = _body(
+        [
+            _section("1", "first"),
+            IRNode(
+                kind=IRNodeKind.CONTENT,
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="1",
+                        attrs={"id": "repeated-source-id"},
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="second"),),
+                    ),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.CONTENT,
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="1",
+                        attrs={"id": "repeated-source-id"},
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="third"),),
+                    ),
+                ),
+            ),
+        ]
+    )
+    monkeypatch.setattr(
+        etg,
+        "materialize_oracle_tree",
+        lambda _bundle, _as_of: duplicate_tree,
+    )
+
+    out = tmp_path / "duplicate-labels.db"
+    stats = etg.export_transition_graph("100/2010", out, quiet=True)
+
+    conn = sqlite3.connect(str(out))
+    try:
+        rows = conn.execute(
+            "SELECT date, address FROM active_at ORDER BY date, rowid"
+        ).fetchall()
+    finally:
+        conn.close()
+
+    assert stats.n_active_at_rows == len(_CHANGE_DATES) * 3
+    assert [address for _date, address in rows[:3]] == [
+        "section:1",
+        "section:1#repeated-source-id",
+        "section:1#repeated-source-id#3",
+    ]
+    assert len({(date, address) for date, address in rows}) == len(rows)
 
 
 def test_export_always_persists_lawvm_interlinks(

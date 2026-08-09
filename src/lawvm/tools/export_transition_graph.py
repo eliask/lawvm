@@ -54,6 +54,7 @@ from lawvm.tools.transition_graph_overlays import (
 from lawvm.tools.transition_graph_profile import TransitionGraphExportProfile
 
 SCHEMA_VERSION = "transition-graph.v1"
+ADDRESS_NAMESPACE_RULE_ID = "transition_graph.address_namespace.transparent_wrapper"
 
 # Base-version sentinel effective date used by compile_timelines for the
 # original (unamended) provision content. It is not a real calendar change-date.
@@ -289,7 +290,19 @@ def _unique_child_label(child: IRNode, kind: str, label: str, used: Dict[Tuple[s
     if seen == 0:
         return label
     source_key = str(child.attrs.get("eId") or child.attrs.get("id") or "").strip()
-    return f"{label}#{source_key or seen + 1}"
+    candidate = f"{label}#{source_key or seen + 1}"
+    # A malformed source can repeat the same eId/id as well as the printed
+    # label.  Keep suffixing until the rendered label itself is unused; the
+    # base-label counter alone would otherwise hand two nodes the same address
+    # and the exporter would overwrite one in its address-keyed state.
+    candidate_key = (kind, candidate)
+    if candidate_key in used:
+        ordinal = seen + 1
+        while (kind, f"{candidate}#{ordinal}") in used:
+            ordinal += 1
+        candidate = f"{candidate}#{ordinal}"
+    used[(kind, candidate)] = 1
+    return candidate
 
 
 def _iter_addressed_nodes(
@@ -305,17 +318,27 @@ def _iter_addressed_nodes(
     source.
     """
     out: List[Tuple[str, IRNode]] = []
-    used: Dict[Tuple[str, str], int] = {}
-    for child in root.children:
-        kind = str(child.kind)
-        label = child.label or ""
-        if label:
-            path = prefix + ((kind, _unique_child_label(child, kind, label, used)),)
-            out.append((_node_address_string(path), child))
-            out.extend(_iter_addressed_nodes(child, path))
-        else:
-            # Unlabeled wrapper (e.g. heading prose): descend without extending.
-            out.extend(_iter_addressed_nodes(child, prefix))
+
+    def _walk(
+        node: IRNode,
+        path_prefix: Tuple[Tuple[str, str], ...],
+        used: Dict[Tuple[str, str], int],
+    ) -> None:
+        for child in node.children:
+            kind = str(child.kind)
+            label = child.label or ""
+            if label:
+                path = path_prefix + ((kind, _unique_child_label(child, kind, label, used)),)
+                out.append((_node_address_string(path), child))
+                # A labeled node starts a new sibling namespace.  In contrast,
+                # an unlabeled wrapper is transparent and must keep the parent
+                # namespace (otherwise duplicate labels separated by a wrapper
+                # silently reuse the bare address).
+                _walk(child, path, {})
+            else:
+                _walk(child, path_prefix, used)
+
+    _walk(root, prefix, {})
     return out
 
 
@@ -395,13 +418,17 @@ def covering_units(
             return
         _walk(node, path)
 
-    def _walk(node: IRNode, prefix: Tuple[Tuple[str, str], ...]) -> None:
-        used: Dict[Tuple[str, str], int] = {}
+    def _walk(
+        node: IRNode,
+        prefix: Tuple[Tuple[str, str], ...],
+        used: Dict[Tuple[str, str], int] | None = None,
+    ) -> None:
+        sibling_uses = used if used is not None else {}
         for child in node.children:
             kind = str(child.kind)
             label = child.label or ""
             if label:
-                path = prefix + ((kind, _unique_child_label(child, kind, label, used)),)
+                path = prefix + ((kind, _unique_child_label(child, kind, label, sibling_uses)),)
                 addr = _node_address_string(path)
                 if not slice_prefix:
                     _emit_or_descend(child, path, addr)
@@ -413,7 +440,10 @@ def covering_units(
                     _walk(child, path)
                 # else: outside slice, skip
             else:
-                _walk(child, prefix)
+                # Unlabeled wrappers are transparent for address scope.  Keep
+                # the same sibling ledger so duplicate labels cannot collapse
+                # when a wrapper separates the nodes.
+                _walk(child, prefix, sibling_uses)
 
     _walk(root, ())
     return out
@@ -1867,6 +1897,7 @@ def export_transition_graph(
             # Node addresses come from engine-exported labels/nums, never from
             # positional counters in the consumer.
             "node_address_source": "exported",
+            "address_namespace_rule_id": ADDRESS_NAMESPACE_RULE_ID,
             "jurisdiction": export_profile.jurisdiction,
             "lang": export_profile.lang,
             "schema_version": SCHEMA_VERSION,

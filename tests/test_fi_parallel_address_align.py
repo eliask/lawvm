@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.core.ir import IRNode
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools import cli, fi_parallel_address_align as fpa
 
 
@@ -354,6 +356,26 @@ def test_duplicate_label_is_not_exact() -> None:
     assert row.align_status == "normalization_collision"
     assert row.collision_fin == 1
     assert row.matched + row.fi_only + row.swe_only > 0  # still accounted, not dropped
+
+
+def test_address_paths_keep_namespace_across_transparent_wrappers() -> None:
+    root = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(kind=IRNodeKind.SECTION, label="1"),
+            IRNode(
+                kind=IRNodeKind.CONTENT,
+                children=(IRNode(kind=IRNodeKind.SECTION, label="1"),),
+            ),
+        ),
+    )
+
+    paths = fpa._iter_addressed_paths(root)
+
+    assert paths == [
+        (("section", "1"),),
+        (("section", "1#2"),),
+    ]
 
 
 def test_reparenting_section_to_subsection_is_structural() -> None:
