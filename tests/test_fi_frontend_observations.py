@@ -193,6 +193,18 @@ def test_duplicate_target_detail_has_required_fields() -> None:
     assert d["target_unit_kind"] == "section"
 
 
+def test_frontend_observation_canonicalizes_source_chapter_marker() -> None:
+    ops = [
+        _make_op(OpType.REPLACE, "4", target_chapter="7kap"),
+        _make_op(OpType.REPLACE, "4", target_chapter="7kap"),
+    ]
+
+    observation = _duplicate_frontend_target_observations(ops, "2020/1")[0]
+
+    assert observation.detail["target_chapter"] == "7"
+    assert observation.detail["target_chapter_surface"] == "7kap"
+
+
 def test_semantic_collapse_detail_has_required_fields() -> None:
     ops = [_make_op(OpType.REPLACE, "33"), _make_op(OpType.REPLACE, "33")]
     johto = "muutetaan 31–33 §, joista 33 § samalla siirretään 5 lukuun"
