@@ -424,6 +424,19 @@ def test_parse_clause_transport_glued_verb_numeric_target_space_keeps_replace_gr
     )
 
 
+def test_parse_clause_transport_prefilter_preserves_mixed_case_repair() -> None:
+    """The literal prefilter must retain the regex's case-insensitive repair."""
+
+    result = parse_clause("MuUtEtAaN12 §")
+
+    assert [op.code() for op in result.parsed_ops] == ["M P 12"]
+    assert any(
+        diagnostic.rule_id
+        == "fi.johtolause.transport_glued_verb_numeric_target_space.v1"
+        for diagnostic in result.typed_diagnostics
+    )
+
+
 def test_parse_clause_transport_glued_structural_noun_restores_real_1970_762_target() -> None:
     text = (
         "muutetaan rikoksen johdosta tapahtuvasta luovuttamisesta Suomen ja "
