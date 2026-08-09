@@ -78,6 +78,31 @@ def require_typed_rows(
     return tuple(rows)
 
 
+def require_typed_sequence(
+    value: object,
+    *,
+    owner: str,
+    field_name: str,
+    row_type: type[_RowT],
+    row_description: str,
+) -> tuple[_RowT, ...]:
+    """Validate a collection that admits only one native carrier type."""
+
+    subject = f"{owner}.{field_name}"
+    if isinstance(value, row_type):
+        return (value,)
+    if isinstance(value, str) or not isinstance(value, (list, tuple)):
+        raise TypeError(
+            f"{subject} must be a {row_description} or list/tuple of {row_description}s"
+        )
+    rows: list[_RowT] = []
+    for index, row in enumerate(value):
+        if not isinstance(row, row_type):
+            raise TypeError(f"{subject}[{index}] must be a {row_description}")
+        rows.append(row)
+    return tuple(rows)
+
+
 def require_string_sequence(
     value: object,
     *,

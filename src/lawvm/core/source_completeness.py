@@ -13,6 +13,7 @@ from typing import Any, Mapping
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import require_typed_sequence
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 
@@ -268,7 +269,13 @@ def source_completeness_evidence_report(
 ) -> EvidenceSurfaceReport:
     """Project source-completeness statuses into a shared evidence report."""
 
-    status_rows = statuses if isinstance(statuses, tuple) else (statuses,)
+    status_rows = require_typed_sequence(
+        statuses,
+        owner="SourceCompletenessStatus",
+        field_name="statuses",
+        row_type=SourceCompletenessStatus,
+        row_description="source completeness status",
+    )
     rows = tuple(
         {"surface": "source_completeness_status", **status.to_dict()}
         for status in status_rows

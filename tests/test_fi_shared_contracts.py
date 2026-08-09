@@ -414,6 +414,35 @@ def test_ownership_closure_report_summarizes_open_slices_without_replay_claims()
     assert proof_surface["rows"][0]["proof_status"] == "open"
 
 
+def test_ownership_closure_report_rejects_malformed_row_collections() -> None:
+    certificate = OwnershipClosureCoverage(
+        certificate_id="closure-fi-valid",
+        corpus_slice_id="fi-demo-slice",
+        source_bundle_hash="sha256:source",
+        profile_id="strict",
+        interpretation_policy_id="fi-policy",
+        graph_snapshot_hash="sha256:graph",
+        phase_report_ids={"potential_operation_coverage": "report-potentials"},
+        closed=False,
+        unowned_counts={"potential_ops_without_status": 1},
+    )
+
+    with pytest.raises(
+        TypeError,
+        match=r"OwnershipClosureCoverage\.certificates\[1\].*ownership closure certificate",
+    ):
+        ownership_closure_evidence_report(
+            cast(Any, (certificate, object())),
+            jurisdiction="fi",
+        )
+
+    with pytest.raises(TypeError, match="OwnershipClosureCoverage.certificates.*list/tuple"):
+        ownership_closure_evidence_report(
+            cast(Any, "not-a-closure-collection"),
+            jurisdiction="fi",
+        )
+
+
 def test_source_pathology_projection_is_passive_proof_surface_row() -> None:
     pathology = SourcePathology.from_scope(
         code="DESTRUCTIVE_SHAPE_LOSS_RISK",
@@ -528,6 +557,31 @@ def test_source_completeness_projector_rejects_malformed_populated_payload() -> 
                     "dates_available": 1,
                 },
             },
+            jurisdiction="fi",
+        )
+
+
+def test_source_completeness_report_rejects_malformed_row_collections() -> None:
+    status = SourceCompletenessStatus(
+        jurisdiction="fi",
+        statute_id="2001/1234",
+        chain_length=2,
+        source_available=1,
+        dates_available=2,
+    )
+
+    with pytest.raises(
+        TypeError,
+        match=r"SourceCompletenessStatus\.statuses\[1\].*source completeness status",
+    ):
+        source_completeness_evidence_report(
+            cast(Any, (status, object())),
+            jurisdiction="fi",
+        )
+
+    with pytest.raises(TypeError, match="SourceCompletenessStatus.statuses.*list/tuple"):
+        source_completeness_evidence_report(
+            cast(Any, "not-a-completeness-collection"),
             jurisdiction="fi",
         )
 

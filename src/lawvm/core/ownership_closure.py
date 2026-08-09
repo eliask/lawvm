@@ -7,6 +7,7 @@ from typing import Any, Mapping
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import require_typed_sequence
 
 OWNERSHIP_CLOSURE_SCHEMA = "lawvm.ownership_closure_coverage.v1"
 _OWNERSHIP_CLOSURE_REPORT_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
@@ -101,7 +102,13 @@ def ownership_closure_evidence_report(
 ) -> EvidenceSurfaceReport:
     """Project closure certificates into the shared passive report envelope."""
 
-    rows = certificates if isinstance(certificates, tuple) else (certificates,)
+    rows = require_typed_sequence(
+        certificates,
+        owner="OwnershipClosureCoverage",
+        field_name="certificates",
+        row_type=OwnershipClosureCoverage,
+        row_description="ownership closure certificate",
+    )
     closed_count = sum(1 for row in rows if row.closed)
     open_count = len(rows) - closed_count
     unowned_counts = _sum_count_maps(row.unowned_counts for row in rows)
