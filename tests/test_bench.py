@@ -30,7 +30,7 @@ def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
         status=SimpleNamespace(value="BLOCKED_TARGET_BINDING_MISSING"),
         target_address=LegalAddress(
             path=(
-                ("chapter", "7"),
+                ("chapter", "7kap"),
                 ("section", "4"),
                 ("subsection", "1"),
                 ("item", "1"),
@@ -43,7 +43,7 @@ def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
         status=SimpleNamespace(value="APPLIED_WITH_EXACT_SV_PAYLOAD"),
         target_address=LegalAddress(
             path=(
-                ("chapter", "7"),
+                ("chapter", "7kap"),
                 ("section", "4"),
                 ("subsection", "1"),
                 ("item", "2"),
@@ -74,6 +74,12 @@ def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
     parent_event = {"semantic_path": ["chapter:7kap", "section:4"]}
     assert bench._terminal_rows_for_event(rows, parent_event) == ()
     assert bench._terminal_evidence_for_event_rows((blocked_item, applied_item)) == {}
+
+
+def test_sv_terminal_section_key_canonicalizes_source_shape() -> None:
+    address = LegalAddress(path=(("chapter", "7kap"), ("section", "4")))
+
+    assert bench._terminal_section_key(address) == "chapter:7/section:4"
 
 
 def test_bench_comparison_text_prefers_materialized_pit_ir() -> None:

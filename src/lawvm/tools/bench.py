@@ -1198,6 +1198,30 @@ def _terminal_target_path(address: object) -> tuple[tuple[str, str], ...]:
     return tuple(result)
 
 
+def _terminal_section_key(address: object) -> str:
+    """Return the canonical part/chapter/section key owned by a terminal row."""
+
+    raw_path = getattr(address, "path", ())
+    if not isinstance(raw_path, (tuple, list)):
+        return ""
+    pieces: list[str] = []
+    saw_section = False
+    for raw_step in raw_path:
+        if not isinstance(raw_step, (tuple, list)) or len(raw_step) != 2:
+            continue
+        kind = str(raw_step[0]).strip().lower()
+        if kind not in {"part", "chapter", "section"}:
+            continue
+        label = str(raw_step[1]).strip()
+        if kind in {"part", "chapter"}:
+            label = canonical_structural_label(kind, label)
+        pieces.append(f"{kind}:{label}")
+        if kind == "section":
+            saw_section = True
+            break
+    return "/".join(pieces) if saw_section else ""
+
+
 def _event_target_path(event: Mapping[str, object]) -> tuple[tuple[str, str], ...]:
     """Read the already-typed semantic path carried by one diff event."""
     raw_path: object = event.get("semantic_path")
@@ -1386,17 +1410,8 @@ def _semantic_section_score(
     # label or an ambiguous suffix remains unjoined rather than widening scope.
     terminal_section_key_by_target: dict[str, str] = {}
     for row in getattr(getattr(master, "products", None), "fi_sv_effect_terminal_account", ()) or ():
-        address = getattr(row, "target_address", None)
-        if address is None:
-            continue
-        structural_path: list[str] = []
-        for kind, label in address.path:
-            if kind in {"part", "chapter", "section"}:
-                structural_path.append(f"{kind}:{label}")
-            if kind == "section":
-                break
-        rendered = "/".join(structural_path)
-        if not rendered or not any(kind == "section" for kind, _label in address.path):
+        rendered = _terminal_section_key(getattr(row, "target_address", None))
+        if not rendered:
             continue
         candidates = tuple(
             key
@@ -1434,16 +1449,7 @@ def _semantic_section_score(
         )
         matched: list[Any] = []
         for row in terminal_account or ():
-            address = getattr(row, "target_address", None)
-            if address is None:
-                continue
-            structural_path: list[str] = []
-            for kind, label in address.path:
-                if kind in {"part", "chapter", "section"}:
-                    structural_path.append(f"{kind}:{label}")
-                if kind == "section":
-                    break
-            rendered = "/".join(structural_path)
+            rendered = _terminal_section_key(getattr(row, "target_address", None))
             if not rendered:
                 continue
             joined_key = terminal_section_key_by_target.get(rendered, rendered)
