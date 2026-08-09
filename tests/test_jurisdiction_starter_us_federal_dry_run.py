@@ -2804,6 +2804,58 @@ def test_real_title18_2423_nested_end_punct_preserves_existing_definition() -> N
     assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
 
 
+def test_real_title18_3014_add_at_end_stays_inside_patched_paragraph() -> None:
+    """PL 114-22's new §3014 list keeps its later ``(D)`` in ``(e)(1)``.
+
+    The source first inserts the whole section, then patches duplicate ``(B)``
+    and ``(C)`` text before adding ``(D)`` at the end of paragraph (1).  The
+    live typed child index must win over the stale before-section spans, whose
+    identical text also appears under subsection (h).
+    """
+    if not _usc_editions_present((2014, 2016), 18):
+        pytest.skip(
+            "USC 2014/2016 Title 18 editions not present in the canonical archive"
+        )
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_usc_annual,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=18,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators={"PL 114-22": plaw_locator(114, 22)},
+        )
+        after_blob = read_usc_annual(archive, 2016, 18)
+    finally:
+        archive.close()
+
+    assert after_blob is not None
+    after_doc = parse_usc_title_document(after_blob, title=18, year="2016")
+    after_section = after_doc.section_by_number("3014")
+    assert after_section is not None
+    assert any(
+        "Subsec. (e)(1)(D)" in note.text for note in after_section.notes
+    )
+
+    row = {item.section_key: item for item in report.rows}["18:3014"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    d_marker = "(D) section 106 of the PROTECT Our Children Act of 2008"
+    assert row.materialized_text.count(d_marker) == 1
+    assert row.materialized_text.index(d_marker) < row.materialized_text.index(
+        "(2) Limitation."
+    )
+    assert row.materialized_text.index(d_marker) < row.materialized_text.index(
+        "(h) Health or Medical Services."
+    )
+
+
 def test_real_title23_sentence_scoped_punct_insert_is_missing_source_when_archive_present() -> None:
     report = _build_real_title23_2020_2022_report_or_skip()
 
@@ -9195,6 +9247,89 @@ def test_insert_after_paragraph_appends_after_full_subtree() -> None:
     assert "(2) second item." in materialized
     # The wrong placement would splice between the parent intro and subparagraph (A).
     assert "but— (1C) inserted." not in materialized
+
+
+def test_insert_after_patched_subtree_does_not_reuse_duplicate_stale_siblings() -> None:
+    """A live child patch must outrank an identical stale source span.
+
+    The source tree deliberately repeats ``(B)``/``(C)`` under a later
+    subsection.  After changing those children under ``(e)(1)``, an append to
+    that paragraph must use the live typed child overrides; falling back to the
+    pristine duplicate text would widen the anchor into the later subsection.
+    """
+    section = synthetic_usc_section(
+        title=18,
+        section="3014",
+        text=(
+            "(e) Use. (1) In general— (A) alpha; (B) beta; and (C) gamma. "
+            "(2) Limitation. (h) Health. (1) Other— (A) alpha; "
+            "(B) beta; and (C) gamma."
+        ),
+    )
+    nodes, _findings = split_statutory_subsections(section)
+    node_overrides = {
+        _subsection_segments(node.address): node.text for node in nodes
+    }
+    subsection_e = ("title", "18"), ("section", "3014"), ("subsection", "e")
+    paragraph_e1 = (*subsection_e, ("paragraph", "1"))
+    def child_address(label: str) -> LegalAddress:
+        return LegalAddress(path=(*paragraph_e1, ("subparagraph", label)))
+
+    running = section.statutory_text
+    for op in (
+        LegalOperation(
+            op_id="patch-e1-b",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=child_address("B"),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text="beta; and", occurrence=-1),
+                replacement="beta;",
+            ),
+        ),
+        LegalOperation(
+            op_id="patch-e1-c",
+            sequence=2,
+            action=StructuralAction.TEXT_PATCH,
+            target=child_address("C"),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text="gamma.", occurrence=-1),
+                replacement="gamma; and",
+            ),
+        ),
+        LegalOperation(
+            op_id="append-e1-d",
+            sequence=3,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(path=paragraph_e1),
+            anchor=LegalAddress(path=paragraph_e1),
+            payload=IRNode(
+                kind=IRNodeKind.SUBPARAGRAPH,
+                label="D",
+                text="(D) delta.",
+            ),
+            witness_rule_id=RULE_ADD_AT_END,
+        ),
+    ):
+        outcome = _materialize_one(
+            op,
+            running,
+            before_section=section,
+            node_overrides=node_overrides,
+        )
+        assert not isinstance(outcome, USDryRunRefusal), outcome
+        running, rule_id, _disposition = outcome
+        assert rule_id == ""
+
+    assert "(A) alpha; (B) beta; (C) gamma; and (D) delta." in running
+    assert "(2) Limitation." in running
+    assert running.index("(D) delta.") < running.index("(2) Limitation.")
+    # The later duplicate list remains untouched; stale source fallback must
+    # never make the first paragraph's append land there.
+    assert running.count("(D) delta.") == 1
+    assert "(h) Health. (1) Other— (A) alpha; (B) beta; and (C) gamma." in running
 
 
 def test_renumber_subsection_relabels_only_the_leading_enumerator() -> None:

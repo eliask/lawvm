@@ -4103,6 +4103,13 @@ def _running_subtree_text(
     # When the node overrides are empty or stale (e.g. a direct unit test calling
     # ``_materialize_one`` without pre-seeding ``node_overrides``), fall back to
     # the before-edition split to discover the anchor's current descendants.
+    # A live override is authoritative for its typed path, however.  Do not
+    # re-admit the pristine source span when that path already has a live entry:
+    # a prior patch may have changed the text so the old witness survives only in
+    # an identically worded sibling (the PL 114-22 / 18 U.S.C. §3014 ``(B)`` and
+    # ``(C)`` list is the regression).  Searching that stale representation would
+    # widen the anchor across the mutation boundary and append a child in the
+    # wrong subsection (AGENTS.md §1.12: no semantic reach-back).
     if before_section is not None:
         for node in split_statutory_subsections(before_section)[0]:
             node_segments = _subsection_segments(node.address)
@@ -4119,6 +4126,11 @@ def _running_subtree_text(
                     )
                 )
             ):
+                if node_overrides is not None and any(
+                    _subsection_segments_equal(node_segments, live_key)
+                    for live_key in node_overrides
+                ):
+                    continue
                 descendant_texts.add(node.text)
     for text in descendant_texts:
         if text not in running:
