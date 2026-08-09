@@ -146,6 +146,10 @@ class CompileAdjudication:
             )
         if not self.phase:
             raise ValueError("CompileAdjudication requires a non-empty phase")
+        if not isinstance(self.detail, Mapping):
+            raise TypeError("CompileAdjudication.detail must be a mapping")
+        if any(type(key) is not str for key in self.detail):
+            raise TypeError("CompileAdjudication.detail keys must be text")
         object.__setattr__(self, "detail", freeze_mapping(self.detail))
 
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, cast
 
 import pytest
@@ -80,10 +81,18 @@ def _compile_adjudication() -> CompileAdjudication:
 
 @pytest.mark.parametrize("field_name", ("kind", "message", "source_statute", "phase", "op_id"))
 def test_compile_adjudication_requires_text_identity_fields(field_name: str) -> None:
-    from dataclasses import replace
-
     with pytest.raises(TypeError, match=field_name):
         replace(_compile_adjudication(), **{field_name: cast(Any, None)})
+
+
+def test_compile_adjudication_rejects_non_mapping_detail() -> None:
+    with pytest.raises(TypeError, match="detail must be a mapping"):
+        replace(_compile_adjudication(), detail=cast(Any, ("not", "a", "mapping")))
+
+
+def test_compile_adjudication_rejects_non_text_detail_keys() -> None:
+    with pytest.raises(TypeError, match="detail keys must be text"):
+        replace(_compile_adjudication(), detail=cast(Any, {1: "bad-key"}))
 
 
 def test_adjudication_diagnostic_detail_reads_carrier_blocking_and_phase() -> None:
