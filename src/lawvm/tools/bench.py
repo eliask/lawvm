@@ -106,7 +106,13 @@ _FI_REPLAY_SERIALIZATION_THRESHOLD_SECONDS = 8.0
 # different successor statute). These are excluded from scoring but must NOT be
 # reported as "CRASHED" — only genuine exceptions (status == str(exception)) are.
 _NONSCORED_STATUSES = frozenset(
-    {"NO_TRUTH", "SOURCE_UNAVAILABLE", _ORACLE_STALE_DIAGNOSIS}
+    {
+        "NO_TRUTH",
+        "NO_ORACLE_TREE",
+        "NO_ORACLE_SECS",
+        "SOURCE_UNAVAILABLE",
+        _ORACLE_STALE_DIAGNOSIS,
+    }
     | _SV_ORACLE_NONCOMMENSURABLE_STATUSES
 )
 _LATEST_CONSOLIDATED_SELECTOR = ConsolidatedArtifactSelector.latest_cached_editorial()
@@ -3549,6 +3555,8 @@ def _fi_unit_results_from_rows(
 
     _status_map = {
         "NO_TRUTH": BenchStatus.NO_TRUTH,
+        "NO_ORACLE_TREE": BenchStatus.NO_TRUTH,
+        "NO_ORACLE_SECS": BenchStatus.NO_TRUTH,
         "SOURCE_UNAVAILABLE": BenchStatus.SOURCE_UNAVAILABLE,
         _ORACLE_STALE_DIAGNOSIS: BenchStatus.ORACLE_STALE,
     }

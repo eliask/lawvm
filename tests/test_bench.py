@@ -1897,6 +1897,20 @@ def test_show_summary_does_not_report_zero_scored_rows_as_100_percent_error(caps
     assert "100.00%" not in out
 
 
+def test_show_errors_treats_unavailable_oracle_statuses_as_excluded(capsys) -> None:
+    rows = [
+        (5, "1996/195", -1.0, "NO_ORACLE_TREE", 0.1),
+        (7, "1961/302", -1.0, "NO_ORACLE_SECS", 0.1),
+    ]
+    bench._show_summary(rows, "sv-demo")
+    bench._show_errors(rows)
+
+    out = capsys.readouterr().out
+    assert "0 scored  crashed: 0  excluded(no oracle/source): 2" in out
+    assert "=== EXCLUDED (2 statute(s)" in out
+    assert "=== ERRORS" not in out
+
+
 # ---------------------------------------------------------------------------
 # FI unified-summary env-var gate (default = legacy output unchanged)
 # ---------------------------------------------------------------------------
@@ -1921,6 +1935,8 @@ def test_fi_unit_results_from_rows_maps_axes_and_statuses() -> None:
     flat = [
         ("2004/1037", 0.9, "OK"),  # scored, text-only
         ("2012/916", -1.0, "NO_TRUTH"),  # non-scored exclusion
+        ("1996/195", -1.0, "NO_ORACLE_TREE"),  # typed unavailable comparison
+        ("1961/302", -1.0, "NO_ORACLE_SECS"),  # typed empty comparison
         ("2018/1", -1.0, "SOURCE_UNAVAILABLE"),  # non-scored exclusion
         ("2020/5", -1.0, "ValueError: boom"),  # genuine crash
     ]
@@ -1932,6 +1948,8 @@ def test_fi_unit_results_from_rows_maps_axes_and_statuses() -> None:
     assert scored.text_err == pytest.approx(0.1)
     assert scored.structural_err is None  # no section score on a text-only run
     assert by_id["2012/916"].bench_unit_status is BenchStatus.NO_TRUTH
+    assert by_id["1996/195"].bench_unit_status is BenchStatus.NO_TRUTH
+    assert by_id["1961/302"].bench_unit_status is BenchStatus.NO_TRUTH
     assert by_id["2018/1"].bench_unit_status is BenchStatus.SOURCE_UNAVAILABLE
     crash = by_id["2020/5"]
     assert crash.bench_unit_status is BenchStatus.CRASH
