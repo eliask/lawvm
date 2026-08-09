@@ -44,6 +44,7 @@ no authorization at all). This is the authority firewall in the type defaults
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.filter_result import FilterResult, PendingItem, RejectedItem
@@ -66,6 +67,30 @@ __all__ = [
 # of the existing witness types rather than a new base class, so witnesses keep
 # their own validation. New witness kinds extend this alias as they land.
 TypedWitness = SourceWitness | DigestWitness
+
+
+def _require_non_empty_string(field_name: str, value: Any) -> None:
+    if not isinstance(value, str):
+        raise TypeError(f"{field_name} must be a string")
+    if not value.strip():
+        raise ValueError(f"{field_name} must be non-empty")
+
+
+def _optional_string(field_name: str, value: Any) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{field_name} must be a string")
+    return value
+
+
+def _optional_int(field_name: str, value: Any) -> int | None:
+    if value is not None and (not isinstance(value, int) or isinstance(value, bool)):
+        raise TypeError(f"{field_name} must be an integer or None")
+    return value
+
+
+def _require_bool(field_name: str, value: Any) -> None:
+    if not isinstance(value, bool):
+        raise TypeError(f"{field_name} must be a boolean")
 
 
 # ---------------------------------------------------------------------------
@@ -123,12 +148,17 @@ class Residual:
     blocking: bool = True
 
     def __post_init__(self) -> None:
-        if not str(self.kind or "").strip():
-            raise ValueError("Residual.kind must be non-empty")
-        if not str(self.reason or "").strip():
-            raise ValueError("Residual.reason must be non-empty")
-        if not isinstance(self.blocking, bool):
-            raise ValueError("Residual.blocking must be a boolean")
+        _require_non_empty_string("Residual.kind", self.kind)
+        _require_non_empty_string("Residual.reason", self.reason)
+        for field_name in ("scope", "source_unit_id", "text"):
+            object.__setattr__(
+                self,
+                field_name,
+                _optional_string(f"Residual.{field_name}", getattr(self, field_name)),
+            )
+        for field_name in ("char_start", "char_end"):
+            _optional_int(f"Residual.{field_name}", getattr(self, field_name))
+        _require_bool("Residual.blocking", self.blocking)
 
 
 # ---------------------------------------------------------------------------
@@ -227,6 +257,7 @@ class CoverageCertificate:
     totality_claimed: bool = True
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "unit", _optional_string("CoverageCertificate.unit", self.unit))
         for name in ("total", "owned", "benign", "residual", "violation"):
             value = getattr(self, name)
             if not isinstance(value, int) or isinstance(value, bool) or value < 0:
