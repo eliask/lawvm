@@ -3226,6 +3226,42 @@ def test_real_title10_2484_named_subsection_replace_preserves_section_body() -> 
 
 
 @pytest.mark.skipif(
+    not _usc_editions_present((2020, 2022), 10),
+    reason="USC 2020/2022 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_2925_parent_replace_consumes_renumbered_tail() -> None:
+    """PL 117-81's (8)->(10) tail is inside PL 117-263's later §2925(a) replace."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2020, after_year=2022
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2020,
+            after_year=2022,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:2925"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert "(10) At the discretion of the Secretary of Defense" not in row.materialized_text
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "/us/pl/117/81/dA/tIII/stB/s311/i/1/A" in row.op_id
+    assert "/us/pl/117/263/dA/tIII/stB/s314/b/1/B#r0" in row.op_id
+
+
+@pytest.mark.skipif(
     not _usc_editions_present((2012, 2014), 10),
     reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
 )
@@ -6164,6 +6200,81 @@ def test_structural_subsection_replace_consumes_target_descendant_subtree() -> N
     # overrides from the before edition.
     assert (("subsection", "b"), ("paragraph", "1")) not in node_overrides
     assert (("subsection", "b"), ("paragraph", "2")) not in node_overrides
+
+
+def test_renumbered_child_is_consumed_by_later_ancestor_replace() -> None:
+    """A parent replacement must own a child renamed earlier in the same wave."""
+    section = synthetic_usc_section(
+        title=11,
+        section="79",
+        text="(a) Existing heading. (7) Existing paragraph. (8) Legacy tail. (b) Untouched.",
+    )
+    operations = (
+        LegalOperation(
+            op_id="synthetic-renumber-child",
+            sequence=1,
+            action=StructuralAction.RENUMBER,
+            target=LegalAddress(
+                path=(
+                    ("title", "11"),
+                    ("section", "79"),
+                    ("subsection", "a"),
+                    ("paragraph", "8"),
+                )
+            ),
+            destination=LegalAddress(
+                path=(
+                    ("title", "11"),
+                    ("section", "79"),
+                    ("subsection", "a"),
+                    ("paragraph", "10"),
+                )
+            ),
+        ),
+        LegalOperation(
+            op_id="synthetic-replace-parent-after-renumber",
+            sequence=2,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(
+                path=(("title", "11"), ("section", "79"), ("subsection", "a"))
+            ),
+            payload=IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="a",
+                text="(a) Rewritten parent.",
+            ),
+        ),
+    )
+    node_overrides = {
+        _subsection_segments(node.address): node.text
+        for node in split_statutory_subsections(section)[0]
+    }
+    running = section.statutory_text
+    pending_rekeys = []
+    observations = []
+    for index, operation in enumerate(operations):
+        outcome = _materialize_one(
+            operation,
+            running,
+            before_section=section,
+            node_overrides=node_overrides,
+            pending_rekeys=pending_rekeys,
+            migration_observations=observations,
+            rekey_destination=_renumber_destination_used_later(
+                operation,
+                operations[index + 1 :],
+                section,
+                operations[:index],
+            ),
+        )
+        assert not isinstance(outcome, USDryRunRefusal), outcome
+        materialized, signal_rule_id, disposition = outcome
+        assert signal_rule_id == ""
+        assert disposition == ""
+        running = materialized
+
+    assert running == "(a) Rewritten parent. (b) Untouched."
+    assert "Legacy tail" not in running
 
 
 def test_subsection_replace_indexes_typed_payload_children_not_prose_markers() -> None:

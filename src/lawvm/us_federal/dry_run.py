@@ -3827,13 +3827,16 @@ def _renumber_destination_used_later(
     before_section: UscSection | None,
     prior_operations: Sequence[LegalOperation] = (),
 ) -> bool:
-    """Whether a RENUMBER destination is named by a later operation.
+    """Whether a RENUMBER destination is needed by a later operation.
 
     Rekeying an entire live subtree is only needed when a later source instruction
     explicitly addresses a newly named node (or one of its descendants) that is
-    absent from the before-edition source tree. A prior typed repeal that frees an
-    otherwise occupied destination is an equivalent witness: the later target must
-    see the live destination created by this operation. The look-ahead
+    absent from the before-edition source tree. A later source-owned REPLACE/REPEAL
+    of an ancestor also needs the rekeyed destination: the ancestor operation owns
+    the complete live subtree, and omitting a renamed child from the typed index
+    would leave that child outside the replacement span. A prior typed repeal that
+    frees an otherwise occupied destination is an equivalent witness: the later
+    target must see the live destination created by this operation. The look-ahead
     is local to one ordered section composition and carries no semantic authority
     beyond those explicit source operations.
     """
@@ -3845,6 +3848,17 @@ def _renumber_destination_used_later(
             if address is None:
                 continue
             if not _address_path_prefix(address.path, destination_path):
+                # A later ancestor replacement/repeal owns the complete subtree.
+                # Preserve the renamed destination in the live typed index so the
+                # ancestor's source-owned span includes it; otherwise a same-wave
+                # ``(8) -> (10)`` followed by ``replace subsection (a)`` leaves
+                # paragraph (10) stranded after the replacement.
+                if (
+                    address is later.target
+                    and later.action in (StructuralAction.REPLACE, StructuralAction.REPEAL)
+                    and _address_path_prefix(destination_path, address.path)
+                ):
+                    return True
                 continue
             if _locate_subsection_text_resolved(before_section, address) is None:
                 return True
