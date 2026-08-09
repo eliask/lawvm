@@ -25,6 +25,7 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.materialization_totality import (
     MaterializationTotalityCode,
     MaterializationTotalityError,
+    MaterializationTotalityResult,
     MaterializationTotalityVerdict,
     TypedAbsenceReason,
     UniverseSpec,
@@ -183,6 +184,23 @@ def test_materialization_disposition_evidence_is_frozen() -> None:
         cast(Any, res.dispositions)["sec_110"] = UnitDisposition.VIOLATION.value
 
     assert res.dispositions["sec_110"] == original == UnitDisposition.PRESENT.value
+
+
+def test_materialization_result_rejects_unknown_disposition() -> None:
+    with pytest.raises(MaterializationTotalityError, match="unknown disposition"):
+        MaterializationTotalityResult(
+            verdict=MaterializationTotalityVerdict.TOTAL,
+            universe_root="root",
+            dispositions={"sec_110": "NOT_A_DISPOSITION"},
+        )
+
+
+def test_materialization_result_rejects_untyped_verdict() -> None:
+    with pytest.raises(MaterializationTotalityError, match="verdict must be"):
+        MaterializationTotalityResult(
+            verdict=cast(Any, "TOTAL"),
+            universe_root="root",
+        )
 
 
 # --------------------------------------------------------------------------- #

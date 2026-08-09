@@ -92,6 +92,9 @@ class UnitDisposition(enum.Enum):
     VIOLATION = "VIOLATION"
 
 
+_UNIT_DISPOSITION_VALUES = frozenset(disposition.value for disposition in UnitDisposition)
+
+
 class MaterializationTotalityVerdict(enum.Enum):
     """The lens verdict, orthogonal to integrity x certification (substrate §23).
 
@@ -128,6 +131,20 @@ class MaterializationTotalityShortfall:
     address_key: str
     detail: str
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.code, MaterializationTotalityCode):
+            raise MaterializationTotalityError(
+                "MaterializationTotalityShortfall.code must be a MaterializationTotalityCode"
+            )
+        if not isinstance(self.address_key, str) or not self.address_key:
+            raise MaterializationTotalityError(
+                "MaterializationTotalityShortfall.address_key must be non-empty"
+            )
+        if not isinstance(self.detail, str) or not self.detail:
+            raise MaterializationTotalityError(
+                "MaterializationTotalityShortfall.detail must be non-empty"
+            )
+
 
 @dataclass(frozen=True, slots=True)
 class TypedAbsenceReason:
@@ -144,14 +161,18 @@ class TypedAbsenceReason:
     detail: str = ""
 
     def __post_init__(self) -> None:
-        if not self.address_key:
+        if not isinstance(self.address_key, str) or not self.address_key:
             raise MaterializationTotalityError(
                 "TypedAbsenceReason.address_key must be non-empty"
             )
-        if not self.kind:
+        if not isinstance(self.kind, str) or not self.kind:
             raise MaterializationTotalityError(
                 f"TypedAbsenceReason for {self.address_key!r} must carry a non-empty "
                 f"kind so the absence is OWNED, never a silent omission"
+            )
+        if not isinstance(self.detail, str):
+            raise MaterializationTotalityError(
+                f"TypedAbsenceReason for {self.address_key!r} detail must be a string"
             )
 
 
@@ -233,6 +254,15 @@ class MaterializationTotalityResult:
     dispositions: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        if not isinstance(self.verdict, MaterializationTotalityVerdict):
+            raise MaterializationTotalityError(
+                "MaterializationTotalityResult.verdict must be a "
+                "MaterializationTotalityVerdict"
+            )
+        if not isinstance(self.universe_root, str) or not self.universe_root:
+            raise MaterializationTotalityError(
+                "MaterializationTotalityResult.universe_root must be non-empty"
+            )
         shortfalls = tuple(self.shortfalls)
         if not all(
             isinstance(shortfall, MaterializationTotalityShortfall)
@@ -246,6 +276,16 @@ class MaterializationTotalityResult:
             raise MaterializationTotalityError(
                 "MaterializationTotalityResult.dispositions must be a mapping"
             )
+        for address_key, disposition in self.dispositions.items():
+            if not isinstance(address_key, str) or not address_key:
+                raise MaterializationTotalityError(
+                    "MaterializationTotalityResult.dispositions keys must be non-empty strings"
+                )
+            if disposition not in _UNIT_DISPOSITION_VALUES:
+                raise MaterializationTotalityError(
+                    f"MaterializationTotalityResult.dispositions[{address_key!r}] "
+                    f"has unknown disposition {disposition!r}"
+                )
         object.__setattr__(self, "shortfalls", shortfalls)
         object.__setattr__(self, "dispositions", freeze_mapping(self.dispositions))
 
