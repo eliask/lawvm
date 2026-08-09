@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Protocol, cast
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import (
     _addr_container,
     _addr_field,
