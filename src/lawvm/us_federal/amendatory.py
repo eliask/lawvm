@@ -93,6 +93,11 @@ RULE_ADD_AT_END = "us_amend_add_at_end"
 RULE_ADD_AT_END_NEW_SECTIONS = "us_amend_add_at_end_new_sections"
 RULE_AMEND_TO_READ = "us_amend_to_read"
 RULE_REPEAL = "us_amend_repeal"
+# A bare "by striking section N" may lower to a whole-section REPEAL only
+# when the title is supplied by a typed source scope and the resolved target
+# exactly matches the named section. Unscoped/cross-title forms remain the
+# existing section-number residual rather than guessing a chapter or sibling.
+RULE_REPEAL_SECTION_NUMBER = "us_amend_repeal_section_number"
 RULE_REDESIGNATE = "us_amend_redesignate"
 RULE_STRIKE_UNIT = "us_amend_strike_structural_unit"
 RULE_STRIKE_UNIT_LIST = "us_amend_strike_structural_unit_list"
@@ -2806,6 +2811,34 @@ def parse_relative_usc_target(phrase: str, *, inherited_title: str) -> LegalAddr
     return LegalAddress(path=tuple(path))
 
 
+def _parse_bare_section_strike_target(
+    phrase: str,
+    *,
+    inherited_title: str,
+) -> LegalAddress | None:
+    """Parse a typed 'striking section N' target under one known title.
+
+    The normal relative-target grammar deliberately requires a section head to
+    be followed by 'of such title', 'is amended', a comma, or a dash. A
+    whole-section repeal is also enacted as 'by striking section N; and';
+    that semicolon-terminated construction is a distinct, source-owned target
+    grammar. This helper only supplies the title already proven by an enclosing
+    target/sibling or a unique PLAW metadata title. It never searches the live
+    tree or infers a chapter.
+    """
+    if not inherited_title:
+        return None
+    match = _SECTION_NUMBER_STRIKE_RE.search(phrase)
+    if match is None or match.group("kind").casefold() != "section":
+        return None
+    return LegalAddress(
+        path=(
+            ("title", inherited_title),
+            ("section", match.group("label")),
+        )
+    )
+
+
 def _address_title(address: LegalAddress | None) -> str:
     if address is None:
         return ""
@@ -3695,6 +3728,12 @@ def _resolve_target(
         rel = parse_relative_usc_target(raw_prefix, inherited_title=inherited_title)
         if rel is not None:
             return _refine_with_subunit_scope_anchor(rel, raw_prefix), "relative_prose"
+        bare_section_strike = _parse_bare_section_strike_target(
+            raw_prefix,
+            inherited_title=inherited_title,
+        )
+        if bare_section_strike is not None:
+            return bare_section_strike, "relative_bare_section_strike"
 
     # A sibling title scope is weaker than a fully resolved enclosing target: it
     # authorizes only a relative section head and never falls through to the pure
@@ -3708,6 +3747,12 @@ def _resolve_target(
                 _refine_with_subunit_scope_anchor(rel, raw_prefix),
                 "sibling_title_relative",
             )
+        bare_section_strike = _parse_bare_section_strike_target(
+            raw_prefix,
+            inherited_title=sibling_title,
+        )
+        if bare_section_strike is not None:
+            return bare_section_strike, "sibling_bare_section_strike"
 
     # (3) Pure inheritance: the leaf carries no section of its own; it amends the
     # same node the enclosing instruction resolved — refined by any leading
@@ -3771,6 +3816,12 @@ def _resolve_target(
         meta_addr = parse_relative_usc_target(raw_prefix, inherited_title=plaw_title_scope)
         if meta_addr is not None:
             return _refine_with_subunit_scope_anchor(meta_addr, raw_prefix), "metadata_title"
+        bare_section_strike = _parse_bare_section_strike_target(
+            raw_prefix,
+            inherited_title=plaw_title_scope,
+        )
+        if bare_section_strike is not None:
+            return bare_section_strike, "metadata_bare_section_strike"
 
     # (5) Classification table fallback: when the PLAW carries no USC citation
     # (no <ref href="/us/usc/...">, no prose "Section X of title N"), consult the
@@ -4730,7 +4781,8 @@ _SECTION_NUMBER_STRIKE_RE = compile_classifier_regex(
     # 'chapter 107' / 'chapter 106A' (digit, optionally with letter). The bare
     # bounded pattern ``\d+[A-Za-z]?`` covers every real form; a more open
     # ``[A-Za-z\-]*\d*`` would create adjacent variable backtracking repeats.
-    r"\bstriking\s+(?:section|chapter|subchapter)\s+\d+[A-Za-z]?\b",
+    r"\bstriking\s+(?P<kind>section|chapter|subchapter)\s+"
+    r"(?P<label>\d+[A-Za-z]?)\b",
     re.IGNORECASE,
     classifier_id="us_amendatory_section_number_strike",
 )
@@ -7100,7 +7152,9 @@ def _lower_instruction(
     # lane (currently the PLAW metadata title fallback). Appended to all operations
     # built by this instruction so the title-supply mechanism is visible.
     _metadata_provenance = (
-        (TARGET_TITLE_FROM_PLAW_METADATA,) if resolution_status == "metadata_title" else ()
+        (TARGET_TITLE_FROM_PLAW_METADATA,)
+        if resolution_status in {"metadata_title", "metadata_bare_section_strike"}
+        else ()
     ) + ((RULE_RELATIVE_PLURAL_SECTION_TARGET,) if relative_plural_target else ())
     (
         undesignated_occurrence,
@@ -7163,7 +7217,7 @@ def _lower_instruction(
         ]
         if inherited_via_classification:
             provenance.append(TARGET_TITLE_FROM_SECTION_CLASSIFICATION)
-        if resolution_status == "metadata_title":
+        if resolution_status in {"metadata_title", "metadata_bare_section_strike"}:
             provenance.append(TARGET_TITLE_FROM_PLAW_METADATA)
         if resolution_status == "sibling_title_relative":
             provenance.append(RULE_RELATIVE_SIBLING_TITLE_SCOPE)
@@ -8253,21 +8307,35 @@ def _lower_instruction(
                     "not a section body; LawVM has no chapter-analysis node) — held "
                     "out as a typed residual",
                 )
-            elif _SECTION_NUMBER_STRIKE_RE.search(raw_text) is not None:
-                # Whole-section/chapter strike by bare USC number ("striking
-                # section 1763" / "striking chapter 107"). Recognized shape;
-                # held out as a typed finding because the struck section's
-                # address resolution from the inherited scope alone is
-                # ambiguous (the inherited address may be the chapter but the
-                # chapter containing the cited section is not always
-                # determinable — cross-chapter risk).
-                finding = _finding(
-                    SECTION_NUMBER_STRIKE_FINDING_RULE_ID,
-                    "whole-section / chapter strike by bare USC number ('striking "
-                    "section N') — recognized but held out as a typed residual "
-                    "(the struck section's address resolution from the inherited "
-                    "scope is ambiguous without a chapter-scope anchor)",
+            elif (
+                section_number_match := _SECTION_NUMBER_STRIKE_RE.search(raw_text)
+            ) is not None:
+                # A whole-section repeal is executable only when the typed target
+                # is exactly the named section under one proven title.  The
+                # semicolon-terminated bare-number form otherwise stays a typed
+                # residual: chapter/subchapter strikes, descendant targets, and
+                # mismatched labels must never widen into a sibling or container.
+                exact_section_target = (
+                    section_number_match.group("kind").casefold() == "section"
+                    and len(address.path) == 2
+                    and address.path[0][0] == "title"
+                    and address.path[1][0] == "section"
+                    and address.path[1][1].casefold()
+                    == section_number_match.group("label").casefold()
                 )
+                if exact_section_target:
+                    op = _make_op(
+                        StructuralAction.REPEAL,
+                        rule_id=RULE_REPEAL_SECTION_NUMBER,
+                    )
+                    witness_rule_id = RULE_REPEAL_SECTION_NUMBER
+                else:
+                    finding = _finding(
+                        SECTION_NUMBER_STRIKE_FINDING_RULE_ID,
+                        "whole-section / chapter strike by bare USC number ('striking "
+                        "section N') — recognized but held out as a typed residual "
+                        "unless the proven target is exactly the named section",
+                    )
             elif _HEADING_STRIKE_RE.search(raw_text):
                 finding = _finding(
                     HEADING_STRIKE_FINDING_RULE_ID,
@@ -9780,7 +9848,7 @@ def _lower_instruction(
         )
 
     if op is not None:
-        if resolution_status == "metadata_title":
+        if resolution_status in {"metadata_title", "metadata_bare_section_strike"}:
             finding = _finding(
                 TARGET_TITLE_FROM_PLAW_METADATA,
                 "target title supplied from PLAW short-title preamble "
@@ -10234,6 +10302,13 @@ _SUCH_TITLE_TARGET_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.such_title_target",
 )
+_RELATIVE_CONTAINER_SUCH_TITLE_RE = re.compile(
+    r"(?:^|\([0-9A-Za-z]+\)\s*|[—–-]\s*)"
+    r"(?:chapter|subchapter|part)\s+[0-9A-Za-z]+"
+    r"(?:\s+of\s+(?:chapter|subchapter|part)\s+[0-9A-Za-z]+)*"
+    r"\s+of\s+such\s+title\b",
+    re.IGNORECASE,
+)
 
 
 def _has_relative_such_title_target(text: str) -> bool:
@@ -10251,6 +10326,20 @@ def _has_relative_such_title_target(text: str) -> bool:
     if match is None:
         return False
     return "of such title" in match.group(0).casefold()
+
+
+def _has_relative_such_title_scope(text: str) -> bool:
+    """Whether a source chapeau carries a section or container such-title scope.
+
+    A chapter-level chapeau (for example, Chapter 144 of such title is
+    amended) proves the title but not a section identity. It may therefore
+    authorize a descendant's independently named bare section only after the
+    same prior-sibling title witness used by the section-relative lane. The
+    container match is a scope prefilter; it never creates a replay target.
+    """
+    return _has_relative_such_title_target(text) or (
+        _RELATIVE_CONTAINER_SUCH_TITLE_RE.search(text) is not None
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -10493,7 +10582,7 @@ def _prior_sibling_title_resolution(
             current,
             exclude=_amendatory_unit_children(current),
         )
-        if _has_relative_such_title_target(head):
+        if _has_relative_such_title_scope(head):
             scope_units.append(current)
         current = parent_of.get(current)
     if not scope_units:
@@ -10847,7 +10936,7 @@ def _iter_instruction_units(
                                 relative_ancestor,
                                 exclude=relative_exclusions,
                             )
-                            if _has_relative_such_title_target(candidate_text):
+                            if _has_relative_such_title_scope(candidate_text):
                                 ancestor_text = candidate_text
                                 sibling_relative = parse_relative_usc_target(
                                     candidate_text,

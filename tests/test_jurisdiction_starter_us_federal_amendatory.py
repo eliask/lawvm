@@ -46,6 +46,7 @@ from lawvm.us_federal.amendatory import (
     RULE_FOLLOWING_SECTION_LIST,
     RULE_RELATIVE_PLURAL_SECTION_TARGET,
     RULE_RELATIVE_SIBLING_TITLE_SCOPE,
+    RULE_REPEAL_SECTION_NUMBER,
     RULE_EXPLICIT_SUBUNIT_TARGET_LIST,
     RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING,
     PRIOR_SIBLING_TARGET_AMBIGUOUS_FINDING_RULE_ID,
@@ -4098,6 +4099,37 @@ def test_relative_such_title_scope_reads_explicit_target_from_prior_branch_child
     assert b.operation is not None and c.operation is not None
     assert RULE_RELATIVE_SIBLING_TITLE_SCOPE in b.operation.provenance_tags
     assert RULE_RELATIVE_SIBLING_TITLE_SCOPE in c.operation.provenance_tags
+
+
+def test_relative_container_such_title_scope_authorizes_bare_section_strike():
+    # A container chapeau can prove only a title: the descendant's bare section
+    # number still has to supply its own exact section identity. The title comes
+    # from the unique prior sibling target, never from a live-tree search.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<subsection identifier="/us/pl/116/900/s1/a"><num value="a">(a) </num>'
+        '<content><ref href="/us/usc/t10/s2334">Section 2334 of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old</quotedText>”.</content></subsection>'
+        '<subsection identifier="/us/pl/116/900/s1/b"><num value="b">(b) </num>'
+        '<chapeau>Chapter 144 of such title '
+        '<amendingAction type="amend">is amended</amendingAction>—</chapeau>'
+        '<paragraph identifier="/us/pl/116/900/s1/b/1"><num value="1">(1) </num>'
+        '<content>by <amendingAction type="delete">striking</amendingAction> '
+        'section 2434; and</content></paragraph></subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s1/b/1")
+    )
+    assert instr.target_address == LegalAddress(
+        path=(("title", "10"), ("section", "2434"))
+    )
+    assert instr.operation is not None
+    assert instr.operation.action is StructuralAction.REPEAL
+    assert instr.witness_rule_id == RULE_REPEAL_SECTION_NUMBER
+    assert RULE_RELATIVE_SIBLING_TITLE_SCOPE in instr.operation.provenance_tags
 
 
 def test_relative_of_such_title_head_rejects_conflicting_sibling_titles():
@@ -9050,6 +9082,36 @@ def test_section_number_strike_lowers_to_typed_finding():
     assert instr.finding.rule_id == SECTION_NUMBER_STRIKE_FINDING_RULE_ID
     # Critical: must NOT erode into the generic STRIKE_NO_QUOTED_ANCHOR bucket.
     assert instr.finding.rule_id != STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID
+
+
+def test_scoped_section_number_strike_lowers_to_whole_section_repeal():
+    # Positive source witness: a unique title supplied by the PLAW preamble plus
+    # an exact semicolon-terminated "by striking section N" target authorizes a
+    # section-level REPEAL. The operation remains tied to the named section; no
+    # chapter or live-tree lookup is involved.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> section 2434; and'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(
+        _synthetic_plaw_with_title(
+            "To amend title 10, United States Code, and for other purposes.", body
+        ),
+        proof_title="10",
+    ).instructions[0]
+    assert instr.target_address == LegalAddress(
+        path=(("title", "10"), ("section", "2434"))
+    )
+    assert instr.witness_rule_id == RULE_REPEAL_SECTION_NUMBER
+    assert instr.operation is not None
+    assert instr.operation.action is StructuralAction.REPEAL
+    assert instr.operation.target == instr.target_address
+    assert TARGET_TITLE_FROM_PLAW_METADATA in instr.operation.provenance_tags
+    assert instr.finding is not None
+    assert instr.finding.rule_id == TARGET_TITLE_FROM_PLAW_METADATA
 
 
 def test_section_number_strike_does_not_fire_on_parenthesised_label():

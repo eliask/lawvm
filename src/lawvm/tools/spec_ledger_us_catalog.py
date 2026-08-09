@@ -161,6 +161,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "matches that typed operand; an anchor mismatch remains a residual rather than "
         "granting raw-text capture replay authority."
     ),
+    "us_amend_insert_before_quoted_content": (
+        "An insert-before phrase with one extracted quotedText anchor and a quotedContent "
+        "replacement lowers to a bounded TEXT_PATCH only when the typed anchor is "
+        "proven; an absent or mismatched anchor remains a residual."
+    ),
     "us_amend_strike_insert_end_punctuation": (
         "A 'striking the period/semicolon/comma at the end and inserting <punct>' "
         "instruction replaces the terminal punctuation of the target node with the "
@@ -199,6 +204,16 @@ _US_RULE_SPECS: Dict[str, str] = {
         "replace. The phrase is recognized by a named compile_classifier_regex (AGENTS.md "
         "§1.11/§2.4), not a raw substring check."
     ),
+    "us_amend_text_replace_explicit_occurrence": (
+        "An amendatory clause that names an explicit occurrence (for example, "
+        "the second occurrence) carries that ordinal into TextSelector rather than "
+        "letting replay choose a Python-order match."
+    ),
+    "us_amend_relative_plural_section_target": (
+        "A plural relative section head is expanded only over its explicitly "
+        "enumerated source sections, preserving one typed target and operation per "
+        "member instead of broadening to a live-tree container."
+    ),
     "us_amend_insert_end_punctuation": (
         "An 'inserting <text> before/after the period/semicolon/comma at the end' "
         "instruction replaces the terminal punctuation of the target node with the "
@@ -220,6 +235,21 @@ _US_RULE_SPECS: Dict[str, str] = {
     "us_amend_insert_before_anchor": (
         "An 'insert <new> before <anchor>' instruction places the new text immediately "
         "before the quoted anchor text in the target section."
+    ),
+    "us_amend_strike_punct_after_quoted": (
+        "A punctuation strike after a quoted anchor removes the exact anchored "
+        "punctuation pair, preserving the quoted context instead of deleting the "
+        "first matching punctuation mark in the section."
+    ),
+    "us_amend_strike_insert_structural_unit_list": (
+        "A strike-and-insert over an explicit structural-unit list emits one typed "
+        "replacement per named child; unlisted siblings and the enclosing parent "
+        "remain untouched."
+    ),
+    "us_amend_redesignate_insert_compound": (
+        "A compound redesignation followed by an insert lowers the typed "
+        "redesignation prefix while retaining the secondary insert as a named "
+        "residual rather than silently dropping or fusing the two actions."
     ),
     "us_amend_target_title_from_plaw_metadata": (
         "A bare 'Section N(...)' amendatory target whose title was supplied by the "
@@ -371,6 +401,11 @@ _US_RULE_SPECS: Dict[str, str] = {
     "us_amendatory_section_number_strike": (
         "A 'by striking section N' whole-section strike targets the section as a unit; "
         "held out as a typed finding when the section is not in the before edition."
+    ),
+    "us_amend_repeal_section_number": (
+        "A bare 'by striking section N' instruction lowers to a whole-section "
+        "REPEAL only when one typed title scope is proven and the resolved target "
+        "is exactly section N; unscoped or mismatched forms remain a residual."
     ),
     "us_amend_insert_node_before_unit": (
         "An 'inserting before <unit> the following' instruction splices a new node "
@@ -641,6 +676,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "the heading surface, not the statutory body; hold it out rather than "
         "applying the heading operand to a matching body phrase."
     ),
+    "us_amendatory_heading_replace_not_section_representable": (
+        "A heading-only amend-to-read instruction is not a replacement of the "
+        "section body; it remains a typed residual instead of overwriting the "
+        "enclosing statutory node."
+    ),
     "us_amendatory_tail_strike_not_section_representable": (
         "A 'strike <anchor> and all that follows' instruction is an open-ended tail "
         "deletion not representable as a bounded text patch."
@@ -675,6 +715,38 @@ _US_RULE_SPECS: Dict[str, str] = {
         "An amendatory instruction whose action-verb sequence has no matching family "
         "classifier. The catch-all for the witness_rule_id default when no family branch "
         "produced an op or named finding — never silently dropped."
+    ),
+    "us_amendatory_named_act_target_unresolved": (
+        "A named-Act amendment whose Act-name/Table-III evidence does not prove one "
+        "codified USC target remains unresolved; the later Public-Law classification "
+        "table cannot hijack that subject."
+    ),
+    "us_amendatory_strike_insert_structural_unit_list_payload_unresolved": (
+        "A structural strike-and-insert list whose quoted payload cannot be paired "
+        "one-for-one with the named units remains a typed residual rather than "
+        "replacing the enclosing parent or silently dropping a member."
+    ),
+    "us_amendatory_strike_punct_after_quoted_unrecognized": (
+        "A punctuation-after-quoted strike whose typed recognizer cannot prove both "
+        "the quoted anchor and punctuation operand remains a parser residual, not "
+        "a guessed text patch."
+    ),
+    "us_amendatory_insert_action_prose": (
+        "Classifier for insert-action prose; it only routes the source clause into "
+        "the typed insert recognizer and never authorizes replay by surface text."
+    ),
+    "us_amendatory_explicit_text_occurrence": (
+        "Classifier for an explicit occurrence ordinal; the ordinal is admitted "
+        "only through the typed text-selector parser."
+    ),
+    "us_amendatory_both_places": (
+        "Classifier for the source phrase 'both places it appears'; it routes to "
+        "the typed all-occurrence selector and is not itself replay authority."
+    ),
+    "us_amend_local_effective_date_reference": (
+        "A local effective-date reference that is recognized but not reduced to a "
+        "concrete date is carried as typed pending-condition evidence rather than "
+        "defaulting the amendment to enactment."
     ),
     "us_amendatory_insert_after_missing_operands": (
         "An 'inserting after <anchor>' instruction matched the insert_after family but "
@@ -762,6 +834,21 @@ _US_RULE_SPECS: Dict[str, str] = {
         "own gate-BILLABLE disposition (projects to replay_bug), NOT laundered into the "
         "benign oracle_suspect family. The before text is preserved; never repaired to "
         "the oracle."
+    ),
+    "us_dry_run_preserved_run_in_parent_marker": (
+        "A source-text run retained in a parent section after a child operation is "
+        "materialized is emitted as a typed preservation marker, not silently "
+        "discarded or treated as an unrelated sibling mutation."
+    ),
+    "us_dry_run_residual_heading_not_section_representable": (
+        "A heading-only source mutation is not representable by the section-body "
+        "materializer; the dry-run preserves the body and emits a typed residual "
+        "instead of applying heading text to a matching body phrase."
+    ),
+    "us_dry_run_residual_oracle_duplicate_section_label": (
+        "Duplicate oracle section labels are retained as competing witnesses and "
+        "classified as oracle-suspect; the dry-run never selects a winner by "
+        "dictionary or iteration order."
     ),
     "us_dry_run_residual_oracle_changed_section_not_claimed": (
         "Contradiction (missing_source): the oracle changed a section the kernel never "
@@ -927,6 +1014,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "A pending redesignation crosswalk activates only after the incumbent "
         "destination node has itself moved and the source node's running text is "
         "still present; activation emits a typed migration observation."
+    ),
+    "us_dry_run_section_renumber_vacated_destination": (
+        "A source section redesignation whose destination is vacated later in the "
+        "same replay wave remains a typed migration observation and is not treated "
+        "as an occupied-destination overwrite."
     ),
     "us_dry_run_refused_text_op_missing_text_patch": (
         "Refusal: a text op carries no text patch (no match/replacement) — nothing to "
@@ -1259,10 +1351,16 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_insert_through_tail": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_through_tail_payload": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_quoted_content": US_CONFIDENCE_HEURISTIC,
+    "us_amend_insert_before_quoted_content": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_quoted_at_end": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_before_anchor": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_punct_after_quoted": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_structural_unit_list": US_CONFIDENCE_HEURISTIC,
+    "us_amend_redesignate_insert_compound": US_CONFIDENCE_HEURISTIC,
+    "us_amend_text_replace_explicit_occurrence": US_CONFIDENCE_HEURISTIC,
+    "us_amend_relative_plural_section_target": US_CONFIDENCE_HEURISTIC,
     "us_amend_target_title_from_plaw_metadata": US_CONFIDENCE_HEURISTIC,
     "us_amend_target_explicit_subunit_scope": US_CONFIDENCE_CERTAIN,
     "us_amend_plaw_metadata_scope_conflict": US_CONFIDENCE_HEURISTIC,
@@ -1287,6 +1385,8 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_redesignate_such": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_chapter_analysis_strike": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_section_number_strike": US_CONFIDENCE_HEURISTIC,
+    "us_amend_repeal_section_number": US_CONFIDENCE_CERTAIN,
+    "us_amend_local_effective_date_reference": US_CONFIDENCE_CERTAIN,
     "us_amend_insert_node_before_unit": US_CONFIDENCE_HEURISTIC,
     "us_amend_normalize_structural_quote_markers": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_structural_quote_marker_normalized": US_CONFIDENCE_HEURISTIC,
@@ -1294,10 +1394,21 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_prior_sibling_target_ambiguous": US_CONFIDENCE_CERTAIN,
     "us_amend_cross_act_effective_date_resolved": US_CONFIDENCE_CERTAIN,
     "us_amendatory_cross_act_effective_date_resolved": US_CONFIDENCE_CERTAIN,
+    "us_amendatory_heading_replace_not_section_representable": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_named_act_target_unresolved": US_CONFIDENCE_CERTAIN,
+    "us_amendatory_strike_insert_structural_unit_list_payload_unresolved": US_CONFIDENCE_CERTAIN,
+    "us_amendatory_strike_punct_after_quoted_unrecognized": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_insert_action_prose": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_explicit_text_occurrence": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_both_places": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_refused_conflicting_whole_section_inserts_same_target": US_CONFIDENCE_CERTAIN,
     "us_dry_run_refused_insert_destination_occupied": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_renumber_occupied_destination_pending_crosswalk": US_CONFIDENCE_CERTAIN,
     "us_dry_run_renumber_pending_destination_crosswalk_activated": US_CONFIDENCE_CERTAIN,
+    "us_dry_run_section_renumber_vacated_destination": US_CONFIDENCE_CERTAIN,
+    "us_dry_run_preserved_run_in_parent_marker": US_CONFIDENCE_CERTAIN,
+    "us_dry_run_residual_heading_not_section_representable": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_duplicate_section_label": US_CONFIDENCE_CERTAIN,
     "us_amend_insert_punct_word_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_designation_anchor_insert": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_designation_anchor_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,

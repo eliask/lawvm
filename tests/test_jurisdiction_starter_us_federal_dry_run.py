@@ -46,6 +46,7 @@ from lawvm.us_federal.amendatory import (
     RULE_EXPLICIT_SUBUNIT_SCOPE,
     RULE_EXPLICIT_TEXT_OCCURRENCE,
     RULE_RELATIVE_SIBLING_TITLE_SCOPE,
+    RULE_REPEAL_SECTION_NUMBER,
     RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING,
     RULE_STRIKE_INSERT_CONTEXTUAL,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
@@ -4123,6 +4124,70 @@ def test_real_title10_138c_relative_section_repeal_materializes_absence() -> Non
     assert row.oracle_text == ""
     assert "/s901/g/2" in row.op_id
     assert not any("/s901/g/2" in refusal.op_id for refusal in report.refusals)
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 10),
+    reason="canonical USC 2014/2016 Title 10 editions not present in the archive",
+)
+def test_real_title10_2434_bare_section_repeal_materializes_absence() -> None:
+    """PL 114-328 §842(c)(1) repeals §2434 by its bare section number.
+
+    The enacted 'by striking section 2434' has no 'of title' tail, while
+    the PLAW preamble supplies a unique title-10 scope. The typed lowering must
+    therefore authorize exactly that section-level repeal; the 2016 USC's
+    explicit Repealed node is the independent end-to-end witness.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2014, after_year=2016
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators=locators,
+        )
+        plaw = read_plaw(archive, 114, 328)
+    finally:
+        archive.close()
+
+    assert plaw is not None
+    lowered = lower_plaw_amendatory(
+        plaw,
+        statute_id="PL 114-328",
+        enacted="2016-12-23",
+        proof_title="10",
+    )
+    instruction = next(
+        item
+        for item in lowered.instructions
+        if item.instruction_id.endswith("/s842/c/1")
+    )
+    assert instruction.operation is not None
+    assert instruction.witness_rule_id == RULE_REPEAL_SECTION_NUMBER
+    assert instruction.operation.action is StructuralAction.REPEAL
+    assert instruction.operation.target == LegalAddress(
+        path=(("title", "10"), ("section", "2434"))
+    )
+
+    row = {item.section_key: item for item in report.rows}["10:2434"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.disposition == ""
+    assert row.materialized_text == ""
+    assert row.oracle_text == ""
+    assert "/us/pl/114/328/dA/tVIII/stD/s842/c/1" in row.op_id
+    assert not any(
+        "/us/pl/114/328/dA/tVIII/stD/s842/c/1" in refusal.op_id
+        for refusal in report.refusals
+    )
 
 
 @pytest.mark.skipif(
