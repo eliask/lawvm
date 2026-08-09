@@ -22,6 +22,7 @@ from lawvm.finland.acquisition import (
     build_amendment_acquisition_result,
 )
 from lawvm.finland.citation_routing import (
+    ExpressionCitationWitness,
     johtolause_cited_target_ids,
     title_targets_pending_amendment_title,
 )
@@ -394,6 +395,7 @@ class ProcessAcquisitionContext:
         payload_source_bytes: bytes | None = None
         payload_pre_correction_bytes: bytes | None = None
         payload_correction_application: AmendmentSourceCorrectionApplication | None = None
+        expression_citation_witness: ExpressionCitationWitness | None = None
         if self.expression_source_pair is not None:
             if self.expression_source_pair.operation_bytes != pre_correction_bytes:
                 raise ValueError(
@@ -407,6 +409,10 @@ class ProcessAcquisitionContext:
             payload_source_bytes = payload_correction_application.source_bytes
             payload_tree = FinlandExpressionLane.fi_johtolause_sv_body().normalized_payload_tree(
                 payload_source_bytes
+            )
+            expression_citation_witness = self.expression_source_pair.citation_witness(
+                operation_bytes=xml_bytes,
+                payload_bytes=payload_source_bytes,
             )
         source_model = AmendmentSourceModel.from_tree(
             muutos_tree,
@@ -467,6 +473,7 @@ class ProcessAcquisitionContext:
             source_title=source_title,
             lacks_operative_structure=lacks_operative_structure,
             operative_tags=operative_tags,
+            expression_citation_witness=expression_citation_witness,
         )
         acquisition = self._compose_pending_target_if_available(
             acquisition=acquisition,
@@ -475,6 +482,12 @@ class ProcessAcquisitionContext:
             source_title=source_title,
             lacks_operative_structure=lacks_operative_structure,
             operative_tags=operative_tags,
+            expression_citation_witness=expression_citation_witness,
+        )
+        self._record_expression_pair_citation_finding(
+            source_model=source_model,
+            acquisition=acquisition,
+            witness=expression_citation_witness,
         )
         sec1_text = acquisition.sec1_text
         if acquisition.decision.pre_routing_sec1_requested and sec1_text:
@@ -542,6 +555,47 @@ class ProcessAcquisitionContext:
             detail=detail,
             role=("obligation" if pair_kind == "SOURCE.EXPRESSION_PAIR_CONTRADICTION" else "observation"),
             blocking=pair_kind == "SOURCE.EXPRESSION_PAIR_CONTRADICTION",
+        )
+
+    def _record_expression_pair_citation_finding(
+        self,
+        *,
+        source_model: AmendmentSourceModel,
+        acquisition: AmendmentAcquisitionResult,
+        witness: ExpressionCitationWitness | None,
+    ) -> None:
+        if (
+            witness is None
+            or acquisition.decision.route_reason
+            != "citation_typo_rewrite_expression_pair_validated"
+        ):
+            return
+        self.record_finding(
+            kind="SOURCE.EXPRESSION_PAIR_CITATION_CORRECTION",
+            message=(
+                "The Finnish operation citation disagrees with the paired "
+                "payload citation; the exact single-citation pair validated "
+                "the routed parent without rewriting either source artifact."
+            ),
+            source_statute=self.amendment_id,
+            detail={
+                **witness.as_detail(),
+                "route_reason": acquisition.decision.route_reason,
+                "parent_id": self.parent_id,
+                "operation_source_digest": (
+                    source_model.source_digest.to_dict()
+                    if source_model.source_digest is not None
+                    else None
+                ),
+                "payload_source_digest": (
+                    source_model.payload_source_digest.to_dict()
+                    if source_model.payload_source_digest is not None
+                    else None
+                ),
+                "strict_disposition": "record_exact_unique_pair_only",
+            },
+            role="observation",
+            blocking=False,
         )
 
     def _record_payload_source_correction_findings(
@@ -752,6 +806,7 @@ class ProcessAcquisitionContext:
         parent_issue_date: str | None = None,
         lacks_operative_structure: bool,
         operative_tags: Sequence[str],
+        expression_citation_witness: ExpressionCitationWitness | None = None,
     ) -> AmendmentAcquisitionResult:
         return build_amendment_acquisition_result(
             xml_bytes=xml_bytes,
@@ -764,6 +819,7 @@ class ProcessAcquisitionContext:
             strict_profile=self.strict_profile,
             lacks_operative_structure=lacks_operative_structure,
             operative_structure_tags=operative_tags,
+            expression_citation_witness=expression_citation_witness,
         )
 
     def _compose_pending_target_if_available(
@@ -775,6 +831,7 @@ class ProcessAcquisitionContext:
         source_title: str,
         lacks_operative_structure: bool,
         operative_tags: Sequence[str],
+        expression_citation_witness: ExpressionCitationWitness | None,
     ) -> AmendmentAcquisitionResult:
         pending_target_mid = ""
         if acquisition.decision.route_reason == "pending_amendment_of_parent_skip":
@@ -798,6 +855,7 @@ class ProcessAcquisitionContext:
             parent_issue_date="",
             lacks_operative_structure=lacks_operative_structure,
             operative_tags=operative_tags,
+            expression_citation_witness=expression_citation_witness,
         )
         self.effect_relation_signals.append(
             EffectRelationSignal.pending_amendment(

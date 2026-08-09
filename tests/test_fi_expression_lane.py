@@ -402,3 +402,60 @@ def test_real_fi_sv_replay_bridges_coordinated_translated_named_rows() -> None:
         )
     finally:
         store.close()
+
+
+def test_real_fi_sv_replay_accounts_paired_citation_typo() -> None:
+    """A FI citation typo is admitted only from the exact paired SV citation.
+
+    2005/633 publishes ``821/1933`` in the Finnish johtolause while the
+    paired Swedish expression carries the parent citation ``821/1993``.  The
+    source bytes stay immutable; routing uses the typed pair witness and the
+    ordinary named-row replay seam then compiles all four intended effects.
+    """
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        try:
+            lane.source_pair(store, "2005/633")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2005/633 expression pair")
+
+        compiled_ops = []
+        failed_ops = []
+        replay = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="1993/821",
+                mode="legal_pit",
+                stop_before="2006/01",
+                corpus=store,
+                quiet=True,
+                build_full_products=False,
+                expression_lane=lane,
+            ),
+            sinks=ReplayXmlSinks(
+                compiled_ops_out=compiled_ops,
+                failed_ops_out=failed_ops,
+            ),
+        )
+
+        amendment_ops = [
+            op for op in compiled_ops if op.get("source_statute") == "2005/633"
+        ]
+        assert {op.get("action") for op in amendment_ops} == {"replace", "repeal"}
+        assert {op.get("target_item") for op in amendment_ops} == {"7", "31", "37", "41"}
+        assert not [
+            failed
+            for failed in failed_ops
+            if "2005/633" in str(getattr(failed, "amendment_id", ""))
+        ]
+        assert any(
+            finding.kind == "SOURCE.EXPRESSION_PAIR_CITATION_CORRECTION"
+            and finding.source_statute == "2005/633"
+            for finding in replay.findings
+        )
+    finally:
+        store.close()

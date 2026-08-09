@@ -27,12 +27,17 @@ import lxml.etree as etree
 from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.source_witness import DigestWitness
+from lawvm.finland.citation_routing import (
+    ExpressionCitationWitness,
+    parse_source_citation_tokens,
+)
 from lawvm.finland.helpers import (
     _norm_num_token,
     _sv_label_postprocessor,
     canonical_structural_label,
 )
 from lawvm.finland.language import FinlandExpressionLanguage, finland_sid_to_work_ref
+from lawvm.finland.metadata import get_johtolause_from_tree
 
 
 FI_JOHTO_SV_BODY_RULE_ID = "fi.expression_lane.fi_johtolause_sv_body.v1"
@@ -224,6 +229,35 @@ class FinlandExpressionSourcePair:
                 else "BOUND"
             ),
         }
+
+    def citation_witness(
+        self,
+        *,
+        operation_bytes: bytes | None = None,
+        payload_bytes: bytes | None = None,
+    ) -> ExpressionCitationWitness:
+        """Parse paired johtolause citations as source evidence.
+
+        The optional byte arguments let acquisition bind the witness after a
+        named source-correction patch while retaining the original pair
+        digests.  This method emits no operation and grants no routing
+        authority; the citation router performs the exact-parent proof.
+        """
+
+        operation_tree = _parse_expression_tree(
+            operation_bytes if operation_bytes is not None else self.operation_bytes,
+            role="operation",
+        )
+        payload_tree = _parse_expression_tree(
+            payload_bytes if payload_bytes is not None else self.payload_bytes,
+            role="payload",
+        )
+        operation_johto = get_johtolause_from_tree(operation_tree)
+        payload_johto = get_johtolause_from_tree(payload_tree)
+        return ExpressionCitationWitness(
+            operation_citations=parse_source_citation_tokens(operation_johto),
+            payload_citations=parse_source_citation_tokens(payload_johto),
+        )
 
 
 @dataclass(frozen=True, slots=True)
