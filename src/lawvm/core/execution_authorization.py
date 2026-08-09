@@ -56,14 +56,47 @@ class ExecutionAuthorization:
     detail: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "authorization_status", str(self.authorization_status or ""))
-        object.__setattr__(self, "authorization_rule_id", str(self.authorization_rule_id or ""))
-        object.__setattr__(self, "owner_phase", str(self.owner_phase or ""))
-        object.__setattr__(self, "strict_disposition", str(self.strict_disposition or ""))
-        object.__setattr__(self, "quirks_disposition", str(self.quirks_disposition or "record"))
-        object.__setattr__(self, "validator_status", str(self.validator_status or ""))
-        object.__setattr__(self, "required_proofs", tuple(str(item) for item in self.required_proofs))
-        object.__setattr__(self, "forbidden_shortcuts", tuple(str(item) for item in self.forbidden_shortcuts))
+        object.__setattr__(
+            self,
+            "authorization_status",
+            _required_string("authorization_status", self.authorization_status),
+        )
+        object.__setattr__(
+            self,
+            "authorization_rule_id",
+            _required_string("authorization_rule_id", self.authorization_rule_id),
+        )
+        object.__setattr__(self, "owner_phase", _required_string("owner_phase", self.owner_phase))
+        object.__setattr__(
+            self,
+            "strict_disposition",
+            _required_string("strict_disposition", self.strict_disposition),
+        )
+        object.__setattr__(
+            self,
+            "quirks_disposition",
+            _required_string("quirks_disposition", self.quirks_disposition),
+        )
+        object.__setattr__(
+            self,
+            "validator_status",
+            _optional_string("validator_status", self.validator_status),
+        )
+        object.__setattr__(
+            self,
+            "required_proofs",
+            _string_tuple("required_proofs", self.required_proofs),
+        )
+        object.__setattr__(
+            self,
+            "safe_default",
+            _required_string("safe_default", self.safe_default),
+        )
+        object.__setattr__(
+            self,
+            "forbidden_shortcuts",
+            _string_tuple("forbidden_shortcuts", self.forbidden_shortcuts),
+        )
         if not isinstance(self.detail, Mapping):
             raise ValueError("ExecutionAuthorization.detail must be a mapping")
         try:
@@ -134,6 +167,29 @@ def validate_execution_authorization(row: Mapping[str, Any]) -> tuple[str, ...]:
         except CanonicalJsonError as exc:
             issues.append(f"detail must be canonical JSON evidence: {exc}")
     return tuple(issues)
+
+
+def _required_string(field_name: str, value: object) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"ExecutionAuthorization.{field_name} must be a string")
+    text = str(value).strip()
+    if not text:
+        raise ValueError(f"ExecutionAuthorization.{field_name} is required")
+    return text
+
+
+def _optional_string(field_name: str, value: object) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"ExecutionAuthorization.{field_name} must be a string")
+    return value
+
+
+def _string_tuple(field_name: str, value: object) -> tuple[str, ...]:
+    if isinstance(value, str) or not isinstance(value, tuple):
+        raise TypeError(f"ExecutionAuthorization.{field_name} must be a tuple of strings")
+    if not all(isinstance(item, str) for item in value):
+        raise TypeError(f"ExecutionAuthorization.{field_name} must contain strings")
+    return cast(tuple[str, ...], value)
 
 
 def execution_authorization_from_kernel_result(
