@@ -110,6 +110,38 @@ def test_agreement_mapping_boundary_rejects_malformed_residual_rows() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("field_name", "field_value", "message"),
+    (
+        ("family", 17, "AgreementResidual.family must be a string"),
+        ("replay_count", "1", "AgreementResidual.replay_count must be an integer"),
+        (
+            "missing_proofs",
+            "proof",
+            "AgreementResidual.missing_proofs must be a list/tuple of strings",
+        ),
+        ("detail", "not-a-mapping", "AgreementResidual.detail must be a mapping"),
+    ),
+)
+def test_agreement_mapping_boundary_rejects_untyped_fields(
+    field_name: str, field_value: Any, message: str
+) -> None:
+    payload = _residual().to_dict()
+    payload[field_name] = field_value
+
+    with pytest.raises(TypeError, match=message):
+        agreement_surface_evidence_report(
+            {
+                "jurisdiction": "fi",
+                "agreement_surface": "replay_vs_oracle",
+                "materialization_id": "fi:2001/1234:materialization",
+                "comparison_target_id": "oracle:2001/1234",
+                "comparison_kind": "residual_classification",
+                "residuals": [payload],
+            }
+        )
+
+
 def test_agreement_residual_keeps_optional_source_artifact_empty() -> None:
     residual = replace(_residual(), source_artifact_id="")
     assert residual.source_artifact_id == ""
