@@ -66,6 +66,26 @@ def test_source_adjudication_rejects_untyped_commensurability() -> None:
         )
 
 
+def _compile_adjudication() -> CompileAdjudication:
+    return CompileAdjudication(
+        kind="uk_replay_target_not_found",
+        message="target missing",
+        source_statute="ukpga/2000/1",
+        blocking=True,
+        phase="replay",
+        op_id="op-1",
+        detail={"target": "section:99"},
+    )
+
+
+@pytest.mark.parametrize("field_name", ("kind", "message", "source_statute", "phase", "op_id"))
+def test_compile_adjudication_requires_text_identity_fields(field_name: str) -> None:
+    from dataclasses import replace
+
+    with pytest.raises(TypeError, match=field_name):
+        replace(_compile_adjudication(), **{field_name: cast(Any, None)})
+
+
 def test_adjudication_diagnostic_detail_reads_carrier_blocking_and_phase() -> None:
     adjudication = CompileAdjudication(
         kind="uk_replay_target_not_found",

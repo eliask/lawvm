@@ -131,6 +131,15 @@ class CompileAdjudication:
     detail: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        for field_name, value in (
+            ("kind", self.kind),
+            ("message", self.message),
+            ("source_statute", self.source_statute),
+            ("phase", self.phase),
+            ("op_id", self.op_id),
+        ):
+            if type(value) is not str:
+                raise TypeError(f"CompileAdjudication.{field_name} must be text")
         if not isinstance(self.blocking, bool):
             raise TypeError(
                 f"CompileAdjudication.blocking must be a bool, got {type(self.blocking)!r}"
