@@ -949,6 +949,35 @@ def test_flat_section_catchline_does_not_hide_explicit_subunit_scope() -> None:
     assert RULE_EXPLICIT_SUBUNIT_SCOPE in instr.operation.provenance_tags
 
 
+def test_explicit_scope_accepts_code_article_parenthetical() -> None:
+    # A USC citation may carry an article parenthetical after ``United States
+    # Code``.  It remains citation evidence, not an extra legal-address level;
+    # the singular subsection scope must survive that bounded suffix.
+    body = (
+        '<section identifier="/us/pl/113/900/dA/tV/stD/s532">'
+        '<num value="532">SEC. 532. </num>'
+        '<heading>ORDERING OF DEPOSITIONS.</heading>'
+        '<content>Subsection (a) of section 849 of title 10, United States Code '
+        '(article 49 of the Uniform Code of Military Justice), '
+        '<amendingAction type="amend">is amended</amendingAction> to read as '
+        'follows: <quotedContent>(a)(1) Replacement deposition text.</quotedContent>'
+        '</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instr = report.instructions[0]
+    expected = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "849"),
+            ("subsection", "a"),
+        )
+    )
+    assert instr.target_address == expected
+    assert instr.operation is not None
+    assert instr.operation.target == expected
+    assert RULE_EXPLICIT_SUBUNIT_SCOPE in instr.operation.provenance_tags
+
+
 def test_explicit_singular_subunit_scope_accepts_compact_parent_chain() -> None:
     # PL 113-66 §503(a)(1) names ``Subparagraph (A) of section 638a(b)(2)``.
     # The compact parenthesized citation is a typed subsection/paragraph chain,

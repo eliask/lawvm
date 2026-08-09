@@ -2328,9 +2328,12 @@ def _parse_explicit_subunit_scope(raw_text: str) -> _ExplicitSubunitScope | None
     # Absolute singular scopes may carry the fully qualified parent section:
     # ``Subsection (a) of section 1501 of title 10, United States Code``.  The
     # title/citation suffix is evidence for the already-resolved section, not a
-    # second legal-address level.  Strip only this bounded citation tail.
+    # second legal-address level.  A publisher may append one bounded article
+    # parenthetical (``United States Code (article 49 ...)``); keep that citation
+    # attached to the same typed tail rather than hiding the explicit child.
     chain = re.sub(
-        r"\s+of\s+title\s+[0-9A-Za-z]+\s*,\s*United States Code\s*,?\s*$",
+        r"\s+of\s+title\s+[0-9A-Za-z]+\s*,\s*United States Code"
+        r"(?:\s*\([^()]{1,240}\))?\s*,?\s*$",
         "",
         chain,
         flags=re.IGNORECASE,
