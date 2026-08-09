@@ -52,6 +52,7 @@ from lawvm.us_federal.amendatory import (
     RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING,
     RULE_STRIKE_INSERT,
     RULE_STRIKE_INSERT_CONTEXTUAL,
+    RULE_STRIKE_INSERT_UNIT_LIST,
     RULE_STRIKE_INSERT_UNIT_RANGE,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
     SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
@@ -2612,6 +2613,78 @@ def test_real_title23_147_subsection_range_insert_preserves_prior_siblings() -> 
     assert "(d) Formula.—" in row.materialized_text
     assert "(j) Applicability.—" in row.materialized_text
     assert "$67,000,000 for each of fiscal years 2013 and 2014" not in row.materialized_text
+
+
+def test_real_title23_133_subsection_list_insert_preserves_prior_siblings() -> None:
+    # Real-corpus witness: PL 114-94 §1109(b)(1) replaces subsections (a)–(d)
+    # with ``inserting the following`` (no ``new subsections`` noun).  A
+    # whole-section REPLACE used to erase the untouched later siblings; the
+    # typed list family now emits four child replacements and leaves the
+    # later repeal/renumber/add-at-end sequence visible to replay.
+    if not _usc_editions_present((2014, 2016), 23):
+        pytest.skip(
+            "USC 2014/2016 Title 23 editions not present in the canonical archive"
+        )
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        pl11494 = read_plaw_locator(archive, plaw_locator(114, 94))
+        locators = derive_window_law_locators(
+            archive, title=23, before_year=2014, after_year=2016
+        )
+        assert pl11494 is not None
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=23,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    lowered = lower_plaw_amendatory(
+        pl11494,
+        statute_id="PL 114-94",
+        enacted="2015-12-04",
+        proof_title="23",
+    )
+    replacement = next(
+        instruction
+        for instruction in lowered.instructions
+        if instruction.instruction_id.endswith("/s1109/b/1")
+    )
+    assert replacement.action == "strike_insert"
+    assert replacement.witness_rule_id == RULE_STRIKE_INSERT_UNIT_LIST
+    assert replacement.operation is not None
+    assert str(replacement.operation.target) == (
+        "title:23/section:133/subsection:a"
+    )
+    assert len(replacement.extra_operations) == 3
+    assert [
+        op.action for op in (replacement.operation, *replacement.extra_operations)
+        if op is not None
+    ] == [StructuralAction.REPLACE] * 4
+
+    row = {item.section_key: item for item in report.rows}["23:133"]
+    # The archive's enacted payload is intentionally truncated in one source
+    # lane; preserve that residual while proving the sibling-safe replay did
+    # not remain a LawVM structural mismatch.
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_SOURCE_TRUNCATED_PAYLOAD_RULE_ID
+    assert "(a) Establishment" in row.materialized_text
+    assert "(b) Eligible Projects" in row.materialized_text
+    assert "(c) Location of Projects" in row.materialized_text
+    assert "(d) Allocations of Apportioned Funds to Areas Based on Population" in row.materialized_text
+    assert "(i) Treatment of Projects" in row.materialized_text
 
 
 def test_real_title23_130_bounded_tail_insert_replays_body_without_lawvm_wrong() -> None:

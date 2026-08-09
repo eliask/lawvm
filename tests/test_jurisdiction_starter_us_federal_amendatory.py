@@ -3272,6 +3272,41 @@ def test_structural_strike_insert_list_replaces_struck_children_and_inserts_new_
     assert {op.group_id for op in ops} == {f"us_compound_{instr.instruction_id}"}
 
 
+def test_structural_strike_insert_list_without_new_keyword_preserves_siblings():
+    # PL 114-94 §1109(b)(1) says ``striking subsections (a), (b), (c), and
+    # (d) and inserting the following``.  The omitted ``new subsections`` noun
+    # is only transport syntax; typed direct children still authorize one
+    # replacement per struck sibling, never a whole-section replacement.
+    body = (
+        '<section identifier="/us/pl/114/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t23/s133">Section 133 of title 23, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> subsections '
+        '(a), (b), (c), and (d) and <amendingAction type="insert">inserting</amendingAction> '
+        'the following:<quotedContent>'
+        '<subsection><num value="a">“(a) </num><content>new a.</content></subsection>'
+        '<subsection><num value="b">“(b) </num><content>new b.</content></subsection>'
+        '<subsection><num value="c">“(c) </num><content>new c.</content></subsection>'
+        '<subsection><num value="d">“(d) </num><content>new d.”</content></subsection>'
+        '</quotedContent>.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="23")
+    instr = report.instructions[0]
+    assert instr.action == "strike_insert"
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_UNIT_LIST
+    assert instr.finding is None
+    ops = report.operations()
+    assert len(ops) == 4
+    assert [op.action for op in ops] == [StructuralAction.REPLACE] * 4
+    assert [str(op.target) for op in ops] == [
+        "title:23/section:133/subsection:a",
+        "title:23/section:133/subsection:b",
+        "title:23/section:133/subsection:c",
+        "title:23/section:133/subsection:d",
+    ]
+    assert {op.group_id for op in ops} == {f"us_compound_{instr.instruction_id}"}
+
+
 def test_structural_strike_insert_list_flattened_payload_stays_held_out():
     # A flattened quotedContent block has no typed child boundary.  It must not
     # fall back to replacing the enclosing section or inventing sibling anchors.

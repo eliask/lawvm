@@ -5356,8 +5356,13 @@ _STRIKE_INSERT_UNIT_LIST_RE = compile_classifier_regex(
     rf"by[ \t]{{1,20}}striking[ \t]{{1,20}}(?P<kind>{_KIND_WORDS})s[ \t]{{1,20}}"
     r"(?P<labels>(?:(?!\band inserting\b)[^.;\n]){1,240})"
     r"[ \t]{1,20}and[ \t]{1,20}inserting[ \t]{1,20}"
-    r"the[ \t]{1,20}following[ \t]{1,20}new[ \t]{1,20}(?P<payload_kind>"
-    rf"{_KIND_WORDS})s\b",
+    r"the[ \t]{1,20}following\b"
+    # PL 114-94 §1109(b)(1) omits the optional ``new subsections`` noun and
+    # writes ``inserting the following:``. Keep that transport variant in
+    # the same typed list family; the quotedContent child kinds below still
+    # prove the payload boundary and prevent a whole-section replacement.
+    r"(?>(?:[ \t]{1,20}new[ \t]{1,20}(?P<payload_kind>"
+    rf"{_KIND_WORDS})s?))?",
     re.IGNORECASE | re.UNICODE,
     classifier_id="us.amendatory.strike_insert_structural_unit_list",
 )
@@ -5655,7 +5660,15 @@ def _strike_insert_unit_list(
     if labels is None:
         return None
     kind = match.group("kind").lower()
-    payload_kind = match.group("payload_kind").lower()
+    payload_kind = match.group("payload_kind")
+    # When the source omits ``new subsections`` (the witnessed historical
+    # transport variant), the struck kind is the only typed payload-kind
+    # evidence available. Preserve that source-owned kind rather than
+    # broadening the operation to its enclosing section.
+    if payload_kind is None:
+        payload_kind = kind
+    else:
+        payload_kind = payload_kind.lower()
     targets = tuple(
         LegalAddress(path=(*target.path, (kind, label))) for label in labels
     )
