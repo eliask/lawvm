@@ -175,6 +175,12 @@ class ReplayCheckpoint:
     def __post_init__(self) -> None:
         _require_non_empty(self.parent_id, "ReplayCheckpoint.parent_id")
         _require_non_empty(self.amendment_id, "ReplayCheckpoint.amendment_id")
+        for field_name, value in (
+            ("step_index", self.step_index),
+            ("total_steps", self.total_steps),
+        ):
+            if type(value) is not int or isinstance(value, bool):
+                raise ValueError(f"ReplayCheckpoint.{field_name} must be an integer")
         if self.step_index < 0:
             raise ValueError("ReplayCheckpoint.step_index must be non-negative")
         if self.total_steps < 0:

@@ -3579,6 +3579,24 @@ def test_replay_contracts_reject_invalid_envelope_shapes() -> None:
             serialize_text=lambda: "",
         )
 
+    with pytest.raises(ValueError, match="ReplayCheckpoint.step_index must be an integer"):
+        ReplayCheckpoint(
+            parent_id="base",
+            amendment_id="amending",
+            step_index=cast(Any, True),
+            total_steps=0,
+            serialize_text=lambda: "",
+        )
+
+    with pytest.raises(ValueError, match="ReplayCheckpoint.total_steps must be an integer"):
+        ReplayCheckpoint(
+            parent_id="base",
+            amendment_id="amending",
+            step_index=0,
+            total_steps=cast(Any, 1.5),
+            serialize_text=lambda: "",
+        )
+
 
 def test_replay_contracts_freeze_detail_and_normalize_steps() -> None:
     step_detail = {"events": ["applied"]}
