@@ -390,13 +390,13 @@ def prepare_clause_parser_evidence(text: str) -> ClauseParserEvidenceTape:
     from lawvm.finland.johtolause.lexer import (
         normalize_tokenizer_text,
         repair_transport_glued_section_suffix_conjunction,
-        tokenize,
+        _tokenize_tuple,
     )
     from lawvm.finland.johtolause.scan import apply_annotations_with_jolloin_pairs
 
     transport_text, text_rule_ids = _normalize_transport_glued_verb_numeric_target(text)
     parser_text = normalize_tokenizer_text(transport_text)
-    raw_tokens = tokenize(parser_text)
+    raw_tokens = _tokenize_tuple(parser_text)
     repaired_tokens, repaired_section_suffix = (
         repair_transport_glued_section_suffix_conjunction(raw_tokens)
     )

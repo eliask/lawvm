@@ -595,6 +595,23 @@ def test_transport_glued_section_suffix_repair_preserves_original_source_offsets
     ]
 
 
+def test_transport_section_repair_noop_preserves_token_tape_without_aliasing() -> None:
+    """The allocation fast path must not change the typed token evidence."""
+    from lawvm.finland.johtolause.lexer import (
+        _tokenize_tuple,
+        repair_transport_glued_section_suffix_conjunction,
+    )
+
+    original = _tokenize_tuple("muutetaan 5 § seuraavasti:")
+    repaired, changed = repair_transport_glued_section_suffix_conjunction(original)
+
+    assert not changed
+    assert tuple(repaired) == original
+    # Keep the helper's historical copy-on-noop contract: downstream repairs
+    # may safely append/split without mutating the canonical tokenizer result.
+    assert repaired is not original
+
+
 def test_malformed_aja_near_shape_is_visible_to_full_totality_guard() -> None:
     from lawvm.finland.johtolause.totality import PARSE_TOTALITY_FULL
 
