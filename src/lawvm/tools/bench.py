@@ -1632,6 +1632,20 @@ def _source_pathology_codes_for_event(
                 if prefix_match or suffix_match:
                     codes.add(code)
                     continue
+            if not any(kind == "section" for kind, _label in relative_target_path):
+                # Some semantic event paths intentionally omit the enclosing
+                # chapter/part while the section key still carries it.  A
+                # chapter-wide source-incomplete witness may join only when
+                # that typed owner is the exact prefix of the current section
+                # key and the event retains that section-relative suffix.
+                if section_path[: len(relative_target_path)] == relative_target_path:
+                    section_suffix = section_path[len(relative_target_path) :]
+                    if section_suffix and (
+                        event_path[: len(section_suffix)] == section_suffix
+                        or event_path[-len(section_suffix) :] == section_suffix
+                    ):
+                        codes.add(code)
+                        continue
         # Some typed pathology findings carry only the exact operation owner.
         # Admit those only when both source identity and op identity match a
         # terminal row already joined to this event's ancestor target.

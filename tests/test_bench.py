@@ -280,6 +280,30 @@ def test_sv_label_eid_path_projection_uses_section_address() -> None:
     ) == ("LABEL_EID_DIVERGENCE",)
 
 
+def test_sv_chapter_source_pathology_joins_relative_event_path() -> None:
+    finding = SimpleNamespace(
+        kind="SOURCE.ABRIDGED_BASE_CHAPTER_UNRECONSTRUCTABLE",
+        source_statute="",
+        detail={"chapter_label": "4"},
+    )
+    event = {"semantic_path": ["section:22"]}
+
+    assert bench._source_pathology_codes_for_event(
+        event,
+        (finding,),
+        (),
+        section_key="chapter:4/section:22",
+        work_id="1982/182",
+    ) == ("SOURCE.ABRIDGED_BASE_CHAPTER_UNRECONSTRUCTABLE",)
+    assert bench._source_pathology_codes_for_event(
+        event,
+        (finding,),
+        (),
+        section_key="chapter:5/section:22",
+        work_id="1982/182",
+    ) == ()
+
+
 def test_bench_comparison_text_prefers_materialized_pit_ir() -> None:
     fold_ir = IRNode(kind=IRNodeKind.BODY, children=(IRNode(kind=IRNodeKind.CONTENT, text="expired"),))
     materialized_ir = IRNode(kind=IRNodeKind.BODY, children=(IRNode(kind=IRNodeKind.CONTENT, text="live"),))
