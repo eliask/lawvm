@@ -440,6 +440,43 @@ def test_real_2002_1000_preserves_hierarchical_subparagraph_runs() -> None:
     assert any(fact.kind_value == "base_duplicate_subnum_content_recovered" for fact in facts)
 
 
+def test_real_2002_1000_preserves_gapped_paragraph_run_after_sub_clause_peer() -> None:
+    """Section 1 mom. 6 keeps source items 1, 2, and 4 under one moment.
+
+    The base export repeats the parent ``6.`` label on each paragraph and
+    transports item 3 as an unnumbered paragraph with a subparagraph list.  The
+    content/eId witness must recover the gapped run before generic duplicate
+    handling or section-level tail splitting can discard items.
+    """
+    xml_bytes = get_corpus_store().read_source("2002/1000")
+    assert xml_bytes is not None
+    root = etree.fromstring(xml_bytes)
+    section_el = next(element for element in root.findall(".//{*}section") if element.get("eId") == "sec_1")
+
+    raw = fi_xml_to_ir_node(section_el, _fi_label_postprocessor)
+    normalized, facts = normalize_source_ir(raw, "2002/1000")
+
+    subsection_6 = next(
+        child for child in normalized.children if child.attrs.get("eId") == "sec_1__subsec_6"
+    )
+    paragraphs = [child for child in subsection_6.children if child.kind == IRNodeKind.PARAGRAPH]
+    assert [paragraph.label for paragraph in paragraphs] == ["1", "2", "4"]
+    text = irnode_to_text(subsection_6)
+    assert "6.3. Lain 6 §:ssä tarkoitettu luvan peruuttaminen" in text
+    assert "Luvan peruuttamista harkittaessa" in text
+    assert not any(child.attrs.get("eId") == "sec_1__subsec_7" for child in normalized.children)
+    assert any(
+        fact.kind_value == "base_duplicate_num_content_recovered"
+        and fact.path == ("section:1", "subsection:6")
+        for fact in facts
+    )
+    assert not any(
+        fact.kind_value == "base_duplicate_sibling_drop"
+        and fact.path == ("section:1", "subsection:6")
+        for fact in facts
+    )
+
+
 def test_fi_xml_to_ir_node_nests_unique_letter_subparagraphs_under_introducer_item() -> None:
     """A colon-introducer digit item owns following lettered subitems even in a short list."""
     xml = etree.fromstring(

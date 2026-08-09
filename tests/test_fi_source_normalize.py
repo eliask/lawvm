@@ -37,6 +37,7 @@ from lawvm.finland.source_normalization_kinds import (
     BASE_DASH_BULLET_ITEM_CONTINUATION,
     BASE_INTRO_LIST_RESTART_SPLIT,
     BASE_DUPLICATE_SIBLING_DROP,
+    BASE_DUPLICATE_NUM_CONTENT_RECOVERED,
     BASE_DUPLICATE_SUBNUM_CONTENT_RECOVERED,
     BASE_DUPLICATE_TAIL_SPLIT,
     BASE_HEADING_BODY_SUBSECTION_SPLIT,
@@ -2138,6 +2139,38 @@ class TestNumberingAnomalies:
 
         assert not any(fact.kind_value == BASE_DUPLICATE_SUBNUM_CONTENT_RECOVERED for fact in facts)
         assert [child.label for child in normalized.children] == ["1", "2"]
+
+    def test_recovers_gapped_repeated_paragraph_num_from_content_and_eid(self) -> None:
+        """A source-preserved 1, 2, 4 run is recovered without inventing item 3."""
+        children = tuple(
+            IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label="6.",
+                attrs={"eId": f"sec_1__subsec_6__para_{ordinal}"},
+                children=(
+                    IRNode(kind=IRNodeKind.NUM, text="6."),
+                    IRNode(kind=IRNodeKind.CONTENT, text=f"{ordinal}. item {ordinal}."),
+                ),
+            )
+            for ordinal in (1, 2, 4)
+        )
+        parent = IRNode(kind=IRNodeKind.SUBSECTION, label="6", children=children)
+
+        normalized, facts = normalize_source_ir(parent, "synthetic-gapped-para-run")
+
+        paragraphs = [child for child in normalized.children if child.kind == IRNodeKind.PARAGRAPH]
+        assert [child.label for child in paragraphs] == ["1", "2", "4"]
+        assert [
+            next(child.text for child in paragraph.children if child.kind == IRNodeKind.NUM)
+            for paragraph in paragraphs
+        ] == ["1.", "2.", "4."]
+        assert any(fact.kind_value == BASE_DUPLICATE_NUM_CONTENT_RECOVERED for fact in facts)
+        assert any(
+            fact.kind_value == SourceNormalizationKind.NUMBERING_REPAIR.value
+            and "2 -> 4" in fact.before
+            for fact in facts
+        )
+        assert not any(fact.kind_value == BASE_DUPLICATE_SIBLING_DROP for fact in facts)
 
     def test_detects_gap_in_sibling_numbering(self) -> None:
         """A gap (1, 2, 4, 5) emits a NUMBERING_REPAIR fact."""

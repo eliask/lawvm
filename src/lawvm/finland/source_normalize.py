@@ -3733,6 +3733,7 @@ class _RepeatedNumRecoverySpec:
     rule_attr: str
     hierarchical: bool
     source_name: str
+    allow_ordinal_gaps: bool
 
 
 _PARAGRAPH_NUM_RECOVERY = _RepeatedNumRecoverySpec(
@@ -3742,6 +3743,7 @@ _PARAGRAPH_NUM_RECOVERY = _RepeatedNumRecoverySpec(
     rule_attr="fi_duplicate_num_content_recovery_v1",
     hierarchical=False,
     source_name="para_N",
+    allow_ordinal_gaps=True,
 )
 _SUBPARAGRAPH_NUM_RECOVERY = _RepeatedNumRecoverySpec(
     node_kind=IRNodeKind.SUBPARAGRAPH,
@@ -3750,6 +3752,7 @@ _SUBPARAGRAPH_NUM_RECOVERY = _RepeatedNumRecoverySpec(
     rule_attr="fi_duplicate_subnum_content_recovery_v1",
     hierarchical=True,
     source_name="subpara_N",
+    allow_ordinal_gaps=False,
 )
 
 
@@ -3839,6 +3842,114 @@ def _rewrite_repeated_num_candidate(
     )
 
 
+def _infer_repeated_num_witness(
+    run: list[IRNode],
+    parent_label: str,
+    spec: _RepeatedNumRecoverySpec,
+) -> tuple[_RepeatedNumCandidate, ...] | None:
+    """Return a typed content/eId witness for one repeated-label run.
+
+    The source transport occasionally repeats a parent ``<num>`` while retaining
+    each paragraph's own printed ordinal and stable ``para_N`` eId.  A paragraph
+    run may legitimately contain a numbering gap (for example 1, 2, 4); that
+    gap is preserved and later reported by the generic numbering witness.  The
+    hierarchical subparagraph family remains consecutive because its dotted
+    parent/child grammar supplies a stronger, already-established constraint.
+    """
+    inferred: list[_RepeatedNumCandidate] = []
+    for candidate in run:
+        match = _repeated_num_content_match(candidate)
+        if match is None:
+            return None
+        ordinal = match.group("label")
+        parts = ordinal.split(".")
+        if spec.hierarchical:
+            if (
+                len(parts) != 2
+                or parts[0] != parent_label
+                or not all(part.isdigit() for part in parts)
+            ):
+                return None
+        elif len(parts) > 1 and parts[0] == parent_label and parent_label.isdigit():
+            ordinal = ".".join(parts[1:])
+        if not spec.hierarchical and not ordinal.isdigit():
+            return None
+        source_match = spec.source_ordinal_re.search(str(candidate.attrs.get("eId") or ""))
+        if source_match is None:
+            return None
+        inferred.append(
+            _RepeatedNumCandidate(
+                node=candidate,
+                ordinal=ordinal if not spec.hierarchical else ".".join(parts),
+                punctuation=match.group("punct"),
+                body=match.group("body"),
+                source_ordinal=int(source_match.group("ordinal")),
+            )
+        )
+
+    ordinal_values = [
+        int(candidate.ordinal.split(".", 1)[-1]) for candidate in inferred
+    ]
+    source_values = [candidate.source_ordinal for candidate in inferred]
+    if spec.allow_ordinal_gaps and not spec.hierarchical:
+        # Start at one and require strict agreement between the printed body
+        # ordinal and source eId order.  Missing numbers remain an explicit gap;
+        # they are not silently invented.
+        if (
+            not ordinal_values
+            or ordinal_values[0] != 1
+            or any(
+                current <= previous
+                for previous, current in zip(ordinal_values, ordinal_values[1:], strict=False)
+            )
+            or source_values != ordinal_values
+        ):
+            return None
+        return tuple(inferred)
+
+    expected = (
+        list(range(1, len(ordinal_values) + 1))
+        if not spec.hierarchical
+        else list(range(ordinal_values[0], ordinal_values[0] + len(ordinal_values)))
+    )
+    source_expected = (
+        ordinal_values
+        if not spec.hierarchical
+        else list(range(source_values[0], source_values[0] + len(source_values)))
+    )
+    if ordinal_values != expected or source_values != source_expected:
+        return None
+    return tuple(inferred)
+
+
+def _has_repeated_num_content_witness(
+    children: list[IRNode],
+    parent_path: Tuple[str, ...],
+) -> bool:
+    """Return whether paragraph siblings have a complete source-order witness.
+
+    This is a read-only guard used before a section-level tail split.  It shares
+    the same typed witness checker as the actual recovery so a valid repeated
+    ``<num>`` run cannot be split or pruned by an earlier structural pass.
+    """
+    spec = _PARAGRAPH_NUM_RECOVERY
+    parent_label = _repeated_num_parent_label(parent_path, spec)
+    candidates = [
+        child
+        for child in children
+        if child.kind == spec.node_kind and child.label is not None
+    ]
+    labels = {_norm_num_token(str(child.label or "")) for child in candidates}
+    if len(candidates) < 2 or len(labels) != 1 or not next(iter(labels), ""):
+        return False
+    if not all(
+        any(grandchild.kind == IRNodeKind.NUM for grandchild in child.children)
+        for child in candidates
+    ):
+        return False
+    return _infer_repeated_num_witness(candidates, parent_label, spec) is not None
+
+
 def _recover_repeated_num_content_labels(
     children: List[IRNode],
     statute_id: str,
@@ -3904,56 +4015,11 @@ def _recover_repeated_num_content_labels(
     changed = False
     for run in runs:
         run_label = _norm_num_token(str(run[0].label or ""))
-        inferred: list[_RepeatedNumCandidate] = []
-        valid = True
-        for candidate in run:
-            match = _repeated_num_content_match(candidate)
-            if match is None:
-                valid = False
-                break
-            ordinal = match.group("label")
-            parts = ordinal.split(".")
-            if spec.hierarchical:
-                if len(parts) != 2 or parts[0] != parent_label or not all(part.isdigit() for part in parts):
-                    valid = False
-                    break
-            elif len(parts) > 1 and parts[0] == parent_label and parent_label.isdigit():
-                ordinal = ".".join(parts[1:])
-            if not spec.hierarchical and not ordinal.isdigit():
-                valid = False
-                break
-            source_match = spec.source_ordinal_re.search(str(candidate.attrs.get("eId") or ""))
-            if source_match is None:
-                valid = False
-                break
-            inferred.append(
-                _RepeatedNumCandidate(
-                    node=candidate,
-                    ordinal=ordinal if not spec.hierarchical else ".".join(parts),
-                    punctuation=match.group("punct"),
-                    body=match.group("body"),
-                    source_ordinal=int(source_match.group("ordinal")),
-                )
-            )
-        if not valid:
+        inferred = _infer_repeated_num_witness(run, parent_label, spec)
+        if inferred is None:
             continue
 
-        ordinal_values = [
-            int(candidate.ordinal.split(".", 1)[-1]) for candidate in inferred
-        ]
-        expected = (
-            list(range(1, len(ordinal_values) + 1))
-            if not spec.hierarchical
-            else list(range(ordinal_values[0], ordinal_values[0] + len(ordinal_values)))
-        )
-        source_values = [candidate.source_ordinal for candidate in inferred]
-        source_expected = (
-            ordinal_values
-            if not spec.hierarchical
-            else list(range(source_values[0], source_values[0] + len(source_values)))
-        )
-        if ordinal_values != expected or source_values != source_expected:
-            continue
+        ordinal_values = [int(candidate.ordinal.split(".", 1)[-1]) for candidate in inferred]
 
         replacements = {
             id(candidate.node): _rewrite_repeated_num_candidate(candidate, spec)
@@ -3975,12 +4041,14 @@ def _recover_repeated_num_content_labels(
                 ),
                 after=(
                     f"recovered {spec.node_kind.value} labels "
-                    f"{ordinal_values[0]}..{ordinal_values[-1]} from content and {spec.source_name} order"
+                    f"{', '.join(str(value) for value in ordinal_values)} from content and "
+                    f"{spec.source_name} order; numbering gaps retained as witnesses"
                 ),
                 explanation=(
                     f"The source transport repeated one <num> value across a {spec.node_kind.value} run. "
                     f"The printed ordinal and {spec.source_name} source order agree, so preserving the "
-                    "later legal units is safer than duplicate-label deletion."
+                    "later legal units is safer than duplicate-label deletion; any numbering "
+                    "gap remains visible to the generic anomaly witness."
                 ),
                 path=parent_path,
                 confidence=0.98 if spec.hierarchical else 0.99,
@@ -4329,6 +4397,17 @@ def _split_nonpenal_trailing_duplicate_paragraph(
             rebuilt_children.append(child)
             continue
         if child.children[-1] is not tail_para:
+            rebuilt_children.append(child)
+            continue
+
+        # Do not split a source-transport duplicate before the paragraph-level
+        # recovery pass can use the printed ordinal/eId witness.  This guard is
+        # deliberately read-only and shares the exact typed witness checker used
+        # by ``_recover_duplicate_num_content_labels``.
+        if _has_repeated_num_content_witness(
+            paragraph_children,
+            parent_path + (_node_path_label(child),),
+        ):
             rebuilt_children.append(child)
             continue
 
