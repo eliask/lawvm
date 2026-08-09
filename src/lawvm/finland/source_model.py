@@ -47,8 +47,10 @@ from lawvm.finland.helpers import (
     _normalize_source_part_num,
     _normalize_source_section_num,
     _norm_num_token,
+    _norm_row_anchor_text,
     canonical_structural_label,
 )
+from lawvm.finland.xml_ir import fi_xml_to_ir_node
 from lawvm.finland.source_language import (
     SourceExpressionLanguageWitness,
     source_expression_language_witness,
@@ -119,9 +121,38 @@ class SourcePayloadLookupResult:
     query: SourceBodyUnitQuery
     body_lookup_status: Literal["unique", "missing", "ambiguous"]
     body_candidates: tuple[ObservedBodyUnit, ...]
-    payload_basis: Literal["body_inventory", "coverage_payload_ref", "none"]
+    payload_basis: Literal[
+        "body_inventory",
+        "coverage_payload_ref",
+        "sectionless_body_root",
+        "none",
+    ]
     payload_ir: IRNode | None
     cross_heading_ir: IRNode | None
+
+
+@dataclass(frozen=True, slots=True)
+class ExpressionRowAnchorAlias:
+    """One source-proven row-anchor correspondence across paired expressions.
+
+    The alias is a bounded payload-source witness, not a translation table and
+    not a legal address.  It is admitted only when the FI and payload-language
+    table rows share a unique exact non-anchor signature (or an exact anchor),
+    then is consumed solely by the named-row lowering seam.
+    """
+
+    operation_anchor: str
+    payload_anchor: str
+    match_kind: Literal["exact_anchor", "shared_tail_signature"]
+    shared_tail_signature: tuple[str, ...] = ()
+
+    def as_detail(self) -> dict[str, object]:
+        return {
+            "operation_anchor": self.operation_anchor,
+            "payload_anchor": self.payload_anchor,
+            "match_kind": self.match_kind,
+            "shared_tail_signature": list(self.shared_tail_signature),
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,7 +162,12 @@ class SourcePayloadTextLookupResult:
     lookup_status: Literal["unique", "missing", "ambiguous"]
     query: SourceBodyUnitQuery
     payload_lookup_status: Literal["unique", "missing", "ambiguous"]
-    payload_basis: Literal["body_inventory", "coverage_payload_ref", "none"]
+    payload_basis: Literal[
+        "body_inventory",
+        "coverage_payload_ref",
+        "sectionless_body_root",
+        "none",
+    ]
     text: str
 
 
@@ -718,6 +754,9 @@ class AmendmentSourceModel:
     payload_source_bytes: bytes | None = None
     payload_source_digest: DigestWitness | None = None
     payload_pre_correction_digest: DigestWitness | None = None
+    _expression_row_anchor_alias_cache: dict[
+        SourceUnitLookup, tuple[ExpressionRowAnchorAlias, ...]
+    ] = field(default_factory=dict, init=False, repr=False)
 
     def __post_init__(self) -> None:
         # Intrinsic content identity: present whenever bytes are present.
@@ -767,6 +806,17 @@ class AmendmentSourceModel:
         repr=False,
     )
     _payload_ir_cache: dict[SourceUnitLookup, SourcePayloadLookupResult] = field(
+        default_factory=dict,
+        init=False,
+        repr=False,
+    )
+    # Sectionless-root recovery is a distinct source shape, not ordinary body
+    # inventory membership. Keep its cache separate so a successful recovery
+    # can never make ``lookup_payload_ir`` report a structural body node that
+    # the source did not contain.
+    _sectionless_body_payload_ir_cache: dict[
+        SourceUnitLookup, SourcePayloadLookupResult
+    ] = field(
         default_factory=dict,
         init=False,
         repr=False,
@@ -1316,6 +1366,268 @@ class AmendmentSourceModel:
                 cross_heading_ir=cross_heading_ir,
             )
         return self._payload_ir_cache[key]
+
+    def lookup_expression_row_anchor_aliases(
+        self,
+        target_unit_kind: TargetUnitKind | str,
+        target_norm: str,
+        target_chapter: Optional[str] = None,
+        target_part: Optional[str] = None,
+    ) -> tuple[ExpressionRowAnchorAlias, ...]:
+        """Return uniquely witnessed FI→payload row-anchor aliases.
+
+        The FI leading expression and the payload expression can publish the
+        same structural table with different row names (for example ``Oulu``
+        versus ``Uleåborg``).  This seam pairs only the exact target section's
+        row IR.  An alias is admitted when either the normalized anchor is
+        shared or the text remaining after removing each row's own anchor is a
+        unique exact signature.  No ordinal or address-based fitting occurs;
+        unresolved or ambiguous rows simply produce no alias and remain
+        visible to the named-row resolver as an unresolved operation.
+        """
+        if self.payload_tree is None or str(target_unit_kind or "") != "section":
+            return ()
+        key = SourceUnitLookup(
+            unit_kind="section",
+            label=_norm_num_token(target_norm),
+            chapter=(
+                canonical_structural_label("chapter", target_chapter)
+                if target_chapter
+                else None
+            ),
+            part=_norm_num_token(target_part or "") if target_part else None,
+        )
+        cached = self._expression_row_anchor_alias_cache.get(key)
+        if cached is not None:
+            return cached
+
+        payload_lookup = self.lookup_payload_ir(
+            "section",
+            key.label,
+            target_chapter=key.chapter,
+            target_part=key.part,
+        )
+        operation_section = self._unique_source_section_element(
+            key.label,
+            target_chapter=key.chapter,
+            target_part=key.part,
+        )
+        if operation_section is None or payload_lookup.payload_ir is None:
+            self._expression_row_anchor_alias_cache[key] = ()
+            return ()
+
+        operation_ir = fi_xml_to_ir_node(operation_section)
+        operation_rows = self._row_anchor_paragraphs(operation_ir)
+        payload_rows = self._row_anchor_paragraphs(payload_lookup.payload_ir)
+        if not operation_rows or not payload_rows:
+            self._expression_row_anchor_alias_cache[key] = ()
+            return ()
+
+        payload_by_anchor: dict[str, list[IRNode]] = {}
+        payload_by_signature: dict[tuple[str, ...], list[tuple[str, IRNode]]] = {}
+        for paragraph in payload_rows:
+            anchor = _norm_row_anchor_text(
+                str(paragraph.attrs.get("row_anchor", ""))
+            )
+            if not anchor or anchor.startswith("-"):
+                continue
+            payload_by_anchor.setdefault(anchor, []).append(paragraph)
+            signature = self._row_anchor_tail_signature(paragraph, anchor)
+            if signature:
+                payload_by_signature.setdefault(signature, []).append(
+                    (anchor, paragraph)
+                )
+
+        aliases: list[ExpressionRowAnchorAlias] = []
+        for paragraph in operation_rows:
+            operation_anchor = _norm_row_anchor_text(
+                str(paragraph.attrs.get("row_anchor", ""))
+            )
+            if not operation_anchor or operation_anchor.startswith("-"):
+                continue
+            direct = payload_by_anchor.get(operation_anchor, ())
+            if len(direct) == 1:
+                payload_anchor = _norm_row_anchor_text(
+                    str(direct[0].attrs.get("row_anchor", ""))
+                )
+                if payload_anchor != operation_anchor:
+                    aliases.append(
+                        ExpressionRowAnchorAlias(
+                            operation_anchor=operation_anchor,
+                            payload_anchor=payload_anchor,
+                            match_kind="exact_anchor",
+                        )
+                    )
+                continue
+
+            signature = self._row_anchor_tail_signature(paragraph, operation_anchor)
+            if len(signature) < 2:
+                continue
+            candidates = payload_by_signature.get(signature, ())
+            if len(candidates) != 1:
+                continue
+            payload_anchor, _payload_paragraph = candidates[0]
+            if payload_anchor == operation_anchor:
+                continue
+            aliases.append(
+                ExpressionRowAnchorAlias(
+                    operation_anchor=operation_anchor,
+                    payload_anchor=payload_anchor,
+                    match_kind="shared_tail_signature",
+                    shared_tail_signature=signature,
+                )
+            )
+
+        # The source seam must never hand a later phase two aliases for one
+        # operation anchor or one payload anchor.  Keep only a fully unique
+        # correspondence; ambiguity remains a typed unresolved residual.
+        by_operation: dict[str, list[ExpressionRowAnchorAlias]] = {}
+        by_payload: dict[str, list[ExpressionRowAnchorAlias]] = {}
+        for alias in aliases:
+            by_operation.setdefault(alias.operation_anchor, []).append(alias)
+            by_payload.setdefault(alias.payload_anchor, []).append(alias)
+        unique_aliases = tuple(
+            alias
+            for alias in aliases
+            if len(by_operation[alias.operation_anchor]) == 1
+            and len(by_payload[alias.payload_anchor]) == 1
+        )
+        self._expression_row_anchor_alias_cache[key] = unique_aliases
+        return unique_aliases
+
+    def _unique_source_section_element(
+        self,
+        target_norm: str,
+        *,
+        target_chapter: str | None,
+        target_part: str | None,
+    ) -> etree._Element | None:
+        """Resolve one operation-language section without broadening scope."""
+        body = (
+            self.muutos_tree
+            if self._local_name(self.muutos_tree) == "body"
+            else self.muutos_tree.find(".//{*}body")
+        )
+        if body is None:
+            return None
+        candidates: list[etree._Element] = []
+        for element in body.iter():
+            if self._local_name(element) != "section":
+                continue
+            num = next(
+                (child for child in element if self._local_name(child) == "num"),
+                None,
+            )
+            raw_label = "" if num is None else " ".join("".join(num.itertext()).split())
+            label = _normalize_source_section_num(raw_label)
+            if label != target_norm:
+                continue
+            chapter, part = self._source_scope_for_element(element)
+            if target_chapter is not None and chapter != target_chapter:
+                continue
+            if target_part is not None and part != target_part:
+                continue
+            candidates.append(element)
+        return candidates[0] if len(candidates) == 1 else None
+
+    @staticmethod
+    def _local_name(element: etree._Element) -> str:
+        tag = element.tag
+        return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+
+    @classmethod
+    def _source_scope_for_element(
+        cls,
+        element: etree._Element,
+    ) -> tuple[str | None, str | None]:
+        chapter: str | None = None
+        part: str | None = None
+        for ancestor in element.iterancestors():
+            local = cls._local_name(ancestor)
+            if local == "chapter" and chapter is None:
+                num = next(
+                    (child for child in ancestor if cls._local_name(child) == "num"),
+                    None,
+                )
+                raw = "" if num is None else " ".join("".join(num.itertext()).split())
+                if raw:
+                    chapter = canonical_structural_label("chapter", _norm_num_token(raw))
+            elif local == "part" and part is None:
+                num = next(
+                    (child for child in ancestor if cls._local_name(child) == "num"),
+                    None,
+                )
+                raw = "" if num is None else " ".join("".join(num.itertext()).split())
+                if raw:
+                    part = _normalize_source_part_num(raw)
+        return chapter, part
+
+    @staticmethod
+    def _row_anchor_paragraphs(section: IRNode | None) -> tuple[IRNode, ...]:
+        if section is None or section.kind is not IRNodeKind.SECTION:
+            return ()
+        subsections = tuple(
+            child for child in section.children if child.kind is IRNodeKind.SUBSECTION
+        )
+        if len(subsections) != 1:
+            return ()
+        return tuple(
+            child
+            for child in subsections[0].children
+            if child.kind is IRNodeKind.PARAGRAPH
+            and str(child.attrs.get("row_anchor", "")).strip()
+        )
+
+    @staticmethod
+    def _row_anchor_tail_signature(
+        paragraph: IRNode,
+        anchor: str,
+    ) -> tuple[str, ...]:
+        anchor_tokens = set(_norm_row_anchor_text(anchor).split())
+        return tuple(
+            token
+            for token in _norm_row_anchor_text(irnode_to_text(paragraph)).split()
+            if token not in anchor_tokens
+        )
+
+    def lookup_sectionless_body_payload_ir(
+        self,
+        target_norm: str,
+    ) -> SourcePayloadLookupResult:
+        """Return a conservative payload for a sectionless body wrapper.
+
+        This is separate from ordinary section inventory resolution: the source
+        has no observed section node, so it must not masquerade as ordinary body
+        membership or widen a target search. Callers may admit it only for an
+        explicitly single whole-section operation.
+        """
+        key = SourceUnitLookup(unit_kind="section", label=_norm_num_token(target_norm))
+        cached = self._sectionless_body_payload_ir_cache.get(key)
+        if cached is not None:
+            return cached
+        from lawvm.finland.amendment_payload_lookup import (
+            _sectionless_body_root_payload_ir,
+        )
+
+        payload_ir, cross_heading_ir = _sectionless_body_root_payload_ir(
+            self._payload_muutos_tree,
+            target_unit_kind="section",
+            target_norm=key.label,
+        )
+        result = SourcePayloadLookupResult(
+            lookup_status="unique" if payload_ir is not None else "missing",
+            query=SourceBodyUnitQuery(unit_kind="section", label=key.label),
+            body_lookup_status="missing",
+            body_candidates=(),
+            payload_basis=(
+                "sectionless_body_root" if payload_ir is not None else "none"
+            ),
+            payload_ir=payload_ir,
+            cross_heading_ir=cross_heading_ir,
+        )
+        if payload_ir is not None:
+            self._sectionless_body_payload_ir_cache[key] = result
+        return result
 
     def lookup_payload_ir_for_coverage_ref(
         self,

@@ -164,6 +164,73 @@ def test_fi_sv_effect_terminal_account_does_not_collapse_duplicate_occurrences()
     )
 
 
+def test_fi_sv_effect_terminal_account_joins_multi_target_same_op_by_typed_path() -> None:
+    operation_source = OperationSource(statute_id="2020/1")
+    operations = (
+        LegalOperation(
+            op_id="replace-rows",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(
+                path=(("section", "1"), ("subsection", "1"), ("item", "9"))
+            ),
+            payload=IRNode(kind=IRNodeKind.SECTION, label="1"),
+            source=operation_source,
+        ),
+        LegalOperation(
+            op_id="replace-rows",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(
+                path=(("section", "1"), ("subsection", "1"), ("item", "17"))
+            ),
+            payload=IRNode(kind=IRNodeKind.SECTION, label="1"),
+            source=operation_source,
+        ),
+    )
+    observations = (
+        {
+            "kind": "APPLY.RESOLVED_OP_AUDIT",
+            "source_statute": "2020/1",
+            "detail": {
+                "op_id": "replace-rows",
+                "target_unit_kind": "section",
+                "target_norm": "1",
+                "target_paragraph": "1",
+                "target_item": "9",
+                "disposition": "APPLIED",
+            },
+        },
+        {
+            "kind": "APPLY.RESOLVED_OP_AUDIT",
+            "source_statute": "2020/1",
+            "detail": {
+                "op_id": "replace-rows",
+                "target_unit_kind": "section",
+                "target_norm": "1",
+                "target_paragraph": "1",
+                "target_item": "17",
+                "disposition": "APPLIED",
+            },
+        },
+    )
+
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=operations,
+        observations=observations,
+        findings=(),
+    )
+
+    assert [row.status for row in rows] == [
+        FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD,
+        FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD,
+    ]
+    assert [str(row.target_address) for row in rows] == [
+        "section:1/subsection:1/item:9",
+        "section:1/subsection:1/item:17",
+    ]
+
+
 def test_fi_sv_effect_terminal_account_keeps_canonical_declines_visible() -> None:
     from lawvm.core.stage_result import Residual
 

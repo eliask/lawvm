@@ -123,9 +123,9 @@ def _resolved_action_name(operation: ResolvedOp) -> str:
 def _canonical_target_address(address: LegalAddress | None) -> LegalAddress | None:
     """Project a structural address into the FI live-tree identity form.
 
-    Source-shaped labels such as ``7kap`` are valid acquisition witnesses, but
-    they are never legal/comparison coordinates.  Keep the normalizer confined
-    to this evidence projection; source text itself remains untouched.
+    A legacy source-shaped label such as ``7kap`` may arrive as an acquisition
+    witness, but it is never a legal/comparison coordinate.  Canonicalize it at
+    this typed evidence boundary; source text itself remains untouched.
     """
 
     return canonical_structural_address(address)
@@ -225,15 +225,55 @@ def _canonical_target_address_from_detail(
     append("chapter", "target_chapter")
     if unit_kind == "part":
         if not any(kind == "part" for kind, _ in path):
-            append("part", "target_section")
+            raw_part = str(
+                detail.get("target_section") or detail.get("target_norm") or ""
+            ).strip()
+            if raw_part:
+                path.append(("part", canonical_structural_label("part", raw_part)))
     elif unit_kind == "chapter":
         if not any(kind == "chapter" for kind, _ in path):
-            append("chapter", "target_section")
+            raw_chapter = str(
+                detail.get("target_section") or detail.get("target_norm") or ""
+            ).strip()
+            if raw_chapter:
+                path.append(
+                    ("chapter", canonical_structural_label("chapter", raw_chapter))
+                )
     else:
-        append("section", "target_section")
+        raw_section = str(
+            detail.get("target_section") or detail.get("target_norm") or ""
+        ).strip()
+        if raw_section:
+            path.append(("section", raw_section))
         append("subsection", "target_subsection")
+        if not any(kind == "subsection" for kind, _ in path):
+            append("subsection", "target_paragraph")
         append("item", "target_item")
     return LegalAddress(path=tuple(path)) if path else None
+
+
+def _audit_target_identity(detail: Mapping[str, object]) -> str:
+    """Return the canonical target identity carried by an apply audit.
+
+    One source operation may intentionally lower to several target occurrences
+    (for example a single Finnish named-row clause replacing four table rows).
+    ``op_id`` is the operation identity, not the occurrence identity.  Audits
+    therefore join on the typed target path as well; treating repeated
+    ``(source_statute, op_id)`` as a duplicate would turn valid multi-target
+    effects into Swedish target-binding failures.
+    """
+    address = _canonical_target_address_from_detail(detail)
+    if address is not None:
+        return str(address)
+    target_norm = str(detail.get("target_norm") or "").strip()
+    if target_norm:
+        unit_kind = str(detail.get("target_unit_kind") or "section").strip().lower()
+        if unit_kind in {"section", "chapter", "part"}:
+            label = target_norm
+            if unit_kind in {"chapter", "part"}:
+                label = canonical_structural_label(unit_kind, label)
+            return f"{unit_kind}:{label}"
+    return "<unbound-target>"
 
 
 def _rejected_occurrence_id(
@@ -631,10 +671,13 @@ def build_fi_sv_effect_terminal_account(
             )
         )
 
-    expected = {(source_statute, op_id) for source_statute, op_id, *_ in occurrence_rows}
-    occurrence_counts: dict[tuple[str, str], int] = {}
-    for source_statute, op_id, *_ in occurrence_rows:
-        key = (source_statute, op_id)
+    expected = {
+        (source_statute, op_id, operation_target)
+        for source_statute, op_id, _action, _payload, operation_target, _target in occurrence_rows
+    }
+    occurrence_counts: dict[tuple[str, str, str], int] = {}
+    for source_statute, op_id, _action, _payload, operation_target, _target in occurrence_rows:
+        key = (source_statute, op_id, operation_target)
         occurrence_counts[key] = occurrence_counts.get(key, 0) + 1
     rows: list[FiSvEffectTerminal] = []
     for (
@@ -645,7 +688,8 @@ def build_fi_sv_effect_terminal_account(
         operation_target,
         target_address,
     ) in occurrence_rows:
-        key = (source_statute, op_id)
+        occurrence_key = (source_statute, op_id, operation_target)
+        audit_key = (source_statute, op_id)
         if source_statute == "<unbound-source>":
             rows.append(
                 FiSvEffectTerminal(
@@ -661,7 +705,7 @@ def build_fi_sv_effect_terminal_account(
                 )
             )
             continue
-        if occurrence_counts[key] > 1:
+        if occurrence_counts[occurrence_key] > 1:
             rows.append(
                 FiSvEffectTerminal(
                     source_statute=source_statute,
@@ -676,7 +720,17 @@ def build_fi_sv_effect_terminal_account(
                 )
             )
             continue
-        matching = audits.get(key, [])
+        audit_candidates = audits.get(audit_key, [])
+        matching = [
+            detail
+            for detail in audit_candidates
+            if _audit_target_identity(detail) == operation_target
+        ]
+        # Older callers may expose an audit without typed target columns.  A
+        # single candidate is still a safe exact join; two or more candidates
+        # remain ambiguous rather than falling back to list order.
+        if not matching and len(audit_candidates) == 1:
+            matching = audit_candidates
         if len(matching) != 1:
             status = (
                 FiSvEffectTerminalStatus.BLOCKED_TARGET_BINDING_MISSING
@@ -751,9 +805,14 @@ def build_fi_sv_effect_terminal_account(
         )
 
     for key, matching in sorted(audits.items()):
-        if key in expected:
+        unmatched = [
+            detail
+            for detail in matching
+            if (key[0], key[1], _audit_target_identity(detail)) not in expected
+        ]
+        if not unmatched:
             continue
-        detail = matching[0]
+        detail = unmatched[0]
         rows.append(
             FiSvEffectTerminal(
                 source_statute=key[0],

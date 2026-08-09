@@ -15,6 +15,8 @@ FI_RENUMBER_DESTINATION_PAYLOAD_SOURCE_ABSENT_CODE = (
 FI_RENUMBER_DESTINATION_PAYLOAD_ABSENT_SOURCE_RULE_ID = (
     "fi.renumber_destination_payload_absent_source.v1"
 )
+SECTIONLESS_BODY_ROOT_PAYLOAD_RULE_ID = "fi.sectionless_body_root_payload.v1"
+SECTIONLESS_BODY_ROOT_PAYLOAD_ATTR = "lawvm_sectionless_body_root_payload"
 
 
 def _target_label(target_section: str, target_chapter: str = "") -> str:
@@ -332,6 +334,35 @@ def build_empty_operative_body_pathology(
     )
 
 
+def build_sectionless_body_root_payload_pathology(
+    *,
+    source_statute: str,
+    target_section: str,
+    target_chapter: str = "",
+    target_part: str = "",
+) -> SourcePathology:
+    """Build evidence for a whole-section payload without a section XML node."""
+    return SourcePathology.from_scope(
+        code="SECTIONLESS_BODY_ROOT_PAYLOAD",
+        message=(
+            "The source body carries one operative statute-text wrapper without "
+            "a section node; its payload was bound only to the explicit sole "
+            "whole-section operation."
+        ),
+        source_statute=source_statute,
+        target_unit_kind="section",
+        target_label=_target_label(target_section, target_chapter),
+        detail={
+            "rule_id": SECTIONLESS_BODY_ROOT_PAYLOAD_RULE_ID,
+            "target_section": target_section,
+            "target_chapter": target_chapter,
+            "target_part": target_part,
+            "source_shape": "single_statute_text_wrapper_without_structural_units",
+            "strict_disposition": "block",
+        },
+    )
+
+
 def build_section_replace_bootstrap_parent_missing_pathology(
     *,
     source_statute: str,
@@ -406,6 +437,7 @@ __all__ = [
     "build_recodification_omission_only_section_shell_pathology",
     "build_destructive_shape_loss_risk_pathology",
     "build_empty_operative_body_pathology",
+    "build_sectionless_body_root_payload_pathology",
     "build_item_target_structure_absent_pathology",
     "build_item_target_slot_occupied_pathology",
     "build_item_target_anchor_absent_pathology",

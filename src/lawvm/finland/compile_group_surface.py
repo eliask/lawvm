@@ -25,6 +25,7 @@ from lawvm.finland.source_normalize import normalize_source_ir
 from lawvm.finland.source_pathology import (
     build_body_section_label_mismatch_payload_pathology,
     build_recodification_omission_only_section_shell_pathology,
+    build_sectionless_body_root_payload_pathology,
 )
 
 _PRECEDING_CROSS_HEADING_UNCLAIMED_CONTEXT = (
@@ -197,6 +198,58 @@ def _is_explicit_whole_section_replace_group(group_ops: list[AmendmentOp]) -> bo
     )
 
 
+def _is_single_whole_section_payload_op(group_ops: list[AmendmentOp]) -> bool:
+    """Return true only for one explicit whole-section payload operation."""
+    if len(group_ops) != 1:
+        return False
+    op = group_ops[0]
+    return (
+        op.op_type in {OpType.REPLACE, OpType.INSERT}
+        and op.target_cols.target_unit_kind == "section"
+        and op.target_cols.target_paragraph is None
+        and not op.target_cols.target_item
+        and not op.target_cols.target_special
+    )
+
+
+def _is_named_row_sectionless_payload_group(group_ops: list[AmendmentOp]) -> bool:
+    """Return true for the canonical row-repeal/row-replace pair.
+
+    The pair is the only lowering shape admitted from a sectionless body root:
+    both actions name the same explicit section, neither carries a descendant
+    facet, and each carries at least one canonical named-row target.  A broad
+    section operation is intentionally not admitted once the mixed recognizer
+    has split it.
+    """
+    if len(group_ops) != 2:
+        return False
+    op_types = {op.op_type for op in group_ops}
+    if op_types != {OpType.REPEAL, OpType.REPLACE}:
+        return False
+    sections = {
+        _norm_num_token(op.target_cols.target_section or "")
+        for op in group_ops
+    }
+    return (
+        len(sections) == 1
+        and "" not in sections
+        and all(
+            op.target_cols.target_unit_kind == "section"
+            and op.target_cols.target_paragraph is None
+            and not op.target_cols.target_item
+            and not op.target_cols.target_special
+            and bool(op.named_row_targets)
+            for op in group_ops
+        )
+    )
+
+
+def _is_sectionless_body_payload_group(group_ops: list[AmendmentOp]) -> bool:
+    return _is_single_whole_section_payload_op(group_ops) or _is_named_row_sectionless_payload_group(
+        group_ops
+    )
+
+
 def _single_conflicting_section_payload(
     *,
     source_model: AmendmentSourceModel,
@@ -319,6 +372,31 @@ def build_group_surface(request: BuildGroupSurfaceRequest) -> PhaseResult[GroupS
         target_chapter,
         target_part,
     )
+    if (
+        source_payload.payload_ir is None
+        and target_unit_kind == "section"
+        and _is_sectionless_body_payload_group(group_ops)
+    ):
+        sectionless_payload = request.source_model.lookup_sectionless_body_payload_ir(
+            target_norm
+        )
+        if sectionless_payload.payload_ir is not None:
+            source_payload = sectionless_payload
+            surface_findings.append(
+                Finding(
+                    kind="ELAB.SOURCE_PATHOLOGY",
+                    role="observation",
+                    stage="_build_group_surface",
+                    detail=build_sectionless_body_root_payload_pathology(
+                        source_statute=source_statute,
+                        target_section=target_norm,
+                        target_chapter=target_chapter or "",
+                        target_part=target_part or "",
+                    ).as_detail(),
+                    source_statute=source_statute,
+                    blocking=False,
+                )
+            )
     muutos_ir = source_payload.payload_ir
     cross_ir = source_payload.cross_heading_ir
     if target_unit_kind == "section" and _is_pure_section_renumber_group(group_ops):

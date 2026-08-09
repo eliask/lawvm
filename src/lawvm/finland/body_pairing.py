@@ -165,7 +165,8 @@ def _normalize_chapter_label(raw: str) -> str:
     ``kap``/``luku`` are source-language markers, not chapter identity.  The
     shared FI structural normalizer is the single owner for both forms; using
     the older ``luku``-only stripper here let Swedish ``7 kap.`` leak into
-    body-unit ids as ``chapter:7kap``.
+    body-unit ids.  A source-shaped ``chapter:7kap`` is never a valid replay or
+    comparison coordinate.
     """
     return canonical_structural_label("chapter", _norm_num_token(raw))
 

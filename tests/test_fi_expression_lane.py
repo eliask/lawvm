@@ -20,7 +20,7 @@ from lawvm.finland.expression_lane import (
 )
 from lawvm.finland.language import FinlandExpressionLanguage
 from lawvm.finland.replay_entrypoint import replay_xml
-from lawvm.finland.replay_request import ReplayXmlRequest
+from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.transparent_store import TransparentCorpusStore
 
@@ -210,6 +210,37 @@ def test_source_model_reuses_fi_structure_with_sv_payload_body() -> None:
     assert b"finsk payload" not in projected
 
 
+def test_source_model_pairs_translated_table_rows_by_unique_shared_tail() -> None:
+    """A translated row name is admitted only from paired structural evidence."""
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    fi = """
+    <akomaNtoso><act><body><section><num>1</num><subsection><content><table>
+      <tr><td>Käräjäoikeus</td><td>Kanslia</td><td>Istunnot</td></tr>
+      <tr><td>Oulu</td><td>Oulu</td><td>Muhos Pudasjärvi Pulkkila</td></tr>
+    </table></content></subsection></section></body></act></akomaNtoso>
+    """.encode("utf-8")
+    sv = """
+    <akomaNtoso><act><body><section><num>1</num><subsection><content><table>
+      <tr><td>Tingsrätt</td><td>Kansli</td><td>Sammanträde</td></tr>
+      <tr><td>Uleåborg</td><td>Uleåborg</td><td>Muhos Pudasjärvi Pulkkila</td></tr>
+    </table></content></subsection></section></body></act></akomaNtoso>
+    """.encode("utf-8")
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi),
+        source_ref="2004/1133",
+        source_bytes=fi,
+        payload_tree=lane.normalized_payload_tree(sv),
+        payload_source_bytes=sv,
+    )
+
+    aliases = model.lookup_expression_row_anchor_aliases("section", "1")
+
+    assert [(alias.operation_anchor, alias.payload_anchor) for alias in aliases] == [
+        ("oulu", "uleåborg")
+    ]
+    assert aliases[0].match_kind == "shared_tail_signature"
+
+
 def test_real_replay_uses_fi_johto_and_sv_materialized_text() -> None:
     archive_path = Path("data/finlex.farchive")
     if not archive_path.exists():
@@ -254,5 +285,120 @@ def test_real_replay_uses_fi_johto_and_sv_materialized_text() -> None:
         )
         assert "Administrativ ställning" in text
         assert "Hallinnollinen asema" not in text
+    finally:
+        store.close()
+
+
+def test_real_fi_sv_replay_bridges_compound_named_row_pair() -> None:
+    """The FI leading clause and SV body share the structural row seam.
+
+    The 2001/1172 amendment says ``tornion`` in Finnish, while the paired
+    Swedish payload publishes the replacement row as ``kemi-torneå``.  The
+    bridge must come from the exact paired compound payload row and the unique
+    live table tail; it must not be a language-specific address lookup.
+    """
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        try:
+            lane.source_pair(store, "1993/821")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 1993/821 expression pair")
+
+        compiled_ops = []
+        failed_ops = []
+        replay = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="1993/821",
+                mode="legal_pit",
+                stop_before="2002/01",
+                corpus=store,
+                quiet=True,
+                build_full_products=False,
+                expression_lane=lane,
+            ),
+            sinks=ReplayXmlSinks(
+                compiled_ops_out=compiled_ops,
+                failed_ops_out=failed_ops,
+            ),
+        )
+
+        amendment_ops = [
+            op for op in compiled_ops if op.get("source_statute") == "2001/1172"
+        ]
+        assert {op.get("action") for op in amendment_ops} == {"replace", "repeal"}
+        assert {op.get("target_item") for op in amendment_ops} == {"25", "58"}
+        assert not [
+            failed
+            for failed in failed_ops
+            if "2001/1172" in str(getattr(failed, "amendment_id", ""))
+        ]
+        assert any(
+            finding.kind == "ELAB.NAMED_ROW_COMPOUND_EXPRESSION_BRIDGE"
+            and finding.source_statute == "2001/1172"
+            for finding in replay.findings
+        )
+    finally:
+        store.close()
+
+
+def test_real_fi_sv_replay_bridges_coordinated_translated_named_rows() -> None:
+    """The FI row names ``Kauhava/Oulu`` bind to the SV payload rows."""
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        try:
+            lane.source_pair(store, "2004/1133")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2004/1133 expression pair")
+
+        compiled_ops = []
+        failed_ops = []
+        replay = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="1993/821",
+                mode="legal_pit",
+                stop_before="2005/01",
+                corpus=store,
+                quiet=True,
+                build_full_products=False,
+                expression_lane=lane,
+            ),
+            sinks=ReplayXmlSinks(
+                compiled_ops_out=compiled_ops,
+                failed_ops_out=failed_ops,
+            ),
+        )
+
+        amendment_ops = [
+            op for op in compiled_ops if op.get("source_statute") == "2004/1133"
+        ]
+        assert {op.get("target_item") for op in amendment_ops} == {"24", "60"}
+        assert not [
+            failed
+            for failed in failed_ops
+            if "2004/1133" in str(getattr(failed, "amendment_id", ""))
+        ]
+        bridge_findings = [
+            finding
+            for finding in replay.findings
+            if finding.kind == "ELAB.NAMED_ROW_EXPRESSION_PAIR_BRIDGE"
+            and finding.source_statute == "2004/1133"
+        ]
+        assert bridge_findings
+        aliases = bridge_findings[0].detail["detail"]["aliases"]
+        assert any(
+            alias["operation_anchor"] == "oulu"
+            and alias["payload_anchor"] == "uleåborg"
+            for alias in aliases
+        )
     finally:
         store.close()

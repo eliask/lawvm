@@ -62,7 +62,16 @@ from lawvm.finland.profile.normalize import (
 )
 
 
-_HEADER_TOKENS = ("käräjäoikeus", "kanslia", "istunnot")
+# Court-location tables occur in both authentic Finland expressions.  The
+# structural shape is the authority here; the language of the cell text is
+# only used to recognise this one table family.  Keeping the FI and SV token
+# sets together means the FI->SV expression lane uses the same row IR and
+# does not grow a Swedish-only replay resolver.
+_COURT_TABLE_HEADER_TOKEN_SETS = (
+    ("käräjäoikeus", "kanslia", "istunnot"),
+    ("tingsrätt", "kansli", "sammanträde"),
+    ("tingsrätt", "kansli", "sammanträden"),
+)
 _FI_EMPTY_NUMBERED_SECTION_SHELL_MERGE_RULE = "fi_empty_numbered_section_shell_merge_v1"
 _INLINE_TEXT_MARKUP_TAGS = frozenset({"b", "em", "i", "span", "strong", "sub", "sup", "u"})
 
@@ -99,7 +108,8 @@ def _table_row_cells(tr_el: etree._Element) -> List[str]:
 
 def _looks_like_header_row(cells: List[str]) -> bool:
     lowered = [_norm_anchor(cell) for cell in cells if cell.strip()]
-    return all(token in " ".join(lowered) for token in _HEADER_TOKENS)
+    joined = " ".join(lowered)
+    return any(all(token in joined for token in tokens) for tokens in _COURT_TABLE_HEADER_TOKEN_SETS)
 
 
 def _inline_text_markup_tags(el: etree._Element) -> tuple[str, ...]:
@@ -220,6 +230,132 @@ def _parse_table_subsection(
         new_children.append(IRNode(kind=IRNodeKind.INTRO, text=intro_text))
     new_children.extend(paragraphs)
     return IRNode(kind=IRNodeKind.SUBSECTION, label=label, attrs=attrs, children=tuple(new_children))
+
+
+def _table_ir_cell_texts(row: IRNode) -> list[str]:
+    if row.kind is not IRNodeKind.ROW:
+        return []
+    return [irnode_to_text(cell).strip() for cell in row.children if cell.kind is IRNodeKind.CELL]
+
+
+def _fold_direct_court_table_section_ir(node: IRNode) -> IRNode | None:
+    """Canonicalize a section whose court table is directly under ``content``.
+
+    A few historical amendment payloads omit the ``subsection`` wrapper even
+    though the table is the ordinary court-location table.  The normal table
+    parser already owns this shape when the wrapper is present; this adapter
+    applies the same row grammar to the wrapper-less form.  It deliberately
+    admits only one recognised FI/SV court header and preserves omission
+    markers, so arbitrary tables remain untouched.
+    """
+    if node.kind is not IRNodeKind.SECTION:
+        return None
+    if any(child.kind is IRNodeKind.SUBSECTION for child in node.children):
+        return None
+    contents = [child for child in node.children if child.kind is IRNodeKind.CONTENT]
+    tables = [
+        grandchild
+        for content in contents
+        for grandchild in content.children
+        if grandchild.kind is IRNodeKind.TABLE
+    ]
+    if len(tables) != 1 or not contents:
+        return None
+    table = tables[0]
+    rows = [child for child in table.children if child.kind is IRNodeKind.ROW]
+    if len(rows) != len(table.children) or not rows:
+        return None
+    header_index = next(
+        (
+            index
+            for index, row in enumerate(rows)
+            if _looks_like_header_row(_table_ir_cell_texts(row))
+        ),
+        None,
+    )
+    if header_index is None:
+        return None
+
+    intro_parts: list[str] = []
+    paragraphs: list[IRNode] = []
+    current_anchor = ""
+    current_parts: list[str] = []
+    para_idx = 0
+    for content in contents:
+        if content.text and content.text.strip():
+            intro_parts.append(content.text.strip())
+    for index, row in enumerate(rows):
+        cells = _table_ir_cell_texts(row)
+        if not any(cell for cell in cells):
+            continue
+        row_text = " ".join(cell for cell in cells if cell).strip()
+        if index == header_index:
+            intro_parts.append(row_text)
+            continue
+        first_cell = cells[0].strip() if cells else ""
+        if first_cell:
+            if current_parts:
+                para_idx += 1
+                paragraphs.append(
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label=str(para_idx),
+                        attrs={"row_anchor": _norm_row_anchor_text(current_anchor)},
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text=" ".join(current_parts).strip()),),
+                    )
+                )
+            current_anchor = first_cell
+            current_parts = [row_text]
+        elif current_parts:
+            continuation = " ".join(cell for cell in cells[1:] if cell).strip()
+            if continuation:
+                current_parts.append(continuation)
+    if current_parts:
+        para_idx += 1
+        paragraphs.append(
+            IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label=str(para_idx),
+                attrs={"row_anchor": _norm_row_anchor_text(current_anchor)},
+                children=(IRNode(kind=IRNodeKind.CONTENT, text=" ".join(current_parts).strip()),),
+            )
+        )
+    if not paragraphs:
+        return None
+
+    trailing_markers = tuple(
+        child
+        for content in contents
+        for child in content.children
+        if child.kind is IRNodeKind.OMISSION
+    )
+    subsection_children: list[IRNode] = []
+    intro_text = " ".join(part for part in intro_parts if part).strip()
+    if intro_text:
+        subsection_children.append(IRNode(kind=IRNodeKind.INTRO, text=intro_text))
+    subsection_children.extend(paragraphs)
+    subsection_children.extend(trailing_markers)
+    subsection = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="1",
+        children=tuple(subsection_children),
+    )
+    table_content = next(
+        content
+        for content in contents
+        if any(child.kind is IRNodeKind.TABLE for child in content.children)
+    )
+    folded_children = tuple(
+        subsection if child is table_content else child
+        for child in node.children
+    )
+    return IRNode(
+        kind=node.kind,
+        label=node.label,
+        text=node.text,
+        attrs=node.attrs,
+        children=folded_children,
+    )
 
 
 # Backward-compat re-export: calls the registry implementation in profile.normalize.
@@ -497,13 +633,18 @@ def fi_xml_to_ir_node(
             children = _rehome_orphaned_letter_paragraphs(children, sink)
             children = apply_subsection_post_rules_c(children)
 
-    return IRNode(
+    node = IRNode(
         kind=cast(IRNodeKind, tag or tag_str),
         label=label,
         text="" if tag in _STRUCTURAL_TAGS else _collapse_text(el),
         attrs=attrs,
         children=tuple(children),
     )
+    folded_direct_table = _fold_direct_court_table_section_ir(node)
+    if folded_direct_table is not None:
+        return folded_direct_table
+
+    return node
 
 
 def detect_unnumbered_paragraph_peers(

@@ -53,6 +53,54 @@ def test_fi_xml_to_ir_node_preserves_table_rows_as_paragraphs() -> None:
     assert paragraphs[1].attrs["row_anchor"] == "tampere"
 
 
+def test_fi_xml_to_ir_node_folds_direct_section_court_table() -> None:
+    """A wrapper-less historical section uses the same canonical row IR."""
+    xml = etree.fromstring(
+        """
+        <section>
+          <num>1 §</num>
+          <content>
+            <table>
+              <tr><td>Käräjäoikeus</td><td>Kanslia</td><td>Istunnot</td></tr>
+              <tr><td>Kemi</td><td>Kemi</td><td>Kemi</td></tr>
+              <tr><td>Tornio</td><td>Tornio</td><td>Tornio</td></tr>
+            </table>
+            <p class="omission"/>
+          </content>
+        </section>
+        """
+    )
+
+    section = fi_xml_to_ir_node(xml, _fi_label_postprocessor)
+
+    subsection = next(child for child in section.children if child.kind == IRNodeKind.SUBSECTION)
+    paragraphs = [child for child in subsection.children if child.kind == IRNodeKind.PARAGRAPH]
+    assert [paragraph.attrs["row_anchor"] for paragraph in paragraphs] == ["kemi", "tornio"]
+    assert any(child.kind == IRNodeKind.OMISSION for child in subsection.children)
+
+
+def test_fi_xml_to_ir_node_uses_same_rows_for_swedish_court_table() -> None:
+    """The FI-leading/SV-body lane must not need a Swedish replay resolver."""
+    xml = etree.fromstring(
+        """
+        <subsection>
+          <content>
+            <table>
+              <tr><td>Tingsrätt</td><td>Kansli</td><td>Sammanträde</td></tr>
+              <tr><td>Kemi</td><td>Kemi</td><td>Kemi</td></tr>
+              <tr><td>Torneå</td><td>Torneå</td><td>Torneå</td></tr>
+            </table>
+          </content>
+        </subsection>
+        """
+    )
+
+    subsection = fi_xml_to_ir_node(xml, _fi_label_postprocessor)
+
+    paragraphs = [child for child in subsection.children if child.kind == IRNodeKind.PARAGRAPH]
+    assert [paragraph.attrs["row_anchor"] for paragraph in paragraphs] == ["kemi", "torneå"]
+
+
 def test_fi_xml_to_ir_node_splits_paragraph_wrapped_numbered_table_items() -> None:
     xml = etree.fromstring(
         """

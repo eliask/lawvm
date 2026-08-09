@@ -34,7 +34,7 @@ the preferred public/reporting API surface.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, Dict, FrozenSet, List, Mapping, Optional, Protocol, Sequence, Tuple, runtime_checkable
 
 from lawvm.core.ir import IRNode
@@ -555,6 +555,12 @@ class PayloadElaborationContext:
     # Bounded global facts only
     lookups: ReplayLookups
 
+    # A source-pair seam may prove that an operation-language row anchor and
+    # the payload-language row anchor name the same structural table row.  The
+    # map is deliberately a narrow, source-bound carrier; it is not a
+    # language dictionary and is never consulted outside named-row lowering.
+    row_anchor_aliases: Mapping[str, str] = field(default_factory=dict)
+
     def __post_init__(self) -> None:
         if self.live_node is None:
             if self.live_subsections:
@@ -576,6 +582,7 @@ def build_payload_elaboration_context(
     lookups: ReplayLookups,
     *,
     row_anchor_normalizer: Callable[[str], str] = _identity_row_anchor_normalizer,
+    row_anchor_aliases: Mapping[str, str] | None = None,
 ) -> PayloadElaborationContext:
     """Build PayloadElaborationContext from TargetContext + ReplayLookups.
 
@@ -637,6 +644,7 @@ def build_payload_elaboration_context(
         subsection_by_label=subsection_by_label,
         item_index=item_index_dict,
         row_anchor_index=row_anchor_index_dict,
+        row_anchor_aliases=dict(row_anchor_aliases or {}),
         container_member_labels=container_member_labels,
         lookups=lookups,
     )
