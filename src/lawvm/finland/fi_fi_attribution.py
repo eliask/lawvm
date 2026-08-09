@@ -108,6 +108,8 @@ class FiFiStateCoordinate:
     oracle_cutoff: str = ""
     oracle_version_amendment_id: str = ""
     oracle_version_tag: str = ""
+    source_bundle_version_id: str = ""
+    prior_history_status: str = ""
 
     def to_dict(self) -> dict[str, str]:
         return {
@@ -117,6 +119,8 @@ class FiFiStateCoordinate:
             "oracle_cutoff": self.oracle_cutoff,
             "oracle_version_amendment_id": self.oracle_version_amendment_id,
             "oracle_version_tag": self.oracle_version_tag,
+            "source_bundle_version_id": self.source_bundle_version_id,
+            "prior_history_status": self.prior_history_status,
         }
 
 
@@ -134,6 +138,7 @@ class FiFiEventRow:
     statute_id: str
     section_key: str
     event_kind: str
+    oracle_diagnosis: str
     semantic_path: tuple[str, ...]
     match_basis: str
     unit_kind: str
@@ -163,6 +168,9 @@ class FiFiEventRow:
     finding_ids: tuple[str, ...] = ()
     migration_ids: tuple[str, ...] = ()
     first_divergent_transition_id: str = ""
+    oracle_adjudication_id: str = ""
+    adjudication_status: str = ""
+    adjudication_detail: str = ""
     missing_proofs: tuple[str, ...] = (
         "source_manifestation_join",
         "operation_receipt_join",
@@ -201,6 +209,7 @@ class FiFiEventRow:
             "statute_id": self.statute_id,
             "section_key": self.section_key,
             "event_kind": self.event_kind,
+            "oracle_diagnosis": self.oracle_diagnosis,
             "semantic_path": list(self.semantic_path),
             "match_basis": self.match_basis,
             "unit_kind": self.unit_kind,
@@ -230,6 +239,9 @@ class FiFiEventRow:
             "finding_ids": list(self.finding_ids),
             "migration_ids": list(self.migration_ids),
             "first_divergent_transition_id": self.first_divergent_transition_id,
+            "oracle_adjudication_id": self.oracle_adjudication_id,
+            "adjudication_status": self.adjudication_status,
+            "adjudication_detail": self.adjudication_detail,
             "missing_proofs": list(self.missing_proofs),
             "owner_phase": self.owner_phase,
             "safe_default": self.safe_default,
@@ -301,6 +313,15 @@ class FiFiCorpusLedger:
         unknown_events = sorted({row.statute_id for row in self.event_rows} - known)
         if unknown_events:
             raise ValueError(f"FI-FI event rows reference unknown statutes: {unknown_events[:5]}")
+        event_ids = [row.event_id for row in self.event_rows]
+        duplicate_event_ids = sorted(
+            event_id for event_id, count in Counter(event_ids).items() if count > 1
+        )
+        if duplicate_event_ids:
+            raise ValueError(
+                "FI-FI event identity conservation failure: duplicate event ids "
+                f"{duplicate_event_ids[:5]}"
+            )
         count_by_statute = Counter(row.statute_id for row in self.event_rows)
         for row in self.statute_rows:
             if count_by_statute[row.statute_id] != row.event_count:
@@ -324,6 +345,55 @@ class FiFiCorpusLedger:
                 Counter(row.status.value for row in self.statute_rows)
             ),
             "cause_counts": dict(Counter(row.cause.value for row in self.event_rows)),
+            "agreement_family_counts": dict(
+                Counter(row.agreement_family for row in self.event_rows)
+            ),
+            "event_kind_counts": dict(Counter(row.event_kind for row in self.event_rows)),
+            "match_basis_counts": dict(Counter(row.match_basis for row in self.event_rows)),
+            "commensurability_counts": dict(
+                Counter(
+                    "commensurable" if row.commensurable else "non_commensurable"
+                    for row in self.event_rows
+                )
+            ),
+            "ctsf_verdict_counts": dict(
+                Counter(
+                    verdict
+                    for row in self.event_rows
+                    for verdict, count in row.ctsf_verdict
+                    for _ in range(count)
+                )
+            ),
+            "legal_salience_counts": dict(
+                Counter(
+                    flag
+                    for row in self.event_rows
+                    for flag in row.legal_salience_flags
+                )
+            ),
+            "adjudication_status_counts": dict(
+                Counter(row.adjudication_status or "unjoined" for row in self.event_rows)
+            ),
+            "unresolved_event_count": sum(
+                row.cause is FiFiCause.UNCLASSIFIED for row in self.event_rows
+            ),
+            "replay_attributable_event_count": sum(
+                row.cause is FiFiCause.REPLAY_BUG for row in self.event_rows
+            ),
+            "replay_attributable_edit_mass": sum(
+                row.raw_edit_mass
+                for row in self.event_rows
+                if row.cause is FiFiCause.REPLAY_BUG
+            ),
+            "exact_text_relayout_event_count": sum(
+                row.exact_text_relayout for row in self.event_rows
+            ),
+            "ambiguous_alternate_event_count": sum(
+                row.amb_alternate_match for row in self.event_rows
+            ),
+            "segmentation_displacement_event_count": sum(
+                row.seg_displacement_match for row in self.event_rows
+            ),
             "raw_edit_mass": sum(row.raw_edit_mass for row in self.event_rows),
             # Event rows repeat the section-level CTSF mass by design; sum one
             # witness per divergent section so the summary is not inflated by
@@ -402,6 +472,8 @@ def _coordinate(
     oracle_cutoff: str = "",
     oracle_version_amendment_id: str = "",
     oracle_version_tag: str = "",
+    source_bundle_version_id: str = "",
+    prior_history_status: str = "",
 ) -> FiFiStateCoordinate:
     return FiFiStateCoordinate(
         mode=mode,
@@ -410,6 +482,8 @@ def _coordinate(
         oracle_cutoff=oracle_cutoff,
         oracle_version_amendment_id=oracle_version_amendment_id,
         oracle_version_tag=oracle_version_tag,
+        source_bundle_version_id=source_bundle_version_id,
+        prior_history_status=prior_history_status,
     )
 
 
@@ -488,6 +562,7 @@ def attribute_fi_fi_comparisons(
                     statute_id=statute_id,
                     section_key=section_key,
                     event_kind=_event_value(event, "kind") or "unknown",
+                    oracle_diagnosis=_event_value(event, "oracle_diagnosis"),
                     semantic_path=_event_path(event),
                     match_basis=_event_value(event, "match_basis"),
                     unit_kind=_event_value(event, "unit_kind"),
@@ -613,16 +688,25 @@ def build_fi_fi_ledger(
     failures: list[FiFiStatuteRow] = []
     for statute_id in expected:
         try:
-            # The structural comparator already resolves the selected oracle.
-            # Do not perform a second per-statute archive scan merely to enrich
-            # this first ledger: an unqueried oracle coordinate is explicitly
-            # represented as unknown and Stage 6 can join a batched metadata
-            # index without changing event identity.
-            coordinate = _coordinate(
-                mode=mode,
-                selector_mode=selector.mode.value,
-                as_of=as_of,
-            )
+            # The comparator resolves the selected oracle internally.  Its
+            # cached inspection is cheap to reuse here and gives every row the
+            # actual cutoff/version witness instead of an invented default.
+            try:
+                coordinate = _selected_coordinate(
+                    statute_id,
+                    corpus=corpus,
+                    selector=selector,
+                    mode=mode,
+                    as_of=as_of,
+                )
+            except (OSError, RuntimeError, ValueError, LookupError, TypeError):
+                # Metadata absence is an explicit unknown coordinate; it must
+                # not turn a comparison into an omitted statute.
+                coordinate = _coordinate(
+                    mode=mode,
+                    selector_mode=selector.mode.value,
+                    as_of=as_of,
+                )
             comparisons, oracle_content_absent = compute_statute_section_comparisons(
                 statute_id,
                 corpus=corpus,
