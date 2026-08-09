@@ -7415,6 +7415,32 @@ def test_through_tail_strike_insert_lowers_to_bounded_text_replace():
     assert RULE_STRIKE_INSERT_THROUGH_TAIL in op.provenance_tags
 
 
+def test_through_tail_strike_insert_bare_infinitive_keeps_replacement_operand():
+    # Some USLM records type only ``striking`` and spell the second half as the
+    # bare infinitive ``and insert``.  That is still one bounded replacement;
+    # routing it through the pure-strike family would silently drop the NEW
+    # operand and emit a DELETE.  Source witness: PL 113-66 §921(c)(2)(A).
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t10/s437">Section 437 of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>Consistent with</quotedText>” and all that follows through '
+        '“<quotedText>the Secretary</quotedText>” and insert '
+        '“<quotedText>The Secretary</quotedText>”.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10"))
+    assert instr.action == "strike_insert"
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_THROUGH_TAIL
+    patch = _patch(instr)
+    assert patch.kind is TextPatchKindEnum.REPLACE
+    assert patch.selector.match_text == "Consistent with"
+    assert patch.selector.end_match_text == "the Secretary"
+    assert patch.replacement == "The Secretary"
+
+
 def test_through_tail_strike_insert_with_quoted_content_payload_lowers():
     # Bounded through-tail variant where OLD and END are explicit quotedText
     # anchors but the replacement is the typed quotedContent block. The payload

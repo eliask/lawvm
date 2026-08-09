@@ -3514,6 +3514,18 @@ _IS_REPEALED_PROSE_RE = compile_classifier_regex(
     classifier_id="us_amendatory_is_repealed_prose",
 )
 
+# Some USLM records type only the first half of a compound amendment as an
+# ``amendingAction`` (``delete``), while the prose carries the second half as
+# the bare infinitive ``and insert`` rather than the more common ``and
+# inserting``.  Keep this as a classifier prefilter: the typed lowerer still
+# owns the operand proof, but a bare connector must not route a replacement
+# through the pure-strike DELETE branch.
+_INSERT_ACTION_PROSE_RE = compile_classifier_regex(
+    r"\binserting\b|\band[ \t]+insert\b|\bby[ \t]+insert\b",
+    re.IGNORECASE,
+    classifier_id="us_amendatory_insert_action_prose",
+)
+
 
 # Formatting-only amendment shapes: "moving X ems to the left/right",
 # "aligning the margin of ...", "indenting appropriately". These change
@@ -3540,7 +3552,7 @@ def _classify_action(actions: list[str], raw_text: str) -> str:
     )
     has_insert = (
         "insert" in has
-        or "inserting" in lowered
+        or _INSERT_ACTION_PROSE_RE.search(lowered) is not None
         or "substitute" in has
         or "substituting" in lowered
     )

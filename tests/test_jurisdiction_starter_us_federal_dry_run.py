@@ -2943,6 +2943,59 @@ def test_real_title10_1501_named_subsection_scope_preserves_other_subsections() 
 
 
 @pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_437_bare_insert_preserves_through_tail_replacement() -> None:
+    # PL 113-66 §921(c)(2)(A) types only ``striking`` and spells the replacement
+    # connector as the bare infinitive ``and insert``.  The classifier must keep
+    # this in the bounded strike-insert family; pure-strike routing would delete
+    # the span and lose ``The Secretary`` from subsection (b).
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+        pl11366 = read_plaw(archive, 113, 66)
+    finally:
+        archive.close()
+
+    assert pl11366 is not None
+    lowered = lower_plaw_amendatory(
+        pl11366,
+        statute_id="PL 113-66",
+        enacted="2013-12-26",
+        proof_title="10",
+    )
+    instruction = next(
+        item for item in lowered.instructions if item.instruction_id.endswith("/s921/c/2/A")
+    )
+    assert instruction.action == "strike_insert"
+    assert instruction.witness_rule_id == RULE_STRIKE_INSERT_THROUGH_TAIL
+    assert instruction.operation is not None
+    patch = instruction.operation.text_patch
+    assert patch is not None
+    assert patch.kind is TextPatchKindEnum.REPLACE
+    assert patch.replacement == "The Secretary"
+
+    row = {item.section_key: item for item in report.rows}["10:437"]
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "(b) Current Information.—The Secretary of Defense shall ensure" in row.materialized_text
+
+
+@pytest.mark.skipif(
     not _usc_editions_present((2020, 2022), 10),
     reason="USC 2020/2022 Title 10 editions not present in the canonical archive",
 )
