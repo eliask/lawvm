@@ -167,6 +167,12 @@ function opKindLabel(k) {
 let db = null;              // sql.js Database
 let blobCache = {};         // content_hash -> parsed IRNode (decoded JSON)
 let transitions = [];       // all transitions, sequence-ordered
+// Original, unamended replay baseline. This is intentionally separate from the
+// displayed date axis: it is a baseline/history witness, not an invented
+// pre-commencement in-force date. Older transition DBs may not have the table;
+// those retain the legacy empty-seed behavior until re-exported.
+let initialLive = new Map();
+let initialStateAvailable = false;
 let checkpointByDate = {};  // date -> {tree_hash, active_node_count}
 let changeDates = [];       // sorted ISO date strings
 let sourceById = {};        // source_id -> source_artifacts row
@@ -1638,6 +1644,11 @@ function getBlob(contentHash) {
 // engine-authored transitions, not as expires_date rows. A silent expires_date
 // delete here would render WRONG LAW, so we FAIL LOUDLY if one is encountered.
 function foldAt(date) {
+  // transition-graph.v1 transitions are certified against an empty seed: the
+  // first checkpoint's covering units are established by their set_subtree
+  // rows. ``initialLive`` is a separate baseline/history lane and must not be
+  // mixed into this certified fold (doing so would make legacy pre_hash rows
+  // fail verification).
   const live = new Map();
   const tombstoned = new Map();
   const failures = [];
@@ -1908,6 +1919,12 @@ async function loadStatute(statuteId, permalink) {
     blobCache = {}; selectedAddress = null; selectedSourceId = null;
     clearInternalJumpStack();
     allFoldsMemo = null; changeIdxCache = null; blobTextByHash = {};
+    // These derived maps are keyed only by address/date index; a statute
+    // switch must invalidate them before the new baseline is folded, or a
+    // same-index address can inherit the previous statute's comparison state.
+    prevMapCache.clear();
+    ghostsByParent = null; ghostsDateIdx = -1;
+    entirelyAbsentCache = null; entirelyAbsentDateIdx = -1;
     interlinks = []; interlinksByRenderedAddress = new Map(); interlinkTargetsByKey = new Map();
     surfaceOverlays = []; overlaysByRenderedAddress = new Map(); overlaysById = new Map();
     displayNodeByDateAddress = new Map();
@@ -1919,6 +1936,15 @@ async function loadStatute(statuteId, permalink) {
     if (window.CSS && CSS.highlights) CSS.highlights.delete(SEARCH_HL_NAME);
 
     transitions = q('SELECT * FROM transitions ORDER BY sequence ASC');
+    initialLive = new Map();
+    initialStateAvailable = tableExists('initial_state');
+    if (initialStateAvailable) {
+      for (const row of q(
+        'SELECT address, content_hash FROM initial_state ORDER BY document_order, address'
+      )) {
+        if (row.address && row.content_hash) initialLive.set(row.address, row.content_hash);
+      }
+    }
     checkpointByDate = {};
     for (const c of q('SELECT date, tree_hash, active_node_count FROM checkpoints')) {
       checkpointByDate[c.date] = c;
@@ -2239,7 +2265,9 @@ async function selectDate(idx, opts) {
   }
   curLive = live;
   curTombstoned = tombstoned;
-  prevLive = idx > 0 ? foldAt(changeDates[idx - 1]).live : new Map();
+  prevLive = idx > 0
+    ? foldAt(changeDates[idx - 1]).live
+    : (initialStateAvailable ? new Map(initialLive) : new Map());
   changedAddrs = new Set();
   for (const [addr, h] of live) {
     if (prevLive.get(addr) !== h) changedAddrs.add(addr);
@@ -2267,7 +2295,8 @@ async function selectDate(idx, opts) {
   const meta = document.getElementById('date-meta');
   const changedCount = changedAddrs.size;
   if (meta) {
-    const changeText = idx === 0
+    const firstDateIsOnlyBaseline = idx === 0 && (!initialStateAvailable || changedCount === 0);
+    const changeText = firstDateIsOnlyBaseline
       ? tr('originalAct')
       : changedCount > 0
         ? tr('changedToday', changedCount)
@@ -2648,7 +2677,10 @@ function rowHtml(addr, label, heading, changed, collapsible, collapsed, changeKi
 function historyBtnHtml(addr, showCount) {
   if (showCount) {
     const events = changeIndex().get(addr) || [];
-    const n = events.filter(e => e.idx > 0).length;
+    // With an explicit original seed, an idx-0 event is a real amendment at
+    // the first displayed date. Without it, idx 0 is only legacy baseline
+    // presence and must stay out of the change count.
+    const n = events.filter(e => initialStateAvailable || e.idx > 0).length;
     if (n > 0) {
       return `<button class="hist-btn has-hist" data-addr="${escAttr(addr)}" title="${escAttr(tr('historyBtnTipN', n))}">⌚ ${n}</button>`;
     }
@@ -2666,7 +2698,7 @@ function renderNode(node, addr, depth, prevMap, focusAddrs) {
 
   const prevNode = prevMap.get(addr);
   let changed = false;
-  if (curDateIdx > 0) {
+  if (curDateIdx > 0 || (curDateIdx === 0 && initialStateAvailable)) {
     changed = !prevNode ? true : subtreeFingerprint(node) !== subtreeFingerprint(prevNode);
   }
 
@@ -3017,7 +3049,7 @@ function setAllCollapsed(collapsed) {
 }
 
 function addressesChangedAtSelectedDate() {
-  if (curDateIdx <= 0) return new Set();
+  if (curDateIdx < 0 || (curDateIdx === 0 && !initialStateAvailable)) return new Set();
   const changed = new Set();
   for (const [addr, events] of changeIndex()) {
     if (events.some(e => e.idx === curDateIdx)) changed.add(addr);
@@ -3035,7 +3067,7 @@ function addressVisibleInFocus(addr, focusAddrs) {
 }
 
 function changeKindAtSelectedDate(addr) {
-  if (curDateIdx <= 0) return '';
+  if (curDateIdx < 0 || (curDateIdx === 0 && !initialStateAvailable)) return '';
   const events = changeIndex().get(addr) || [];
   const today = events.filter(e => e.idx === curDateIdx);
   if (today.some(e => e.kind === 'removed')) {
@@ -3433,13 +3465,38 @@ function jumpFirstTocMatch() {
 function versionTrail(addr) {
   const folds = allFolds();
   const versions = [];
+  // The original body is a replay baseline, not a dated checkpoint. When it
+  // differs from the first displayed fold, retain it as an explicit baseline
+  // history entry so the first amendment can show a real before/after pair.
+  // If it is identical, the first dated version remains the single original
+  // version and no duplicate baseline card is manufactured.
+  if (initialStateAvailable && changeDates.length) {
+    // Use the first date's exported scaffold metadata when the baseline is
+    // subsection-granular and this history address is an ancestor. The date is
+    // presentation metadata only; the baseline content still comes solely
+    // from ``initial_state`` blobs.
+    const baseNode = nodeAtAddress(initialLive, addr, changeDates[0]);
+    const firstNode = nodeAtAddress(folds[changeDates[0]].live, addr, changeDates[0]);
+    const baseFp = baseNode ? subtreeFingerprint(baseNode) : '';
+    const firstFp = firstNode ? subtreeFingerprint(firstNode) : '';
+    if (baseFp !== firstFp && baseNode) {
+      versions.push({
+        baseline: true,
+        startIdx: -1,
+        endIdx: -1,
+        node: baseNode,
+        fp: baseFp,
+        present: true,
+      });
+    }
+  }
   let prevFp = null;
   for (let i = 0; i < changeDates.length; i++) {
     const d = changeDates[i];
     const node = nodeAtAddress(folds[d].live, addr, d);
     const fp = node ? subtreeFingerprint(node) : '';
     if (i === 0 || fp !== prevFp) {
-      versions.push({ startIdx: i, endIdx: i, node, fp, present: !!node });
+      versions.push({ baseline: false, startIdx: i, endIdx: i, node, fp, present: !!node });
     } else {
       versions[versions.length - 1].endIdx = i;
     }
@@ -3454,7 +3511,7 @@ function versionTrail(addr) {
 // addr -> ordered events [{idx, kind}] (kind: added | changed | removed) over
 // the change dates. Computed by walking consecutive certified folds and
 // recursively comparing the addressable nodes of each changed covering unit
-// (plus the initial covering set at the base date). Powers the change badges,
+// (and, for new exports, the explicit original replay baseline). Powers the change badges,
 // the per-provision lifecycle strips, and the derived ghost tombstones.
 function changeIndex() {
   if (changeIdxCache) return changeIdxCache;
@@ -3498,12 +3555,27 @@ function changeIndex() {
       compare(ca, kidsA.get(ca) || null, kidsB.get(ca) || null, idx);
     }
   };
-  // Initial presence at the base date (events at idx 0 are excluded from
-  // change counts — the original act is a baseline, not an amendment).
+  // Compare the first dated fold with the explicit original replay baseline when
+  // one is available. Only the changed subtrees receive idx-0 events; unchanged
+  // original provisions remain genuinely baseline. Legacy DBs without the
+  // baseline retain their old "first checkpoint is baseline" interpretation.
   const live0 = folds[changeDates[0]].live;
-  for (const [key, h] of live0) {
-    const n = getBlob(h);
-    if (n) markAllAddressable(n, key, 0, 'added');
+  if (initialStateAvailable) {
+    const base = initialLive;
+    for (const key of new Set([...base.keys(), ...live0.keys()])) {
+      if (base.get(key) === live0.get(key)) continue;
+      compare(
+        key,
+        base.has(key) ? getBlob(base.get(key)) : null,
+        live0.has(key) ? getBlob(live0.get(key)) : null,
+        0,
+      );
+    }
+  } else {
+    for (const [key, h] of live0) {
+      const n = getBlob(h);
+      if (n) markAllAddressable(n, key, 0, 'added');
+    }
   }
   for (let i = 1; i < changeDates.length; i++) {
     const a = folds[changeDates[i - 1]].live;
@@ -3548,7 +3620,10 @@ function tombstoneDisposition(addr, info) {
 // Clicking opens the version history.
 function changeBadgeHtml(addr) {
   const events = changeIndex().get(addr) || [];
-  const countable = events.filter(e => e.idx > 0);
+  // An idx-0 event is a real first-date amendment when the export carries an
+  // explicit original baseline. Without that table idx 0 is only legacy
+  // first-checkpoint presence and stays out of the lifecycle count.
+  const countable = events.filter(e => initialStateAvailable || e.idx > 0);
   if (!countable.length) return '';
   const total = countable.length;
   const upto = countable.filter(e => e.idx <= curDateIdx).length;
@@ -3778,15 +3853,39 @@ function historyHtml(addr) {
     return html;
   }
 
+  // With an explicit baseline, an address that is absent from that baseline
+  // was inserted by the first dated amendment; it must not inherit the
+  // "original act" label merely because its first visible version is at idx 0.
+  // Legacy exports have no baseline witness, so retain their historical label.
+  const baselineNode = initialStateAvailable && changeDates.length
+    ? nodeAtAddress(initialLive, addr, changeDates[0]) : null;
+  const firstVersionCanBeOriginal = !initialStateAvailable || Boolean(baselineNode);
   let prevPresentNode = null;
   let verIdx = 0;
   const nPresent = presentVersions.length;
   for (const v of trail) {
-    const startDate = changeDates[v.startIdx];
+    const isBaseline = Boolean(v.baseline);
+    const startDate = isBaseline ? null : changeDates[v.startIdx];
     const endIdx = v.endIdx;
-    const endDate = endIdx + 1 < changeDates.length ? changeDates[endIdx + 1] : null;
-    const isCurrent = curDateIdx >= v.startIdx && curDateIdx <= v.endIdx;
-    const isFuture = v.startIdx > curDateIdx;
+    const endDate = isBaseline
+      ? (changeDates[0] || null)
+      : (endIdx + 1 < changeDates.length ? changeDates[endIdx + 1] : null);
+    const isCurrent = !isBaseline && curDateIdx >= v.startIdx && curDateIdx <= v.endIdx;
+    const isFuture = !isBaseline && v.startIdx > curDateIdx;
+
+    if (isBaseline) {
+      verIdx += 1;
+      html += `<div class="change baseline">`
+        + `<div class="change-date"><span class="baseline-label">${escHtml(tr('baselineVersion'))}</span>`
+        + ` <span class="ver-tag">${escHtml(tr('versionN', verIdx, nPresent))}</span>`
+        + ` <span class="ver-tag">${escHtml(tr('originalAct'))}</span>`
+        + ` <span class="validity-inline">${escHtml(tr('baselineOnly'))}</span>`
+        + `</div>`;
+      html += diffNodeDetailsHtml(addr, null, v.node, /*open*/ false);
+      prevPresentNode = v.node;
+      html += `</div>`;
+      continue;
+    }
 
     if (!v.present) {
       html += `<div class="change tomb-window${isCurrent ? ' applies' : ''}">`
@@ -3805,13 +3904,16 @@ function historyHtml(addr) {
     }
 
     verIdx += 1;
-    const ts = transitionsFor(addr, startDate);
+    const changeAtDate = (changeIndex().get(addr) || [])
+      .some(e => e.idx === v.startIdx);
+    const ts = (changeAtDate || v.startIdx > 0) ? transitionsFor(addr, startDate) : [];
     const cls = isCurrent ? 'applies' : (isFuture ? 'future' : '');
     html += `<div class="change ${cls}">`;
     html += `<div class="change-date">${escHtml(tr('effectiveOn'))} ${escHtml(startDate)}`
       + ` <span class="validity-inline">${escHtml(tr('inForce'))} ${escHtml(startDate)}–${escHtml(endDate || '—')}</span>`
       + ` <span class="ver-tag">${escHtml(tr('versionN', verIdx, nPresent))}</span>`
-      + (v.startIdx === 0 ? ` <span class="ver-tag">${escHtml(tr('originalAct'))}</span>` : '')
+      + (v.startIdx === 0 && firstVersionCanBeOriginal && !trail.some(x => x.baseline)
+        ? ` <span class="ver-tag">${escHtml(tr('originalAct'))}</span>` : '')
       + (isCurrent ? ` <span class="cur-tag">${escHtml(tr('currentVersion'))}</span>` : '')
       + (isFuture ? ` <span class="future-tag">${escHtml(tr('futureTag'))}</span>` : '')
       + `</div>`;
@@ -3820,7 +3922,7 @@ function historyHtml(addr) {
     // single momentti must not announce its chapter's unrelated ops. The raw
     // machine summary (addresses, brackets) is deliberately not rendered; the
     // localized diff below shows what actually changed.
-    if (v.startIdx > 0) {
+    if (v.startIdx > 0 || changeAtDate) {
       const kind = prevPresentNode ? 'replace' : 'insert';
       html += `<div class="change-op"><span class="op-kind">${escHtml(opKindLabel(kind))}</span></div>`;
     }
@@ -4126,7 +4228,21 @@ function renderAmendDetail(sourceId) {
 // the certified pre/post subtrees into the changed addressable nodes (derived
 // localization) and diff each separately — never one flat wall of text.
 function localizedOpChangesHtml(t) {
-  const preNode = t.pre_hash ? getBlob(t.pre_hash) : null;
+  // v1 certified rows at the first displayed date are empty-seeded. For the
+  // human amendment projection, substitute the explicit original baseline
+  // only for that before-side diff; the certified fold itself still checks the
+  // row's literal empty pre_hash.
+  let preNode = t.pre_hash ? getBlob(t.pre_hash) : null;
+  if (!t.pre_hash && initialStateAvailable && changeDates[0] === t.effective_date) {
+    // A fine-grained baseline may not have an exact blob for a coarser
+    // transition target. Reconstruct that target from the baseline covering
+    // units (using first-date display metadata only for synthetic ancestors),
+    // rather than silently falling back to an all-inserted diff.
+    const baselineHash = initialLive.get(t.target_address);
+    preNode = baselineHash
+      ? getBlob(baselineHash)
+      : nodeAtAddress(initialLive, t.target_address, t.effective_date);
+  }
   const postNode = (t.post_hash || t.payload_hash) ? getBlob(t.post_hash || t.payload_hash) : null;
   const changes = [];
   descendCompare(t.target_address, preNode, postNode, changes);

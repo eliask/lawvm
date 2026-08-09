@@ -268,9 +268,15 @@ and a strings table — no structural changes.
 ## Data contract
 
 SQLite tables used: `meta` (incl. `certification_granularity`,
-`localization_status`, `jurisdiction`, `lang`), `content_blobs` (BLOB node
-JSON, UTF-8), `transitions`, `checkpoints`, `source_artifacts`, `active_at`,
-`display_nodes`, `evidence_events`, and `lawvm_interlinks`. The viewer never
+`localization_status`, `jurisdiction`, `lang`, and the explicit original-state
+metadata), `content_blobs` (BLOB node JSON, UTF-8), `initial_state`,
+`transitions`, `checkpoints`, `source_artifacts`, `active_at`, `display_nodes`,
+`evidence_events`, and `lawvm_interlinks`. `initial_state` is the engine's
+unamended replay baseline (sentinel `0000-00-00`), not an additional in-force
+date. The v1 certified fold remains empty-seeded; the viewer uses this table
+only for first-date before/after localization and version history, so a
+commencement/first-amendment date collision cannot turn the amended text into
+the original-act baseline. The viewer never
 parses legal prose for citations: `lawvm_interlinks` carries LawVM-computed
 semantic links, and inline painting is enabled only for rows that already carry
 rendered span coordinates. See `transition-graph.v1` in

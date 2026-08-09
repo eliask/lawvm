@@ -492,6 +492,7 @@ select {
 
 /* Version entries */
 .change { border-left: 3px solid var(--border); padding: 0.4rem 0 0.4rem 0.7rem; margin: 0.6rem 0; }
+.change.baseline { border-left-color: var(--muted); background: #fafafa; }
 .change.applies { border-left-color: var(--accent); background: #f6faff; border-radius: 0 6px 6px 0; }
 .change.future { border-left-color: var(--amber); opacity: 0.85; }
 .change.tomb-window { border-left-color: var(--red); }

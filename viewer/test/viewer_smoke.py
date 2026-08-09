@@ -626,6 +626,38 @@ with sync_playwright() as p:
     page.select_option("#statute-select", "301/2004")
     page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
 
+    # Same-day commencement/first-amendment regression (9/2023 + 840/2023):
+    # the original unamended baseline is a separate history card, while the
+    # first dated version is attributed to 840/2023. The baseline is not an
+    # invented calendar date and the certified fold must still verify.
+    page.select_option("#statute-select", "9/2023")
+    page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    baseline_contract = page.evaluate(
+        "({ available: initialStateAvailable, rows: initialLive.size, "
+        "date: document.querySelector('#sel-date')?.textContent || '' })")
+    check("9/2023 exports explicit original baseline",
+          baseline_contract.get("available") and baseline_contract.get("rows", 0) > 0,
+          str(baseline_contract))
+    page.select_option("#date-jump", label="2023-06-01")
+    page.wait_for_timeout(500)
+    page.evaluate("toggleInlineHistory('chapter:16/section:137/subsection:1')")
+    page.wait_for_selector(".inline-history", timeout=10000)
+    baseline_history = page.evaluate("""() => {
+      const panel = document.querySelector('.inline-history');
+      const text = panel ? panel.textContent : '';
+      return {
+        baseline: !!(panel && panel.querySelector('.change.baseline')),
+        source: text.includes('840/2023'),
+        firstChanged: !!(panel && panel.querySelector('.change-op .op-kind')),
+      };
+    }""")
+    check("9/2023 history shows unamended baseline card",
+          baseline_history.get("baseline"), str(baseline_history))
+    check("9/2023 first dated version cites 840/2023",
+          baseline_history.get("source") and baseline_history.get("firstChanged"),
+          str(baseline_history))
+    page.locator(".inline-history .hist-close").click()
+
     # Other statutes load + verify (manifest now has five).
     for sid in ["423/2003", "1093/1996"]:
         page.select_option("#statute-select", sid)

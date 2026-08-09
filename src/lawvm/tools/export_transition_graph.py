@@ -149,6 +149,36 @@ class ActiveAtRow:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class InitialStateRow:
+    """One covering unit in the unamended replay baseline.
+
+    This is deliberately a separate lane from ``checkpoints``/``active_at``:
+    the original tree is the engine's replay baseline, not an invented
+    in-force calendar instant.  Keeping the sentinel and provenance explicit
+    lets a consumer compare the first dated checkpoint/history with the real
+    pre-amendment text without pretending that there is a day before
+    commencement in the statute's displayed date axis.  The v1 certified
+    transition stream remains empty-seeded for compatibility; this table is
+    the explicit baseline lane consumed by history/localization projections.
+    """
+
+    address: str
+    content_hash: str
+    source_id: str
+    effective_date: str = _BASE_SENTINEL_DATE
+    document_order: int = 0  # display order only; address remains the identity
+
+    def sql_values(self) -> tuple[object, ...]:
+        return (
+            self.address,
+            self.content_hash,
+            self.source_id,
+            self.effective_date,
+            self.document_order,
+        )
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class DisplayNodeRow:
     date: str
     address: str
@@ -1171,6 +1201,13 @@ CREATE TABLE content_blobs (
     content_hash TEXT PRIMARY KEY,  -- sha256 of canonical subtree JSON
     content_json BLOB
 );
+CREATE TABLE initial_state (
+    address        TEXT PRIMARY KEY,
+    content_hash   TEXT NOT NULL,
+    source_id      TEXT NOT NULL,   -- the base statute that supplied the baseline
+    effective_date TEXT NOT NULL,   -- always the engine sentinel here
+    document_order INTEGER NOT NULL  -- display order only; address is identity
+);
 CREATE TABLE transitions (
     transition_id   TEXT PRIMARY KEY,
     sequence        INTEGER,
@@ -1331,6 +1368,7 @@ class ExportStats:
     n_content_blob_inserts_attempted: int
     n_checkpoints: int
     n_active_at_rows: int
+    n_initial_state_rows: int
     n_display_nodes: int
     n_source_artifacts: int
     n_edges: int
@@ -1496,11 +1534,20 @@ def export_transition_graph(
         #
         # ``cur_state`` maps covering-address -> subtree_hash.
         # ``cur_order`` is the document-ordered covering-address list.
+        #
+        # Keep the v1 certified fold seeded from {}. The original, unamended
+        # tree is exported separately below so history/localization consumers
+        # can compare it with the first dated checkpoint. This preserves the
+        # existing transition/checkpoint contract while making the baseline
+        # explicit; it is not added to ``change_dates`` and never invents an
+        # in-force calendar instant.
+        base_body = _sidecar_base_body(bundle.result)
         prev_state: Dict[str, str] = {}
         cur_order: List[str] = []
         checkpoint_rows: List[CheckpointRow] = []
         # active_rows are appended in document order so SQLite rowid preserves it.
         active_rows: List[ActiveAtRow] = []
+        initial_rows: List[InitialStateRow] = []
         display_rows: List[DisplayNodeRow] = []
         transition_rows: List[TransitionRow] = []
         segments_by_date: dict[str, list[RenderedTextSegment]] = {}
@@ -1514,6 +1561,21 @@ def export_transition_graph(
         address_collisions: set[str] = set()
         seq = 0
 
+        initial_units = covering_units(base_body, slice_prefix, granularity)
+        initial_state: Dict[str, str] = {}
+        for document_order, (addr, node) in enumerate(initial_units):
+            h = _store_blob(node)
+            if addr in initial_state:
+                address_collisions.add(addr)
+            initial_state[addr] = h
+            initial_rows.append(
+                InitialStateRow(
+                    address=addr,
+                    content_hash=h,
+                    source_id=canonical_id,
+                    document_order=document_order,
+                )
+            )
         for date in bundle.change_dates:
             tree = materialize_tree(bundle, date)
             segments_by_date[date] = rendered_text_segments(date, tree, slice_prefix)
@@ -1752,6 +1814,13 @@ def export_transition_graph(
             [row.sql_values() for row in source_rows],
         )
 
+        conn.executemany(
+            "INSERT OR REPLACE INTO initial_state"
+            "(address, content_hash, source_id, effective_date, document_order) "
+            "VALUES (?, ?, ?, ?, ?)",
+            [row.sql_values() for row in initial_rows],
+        )
+
         # Backfill jurisdiction-owned source references onto transition rows.
         # ``he_ref`` is kept as a legacy mirror for existing FI viewer data.
         transition_rows = [
@@ -1902,6 +1971,14 @@ def export_transition_graph(
             "lang": export_profile.lang,
             "schema_version": SCHEMA_VERSION,
             "change_dates": bundle.change_dates,
+            # ``initial_state`` is the original unamended replay baseline. It is
+            # intentionally outside the displayed date axis: consumers may
+            # compare it with the first checkpoint, but must not call it an
+            # in-force version at a fabricated pre-commencement date.
+            "initial_state_kind": "original_unamended_baseline",
+            "initial_state_effective": _BASE_SENTINEL_DATE,
+            "initial_state_source_id": canonical_id,
+            "initial_state_count": len(initial_rows),
             # Placement-v0 regression signal: per-status counts over distinct
             # source occurrences (range/coordination grouped to ONE occurrence).
             "interlink_placement_summary": interlink_placement_summary,
@@ -1941,6 +2018,7 @@ def export_transition_graph(
         n_content_blob_inserts_attempted=blob_inserts_attempted,
         n_checkpoints=len(checkpoint_rows),
         n_active_at_rows=len(active_rows),
+        n_initial_state_rows=len(initial_rows),
         n_display_nodes=len(display_rows),
         n_source_artifacts=len(source_rows),
         n_edges=len(edge_rows),
@@ -2006,6 +2084,7 @@ def main(args: Any) -> None:
         flush=True,
     )
     print(f"  checkpoints:      {stats.n_checkpoints}", flush=True)
+    print(f"  initial_state rows:{stats.n_initial_state_rows}", flush=True)
     print(f"  active_at rows:   {stats.n_active_at_rows}", flush=True)
     print(f"  display_nodes:    {stats.n_display_nodes}", flush=True)
     print(f"  source_artifacts: {stats.n_source_artifacts}", flush=True)
