@@ -346,6 +346,13 @@ _US_RULE_SPECS: Dict[str, str] = {
         "emits one nested RENUMBER per explicit pair and refuses mismatched or "
         "plural parent scopes."
     ),
+    "us_amend_redesignate_nested_compound": (
+        "A nested redesignation whose first source writes a two-level unit as "
+        "`<kind> (outer)(inner)` validates that exact path against the resolved "
+        "target, moves it to the named destination, and then relabels the equal-"
+        "sized child list under that new destination; an absent or mismatched "
+        "target stays a typed residual rather than guessing the inner level."
+    ),
     "us_amend_redesignate_paired_parent_context": (
         "A redesignation whose child, parent, and destination lists have equal "
         "cardinality, with an explicit `(as so redesignated)` parent marker, is "
@@ -853,6 +860,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "A source-text run retained in a parent section after a child operation is "
         "materialized is emitted as a typed preservation marker, not silently "
         "discarded or treated as an unrelated sibling mutation."
+    ),
+    "us_dry_run_renumber_run_in_marker_projection": (
+        "A cross-level redesignation whose source-tree span owns a complete run-in "
+        "marker path is projected by rebuilding only that typed marker run; the "
+        "migration remains explicit and no surrounding prose is reinterpreted."
     ),
     "us_dry_run_residual_heading_not_section_representable": (
         "A heading-only source mutation is not representable by the section-body "
@@ -1404,6 +1416,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_redesignate_explicit_parent_context": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_operand_descriptor": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_compound_chain": US_CONFIDENCE_HEURISTIC,
+    "us_amend_redesignate_nested_compound": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_paired_parent_context": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_each_parent_context": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_table": US_CONFIDENCE_HEURISTIC,
@@ -1435,6 +1448,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_dry_run_renumber_pending_destination_crosswalk_activated": US_CONFIDENCE_CERTAIN,
     "us_dry_run_section_renumber_vacated_destination": US_CONFIDENCE_CERTAIN,
     "us_dry_run_preserved_run_in_parent_marker": US_CONFIDENCE_CERTAIN,
+    "us_dry_run_renumber_run_in_marker_projection": US_CONFIDENCE_CERTAIN,
     "us_dry_run_residual_heading_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_duplicate_section_label": US_CONFIDENCE_CERTAIN,
     "us_amend_insert_punct_word_anchor": US_CONFIDENCE_HEURISTIC,

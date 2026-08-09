@@ -250,6 +250,14 @@ RULE_REDESIGNATE_OPERAND_DESCRIPTOR = "us_amend_redesignate_operand_descriptor"
 # refuses the chain unless the singular ``such <kind> (label)`` parent agrees
 # with the first destination.
 RULE_REDESIGNATE_COMPOUND_CHAIN = "us_amend_redesignate_compound_chain"
+# A nested compound whose first operand names a two-level source with one noun
+# (``subsection (b)(1) as subsection (a)``), followed by a child relabel under
+# the newly named destination (``subparagraphs (A) and (B) of that subsection
+# as paragraphs (1) and (2)``).  This is distinct from the ordinary paired-list
+# chain because the first source label's inner level is proved by the resolved
+# target address, not guessed from the label spelling.  Source witness:
+# PL 110-406 §7, Section 104 of title 11.
+RULE_REDESIGNATE_NESTED_COMPOUND = "us_amend_redesignate_nested_compound"
 # A paired-parent list such as ``clauses (i) and (ii) of paragraphs (1) and
 # (2) (as so redesignated)`` is admitted only when the child, parent, and
 # destination lists have equal cardinality.  The explicit parenthetical is the
@@ -5237,6 +5245,54 @@ _REDESIGNATE_COMPOUND_CHAIN_SPLIT_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.redesignate_compound_chain_split",
 )
+# ``redesignating subsection (b)(1) as subsection (a) and subparagraphs ...`` —
+# the family prefilter is deliberately only a fixed-shape predicate.  The
+# parenthesised child lists are parsed by ``_redesignate_nested_compound`` below
+# so the classifier cannot become replay authority (§1.11) and the regex-safety
+# gate is not asked to reason about a nested list grammar.
+_REDESIGNATE_NESTED_COMPOUND_PREFILTER_RE = compile_classifier_regex(
+    r"\bredesignating\s+[A-Za-z]{1,24}\s+"
+    r"\([0-9A-Za-z]{1,16}\)\([0-9A-Za-z]{1,16}\)\s+as\s+"
+    r"[A-Za-z]{1,24}\s+\([0-9A-Za-z]{1,16}\)\s+and\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_nested_compound",
+)
+_REDESIGNATE_NESTED_SIMPLE_PREFILTER_RE = compile_classifier_regex(
+    r"\bredesignating\s+[A-Za-z]{1,24}\s+"
+    r"\([0-9A-Za-z]{1,16}\)\([0-9A-Za-z]{1,16}\)\s+as\s+"
+    r"[A-Za-z]{1,24}\s+\([0-9A-Za-z]{1,16}\)",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_nested_simple",
+)
+_REDESIGNATE_NESTED_SIMPLE_RE = re.compile(
+    rf"redesignating\s+(?P<outer_kind>{_KIND_WORDS})\s+"
+    r"\((?P<outer_label>[0-9A-Za-z]{1,16})\)"
+    r"\((?P<inner_label>[0-9A-Za-z]{1,16})\)\s+as\s+"
+    rf"(?P<destination_kind>{_KIND_WORDS})\s+"
+    r"\((?P<destination_label>[0-9A-Za-z]{1,16})\)",
+    re.IGNORECASE,
+)
+_REDESIGNATE_NESTED_COMPOUND_HEAD_RE = re.compile(
+    rf"redesignating\s+(?P<outer_kind>{_KIND_WORDS})\s+"
+    r"\((?P<outer_label>[0-9A-Za-z]{1,16})\)"
+    r"\((?P<inner_label>[0-9A-Za-z]{1,16})\)\s+as\s+"
+    rf"(?P<destination_kind>{_KIND_WORDS})\s+"
+    r"\((?P<destination_label>[0-9A-Za-z]{1,16})\)\s+and\s+"
+    rf"(?P<child_kind>{_KIND_WORDS})s?\s+",
+    re.IGNORECASE,
+)
+_REDESIGNATE_NESTED_COMPOUND_PARENT_RE = re.compile(
+    rf"\s+of\s+that\s+(?P<parent_kind>{_KIND_WORDS})\s+as\s+",
+    re.IGNORECASE,
+)
+_REDESIGNATE_NESTED_COMPOUND_DESTINATION_HEAD_RE = re.compile(
+    rf"(?P<child_destination_kind>{_KIND_WORDS})s?\s+",
+    re.IGNORECASE,
+)
+_REDESIGNATE_NESTED_COMPOUND_RESPECTIVELY_RE = re.compile(
+    r"\brespectively\b",
+    re.IGNORECASE,
+)
 _REDESIGNATE_SUCH_PARENT_RE = compile_classifier_regex(
     rf"\s+of\s+such\s+(?P<kind>{_KIND_WORDS})\s+"
     r"\((?P<label>[0-9A-Za-z]+)\)",
@@ -6756,6 +6812,123 @@ def _strip_redesignate_operand_descriptors(raw_text: str) -> str:
     """Remove bounded ``(relating to ...)`` labels from redesignation operands."""
 
     return _REDESIGNATE_OPERAND_DESCRIPTOR_RE.sub(" ", raw_text)
+
+
+def _redesignate_nested_compound(
+    raw_text: str, target: LegalAddress
+) -> tuple[tuple[LegalAddress, LegalAddress], ...] | None:
+    """Parse the witnessed nested two-stage redesignation form.
+
+    The first clause writes a two-level source with one noun (for example,
+    ``subsection (b)(1)``).  Its inner level is *not* inferred from the label:
+    the resolved target must end in the named outer pair followed by the named
+    inner label.  The first migration therefore moves the exact target to the
+    new subsection.  ``that subsection`` then refers to that new destination,
+    so the second-stage source children are rooted there and the same typed
+    migration chain can be projected by replay/timeline consumers.
+
+    Missing target footing, mismatched parent kind, or unequal child lists stays
+    unresolved.  No sibling or parent is admitted by a live-tree search.
+    """
+    normalized = _strip_redesignate_modifiers(raw_text).strip()
+    if len(target.path) < 2:
+        return None
+    compound_prefilter = _REDESIGNATE_NESTED_COMPOUND_PREFILTER_RE.search(normalized)
+    simple_prefilter = _REDESIGNATE_NESTED_SIMPLE_PREFILTER_RE.search(normalized)
+    if compound_prefilter is None and simple_prefilter is not None:
+        simple = _REDESIGNATE_NESTED_SIMPLE_RE.search(normalized)
+        if simple is None:
+            return None
+        trailing = normalized[simple.end() :].strip()
+        if trailing not in {"", ".", ",", ";", "and", ". and", ", and", "; and"}:
+            return None
+        outer_kind = simple.group("outer_kind").casefold()
+        outer_label = simple.group("outer_label")
+        inner_label = simple.group("inner_label")
+        if target.path[-2] != (outer_kind, outer_label):
+            return None
+        if target.path[-1][1] != inner_label:
+            return None
+        destination_kind = simple.group("destination_kind").casefold()
+        destination_label = simple.group("destination_label")
+        destination = LegalAddress(
+            path=target.path[:-2] + ((destination_kind, destination_label),)
+        )
+        return ((target, destination),)
+    if _REDESIGNATE_NESTED_COMPOUND_PREFILTER_RE.search(normalized) is None:
+        return None
+    match = _REDESIGNATE_NESTED_COMPOUND_HEAD_RE.search(normalized)
+    if match is None:
+        return None
+    parent_match = _REDESIGNATE_NESTED_COMPOUND_PARENT_RE.search(
+        normalized,
+        match.end(),
+    )
+    if parent_match is None:
+        return None
+    child_labels = _redesignate_label_list(
+        normalized[match.end() : parent_match.start()]
+    )
+    destination_head = _REDESIGNATE_NESTED_COMPOUND_DESTINATION_HEAD_RE.match(
+        normalized,
+        parent_match.end(),
+    )
+    if destination_head is None:
+        return None
+    respectively_matches = tuple(
+        _REDESIGNATE_NESTED_COMPOUND_RESPECTIVELY_RE.finditer(
+            normalized,
+            destination_head.end(),
+        )
+    )
+    if len(respectively_matches) != 1:
+        return None
+    respectively = respectively_matches[0]
+    destination_labels = _redesignate_label_list(
+        normalized[destination_head.end() : respectively.start()].rstrip(" ,")
+    )
+    trailing = normalized[respectively.end() :].strip()
+    if trailing not in {"", ".", ",", ";", "and", ". and", ", and", "; and"}:
+        return None
+    if child_labels is None or destination_labels is None:
+        return None
+    if len(child_labels) != len(destination_labels):
+        return None
+
+    outer_kind = match.group("outer_kind").casefold()
+    outer_label = match.group("outer_label")
+    inner_label = match.group("inner_label")
+    if target.path[-2] != (outer_kind, outer_label):
+        return None
+    if target.path[-1][1] != inner_label:
+        return None
+
+    destination_kind = match.group("destination_kind").casefold()
+    destination_label = match.group("destination_label")
+    parent_kind = parent_match.group("parent_kind").casefold()
+    if parent_kind != destination_kind:
+        return None
+
+    destination = LegalAddress(
+        path=target.path[:-2] + ((destination_kind, destination_label),)
+    )
+    child_kind = match.group("child_kind").casefold()
+    child_destination_kind = destination_head.group("child_destination_kind").casefold()
+    pairs: list[tuple[LegalAddress, LegalAddress]] = [(target, destination)]
+    for child_label, destination_child_label in zip(
+        child_labels,
+        destination_labels,
+        strict=True,
+    ):
+        source_child = LegalAddress(
+            path=destination.path + ((child_kind, child_label),)
+        )
+        destination_child = LegalAddress(
+            path=destination.path
+            + ((child_destination_kind, destination_child_label),)
+        )
+        pairs.append((source_child, destination_child))
+    return tuple(pairs)
 
 
 def _redesignate_compound_chain(
@@ -9800,11 +9973,20 @@ def _lower_instruction(
             payload_node=payload_node,
             address=address,
         )
+        nested_compound_pairs = _redesignate_nested_compound(
+            raw_text,
+            address,
+        )
         if compound_insert is not None:
             redesignate_text = compound_insert.redesignate_prefix
             compound_cut = False
         else:
             redesignate_text, compound_cut = _extract_redesignate_prefix(raw_text)
+        if nested_compound_pairs is not None:
+            # The nested recognizer owns the complete compound; do not let a
+            # later generic prefix recognizer reinterpret one half of it.
+            redesignate_text = raw_text
+            compound_cut = False
         paired_parent_shape = _redesignate_paired_parent_shape_present(redesignate_text)
         each_parent_shape = _redesignate_each_parent_shape_present(redesignate_text)
         parent_context_shape = paired_parent_shape or each_parent_shape
@@ -9936,7 +10118,31 @@ def _lower_instruction(
                     elif descriptor_pair_list is not None:
                         pair_list = descriptor_pair_list
                         descriptor_used = True
-        if pair is not None:
+        if nested_compound_pairs is not None:
+            # The first RENUMBER establishes the destination parent; the
+            # remaining child RENUMBERs intentionally target that new parent so
+            # replay can project the nested chain in source order.
+            for idx, (from_addr, to_addr) in enumerate(nested_compound_pairs):
+                node_op = LegalOperation(
+                    op_id=f"{instruction_id}#n{idx}",
+                    sequence=sequence,
+                    action=StructuralAction.RENUMBER,
+                    target=from_addr,
+                    destination=to_addr,
+                    source=source,
+                    witness_rule_id=RULE_REDESIGNATE_NESTED_COMPOUND,
+                    provenance_tags=(
+                        "us_amendatory",
+                        f"target_resolution:{resolution_status}",
+                        *_metadata_provenance,
+                    ),
+                )
+                if op is None:
+                    op = node_op
+                else:
+                    extra_ops.append(node_op)
+            witness_rule_id = RULE_REDESIGNATE_NESTED_COMPOUND
+        elif pair is not None:
             from_addr, to_addr = pair
             op = LegalOperation(
                 op_id=instruction_id,

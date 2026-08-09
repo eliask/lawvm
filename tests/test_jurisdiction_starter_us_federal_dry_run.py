@@ -98,6 +98,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID,
     US_DRY_RUN_RESIDUAL_HEADING_NOT_SECTION_REPRESENTABLE_RULE_ID,
     US_DRY_RUN_PRESERVED_RUN_IN_PARENT_MARKER_RULE_ID,
+    US_DRY_RUN_RENUMBER_RUN_IN_MARKER_PROJECTION_RULE_ID,
     US_DRY_RUN_SECTION_RENUMBER_VACATED_DESTINATION_RULE_ID,
     US_DRY_RUN_SECTION_AGREES_RULE_ID,
     US_DRY_RUN_RECOVERED_BARE_LEAF_TARGET_VIA_UNIQUE_SUFFIX_RULE_ID,
@@ -3630,6 +3631,57 @@ def test_real_title11_783_probable_intent_note_is_oracle_suspect() -> None:
     assert finding.operation_ids == (row.op_id,)
     assert "probable intent of Congress" in finding.note_text
     assert "11:783" in report.section_partition().oracle_suspect
+    assert report.effect_execution_authorization is False
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2006, 2008), 11),
+    reason="canonical USC 2006/2008 Title 11 editions not present in the archive",
+)
+def test_real_title11_104_nested_redesignation_materializes_in_agreement() -> None:
+    # Real-corpus witness: PL 110-406 §7 redesignates subsection (b)(1) as
+    # subsection (a), its subparagraphs as paragraphs, and the remaining nested
+    # paragraphs as subsections (b)/(c).  The first move owns a flattened ``(b)(1)``
+    # run-in span, so the materializer must project the typed cross-level marker
+    # move and retain every child migration before comparing with the 2008 oracle.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive,
+            title=11,
+            before_year=2006,
+            after_year=2008,
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=11,
+            before_year=2006,
+            after_year=2008,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["11:104"]
+    assert row.row_status == USDryRunRowStatus.AGREE
+    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert "#n0" in row.op_id and "#n1" in row.op_id and "#n2" in row.op_id
+    assert "11:104" in report.section_partition().agreement
+    assert any(
+        observation.rule_id == US_DRY_RUN_RENUMBER_RUN_IN_MARKER_PROJECTION_RULE_ID
+        and observation.state == "materialized"
+        and observation.to_address.endswith("subsection:a")
+        for observation in report.migration_observations
+    )
+    assert not any(
+        "y69f310a" in refusal.op_id and "104" in refusal.target_address
+        for refusal in report.refusals
+    )
     assert report.effect_execution_authorization is False
 
 

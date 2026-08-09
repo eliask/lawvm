@@ -71,6 +71,7 @@ from lawvm.us_federal.amendatory import (
     RULE_REDESIGNATE_EXPLICIT_PARENT_CONTEXT,
     RULE_REDESIGNATE_OPERAND_DESCRIPTOR,
     RULE_REDESIGNATE_COMPOUND_CHAIN,
+    RULE_REDESIGNATE_NESTED_COMPOUND,
     RULE_REDESIGNATE_INSERT_COMPOUND,
     RULE_REDESIGNATE_PAIRED_PARENT_CONTEXT,
     RULE_REDESIGNATE_EACH_PARENT_CONTEXT,
@@ -6164,6 +6165,118 @@ def test_real_pl116_283_excerpt_lowers_compound_redesignation_chain():
         ),
     ]
     assert all(op.witness_rule_id == RULE_REDESIGNATE_COMPOUND_CHAIN for op in ops)
+
+
+def test_pl110_406_excerpt_lowers_nested_redesignation_compound():
+    # Exact source-language witness from PL 110-406 §7: the first operand is
+    # written as ``subsection (b)(1)`` even though the resolved USC address is
+    # subsection ``(b)`` / paragraph ``(1)``.  The second stage explicitly refers
+    # to the newly named subsection, so its source children are rooted at the
+    # first destination rather than guessed from the before-tree sibling order.
+    body = (
+        '<section identifier="/us/pl/110/406/s7"><num value="7">SEC. 7. </num>'
+        '<chapeau><ref href="/us/usc/t11/s104">Section 104 of title 11, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>—'
+        '</chapeau><paragraph id="/us/pl/110/406/s7/p2"><num value="2">(2) </num>'
+        '<content>by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'subsection (b)(1) as subsection (a) and subparagraphs (A) and (B) of that '
+        'subsection as paragraphs (1) and (2), respectively;</content></paragraph>'
+        '</section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.instruction_status == us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    assert [
+        (str(op.target), str(op.destination)) for op in ops
+    ] == [
+        (
+            "title:11/section:104/subsection:b/paragraph:1",
+            "title:11/section:104/subsection:a",
+        ),
+        (
+            "title:11/section:104/subsection:a/subparagraph:A",
+            "title:11/section:104/subsection:a/paragraph:1",
+        ),
+        (
+            "title:11/section:104/subsection:a/subparagraph:B",
+            "title:11/section:104/subsection:a/paragraph:2",
+        ),
+    ]
+    assert all(op.witness_rule_id == RULE_REDESIGNATE_NESTED_COMPOUND for op in ops)
+
+
+def test_nested_redesignation_compound_requires_exact_inner_target_path():
+    # Unequal child/destination lists are not broadened to a partial mapping.
+    # The nested grammar remains a typed residual instead of silently moving a
+    # sibling paragraph.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<chapeau><ref href="/us/usc/t11/s104/b/2">Section 104 of title 11, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>—'
+        '</chapeau><paragraph id="/us/pl/116/900/s1/p2"><num value="2">(2) </num>'
+        '<content>by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'subsection (b)(1) as subsection (a) and subparagraphs (A) and (B) of that '
+        'subsection as paragraphs (1), respectively;</content></paragraph>'
+        '</section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.operation is None
+    assert instr.instruction_status == us_amendatory.USInstructionStatus.UNSUPPORTED
+
+
+def test_pl110_406_excerpt_lowers_nested_redesignation_single_operands():
+    # The same PL 110-406 chain also carries standalone nested operands.  Their
+    # source labels are two levels deep, while each destination is the enclosing
+    # subsection; both must remain typed RENUMBER operations rather than falling
+    # into the generic unrecognized-redesignation residual.
+    body = (
+        '<section identifier="/us/pl/110/406/s7"><num value="7">SEC. 7. </num>'
+        '<chapeau><ref href="/us/usc/t11/s104">Section 104 of title 11, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>—'
+        '</chapeau><paragraph id="/us/pl/110/406/s7/p3"><num value="3">(3) </num>'
+        '<content>by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'subsection (b)(2) as subsection (b);</content></paragraph>'
+        '<paragraph id="/us/pl/110/406/s7/p4"><num value="4">(4) </num>'
+        '<content>by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'subsection (b)(3) as subsection (c);</content></paragraph>'
+        '</section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body))
+    instructions = {
+        str(instruction.target_address): instruction
+        for instruction in report.instructions
+    }
+    assert set(instructions) == {
+        "title:11/section:104/subsection:b/paragraph:2",
+        "title:11/section:104/subsection:b/paragraph:3",
+    }
+    operations = []
+    for key in sorted(instructions):
+        operation = instructions[key].operation
+        assert operation is not None
+        operations.append(operation)
+    assert [
+        (str(operation.target), str(operation.destination))
+        for operation in operations
+    ] == [
+        (
+            "title:11/section:104/subsection:b/paragraph:2",
+            "title:11/section:104/subsection:b",
+        ),
+        (
+            "title:11/section:104/subsection:b/paragraph:3",
+            "title:11/section:104/subsection:c",
+        ),
+    ]
+    assert all(
+        instruction.instruction_status == us_amendatory.USInstructionStatus.ACCEPTED
+        and instruction.finding is None
+        and instruction.operation is not None
+        and instruction.operation.witness_rule_id == RULE_REDESIGNATE_NESTED_COMPOUND
+        for instruction in instructions.values()
+    )
 
 
 def test_real_pl116_283_excerpt_lowers_pairwise_parent_redesignation():

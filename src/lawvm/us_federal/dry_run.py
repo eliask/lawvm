@@ -521,6 +521,14 @@ US_DRY_RUN_INSERT_AFTER_NODE_BEFORE_UNLABELED_TAIL_RULE_ID = (
 US_DRY_RUN_PRESERVED_RUN_IN_PARENT_MARKER_RULE_ID = (
     "us_dry_run_preserved_run_in_parent_marker"
 )
+# A cross-level RENUMBER may move a source node whose source-tree span owns the
+# complete run-in marker path (``(b)(1)``) to a new destination root
+# (``subsection (a)``).  The section-text projection must rebuild only that
+# source-owned marker run; the typed migration remains the authority and this
+# observation is audit evidence for the surface projection.
+US_DRY_RUN_RENUMBER_RUN_IN_MARKER_PROJECTION_RULE_ID = (
+    "us_dry_run_renumber_run_in_marker_projection"
+)
 
 
 def _norm(text: str) -> str:
@@ -3107,6 +3115,81 @@ def _preserve_marker_label_case(source_label: str, destination_label: str) -> st
     if source_alpha and source_alpha.islower():
         return destination_label.lower()
     return destination_label
+
+
+def _project_renumbered_node_markers(
+    node_text: str,
+    target_segments: tuple[tuple[str, str], ...],
+    destination_segments: tuple[tuple[str, str], ...],
+    from_label: str,
+    to_label: str,
+) -> tuple[str, bool] | None:
+    """Project a typed RENUMBER over the node's owned leading marker span.
+
+    Source-tree splits preserve run-in ancestors in a node span when the
+    publisher flattened the XML (``(b)(1) ...``), while a child node exposed
+    from that span may carry only its own marker (``(A) ...``).  A RENUMBER must
+    therefore rewrite the complete marker run only when the span proves the
+    complete source path; otherwise it rewrites the leaf marker exactly as the
+    historical single-node lane did.  Returning ``True`` identifies the
+    cross-level/full-run projection so the caller can emit its typed audit
+    observation.
+    """
+    if not node_text or not target_segments or not destination_segments:
+        return None
+    run_match = _LEADING_STRUCTURAL_MARKER_RUN_RE.match(node_text)
+    if run_match is None:
+        return None
+    run_text = run_match.group("run")
+    markers = tuple(_STRUCTURAL_MARKER_TOKEN_RE.finditer(run_text))
+    if not markers:
+        return None
+
+    target_depth = len(target_segments)
+    # A full run-in span is admissible only when every source marker agrees with
+    # the typed path.  The path check keeps a prose parenthetical from becoming
+    # a structural marker by coincidence.
+    owns_full_source_path = len(markers) >= target_depth and all(
+        markers[index].group("label").casefold()
+        == target_segments[index][1].casefold()
+        for index in range(target_depth)
+    )
+    if owns_full_source_path:
+        rendered_destination: list[str] = []
+        for index, (_kind, label) in enumerate(destination_segments):
+            style_source = markers[min(index, len(markers) - 1)].group("label")
+            rendered_destination.append(
+                f"({_preserve_marker_label_case(style_source, label)})"
+            )
+        # A source span may carry an immediately nested child marker as part of
+        # the same run (``(b)(1)(A)``).  The child remains inside the moved node;
+        # only the source path itself is replaced.
+        rendered_destination.extend(
+            f"({marker.group('label')})" for marker in markers[target_depth:]
+        )
+        trailing_ws = run_text[len(run_text.rstrip()) :]
+        destination_run = "".join(rendered_destination) + trailing_ws
+        projected = (
+            node_text[: run_match.start("run")]
+            + destination_run
+            + node_text[run_match.end("run") :]
+        )
+        return projected, True
+
+    # Child spans commonly carry only their own leading marker even though the
+    # typed address has an explicit parent.  Preserve the parent outside this
+    # span and replace the one proved leaf marker.
+    leaf_match = markers[0]
+    if leaf_match.group("label").casefold() != from_label.casefold():
+        return None
+    source_label = leaf_match.group("label")
+    replacement = f"({_preserve_marker_label_case(source_label, to_label)})"
+    projected = (
+        node_text[: run_match.start("run")]
+        + replacement
+        + node_text[run_match.start("run") + leaf_match.end() :]
+    )
+    return projected, False
 
 
 def _index_node_text(
@@ -6349,20 +6432,41 @@ def _materialize_one(
                 operation, absent_kind="redesignate-from node", absent_text=f"({from_label})"
             )
         source_label = _leading_structural_marker_label(node_text)
-        if source_label is None or _normalized_label_key(source_label) != _normalized_label_key(
-            from_label
-        ):
-            # The located node does not begin with the expected enumerator: refuse
-            # to relabel rather than rewrite the wrong token.
-            return (
-                "",
-                US_DRY_RUN_RESIDUAL_SUBSECTION_NODE_NOT_LOCATED_RULE_ID,
-                DISPOSITION_LAWVM_WRONG,
-            )
-        lead = f"({source_label})"
-        destination_marker = _preserve_marker_label_case(source_label, to_label)
-        new_node_text = node_text.replace(lead, f"({destination_marker})", 1)
+        projected = _project_renumbered_node_markers(
+            node_text,
+            target_segments,
+            destination_segments,
+            from_label,
+            to_label,
+        )
+        if projected is None:
+            if source_label is None or _normalized_label_key(source_label) != _normalized_label_key(
+                from_label
+            ):
+                # The located node does not begin with the expected enumerator:
+                # refuse to relabel rather than rewrite the wrong token.
+                return (
+                    "",
+                    US_DRY_RUN_RESIDUAL_SUBSECTION_NODE_NOT_LOCATED_RULE_ID,
+                    DISPOSITION_LAWVM_WRONG,
+                )
+            lead = f"({source_label})"
+            destination_marker = _preserve_marker_label_case(source_label, to_label)
+            new_node_text = node_text.replace(lead, f"({destination_marker})", 1)
+            full_run_projection = False
+        else:
+            new_node_text, full_run_projection = projected
         materialized = before_text.replace(node_text, new_node_text, 1)
+        if full_run_projection and migration_observations is not None:
+            migration_observations.append(
+                USDryRunMigrationObservation(
+                    op_id=op_id,
+                    from_address=str(operation.target),
+                    to_address=str(operation.destination),
+                    state="materialized",
+                    rule_id=US_DRY_RUN_RENUMBER_RUN_IN_MARKER_PROJECTION_RULE_ID,
+                )
+            )
         if node_overrides is not None:
             # Keep the live source-tree index in step with the relabelled text.
             # When a later operation names an absent destination, rekey the whole
@@ -6375,6 +6479,11 @@ def _materialize_one(
                 if resolved is not None
                 else (_node_override_key(node_overrides, target_segments) or target_segments)
             )
+            source_subtree_overrides = {
+                key[len(target_index_segments) :]: value
+                for key, value in node_overrides.items()
+                if _subsection_segments_prefix(key, target_index_segments)
+            }
             _refresh_ancestor_overrides(
                 node_overrides,
                 target_index_segments,
@@ -6420,12 +6529,16 @@ def _materialize_one(
                 if _subsection_segments_prefix(key, target_index_segments):
                     del node_overrides[key]
             if rekey_destination and not destination_occupied:
-                _index_node_text(
-                    new_node_text,
-                    destination_segments,
-                    node_overrides,
-                    as_root=True,
-                )
+                # RENUMBER carries a typed source subtree.  Rekey its already
+                # indexed descendants by relative path instead of reparsing the
+                # rendered marker text (which would reinterpret ``(A)`` as a
+                # paragraph when the moved subsection is now rooted at ``(a)``).
+                # This is the representation-regression firewall: the source-tree
+                # nodes own child identity; the section surface is only a witness.
+                node_overrides[destination_segments] = _normalize_text(new_node_text)
+                for relative, value in source_subtree_overrides.items():
+                    if relative:
+                        node_overrides[destination_segments + relative] = value
             if rekey_destination and not destination_occupied:
                 _refresh_sibling_overrides(
                     node_overrides,
