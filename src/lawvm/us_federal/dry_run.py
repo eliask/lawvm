@@ -75,8 +75,13 @@ from lawvm.us_federal.amendatory import (
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
     HEADING_REPLACE_FINDING_RULE_ID,
     HEADING_STRIKE_FINDING_RULE_ID,
+    RULE_INSERT_AFTER,
+    RULE_INSERT_AFTER_QUOTED_CONTENT,
+    RULE_INSERT_BEFORE,
+    RULE_INSERT_BEFORE_QUOTED_CONTENT,
     RULE_INSERT_AFTER_SECTION_HEADING,
     RULE_INSERT_NODE_BEFORE,
+    RULE_INSERT_PUNCT_WORD_ANCHOR,
     RULE_STRIKE_INSERT_TAIL,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
     RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD,
@@ -469,6 +474,16 @@ US_DRY_RUN_RECOVERED_TEXT_ANCHOR_ARTICLE_VARIANT_RULE_ID = (
 )
 US_DRY_RUN_RECOVERED_TEXT_ANCHOR_APOSTROPHE_VARIANT_RULE_ID = (
     "us_dry_run_recovered_text_anchor_apostrophe_variant"
+)
+# A typed insert-after/before operation can be replayed against text that already
+# contains its exact inserted operand.  This occurs when one Public Law creates a
+# section with the final phrase and a later conforming/clerical Public Law repeats
+# the same insertion instruction (PL 112-29 §83 + PL 112-274's §123(a) patch).  The
+# source witness is the typed insert-family rule plus the exact anchor/suffix in the
+# already-resolved target node.  The materializer records a no-op observation rather
+# than duplicating the suffix; this is evidence only and never replay authorization.
+US_DRY_RUN_IDEMPOTENT_TEXT_INSERT_ALREADY_PRESENT_RULE_ID = (
+    "us_dry_run_idempotent_text_insert_already_present"
 )
 # A run-in annual-edition node may carry its ancestor marker in the same source
 # span as the targeted child (``(b)(1) ...``).  A child REPLACE payload repeats
@@ -2080,6 +2095,38 @@ class USDryRunTextAnchorRecovery:
 
 
 @dataclass(frozen=True, slots=True)
+class USDryRunIdempotentTextInsertObservation:
+    """One typed no-op observation for an already-present text insertion.
+
+    This carrier is emitted only when the lowerer has already classified the op as
+    one of the bounded insert-after/before families and the resolved target node
+    contains the exact inserted suffix/prefix at the unique anchor.  It does not
+    broaden target scope or repair arbitrary text; it keeps a source-faithful
+    duplicate instruction visible while preventing a second copy from being
+    composed.
+    """
+
+    op_id: str
+    target_address: str
+    anchor_text: str
+    inserted_text: str
+    direction: str
+    family: str = "idempotent_text_insert"
+    rule_id: str = US_DRY_RUN_IDEMPOTENT_TEXT_INSERT_ALREADY_PRESENT_RULE_ID
+
+    def to_jsonable(self) -> dict[str, Any]:
+        return {
+            "op_id": self.op_id,
+            "rule_id": self.rule_id,
+            "target_address": self.target_address,
+            "anchor_text": self.anchor_text,
+            "inserted_text": self.inserted_text,
+            "direction": self.direction,
+            "family": self.family,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class USDryRunStructuralProjection:
     """One source-owned structural projection observation.
 
@@ -2176,6 +2223,10 @@ class USDryRunReport:
     # source-text variant in the located target node. Non-authoritative; surfaced
     # for audit only.
     text_anchor_recoveries: tuple[USDryRunTextAnchorRecovery, ...] = ()
+    # Typed source-witnessed no-op observations for insert-family operations whose
+    # exact inserted operand is already present at the unique anchor.  This is an
+    # evidence lane only; the dry-run gate remains closed.
+    idempotent_text_insertions: tuple[USDryRunIdempotentTextInsertObservation, ...] = ()
     # Source-owned run-in marker projections used by child structural replaces.
     structural_projections: tuple[USDryRunStructuralProjection, ...] = ()
     # Typed heading-only findings held out by the body-text waist.  These are
@@ -2612,6 +2663,7 @@ class USDryRunReport:
             "target_recovery_count": len(self.target_recoveries),
             "migration_observation_count": len(self.migration_observations),
             "text_anchor_recovery_count": len(self.text_anchor_recoveries),
+            "idempotent_text_insert_count": len(self.idempotent_text_insertions),
             "structural_projection_count": len(self.structural_projections),
             "heading_projection_count": len(self.heading_projections),
             "duplicate_section_witness_count": len(self.duplicate_section_witnesses),
@@ -2654,6 +2706,10 @@ class USDryRunReport:
         ]
         payload["text_anchor_recoveries"] = [
             r.to_jsonable() for r in self.text_anchor_recoveries
+        ]
+        payload["idempotent_text_insertions"] = [
+            observation.to_jsonable()
+            for observation in self.idempotent_text_insertions
         ]
         payload["structural_projections"] = [
             projection.to_jsonable() for projection in self.structural_projections
@@ -3905,6 +3961,100 @@ def _token_count_in_text(text: str, match_text: str) -> int:
     return text.count(match_text)
 
 
+_IDEMPOTENT_TEXT_INSERT_RULES = frozenset(
+    {
+        RULE_INSERT_AFTER,
+        RULE_INSERT_BEFORE,
+        RULE_INSERT_AFTER_QUOTED_CONTENT,
+        RULE_INSERT_BEFORE_QUOTED_CONTENT,
+        RULE_INSERT_PUNCT_WORD_ANCHOR,
+    }
+)
+_IDEMPOTENT_TEXT_INSERT_AFTER_RULES = frozenset(
+    {
+        RULE_INSERT_AFTER,
+        RULE_INSERT_AFTER_QUOTED_CONTENT,
+        RULE_INSERT_PUNCT_WORD_ANCHOR,
+    }
+)
+_IDEMPOTENT_TEXT_INSERT_BEFORE_RULES = frozenset(
+    {
+        RULE_INSERT_BEFORE,
+        RULE_INSERT_BEFORE_QUOTED_CONTENT,
+        RULE_INSERT_PUNCT_WORD_ANCHOR,
+    }
+)
+
+
+def _idempotent_text_insert_observation(
+    operation: LegalOperation,
+    target_text: str,
+) -> USDryRunIdempotentTextInsertObservation | None:
+    """Witness an already-present typed insert without composing it twice.
+
+    The lowerer has already joined the typed anchor and inserted operand into the
+    replacement.  At this seam we only inspect that typed replacement: a unique
+    anchor plus an exact adjacent suffix/prefix is enough to prove that this
+    particular insert has already been applied.  Each-place and terminal selectors
+    stay out of this lane because one adjacent match cannot prove all targeted
+    occurrences are present.
+    """
+    if operation.witness_rule_id not in _IDEMPOTENT_TEXT_INSERT_RULES:
+        return None
+    patch = operation.text_patch
+    if patch is None:
+        return None
+    selector = patch.selector
+    if selector.occurrence == -1 or selector.occurrence_mode == "Last":
+        return None
+    anchor = selector.match_text
+    if _token_count_in_text(target_text, anchor) != 1:
+        return None
+    replacement = patch.replacement if patch.kind is TextPatchKindEnum.REPLACE else ""
+    if not replacement:
+        return None
+
+    if anchor.isalpha():
+        match = _word_boundary_pattern(anchor).search(target_text)
+        if match is None:
+            return None
+        start, end = match.start(), match.end()
+    else:
+        start = target_text.find(anchor)
+        if start < 0:
+            return None
+        end = start + len(anchor)
+
+    witness_rule_id = operation.witness_rule_id
+    if (
+        witness_rule_id in _IDEMPOTENT_TEXT_INSERT_AFTER_RULES
+        and replacement.startswith(anchor)
+    ):
+        inserted = replacement[len(anchor) :]
+        if inserted and target_text.startswith(inserted, end):
+            return USDryRunIdempotentTextInsertObservation(
+                op_id=operation.op_id,
+                target_address=str(operation.target),
+                anchor_text=anchor,
+                inserted_text=inserted,
+                direction="after",
+            )
+    if (
+        witness_rule_id in _IDEMPOTENT_TEXT_INSERT_BEFORE_RULES
+        and replacement.endswith(anchor)
+    ):
+        inserted = replacement[: -len(anchor)]
+        if inserted and target_text.endswith(inserted, 0, start):
+            return USDryRunIdempotentTextInsertObservation(
+                op_id=operation.op_id,
+                target_address=str(operation.target),
+                anchor_text=anchor,
+                inserted_text=inserted,
+                direction="before",
+            )
+    return None
+
+
 def _article_variant_match_anchor(
     *, node_text: str, match_text: str, replacement: str
 ) -> str | None:
@@ -4565,6 +4715,8 @@ def _materialize_one(
     node_overrides: NodeOverrides | None = None,
     recoveries: list[USDryRunTargetRecovery] | None = None,
     text_anchor_recoveries: list[USDryRunTextAnchorRecovery] | None = None,
+    idempotent_text_insertions: list[USDryRunIdempotentTextInsertObservation]
+    | None = None,
     structural_projections: list[USDryRunStructuralProjection] | None = None,
     pending_rekeys: list[_PendingNodeRekey] | None = None,
     migration_observations: list[USDryRunMigrationObservation] | None = None,
@@ -4617,6 +4769,11 @@ def _materialize_one(
     ``structural_projections`` (mutated in place, optional) collects source-owned
     run-in ancestor-marker observations when a child REPLACE payload is projected
     onto a flattened annual-edition span.
+
+    ``idempotent_text_insertions`` (mutated in place, optional) collects typed
+    no-op observations when a bounded insert-family operation's exact operand is
+    already present at its unique target anchor.  This is evidence only; the dry-run
+    remains non-authoritative.
     """
     action = operation.action
     op_id = operation.op_id
@@ -4667,6 +4824,18 @@ def _materialize_one(
                 recoveries=recoveries,
             )
             if node_text is not None:
+                idempotent_insert = _idempotent_text_insert_observation(
+                    operation, node_text
+                )
+                if idempotent_insert is not None:
+                    if idempotent_text_insertions is not None:
+                        idempotent_text_insertions.append(idempotent_insert)
+                    # The typed insert operand is already present in this exact
+                    # source node.  Keep the running section unchanged; returning
+                    # a normal materialization (rather than a refusal) preserves
+                    # the op's accounting while the observation makes the no-op
+                    # explicit and strict-auditable.
+                    return (before_text, "", "")
                 # ``each place`` scopes the complete named subsection subtree,
                 # not only the parent's chapeau.  A flattened annual-edition
                 # payload may expose the first occurrence on the subsection
@@ -4943,6 +5112,13 @@ def _materialize_one(
             return _refuse_absent_text_target(
                 operation, absent_kind="match anchor", absent_text=match_text
             )
+        idempotent_insert = _idempotent_text_insert_observation(
+            operation, before_text
+        )
+        if idempotent_insert is not None:
+            if idempotent_text_insertions is not None:
+                idempotent_text_insertions.append(idempotent_insert)
+            return (before_text, "", "")
         exception_entries = _each_place_exception_entries(operation)
         if exception_entries is not None and count == -1:
             # Container-scope each-place strike fanned onto this section (#220):
@@ -5949,6 +6125,7 @@ def build_us_dry_run(
     target_recoveries: list[USDryRunTargetRecovery] = []
     migration_observations: list[USDryRunMigrationObservation] = []
     text_anchor_recoveries: list[USDryRunTextAnchorRecovery] = []
+    idempotent_text_insertions: list[USDryRunIdempotentTextInsertObservation] = []
     structural_projections: list[USDryRunStructuralProjection] = []
     heading_projections: list[USDryRunHeadingProjection] = []
     claimed_sections: set[str] = set()
@@ -6468,6 +6645,7 @@ def build_us_dry_run(
                 node_overrides=node_overrides,
                 recoveries=target_recoveries,
                 text_anchor_recoveries=text_anchor_recoveries,
+                idempotent_text_insertions=idempotent_text_insertions,
                 structural_projections=structural_projections,
                 pending_rekeys=pending_rekeys,
                 migration_observations=migration_observations,
@@ -7058,6 +7236,7 @@ def build_us_dry_run(
         target_recoveries=tuple(target_recoveries),
         migration_observations=tuple(migration_observations),
         text_anchor_recoveries=tuple(text_anchor_recoveries),
+        idempotent_text_insertions=tuple(idempotent_text_insertions),
         structural_projections=tuple(structural_projections),
         heading_projections=tuple(heading_projections),
         duplicate_section_witnesses=duplicate_section_witnesses,

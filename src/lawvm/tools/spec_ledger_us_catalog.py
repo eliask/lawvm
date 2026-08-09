@@ -275,6 +275,13 @@ _US_RULE_SPECS: Dict[str, str] = {
         "the already-resolved target node, a unique spelling variant may recover the "
         "anchor; multiple candidates remain refused rather than widening the search."
     ),
+    "us_dry_run_idempotent_text_insert_already_present": (
+        "When a typed bounded insert-after/before operation's unique target anchor is "
+        "already immediately followed or preceded by the exact inserted operand, the "
+        "materializer preserves the existing text and emits a typed no-op observation "
+        "instead of duplicating the source-witnessed phrase; each-place and ambiguous "
+        "anchors remain ordinary text patches."
+    ),
     "us_amend_add_at_end": (
         "An 'add at the end' instruction appends the quoted payload (a block or a "
         "string) as a new child at the end of the target section."
@@ -1365,6 +1372,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_target_explicit_subunit_scope": US_CONFIDENCE_CERTAIN,
     "us_amend_plaw_metadata_scope_conflict": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_recovered_text_anchor_apostrophe_variant": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_idempotent_text_insert_already_present": US_CONFIDENCE_HEURISTIC,
     "us_amend_relative_sibling_title_scope": US_CONFIDENCE_HEURISTIC,
     "us_amend_add_at_end": US_CONFIDENCE_HEURISTIC,
     "us_amend_add_at_end_new_sections": US_CONFIDENCE_HEURISTIC,

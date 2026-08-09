@@ -40,6 +40,7 @@ from lawvm.us_federal.amendatory import (
     INSERT_AFTER_HEADING_MISSING_PROOF_FINDING_RULE_ID,
     RULE_INSERT_AFTER_TABLE_OF_SECTIONS,
     RULE_INSERT_AFTER_CONTAINER_HEADING,
+    RULE_INSERT_AFTER,
     RULE_INSERT_AFTER_SECTION_HEADING,
     RULE_INSERT_BEFORE_QUOTED_CONTENT,
     RULE_INSERT_END_PUNCT,
@@ -93,6 +94,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_INTERVENING_SOURCE_CONTAINER_RULE_ID,
     US_DRY_RUN_RECOVERED_TEXT_ANCHOR_APOSTROPHE_VARIANT_RULE_ID,
     US_DRY_RUN_RECOVERED_TEXT_ANCHOR_ARTICLE_VARIANT_RULE_ID,
+    US_DRY_RUN_IDEMPOTENT_TEXT_INSERT_ALREADY_PRESENT_RULE_ID,
     USDryRunConservedAccount,
     USDryRunRefusal,
     USDryRunReport,
@@ -100,6 +102,7 @@ from lawvm.us_federal.dry_run import (
     USDryRunSectionRow,
     USDryRunTargetRecovery,
     USDryRunTextAnchorRecovery,
+    USDryRunIdempotentTextInsertObservation,
     USDryRunWindowError,
     _has_source_truncated_clause_payload,
     _index_node_text,
@@ -913,6 +916,60 @@ def _plaw_bytes_with_target_and_strike(title: int, section: str, struck: str) ->
         '<amendingAction type="insert">inserting</amendingAction> '
         "“<quotedText>X</quotedText>”.</content></section></main></uslm>"
     ).encode("utf-8")
+
+
+def _plaw_bytes_insert_after_already_present() -> bytes:
+    """PL 112-274-shaped typed insert-after witness for §123(a)."""
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<uslm xmlns="http://schemas.gpo.gov/xml/uslm"><meta>'
+        "<congress>112</congress><docNumber>274</docNumber>"
+        "<approvedDate>2013-01-14</approvedDate></meta><main><section><num>1</num>"
+        '<content><ref href="/us/usc/t35/s123/a">Section 123(a) of title 35, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>of this title</quotedText>” after '
+        '“<quotedText>For purposes</quotedText>”.</content></section></main></uslm>'
+    ).encode("utf-8")
+
+
+def _usc_html_for_idempotent_insert() -> bytes:
+    return (
+        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        '<title>U.S.C. Title 35 synthetic idempotent insert</title>'
+        "<!-- AUTHORITIES-USC-TITLE-ENUM:35 -->"
+        "</head><body><div>"
+        "<!-- expcite:TITLE 35-SYNTHETIC!@!CHAPTER 1-PROVISIONS!@!Sec. 123 -->"
+        "<!-- field-start:head --><h3 class=\"section-head\">&sect;123. Micro entity</h3>"
+        "<!-- field-end:head --><!-- field-start:statute -->"
+        '<p class="statutory-body">(a) For purposes of this title, the term means a '
+        "micro entity.</p>"
+        "<!-- field-end:statute --><!-- field-start:sourcecredit -->"
+        '<p class="source-credit">(Pub. L. 112–29, Sept. 16, 2011.)</p>'
+        "<!-- field-end:sourcecredit --></div></body></html>"
+    ).encode("utf-8")
+
+
+def test_idempotent_insert_is_visible_on_the_full_dry_run_path() -> None:
+    """Guard-liveness: the production lower→materialize path emits the witness."""
+    html = _usc_html_for_idempotent_insert()
+    report = build_us_dry_run(
+        before_htm=html,
+        after_htm=html,
+        plaw_blobs={"PL 112-274": _plaw_bytes_insert_after_already_present()},
+        title=35,
+        before_year="2010",
+        after_year="2012",
+    )
+
+    row = {item.section_key: item for item in report.rows}["35:123"]
+    assert row.materialized_text == row.oracle_text
+    assert "of this title of this title" not in row.materialized_text
+    observations = report.idempotent_text_insertions
+    assert len(observations) == 1
+    assert observations[0].op_id
+    assert observations[0].target_address == "title:35/section:123/subsection:a"
+    assert report.to_jsonable()["summary"]["idempotent_text_insert_count"] == 1
 
 
 def test_strike_anchor_absent_from_the_section_is_refused_never_fuzzy_matched() -> None:
@@ -1790,6 +1847,98 @@ def test_build_us_dry_run_default_report_has_no_target_recoveries() -> None:
     assert report.text_anchor_recoveries == ()
     assert report.to_jsonable()["summary"]["text_anchor_recovery_count"] == 0
     assert report.to_jsonable()["text_anchor_recoveries"] == []
+    assert report.idempotent_text_insertions == ()
+    assert report.to_jsonable()["summary"]["idempotent_text_insert_count"] == 0
+    assert report.to_jsonable()["idempotent_text_insertions"] == []
+
+
+def test_idempotent_insert_after_already_present_is_typed_and_non_mutating() -> None:
+    """A typed insert-after must not duplicate a phrase already in its node."""
+    section = synthetic_usc_section(
+        title=35,
+        section="123",
+        text="(a) For purposes of this title, the term means a micro entity.",
+    )
+    op = LegalOperation(
+        op_id="synthetic-idempotent-insert",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(
+                ("title", "35"),
+                ("section", "123"),
+                ("subsection", "a"),
+            )
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="For purposes"),
+            replacement="For purposes of this title",
+        ),
+        witness_rule_id=RULE_INSERT_AFTER,
+    )
+    observations: list[USDryRunIdempotentTextInsertObservation] = []
+
+    outcome = _materialize_one(
+        op,
+        section.statutory_text,
+        before_section=section,
+        idempotent_text_insertions=observations,
+    )
+
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    assert outcome == (section.statutory_text, "", "")
+    assert len(observations) == 1
+    observation = observations[0]
+    assert observation.rule_id == (
+        US_DRY_RUN_IDEMPOTENT_TEXT_INSERT_ALREADY_PRESENT_RULE_ID
+    )
+    assert observation.direction == "after"
+    assert observation.anchor_text == "For purposes"
+    assert observation.inserted_text == " of this title"
+    assert "of this title of this title" not in outcome[0]
+
+
+def test_idempotent_insert_observation_does_not_suppress_missing_insert() -> None:
+    """The same typed insert still lands when its exact suffix is absent."""
+    section = synthetic_usc_section(
+        title=35,
+        section="123",
+        text="(a) For purposes, the term means a micro entity.",
+    )
+    op = LegalOperation(
+        op_id="synthetic-ordinary-insert",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(
+                ("title", "35"),
+                ("section", "123"),
+                ("subsection", "a"),
+            )
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="For purposes"),
+            replacement="For purposes of this title",
+        ),
+        witness_rule_id=RULE_INSERT_AFTER,
+    )
+    observations: list[USDryRunIdempotentTextInsertObservation] = []
+
+    outcome = _materialize_one(
+        op,
+        section.statutory_text,
+        before_section=section,
+        idempotent_text_insertions=observations,
+    )
+
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert materialized == "(a) For purposes of this title, the term means a micro entity."
+    assert observations == []
 
 
 def test_build_us_dry_run_carries_same_moment_findings_through_the_report(
@@ -2926,6 +3075,45 @@ def test_real_title10_526_strike_is_node_scoped_and_source_typo_fix_replays() ->
     assert row.disposition == ""
     assert "shall not apply to the number of" in row.oracle_text
     assert "shall not apply to the number of" in row.materialized_text
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2010, 2012), 35),
+    reason="USC 2010/2012 Title 35 editions not present in the canonical archive",
+)
+def test_real_title35_section123_does_not_duplicate_already_present_insert() -> None:
+    """PL 112-29's new §123 plus PL 112-274's clerical insert compose once."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=35, before_year=2010, after_year=2012
+        )
+        assert locators
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=35,
+            before_year=2010,
+            after_year=2012,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["35:123"]
+    assert row.disposition != DISPOSITION_LAWVM_WRONG
+    assert "For purposes of this title of this title" not in row.materialized_text
+    matching = [
+        observation
+        for observation in report.idempotent_text_insertions
+        if observation.target_address == "title:35/section:123/subsection:a"
+        and observation.anchor_text == "For purposes"
+        and observation.inserted_text == " of this title"
+    ]
+    assert len(matching) == 1
 
 
 @pytest.mark.skipif(
