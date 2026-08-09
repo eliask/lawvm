@@ -459,6 +459,36 @@ class TestWaveN3dCoWChainPreservesWarmEIDIndex:
             ("paragraph", "2"),
         )
 
+    def test_indexed_integer_path_preserves_duplicate_label_identity(self) -> None:
+        """The semantic path guide must not collapse duplicate labels.
+
+        UK recovery trees can carry repeated labels under one container.  The
+        indexed fast path is only a guide in that shape; it must branch over
+        matching children and return the exact node identity that the original
+        exhaustive walk would have found.
+        """
+        first = IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="first duplicate",
+        )
+        second = IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="second duplicate",
+        )
+        statute = IRStatute(
+            statute_id="ukpga/2000/1",
+            title="Duplicate labels",
+            body=IRNode(kind=IRNodeKind.BODY, children=(first, second)),
+            supplements=(),
+        )
+        executor = UKReplayExecutor(statute)
+        executor._ensure_node_tree_path_index()
+
+        assert executor._find_path_to_node(executor.statute.body, first) == (0,)
+        assert executor._find_path_to_node(executor.statute.body, second) == (1,)
+
     def test_post_insert_lookups_stay_warm_without_full_rebuild(
         self,
         monkeypatch: pytest.MonkeyPatch,

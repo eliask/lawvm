@@ -947,6 +947,19 @@ class UKReplayStateMixin:
         target_node: IRNode,
         path: tuple[int, ...] = (),
     ) -> Optional[tuple[int, ...]]:
+        # CoW fallback callers often need the physical integer path for a node
+        # whose eId is absent.  When the semantic path index is already warm,
+        # use its identity-checked path as a bounded guide instead of walking
+        # the entire tree for every fallback.  The semantic path is only a
+        # search guide: duplicate labels remain possible, so branch over all
+        # matching children and require the exact target identity at the leaf.
+        # If the index is cold/stale or a shape mismatch is observed, retain the
+        # original exhaustive DFS below; this optimization never broadens a
+        # target or changes the returned path.
+        if not path:
+            indexed = self._indexed_integer_path_for_node(root, target_node)
+            if indexed is not None:
+                return indexed
         if root is target_node:
             return path
         for i, child in enumerate(root.children):
@@ -959,6 +972,61 @@ class UKReplayStateMixin:
             if found is not None:
                 return found
         return None
+
+    def _indexed_integer_path_for_node(
+        self,
+        root: IRNode,
+        target_node: IRNode,
+    ) -> tuple[int, ...] | None:
+        """Resolve ``target_node`` through the warm semantic path index.
+
+        ``_node_tree_path_index`` stores stable kind/label paths rather than
+        positional identity.  Convert that path to integer child indexes only
+        after checking both indexed node identities and the requested root's
+        prefix.  Equal labels are handled by a small guided DFS and the exact
+        node identity is checked at the end, preserving duplicate-label
+        semantics and making the fast path observationally equivalent to
+        ``_find_path_to_node``.
+        """
+        if self._node_tree_path_index is None:
+            return None
+        root_entry = self._node_tree_path_index.get(id(root))
+        target_entry = self._node_tree_path_index.get(id(target_node))
+        if (
+            root_entry is None
+            or root_entry[0] is not root
+            or target_entry is None
+            or target_entry[0] is not target_node
+        ):
+            return None
+        root_path = root_entry[1]
+        target_path = target_entry[1]
+        if len(target_path) < len(root_path) or target_path[: len(root_path)] != root_path:
+            return None
+        suffix = target_path[len(root_path) :]
+        if not suffix:
+            return () if root is target_node else None
+
+        def _walk(
+            current: IRNode,
+            depth: int,
+            integer_path: tuple[int, ...],
+        ) -> tuple[int, ...] | None:
+            if depth == len(suffix):
+                return integer_path if current is target_node else None
+            wanted_kind, wanted_label = suffix[depth]
+            for index, child in enumerate(current.children):
+                if (
+                    _kind_str(child.kind) != wanted_kind
+                    or (child.label or "") != wanted_label
+                ):
+                    continue
+                found = _walk(child, depth + 1, integer_path + (index,))
+                if found is not None:
+                    return found
+            return None
+
+        return _walk(root, 0, ())
 
     def _replace_descendant_at_path(
         self,
