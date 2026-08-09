@@ -88,6 +88,7 @@ from lawvm.core.apply_seam import (
     MaterializeResult,
     OpAcceptance,
     apply_op,
+    default_phase_local_admission,
 )
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.occupancy import OccupancyClass
@@ -10093,6 +10094,8 @@ def apply_ee_ops(
         occupancy_mode="block",
         authorization_resolver=_ee_execution_authorization,
         provenance_resolver=_ee_op_provenance_acceptance,
+        phase_local_admission_validator=default_phase_local_admission,
+        phase_local_admission_mode="observe",
         recovery_allowance_validator=_ee_recovery_allowance_validator,
     )
 

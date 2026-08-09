@@ -51,6 +51,7 @@ from lawvm.core.apply_seam import (
     AppliedOp,
     MaterializeResult,
     apply_op,
+    default_phase_local_admission,
 )
 from lawvm.core.char_span_metric import (
     CHAR_SPAN_METRIC,
@@ -350,6 +351,8 @@ def us_apply_profile(
         # vocabulary, not a derivation-confidence binary), so a provenance
         # resolver would fabricate a verdict — left at the default no-op.
         authorization_resolver=_us_execution_authorization,
+        phase_local_admission_validator=default_phase_local_admission,
+        phase_local_admission_mode="observe",
     )
 
 

@@ -25,6 +25,7 @@ byte-identical. EU is NOT flipped to block on the gate.
 """
 from __future__ import annotations
 
+from lawvm.core import tree_ops
 from lawvm.core.apply_seam import (
     REPLAY_AUTHORIZATION_PROOF_OBSERVED_FINDING_CODE,
     ApplyProfile,
@@ -86,15 +87,19 @@ def _replace_op(
 def _eu_profile() -> ApplyProfile[IRNode]:
     """Re-derive EU's production profile fields (the EV-05 resolver + modes).
 
-    The materializer here is a trivial LAND that returns a DISTINCT body object so
-    the seam sees a landed write (``landed = applied and new_state is not
-    base_state``) and runs the EV-05 gate. The gate depends only on
-    ``authorization_resolver``; the body content is irrelevant to it.
+    The materializer here performs a real typed section replacement so the seam
+    sees a landed write and runs the EV-05 gate. The gate depends only on
+    ``authorization_resolver``; the replacement is the smallest honest witness
+    for a state-mutating apply.
     """
-    from dataclasses import replace as dc_replace
-
     def _land(before: IRNode, op: LegalOperation) -> MaterializeResult[IRNode]:
-        return MaterializeResult(new_state=dc_replace(before), applied=True)
+        path = tree_ops.find(before, "section", op.target.leaf_label() or "")
+        assert path is not None
+        assert op.payload is not None
+        return MaterializeResult(
+            new_state=tree_ops.replace_at(before, path, op.payload),
+            applied=True,
+        )
 
     return ApplyProfile(
         jurisdiction="eu",

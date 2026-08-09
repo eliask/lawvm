@@ -14,6 +14,7 @@ from lawvm.core.apply_seam import (
     ApplyProfile,
     MaterializeResult,
     apply_op,
+    default_phase_local_admission,
 )
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.diagnostic_records import diagnostic_detail
@@ -903,6 +904,8 @@ def apply_eu_ops(
         renumber_migration_rule_ids=("eu_renumber_relabel",),
         receipt_helper_prefix="apply_eu_ops",
         authorization_resolver=_eu_execution_authorization,
+        phase_local_admission_validator=default_phase_local_admission,
+        phase_local_admission_mode="observe",
     )
 
     # ── Seam loop (design §3.1): apply each op through the unified per-op

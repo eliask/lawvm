@@ -1,4 +1,4 @@
-> **Status (2026-08-09):** Current. Kind: Normative draft (the semantic apply waist; vertical slice landed for chapter/part INSERT + FI typed relabel). The FI resolved-op audit and universal receipt-totality gate now reject unproved writes. The core seam now exposes an exact-subject/exact-state phase-local admission contract; existing profiles remain explicitly staged until they wire a validator and select block mode. OccupancyTransitionPolicy §6 remains un-unified vs canonical_intent.OccupancyPolicy, and receipt persistence/exporter consumption remains open. No stale PEG3/§1.13 refs.
+> **Status (2026-08-09):** Current. Kind: Normative draft (the semantic apply waist; vertical slice landed for chapter/part INSERT + FI typed relabel). The FI resolved-op audit and universal receipt-totality gate now reject unproved writes. The core seam exposes an exact-subject/exact-state phase-local admission contract, and all six ApplyProfile tree/char-span frontends wire the core validator in observe mode; per-frontend block promotion remains a measured next step. `core.occupancy.OccupancyPolicy` is now the single policy type re-exported by canonical intent; jurisdiction-local occupancy enforcement and receipt persistence/exporter consumption remain open. No stale PEG3/§1.13 refs.
 
 ---
 title: LawVM Apply Resolution and Receipt Contract — the Semantic Apply Waist
@@ -8,10 +8,10 @@ status: normative draft; vertical slice landed for the chapter/part INSERT
   (§5) is mandatory and blocking on the FI resolved-op lane. WriteReceipt has a
   strict core projection into CertifiedTreeTransition certified-core rows (§9);
   the universal apply seam blocks receipt-totality violations by default and
-  provides a bound phase-local admission validator (profiles must opt into its
-  blocking disposition after owning the validator).
-  Receipt persistence/exporter consumption and occupancy-policy vocabulary
-  unification (§6) remain future work.
+  provides a bound phase-local admission validator (all current ApplyProfile
+  frontends wire it in observe mode; each blocking promotion still requires a
+  measured clean lane). Receipt persistence/exporter consumption and uniform
+  jurisdictional occupancy enforcement (§6) remain future work.
 ---
 
 # Apply Resolution and Receipt Contract

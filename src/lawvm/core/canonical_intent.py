@@ -44,12 +44,10 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import FrozenSet, Literal, Optional, Protocol, Union
-
-import icontract
+from typing import Literal, Optional, Protocol, Union
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
-from lawvm.core.occupancy import OccupancyClass
+from lawvm.core.occupancy import OccupancyPolicy
 from lawvm.core.semantic_types import FacetKind, StructuralAction
 from lawvm.core.stage_result import Residual, StageResult
 
@@ -139,94 +137,6 @@ class _TextPatchLike(Protocol):
     selector: _TextSelector
     replacement: str | None
 
-
-# ---------------------------------------------------------------------------
-# Axis 3 — OccupancyPolicy (richer than OccupancyClass alone)
-# ---------------------------------------------------------------------------
-
-@icontract.invariant(
-    lambda self: self.primary_expected_from <= self.allowed_from,
-    "primary_expected_from must be a subset of allowed_from",
-)
-@dataclass(frozen=True)
-class OccupancyPolicy:
-    """Typed occupancy contract for a single legal operation.
-
-    Describes what apply must check and enforce around slot occupancy:
-
-    primary_expected_from
-        The occupancy classes that the caller considers the "normal" case.
-        If the actual slot occupancy is in this set, apply proceeds without
-        any fallback.
-
-    allowed_from
-        The full set of occupancy classes from which the operation is
-        permitted to proceed.  Must be a superset of primary_expected_from.
-        Any actual occupancy outside this set is a hard conflict — apply
-        must surface a FailedOp rather than silently proceeding.
-
-    result
-        The occupancy class of the slot after the operation completes
-        successfully.
-    """
-    primary_expected_from: FrozenSet[OccupancyClass]
-    allowed_from: FrozenSet[OccupancyClass]
-    result: OccupancyClass
-
-    # ------------------------------------------------------------------
-    # Convenience constructors
-    # ------------------------------------------------------------------
-
-    @staticmethod
-    def fresh_insert() -> OccupancyPolicy:
-        """New node inserted into a slot that has never existed."""
-        return OccupancyPolicy(
-            primary_expected_from=frozenset({OccupancyClass.ABSENT}),
-            allowed_from=frozenset({OccupancyClass.ABSENT}),
-            result=OccupancyClass.SUBSTANTIVE,
-        )
-
-    @staticmethod
-    def reenact_insert() -> OccupancyPolicy:
-        """Reinstatement of a previously repealed (tombstone) node.
-
-        The primary expectation is a tombstone, but scaffold and absent are
-        also permitted to accommodate slightly imprecise source XML.
-        """
-        return OccupancyPolicy(
-            primary_expected_from=frozenset({OccupancyClass.TOMBSTONE}),
-            allowed_from=frozenset({
-                OccupancyClass.ABSENT,
-                OccupancyClass.TOMBSTONE,
-                OccupancyClass.SCAFFOLD,
-            }),
-            result=OccupancyClass.SUBSTANTIVE,
-        )
-
-    @staticmethod
-    def same_slot_replace() -> OccupancyPolicy:
-        """Ordinary content update of a live node."""
-        return OccupancyPolicy(
-            primary_expected_from=frozenset({OccupancyClass.SUBSTANTIVE}),
-            allowed_from=frozenset({OccupancyClass.SUBSTANTIVE}),
-            result=OccupancyClass.SUBSTANTIVE,
-        )
-
-    @staticmethod
-    def repeal_to_tombstone() -> OccupancyPolicy:
-        """Repeal with placeholder: slot becomes a tombstone.
-
-        Allows repealing a node that is already a tombstone (idempotent repeal
-        of a previously repealed provision).
-        """
-        return OccupancyPolicy(
-            primary_expected_from=frozenset({OccupancyClass.SUBSTANTIVE}),
-            allowed_from=frozenset({
-                OccupancyClass.SUBSTANTIVE,
-                OccupancyClass.TOMBSTONE,
-            }),
-            result=OccupancyClass.TOMBSTONE,
-        )
 
 # ---------------------------------------------------------------------------
 # Axis 3 — ExecutionContract

@@ -48,6 +48,7 @@ from lawvm.core.apply_seam import (
     MaterializeResult,
     OpAcceptance,
     apply_op,
+    default_phase_local_admission,
 )
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.mutation_boundary import (
@@ -4712,6 +4713,8 @@ def apply_no_ops(
         renumber_migration_rule_ids=("no_section_renumber_relabel",),
         authorization_resolver=_no_execution_authorization,
         provenance_resolver=_no_op_provenance_acceptance,
+        phase_local_admission_validator=default_phase_local_admission,
+        phase_local_admission_mode="observe",
         recovery_allowance_validator=_no_recovery_allowance_validator,
     )
 

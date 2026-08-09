@@ -65,6 +65,7 @@ from lawvm.core.apply_seam import (
     AppliedOp,
     MaterializeResult,
     apply_op,
+    default_phase_local_admission,
 )
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.op_ordering import OrderingProfile, order_ops
@@ -4740,6 +4741,8 @@ def apply_se_ops(
         renumber_migration_rule_ids=("se_renumber_relabel",),
         receipt_helper_prefix="apply_se_ops",
         authorization_resolver=_se_execution_authorization,
+        phase_local_admission_validator=default_phase_local_admission,
+        phase_local_admission_mode="observe",
     )
 
     # ── Seam loop (design §3.1): order_ops already ran; apply each op through

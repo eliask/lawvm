@@ -15,6 +15,7 @@ from lawvm.core.apply_seam import (
     ApplyProfile,
     IR_STATUTE_PATH_METRIC,
     MaterializeResult,
+    default_phase_local_admission,
 )
 from lawvm.core.apply_seam import (
     apply_op as core_apply_op,
@@ -1176,6 +1177,8 @@ class UKReplayExecutor(
             renumber_migration_rule_ids=(UK_SECTION_RENUMBER_RELABEL_RULE_ID,),
             receipt_helper_prefix="UKReplayExecutor.apply_op",
             authorization_resolver=_uk_execution_authorization,
+            phase_local_admission_validator=default_phase_local_admission,
+            phase_local_admission_mode="observe",
             recovery_allowance_validator=_uk_recovery_allowance_validator,
         )
 

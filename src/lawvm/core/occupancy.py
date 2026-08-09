@@ -9,27 +9,25 @@ promotion runner emits an evidence-only pre-apply check after the
 frontend-local policy owner has classified named exceptions. None of these
 uses makes this table replay authority by itself.
 
-So this module sits between "type definitions that a future execution
-layer could consume" and "observational telemetry for the layer that
-does exist." It is **not** currently the replay constitution; it is a
-typed vocabulary waiting for a consumer that enforces it.
+So this module owns the shared operation-level occupancy policy and replay
+transition table. The policy is still evidence/contract data rather than a
+portable replay permit: a frontend must bind it to its exact operation and
+state before an apply decision can consume it.
 
 Current consumers:
 - `src/lawvm/finland/apply_policy.py` — observational-only
-- `src/lawvm/core/canonical_intent.py` — defines a richer
-  `OccupancyPolicy` contract (with `primary_expected_from`,
-  `allowed_from`, `result`)
+- `src/lawvm/core/canonical_intent.py` — re-exports the canonical
+  `OccupancyPolicy` contract (with `primary_expected_from`, `allowed_from`,
+  `result`) for typed execution intents
 
 Other frontends (Estonia, UK) carry their own tombstone / repeal
 handling independently of this module. Norway and Sweden do not model
 slot occupancy at all.
 
-Promotion to a true enforcement surface would mean: (a) every frontend
-threads its replay through an occupancy-aware gate that can reject
-invalid transitions, (b) the two-layer split between this module and
-`canonical_intent.OccupancyPolicy` gets consolidated, and (c) the
-cross-jurisdiction tombstone semantics are harmonized. None of those
-are blockers for the current Finland frontend, and none are scheduled.
+Promotion to a uniform enforcement surface still requires each frontend to
+thread its replay through an occupancy-aware gate and to keep jurisdiction-local
+tombstone exceptions explicit. The former two-type split is closed: canonical
+intent and replay now share this module's policy class.
 
 See `notes/OCCUPANCY_RESOLUTION_2026-04-15.md` for the investigation
 that produced this downgrade.
@@ -47,7 +45,9 @@ from typing_extensions import override
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional, Tuple
+from typing import FrozenSet, Optional, Tuple
+
+import icontract
 
 
 class OccupancyAction(Enum):
@@ -120,6 +120,75 @@ class OccupancyTransition:
     from_state: OccupancyClass
     to_state: OccupancyClass
     action: OccupancyAction
+
+
+# This is the canonical operation-level occupancy contract.  It lives beside
+# ``VALID_TRANSITIONS`` so the transition vocabulary and the richer
+# expected/allowed/result policy cannot silently fork in another module.
+@icontract.invariant(
+    lambda self: self.primary_expected_from <= self.allowed_from,
+    "primary_expected_from must be a subset of allowed_from",
+)
+@dataclass(frozen=True)
+class OccupancyPolicy:
+    """Typed occupancy contract for one legal operation.
+
+    ``primary_expected_from`` names the normal source occupancy;
+    ``allowed_from`` names explicitly permitted alternatives; ``result`` is
+    the resulting occupancy.  The class is defined in this module because it
+    is the shared vocabulary owner for both canonical intent and replay
+    transition validation.  Jurisdiction-local exceptions may still classify
+    a transition before this policy is consumed, but they must not invent a
+    second policy type.
+    """
+
+    primary_expected_from: FrozenSet["OccupancyClass"]
+    allowed_from: FrozenSet["OccupancyClass"]
+    result: "OccupancyClass"
+
+    @staticmethod
+    def fresh_insert() -> "OccupancyPolicy":
+        """New content in a slot that has never existed."""
+        return OccupancyPolicy(
+            primary_expected_from=frozenset({OccupancyClass.ABSENT}),
+            allowed_from=frozenset({OccupancyClass.ABSENT}),
+            result=OccupancyClass.SUBSTANTIVE,
+        )
+
+    @staticmethod
+    def reenact_insert() -> "OccupancyPolicy":
+        """Reinstatement of a repealed slot (or cleanup of a scaffold)."""
+        return OccupancyPolicy(
+            primary_expected_from=frozenset({OccupancyClass.TOMBSTONE}),
+            allowed_from=frozenset(
+                {
+                    OccupancyClass.ABSENT,
+                    OccupancyClass.TOMBSTONE,
+                    OccupancyClass.SCAFFOLD,
+                }
+            ),
+            result=OccupancyClass.SUBSTANTIVE,
+        )
+
+    @staticmethod
+    def same_slot_replace() -> "OccupancyPolicy":
+        """Ordinary content update of a live node."""
+        return OccupancyPolicy(
+            primary_expected_from=frozenset({OccupancyClass.SUBSTANTIVE}),
+            allowed_from=frozenset({OccupancyClass.SUBSTANTIVE}),
+            result=OccupancyClass.SUBSTANTIVE,
+        )
+
+    @staticmethod
+    def repeal_to_tombstone() -> "OccupancyPolicy":
+        """Repeal a live slot, retaining an addressable tombstone."""
+        return OccupancyPolicy(
+            primary_expected_from=frozenset({OccupancyClass.SUBSTANTIVE}),
+            allowed_from=frozenset(
+                {OccupancyClass.SUBSTANTIVE, OccupancyClass.TOMBSTONE}
+            ),
+            result=OccupancyClass.TOMBSTONE,
+        )
 
 
 # Valid transitions: (action, from_occupancy) -> to_occupancy

@@ -16,11 +16,33 @@ from lawvm.core.occupancy import (
     InvalidOccupancyTransition,
     OccupancyAction,
     OccupancyClass,
+    OccupancyPolicy as CanonicalOccupancyPolicy,
     SlotIdentity,
     SlotState,
     VALID_TRANSITIONS,
     validate_transition,
 )
+
+
+def test_canonical_intent_reexports_the_single_occupancy_policy_owner() -> None:
+    """The intent contract and replay table use one policy class identity."""
+    from lawvm.core.canonical_intent import OccupancyPolicy
+
+    assert OccupancyPolicy is CanonicalOccupancyPolicy
+
+
+def test_policy_constructors_match_shared_transition_table() -> None:
+    """Built-in policies admit exactly the shared valid transition rows."""
+    policies = (
+        (OccupancyAction.INSERT, CanonicalOccupancyPolicy.fresh_insert()),
+        (OccupancyAction.INSERT, CanonicalOccupancyPolicy.reenact_insert()),
+        (OccupancyAction.REPLACE, CanonicalOccupancyPolicy.same_slot_replace()),
+        (OccupancyAction.REPEAL, CanonicalOccupancyPolicy.repeal_to_tombstone()),
+    )
+    for action, policy in policies:
+        assert policy.primary_expected_from <= policy.allowed_from
+        for current in policy.allowed_from:
+            assert VALID_TRANSITIONS[(action, current)] is policy.result
 
 
 # ---------------------------------------------------------------------------

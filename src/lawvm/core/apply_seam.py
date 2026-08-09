@@ -127,6 +127,8 @@ __all__ = [
     "PhaseLocalAdmissionDecision",
     "PhaseLocalAdmissionValidator",
     "no_phase_local_admission",
+    "default_phase_local_admission",
+    "DEFAULT_PHASE_LOCAL_ADMISSION_RULE_ID",
     "PHASE_LOCAL_ADMISSION_OBSERVED_FINDING_CODE",
     "PHASE_LOCAL_ADMISSION_REQUIRED_FINDING_CODE",
     "OccupancyResolver",
@@ -410,6 +412,9 @@ PHASE_LOCAL_ADMISSION_OBSERVED_FINDING_CODE = (
 PHASE_LOCAL_ADMISSION_REQUIRED_FINDING_CODE = (
     "APPLY.PHASE_LOCAL_ADMISSION_REQUIRED"
 )
+DEFAULT_PHASE_LOCAL_ADMISSION_RULE_ID = (
+    "core.apply.phase_local_admission.exact_subject_state.v1"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -466,6 +471,67 @@ def no_phase_local_admission(
 ) -> Optional[PhaseLocalAdmissionDecision[State]]:
     """Honest compatibility default: no exact-state admission owner is wired."""
     return None
+
+
+def default_phase_local_admission(
+    request: PhaseLocalAdmissionRequest[State],
+) -> Optional[PhaseLocalAdmissionDecision[State]]:
+    """Validate the core exact-subject/exact-state admission contract.
+
+    The validator is jurisdiction-neutral and deliberately narrow.  It does
+    not mint or interpret authority: the frontend supplies a non-granting
+    ``ExecutionAuthorization`` assessment, while the seam supplies the exact
+    operation, before/candidate state pair, and independently computed
+    mutation-boundary proof.  Admission requires all three typed witnesses:
+
+    * the candidate is a distinct state for an exact ``LegalOperation``;
+    * the authorization assessment is positive (evidence only, never a permit);
+    * the boundary proof is present and proves containment.
+
+    A failed condition is returned as a typed negative decision with each
+    missing proof named, so ``observe`` and ``block`` modes share one proof
+    obligation and cannot turn an unchecked condition into a pass.
+    """
+    required: list[str] = []
+    if type(request.op) is not LegalOperation:
+        required.append("typed_legal_operation")
+    if request.candidate_state is request.before_state:
+        required.append("candidate_state_distinct_from_before_state")
+    if not _is_positive_execution_assessment(request.authorization_assessment):
+        required.append("execution_authorization_assessment")
+    if request.mutation_boundary_status != "proved":
+        required.append("mutation_boundary_proof")
+    proof = request.mutation_boundary_proof
+    if isinstance(proof, PerOpMutationBoundaryAudit):
+        if not proof.within_boundary:
+            required.append("mutation_boundary_containment")
+    elif isinstance(proof, CharSpanBoundaryVerdict):
+        if not proof.within_boundary:
+            required.append("mutation_boundary_containment")
+    else:
+        required.append("mutation_boundary_proof")
+
+    if required:
+        return PhaseLocalAdmissionDecision(
+            request=request,
+            admitted=False,
+            rule_id=DEFAULT_PHASE_LOCAL_ADMISSION_RULE_ID,
+            reason_code="phase_local_admission_proofs_missing",
+            required_proofs=tuple(dict.fromkeys(required)),
+        )
+    return PhaseLocalAdmissionDecision(
+        request=request,
+        admitted=True,
+        rule_id=DEFAULT_PHASE_LOCAL_ADMISSION_RULE_ID,
+        reason_code="phase_local_admission_proofs_verified",
+        required_proofs=(
+            "typed_legal_operation",
+            "candidate_state_distinct_from_before_state",
+            "execution_authorization_assessment",
+            "mutation_boundary_proof",
+            "mutation_boundary_containment",
+        ),
+    )
 
 
 class RecoveryAllowanceValidator(Protocol[ValidatorState]):

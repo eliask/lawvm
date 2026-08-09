@@ -14,6 +14,7 @@ from lawvm.core.apply_seam import (
     PhaseLocalAdmissionDecision,
     PhaseLocalAdmissionRequest,
     apply_op,
+    default_phase_local_admission,
     no_phase_local_admission,
 )
 from lawvm.core.execution_authorization import ExecutionAuthorization
@@ -222,3 +223,49 @@ def test_stale_decision_is_rejected_even_when_marked_admitted() -> None:
         required[0].detail["reason_code"]
         == "phase_local_decision_not_bound_to_exact_request"
     )
+
+
+def test_default_validator_admits_only_with_positive_assessment_and_boundary_proof() -> None:
+    applied = apply_op(
+        _body(),
+        _op(),
+        provenance=None,
+        profile=_profile(
+            mode="block",
+            validator=default_phase_local_admission,
+        ),
+        source_statute="2099/1",
+    )
+
+    assert applied.applied
+    assert applied.invariant_account.phase_local_admission_status == "admitted"
+    assert applied.invariant_account.phase_local_admission_rule_id == (
+        "core.apply.phase_local_admission.exact_subject_state.v1"
+    )
+
+
+def test_default_validator_blocks_unknown_execution_assessment() -> None:
+    before = _body()
+    profile = ApplyProfile(
+        jurisdiction="admission-test",
+        materializer=_materializer,
+        boundary_mode="off",
+        emit_receipts=False,
+        emit_coverage=False,
+        phase_local_admission_mode="block",
+        phase_local_admission_validator=default_phase_local_admission,
+    )
+    applied = apply_op(
+        before,
+        _op(),
+        provenance=None,
+        profile=profile,
+        source_statute="2099/1",
+    )
+
+    assert not applied.applied
+    assert applied.new_state is before
+    assert applied.invariant_account.phase_local_admission_status == "rejected"
+    required = _findings(applied, PHASE_LOCAL_ADMISSION_REQUIRED_FINDING_CODE)
+    assert required
+    assert "execution_authorization_assessment" in required[0].detail["required_proofs"]
