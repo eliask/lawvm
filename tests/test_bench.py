@@ -499,6 +499,37 @@ def test_is_wording_whitespace_only_diff_rejects_quote_char_difference() -> None
     assert bench._is_wording_whitespace_only_diff(sd, events) is False
 
 
+def test_is_linebreak_hyphenation_only_diff_detects_wrapped_heading() -> None:
+    sd = {"structural": 0, "label": 0, "text": 1}
+    events = [
+        {
+            "kind": "heading_text_changed",
+            "left_text": "Tjänste- förhållande",
+            "right_text": "Tjänsteförhållande",
+        }
+    ]
+    assert bench._is_linebreak_hyphenation_only_diff(sd, events) is True
+
+
+def test_is_linebreak_hyphenation_only_diff_keeps_real_word_change() -> None:
+    sd = {"structural": 0, "label": 0, "text": 1}
+    events = [
+        {
+            "kind": "wording_text_changed",
+            "left_text": "EU-lagstiftning",
+            "right_text": "nationell lagstiftning",
+        }
+    ]
+    assert bench._is_linebreak_hyphenation_only_diff(sd, events) is False
+
+
+def test_section_diff_exact_text_relayout_is_comparison_neutral() -> None:
+    assert bench._section_diff_is_bench_neutralized(
+        {"structural": 2, "label": 0, "exact_text_relayout": True},
+        [{"kind": "unit_missing_left", "unit_kind": "subsection"}],
+    ) is True
+
+
 def test_clean_strips_generic_temporary_residue_without_valiaikaisesti() -> None:
     replay = "3 b §"
     oracle = "3 b § 3 b § oli voimassa 1.10.2021–30.4.2022 L:lla 18.6.2021/540."

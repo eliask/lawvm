@@ -605,7 +605,18 @@ def prepare_replay_plan(
             amendment_records = truncated_records
             amendment_ids = [str(record["statute_id"]) for record in amendment_records]
 
-    oracle_suspect = get_consolidated_oracle_suspect(parent_id)
+    if expression_lane is None:
+        # Preserve the long-standing injected callback contract for the native
+        # FI lane; callers in tests/tools may intentionally provide a tiny
+        # one-argument witness function.
+        oracle_suspect = get_consolidated_oracle_suspect(parent_id)
+    else:
+        expression_language = expression_lane.payload_language.value
+        oracle_suspect = get_consolidated_oracle_suspect(
+            parent_id,
+            corpus=corpus,
+            lang=expression_language,
+        )
     return ReplayPlan(
         parent_id=parent_id,
         replay_mode=mode,

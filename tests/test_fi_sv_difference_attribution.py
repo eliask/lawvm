@@ -1,0 +1,146 @@
+from lawvm.finland.sv_difference_attribution import (
+    SvDifferenceCause,
+    SvDifferenceEvidence,
+    attribute_sv_difference_events,
+)
+from lawvm.replay_adjudication import OracleCommensurabilityStatus
+
+
+def test_attribution_charges_raw_and_cnf_mass_without_authorizing_replay() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2015/147",
+            address="part:avdelningenII/chapter:7kap/section:3",
+            operation_terminal_status="BLOCKED_PAYLOAD_MISSING",
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "semantic_path": [
+                    "part:avdelningenII",
+                    "chapter:7kap",
+                    "section:3",
+                ],
+                "left_text": "Alpha",
+                "right_text": "Alphabeta",
+                "match_basis": "exact_label",
+            },
+        ),
+        state_coordinate="event:2015/147",
+    )
+
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.address == "part:2/chapter:7/section:3"
+    assert row.raw_edit_mass > 0
+    assert row.cnf_edit_mass > 0
+    assert row.cause is SvDifferenceCause.SV_PAYLOAD_BINDING_GAP
+    assert row.to_dict()["cause"] == "SV_PAYLOAD_BINDING_GAP"
+
+
+def test_attribution_types_tombstone_and_segmentation_residuals() -> None:
+    evidence = SvDifferenceEvidence(work_id="2000/269", address="chapter:7kap/section:4")
+    rows = attribute_sv_difference_events(
+        evidence=evidence,
+        events=(
+            {
+                "kind": "editorial_repeal_notice",
+                "semantic_path": ["chapter:7kap", "section:4"],
+                "left_text": "",
+                "right_text": "4 § har upphävts genom 2000/269",
+            },
+            {
+                "kind": "unit_missing_left",
+                "semantic_path": ["chapter:7kap", "section:4", "item:2"],
+                "match_basis": "sequence_alignment",
+                "left_text": "same wording",
+                "right_text": "same wording",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.SV_TOMBSTONE_PRESENTATION
+    assert rows[1].cause is SvDifferenceCause.SV_SEGMENTATION_ONLY
+    assert rows[1].raw_edit_mass == 0
+    assert rows[1].cnf_edit_mass == 0
+
+
+def test_attribution_commensurability_precedes_local_replay_guess() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2014/424",
+            address="chapter:1/section:1",
+            oracle_commensurability=OracleCommensurabilityStatus.SV_ORACLE_NEWER,
+            operation_terminal_status="BLOCKED_PAYLOAD_MISSING",
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "left_text": "old",
+                "right_text": "new",
+            },
+        ),
+    )
+    assert rows[0].cause is SvDifferenceCause.SV_ORACLE_NEWER
+
+
+def test_exact_text_relayout_marks_event_as_segmentation_only() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2000/269",
+            address="chapter:7kap/section:10",
+            exact_text_relayout=True,
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "left_text": "first sentence",
+                "right_text": "second sentence",
+                "match_basis": "ordinal_fallback",
+            },
+        ),
+    )
+    assert rows[0].cause is SvDifferenceCause.SV_SEGMENTATION_ONLY
+
+
+def test_linebreak_hyphenation_is_source_presentation_only() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(work_id="2000/269", address="chapter:1/section:5"),
+        events=(
+            {
+                "kind": "heading_text_changed",
+                "left_text": "Tjänste- förhållande",
+                "right_text": "Tjänsteförhållande",
+            },
+        ),
+    )
+    assert rows[0].cause is SvDifferenceCause.SV_SOURCE_OCR_OR_TRANSCRIPTION
+    assert rows[0].cnf_edit_mass == 0
+
+
+def test_minimal_long_span_typo_is_source_quality_not_replay_gap() -> None:
+    left = (
+        "Om man inte avstår från bärgarlön delas en femtedel av den andel som "
+        "överskrider driftskostnaderna för sjöräddningsarbetet ut till de tjänstemän "
+        "som tjänstgjorde med stöd av vänpliktslagen (452/1950)."
+    )
+    right = left.replace("vänpliktslagen", "värnpliktslagen")
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(work_id="2000/269", address="chapter:5/section:46"),
+        events=({"kind": "wording_text_changed", "left_text": left, "right_text": right},),
+    )
+    assert rows[0].cause is SvDifferenceCause.SV_SOURCE_OCR_OR_TRANSCRIPTION
+
+
+def test_short_or_numeric_change_is_not_called_a_source_typo() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(work_id="2000/269", address="chapter:5/section:46"),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "left_text": "A" * 90 + " 1 §",
+                "right_text": "B" * 90 + " 2 §",
+            },
+        ),
+    )
+    assert rows[0].cause is SvDifferenceCause.UNCLASSIFIED

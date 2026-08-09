@@ -68,6 +68,36 @@ def test_compute_diffs_default_path_uses_mode_selector(monkeypatch) -> None:
     assert sections == {} and absent is False
 
 
+def test_compute_diffs_sv_admits_the_fi_johtolause_sv_body_lane(monkeypatch) -> None:
+    """A direct SV structural comparison must replay the paired expression lane."""
+    from lawvm.tools import structural_review as sr
+    from lawvm.finland.expression_lane import FinlandExpressionLane
+
+    captured: dict[str, object] = {}
+
+    def _fake_replay(*, request):
+        captured["expression_lane"] = request.expression_lane
+        return None
+
+    def _fake_ground_truth(statute_id, *, corpus, selector, lang: str = "fin"):
+        assert lang == "sv"
+        return None
+
+    monkeypatch.setattr(sr, "_selector_from_mode", lambda mode: ("selector", mode))
+    monkeypatch.setattr(
+        "lawvm.finland.replay_request.call_replay_xml",
+        lambda fn, *, request: _fake_replay(request=request),
+    )
+    monkeypatch.setattr("lawvm.finland.corpus.get_ground_truth_tree", _fake_ground_truth)
+
+    sections, absent = sr.compute_statute_section_diffs(
+        "2000/269", corpus=object(), lang="sv", support_mode="diff_only"
+    )
+
+    assert captured["expression_lane"] == FinlandExpressionLane.fi_johtolause_sv_body()
+    assert sections == {} and absent is False
+
+
 def test_compute_diffs_explicit_selector_and_as_of_override(monkeypatch) -> None:
     """An explicit ``oracle_selector`` + ``as_of`` bypass ``_selector_from_mode``
     entirely and thread straight through — the all_pit code path.

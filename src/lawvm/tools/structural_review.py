@@ -864,6 +864,7 @@ def compute_statute_section_diffs(
     existing behaviour.
     """
     from lawvm.finland.corpus import get_corpus, get_ground_truth_tree
+    from lawvm.finland.expression_lane import FinlandExpressionLane
     from lawvm.finland.replay_entrypoint import replay_xml
     from lawvm.semantic.contracts import (
         build_semantic_diff_support,
@@ -893,6 +894,13 @@ def compute_statute_section_diffs(
         else _selector_from_mode(oracle_selector_mode)
     )
 
+    if lang == "sv":
+        expression_lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    elif lang in {"fi", "fin"}:
+        expression_lane = None
+    else:
+        raise ValueError(f"unsupported Finland structural-review language {lang!r}")
+
     if replay_master is None:
         replay_master = call_replay_xml(
             replay_xml,
@@ -903,6 +911,7 @@ def compute_statute_section_diffs(
                 quiet=True,
                 corpus=corpus,
                 oracle_selector=resolved_selector,
+                expression_lane=expression_lane,
             ),
         )
     oracle_root = get_ground_truth_tree(
@@ -947,6 +956,27 @@ def compute_statute_section_diffs(
         else:
             raise ValueError(f"unsupported structural diff support mode: {support_mode}")
         if item:
+            # A bilingual source payload can be text-identical while the
+            # keeper's consolidation repartitions it across sibling
+            # subsections/items (for example, a sentence moved from item 5 to
+            # the next subsection).  Preserve this as comparison evidence so
+            # the benchmark does not charge a legal-state defect for a pure
+            # segmentation/relayout difference.  The check is deliberately
+            # whole-section and text-only; it never authorizes a replay write.
+            sd_for_relayout = item.get("semantic_diff")
+            if (
+                isinstance(sd_for_relayout, dict)
+                and (sd_for_relayout.get("structural") or sd_for_relayout.get("label"))
+                and replay_node is not None
+                and oracle_node is not None
+            ):
+                from lawvm.core.ir_helpers import irnode_to_text
+                from lawvm.xml_ingest import xml_element_to_text
+
+                replay_text = " ".join(irnode_to_text(replay_node).split())
+                oracle_text = " ".join(xml_element_to_text(oracle_node).split())
+                if replay_text and replay_text == oracle_text:
+                    sd_for_relayout["exact_text_relayout"] = True
             # amb verdict: replay matched a genuine-but-not-chosen oracle version
             # of this exact slot -> stash so _structural_sim /
             # bench_penalized_section_keys forgive it IDENTICALLY to

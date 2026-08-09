@@ -149,6 +149,12 @@ def test_normalize_label_keeps_non_ordinal_labels() -> None:
     assert fpa._normalize_label("Appendix A.") == "Appendix A"
 
 
+def test_structural_path_normalization_uses_fi_canonical_marker_waist() -> None:
+    assert fpa._normalize_path((("chapter", "7kap"), ("section", "3"))) == (
+        "chapter:7/section:3"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Per-work verdicts + total accounting
 # ---------------------------------------------------------------------------

@@ -172,10 +172,11 @@ def replay_xml(
                 )
             ),
             get_consolidated_oracle_suspect=(
-                lambda resolved_parent_id, corpus=None: get_consolidated_oracle_suspect(
+                lambda resolved_parent_id, corpus=None, *, lang="fi": get_consolidated_oracle_suspect(
                     resolved_parent_id,
                     corpus=corpus,
                     selector=oracle_selector,
+                    lang=lang,
                 )
             ),
             extract_inline_corrections=_extract_inline_corr,

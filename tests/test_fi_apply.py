@@ -1902,6 +1902,28 @@ def test_resolvedop_from_lo_canonicalizes_roman_part_scope_on_replay_address() -
     assert rop.resolved_target_scope_part_label == "3"
 
 
+def test_resolvedop_from_lo_rejects_source_shaped_chapter_marker_in_address() -> None:
+    lo = LegalOperation(
+        op_id="marker_chapter_insert",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("chapter", "7kap"), ("section", "4"))),
+    )
+    op = AmendmentOp.from_lo(lo, 0)[0]
+
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="4",
+        target_chapter="7kap",
+    )
+
+    assert rop.resolved_target_address is not None
+    assert rop.resolved_target_address.path == (("chapter", "7"), ("section", "4"))
+
+
 def test_build_subsection_slot_assignment_wrapper_exposes_typed_result() -> None:
     muutos_ir = _sec("14", _sub("1"), _sub("2"))
     op = _op(op_type=OpType.REPLACE, target_section="14", target_paragraph=2)

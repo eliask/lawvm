@@ -976,6 +976,7 @@ def _is_digit_renesting_mismatch(sd: dict[str, Any], events: list[dict[str, Any]
 
 
 _TEXT_ONLY_EVENT_KINDS = {"wording_text_changed", "heading_text_changed", "intro_text_changed"}
+_LINEBREAK_HYPHEN_RE = re.compile(r"(?<=[^\W\d_])-\s+(?=[^\W\d_])")
 
 
 def _is_wording_whitespace_only_diff(sd: dict[str, Any], events: list[dict[str, Any]]) -> bool:
@@ -1018,6 +1019,38 @@ def _is_wording_whitespace_only_diff(sd: dict[str, Any], events: list[dict[str, 
     return True
 
 
+def _is_linebreak_hyphenation_only_diff(
+    sd: dict[str, Any], events: list[dict[str, Any]]
+) -> bool:
+    """Return True for typography-only word wrapping in otherwise equal text.
+
+    A hyphen is removed only when whitespace follows it and both neighbours are
+    letters, the shape emitted by a line-wrapped source. A legal hyphen with no
+    following whitespace, or any structural/label change, remains scored.
+    """
+    if sd.get("label", 0) or sd.get("structural", 0) or not events:
+        return False
+    if not all(e.get("kind") in _TEXT_ONLY_EVENT_KINDS for e in events):
+        return False
+    for event in events:
+        left = event.get("left_text") or ""
+        right = event.get("right_text") or ""
+        if event.get("kind") == "heading_text_changed":
+            left = left.rstrip(". ")
+            right = right.rstrip(". ")
+        if not left or not right:
+            return False
+        left = _LINEBREAK_HYPHEN_RE.sub("", left).replace(" ", "")
+        right = _LINEBREAK_HYPHEN_RE.sub("", right).replace(" ", "")
+        if left != right:
+            return False
+    return any(
+        _LINEBREAK_HYPHEN_RE.search(event.get("left_text") or "")
+        or _LINEBREAK_HYPHEN_RE.search(event.get("right_text") or "")
+        for event in events
+    )
+
+
 # Use the jurisdiction-registered presentation detector (registered by
 # the Finland module in its oracle_comparison.py). Bench itself does not
 # import any jurisdiction package.
@@ -1040,7 +1073,9 @@ def _section_diff_is_bench_neutralized(
     diverging section.  A section is neutralized when its only diffs are:
     - oracle-side crossHeading deficiencies,
     - flat→merged digit renesting encoding differences,
-    - whitespace-only (OCR word-fusion) wording changes, or
+    - whitespace-only (OCR word-fusion) wording changes,
+    - line-break hyphenation in otherwise equal text,
+    - exact whole-section text relayout across sibling units, or
     - oracle presentation list/table layout differences.
 
     Editorial-only (kumottu tombstone) sections never reach this predicate —
@@ -1049,9 +1084,11 @@ def _section_diff_is_bench_neutralized(
     a raw section must therefore treat ``editorial_only`` as neutralized too.
     """
     return (
-        _is_oracle_crossheading_only(sd, events)
+        bool(sd.get("exact_text_relayout"))
+        or _is_oracle_crossheading_only(sd, events)
         or _is_digit_renesting_mismatch(sd, events)
         or _is_wording_whitespace_only_diff(sd, events)
+        or _is_linebreak_hyphenation_only_diff(sd, events)
         or _is_oracle_presentation_list_or_table(sd, events)
     )
 
@@ -1074,6 +1111,11 @@ class _BenchSemanticScore:
     structural_similarity: float
     adjusted_levenshtein_similarity: float
     event_counts: Counter[str]
+    # Swedish comparison-only attribution.  The counters are populated only
+    # for the SV expression lane; FI keeps its historical score surface.
+    sv_attribution_cause_counts: Counter[str] = field(default_factory=Counter)
+    sv_attribution_raw_edit_mass: Counter[str] = field(default_factory=Counter)
+    sv_attribution_cnf_edit_mass: Counter[str] = field(default_factory=Counter)
     # Events drawn only from PENALIZED sections (diverging and not neutralized).
     # ``event_counts`` counts every diverging section's events including
     # neutralized ones; the penalizing subset is what explains the structural
@@ -1098,7 +1140,24 @@ def _empty_bench_semantic_score(
         adjusted_levenshtein_similarity=adjusted_levenshtein_similarity,
         event_counts=Counter(),
         penalized_event_counts=Counter(),
+        sv_attribution_cause_counts=Counter(),
+        sv_attribution_raw_edit_mass=Counter(),
+        sv_attribution_cnf_edit_mass=Counter(),
     )
+
+
+def _merge_sv_attribution_diagnostics(
+    diagnostics: Counter[str], semantic_score: _BenchSemanticScore
+) -> Counter[str]:
+    """Attach comparison-only SV cause/mass counters to a bench row."""
+    merged = Counter(diagnostics)
+    for cause, count in semantic_score.sv_attribution_cause_counts.items():
+        merged[f"sv_attribution_cause:{cause}"] += count
+    for cause, mass in semantic_score.sv_attribution_raw_edit_mass.items():
+        merged[f"sv_attribution_raw_edit_mass:{cause}"] += mass
+    for cause, mass in semantic_score.sv_attribution_cnf_edit_mass.items():
+        merged[f"sv_attribution_cnf_edit_mass:{cause}"] += mass
+    return merged
 
 
 def _semantic_section_score(
@@ -1132,6 +1191,11 @@ def _semantic_section_score(
         is_segmentation_displacement_neutralized,
         segmentation_displacement_pairs,
     )
+    from lawvm.finland.sv_difference_attribution import (
+        SvDifferenceEvidence,
+        attribute_sv_difference_events,
+    )
+    from lawvm.replay_adjudication import OracleCommensurabilityStatus
     from lawvm.tools.structural_review import is_oracle_content_absent
     from lawvm.xml_ingest import xml_element_to_text
 
@@ -1183,6 +1247,9 @@ def _semantic_section_score(
     penalized_count = 0
     event_counts: Counter[str] = Counter()
     penalized_event_counts: Counter[str] = Counter()
+    sv_attribution_cause_counts: Counter[str] = Counter()
+    sv_attribution_raw_edit_mass: Counter[str] = Counter()
+    sv_attribution_cnf_edit_mass: Counter[str] = Counter()
     amb_witnesses: list[str] = []
     replay_chunks: list[str] = []
     oracle_chunks: list[str] = []
@@ -1203,6 +1270,48 @@ def _semantic_section_score(
         events = sd.get("events", [])
         if not isinstance(events, list):
             events = []
+        if (
+            (sd.get("structural") or sd.get("label"))
+            and replay_node is not None
+            and oracle_node is not None
+        ):
+            replay_text = " ".join(irnode_to_text(replay_node).split())
+            oracle_text = " ".join(xml_element_to_text(oracle_node).split())
+            if replay_text and replay_text == oracle_text:
+                # Comparison evidence only: sibling segmentation/relayout is
+                # not a legal-state mutation and must never authorize replay.
+                sd["exact_text_relayout"] = True
+        if lang == "sv" and events:
+            source_adjudication = getattr(master, "source_adjudication", None)
+            if source_adjudication is None:
+                source_adjudication = getattr(
+                    getattr(master, "products", None), "source_adjudication", None
+                )
+            commensurability = getattr(source_adjudication, "commensurability", None)
+            raw_status = getattr(commensurability, "status", None)
+            if raw_status is not None:
+                raw_status = OracleCommensurabilityStatus(
+                    getattr(raw_status, "value", raw_status)
+                )
+            attribution_rows = attribute_sv_difference_events(
+                evidence=SvDifferenceEvidence(
+                    work_id=sid,
+                    address=key,
+                    observed_sv_comparison_state=(
+                        getattr(commensurability, "observed_manifestation_id", "")
+                        if commensurability is not None
+                        else ""
+                    ),
+                    oracle_commensurability=raw_status,
+                    exact_text_relayout=bool(sd.get("exact_text_relayout")),
+                ),
+                events=events,
+            )
+            for row in attribution_rows:
+                cause = row.cause.value
+                sv_attribution_cause_counts[cause] += 1
+                sv_attribution_raw_edit_mass[cause] += row.raw_edit_mass
+                sv_attribution_cnf_edit_mass[cause] += row.cnf_edit_mass
         has_diff = (
             bool(events)
             or bool(sd.get("structural", 0))
@@ -1298,6 +1407,9 @@ def _semantic_section_score(
         adjusted_levenshtein_similarity=adjusted_lev,
         event_counts=event_counts,
         penalized_event_counts=penalized_event_counts,
+        sv_attribution_cause_counts=sv_attribution_cause_counts,
+        sv_attribution_raw_edit_mass=sv_attribution_raw_edit_mass,
+        sv_attribution_cnf_edit_mass=sv_attribution_cnf_edit_mass,
         amb_alternate_witnesses=tuple(amb_witnesses),
     )
 
@@ -1562,6 +1674,10 @@ def _score_one_with_warning_summary(
             warning_counts,
             semantic_score.event_counts,
         )
+        if lang == "sv":
+            warning_counts = _merge_sv_attribution_diagnostics(
+                warning_counts, semantic_score
+            )
         if sim < 0:
             return sid, -1.0, "NO_TRUTH", lev_sim, warning_counts
         return sid, sim, "OK", lev_sim, warning_counts
@@ -1904,6 +2020,17 @@ def _section_score_with_warning_summary(
                 scores.append(_levenshtein_ratio(r_text, o_text))
 
         section_sim = sum(scores) / len(scores)
+        if lang == "sv":
+            # ``--section-score`` has its own lightweight text metric, but it
+            # must expose the same complete SV cause/mass account as the main
+            # structural bench. Reuse the already-built master; no second
+            # replay is performed.
+            semantic_score = _semantic_section_score(
+                sid, master, text_scores=False, lang=lang
+            )
+            warning_counts = _merge_sv_attribution_diagnostics(
+                warning_counts, semantic_score
+            )
         return sid, text_sim, section_sim, "OK", warning_counts
 
     except (NameError, TypeError, AttributeError):

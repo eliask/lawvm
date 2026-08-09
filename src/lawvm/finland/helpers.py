@@ -445,6 +445,11 @@ def canonical_structural_label(tag: str, norm: str) -> str:
     carriers.
     """
 
+    # Callers at the XML/measurement seams may still pass a visibly spaced
+    # marker (``Luku 5``/``I avdelningen``).  Structural labels have no
+    # meaningful internal whitespace; compact it before applying the shared
+    # marker grammar so every seam reaches the same canonical waist.
+    norm = re.sub(r"\s+", "", norm.strip())
     if tag in ("section", "chapter", "part"):
         norm = norm.rstrip(".,:*")
     if tag == "chapter":
