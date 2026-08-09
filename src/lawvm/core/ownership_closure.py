@@ -163,7 +163,9 @@ def _ownership_closure_report_row(certificate: OwnershipClosureCoverage) -> dict
 
 
 def _required_string(field_name: str, value: Any) -> str:
-    text = str(value or "").strip()
+    if not isinstance(value, str):
+        raise TypeError(f"OwnershipClosureCoverage.{field_name} must be a string")
+    text = value.strip()
     if not text:
         raise ValueError(f"OwnershipClosureCoverage.{field_name} is required")
     return text
@@ -172,21 +174,58 @@ def _required_string(field_name: str, value: Any) -> str:
 def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     if isinstance(values, str) or not isinstance(values, tuple):
         raise ValueError(f"OwnershipClosureCoverage.{field_name} must be a tuple")
-    return tuple(str(value) for value in values if str(value))
+    normalized: list[str] = []
+    for index, value in enumerate(values):
+        if not isinstance(value, str):
+            raise TypeError(
+                f"OwnershipClosureCoverage.{field_name}[{index}] must be a string"
+            )
+        text = value.strip()
+        if not text:
+            raise ValueError(
+                f"OwnershipClosureCoverage.{field_name}[{index}] must be non-empty"
+            )
+        normalized.append(text)
+    return tuple(normalized)
 
 
 def _string_mapping(field_name: str, value: Any) -> Mapping[str, str]:
     if not isinstance(value, Mapping):
         raise ValueError(f"OwnershipClosureCoverage.{field_name} must be a mapping")
-    normalized = {str(key): str(item) for key, item in value.items() if str(key) and str(item)}
+    normalized: dict[str, str] = {}
+    for key, item in value.items():
+        if not isinstance(key, str):
+            raise TypeError(
+                f"OwnershipClosureCoverage.{field_name} keys must be strings"
+            )
+        if not isinstance(item, str):
+            raise TypeError(
+                f"OwnershipClosureCoverage.{field_name} values must be strings"
+            )
+        normalized_key = key.strip()
+        normalized_item = item.strip()
+        if not normalized_key or not normalized_item:
+            raise ValueError(
+                f"OwnershipClosureCoverage.{field_name} keys and values must be non-empty"
+            )
+        normalized[normalized_key] = normalized_item
     return freeze_mapping(normalized)
 
 
 def _string_sequence(value: Any) -> tuple[str, ...]:
     if isinstance(value, str):
-        return (value,) if value else ()
+        text = value.strip()
+        return (text,) if text else ()
     if isinstance(value, list | tuple):
-        return tuple(str(item) for item in value if str(item))
+        normalized: list[str] = []
+        for item in value:
+            if not isinstance(item, str):
+                return ()
+            text = item.strip()
+            if not text:
+                return ()
+            normalized.append(text)
+        return tuple(normalized)
     return ()
 
 
@@ -195,11 +234,20 @@ def _int_mapping(field_name: str, value: Any) -> Mapping[str, int]:
         raise ValueError(f"OwnershipClosureCoverage.{field_name} must be a mapping")
     normalized: dict[str, int] = {}
     for key, count in value.items():
+        if not isinstance(key, str):
+            raise TypeError(
+                f"OwnershipClosureCoverage.{field_name} keys must be strings"
+            )
+        normalized_key = key.strip()
+        if not normalized_key:
+            raise ValueError(
+                f"OwnershipClosureCoverage.{field_name} keys must be non-empty"
+            )
         if not isinstance(count, int) or isinstance(count, bool):
             raise ValueError(f"OwnershipClosureCoverage.{field_name} values must be integers")
         if count < 0:
             raise ValueError(f"OwnershipClosureCoverage.{field_name} values must be non-negative")
-        normalized[str(key)] = count
+        normalized[normalized_key] = count
     return freeze_mapping(normalized)
 
 

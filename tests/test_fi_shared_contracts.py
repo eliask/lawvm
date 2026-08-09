@@ -379,6 +379,37 @@ def test_ownership_closure_coverage_rejects_false_closed_claims() -> None:
         )
 
 
+def test_ownership_closure_coverage_rejects_untyped_metadata_instead_of_stringifying() -> None:
+    """Proof metadata must retain its declared string carrier types."""
+    base = dict(
+        certificate_id="closure-fi-typed",
+        corpus_slice_id="fi-demo-slice",
+        source_bundle_hash="sha256:source",
+        profile_id="strict",
+        interpretation_policy_id="fi-policy",
+        graph_snapshot_hash="sha256:graph",
+        phase_report_ids={"source": "report-source"},
+        closed=False,
+    )
+
+    with pytest.raises(TypeError, match="certificate_id must be a string"):
+        OwnershipClosureCoverage(
+            **cast(Any, {**base, "certificate_id": cast(Any, 1)})
+        )
+    with pytest.raises(TypeError, match="phase_report_ids keys must be strings"):
+        OwnershipClosureCoverage(
+            **cast(Any, {**base, "phase_report_ids": {cast(Any, 1): "report-source"}})
+        )
+    with pytest.raises(TypeError, match=r"failed_gates\[0\] must be a string"):
+        OwnershipClosureCoverage(
+            **cast(Any, {**base, "failed_gates": (cast(Any, 1),)})
+        )
+    with pytest.raises(TypeError, match="unowned_counts keys must be strings"):
+        OwnershipClosureCoverage(
+            **cast(Any, {**base, "unowned_counts": {cast(Any, 1): 0}})
+        )
+
+
 def test_ownership_closure_report_summarizes_open_slices_without_replay_claims() -> None:
     certificate = OwnershipClosureCoverage(
         certificate_id="closure-fi-open",
