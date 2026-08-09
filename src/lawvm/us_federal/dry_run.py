@@ -766,6 +766,161 @@ _SECTION_REFERENCE_REKEY_RE = re.compile(
 )
 
 
+# A complete U.S.C. citation is a source-language object here, not a raw
+# substring predicate.  The bounded grammar deliberately excludes prose such
+# as ``Section 102A ... (50 U.S.C. 403-1)``: only a text patch whose complete
+# selector/replacement operands are citations can witness a comparison-only
+# codification rekey.
+_USC_REFERENCE_RE = re.compile(
+    r"(?<![A-Za-z0-9])"
+    r"(?P<title>\d{1,3})[ \t]{1,3}U\.S\.C\.[ \t]{0,3}"
+    r"(?P<section>\d{1,5}[A-Za-z]?"
+    r"(?:[ \t]{0,3}[-\u2010-\u2015][ \t]{0,3}\d{1,5}[A-Za-z]?)?)"
+    r"(?P<subsections>(?:\([A-Za-z0-9]{1,4}\)){0,8})"
+    r"(?P<qualifier>[ \t]{1,3}(?:et[ \t]{1,3}seq\.?|note))?"
+    r"(?![A-Za-z0-9])",
+    re.IGNORECASE,
+)
+_USC_SECTION_DASH_SPACE_RE = re.compile(r"[ \t]{0,3}[-\u2010-\u2015][ \t]{0,3}")
+
+
+@dataclass(frozen=True, slots=True)
+class _USCReferenceIdentity:
+    """Canonical semantic identity of one complete U.S.C. citation."""
+
+    title: str
+    section: str
+    subsections: str
+    qualifier: str
+
+
+@dataclass(frozen=True, slots=True)
+class _USCReference:
+    """One parsed citation, retaining its source surface for projection."""
+
+    identity: _USCReferenceIdentity
+    surface: str
+
+
+@dataclass(frozen=True, slots=True)
+class _USCReferenceRekey:
+    """A source-witnessed old-to-new U.S.C. citation mapping."""
+
+    old: _USCReference
+    new: _USCReference
+
+
+def _usc_reference_from_match(match: re.Match[str]) -> _USCReference:
+    section = _USC_SECTION_DASH_SPACE_RE.sub("-", match.group("section"))
+    qualifier = (match.group("qualifier") or "").strip()
+    return _USCReference(
+        identity=_USCReferenceIdentity(
+            title=match.group("title").casefold(),
+            section=section.casefold(),
+            subsections=match.group("subsections").casefold(),
+            qualifier=qualifier.casefold(),
+        ),
+        surface=match.group(0).strip(),
+    )
+
+
+def _parse_usc_reference_operand(text: str) -> _USCReference | None:
+    """Parse a complete citation operand, allowing one enclosing pair."""
+    candidate = text.strip().replace("\u00a0", " ")
+    for _ in range(2):
+        match = _USC_REFERENCE_RE.fullmatch(candidate)
+        if match is not None:
+            return _usc_reference_from_match(match)
+        if not (candidate.startswith("(") and candidate.endswith(")")):
+            break
+        candidate = candidate[1:-1].strip()
+    return None
+
+
+def _usc_reference_rekey_pairs(
+    operations: Iterable[LegalOperation],
+) -> tuple[_USCReferenceRekey, ...]:
+    """Collect complete source-witnessed U.S.C. citation rekeys.
+
+    The pair is evidence for an OLRC comparison projection only.  It is not a
+    replay operation and cannot turn a failed source patch into an authorized
+    mutation.  Same-title mappings are the conservative codification family;
+    cross-title citation edits remain ordinary text mismatches until separately
+    owned by a typed rule.
+    """
+    pairs: list[_USCReferenceRekey] = []
+    for operation in operations:
+        patch = operation.text_patch
+        if patch is None or patch.replacement is None:
+            continue
+        old = _parse_usc_reference_operand(patch.selector.match_text)
+        new = _parse_usc_reference_operand(patch.replacement)
+        if old is None or new is None:
+            continue
+        if old.identity.title != new.identity.title:
+            continue
+        if old.identity == new.identity:
+            continue
+        pair = _USCReferenceRekey(old=old, new=new)
+        if pair not in pairs:
+            pairs.append(pair)
+    return tuple(pairs)
+
+
+def _replace_usc_reference(
+    text: str,
+    old: _USCReference,
+    new: _USCReference,
+) -> tuple[str, bool]:
+    """Replace complete citations matching ``old`` with ``new``'s surface."""
+    matches = [
+        match
+        for match in _USC_REFERENCE_RE.finditer(text)
+        if _usc_reference_from_match(match).identity == old.identity
+    ]
+    if not matches:
+        return text, False
+    pieces: list[str] = []
+    cursor = 0
+    for match in matches:
+        pieces.append(text[cursor : match.start()])
+        pieces.append(new.surface)
+        cursor = match.end()
+    pieces.append(text[cursor:])
+    return "".join(pieces), True
+
+
+def _has_oracle_usc_reference_rekey(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle_text: str,
+    pairs: tuple[_USCReferenceRekey, ...],
+) -> bool:
+    """Prove an oracle-only complete U.S.C. citation rekey projection."""
+    if not before_text or not materialized or not oracle_text or not pairs:
+        return False
+    projected = materialized
+    witnessed = False
+    for pair in pairs:
+        if not any(
+            _usc_reference_from_match(match).identity == pair.new.identity
+            for match in _USC_REFERENCE_RE.finditer(oracle_text)
+        ):
+            continue
+        before_projected, before_has_old = _replace_usc_reference(
+            before_text, pair.old, pair.new
+        )
+        projected, materialized_has_old = _replace_usc_reference(
+            projected, pair.old, pair.new
+        )
+        if before_has_old and materialized_has_old and before_projected != before_text:
+            witnessed = True
+    if not witnessed or projected == materialized:
+        return False
+    return _norm_editorial(projected) == _norm_editorial(oracle_text)
+
+
 def _cross_reference_rekey_pairs(
     operations: Iterable[LegalOperation],
 ) -> tuple[tuple[str, str], ...]:
@@ -5634,6 +5789,7 @@ def build_us_dry_run(
     # map limited to active operations so a future-effective mapping cannot
     # explain an earlier after-edition oracle.
     cross_reference_rekeys = _cross_reference_rekey_pairs(active_ops)
+    usc_reference_rekeys = _usc_reference_rekey_pairs(active_ops)
     conflicting_insert_groups = _conflicting_whole_section_insert_groups(
         active_ops, title=title
     )
@@ -6209,12 +6365,18 @@ def build_us_dry_run(
             materialized=materialized,
             oracle_text=oracle_text,
             pairs=cross_reference_rekeys,
+        ) or _has_oracle_usc_reference_rekey(
+            before_text=before_text,
+            materialized=materialized,
+            oracle_text=oracle_text,
+            pairs=usc_reference_rekeys,
         ):
-            # An active source operation explicitly witnesses the old->new USC
-            # reference mapping, but this section itself carries the old reference
-            # because the enacted text did not amend it.  The OLRC after-edition
-            # applied the same codification rekey editorially; keep our source-faithful
-            # materialization and classify the oracle projection only.
+            # An active source operation explicitly witnesses the old->new
+            # reference mapping, but this section itself carries the old
+            # reference because the enacted text did not amend it.  The OLRC
+            # after-edition applied the same codification rekey editorially;
+            # keep our source-faithful materialization and classify the oracle
+            # projection only.
             rows.append(
                 USDryRunSectionRow(
                     op_id=row_op_id,

@@ -2809,6 +2809,52 @@ def test_real_title10_526_strike_is_node_scoped_and_source_typo_fix_replays() ->
     not _usc_editions_present((2012, 2014), 10),
     reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
 )
+def test_real_title10_usc_reference_rekeys_are_oracle_projections() -> None:
+    """PL 113-291's complete U.S.C. rekeys explain two OLRC-only residuals.
+
+    Sections 231 and 2409 retain the old cross-references in the enacted
+    materialization, while the same active source window explicitly rekeys
+    those citations elsewhere.  The source-faithful text stays untouched; only
+    the comparison row is classified as an oracle projection.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    rows = {row.section_key: row for row in report.rows}
+    section231 = rows["10:231"]
+    assert section231.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID
+    assert section231.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "50 U.S.C. 404a" in section231.materialized_text
+    assert "50 U.S.C. 3043" in section231.oracle_text
+
+    section2409 = rows["10:2409"]
+    assert section2409.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID
+    assert section2409.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "50 U.S.C. 401a(4)" in section2409.materialized_text
+    assert "50 U.S.C. 3003(4)" in section2409.oracle_text
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
 def test_real_title10_8744_nested_relative_sibling_scope_replays() -> None:
     # PL 113-66 §562(b) carries the Air Force target as ``Section 8744 of such
     # title`` on a sibling subsection. Its nested leaves name paragraph/subsection
@@ -7643,6 +7689,109 @@ def test_source_witnessed_cross_reference_rekey_is_oracle_projection(
     )
     assert suffix_negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
     assert suffix_negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+
+def test_source_witnessed_usc_reference_rekey_is_oracle_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A complete U.S.C. citation is the source witness.  The mapping section is
+    # amended from the old citation to the new one, while a sibling section
+    # retains the old citation in its enacted text and the oracle applies the
+    # same codification rekey editorially.
+    def _htm(section40: str, section41: str) -> bytes:
+        bodies = []
+        for number, body in (("40", section40), ("41", section41)):
+            bodies.append(
+                f"<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. {number} -->"
+                f'<!-- field-start:head --><h3 class="section-head">&sect;{number}. Test</h3>'
+                "<!-- field-end:head --><!-- field-start:statute -->"
+                f'<p class="statutory-body">{body}</p>'
+                "<!-- field-end:statute -->"
+            )
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body>"
+            + "<div>"
+            + "".join(bodies)
+            + "</div>"
+            + "</body></html>"
+        ).encode("utf-8")
+
+    source = OperationSource(statute_id="PL 99-401", enacted="2023-01-01")
+    state_op = LegalOperation(
+        op_id="PL 99-401#state",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "40"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="state", occurrence=1),
+            replacement="State",
+        ),
+        source=source,
+    )
+    mapping_op = LegalOperation(
+        op_id="PL 99-401#usc-rekey",
+        sequence=2,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "41"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="50 U.S.C. 401a(4)", occurrence=1),
+            replacement="50 U.S.C. 3003(4)",
+        ),
+        source=source,
+    )
+
+    class _Report:
+        enacted = "2023-01-01"
+        instructions = ()
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (state_op, mapping_op)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    before = _htm(
+        "The agency uses (50 U.S.C. 401a(4)) in its existing state.",
+        "The mapping uses (50 U.S.C. 401a(4)).",
+    )
+    after = _htm(
+        "The agency uses (50 U.S.C. 3003(4)) in its existing State.",
+        "The mapping uses (50 U.S.C. 3003(4)).",
+    )
+    report = build_us_dry_run(
+        before_htm=before,
+        after_htm=after,
+        plaw_blobs={"PL 99-401": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    rows = {row.section_key: row for row in report.rows}
+    assert rows["99:40"].disposition == DISPOSITION_ORACLE_SUSPECT
+    assert rows["99:40"].rule_id == US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID
+    assert "50 U.S.C. 401a(4)" in rows["99:40"].materialized_text
+    assert "50 U.S.C. 3003(4)" in rows["99:40"].oracle_text
+    assert rows["99:41"].row_status == USDryRunRowStatus.AGREE
+
+    # A longer citation is a distinct typed reference, not a prefix match for
+    # the witnessed ``401a(4)`` citation.
+    negative = build_us_dry_run(
+        before_htm=before,
+        after_htm=_htm(
+            "The agency uses (50 U.S.C. 401a(4)(A)) in its existing State.",
+            "The mapping uses (50 U.S.C. 3003(4)).",
+        ),
+        plaw_blobs={"PL 99-401": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
 
 
 # ---------------------------------------------------------------------------
