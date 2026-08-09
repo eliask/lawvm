@@ -780,6 +780,9 @@ def test_test_shard_maps_changed_tests_to_explicit_shards() -> None:
 def test_test_shard_maps_source_modules_to_frontend_shards() -> None:
     module = _load_test_shard_module()
 
+    assert module.affected_shards(["src/lawvm/replay_adjudication.py"]) == sorted(
+        module.expand_shard_names(["frontends", "modules"])
+    )
     assert module.affected_shards(
         [
             "src/lawvm/finland/frontend_compile.py",

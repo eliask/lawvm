@@ -545,6 +545,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_source_syntax_stage.py",
         "test_fi_token_partition_coverage.py",
         "test_fi_union_ownership_census.py",
+        # FI/SV source-correction census is source-plane evidence and must not
+        # become an unowned test merely because its module is comparison-only.
+        "test_fi_sv_source_corrections.py",
         "test_payload_surface.py",
         "test_fi_peg_audit.py",
         "test_fi_peg_curated.py",
@@ -563,6 +566,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_source_group_binding.py",
         "test_fi_base_final_provisions_allowance.py",
         "test_fi_seam_raw_text_witness.py",
+        "test_fi_effect_terminal_account.py",
+        "test_fi_source_adjudication.py",
+        "test_fi_sv_difference_attribution.py",
         # Duplicate pure-kumotaan REPEAL suppression regression (kumotaan_replay.py:406 +
         # PureKumotaanInjectedRepeal witness for §2.10 monotone evidence).
         "test_fi_duplicate_repeal_suppression.py",
@@ -2307,6 +2313,11 @@ TOOLING_BLOCKED_PREFIXES = (
     "src/lawvm/tools/",
 )
 SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
+    # This shared projection carrier is imported by every frontend and by the
+    # core/evidence/tooling consumers that serialize adjudication.  Keep its
+    # affected closure explicit: without this exact mapping a change to the
+    # module is rejected as unknown and cannot receive a bounded CI gate.
+    "src/lawvm/replay_adjudication.py": ("frontends", "modules"),
     # Helper modules imported wholesale by test_promotion_chain_integrity.py.
     # They intentionally do not use the test_ prefix, so affected selection
     # needs an explicit owner instead of silently treating them as unknown.
