@@ -338,6 +338,20 @@ class SourceSpanRef:
     char_end: int
     text_hash: str
 
+    def __post_init__(self) -> None:
+        if not self.source_unit_id:
+            raise ValueError("SourceSpanRef.source_unit_id must be non-empty")
+        if not self.source_hash:
+            raise ValueError("SourceSpanRef.source_hash must be non-empty")
+        if not self.text_hash:
+            raise ValueError("SourceSpanRef.text_hash must be non-empty")
+        if self.char_start < 0:
+            raise ValueError("SourceSpanRef.char_start must be >= 0")
+        # Zero-width spans are intentional for typed unlocatable witnesses;
+        # inverted spans are never a valid source anchor.
+        if self.char_end < self.char_start:
+            raise ValueError("SourceSpanRef.char_end must be >= char_start")
+
 
 @dataclass(frozen=True, slots=True)
 class SourceUnitRef:
@@ -347,6 +361,14 @@ class SourceUnitRef:
     work_id: str
     address: str | None
     source_hash: str
+
+    def __post_init__(self) -> None:
+        if not self.source_unit_id:
+            raise ValueError("SourceUnitRef.source_unit_id must be non-empty")
+        if not self.work_id:
+            raise ValueError("SourceUnitRef.work_id must be non-empty")
+        if not self.source_hash:
+            raise ValueError("SourceUnitRef.source_hash must be non-empty")
 
 
 # ── Graph subject (§D1) ──────────────────────────────────────────────────────

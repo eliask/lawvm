@@ -10,6 +10,8 @@ Phase 0:
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from lawvm.core.frozen_values import FrozenDict
@@ -184,6 +186,30 @@ def test_graph_node_index_is_a_snapshot() -> None:
     assert tuple(graph.nodes) == ("n1",)
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
         graph.nodes["n2"] = node
+
+
+def test_source_refs_reject_invalid_identity_and_spans() -> None:
+    with pytest.raises(ValueError, match="source_unit_id"):
+        replace(_span(), source_unit_id="")
+    with pytest.raises(ValueError, match="source_hash"):
+        replace(_span(), source_hash="")
+    with pytest.raises(ValueError, match="text_hash"):
+        replace(_span(), text_hash="")
+    with pytest.raises(ValueError, match="char_start"):
+        replace(_span(), char_start=-1)
+    with pytest.raises(ValueError, match="char_end"):
+        replace(_span(), char_start=20, char_end=19)
+
+    valid_unit = _source_units()[0]
+    with pytest.raises(ValueError, match="source_unit_id"):
+        replace(valid_unit, source_unit_id="")
+    with pytest.raises(ValueError, match="work_id"):
+        replace(valid_unit, work_id="")
+    with pytest.raises(ValueError, match="source_hash"):
+        replace(valid_unit, source_hash="")
+
+    # A zero-width span remains valid for a typed, unlocatable witness.
+    assert replace(_span(), char_start=4, char_end=4).char_end == 4
 
 
 # ── (1) node_id stable under rerun ───────────────────────────────────────────
