@@ -130,6 +130,37 @@ def _wr(op_id: str = "r") -> WriteReceipt:
     )
 
 
+def test_write_receipt_rejects_malformed_footprint_paths() -> None:
+    """Receipt footprints cannot smuggle invalid or mutable path shapes."""
+    with pytest.raises(ValueError, match="created_paths"):
+        WriteReceipt(
+            op_id="bad-kind",
+            helper="test",
+            action="replace",
+            bound_target_path=None,
+            landed_primary_path=None,
+            created_paths=((("", "1"),),),
+        )
+    with pytest.raises(TypeError, match="replaced_paths"):
+        WriteReceipt(
+            op_id="mutable-paths",
+            helper="test",
+            action="replace",
+            bound_target_path=None,
+            landed_primary_path=None,
+            replaced_paths=cast(Any, [(('section', '1'),)]),
+        )
+    with pytest.raises(TypeError, match="renumbered_paths"):
+        WriteReceipt(
+            op_id="mutable-renumber",
+            helper="test",
+            action="renumber",
+            bound_target_path=None,
+            landed_primary_path=None,
+            renumbered_paths=cast(Any, []),
+        )
+
+
 # ── The registry contract for the new codes (fresh observation + STAGED twin) ──
 
 
