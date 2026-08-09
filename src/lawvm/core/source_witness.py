@@ -9,6 +9,7 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import require_mapping_string
 
 
 _SOURCE_WITNESS_REPORT_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
@@ -118,27 +119,54 @@ def source_witness_from_mapping(
     """Normalize a legacy source-witness mapping without discarding wire fields."""
 
     digest = _digest_witness(row)
-    preview = str(row.get("text_preview") or row.get("bounded_preview") or "")
+    preview = _first_mapping_string(
+        row,
+        ("text_preview", "bounded_preview"),
+        field_name="bounded_preview",
+    )
     preview_digest = _preview_digest_witness(row, preview=preview)
     return SourceWitness(
-        source_role=str(row.get("source_role") or default_role),
-        artifact_id=str(
-            row.get("artifact_id")
-            or row.get("affecting_act_id")
-            or default_artifact_id
+        source_role=_first_mapping_string(
+            row,
+            ("source_role",),
+            field_name="source_role",
+        )
+        or default_role,
+        artifact_id=_first_mapping_string(
+            row,
+            ("artifact_id", "affecting_act_id"),
+            field_name="artifact_id",
+        )
+        or default_artifact_id,
+        source_unit_id=_first_mapping_string(
+            row,
+            ("source_unit_id", "affecting_provisions"),
+            field_name="source_unit_id",
+        )
+        or default_source_unit_id,
+        locator=_first_mapping_string(
+            row,
+            ("locator", "source_url"),
+            field_name="locator",
         ),
-        source_unit_id=str(
-            row.get("source_unit_id")
-            or row.get("affecting_provisions")
-            or default_source_unit_id
+        version_id=_first_mapping_string(
+            row,
+            ("version_id",),
+            field_name="version_id",
         ),
-        locator=str(row.get("locator") or row.get("source_url") or ""),
-        version_id=str(row.get("version_id") or ""),
-        source_path=str(row.get("source_path") or ""),
+        source_path=_first_mapping_string(
+            row,
+            ("source_path",),
+            field_name="source_path",
+        ),
         digest=digest,
         bounded_preview=preview,
         preview_digest=preview_digest,
-        source_lane=str(row.get("source_lane") or row.get("source_status") or ""),
+        source_lane=_first_mapping_string(
+            row,
+            ("source_lane", "source_status"),
+            field_name="source_lane",
+        ),
         metadata=row,
     )
 
@@ -148,7 +176,15 @@ def source_witness_role_key(row: Mapping[str, Any]) -> str:
 
     if not row:
         return "__missing__"
-    return str(row.get("source_role") or "unknown")
+    return (
+        require_mapping_string(
+            row.get("source_role"),
+            owner="SourceWitness",
+            field_name="source_role",
+            required=False,
+        )
+        or "unknown"
+    )
 
 
 def source_witness_digest_coverage(row: Mapping[str, Any]) -> str:
@@ -336,10 +372,21 @@ def _source_witness_fallback_identity(row: Mapping[str, Any]) -> str:
 
 
 def _digest_witness(row: Mapping[str, Any]) -> DigestWitness | None:
-    digest = str(row.get("digest") or row.get("source_sha256") or "")
+    digest = _first_mapping_string(
+        row,
+        ("digest", "source_sha256"),
+        field_name="digest",
+    )
     if not digest:
         return None
-    algorithm = str(row.get("digest_algorithm") or "sha256")
+    algorithm = (
+        _first_mapping_string(
+            row,
+            ("digest_algorithm",),
+            field_name="digest_algorithm",
+        )
+        or "sha256"
+    )
     return DigestWitness(digest_algorithm=algorithm, digest=digest)
 
 
@@ -348,12 +395,23 @@ def _preview_digest_witness(
     *,
     preview: str,
 ) -> DigestWitness | None:
-    digest = str(row.get("preview_digest") or row.get("text_preview_sha256") or "")
+    digest = _first_mapping_string(
+        row,
+        ("preview_digest", "text_preview_sha256"),
+        field_name="preview_digest",
+    )
     if not digest and preview:
         digest = hashlib.sha256(preview.encode("utf-8")).hexdigest()
     if not digest:
         return None
-    algorithm = str(row.get("preview_digest_algorithm") or "sha256")
+    algorithm = (
+        _first_mapping_string(
+            row,
+            ("preview_digest_algorithm",),
+            field_name="preview_digest_algorithm",
+        )
+        or "sha256"
+    )
     return DigestWitness(digest_algorithm=algorithm, digest=digest)
 
 
@@ -362,13 +420,42 @@ def _mapping_digest(
     flat_fields: tuple[str, ...],
     witness_field: str,
 ) -> str:
+    field_name = "preview_digest" if witness_field == "preview_digest_witness" else "digest"
     for flat_field in flat_fields:
-        digest = str(row.get(flat_field) or "")
+        digest = require_mapping_string(
+            row.get(flat_field),
+            owner="SourceWitness",
+            field_name=field_name,
+            required=False,
+        )
         if digest:
             return digest
     witness = row.get(witness_field)
     if isinstance(witness, Mapping):
-        return str(witness.get("digest") or "")
+        return require_mapping_string(
+            witness.get("digest"),
+            owner="SourceWitness",
+            field_name=field_name,
+            required=False,
+        )
+    return ""
+
+
+def _first_mapping_string(
+    row: Mapping[str, Any],
+    fields: tuple[str, ...],
+    *,
+    field_name: str,
+) -> str:
+    for mapping_field in fields:
+        value = require_mapping_string(
+            row.get(mapping_field),
+            owner="SourceWitness",
+            field_name=field_name,
+            required=False,
+        )
+        if value:
+            return value
     return ""
 
 
