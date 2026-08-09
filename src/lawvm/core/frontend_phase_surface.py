@@ -222,7 +222,7 @@ class FrontendPhaseSurface:
             "source_hash",
             _required_string("FrontendPhaseSurface.source_hash", self.source_hash),
         )
-        if not isinstance(self.source_length, int) or self.source_length < 0:
+        if isinstance(self.source_length, bool) or not isinstance(self.source_length, int) or self.source_length < 0:
             raise ValueError("FrontendPhaseSurface.source_length must be a non-negative integer")
         object.__setattr__(
             self,
@@ -476,19 +476,20 @@ def _nonnegative_int(value: Any) -> int:
 
 
 def _required_string(field_name: str, value: Any) -> str:
-    text = str(value or "")
+    if not isinstance(value, str):
+        raise TypeError(f"{field_name} must be a string")
+    text = value.strip()
     if not text:
         raise ValueError(f"{field_name} is required")
     return text
 
 
-def _string_tuple(field_name: str, values: tuple[str, ...]) -> tuple[str, ...]:
-    if isinstance(values, str):
-        raise ValueError(f"{field_name} must be a tuple, not a string")
-    try:
-        return tuple(str(value) for value in values)
-    except TypeError as exc:
-        raise ValueError(f"{field_name} must be iterable") from exc
+def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
+    if isinstance(values, str) or not isinstance(values, tuple):
+        raise TypeError(f"{field_name} must be a tuple of strings")
+    if not all(isinstance(value, str) for value in values):
+        raise TypeError(f"{field_name} must contain strings")
+    return values
 
 
 def _plain_jsonable(value: Any) -> Any:
