@@ -39,6 +39,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_AFTER_TABLE_OF_SECTIONS,
     RULE_INSERT_AFTER_CONTAINER_HEADING,
     RULE_INSERT_AFTER_SECTION_HEADING,
+    RULE_INSERT_BEFORE_QUOTED_CONTENT,
     RULE_INSERT_END_PUNCT,
     RULE_EXPLICIT_SUBUNIT_SCOPE,
     RULE_RELATIVE_SIBLING_TITLE_SCOPE,
@@ -3700,6 +3701,86 @@ def test_real_title10_846_prefix_insert_composes_before_heading_gap() -> None:
     assert len(heading) == 1
     assert heading[0].old_text == "Defense Counsel"
     assert heading[0].new_text == "Counsel for Accused"
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_1488_before_following_heading_inserts_replay() -> None:
+    """PL 113-291 §594's before/following headings stay inside §1488.
+
+    The two source instructions carry one typed quotedText anchor and a
+    quotedContent heading payload.  They previously fell into the generic
+    unsupported insert receipt, so §1488 retained its old unlabelled body.
+    The new relative recognizer composes both headings with the existing strike
+    and append operations; the remaining quote around ``(2)`` is an editorial
+    projection residual.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+        pl113291 = read_plaw(archive, 113, 291)
+    finally:
+        archive.close()
+
+    assert pl113291 is not None
+    lowered = lower_plaw_amendatory(
+        pl113291,
+        statute_id="PL 113-291",
+        enacted="2014-12-19",
+        proof_title="10",
+    )
+    for suffix, anchor, heading in (
+        (
+            "/s594/b/1",
+            "If a cemetery",
+            "(a) Removal Upon Discontinuance of Installation Cemetery.—",
+        ),
+        (
+            "/s594/b/3",
+            "With respect to",
+            "(b) Removal From Temporary Interment or Abandoned Grave or Cemetery.—",
+        ),
+    ):
+        instruction = next(
+            item for item in lowered.instructions if item.instruction_id.endswith(suffix)
+        )
+        assert instruction.instruction_status == "accepted"
+        assert instruction.witness_rule_id == RULE_INSERT_BEFORE_QUOTED_CONTENT
+        assert instruction.operation is not None
+        patch = instruction.operation.text_patch
+        assert patch is not None
+        assert patch.selector.match_text == anchor
+        assert patch.replacement == heading + anchor
+
+    row = {item.section_key: item for item in report.rows}["10:1488"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert row.materialized_text.startswith(
+        "(a) Removal Upon Discontinuance of Installation Cemetery.—If a cemetery"
+    )
+    assert row.materialized_text.find("(b) Removal From Temporary Interment") < row.materialized_text.find(
+        "(c) Removal of Remains"
+    )
+    assert "/us/pl/113/291/dA/tV/stI/s594/b/1" in row.op_id
+    assert "/us/pl/113/291/dA/tV/stI/s594/b/3" in row.op_id
 
 
 @pytest.mark.skipif(

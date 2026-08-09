@@ -83,6 +83,12 @@ RULE_INSERT_BEFORE = "us_amend_insert_before_anchor"
 # text is carried by a typed quotedContent block. The exact quoted anchor and
 # payload are both required before replay authority is emitted.
 RULE_INSERT_AFTER_QUOTED_CONTENT = "us_amend_insert_after_quoted_content"
+# The inverse drafting order (``inserting before \"OLD\" the following``)
+# carries the same typed anchor/payload proof but places the payload before the
+# anchor. Keep a distinct witness so a source-shaped recovery remains
+# auditable and strict consumers can reject it independently of the established
+# after-form rule.
+RULE_INSERT_BEFORE_QUOTED_CONTENT = "us_amend_insert_before_quoted_content"
 RULE_ADD_AT_END = "us_amend_add_at_end"
 RULE_ADD_AT_END_NEW_SECTIONS = "us_amend_add_at_end_new_sections"
 RULE_AMEND_TO_READ = "us_amend_to_read"
@@ -4437,16 +4443,19 @@ _INSERT_TERM_ANCHOR_RE = re.compile(
     + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE,
 )
-# ``inserting after "OLD" the following: <quotedContent>NEW</quotedContent>`` —
+# ``inserting [before|after] "OLD" the following: <quotedContent>NEW</quotedContent>`` —
 # the inserted block is a typed payload, not a second quotedText operand. This
 # is a prefilter only; the lowerer verifies that the capture exactly equals the
-# extracted quotedText operand before constructing a TEXT_PATCH.
-_INSERT_AFTER_QUOTED_CONTENT_RE = compile_classifier_regex(
-    r"\binserting\s+after\s+"
-    r"[\"\u201c\u201d'](?P<anchor>[^\"\u201c\u201d']{1,800})[\"\u201c\u201d']\s+"
+# extracted quotedText operand before constructing a TEXT_PATCH.  USLM can omit
+# the presentational space before ``the following`` when the closing quote is
+# owned by the quotedText element, so the separator is deliberately ``\s*``;
+# typed anchor equality remains the authority gate.
+_INSERT_RELATIVE_QUOTED_CONTENT_RE = compile_classifier_regex(
+    r"\binserting\s+(?P<where>after|before)\s+"
+    r"[\"\u201c\u201d'](?P<anchor>[^\"\u201c\u201d']{1,800})[\"\u201c\u201d']\s*"
     r"the\s+following\s*:",
     re.IGNORECASE,
-    classifier_id="us.amendatory.insert_after_quoted_content",
+    classifier_id="us.amendatory.insert_relative_quoted_content",
 )
 _UNDESIGNATED_PARAGRAPH_SCOPE_RE = re.compile(
     r"\bin\s+the\s+"
@@ -8441,12 +8450,12 @@ def _lower_instruction(
                 )
                 witness_rule_id = RULE_INSERT_NESTED_SECTION_AFTER_HOST
         elif len(quoted) >= 2 and node_anchor is None:
-            following_match = _INSERT_AFTER_QUOTED_CONTENT_RE.search(raw_text)
+            following_match = _INSERT_RELATIVE_QUOTED_CONTENT_RE.search(raw_text)
             if following_match is not None:
-                # The after-anchor following drafting order carries the anchor
-                # first, unlike the ordinary two-quote insert order. Require
-                # the typed anchor capture to equal the first quoted operand
-                # before constructing the patch.
+                # The relative-anchor following drafting order carries the
+                # anchor first, unlike the ordinary two-quote insert order.
+                # Require the typed anchor capture to equal the first quoted
+                # operand before constructing the patch.
                 anchor_text = _collapse_inner_ws(
                     following_match.group("anchor") or ""
                 )
@@ -8458,10 +8467,16 @@ def _lower_instruction(
                     )
                 else:
                     new_text = quoted[1]
-                    replacement = _join_insert_after(anchor_text, new_text)
+                    where = (following_match.group("where") or "after").lower()
+                    if where == "before":
+                        replacement = _join_insert_before(anchor_text, new_text)
+                        rule_id = RULE_INSERT_BEFORE
+                    else:
+                        replacement = _join_insert_after(anchor_text, new_text)
+                        rule_id = RULE_INSERT_AFTER
                     op = _make_op(
                         StructuralAction.TEXT_PATCH,
-                        rule_id=RULE_INSERT_AFTER,
+                        rule_id=rule_id,
                         text_patch=TextPatchSpec(
                             kind=TextPatchKindEnum.REPLACE,
                             selector=_text_selector(anchor_text),
@@ -8469,7 +8484,7 @@ def _lower_instruction(
                         ),
                         extra_provenance_tags=_selector_provenance(),
                     )
-                    witness_rule_id = RULE_INSERT_AFTER
+                    witness_rule_id = rule_id
             else:
                 new_text, anchor_text = quoted[0], quoted[1]
                 if _insert_word_anchor_direction(raw_text) == "before":
@@ -8653,7 +8668,7 @@ def _lower_instruction(
             payload_node is not None
             and payload_node.text
             and len(quoted) == 1
-            and (quoted_content_match := _INSERT_AFTER_QUOTED_CONTENT_RE.search(raw_text))
+            and (quoted_content_match := _INSERT_RELATIVE_QUOTED_CONTENT_RE.search(raw_text))
             is not None
         ):
             # Phrase-level insertion with a typed replacement block. The
@@ -8669,19 +8684,26 @@ def _lower_instruction(
                     "captures as replay authority",
                 )
             else:
+                where = (quoted_content_match.group("where") or "after").lower()
+                if where == "before":
+                    rule_id = RULE_INSERT_BEFORE_QUOTED_CONTENT
+                    replacement = _join_insert_before(quoted[0], payload_node.text)
+                else:
+                    rule_id = RULE_INSERT_AFTER_QUOTED_CONTENT
+                    replacement = _join_insert_after(quoted[0], payload_node.text)
                 op = _make_op(
                     StructuralAction.TEXT_PATCH,
-                    rule_id=RULE_INSERT_AFTER_QUOTED_CONTENT,
+                    rule_id=rule_id,
                     text_patch=TextPatchSpec(
                         kind=TextPatchKindEnum.REPLACE,
                         selector=_text_selector(quoted[0]),
-                        replacement=_join_insert_after(quoted[0], payload_node.text),
+                        replacement=replacement,
                     ),
                     extra_provenance_tags=_selector_provenance(
-                        (RULE_INSERT_AFTER_QUOTED_CONTENT,)
+                        (rule_id,)
                     ),
                 )
-                witness_rule_id = RULE_INSERT_AFTER_QUOTED_CONTENT
+                witness_rule_id = rule_id
         elif (
             payload_node is not None
             and _INSERT_AFTER_TABLE_OF_SECTIONS_RE.search(raw_text) is not None

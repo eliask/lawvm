@@ -49,6 +49,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_AFTER,
     RULE_INSERT_AFTER_QUOTED_CONTENT,
     RULE_INSERT_BEFORE,
+    RULE_INSERT_BEFORE_QUOTED_CONTENT,
     RULE_INSERT_END_PUNCT,
     RULE_INSERT_NODE_AFTER,
     RULE_INSERT_NODE_EXPLICIT_SUBUNIT_SCOPE,
@@ -6868,6 +6869,66 @@ def test_insert_after_quoted_content_payload_lowers_to_typed_phrase_patch():
         "Administrator of the Transportation Security Administration. "
         "Director, Cybersecurity and Infrastructure Security Agency."
     )
+
+
+def test_insert_before_quoted_content_payload_lowers_to_typed_phrase_patch():
+    # PL 113-291 §594(b)(1)/(3) uses the inverse drafting order: the typed
+    # quotedText is the anchor, while the new heading arrives in quotedContent
+    # after ``the following``.  The publisher may also omit the serialization
+    # space before ``the following``; the typed anchor/payload proof must still
+    # own the replay patch.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t5/s5313">Section 5313 of title 5, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> before '
+        '“<quotedText>Administrator of the Transportation Security Administration.</quotedText>” '
+        'the following:<quotedContent>“(a) Heading.—”</quotedContent>.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body), proof_title="5"))
+    assert instr.action == "insert_after"
+    assert instr.witness_rule_id == RULE_INSERT_BEFORE_QUOTED_CONTENT
+    assert instr.finding is None
+    patch = _patch(instr)
+    assert patch.selector.match_text == "Administrator of the Transportation Security Administration."
+    assert patch.replacement == (
+        "(a) Heading.—Administrator of the Transportation Security Administration."
+    )
+
+    section = synthetic_usc_section(
+        title=5,
+        section="5313",
+        text="Administrator of the Transportation Security Administration. Existing next line.",
+    )
+    outcome = _materialize_one(instr.operation, section.statutory_text, before_section=section)
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert (signal_rule_id, disposition) == ("", "")
+    assert materialized.startswith(
+        "(a) Heading.—Administrator of the Transportation Security Administration."
+    )
+
+
+def test_insert_before_quoted_content_payload_without_following_connector_stays_held_out():
+    # NEGATIVE: the before-form still needs the explicit ``the following:``
+    # connector. A nearby ``before ... and quotedContent`` shape remains a typed
+    # residual rather than being widened into this family.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t5/s5313">Section 5313 of title 5, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> before '
+        '“<quotedText>Anchor.</quotedText>” and '
+        '<quotedContent>“New text.”</quotedContent>.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="5").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
 
 
 def test_insert_after_quoted_content_payload_without_following_connector_stays_held_out():
