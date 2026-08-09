@@ -12,7 +12,9 @@ Integration tests (require data/uk_legislation.farchive):
 """
 from __future__ import annotations
 
+from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -35,6 +37,30 @@ _BUNDLE_REQUIRED_KEYS = {
     "first_bad_violations",
     "steps",
 }
+
+
+@lru_cache(maxsize=8)
+def _build_real_bundle(
+    detector: str,
+    after_mid: str = "",
+    before_mid: str = "",
+) -> dict[str, Any]:
+    """Build one archive-backed bundle per detector/window combination.
+
+    The integration assertions only inspect the returned report.  Its nested
+    values are therefore shared read-only between tests, avoiding repeated
+    compilation and chain folding while leaving the production CLI/tool cache
+    semantics unchanged.
+    """
+    from lawvm.tools.invariant_bisect import build_uk_invariant_bisect_bundle
+
+    return build_uk_invariant_bisect_bundle(
+        "ukpga/1978/30",
+        detector=detector,
+        after_mid=after_mid,
+        before_mid=before_mid,
+        db_path=_DB_PATH,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -92,13 +118,7 @@ def test_build_uk_invariant_bisect_bundle_missing_archive_raises() -> None:
 @pytest.mark.slow
 def test_uk_invariant_bisect_duplicate_label_no_violations_ukpga_1978_30() -> None:
     """ukpga/1978/30 has no duplicate_label violations across its amendment chain."""
-    from lawvm.tools.invariant_bisect import build_uk_invariant_bisect_bundle
-
-    bundle = build_uk_invariant_bisect_bundle(
-        "ukpga/1978/30",
-        detector="duplicate_label",
-        db_path=_DB_PATH,
-    )
+    bundle = _build_real_bundle("duplicate_label")
     # Schema check
     assert _BUNDLE_REQUIRED_KEYS <= set(bundle), (
         f"bundle missing keys: {_BUNDLE_REQUIRED_KEYS - set(bundle)}"
@@ -138,13 +158,7 @@ def test_uk_invariant_bisect_all_tree_clean_ukpga_1978_30() -> None:
     differ from strict label collation.  The ``sort_order`` detector remains
     available as a standalone lint for diagnosing suspect ordering.
     """
-    from lawvm.tools.invariant_bisect import build_uk_invariant_bisect_bundle
-
-    bundle = build_uk_invariant_bisect_bundle(
-        "ukpga/1978/30",
-        detector="all_tree",
-        db_path=_DB_PATH,
-    )
+    bundle = _build_real_bundle("all_tree")
     assert bundle["jurisdiction"] == "uk"
     # Enacted base is clean under UK-aware nesting rules
     assert bundle["initial_clean"] is True
@@ -168,13 +182,7 @@ def test_uk_invariant_bisect_all_tree_clean_ukpga_1978_30() -> None:
 )
 def test_uk_invariant_bisect_sort_order_still_reports_source_order_ukpga_1978_30() -> None:
     """sort_order remains available as a standalone lint for source-order anomalies."""
-    from lawvm.tools.invariant_bisect import build_uk_invariant_bisect_bundle
-
-    bundle = build_uk_invariant_bisect_bundle(
-        "ukpga/1978/30",
-        detector="sort_order",
-        db_path=_DB_PATH,
-    )
+    bundle = _build_real_bundle("sort_order")
     assert bundle["jurisdiction"] == "uk"
     assert bundle["first_bad_amendment"] == "ukpga/2018/16"
     assert any(
@@ -191,14 +199,8 @@ def test_uk_invariant_bisect_sort_order_still_reports_source_order_ukpga_1978_30
 @pytest.mark.slow
 def test_uk_invariant_bisect_window_bounds_respected_ukpga_1978_30() -> None:
     """--after / --before window narrows the scan to a subset of amendments."""
-    from lawvm.tools.invariant_bisect import build_uk_invariant_bisect_bundle
-
     # First get the full chain to know amendment IDs
-    full_bundle = build_uk_invariant_bisect_bundle(
-        "ukpga/1978/30",
-        detector="duplicate_label",
-        db_path=_DB_PATH,
-    )
+    full_bundle = _build_real_bundle("duplicate_label")
     total = full_bundle["scan_window"]["total_in_chain"]
     steps = full_bundle["steps"]
     if len(steps) < 3:
@@ -209,12 +211,8 @@ def test_uk_invariant_bisect_window_bounds_respected_ukpga_1978_30() -> None:
     last_mid = steps[-1]["source_id"]
 
     # Scan from after the first amendment to before the last
-    windowed = build_uk_invariant_bisect_bundle(
-        "ukpga/1978/30",
-        detector="duplicate_label",
-        after_mid=first_mid,
-        before_mid=last_mid,
-        db_path=_DB_PATH,
+    windowed = _build_real_bundle(
+        "duplicate_label", after_mid=first_mid, before_mid=last_mid
     )
     assert windowed["scan_window"]["count"] < total
     assert windowed["scan_window"]["count"] == len(windowed["steps"])
@@ -228,13 +226,7 @@ def test_uk_invariant_bisect_window_bounds_respected_ukpga_1978_30() -> None:
 @pytest.mark.slow
 def test_uk_invariant_bisect_steps_list_structure_ukpga_1978_30() -> None:
     """Every step in the steps list has required keys."""
-    from lawvm.tools.invariant_bisect import build_uk_invariant_bisect_bundle
-
-    bundle = build_uk_invariant_bisect_bundle(
-        "ukpga/1978/30",
-        detector="duplicate_label",
-        db_path=_DB_PATH,
-    )
+    bundle = _build_real_bundle("duplicate_label")
     for step in bundle["steps"]:
         assert "source_id" in step
         assert "clean" in step
