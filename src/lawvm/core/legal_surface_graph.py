@@ -430,6 +430,16 @@ class SurfaceDiagnostic:
     lens_id: str | None = None
     source_ref: SourceSpanRef | None = None
 
+    def __post_init__(self) -> None:
+        if not self.code.strip():
+            raise ValueError("SurfaceDiagnostic.code must be non-empty")
+        if self.severity not in {"info", "warning", "error"}:
+            raise ValueError(
+                "SurfaceDiagnostic.severity must be one of: info, warning, error"
+            )
+        if not self.message.strip():
+            raise ValueError("SurfaceDiagnostic.message must be non-empty")
+
 
 # ── Core graph elements (§D1, §D8) ───────────────────────────────────────────
 

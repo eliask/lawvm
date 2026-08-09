@@ -30,6 +30,7 @@ from lawvm.core.legal_surface_graph import (
     SurfaceEdge,
     SurfaceGraphSubject,
     SurfaceLensRun,
+    SurfaceDiagnostic,
     LegalSurfaceGraph,
     SurfaceNode,
 )
@@ -210,6 +211,22 @@ def test_source_refs_reject_invalid_identity_and_spans() -> None:
 
     # A zero-width span remains valid for a typed, unlocatable witness.
     assert replace(_span(), char_start=4, char_end=4).char_end == 4
+
+
+def test_surface_diagnostic_rejects_unowned_fields() -> None:
+    with pytest.raises(ValueError, match="code"):
+        SurfaceDiagnostic(code=" ", severity="info", message="details")
+    with pytest.raises(ValueError, match="severity"):
+        SurfaceDiagnostic(code="surface.test", severity="fatal", message="details")
+    with pytest.raises(ValueError, match="message"):
+        SurfaceDiagnostic(code="surface.test", severity="info", message="\t")
+
+    diagnostic = SurfaceDiagnostic(
+        code="surface.test",
+        severity="warning",
+        message="details",
+    )
+    assert diagnostic.code == "surface.test"
 
 
 # ── (1) node_id stable under rerun ───────────────────────────────────────────
