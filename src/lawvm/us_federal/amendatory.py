@@ -5342,8 +5342,13 @@ _STRIKE_INSERT_UNIT_RANGE_RE = compile_classifier_regex(
     rf"by[ \t]{{1,20}}striking[ \t]{{1,20}}(?P<kind>{_KIND_WORDS})s[ \t]{{1,20}}"
     r"\((?P<lo>[0-9A-Za-z]{1,20})\)[ \t]{1,20}through[ \t]{1,20}"
     r"\((?P<hi>[0-9A-Za-z]{1,20})\)[ \t]{1,20}and[ \t]{1,20}inserting[ \t]{1,20}"
-    r"the[ \t]{1,20}following[ \t]{1,20}new[ \t]{1,20}(?P<payload_kind>"
-    rf"{_KIND_WORDS})s\b",
+    r"the[ \t]{1,20}following\b"
+    # PL 114-94 §1112(a)(2) omits the optional ``new subsections`` noun and
+    # writes ``inserting the following:``.  Keep that transport variant in the
+    # same typed range family; the quotedContent child kinds below still prove
+    # the payload boundary and prevent a whole-section replacement.
+    r"(?>(?:[ \t]{1,20}new[ \t]{1,20}(?P<payload_kind>"
+    rf"{_KIND_WORDS})s?))?",
     re.IGNORECASE | re.UNICODE,
     classifier_id="us.amendatory.strike_insert_structural_unit_range",
 )
@@ -5585,6 +5590,7 @@ class _StrikeInsertUnitRange:
     hi: str
     labels: tuple[str, ...]
     targets: tuple[LegalAddress, ...]
+    payload_kind: str | None
 
 
 def _strike_insert_unit_range(
@@ -5601,12 +5607,14 @@ def _strike_insert_unit_range(
     targets = tuple(
         LegalAddress(path=(*target.path, (kind, label))) for label in labels
     )
+    payload_kind = match.group("payload_kind")
     return _StrikeInsertUnitRange(
         kind=kind,
         lo=lo,
         hi=hi,
         labels=labels,
         targets=targets,
+        payload_kind=payload_kind.lower() if payload_kind is not None else None,
     )
 
 
@@ -7421,8 +7429,9 @@ def _lower_instruction(
             # ``striking paragraphs (1) through (4) and inserting the following
             # new paragraphs`` owns only the named child nodes.  Replacing the
             # enclosing subsection with the flattened quoted block would delete
-            # its unmentioned lead-in and siblings, so require one typed payload
-            # member per range label and emit one child REPLACE per member.
+            # its unmentioned lead-in and siblings, so require a typed payload
+            # prefix for every struck range member and anchor any additional
+            # payload siblings after the preceding member.
             if _FUTURE_EFFECTIVE_RE.search(raw_text) is not None:
                 finding = _finding(
                     DEFERRED_AMEND_TO_READ_FINDING_RULE_ID,
@@ -7437,39 +7446,93 @@ def _lower_instruction(
                     f"through {strike_insert_range.hi!r}); held out rather than "
                     "guessing its members",
                 )
+            elif (
+                strike_insert_range.payload_kind is not None
+                and strike_insert_range.payload_kind != strike_insert_range.kind
+            ):
+                finding = _finding(
+                    STRIKE_INSERT_UNIT_RANGE_PAYLOAD_FINDING_RULE_ID,
+                    "strike-and-insert structural range names different struck "
+                    "and payload kinds; held out rather than crossing the typed "
+                    "USC level boundary",
+                )
             else:
-                payload_members = _quoted_content_structural_members(
+                payload_members = _quoted_content_structural_members_for_kind(
                     source_unit,
                     kind=strike_insert_range.kind,
-                    labels=strike_insert_range.labels,
                 )
-                if payload_members is None:
+                payload_labels = tuple(
+                    member.label or "" for member in (payload_members or ())
+                )
+                struck_labels = strike_insert_range.labels
+                payload_proof = (
+                    payload_members is not None
+                    and len(payload_labels) >= len(struck_labels)
+                    and payload_labels[: len(struck_labels)] == struck_labels
+                    and all(
+                        label not in struck_labels
+                        for label in payload_labels[len(struck_labels) :]
+                    )
+                )
+                if not payload_proof:
                     finding = _finding(
                         STRIKE_INSERT_UNIT_RANGE_PAYLOAD_FINDING_RULE_ID,
                         "strike-and-insert structural range requires a typed "
-                        "quotedContent child for every named range member; held "
-                        "out rather than replacing the enclosing node",
+                        "quotedContent child for every struck member, in source "
+                        "order, with any additional members following as new "
+                        "siblings; held out rather than replacing the enclosing "
+                        "node",
                     )
                 else:
-                    members = tuple(
-                        _make_op(
-                            StructuralAction.REPLACE,
-                            rule_id=RULE_STRIKE_INSERT_UNIT_RANGE,
-                            operation_id=f"{instruction_id}#p{index}",
-                            payload=payload,
-                            target=member_target,
-                            extra_provenance_tags=(
-                                RULE_COMPOUND_GROUP_ATOMIC,
-                                RULE_STRIKE_INSERT_UNIT_RANGE,
-                            ),
+                    assert payload_members is not None
+                    struck_set = set(struck_labels)
+                    members: list[LegalOperation] = []
+                    for index, (label, payload) in enumerate(
+                        zip(payload_labels, payload_members, strict=True)
+                    ):
+                        member_target = LegalAddress(
+                            path=(*address.path, (strike_insert_range.kind, label))
                         )
-                        for index, (member_target, payload) in enumerate(
-                            zip(strike_insert_range.targets, payload_members, strict=True)
+                        if label in struck_set:
+                            members.append(
+                                _make_op(
+                                    StructuralAction.REPLACE,
+                                    rule_id=RULE_STRIKE_INSERT_UNIT_RANGE,
+                                    operation_id=f"{instruction_id}#p{index}",
+                                    payload=payload,
+                                    target=member_target,
+                                    extra_provenance_tags=(
+                                        RULE_COMPOUND_GROUP_ATOMIC,
+                                        RULE_STRIKE_INSERT_UNIT_RANGE,
+                                    ),
+                                )
+                            )
+                            continue
+                        previous_label = payload_labels[index - 1]
+                        anchor = LegalAddress(
+                            path=(
+                                *address.path,
+                                (strike_insert_range.kind, previous_label),
+                            )
                         )
-                    )
+                        members.append(
+                            _make_op(
+                                StructuralAction.INSERT,
+                                rule_id=RULE_STRIKE_INSERT_UNIT_RANGE,
+                                operation_id=f"{instruction_id}#i{index}",
+                                payload=payload,
+                                anchor=anchor,
+                                target=member_target,
+                                extra_provenance_tags=(
+                                    RULE_COMPOUND_GROUP_ATOMIC,
+                                    RULE_STRIKE_INSERT_UNIT_RANGE,
+                                    RULE_INSERT_NODE_EXPLICIT_SUBUNIT_SCOPE,
+                                ),
+                            )
+                        )
                     lowered_group = _lower_atomic_group(
                         instruction_id,
-                        accepted_members=members,
+                        accepted_members=tuple(members),
                     )
                     if lowered_group is None:
                         finding = _finding(

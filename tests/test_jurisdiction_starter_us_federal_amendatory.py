@@ -3091,6 +3091,88 @@ def test_structural_strike_insert_range_replaces_each_named_payload_member():
     ]
 
 
+def test_structural_strike_insert_range_without_new_keyword_preserves_siblings():
+    # PL 114-94 §1112(a)(2) says ``striking subsections (d) through (g) and
+    # inserting the following:``.  The typed payload contains the struck range
+    # plus new trailing siblings (h)–(j); replace d–g and anchor each new sibling
+    # after the preceding payload member instead of replacing the whole section.
+    body = (
+        '<section identifier="/us/pl/114/94/s1112/a/2">'
+        '<num value="2">(2)</num><content>'
+        '<ref href="/us/usc/t23/s147">section 147 of title 23</ref>, '
+        'by <amendingAction type="delete">striking</amendingAction> subsections '
+        '(d) through (g) and <amendingAction type="insert">inserting</amendingAction> '
+        'the following:<quotedContent>'
+        '<subsection><num value="d">“(d) </num><content>new d.</content></subsection>'
+        '<subsection><num value="e">“(e) </num><content>new e.</content></subsection>'
+        '<subsection><num value="f">“(f) </num><content>new f.</content></subsection>'
+        '<subsection><num value="g">“(g) </num><content>new g.</content></subsection>'
+        '<subsection><num value="h">“(h) </num><content>new h.</content></subsection>'
+        '</quotedContent>.</content></section>'
+    )
+    report = lower_plaw_amendatory(
+        _synthetic_plaw_with_title(
+            "To amend title 23, United States Code, and for other purposes.", body
+        ),
+        proof_title="23",
+    )
+    instr = report.instructions[0]
+    assert instr.instruction_status == us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_UNIT_RANGE
+    ops = report.operations()
+    assert [op.action for op in ops] == [
+        StructuralAction.REPLACE,
+        StructuralAction.REPLACE,
+        StructuralAction.REPLACE,
+        StructuralAction.REPLACE,
+        StructuralAction.INSERT,
+    ]
+    assert [str(op.target) for op in ops] == [
+        "title:23/section:147/subsection:d",
+        "title:23/section:147/subsection:e",
+        "title:23/section:147/subsection:f",
+        "title:23/section:147/subsection:g",
+        "title:23/section:147/subsection:h",
+    ]
+    assert ops[-1].anchor == LegalAddress(
+        path=(
+            ("title", "23"),
+            ("section", "147"),
+            ("subsection", "g"),
+        )
+    )
+    assert {op.group_id for op in ops} == {f"us_compound_{instr.instruction_id}"}
+
+
+def test_structural_strike_insert_range_kind_mismatch_stays_held_out():
+    # NEGATIVE: the source cannot strike subsections while supplying a typed
+    # paragraph payload.  Do not cross the USC level boundary or replace the
+    # enclosing section merely because the labels happen to be enumerable.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t23/s147">section 147 of title 23</ref>, '
+        'by <amendingAction type="delete">striking</amendingAction> subsections '
+        '(d) through (e) and <amendingAction type="insert">inserting</amendingAction> '
+        'the following new paragraphs:<quotedContent>'
+        '<paragraph><num value="d">“(d) </num><content>wrong d.</content></paragraph>'
+        '<paragraph><num value="e">“(e) </num><content>wrong e.”</content></paragraph>'
+        '</quotedContent>.</content></section>'
+    )
+    report = lower_plaw_amendatory(
+        _synthetic_plaw_with_title(
+            "To amend title 23, United States Code, and for other purposes.", body
+        ),
+        proof_title="23",
+    )
+    instr = report.instructions[0]
+    assert instr.operation is None
+    assert instr.extra_operations == ()
+    assert instr.finding is not None
+    assert instr.finding.rule_id == STRIKE_INSERT_UNIT_RANGE_PAYLOAD_FINDING_RULE_ID
+    assert not report.operations()
+
+
 def test_strike_insert_paragraph_with_redesignated_qualifier_targets_named_child():
     # PL 117-58 §12001(i)(1)(C) strikes paragraph (6) ``as so redesignated``
     # and supplies its replacement.  The qualifier is lineage context, not a
