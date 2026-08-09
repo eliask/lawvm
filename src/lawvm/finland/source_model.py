@@ -1445,7 +1445,7 @@ class AmendmentSourceModel:
             )
             if not operation_anchor or operation_anchor.startswith("-"):
                 continue
-            direct = payload_by_anchor.get(operation_anchor, ())
+            direct = payload_by_anchor.get(operation_anchor, [])
             if len(direct) == 1:
                 payload_anchor = _norm_row_anchor_text(
                     str(direct[0].attrs.get("row_anchor", ""))
@@ -1463,7 +1463,7 @@ class AmendmentSourceModel:
             signature = self._row_anchor_tail_signature(paragraph, operation_anchor)
             if len(signature) < 2:
                 continue
-            candidates = payload_by_signature.get(signature, ())
+            candidates = payload_by_signature.get(signature, [])
             if len(candidates) != 1:
                 continue
             payload_anchor, _payload_paragraph = candidates[0]
@@ -1518,7 +1518,13 @@ class AmendmentSourceModel:
                 (child for child in element if self._local_name(child) == "num"),
                 None,
             )
-            raw_label = "" if num is None else " ".join("".join(num.itertext()).split())
+            raw_label = (
+                ""
+                if num is None
+                else " ".join(
+                    "".join(str(text) for text in num.itertext()).split()
+                )
+            )
             label = _normalize_source_section_num(raw_label)
             if label != target_norm:
                 continue
@@ -1549,7 +1555,13 @@ class AmendmentSourceModel:
                     (child for child in ancestor if cls._local_name(child) == "num"),
                     None,
                 )
-                raw = "" if num is None else " ".join("".join(num.itertext()).split())
+                raw = (
+                    ""
+                    if num is None
+                    else " ".join(
+                        "".join(str(text) for text in num.itertext()).split()
+                    )
+                )
                 if raw:
                     chapter = canonical_structural_label("chapter", _norm_num_token(raw))
             elif local == "part" and part is None:
@@ -1557,7 +1569,13 @@ class AmendmentSourceModel:
                     (child for child in ancestor if cls._local_name(child) == "num"),
                     None,
                 )
-                raw = "" if num is None else " ".join("".join(num.itertext()).split())
+                raw = (
+                    ""
+                    if num is None
+                    else " ".join(
+                        "".join(str(text) for text in num.itertext()).split()
+                    )
+                )
                 if raw:
                     part = _normalize_source_part_num(raw)
         return chapter, part

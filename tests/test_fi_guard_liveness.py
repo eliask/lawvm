@@ -4253,13 +4253,16 @@ def drill_timeline_execution_issue_replay_products_stage() -> None:
         legal_operations=[],
         failed_ops=[],
     )
+    class _WeakrefableCorpus:
+        pass
+
     request = ReplayProductAssemblyRequest(
         parent_id=ctx.id,
         mode="legal_pit",
         as_of="2021-01-01",
         profile=SimpleNamespace(synthesize_repeal_placeholders=False),
         plan=plan,
-        corpus=object(),
+        corpus=_WeakrefableCorpus(),
         oracle_selector=None,
         replay_fold_state=plan.initial_state,
         capture_sinks=capture_sinks,
@@ -4937,6 +4940,42 @@ def _is_blocking_code(spec: FindingSpec) -> bool:
 # a new entry you must first lower the ceiling somewhere else (drill an existing
 # entry); the allowlist can never silently grow.
 NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
+    "ELAB.NAMED_ROW_COMPOUND_EXPRESSION_BRIDGE": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="paired-expression named-row bridge is production-wired; needs a contradiction-aware replay fire-drill",
+        deletion_condition="a production fire-drill drives ELAB.NAMED_ROW_COMPOUND_EXPRESSION_BRIDGE from its live emit site "
+        "(lawvm.finland.payload_normalize) into its guarded state and asserts it reaches the "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-08-09",
+    ),
+    "ELAB.NAMED_ROW_EXPRESSION_PAIR_BRIDGE": GuardLivenessDebtEntry(
+        owner="lawvm.finland.compile_group_elaboration",
+        reason="paired-expression structural row bridge is production-wired; needs a replay fire-drill",
+        deletion_condition="a production fire-drill drives ELAB.NAMED_ROW_EXPRESSION_PAIR_BRIDGE from its live emit site "
+        "(lawvm.finland.compile_group_elaboration) into its guarded state and asserts it reaches the "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-08-09",
+    ),
+    "SOURCE.EXPRESSION_BASE_PAIR_CONTRADICTION": GuardLivenessDebtEntry(
+        owner="lawvm.finland.replay_pipeline",
+        reason="base paired-expression contradiction is production-wired; needs a strict replay fire-drill",
+        deletion_condition="a production fire-drill drives SOURCE.EXPRESSION_BASE_PAIR_CONTRADICTION from its live emit site "
+        "(lawvm.finland.replay_pipeline) into its guarded state and asserts it reaches the "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-08-09",
+    ),
+    "SOURCE.EXPRESSION_PAIR_CONTRADICTION": GuardLivenessDebtEntry(
+        owner="lawvm.finland.process_acquisition",
+        reason="paired source-expression contradiction is production-wired; needs a strict acquisition fire-drill",
+        deletion_condition="a production fire-drill drives SOURCE.EXPRESSION_PAIR_CONTRADICTION from its live emit site "
+        "(lawvm.finland.process_acquisition) into its guarded state and asserts it reaches the "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-08-09",
+    ),
     "TEMPORAL.FIXED_TERM_EXPIRY_AMBIGUOUS": GuardLivenessDebtEntry(
         owner="lawvm.finland.fixed_term_expiry",
         reason="fixed-term seam; flag-gated, drill when default-on",

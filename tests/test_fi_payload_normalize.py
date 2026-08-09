@@ -3280,6 +3280,7 @@ def test_named_row_repeal_bridges_paired_expression_compound_payload() -> None:
         for observation in _observations(got)
         if observation.kind == "ELAB.NAMED_ROW_COMPOUND_EXPRESSION_BRIDGE"
     )
+    assert bridge.detail is not None
     assert bridge.detail["rule_id"] == "fi.named_table_row_compound_expression_bridge.v1"
     assert bridge.detail["bridges"][0]["live_row_anchor"] == "torneå"
 
