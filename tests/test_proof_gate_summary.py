@@ -230,6 +230,35 @@ def test_proof_gate_summary_accepts_single_mapping_inputs() -> None:
     assert summary["open_gate_signal_count"] == 2
 
 
+def test_proof_gate_summary_rejects_unowned_projection_rows() -> None:
+    with pytest.raises(
+        TypeError,
+        match=r"manual_or_other_frontier_work_items\[1\].*mapping",
+    ):
+        proof_gate_summary_from_surfaces(
+            schema="lawvm.test.proof_gate_summary.v1",
+            scope="unit-test",
+            closed=False,
+            failed_gates=(),
+            manual_or_other_frontier_work_items=cast(
+                Any,
+                [{"required_claim_kind": "manual"}, object()],
+            ),
+        )
+
+    with pytest.raises(
+        TypeError,
+        match="candidate_set_coverages.*list/tuple",
+    ):
+        proof_gate_summary_from_surfaces(
+            schema="lawvm.test.proof_gate_summary.v1",
+            scope="unit-test",
+            closed=False,
+            failed_gates=(),
+            candidate_set_coverages=cast(Any, object()),
+        )
+
+
 def test_proof_gate_summary_counts_frontier_claim_closure_phase_gates() -> None:
     summary = proof_gate_summary_from_surfaces(
         schema="lawvm.test.proof_gate_summary.v1",

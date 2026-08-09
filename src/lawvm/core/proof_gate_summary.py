@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any, Mapping, cast
 
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.temporal_resolution import (
@@ -351,8 +351,14 @@ def proof_gate_summary_from_surfaces(
 
     failed_gate_rows = tuple(str(gate) for gate in _sequence(failed_gates) if str(gate))
     unowned = _nonzero_count_mapping(unowned_counts or {})
-    coverage_frontiers = _mapping_rows(coverage_frontier_work_items)
-    non_coverage_frontiers = _mapping_rows(manual_or_other_frontier_work_items)
+    coverage_frontiers = _mapping_rows(
+        coverage_frontier_work_items,
+        field_name="coverage_frontier_work_items",
+    )
+    non_coverage_frontiers = _mapping_rows(
+        manual_or_other_frontier_work_items,
+        field_name="manual_or_other_frontier_work_items",
+    )
     manual_claim_frontiers = tuple(
         row
         for row in non_coverage_frontiers
@@ -363,7 +369,10 @@ def proof_gate_summary_from_surfaces(
         row for row in non_coverage_frontiers if id(row) not in manual_ids
     )
     all_frontiers = (*manual_claim_frontiers, *other_frontiers, *coverage_frontiers)
-    closure_rows = _mapping_rows(frontier_claim_closure_rows)
+    closure_rows = _mapping_rows(
+        frontier_claim_closure_rows,
+        field_name="frontier_claim_closure_rows",
+    )
     closure_phase_gate_required_count = sum(
         1 for row in closure_rows if bool(row.get("phase_gate_required"))
     )
@@ -373,7 +382,10 @@ def proof_gate_summary_from_surfaces(
     closure_effect_execution_authorization_count = sum(
         1 for row in closure_rows if bool(row.get("effect_execution_authorization"))
     )
-    candidate_sets = _mapping_rows(candidate_set_coverages)
+    candidate_sets = _mapping_rows(
+        candidate_set_coverages,
+        field_name="candidate_set_coverages",
+    )
     incomplete_candidate_sets = tuple(
         row
         for row in candidate_sets
@@ -638,12 +650,27 @@ def _count_values(values: Any) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def _mapping_rows(value: Any) -> tuple[dict[str, Any], ...]:
-    if isinstance(value, Mapping):
-        return (dict(value),)
-    if not isinstance(value, (list, tuple)):
+def _mapping_rows(value: object, *, field_name: str) -> tuple[dict[str, Any], ...]:
+    """Normalize one projection row collection without silently dropping input.
+
+    Proof-gate accounting is a conservation surface: an unsupported row must
+    remain visible as a named boundary failure rather than disappearing from
+    the aggregate and making an open gate look closed.
+    """
+
+    subject = f"ProofGateSummary.{field_name}"
+    if value is None:
         return ()
-    return tuple(dict(row) for row in value if isinstance(row, Mapping))
+    if isinstance(value, Mapping):
+        return (dict(cast(Mapping[str, Any], value)),)
+    if not isinstance(value, (list, tuple)):
+        raise TypeError(f"{subject} must be a mapping or list/tuple of mappings")
+    rows: list[dict[str, Any]] = []
+    for index, row in enumerate(value):
+        if not isinstance(row, Mapping):
+            raise TypeError(f"{subject}[{index}] must be a mapping")
+        rows.append(dict(cast(Mapping[str, Any], row)))
+    return tuple(rows)
 
 
 def _sequence(value: Any) -> tuple[Any, ...]:
