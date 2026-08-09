@@ -30,7 +30,12 @@ from lawvm.core.provenance_graph import (
     assertion_canonical_payload,
     attestation_canonical_payload,
 )
-from lawvm.core.provenance_graph_storage import GraphStore
+from lawvm.core.provenance_graph_storage import (
+    PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID,
+    GraphStore,
+    _deserialize_assertion,
+    _serialize_assertion,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -239,6 +244,24 @@ def test_assertion_roundtrip_via_store(tmp_path: Path) -> None:
     assert recovered.kind == assertion.kind
     assert recovered.jurisdiction == assertion.jurisdiction
     assert dict(recovered.value) == dict(assertion.value)
+
+
+def test_assertion_deserializer_rejects_missing_required_mapping_field() -> None:
+    """Missing assertion structure must not become an empty default carrier."""
+    payload = _serialize_assertion(_make_valid_assertion())
+    del payload["scope"]
+
+    with pytest.raises(ValueError, match=PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID):
+        _deserialize_assertion(payload)
+
+
+def test_assertion_deserializer_rejects_wrong_required_field_shape() -> None:
+    """A persisted JSON list cannot masquerade as an assertion mapping."""
+    payload = _serialize_assertion(_make_valid_assertion())
+    payload["source_refs"] = {}
+
+    with pytest.raises(TypeError, match=PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID):
+        _deserialize_assertion(payload)
 
 
 def test_attestation_roundtrip_via_store(tmp_path: Path) -> None:
