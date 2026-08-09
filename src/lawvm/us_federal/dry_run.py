@@ -233,6 +233,16 @@ US_DRY_RUN_RENUMBER_PENDING_DESTINATION_RULE_ID = (
 US_DRY_RUN_RENUMBER_PENDING_DESTINATION_ACTIVATED_RULE_ID = (
     "us_dry_run_renumber_pending_destination_crosswalk_activated"
 )
+# A section-level redesignation may vacate its native label before the same
+# amendatory wave inserts a new section under that label (for example,
+# ``section 2419 as section 2420`` followed by a new ``section 2419``).  The
+# section-text surface cannot represent the move as an in-place string edit, so
+# this source-witnessed projection carries the old body to the vacant
+# destination and starts the reinserted source label from an empty base.  It is
+# evidence only; replay remains behind the dry-run authorization boundary.
+US_DRY_RUN_SECTION_RENUMBER_VACATED_DESTINATION_RULE_ID = (
+    "us_dry_run_section_renumber_vacated_destination"
+)
 # The USC annual edition's source tree does not expose the structural level the
 # amendment names: the target level is absent from the parsed section (e.g. a
 # non-positive-law title that omits subsection/paragraph markers but renders
@@ -1369,6 +1379,130 @@ def _section_target_number(address: LegalAddress) -> str | None:
     return key[1] if key is not None else None
 
 
+def _exact_title_section_target(address: LegalAddress, *, title: int) -> str | None:
+    """Return a section label only for an exact title→section address."""
+    path = address.path
+    if (
+        len(path) != 2
+        or path[0][0] != "title"
+        or path[0][1] != str(title)
+        or path[1][0] != "section"
+    ):
+        return None
+    return path[1][1]
+
+
+def _section_renumber_reinsert_plans(
+    operations: Sequence[LegalOperation],
+    *,
+    title: int,
+    before_section_by_number: Mapping[str, UscSection],
+) -> tuple[_SectionRenumberReinsertPlan, ...]:
+    """Find explicit section rekeys whose old label is immediately recreated.
+
+    This recognizer is deliberately narrower than a general section migration:
+    it requires all of the source witnesses needed by the section-text surface:
+
+    * an exact title/section ``RENUMBER`` with a distinct exact destination;
+    * the source section exists in the before edition, while the destination is
+      vacant there;
+    * no earlier operation touched the source and no other operation names the
+      destination (so a prior running mutation or a migration chain cannot be
+      guessed); and
+    * exactly one later whole-section ``INSERT`` targets the old label and its
+      typed payload catchline names that same section.
+
+    Anything outside that proof stays on the existing structural-refusal lane.
+    The returned plan is a comparison/materialization carrier, not replay
+    authority (§0/§2.10).
+    """
+    plans: list[_SectionRenumberReinsertPlan] = []
+    planned_sources: set[str] = set()
+    planned_destinations: set[str] = set()
+    for index, operation in enumerate(operations):
+        if operation.action is not StructuralAction.RENUMBER:
+            continue
+        if operation.destination is None:
+            continue
+        source_section = _exact_title_section_target(operation.target, title=title)
+        destination_section = _exact_title_section_target(
+            operation.destination, title=title
+        )
+        if (
+            source_section is None
+            or destination_section is None
+            or _normalized_label_key(source_section)
+            == _normalized_label_key(destination_section)
+        ):
+            continue
+        source_node = before_section_by_number.get(source_section)
+        if source_node is None or destination_section in before_section_by_number:
+            continue
+        if (
+            source_section in planned_sources
+            or destination_section in planned_destinations
+        ):
+            continue
+        # A source already touched earlier in the same ordered stream would need
+        # the running text, not the pristine before body.  Keep that more general
+        # composition explicit until a typed section-level carrier owns it.
+        if any(
+            _exact_title_section_target(previous.target, title=title)
+            == source_section
+            for previous in operations[:index]
+        ):
+            continue
+        # A destination named anywhere else would make this vacant-destination
+        # projection compete with another typed operation.  Preserve the
+        # ambiguity instead of selecting by dictionary/list order.
+        if any(
+            _exact_title_section_target(other.target, title=title)
+            == destination_section
+            or (
+                other.destination is not None
+                and _exact_title_section_target(
+                    other.destination, title=title
+                )
+                == destination_section
+            )
+            for other_index, other in enumerate(operations)
+            if other_index != index
+        ):
+            continue
+        reinserts: list[LegalOperation] = []
+        for later in operations[index + 1 :]:
+            if later.action is not StructuralAction.INSERT:
+                continue
+            if _exact_title_section_target(later.target, title=title) != source_section:
+                continue
+            payload = later.payload
+            payload_section = (
+                _insert_payload_catchline_section_number(payload.text)
+                if payload is not None
+                else None
+            )
+            if payload_section is None or not US_LABEL_ALGEBRA.collides(
+                US_LABEL_ALGEBRA.parse(payload_section),
+                (US_LABEL_ALGEBRA.parse(source_section),),
+            ):
+                continue
+            reinserts.append(later)
+        if len(reinserts) != 1:
+            continue
+        plans.append(
+            _SectionRenumberReinsertPlan(
+                operation=operation,
+                source_section=source_section,
+                destination_section=destination_section,
+                source_text=source_node.statutory_text,
+                source_heading=source_node.heading,
+            )
+        )
+        planned_sources.add(source_section)
+        planned_destinations.add(destination_section)
+    return tuple(plans)
+
+
 def _section_tree_path(title: str, section: str) -> TreePath:
     return tree_path_from_legal_address(
         LegalAddress(path=(("title", title), ("section", section)))
@@ -2463,6 +2597,17 @@ class _PendingNodeRekey:
     to_address: str
     destination_segments: tuple[tuple[str, str], ...]
     node_text: str
+
+
+@dataclass(frozen=True, slots=True)
+class _SectionRenumberReinsertPlan:
+    """A source-witnessed section rekey followed by a new section at the old label."""
+
+    operation: LegalOperation
+    source_section: str
+    destination_section: str
+    source_text: str
+    source_heading: str
 
 
 def _activate_pending_node_rekeys(
@@ -4823,7 +4968,9 @@ def build_us_dry_run(
     for year, htm in (prior_edition_htms or {}).items():
         prior_docs[year] = parse_usc_title_document(htm, title=title, year=year)
     before_text_by_section = {s.section: s.statutory_text for s in before_doc.sections}
+    original_before_text_by_section = dict(before_text_by_section)
     before_section_by_number = {s.section: s for s in before_doc.sections}
+    original_before_section_by_number = dict(before_section_by_number)
     after_text_by_section = {s.section: s.statutory_text for s in after_doc.sections}
 
     oracle_changed = _oracle_changed_section_keys(before_doc, after_doc)
@@ -4977,6 +5124,32 @@ def build_us_dry_run(
         for operation in ordered_result.ops
         if _op_not_yet_in_force(operation) is None
     )
+    section_rekey_plans = _section_renumber_reinsert_plans(
+        active_ops,
+        title=title,
+        before_section_by_number=original_before_section_by_number,
+    )
+    section_rekey_by_op_id = {
+        plan.operation.op_id: plan for plan in section_rekey_plans
+    }
+    # Project the explicit source-level migration into the section-text bases:
+    # the old source label is vacated for the later INSERT, while its old body is
+    # carried to the newly named destination.  Both changes are owned by the
+    # typed plan and surfaced through ``migration_observations`` below.
+    for plan in section_rekey_plans:
+        before_text_by_section[plan.source_section] = ""
+        before_section_by_number[plan.source_section] = synthetic_usc_section(
+            title=title,
+            section=plan.source_section,
+            text="",
+        )
+        before_text_by_section[plan.destination_section] = plan.source_text
+        before_section_by_number[plan.destination_section] = synthetic_usc_section(
+            title=title,
+            section=plan.destination_section,
+            text=plan.source_text,
+            heading=plan.source_heading,
+        )
     # Source-owned conforming rekeys are comparison witnesses only.  Keep the
     # map limited to active operations so a future-effective mapping cannot
     # explain an earlier after-edition oracle.
@@ -5280,6 +5453,25 @@ def build_us_dry_run(
             for node in split_statutory_subsections(before_section)[0]:
                 node_overrides[_subsection_segments(node.address)] = node.text
         for operation_index, operation in enumerate(operations):
+            section_rekey_plan = section_rekey_by_op_id.get(operation.op_id)
+            if section_rekey_plan is not None:
+                # A section-level RENUMBER is structural, but this exact
+                # vacated-destination plan has already moved its source body to
+                # the destination base above.  Account for the operation in the
+                # source section's row and emit the typed crosswalk; do not send
+                # it through the generic section-text refusal path.
+                op_ids.append(operation.op_id)
+                actions.append(operation.action.value)
+                migration_observations.append(
+                    USDryRunMigrationObservation(
+                        op_id=operation.op_id,
+                        from_address=str(operation.target),
+                        to_address=str(operation.destination),
+                        state="materialized",
+                        rule_id=US_DRY_RUN_SECTION_RENUMBER_VACATED_DESTINATION_RULE_ID,
+                    )
+                )
+                continue
             outcome = _materialize_one(
                 operation,
                 running,
@@ -5651,6 +5843,75 @@ def build_us_dry_run(
                     oracle_changed=oracle_changed_here,
                 )
             )
+
+    # A vacated section destination has no ordinary operation queue of its own:
+    # the source RENUMBER is routed under the old label, while the old body is
+    # carried here by the typed migration plan.  Publish one destination row so
+    # the moved state is accounted for and the changed-section boundary does not
+    # hide the rekey behind the source INSERT.
+    for plan in section_rekey_plans:
+        destination_key = f"{title}:{plan.destination_section}"
+        if destination_key in claimed_sections:
+            # The recognizer currently excludes competing destination targets;
+            # retain a defensive ambiguity guard if that contract changes.
+            continue
+        destination_oracle = after_text_by_section.get(plan.destination_section, "")
+        destination_before = original_before_text_by_section.get(
+            plan.destination_section, ""
+        )
+        destination_materialized = plan.source_text
+        destination_changed = _norm(destination_before) != _norm(destination_oracle)
+        destination_op_id = f"{plan.operation.op_id}@destination"
+        if _norm(destination_materialized) == _norm(destination_oracle):
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=destination_op_id,
+                    action=plan.operation.action.value,
+                    target_address=str(plan.operation.destination),
+                    section_key=destination_key,
+                    row_status=USDryRunRowStatus.AGREE,
+                    rule_id=US_DRY_RUN_SECTION_AGREES_RULE_ID,
+                    before_text=destination_before,
+                    materialized_text=destination_materialized,
+                    oracle_text=destination_oracle,
+                    oracle_changed=destination_changed,
+                )
+            )
+        elif _norm_editorial(destination_materialized) == _norm_editorial(
+            destination_oracle
+        ):
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=destination_op_id,
+                    action=plan.operation.action.value,
+                    target_address=str(plan.operation.destination),
+                    section_key=destination_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    before_text=destination_before,
+                    materialized_text=destination_materialized,
+                    oracle_text=destination_oracle,
+                    oracle_changed=destination_changed,
+                )
+            )
+        else:
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=destination_op_id,
+                    action=plan.operation.action.value,
+                    target_address=str(plan.operation.destination),
+                    section_key=destination_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID,
+                    disposition=DISPOSITION_LAWVM_WRONG,
+                    before_text=destination_before,
+                    materialized_text=destination_materialized,
+                    oracle_text=destination_oracle,
+                    oracle_changed=destination_changed,
+                )
+            )
+        claimed_sections.add(destination_key)
 
     claimed_tuple = tuple(sorted(claimed_sections, key=_section_sort_key))
 

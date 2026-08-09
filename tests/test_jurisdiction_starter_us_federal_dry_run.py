@@ -74,6 +74,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_RESIDUAL_TARGET_ANCESTOR_ABSENT_IN_SOURCE_TREE_RULE_ID,
     US_DRY_RUN_RESIDUAL_TARGET_LEVEL_ABSENT_IN_SOURCE_TREE_RULE_ID,
     US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID,
+    US_DRY_RUN_SECTION_RENUMBER_VACATED_DESTINATION_RULE_ID,
     US_DRY_RUN_SECTION_AGREES_RULE_ID,
     US_DRY_RUN_RECOVERED_BARE_LEAF_TARGET_VIA_UNIQUE_SUFFIX_RULE_ID,
     US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_CASE_NORMALIZED_LABEL_RULE_ID,
@@ -3170,6 +3171,58 @@ def test_real_title10_437_bare_insert_preserves_through_tail_replacement() -> No
     row = {item.section_key: item for item in report.rows}["10:437"]
     assert row.disposition == DISPOSITION_ORACLE_SUSPECT
     assert "(b) Current Information.—The Secretary of Defense shall ensure" in row.materialized_text
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_2419_rekey_moves_old_section_before_reinsertion() -> None:
+    """PL 113-66 §1611(a) vacates §2419 before inserting the new §2419."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    rows = {row.section_key: row for row in report.rows}
+    new_section = rows["10:2419"]
+    old_section = rows["10:2420"]
+    assert new_section.before_text == ""
+    assert "The Secretary of Defense shall prescribe regulations" not in (
+        new_section.materialized_text
+    )
+    assert _norm_editorial(new_section.materialized_text) == _norm_editorial(
+        new_section.oracle_text
+    )
+    assert old_section.row_status == USDryRunRowStatus.AGREE
+    assert old_section.materialized_text == (
+        "The Secretary of Defense shall prescribe regulations to carry out this chapter."
+    )
+    assert any(
+        observation.rule_id
+        == US_DRY_RUN_SECTION_RENUMBER_VACATED_DESTINATION_RULE_ID
+        and observation.from_address.endswith("section:2419")
+        and observation.to_address.endswith("section:2420")
+        for observation in report.migration_observations
+    )
+    assert not any(
+        "s1611/a/1/A" in refusal.op_id for refusal in report.refusals
+    )
 
 
 @pytest.mark.skipif(
@@ -6365,6 +6418,126 @@ def test_source_witnessed_cross_reference_rekey_is_oracle_projection(
     )
     assert suffix_negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
     assert suffix_negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+
+# ---------------------------------------------------------------------------
+# Section-level rekey followed by reinsertion: preserve both identities
+# ---------------------------------------------------------------------------
+
+
+def test_section_renumber_vacated_destination_is_source_witnessed_and_scoped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A section rekey must move the old body before a new section is inserted.
+
+    The positive case drives the production ``build_us_dry_run`` lane: the
+    source RENUMBER is followed by an exact-catchline INSERT at the vacated
+    label, yielding one agreeing row at each identity and one typed migration
+    observation.  The negative case keeps the destination occupied; the
+    migration rule must stay off and the ordinary structural refusal remains
+    visible instead of overwriting that sibling.
+    """
+
+    def _htm(section_bodies: dict[str, str]) -> bytes:
+        sections = []
+        for number, body in section_bodies.items():
+            sections.append(
+                f"<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. {number} -->"
+                '<!-- field-start:head --><h3 class="section-head">'
+                f"&sect;{number}. Test section</h3><!-- field-end:head -->"
+                '<!-- field-start:statute --><p class="statutory-body">'
+                f"{body}</p><!-- field-end:statute -->"
+                '<!-- field-start:sourcecredit --><p class="source-credit">'
+                "(Pub. L. 99&ndash;1, Jan. 1, 2020, 100 Stat. 1.)"
+                "</p><!-- field-end:sourcecredit -->"
+            )
+        return (
+            '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T99 rekey'
+            "</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body><div>"
+            + "".join(sections)
+            + "</div></body></html>"
+        ).encode("utf-8")
+
+    source = OperationSource(statute_id="PL 99-401", enacted="2024-01-01")
+    source_address = LegalAddress(
+        path=(("title", "99"), ("section", "40"))
+    )
+    destination_address = LegalAddress(
+        path=(("title", "99"), ("section", "41"))
+    )
+    renumber = LegalOperation(
+        op_id="PL 99-401#renumber-40-to-41",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=source_address,
+        destination=destination_address,
+        source=source,
+    )
+    insert = LegalOperation(
+        op_id="PL 99-401#insert-40",
+        sequence=2,
+        action=StructuralAction.INSERT,
+        target=source_address,
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="40",
+            text="§ 40. New section heading“New body.",
+        ),
+        source=source,
+    )
+
+    class _Report:
+        enacted = "2024-01-01"
+        instructions = ()
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (renumber, insert)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    positive = build_us_dry_run(
+        before_htm=_htm({"40": "Old body."}),
+        after_htm=_htm({"40": "New body.", "41": "Old body."}),
+        plaw_blobs={"PL 99-401": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    rows = {row.section_key: row for row in positive.rows}
+    assert set(rows) == {"99:40", "99:41"}
+    assert rows["99:40"].row_status == USDryRunRowStatus.AGREE
+    assert rows["99:40"].before_text == ""
+    assert rows["99:40"].materialized_text == "New body."
+    assert rows["99:41"].row_status == USDryRunRowStatus.AGREE
+    assert rows["99:41"].target_address == str(destination_address)
+    assert rows["99:41"].materialized_text == "Old body."
+    assert not positive.refusals
+    assert [observation.rule_id for observation in positive.migration_observations] == [
+        US_DRY_RUN_SECTION_RENUMBER_VACATED_DESTINATION_RULE_ID
+    ]
+    assert positive.migration_observations[0].state == "materialized"
+
+    # A populated destination is not a vacated-destination witness.  The
+    # structural RENUMBER stays refused and the later INSERT is not allowed to
+    # consume or overwrite the occupied sibling.
+    negative = build_us_dry_run(
+        before_htm=_htm({"40": "Old body.", "41": "Occupied body."}),
+        after_htm=_htm({"40": "New body.", "41": "Occupied body."}),
+        plaw_blobs={"PL 99-401": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    negative_row = {row.section_key: row for row in negative.rows}["99:40"]
+    assert negative_row.disposition == DISPOSITION_LAWVM_WRONG
+    assert negative_row.materialized_text.startswith("Old body.")
+    assert negative.migration_observations == ()
+    assert any(
+        refusal.rule_id == US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID
+        for refusal in negative.refusals
+    )
 
 
 # ---------------------------------------------------------------------------
