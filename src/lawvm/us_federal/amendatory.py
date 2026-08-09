@@ -109,6 +109,14 @@ RULE_STRIKE_UNIT_ORDINAL_DROPPED = "us_amend_strike_structural_unit_ordinal_drop
 # arithmetic alone; multi-char roman-numeral ranges (``i`` through ``iv``) are
 # not, and are left for a more specific finding rather than guessed.
 RULE_STRIKE_UNIT_RANGE = "us_amend_strike_structural_unit_range"
+# ``striking paragraphs (1) through (4) and inserting the following new
+# paragraphs`` replaces each named child, not the enclosing subsection.  The
+# source-owned payload is split into one typed member per range label so the
+# unmentioned lead-in and sibling nodes remain live.
+RULE_STRIKE_INSERT_UNIT_RANGE = "us_amend_strike_insert_structural_unit_range"
+STRIKE_INSERT_UNIT_RANGE_PAYLOAD_FINDING_RULE_ID = (
+    "us_amendatory_strike_insert_structural_unit_range_payload_unresolved"
+)
 # A bounded historical-tolerance lane for the published ``though`` typo in a
 # contiguous range connector (e.g. ``paragraphs (2) though (5)``). The typed
 # REPEAL candidates remain visible, but the finding makes the normalization
@@ -3067,6 +3075,58 @@ def _quoted_content_node(elem: ET.Element) -> IRNode | None:
     return None
 
 
+def _quoted_content_structural_members(
+    source_unit: ET.Element | None,
+    *,
+    kind: str,
+    labels: tuple[str, ...],
+) -> tuple[IRNode, ...] | None:
+    """Extract one typed payload member for each named structural range label.
+
+    A strike-and-insert range owns the direct structural children of its
+    ``quotedContent`` block.  We require the source XML to expose exactly the
+    requested kind and labels in source order; a flattened or incomplete block
+    remains a typed residual rather than being re-parsed from its prose.
+    """
+    if source_unit is None or not labels:
+        return None
+    for quoted_content in source_unit.iter():
+        if _localname(quoted_content.tag) != "quotedContent":
+            continue
+        members = tuple(
+            child
+            for child in quoted_content
+            if _localname(child.tag).casefold() == kind.casefold()
+        )
+        if len(members) != len(labels):
+            continue
+        payloads: list[IRNode] = []
+        for index, (member, expected_label) in enumerate(zip(members, labels, strict=True)):
+            num = next(
+                (child for child in member if _localname(child.tag) == "num"),
+                None,
+            )
+            source_label = (num.get("value") or "").strip() if num is not None else ""
+            if not source_label or source_label.casefold() != expected_label.casefold():
+                return None
+            member_text = _collapse_ws_strip(_itertext_excluding_sidenotes(member))
+            if member_text[:1] in {'"', "“"}:
+                member_text = member_text[1:].lstrip()
+            if index == len(members) - 1 and member_text[-1:] in {'"', "”"}:
+                member_text = member_text[:-1].rstrip()
+            if _leading_payload_label(member_text) != source_label or not member_text:
+                return None
+            payloads.append(
+                IRNode(
+                    kind=IRNodeKind.CONTENT,
+                    label=source_label,
+                    text=member_text,
+                )
+            )
+        return tuple(payloads)
+    return None
+
+
 _STRUCTURAL_QUOTE_MARKER_RE = re.compile(r"“(?=\([0-9A-Za-z]+\))")
 
 
@@ -4713,6 +4773,15 @@ _STRIKE_UNIT_RANGE_RE = re.compile(
     + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE | re.UNICODE,
 )
+_STRIKE_INSERT_UNIT_RANGE_RE = compile_classifier_regex(
+    rf"by[ \t]{{1,20}}striking[ \t]{{1,20}}(?P<kind>{_KIND_WORDS})s[ \t]{{1,20}}"
+    r"\((?P<lo>[0-9A-Za-z]{1,20})\)[ \t]{1,20}through[ \t]{1,20}"
+    r"\((?P<hi>[0-9A-Za-z]{1,20})\)[ \t]{1,20}and[ \t]{1,20}inserting[ \t]{1,20}"
+    r"the[ \t]{1,20}following[ \t]{1,20}new[ \t]{1,20}(?P<payload_kind>"
+    rf"{_KIND_WORDS})s\b",
+    re.IGNORECASE | re.UNICODE,
+    classifier_id="us.amendatory.strike_insert_structural_unit_range",
+)
 _STRIKE_UNIT_RANGE_THOUGH_RE = compile_classifier_regex(
     rf"by\s+striking\s+(?:{_KIND_WORDS})s\s+"
     r"\([0-9A-Za-z]+\)\s+though\s+\([0-9A-Za-z]+\)",
@@ -4898,6 +4967,16 @@ def _strike_unit_range(raw_text: str, target: LegalAddress) -> tuple[LegalAddres
         return None
     lo, hi = m.group("lo"), m.group("hi")
     kind = m.group("kind").lower()
+    labels = _enumerate_structural_range_labels(lo, hi)
+    if labels is None:
+        return None
+    return tuple(LegalAddress(path=(*target.path, (kind, label))) for label in labels)
+
+
+def _enumerate_structural_range_labels(
+    lo: str, hi: str
+) -> tuple[str, ...] | None:
+    """Enumerate a bounded numeric or single-letter range in source order."""
     labels: list[str] = []
     if lo.isdigit() and hi.isdigit():
         if int(hi) < int(lo):
@@ -4920,7 +4999,41 @@ def _strike_unit_range(raw_text: str, target: LegalAddress) -> tuple[LegalAddres
         # Multi-char roman-numeral or other — not enumerable from arithmetic
         # alone. Leave for a more specific finding rather than guessed.
         return None
-    return tuple(LegalAddress(path=(*target.path, (kind, label))) for label in labels)
+    return tuple(labels)
+
+
+@dataclass(frozen=True, slots=True)
+class _StrikeInsertUnitRange:
+    """Typed source range and its proven child targets."""
+
+    kind: str
+    lo: str
+    hi: str
+    labels: tuple[str, ...]
+    targets: tuple[LegalAddress, ...]
+
+
+def _strike_insert_unit_range(
+    raw_text: str, target: LegalAddress
+) -> _StrikeInsertUnitRange | None:
+    """Parse a child strike-and-insert range without widening its target."""
+    match = _STRIKE_INSERT_UNIT_RANGE_RE.search(raw_text)
+    if match is None:
+        return None
+    kind = match.group("kind").lower()
+    lo = match.group("lo")
+    hi = match.group("hi")
+    labels = _enumerate_structural_range_labels(lo, hi) or ()
+    targets = tuple(
+        LegalAddress(path=(*target.path, (kind, label))) for label in labels
+    )
+    return _StrikeInsertUnitRange(
+        kind=kind,
+        lo=lo,
+        hi=hi,
+        labels=labels,
+        targets=targets,
+    )
 
 
 def _strike_structural_unit(raw_text: str, target: LegalAddress) -> LegalAddress | None:
@@ -6169,6 +6282,7 @@ def _lower_instruction(
     quoted: list[str],
     actions: list[str],
     payload_node: IRNode | None,
+    source_unit: ET.Element | None = None,
     inherited_address: LegalAddress | None = None,
     sibling_title_scope: LegalAddress | None = None,
     inherited_via_classification: bool = False,
@@ -6497,6 +6611,71 @@ def _lower_instruction(
                     ),
                 )
                 witness_rule_id = RULE_STRIKE_INSERT_CONTEXTUAL
+        elif (strike_insert_range := _strike_insert_unit_range(raw_text, address)) is not None:
+            # ``striking paragraphs (1) through (4) and inserting the following
+            # new paragraphs`` owns only the named child nodes.  Replacing the
+            # enclosing subsection with the flattened quoted block would delete
+            # its unmentioned lead-in and siblings, so require one typed payload
+            # member per range label and emit one child REPLACE per member.
+            if _FUTURE_EFFECTIVE_RE.search(raw_text) is not None:
+                finding = _finding(
+                    DEFERRED_AMEND_TO_READ_FINDING_RULE_ID,
+                    "strike-and-insert structural range carries future-effective "
+                    "language; owned by the temporal layer, not lowered as immediate",
+                )
+            elif not strike_insert_range.targets:
+                finding = _finding(
+                    STRIKE_INSERT_UNIT_RANGE_PAYLOAD_FINDING_RULE_ID,
+                    "strike-and-insert structural range is not an enumerable "
+                    f"numeric/single-letter range ({strike_insert_range.lo!r} "
+                    f"through {strike_insert_range.hi!r}); held out rather than "
+                    "guessing its members",
+                )
+            else:
+                payload_members = _quoted_content_structural_members(
+                    source_unit,
+                    kind=strike_insert_range.kind,
+                    labels=strike_insert_range.labels,
+                )
+                if payload_members is None:
+                    finding = _finding(
+                        STRIKE_INSERT_UNIT_RANGE_PAYLOAD_FINDING_RULE_ID,
+                        "strike-and-insert structural range requires a typed "
+                        "quotedContent child for every named range member; held "
+                        "out rather than replacing the enclosing node",
+                    )
+                else:
+                    members = tuple(
+                        _make_op(
+                            StructuralAction.REPLACE,
+                            rule_id=RULE_STRIKE_INSERT_UNIT_RANGE,
+                            operation_id=f"{instruction_id}#p{index}",
+                            payload=payload,
+                            target=member_target,
+                            extra_provenance_tags=(
+                                RULE_COMPOUND_GROUP_ATOMIC,
+                                RULE_STRIKE_INSERT_UNIT_RANGE,
+                            ),
+                        )
+                        for index, (member_target, payload) in enumerate(
+                            zip(strike_insert_range.targets, payload_members, strict=True)
+                        )
+                    )
+                    lowered_group = _lower_atomic_group(
+                        instruction_id,
+                        accepted_members=members,
+                    )
+                    if lowered_group is None:
+                        finding = _finding(
+                            STRIKE_INSERT_UNIT_RANGE_PAYLOAD_FINDING_RULE_ID,
+                            "strike-and-insert structural range could not be "
+                            "adjudicated as one atomic child replacement group",
+                        )
+                    else:
+                        op = lowered_group[0]
+                        extra_ops.extend(lowered_group[1:])
+                        address = strike_insert_range.targets[0]
+                        witness_rule_id = RULE_STRIKE_INSERT_UNIT_RANGE
         elif _INSERT_NODE_AFTER_RE.search(raw_text) is not None:
             finding = _finding(
                 COMPOUND_STRIKE_INSERT_FINDING_RULE_ID,
@@ -10106,6 +10285,7 @@ def _lower_plaw_amendatory_body(
                     quoted=quoted,
                     actions=actions,
                     payload_node=payload_node,
+                    source_unit=unit,
                     inherited_address=None,
                     sibling_title_scope=None,
                     inherited_via_classification=False,
@@ -10159,6 +10339,7 @@ def _lower_plaw_amendatory_body(
             quoted=quoted,
             actions=actions,
             payload_node=payload_node,
+            source_unit=unit,
             inherited_address=effective_inherited_address,
             sibling_title_scope=sibling_scope_for_instruction,
             inherited_via_classification=inherited_via_classification,

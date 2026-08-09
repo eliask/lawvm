@@ -2842,6 +2842,44 @@ def test_real_title10_533_explicit_subunit_list_replays_each_named_scope() -> No
 
 
 @pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_691_range_strike_insert_preserves_subsection_lead_in() -> None:
+    # PL 113-66 §402 and PL 113-291 §402 each strike only paragraphs (1)--(4)
+    # of §691(b).  The lead-in sentence in subsection (b) is outside that range
+    # and must survive both child-level replacements.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:691"]
+    assert row.row_status == USDryRunRowStatus.AGREE
+    assert row.disposition == ""
+    assert "Unless otherwise provided by law" in row.materialized_text
+    assert "(1) For the Army, 490,000." in row.materialized_text
+    assert "(4) For the Air Force, 310,900." in row.materialized_text
+    assert "/us/pl/113/66/dA/tIV/stA/s402/a#p0" in row.op_id
+    assert "/us/pl/113/291/dA/tIV/stA/s402#p0" in row.op_id
+
+
+@pytest.mark.skipif(
     not _usc_editions_present((2020, 2022), 10),
     reason="USC 2020/2022 Title 10 editions not present in the canonical archive",
 )

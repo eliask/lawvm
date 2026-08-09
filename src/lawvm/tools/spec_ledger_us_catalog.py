@@ -460,6 +460,16 @@ _US_RULE_SPECS: Dict[str, str] = {
         "of the contiguous range; numeric and single-letter alpha ranges are enumerable "
         "from arithmetic, multi-char roman-numeral ranges are not and stay unlowered."
     ),
+    "us_amend_strike_insert_structural_unit_range": (
+        "A 'strike paragraphs (1) through (4) and insert the following new paragraphs' "
+        "instruction replaces one typed payload node per named range member, preserving "
+        "the enclosing subsection's unmentioned lead-in and siblings."
+    ),
+    "us_amendatory_strike_insert_structural_unit_range_payload_unresolved": (
+        "A structural strike-and-insert range is held out when its quotedContent block "
+        "does not expose exactly one typed child payload per named range member; the "
+        "lowerer never widens the mutation to the enclosing node."
+    ),
     "us_amend_strike_structural_unit_range_through_typo": (
         "A source-published 'paragraphs (2) though (5)' range is admitted only through "
         "a named historical-tolerance normalization to the ordinary contiguous REPEAL "
@@ -1283,6 +1293,8 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_structural_unit_list": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_structural_unit_explicit_parent_context": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_structural_unit_range": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_structural_unit_range": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_strike_insert_structural_unit_range_payload_unresolved": US_CONFIDENCE_CERTAIN,
     "us_amend_strike_structural_unit_range_through_typo": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_compound_held_out": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_compound_other_action_held_out": US_CONFIDENCE_HEURISTIC,

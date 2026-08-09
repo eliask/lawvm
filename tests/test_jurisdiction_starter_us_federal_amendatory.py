@@ -91,8 +91,10 @@ from lawvm.us_federal.amendatory import (
     RULE_STRIKE_UNIT_ORDINAL_DROPPED,
     RULE_STRIKE_UNIT_LIST,
     RULE_STRIKE_UNIT_EXPLICIT_PARENT_CONTEXT,
+    RULE_STRIKE_INSERT_UNIT_RANGE,
     RULE_STRIKE_UNIT_RANGE,
     RULE_STRIKE_UNIT_RANGE_THOUGH,
+    STRIKE_INSERT_UNIT_RANGE_PAYLOAD_FINDING_RULE_ID,
     RULE_STRIKE_COMPOUND_HELD_OUT,
     SECTION_NUMBER_STRIKE_FINDING_RULE_ID,
     SENTENCE_STRIKE_FINDING_RULE_ID,
@@ -2297,6 +2299,61 @@ def test_structural_strike_range_lowers_to_one_repeal_per_member_numeric():
     assert labels == ["1", "2", "3", "4", "5", "6"]
     for op in ops:
         assert op.witness_rule_id == RULE_STRIKE_UNIT_RANGE
+
+
+def test_structural_strike_insert_range_replaces_each_named_payload_member():
+    # ``striking paragraphs (1) through (2) and inserting the following new
+    # paragraphs`` owns two child replacements.  Replacing subsection (b) with
+    # the flattened block would delete its unmentioned lead-in and siblings.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t11/s364/b">Section 364(b) of title 11, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> paragraphs '
+        '(1) through (2) and <amendingAction type="insert">inserting</amendingAction> '
+        'the following new paragraphs:<quotedContent>'
+        '<paragraph><num value="1">“(1) </num><content>first new.</content></paragraph>'
+        '<paragraph><num value="2">“(2) </num><content>second new.”</content></paragraph>'
+        '</quotedContent>.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body))
+    instr = report.instructions[0]
+    assert instr.instruction_status == us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    ops = report.operations()
+    assert len(ops) == 2
+    assert [str(op.target) for op in ops] == [
+        "title:11/section:364/subsection:b/paragraph:1",
+        "title:11/section:364/subsection:b/paragraph:2",
+    ]
+    assert all(op.action is StructuralAction.REPLACE for op in ops)
+    assert {op.group_id for op in ops} == {f"us_compound_{instr.instruction_id}"}
+    assert all(RULE_STRIKE_INSERT_UNIT_RANGE in op.provenance_tags for op in ops)
+    assert [op.payload.label if op.payload is not None else None for op in ops] == [
+        "1",
+        "2",
+    ]
+
+
+def test_structural_strike_insert_range_missing_payload_member_stays_held_out():
+    # A malformed/flattened block must not fall back to replacing the enclosing
+    # subsection.  The typed payload residual keeps the source lane visible.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t11/s364/b">Section 364(b) of title 11, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> paragraphs '
+        '(1) through (2) and <amendingAction type="insert">inserting</amendingAction> '
+        'the following new paragraphs:<quotedContent>'
+        '<paragraph><num value="1">“(1) only one.</num></paragraph>'
+        '</quotedContent>.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body))
+    instr = report.instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == STRIKE_INSERT_UNIT_RANGE_PAYLOAD_FINDING_RULE_ID
+    assert not report.operations()
 
 
 def test_structural_strike_range_lowers_to_one_repeal_per_member_alpha():
