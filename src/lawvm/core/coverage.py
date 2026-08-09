@@ -303,6 +303,19 @@ class CoverageReport:
             raise ValueError(
                 "CoverageReport.rejected_claims must contain CoverageRejectedClaim records"
             )
+        units_by_id = {unit.unit_id: unit for unit in self.units}
+        for gap in self.gaps:
+            observed_unit = units_by_id.get(gap.unit.unit_id)
+            if observed_unit is None:
+                raise ValueError(
+                    "CoverageReport.gaps must reference units present in report.units: "
+                    f"{gap.unit.unit_id!r}"
+                )
+            if observed_unit != gap.unit:
+                raise ValueError(
+                    "CoverageReport.gap unit must match the observed unit record: "
+                    f"{gap.unit.unit_id!r}"
+                )
 
     @property
     def uncovered_count(self) -> int:

@@ -32,7 +32,9 @@ import pytest
 from lawvm.core.coverage import (
     CoverageClaim,
     CoverageDisposition,
+    CoverageGap,
     CoverageRejectedClaim,
+    CoverageReport,
     CoverageUnit,
 )
 from lawvm.core.coverage_totality import (
@@ -114,6 +116,37 @@ def test_coverage_unit_rejects_untyped_identity_labels_and_tags() -> None:
             observed_label="1",
             parent_label=None,
             payload_ref=None,
+        )
+
+
+def test_coverage_report_rejects_dangling_or_mismatched_gap_units() -> None:
+    observed = _unit("section_1", label="1")
+    dangling = _unit("section_2", label="2")
+    with pytest.raises(ValueError, match="present in report.units"):
+        CoverageReport(
+            units=(observed,),
+            claims=(),
+            gaps=(
+                CoverageGap(
+                    unit=dangling,
+                    disposition="ambiguous_uncovered",
+                    suggested_target=None,
+                ),
+            ),
+        )
+
+    mismatched = _unit("section_1", label="different")
+    with pytest.raises(ValueError, match="match the observed unit record"):
+        CoverageReport(
+            units=(observed,),
+            claims=(),
+            gaps=(
+                CoverageGap(
+                    unit=mismatched,
+                    disposition="ambiguous_uncovered",
+                    suggested_target=None,
+                ),
+            ),
         )
 
 
