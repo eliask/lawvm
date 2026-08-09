@@ -42,9 +42,12 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_AFTER_CONTAINER_HEADING,
     RULE_INSERT_AFTER,
     RULE_INSERT_AFTER_SECTION_HEADING,
+    RULE_STRIKE_REDESIGNATE_COMPOUND,
+    RULE_STRIKE_UNIT_LIST,
     RULE_INSERT_BEFORE_QUOTED_CONTENT,
     RULE_INSERT_END_PUNCT,
     RULE_INSERT_NODE_AFTER,
+    RULE_ADD_AT_END,
     RULE_EXPLICIT_SUBUNIT_SCOPE,
     RULE_EXPLICIT_TEXT_OCCURRENCE,
     RULE_RELATIVE_SIBLING_TITLE_SCOPE,
@@ -1432,6 +1435,82 @@ def test_parent_add_at_end_preserves_source_container_paths_for_renumbering() ->
     }
 
 
+def test_parent_append_follows_vacated_destination_after_compound_renumber() -> None:
+    """A later parent append must see a child rekeyed by an earlier compound act."""
+    section_path = (("title", "23"), ("section", "608-append-rekey"))
+    paragraphs = (
+        UscStatutoryParagraph(0, "statutory-body", "(a) Funding.—"),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(3) Existing."),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(4) Removed."),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(5) Availability."),
+    )
+    section = UscSection(
+        title=23,
+        section="608-append-rekey",
+        heading="",
+        address=LegalAddress(path=section_path),
+        statutory_text=" ".join(paragraph.text for paragraph in paragraphs),
+        source_credit_raw="",
+        repealed=False,
+        paragraphs=paragraphs,
+    )
+
+    def address(*segments: tuple[str, str]) -> LegalAddress:
+        return LegalAddress(path=section_path + segments)
+
+    operations = (
+        LegalOperation(
+            op_id="compound-repeal-4",
+            sequence=1,
+            action=StructuralAction.REPEAL,
+            target=address(("subsection", "a"), ("paragraph", "4")),
+        ),
+        LegalOperation(
+            op_id="compound-renumber-5-to-4",
+            sequence=1,
+            action=StructuralAction.RENUMBER,
+            target=address(("subsection", "a"), ("paragraph", "5")),
+            destination=address(("subsection", "a"), ("paragraph", "4")),
+        ),
+        LegalOperation(
+            op_id="compound-append-5",
+            sequence=2,
+            action=StructuralAction.INSERT,
+            target=address(("subsection", "a")),
+            anchor=address(("subsection", "a")),
+            payload=IRNode(kind=IRNodeKind.PARAGRAPH, text="(5) New administrative costs."),
+            witness_rule_id=RULE_ADD_AT_END,
+        ),
+    )
+    overrides = {
+        _subsection_segments(node.address): node.text
+        for node in split_statutory_subsections(section)[0]
+    }
+    running = section.statutory_text
+    for index, operation in enumerate(operations):
+        outcome = _materialize_one(
+            operation,
+            running,
+            before_section=section,
+            node_overrides=overrides,
+            rekey_destination=_renumber_destination_used_later(
+                operation,
+                operations[index + 1 :],
+                section,
+                operations[:index],
+            ),
+        )
+        assert not isinstance(outcome, USDryRunRefusal), outcome
+        running, signal_rule_id, disposition = outcome
+        assert signal_rule_id == ""
+        assert disposition == ""
+
+    assert running.index("(4) Availability.") < running.index(
+        "(5) New administrative costs."
+    )
+    assert "(4) Removed." not in running
+
+
 def test_renumber_resolves_case_normalized_source_marker_and_preserves_style() -> None:
     """A typed lowerer address may lowercase a source tree's uppercase marker.
 
@@ -2535,6 +2614,86 @@ def test_real_title23_608_redesignated_paragraph_replacement_preserves_siblings(
     assert "(1) Spending and borrowing authority" in row.materialized_text
     assert "(4) Limitation for certain projects" in row.materialized_text
     assert "(6) Administrative costs" in row.materialized_text
+
+
+def test_real_title23_608_compound_strike_redesignate_replays_in_source_order() -> None:
+    # Real-corpus witness: PL 114-94 §2001(g)(2)(C) strikes paragraphs (4) and
+    # (6), then redesignates paragraph (5) as paragraph (4).  The typed compound
+    # lowerer must free the destination before the renumber and let the following
+    # add-at-end paragraph (5) land after the renamed paragraph (4).
+    if not _usc_editions_present((2014, 2016), 23):
+        pytest.skip(
+            "USC 2014/2016 Title 23 editions not present in the canonical archive"
+        )
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        pl11494 = read_plaw_locator(archive, plaw_locator(114, 94))
+        locators = derive_window_law_locators(
+            archive, title=23, before_year=2014, after_year=2016
+        )
+        assert pl11494 is not None
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=23,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    lowered = lower_plaw_amendatory(
+        pl11494,
+        statute_id="PL 114-94",
+        enacted="2015-12-04",
+        proof_title="23",
+    )
+    compound = next(
+        instruction
+        for instruction in lowered.instructions
+        if instruction.instruction_id.endswith("/s2001/g/2/C")
+    )
+    members = tuple(
+        operation
+        for operation in (compound.operation, *compound.extra_operations)
+        if operation is not None
+    )
+    assert compound.witness_rule_id == RULE_STRIKE_UNIT_LIST
+    assert [operation.action for operation in members] == [
+        StructuralAction.REPEAL,
+        StructuralAction.REPEAL,
+        StructuralAction.RENUMBER,
+    ]
+    assert str(members[0].target) == "title:23/section:608/subsection:a/paragraph:4"
+    assert str(members[1].target) == "title:23/section:608/subsection:a/paragraph:6"
+    assert str(members[2].target) == "title:23/section:608/subsection:a/paragraph:5"
+    assert (
+        str(members[2].destination)
+        == "title:23/section:608/subsection:a/paragraph:4"
+    )
+    assert all(
+        RULE_STRIKE_REDESIGNATE_COMPOUND in operation.provenance_tags
+        for operation in members
+    )
+    assert compound.finding is None
+
+    row = {item.section_key: item for item in report.rows}["23:608"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert row.disposition == ""
+    assert row.materialized_text == row.oracle_text
+    assert "(4) Availability" in row.materialized_text
+    assert "(5) Administrative costs" in row.materialized_text
+    assert "0.50 percent for each fiscal year" not in row.materialized_text
 
 
 def test_real_title23_147_subsection_range_insert_preserves_prior_siblings() -> None:

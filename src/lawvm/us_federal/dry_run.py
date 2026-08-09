@@ -4078,6 +4078,19 @@ def _renumber_destination_used_later(
                     and _address_path_prefix(destination_path, address.path)
                 ):
                     return True
+                # A later source-owned append/insert anchored at that ancestor
+                # also needs the rekeyed destination in its live subtree.  Without
+                # this witness, a compound ``strike ... and redesignate ...``
+                # followed by ``insert at the end of subsection (a)`` computes the
+                # append boundary from only the still-indexed siblings and inserts
+                # before the newly renamed node (silent sibling reordering).
+                if (
+                    later.action is StructuralAction.INSERT
+                    and later.anchor is not None
+                    and address == later.anchor
+                    and _address_path_prefix(destination_path, address.path)
+                ):
+                    return True
                 continue
             if _locate_subsection_text_resolved(before_section, address) is None:
                 return True

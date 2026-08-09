@@ -109,9 +109,9 @@ from lawvm.us_federal.amendatory import (
     STRIKE_INSERT_UNIT_RANGE_PAYLOAD_FINDING_RULE_ID,
     STRIKE_INSERT_UNIT_LIST_PAYLOAD_FINDING_RULE_ID,
     RULE_STRIKE_COMPOUND_HELD_OUT,
+    RULE_STRIKE_REDESIGNATE_COMPOUND,
     SECTION_NUMBER_STRIKE_FINDING_RULE_ID,
     SENTENCE_STRIKE_FINDING_RULE_ID,
-    STRIKE_COMPOUND_OTHER_ACTION_HELD_OUT_RULE_ID,
     STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID,
     STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID,
     TAIL_STRIKE_FINDING_RULE_ID,
@@ -3525,12 +3525,12 @@ def test_real_pl116_283_excerpt_lowers_explicit_parent_strike_list():
     ]
 
 
-def test_compound_strike_and_redesignate_lowers_strike_and_finds_tail():
+def test_compound_strike_and_redesignate_lowers_ordered_strike_and_renumber_ops():
     # "by striking paragraph (4) and redesignating paragraphs (5) through (7) as
-    # paragraphs (4) through (6), respectively" — a true compound: the strike
-    # half lowers to a REPEAL of paragraph (4); the redesignate half is held out
-    # as a typed finding so the held-out clause stays visible (§1.8). Source
-    # witness: PL 108-203 §(B).
+    # paragraphs (4) through (6), respectively" — a true compound whose two
+    # canonical clauses both lower. The strike lands first, then the redesignation
+    # range moves the remaining paragraphs into the vacated labels. Source witness:
+    # PL 108-203 §(B).
     body = (
         '<section identifier="/us/pl/108/203/s1"><num value="1">SEC. 1. </num>'
         '<content><ref href="/us/usc/t11/s364">Section 364 of title 11, United '
@@ -3541,17 +3541,57 @@ def test_compound_strike_and_redesignate_lowers_strike_and_finds_tail():
     )
     report = lower_plaw_amendatory(_synthetic_plaw(body))
     instr = report.instructions[0]
-    # The strike prefix lowers to RULE_STRIKE_UNIT on paragraph (4); the
-    # RULE_STRIKE_COMPOUND_HELD_OUT provenance tag is attached so the held-out
-    # redesignate clause is on the audit trail.
     assert instr.witness_rule_id == RULE_STRIKE_UNIT
-    op = instr.operation
-    assert op is not None and op.action is StructuralAction.REPEAL
-    assert str(op.target) == "title:11/section:364/paragraph:4"
-    assert RULE_STRIKE_COMPOUND_HELD_OUT in op.provenance_tags
-    # The compound held-out finding is emitted on the instruction (audit trail).
-    assert instr.finding is not None
-    assert instr.finding.rule_id == STRIKE_COMPOUND_OTHER_ACTION_HELD_OUT_RULE_ID
+    ops = report.operations()
+    assert [op.action for op in ops] == [
+        StructuralAction.REPEAL,
+        StructuralAction.RENUMBER,
+        StructuralAction.RENUMBER,
+        StructuralAction.RENUMBER,
+    ]
+    assert [str(op.target) for op in ops] == [
+        "title:11/section:364/paragraph:4",
+        "title:11/section:364/paragraph:7",
+        "title:11/section:364/paragraph:6",
+        "title:11/section:364/paragraph:5",
+    ]
+    assert [str(op.destination) for op in ops[1:]] == [
+        "title:11/section:364/paragraph:6",
+        "title:11/section:364/paragraph:5",
+        "title:11/section:364/paragraph:4",
+    ]
+    assert all(
+        RULE_STRIKE_REDESIGNATE_COMPOUND in op.provenance_tags for op in ops
+    )
+    assert instr.finding is None
+
+
+def test_compound_strike_list_does_not_scope_to_secondary_redesignation():
+    # PL 114-94 §2001(g)(2)(C) strikes paragraphs (4) and (6), then
+    # redesignates paragraph (5).  The secondary redesignation is not the
+    # target scope for the strike list; otherwise the emitted targets become
+    # paragraph (5)/paragraph (4) and delete the wrong descendants.
+    body = (
+        '<section identifier="/us/pl/114/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t23/s608/a">Section 608(a) of title 23, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> paragraphs (4) '
+        'and (6) and redesignating paragraphs (5) through (7) as paragraphs (4) '
+        'through (6), respectively.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="23")
+    instr = report.instructions[0]
+    assert instr.operation is not None
+    ops = report.operations()
+    assert [str(op.target) for op in ops[:2]] == [
+        "title:23/section:608/subsection:a/paragraph:4",
+        "title:23/section:608/subsection:a/paragraph:6",
+    ]
+    assert [str(op.target) for op in ops[2:]] == [
+        "title:23/section:608/subsection:a/paragraph:7",
+        "title:23/section:608/subsection:a/paragraph:6",
+        "title:23/section:608/subsection:a/paragraph:5",
+    ]
 
 
 def test_compound_strike_and_redesignate_does_not_fire_on_list_strike():

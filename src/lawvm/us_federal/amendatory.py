@@ -172,6 +172,11 @@ RULE_EXPLICIT_SUBUNIT_TARGET_LIST = "us_amend_explicit_subunit_target_list"
 # (insert/redesignate/add/renumber/designate/amend/substitute/transfer), so a
 # genuine list strike (``striking paragraphs (a) and (b)``) is NOT cut.
 RULE_STRIKE_COMPOUND_HELD_OUT = "us_amend_strike_compound_held_out"
+# A compound ``striking ... and redesignating ...`` whose two typed clauses
+# both lower safely.  The strike members are applied first, followed by the
+# canonical redesignation pairs, preserving the enacted action order instead
+# of silently dropping the secondary clause.
+RULE_STRIKE_REDESIGNATE_COMPOUND = "us_amend_strike_redesignate_compound"
 RULE_REDESIGNATE_RANGE = "us_amend_redesignate_range"
 RULE_REDESIGNATE_PAIRS = "us_amend_redesignate_pairs"
 # 'redesignating the sections as described in the table' — the section-to-section
@@ -2333,6 +2338,26 @@ _ANY_SUBUNIT_ANCHOR_RE = re.compile(
     re.IGNORECASE,
 )
 
+# In a compound action, ``redesignating`` may introduce a secondary operand
+# after the primary action (for example, ``by striking paragraphs (4) and (6)
+# and redesignating paragraph (5) as paragraph (4)``).  The secondary action is
+# held out by the primary-family lowerer; it must not become an inherited target
+# scope merely because the broad anchor recognizer sees its structural noun.
+# The connector is a source-language witness, not replay authority (§1.11).
+_SECONDARY_REDESIGNATION_CONNECTOR_RE = re.compile(
+    r"\band(?:\s+by)?$", re.IGNORECASE
+)
+
+
+def _is_held_out_secondary_redesignation(
+    raw_text: str, match: re.Match[str]
+) -> bool:
+    """Whether an anchor match belongs to a held-out secondary redesignation."""
+    if match.group("verb").casefold() != "redesignating":
+        return False
+    prefix = raw_text[: match.start()].rstrip()
+    return _SECONDARY_REDESIGNATION_CONNECTOR_RE.search(prefix) is not None
+
 
 # Explicit structural scope in an amendatory chapeau: ``Subsection (b) is
 # amended`` or ``Paragraph (5) of subsection (a) is amended``.  This is a
@@ -2703,6 +2728,10 @@ def _refine_with_any_subunit_anchor(address: LegalAddress, raw_text: str) -> Leg
     """
     last_match: re.Match[str] | None = None
     for match in _ANY_SUBUNIT_ANCHOR_RE.finditer(raw_text):
+        if _is_held_out_secondary_redesignation(raw_text, match):
+            # The primary action's typed parser owns the target; the secondary
+            # redesignation remains on its existing held-out finding lane.
+            continue
         last_match = match
     if last_match is None:
         return address
@@ -2732,13 +2761,18 @@ def _direct_singular_subunit_anchor(
         if leading_match is not None
         else ""
     )
-    if leading_match is not None and (
-        leading_match.group(0).rstrip().casefold().endswith("by")
-        or leading_tail.startswith("by ")
-    ):
+    leading_is_separate_citation = bool(
+        re.match(r"^(?:section|sections|chapter|subchapter|title)\b", leading_tail)
+    )
+    if leading_match is not None and not leading_is_separate_citation:
         return _apply_subunit_anchor_match(address, leading_match), True
     last_match: re.Match[str] | None = None
     for match in _ANY_SUBUNIT_ANCHOR_RE.finditer(raw_text):
+        if _is_held_out_secondary_redesignation(raw_text, match):
+            # In a compound such as ``by striking paragraphs (4) and (6) and
+            # redesignating paragraph (5) ...``, the redesignation operand is
+            # the held-out secondary action, not the current target scope.
+            continue
         # ``in <unit> by <action>`` is an own scope even when a leading
         # section citation/enumerator precedes it.  Other ``in <unit>``
         # mentions remain cross-reference evidence and are not target scope.
@@ -5410,6 +5444,70 @@ _STRIKE_COMPOUND_CUT_RE = re.compile(
     r"\s+and\s+(?:by\s+)?(?:inserting|transferring|adding|renumbering|designating|redesignating|amending|substituting)\b.*$",
     re.IGNORECASE,
 )
+_STRIKE_REDESIGNATE_TAIL_RE = re.compile(
+    r"\s+and\s+(?:by\s+)?redesignating\b",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _StrikeRedesignateTail:
+    """Typed proof for a compound strike followed by a redesignation."""
+
+    pairs: tuple[tuple[LegalAddress, LegalAddress], ...]
+    witness_rule_id: str
+
+
+def _extract_strike_redesignate_tail(raw_text: str) -> str | None:
+    """Return the secondary redesignation clause of a strike compound, if any."""
+    match = _STRIKE_REDESIGNATE_TAIL_RE.search(raw_text)
+    if match is None:
+        return None
+    return raw_text[match.start() :].strip()
+
+
+def _parse_strike_redesignate_tail(
+    raw_text: str, target: LegalAddress
+) -> _StrikeRedesignateTail | None:
+    """Parse a compound redesignation through the canonical redesignate parsers.
+
+    The strike/secondary boundary is only a routing prefilter.  Replay authority
+    comes from the existing typed destination/range/list recognizers, all of
+    which must prove explicit source/destination labels under the same target.
+    """
+    tail = _extract_strike_redesignate_tail(raw_text)
+    if tail is None:
+        return None
+    destination = _redesignate_destination(tail, target)
+    if destination is not None:
+        return _StrikeRedesignateTail(
+            pairs=(destination,), witness_rule_id=RULE_REDESIGNATE
+        )
+    range_pairs = _redesignate_range(tail, target)
+    if range_pairs is not None:
+        has_roman = all(
+            _roman_to_int(pair[0].path[-1][1]) is not None for pair in range_pairs
+        )
+        cross_kind = any(
+            pair[0].path[-1][0] != pair[1].path[-1][0]
+            for pair in range_pairs
+        )
+        rule_id = (
+            RULE_REDESIGNATE_RANGE_ROMAN
+            if has_roman
+            else RULE_REDESIGNATE_RANGE_CROSS_KIND
+            if cross_kind
+            else RULE_REDESIGNATE_RANGE
+        )
+        return _StrikeRedesignateTail(
+            pairs=range_pairs, witness_rule_id=rule_id
+        )
+    pair_list = _redesignate_pairs(tail, target)
+    if pair_list is not None:
+        return _StrikeRedesignateTail(
+            pairs=pair_list, witness_rule_id=RULE_REDESIGNATE_PAIRS
+        )
+    return None
 
 
 def _extract_strike_prefix(raw_text: str) -> tuple[str, bool]:
@@ -8540,28 +8638,33 @@ def _lower_instruction(
                 # node so the dry-run can remove it at sub-section granularity.
                 #
                 # Compound ``striking X AND redesignating/inserting/... Y`` clauses
-                # are common: the leading ``striking <unit>`` lowers to a REPEAL but
-                # the trailing secondary action (insert/redesignate/renumber/...)
-                # cannot be carried on the same op. We cut at the secondary-action
-                # connector and emit a typed finding on the held-out portion (§1.8 —
-                # no unsupported lane disappears) so the secondary clause stays
-                # visible rather than getting silently absorbed into the strike op.
+                # are common. The leading ``striking <unit>`` lowers to one or more
+                # REPEALs; a secondary redesignation is admitted only when the
+                # canonical typed redesignate recognizers prove every pair. Other
+                # secondary action families remain on the named held-out lane (§1.8).
                 # The cut only fires for genuinely different action families — a
                 # list strike (``striking (a) and (b)``) is NOT cut.
                 strike_text, compound_cut = _extract_strike_prefix(raw_text)
                 strike_text, ordinal_present = _strip_strike_ordinal_tiebreaker(
                     strike_text
                 )
+                compound_redesignate = _parse_strike_redesignate_tail(
+                    raw_text, address
+                )
                 # Pre-computed provenance tag appended to ALL strike ops when the
                 # source carried a compound tail (§0 — monotone evidence trail).
+                # A proven redesignation is not a held-out tail: its typed witness
+                # travels on the ordered RENUMBER members below.
                 strike_provenance = (
-                    (RULE_STRIKE_COMPOUND_HELD_OUT,) if compound_cut else ()
+                    (RULE_STRIKE_REDESIGNATE_COMPOUND,)
+                    if compound_redesignate is not None
+                    else (RULE_STRIKE_COMPOUND_HELD_OUT,) if compound_cut else ()
                 ) + (
                     (RULE_STRIKE_UNIT_ORDINAL_DROPPED,)
                     if ordinal_present
                     else ()
                 )
-                if compound_cut:
+                if compound_cut and compound_redesignate is None:
                     # Emit the typed finding on the held-out tail up-front so it
                     # stays in the accounting even when the strike recognizers
                     # succeed (the strike REPEAL + the held-out finding both land).
@@ -8720,6 +8823,32 @@ def _lower_instruction(
                         "for matching, so strict consumers may reject this candidate "
                         "when duplicate labels are present (§1.1).",
                     )
+                if compound_redesignate is not None and op is not None:
+                    # Preserve the enacted order: strike members are emitted first,
+                    # then the explicitly proven redesignation pairs. The final
+                    # compound-group seam stamps all members with one atomic
+                    # ``group_id`` so a failed member cannot half-apply the act.
+                    for idx, (from_addr, to_addr) in enumerate(
+                        compound_redesignate.pairs
+                    ):
+                        extra_ops.append(
+                            LegalOperation(
+                                op_id=f"{instruction_id}#rd{idx}",
+                                sequence=sequence,
+                                action=StructuralAction.RENUMBER,
+                                target=from_addr,
+                                destination=to_addr,
+                                source=source,
+                                witness_rule_id=compound_redesignate.witness_rule_id,
+                                provenance_tags=(
+                                    "us_amendatory",
+                                    f"target_resolution:{resolution_status}",
+                                    *_metadata_provenance,
+                                    RULE_STRIKE_REDESIGNATE_COMPOUND,
+                                    compound_redesignate.witness_rule_id,
+                                ),
+                            )
+                        )
     elif family == "insert_after":
         section_heading_anchor = _INSERT_AFTER_SECTION_HEADING_RE.search(raw_text)
         container_heading_anchor = _INSERT_AFTER_CONTAINER_HEADING_RE.search(raw_text)
