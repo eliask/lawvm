@@ -72,7 +72,11 @@ class RegexRecognitionCoverage:
                 field_name,
                 _required_string(field_name, value),
             )
-        object.__setattr__(self, "source_artifact_id", str(self.source_artifact_id or ""))
+        object.__setattr__(
+            self,
+            "source_artifact_id",
+            _optional_string("source_artifact_id", self.source_artifact_id),
+        )
         if self.coverage_status not in _VALID_STATUSES:
             raise ValueError(
                 "RegexRecognitionCoverage.coverage_status must be one of "
@@ -83,6 +87,8 @@ class RegexRecognitionCoverage:
         if not isinstance(self.semantic_slots, Mapping):
             raise ValueError("RegexRecognitionCoverage.semantic_slots must be a mapping")
         object.__setattr__(self, "semantic_slots", freeze_mapping(self.semantic_slots))
+        if not isinstance(self.ignored_spans, tuple):
+            raise TypeError("RegexRecognitionCoverage.ignored_spans must be a tuple")
         ignored_spans = _validated_ignored_span_rows(self.ignored_spans, matched_span)
         object.__setattr__(
             self,
@@ -101,8 +107,11 @@ class RegexRecognitionCoverage:
             "forbidden_shortcuts",
             _string_tuple("forbidden_shortcuts", self.forbidden_shortcuts),
         )
-        if not self.safe_default:
-            raise ValueError("RegexRecognitionCoverage.safe_default is required")
+        object.__setattr__(
+            self,
+            "safe_default",
+            _required_string("safe_default", self.safe_default),
+        )
         if not self.forbidden_shortcuts:
             raise ValueError("RegexRecognitionCoverage.forbidden_shortcuts is required")
         object.__setattr__(self, "detail", freeze_mapping(self.detail))
@@ -208,9 +217,15 @@ def _coverage_mapping(value: RegexRecognitionCoverage | Mapping[str, Any]) -> Ma
         coverage_status=_coverage_status(row.get("coverage_status")),
         semantic_slots=_mapping(row.get("semantic_slots")),
         ignored_spans=tuple(_mapping(item) for item in _sequence(row.get("ignored_spans"))),
-        required_proofs=_string_tuple("required_proofs", _sequence(row.get("required_proofs"))),
+        required_proofs=_mapping_string_tuple(
+            "required_proofs",
+            row.get("required_proofs"),
+        ),
         safe_default=str(row.get("safe_default") or ""),
-        forbidden_shortcuts=_string_tuple("forbidden_shortcuts", _sequence(row.get("forbidden_shortcuts"))),
+        forbidden_shortcuts=_mapping_string_tuple(
+            "forbidden_shortcuts",
+            row.get("forbidden_shortcuts"),
+        ),
         detail=_mapping(row.get("detail")),
     ).to_dict()
 
@@ -345,13 +360,34 @@ def _mapping(value: Any) -> Mapping[str, Any]:
 
 
 def _required_string(field_name: str, value: Any) -> str:
-    text = str(value or "")
+    if not isinstance(value, str):
+        raise TypeError(f"RegexRecognitionCoverage.{field_name} must be a string")
+    text = value.strip()
     if not text:
         raise ValueError(f"RegexRecognitionCoverage.{field_name} is required")
     return text
 
 
+def _optional_string(field_name: str, value: Any) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"RegexRecognitionCoverage.{field_name} must be a string")
+    return value
+
+
 def _string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
+    if isinstance(value, str) or not isinstance(value, tuple):
+        raise TypeError(f"RegexRecognitionCoverage.{field_name} must be a tuple of strings")
+    if not all(isinstance(item, str) for item in value):
+        raise TypeError(f"RegexRecognitionCoverage.{field_name} must contain strings")
+    return value
+
+
+def _mapping_string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
+    """Normalize report-wire sequences before constructing the typed carrier."""
+    if value is None:
+        return ()
+    if isinstance(value, str):
+        return (value,) if value else ()
     if not isinstance(value, list | tuple):
         raise ValueError(f"RegexRecognitionCoverage.{field_name} must be a sequence")
     return tuple(str(item) for item in value if str(item))

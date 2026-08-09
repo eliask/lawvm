@@ -1,0 +1,58 @@
+from dataclasses import replace
+from typing import Any, cast
+
+import pytest
+
+from lawvm.core.regex_recognition_coverage import (
+    REGEX_RECOGNITION_FULLY_CLASSIFIED,
+    RegexRecognitionCoverage,
+    regex_recognition_coverage_evidence_report,
+)
+
+
+def _coverage() -> RegexRecognitionCoverage:
+    return RegexRecognitionCoverage(
+        coverage_id="fi:regex:metadata",
+        jurisdiction="fi",
+        recognizer_id="fi_insert_subsection_fallback",
+        owner_phase="surface_syntax_frontend",
+        source_artifact_id="2020/1",
+        source_text_hash="hash",
+        matched_span=(0, 20),
+        coverage_status=REGEX_RECOGNITION_FULLY_CLASSIFIED,
+        required_proofs=("recognizer_span_witness",),
+    )
+
+
+def test_regex_coverage_rejects_untyped_direct_metadata() -> None:
+    coverage = _coverage()
+
+    with pytest.raises(TypeError, match="source_artifact_id.*string"):
+        replace(coverage, source_artifact_id=cast(Any, 2020))
+    with pytest.raises(TypeError, match="safe_default.*string"):
+        replace(coverage, safe_default=cast(Any, 2020))
+    with pytest.raises(TypeError, match="required_proofs.*strings"):
+        replace(coverage, required_proofs=cast(Any, ("proof", 1)))
+    with pytest.raises(TypeError, match="forbidden_shortcuts.*tuple"):
+        replace(coverage, forbidden_shortcuts=cast(Any, ["shortcut"]))
+    with pytest.raises(TypeError, match="ignored_spans.*tuple"):
+        replace(coverage, ignored_spans=cast(Any, []))
+
+
+def test_regex_coverage_mapping_boundary_keeps_wire_lists() -> None:
+    payload = _coverage().to_dict()
+
+    report = regex_recognition_coverage_evidence_report(
+        (payload,),
+        jurisdiction="fi",
+    ).to_dict()
+
+    row = report["rows"][0]
+    assert row["required_proofs"] == ["recognizer_span_witness"]
+    assert report["replay_claims"] is False
+
+
+def test_regex_coverage_keeps_empty_optional_source_artifact_typed() -> None:
+    coverage = replace(_coverage(), source_artifact_id="")
+
+    assert coverage.source_artifact_id == ""
