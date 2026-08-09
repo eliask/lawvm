@@ -3998,7 +3998,10 @@ def _classify_action(actions: list[str], raw_text: str) -> str:
     # into the child's actions list; without this priority, the child is
     # misclassified as redesignate (975 instructions on title 10 2018->2020).
     if has_strike and has_insert:
-        if _END_PUNCT_STRIKE_INSERT_RE.search(raw_text) is not None:
+        if (
+            _END_PUNCT_STRIKE_INSERT_RE.search(raw_text) is not None
+            or _STRUCTURED_END_PUNCT_STRIKE_RE.search(raw_text) is not None
+        ):
             return "strike_insert_end_punct"
         if _strike_punct_word_anchor_match(raw_text) is not None:
             return "strike_insert_punct_word_anchor"
@@ -4334,6 +4337,41 @@ _END_PUNCT_STRIKE_INSERT_RE = re.compile(
     + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE,
 )
+
+# A quotedContent terminal-punctuation payload can carry structural quote markers
+# inside its text (``“; or“(3) ...”``).  The ordinary quoted-literal recognizer
+# deliberately excludes nested opening quotes, so this narrow classifier routes the
+# source to the typed payload parser below without treating the raw marker as an
+# operand.  The parser still requires a CONTENT IRNode and a resolved structural
+# target before it can mint a TEXT_PATCH.
+_STRUCTURED_END_PUNCT_STRIKE_RE = compile_classifier_regex(
+    r"\bstriking (?:the )?period at the end and inserting the following\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.structured_end_punct_strike",
+)
+
+
+def _parse_structured_end_punct_strike_insert(
+    raw_text: str,
+    target: LegalAddress,
+    payload_node: IRNode | None,
+) -> str | None:
+    """Prove a terminal patch whose inserted phrase is a typed quotedContent block.
+
+    USLM sometimes wraps a nested paragraph marker in repeated smart quotes.  In
+    that shape the surface quoted-literal regex cannot safely capture the insertion,
+    but the source-owned ``quotedContent`` node still carries the exact replacement
+    text.  Require both the narrow surface construction and a CONTENT payload on a
+    named structural target; otherwise the caller emits the existing typed residual.
+    """
+    if _STRUCTURED_END_PUNCT_STRIKE_RE.search(raw_text) is None:
+        return None
+    if payload_node is None or payload_node.kind is not IRNodeKind.CONTENT:
+        return None
+    if not target.path or target.leaf_kind() not in _STRUCTURAL_UNIT_KINDS:
+        return None
+    replacement = _peel_enclosing_quotes(_collapse_ws_strip(payload_node.text))
+    return replacement or None
 _QUOTED_STRIKE_AT_END_RE = re.compile(
     r"\bstriking\s+[\"“”'][^\"“”']{1,300}[\"“”']\s+at\s+the\s+end\b",
     re.IGNORECASE,
@@ -8329,7 +8367,32 @@ def _lower_instruction(
         # '; and'" / "striking '; and' at the end ... and inserting ';'".  Anchor on
         # the terminal punctuation of the target node, not the first occurrence.
         m = _END_PUNCT_STRIKE_INSERT_RE.search(raw_text)
-        if m is not None:
+        structured_replacement = (
+            _parse_structured_end_punct_strike_insert(raw_text, address, payload_node)
+            if m is None
+            else None
+        )
+        if structured_replacement is not None:
+            # Nested quotedContent (for example PL 114-22 §111(a)(3)) is the
+            # typed insertion operand.  Do not promote its CONTENT node to a
+            # whole-subsection REPLACE: the source only replaces the terminal
+            # period, and all existing text before that boundary is owned state.
+            op = _make_op(
+                StructuralAction.TEXT_PATCH,
+                rule_id=RULE_STRIKE_INSERT_END_PUNCT,
+                text_patch=TextPatchSpec(
+                    kind=TextPatchKindEnum.REPLACE,
+                    selector=TextSelector(
+                        match_text=".",
+                        occurrence=-1,
+                        occurrence_mode="Last",
+                    ),
+                    replacement=structured_replacement,
+                ),
+                target=_text_strike_target,
+            )
+            witness_rule_id = RULE_STRIKE_INSERT_END_PUNCT
+        elif m is not None:
             list_kind = m.group("punct_list_kind")
             list_labels_text = m.group("punct_list_labels")
             if list_kind is not None and list_labels_text is not None:

@@ -54,6 +54,7 @@ from lawvm.us_federal.amendatory import (
     RULE_REPEAL_SECTION_NUMBER,
     RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING,
     RULE_STRIKE_INSERT,
+    RULE_STRIKE_INSERT_END_PUNCT,
     RULE_STRIKE_INSERT_CONTEXTUAL,
     RULE_STRIKE_INSERT_UNIT_LIST,
     RULE_STRIKE_INSERT_UNIT_RANGE,
@@ -2534,6 +2535,70 @@ def test_real_title23_210_structural_end_tail_replaces_parent_prefix_only() -> N
     assert "(2) If it is determined that an action of the Department of Defense" in (
         row.materialized_text
     )
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+
+
+def test_real_title18_2423_nested_end_punct_preserves_existing_definition() -> None:
+    # Real-corpus witness: PL 114-22 §111(a)(3) replaces only the period at the
+    # end of subsection (f), but its nested quotedContent payload begins with a
+    # repeated smart-quote marker.  Before this fix the payload was misrouted as
+    # a whole-subsection REPLACE, deleting the existing definition paragraphs.
+    if not _usc_editions_present((2014, 2016), 18):
+        pytest.skip(
+            "USC 2014/2016 Title 18 editions not present in the canonical archive"
+        )
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        pl11422 = read_plaw_locator(archive, plaw_locator(114, 22))
+        locators = derive_window_law_locators(
+            archive, title=18, before_year=2014, after_year=2016
+        )
+        assert pl11422 is not None
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=18,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    lowered = lower_plaw_amendatory(
+        pl11422,
+        statute_id="PL 114-22",
+        enacted="2015-05-29",
+        proof_title="18",
+    )
+    terminal = next(
+        instruction
+        for instruction in lowered.instructions
+        if instruction.instruction_id.endswith("/s111/a/3")
+    )
+    assert terminal.witness_rule_id == RULE_STRIKE_INSERT_END_PUNCT
+    assert terminal.operation is not None
+    assert terminal.operation.action is StructuralAction.TEXT_PATCH
+    patch = terminal.operation.text_patch
+    assert patch is not None
+    assert patch.selector.match_text == "."
+    assert patch.replacement is not None
+    assert patch.replacement.startswith("; or")
+
+    row = {item.section_key: item for item in report.rows}["18:2423"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert "(f) Definition.—" in row.materialized_text
+    assert "(3) production of child pornography" in row.materialized_text
     assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
 
 

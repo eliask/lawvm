@@ -4151,6 +4151,52 @@ def test_end_punct_strike_insert_with_the_following_connector():
     assert patch.replacement == "and to establish a program."
 
 
+def test_structured_end_punct_payload_stays_a_typed_terminal_patch():
+    # Real-corpus witness: PL 114-22 §111(a)(3) carries the insertion in a
+    # quotedContent block whose nested paragraph marker repeats the smart quote
+    # (``“; or“(3) ...”``). The source replaces only the terminal period; the
+    # typed CONTENT payload must not be promoted to a whole-subsection REPLACE.
+    body = (
+        '<section identifier="/us/pl/114/22/tI/s111/a/3"><num value="3">(3) </num>'
+        '<content><ref href="/us/usc/t18/s2423/f">Subsection (f) of section 2423 of '
+        'title 18, United States Code</ref> is amended by striking the period at the '
+        'end and <amendingAction type="insert">inserting</amendingAction> the following: '
+        '<quotedContent>“; or“(3) production of child pornography (as defined in section '
+        '2256(8)).”</quotedContent>.</content></section>'
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body), proof_title="18"))
+    assert instr.action == "strike_insert_end_punct"
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_END_PUNCT
+    assert instr.finding is None
+    op = instr.operation
+    assert op is not None
+    assert op.action is StructuralAction.TEXT_PATCH
+    assert str(op.target) == "title:18/section:2423/subsection:f"
+    patch = op.text_patch
+    assert patch is not None
+    assert patch.selector.match_text == "."
+    assert patch.selector.occurrence == -1
+    assert patch.replacement.startswith("; or")
+    assert "(3) production of child pornography" in patch.replacement
+
+
+def test_structured_end_punct_without_typed_payload_is_not_authorized():
+    # Negative: the same surface phrase without a source-owned quotedContent
+    # payload must remain unsupported; raw quote markers cannot authorize a patch.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t18/s2423/f">Subsection (f) of section 2423 of '
+        'title 18, United States Code</ref> is amended by striking the period at the end '
+        'and <amendingAction type="insert">inserting</amendingAction> the following: '
+        '“; or“(3) production of child pornography (as defined in section 2256(8)).”'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="18").instructions[0]
+    assert instr.operation is None
+    assert instr.instruction_status == "unsupported"
+    assert instr.finding is not None
+
+
 def test_paired_redesignation_lowers_to_one_renumber_per_pair():
     # Non-contiguous paired relabel: (2)->(4), (4)->(5).
     body = (
