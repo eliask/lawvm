@@ -75,6 +75,27 @@ def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
     assert bench._terminal_rows_for_event(rows, parent_event) == ()
     assert bench._terminal_evidence_for_event_rows((blocked_item, applied_item)) == {}
 
+    source_missing_item = SimpleNamespace(
+        op_id="source-missing-item",
+        source_statute="2006/148",
+        status=SimpleNamespace(value="BLOCKED_SV_SOURCE_MISSING"),
+        target_address=LegalAddress(
+            path=(
+                ("chapter", "7kap"),
+                ("section", "4"),
+                ("subsection", "1"),
+                ("item", "3"),
+            )
+        ),
+    )
+    mixed_source_evidence = bench._terminal_evidence_for_event_rows(
+        (source_missing_item, applied_item)
+    )
+    assert mixed_source_evidence["operation_terminal_status"] == (
+        "MIXED_BLOCKED_SV_SOURCE_MISSING"
+    )
+    assert mixed_source_evidence["sv_payload_binding_status"] == "proved"
+
 
 def test_sv_terminal_section_key_canonicalizes_source_shape() -> None:
     address = LegalAddress(path=(("chapter", "7kap"), ("section", "4")))
@@ -1120,6 +1141,71 @@ def test_score_one_with_warning_summary_preserves_structural_event_counts(monkey
     assert (sid, sim, status, lev_sim) == ("2000/1", 0.9, "OK", 0.95)
     assert counts["coverage_degraded"] == 1
     assert counts["structural:missing_section"] == 2
+
+
+def test_semantic_section_score_does_not_score_replay_against_only_repeal_shell(
+    monkeypatch,
+) -> None:
+    replay = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="live wording"),),
+            ),
+        ),
+    )
+    oracle = etree.fromstring(
+        """
+        <body>
+          <section eId="sec_5v20250061">
+            <num>5 §</num>
+            <subsection>
+              <content><p>5 § har upphävts genom L 28.2.2025/61.</p></content>
+            </subsection>
+          </section>
+        </body>
+        """
+    )
+    monkeypatch.setattr(bench, "_bench_oracle_tree", lambda sid, *, lang: oracle)
+    monkeypatch.setattr(bench, "_comparison_ir", lambda master: replay)
+    monkeypatch.setattr(bench, "get_ground_truth", lambda *args, **kwargs: "oracle")
+
+    score = bench._semantic_section_score(
+        "1961/302",
+        SimpleNamespace(serialize_text=lambda: "replay"),
+        text_scores=True,
+        lang="sv",
+    )
+
+    assert score.comparison_status == "NO_ORACLE_SECS"
+    assert score.structural_similarity == -1.0
+
+
+def test_score_one_propagates_unavailable_oracle_section_status(monkeypatch) -> None:
+    monkeypatch.setattr(bench, "is_known_missing_source", lambda sid: False)
+    monkeypatch.setattr(
+        bench,
+        "_run_replay_with_bench_warning_capture",
+        lambda sid, *, mode, diagnostic_replay, replay_kwargs, lang="fi": (
+            _DummyReplay(),
+            Counter(),
+        ),
+    )
+    monkeypatch.setattr(
+        bench,
+        "_semantic_section_score",
+        lambda *args, **kwargs: bench._empty_bench_semantic_score(
+            -1.0,
+            -1.0,
+            comparison_status="NO_ORACLE_SECS",
+        ),
+    )
+
+    result = bench._score_one_with_warning_summary("1961/302")
+
+    assert result[:4] == ("1961/302", -1.0, "NO_ORACLE_SECS", -1.0)
 
 
 def test_score_one_with_warning_summary_does_not_charge_stale_sv_oracle(monkeypatch) -> None:

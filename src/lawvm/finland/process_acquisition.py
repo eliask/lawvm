@@ -522,17 +522,26 @@ class ProcessAcquisitionContext:
             if source_model.payload_source_digest is not None
             else None
         )
+        pair_kind = (
+            "SOURCE.EXPRESSION_PAIR_CONTRADICTION"
+            if pair.missing_payload_section_labels
+            else "SOURCE.EXPRESSION_PAIR_BOUND"
+        )
         self.record_finding(
-            kind="SOURCE.EXPRESSION_PAIR_BOUND",
+            kind=pair_kind,
             message=(
                 "Operation and payload expressions were joined at the "
                 "source-model payload seam; replay remains owned by the "
                 "ordinary frontend compiler/apply pipeline."
+                if pair_kind == "SOURCE.EXPRESSION_PAIR_BOUND"
+                else "Paired expressions disagree on typed section coverage; "
+                "the Swedish payload is retained as evidence but is not a "
+                "proved realization of the Finnish operation source."
             ),
             source_statute=self.amendment_id,
             detail=detail,
-            role="observation",
-            blocking=False,
+            role=("obligation" if pair_kind == "SOURCE.EXPRESSION_PAIR_CONTRADICTION" else "observation"),
+            blocking=pair_kind == "SOURCE.EXPRESSION_PAIR_CONTRADICTION",
         )
 
     def _record_payload_source_correction_findings(

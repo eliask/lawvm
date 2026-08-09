@@ -84,6 +84,25 @@ def test_attribution_commensurability_precedes_local_replay_guess() -> None:
     assert rows[0].cause is SvDifferenceCause.SV_ORACLE_NEWER
 
 
+def test_mixed_applied_and_source_missing_terminal_status_is_source_residual() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="1993/821",
+            address="section:1",
+            operation_terminal_status="MIXED_BLOCKED_SV_SOURCE_MISSING",
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "left_text": "old table row",
+                "right_text": "new table row",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.SV_SOURCE_MISSING
+
+
 def test_exact_text_relayout_marks_event_as_segmentation_only() -> None:
     rows = attribute_sv_difference_events(
         evidence=SvDifferenceEvidence(

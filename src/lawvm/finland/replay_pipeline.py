@@ -956,12 +956,21 @@ def execute_replay_plan(
         for op_id in plan.base_source_correction_op_ids
     )
     if plan.base_expression_source_pair is not None:
+        pair_kind = (
+            "SOURCE.EXPRESSION_BASE_PAIR_CONTRADICTION"
+            if plan.base_expression_source_pair.missing_payload_section_labels
+            else "SOURCE.EXPRESSION_BASE_PAIR_BOUND"
+        )
         signals.findings.append(
             Finding(
-                kind="SOURCE.EXPRESSION_BASE_PAIR_BOUND",
-                role=OBSERVATION_ROLE,
+                kind=pair_kind,
+                role=(
+                    OBLIGATION_ROLE
+                    if pair_kind == "SOURCE.EXPRESSION_BASE_PAIR_CONTRADICTION"
+                    else OBSERVATION_ROLE
+                ),
                 stage="base_source_acquisition",
-                blocking=False,
+                blocking=pair_kind == "SOURCE.EXPRESSION_BASE_PAIR_CONTRADICTION",
                 source_statute=plan.parent_id,
                 detail={
                     **plan.base_expression_source_pair.as_detail(),

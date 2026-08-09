@@ -1113,6 +1113,11 @@ class _BenchSemanticScore:
     structural_similarity: float
     adjusted_levenshtein_similarity: float
     event_counts: Counter[str]
+    # A comparison may be unavailable even when the oracle XML wrapper exists
+    # (for example, a statute whose only published section is an excluded
+    # repeal shell).  Keep that typed status beside the score so callers do
+    # not accidentally score every replay section as ``left_only``.
+    comparison_status: str = "OK"
     # Swedish comparison-only attribution.  The counters are populated only
     # for the SV expression lane; FI keeps its historical score surface.
     sv_attribution_cause_counts: Counter[str] = field(default_factory=Counter)
@@ -1136,11 +1141,14 @@ class _BenchSemanticScore:
 def _empty_bench_semantic_score(
     structural_similarity: float,
     adjusted_levenshtein_similarity: float,
+    *,
+    comparison_status: str = "OK",
 ) -> _BenchSemanticScore:
     return _BenchSemanticScore(
         structural_similarity=structural_similarity,
         adjusted_levenshtein_similarity=adjusted_levenshtein_similarity,
         event_counts=Counter(),
+        comparison_status=comparison_status,
         penalized_event_counts=Counter(),
         sv_attribution_cause_counts=Counter(),
         sv_attribution_raw_edit_mass=Counter(),
@@ -1293,12 +1301,27 @@ def _terminal_evidence_for_event_rows(rows: tuple[object, ...]) -> dict[str, str
         for row in rows
     }
     statuses.discard("")
+    mixed_source_missing = (
+        len(statuses) > 1
+        and any("BLOCKED_SV_SOURCE_MISSING" in status for status in statuses)
+        and all(
+            status == "DECLARED_NOOP"
+            or status.startswith("APPLIED_")
+            or status == "BLOCKED_SV_SOURCE_MISSING"
+            for status in statuses
+        )
+    )
     if len(statuses) != 1:
-        # A mixed applied/blocked history is real residual evidence, but no
-        # single row owns this event.  Keep the attribution UNCLASSIFIED rather
-        # than letting priority or iteration order mint a legal explanation.
-        return {}
-    status = next(iter(statuses))
+        # A mixed applied/blocked history is normally real residual evidence,
+        # but no single row owns the event.  The one safe exception is a
+        # source-missing blocker mixed only with applied/no-op rows: the
+        # missing source is an explicit comparison cause, while the applied
+        # rows document the unaffected part of the same section.
+        if not mixed_source_missing:
+            return {}
+        status = "MIXED_BLOCKED_SV_SOURCE_MISSING"
+    else:
+        status = next(iter(statuses))
     return {
         "fi_effect_occurrence_id": "|".join(
             sorted({str(getattr(row, "op_id", "")) for row in rows if str(getattr(row, "op_id", ""))})
@@ -1313,10 +1336,14 @@ def _terminal_evidence_for_event_rows(rows: tuple[object, ...]) -> dict[str, str
             )
         ),
         "sv_target_binding_status": (
-            "blocked" if status.startswith("BLOCKED_TARGET_BINDING") else "proved"
+            "blocked"
+            if any("TARGET_BINDING" in value for value in statuses)
+            else "proved"
         ),
         "sv_payload_binding_status": (
-            "blocked" if status.startswith("BLOCKED_PAYLOAD") else "proved"
+            "blocked"
+            if any("PAYLOAD" in value and "BLOCKED" in value for value in statuses)
+            else "proved"
         ),
         "operation_terminal_status": status,
     }
@@ -1366,7 +1393,11 @@ def _semantic_section_score(
 
     oracle_root = _bench_oracle_tree(sid, lang=lang)
     if is_oracle_content_absent(oracle_root):
-        return _empty_bench_semantic_score(-1.0, -1.0)
+        return _empty_bench_semantic_score(
+            -1.0,
+            -1.0,
+            comparison_status="NO_ORACLE_TREE",
+        )
 
     replay_ir = _comparison_ir(master)
     replay_sections = extract_ir_sections(replay_ir)
@@ -1382,6 +1413,16 @@ def _semantic_section_score(
         oracle_sections,
     )
 
+    if not oracle_sections and replay_sections:
+        # An XML body containing only excluded editorial/tombstone sections is
+        # not a zero-length legal oracle.  Scoring replay-only sections here
+        # would turn an unavailable comparison into a fabricated structural
+        # mismatch and can dominate the corpus error (e.g. 1961/302).
+        return _empty_bench_semantic_score(
+            -1.0,
+            -1.0,
+            comparison_status="NO_ORACLE_SECS",
+        )
     if not oracle_sections and not replay_sections:
         return _empty_bench_semantic_score(1.0, 1.0 if text_scores else -1.0)
 
@@ -1880,6 +1921,14 @@ def _score_one_with_warning_summary(
                 return sid, -1.0, "NO_TRUTH", lev_sim, warning_counts
             return sid, lev_sim, "OK", lev_sim, warning_counts
         semantic_score = _semantic_section_score(sid, master, text_scores=text_scores, lang=lang)
+        if semantic_score.comparison_status != "OK":
+            return (
+                sid,
+                -1.0,
+                semantic_score.comparison_status,
+                semantic_score.adjusted_levenshtein_similarity,
+                warning_counts,
+            )
         sim = semantic_score.structural_similarity
         lev_sim = semantic_score.adjusted_levenshtein_similarity
         warning_counts = _merge_bench_structural_diagnostics(

@@ -317,6 +317,18 @@ def _sv_source_missing(
     )
 
 
+def _source_expression_contradiction(
+    findings: Sequence[Finding], *, source_statute: str
+) -> bool:
+    """Return whether the paired source seam rejected this amendment's payload."""
+
+    return any(
+        finding.kind == "SOURCE.EXPRESSION_PAIR_CONTRADICTION"
+        and (not finding.source_statute or finding.source_statute == source_statute)
+        for finding in findings
+    )
+
+
 def _explicit_noop_skip(
     findings: Sequence[Finding], *, source_statute: str, op_id: str
 ) -> bool:
@@ -380,6 +392,12 @@ def _status_for_audit(
             FiSvEffectTerminalStatus.BLOCKED_SV_SOURCE_MISSING,
             "typed findings mark the Swedish source manifestation missing",
             "missing",
+        )
+    if _source_expression_contradiction(findings, source_statute=source_statute):
+        return (
+            FiSvEffectTerminalStatus.SOURCE_EXPRESSION_CONTRADICTION,
+            "typed source-pair coverage witness rejects the Swedish payload realization",
+            "contradictory",
         )
     if _explicit_noop_skip(findings, source_statute=source_statute, op_id=op_id):
         return (

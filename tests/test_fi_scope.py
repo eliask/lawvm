@@ -11,6 +11,7 @@ from lawvm.finland.scope import (
     assign_chapter_scope_from_johtolause,
     assign_scope_from_renumber_destinations,
     clear_scope_caches,
+    normalize_section_host_address,
     strip_unjustified_chapter_scope_from_unique_sections,
 )
 import lawvm.finland.scope as scope_module
@@ -43,6 +44,16 @@ def test_clear_scope_caches_releases_replay_root_references() -> None:
     assert not scope_module._CHAPTER_SECTION_INDEX_CACHE
     assert not scope_module._CHAPTER_SECTION_INDEX_BY_PROVISION_INDEX_CACHE
     assert not scope_module._PART_SCOPED_CHAPTERS_CACHE
+
+
+def test_section_host_address_uses_canonical_structural_chapter_label() -> None:
+    address = LegalAddress(
+        path=(("chapter", "7kap"), ("section", "4")),
+    )
+
+    assert normalize_section_host_address(address) == LegalAddress(
+        path=(("chapter", "7"), ("section", "4")),
+    )
 
 
 def test_strip_unjustified_chapter_scope_keeps_explicit_chapters_when_master_is_flat() -> None:

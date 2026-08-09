@@ -27,7 +27,11 @@ import lxml.etree as etree
 from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.source_witness import DigestWitness
-from lawvm.finland.helpers import _norm_num_token, _sv_label_postprocessor
+from lawvm.finland.helpers import (
+    _norm_num_token,
+    _sv_label_postprocessor,
+    canonical_structural_label,
+)
 from lawvm.finland.language import FinlandExpressionLanguage, finland_sid_to_work_ref
 
 
@@ -54,6 +58,87 @@ class ExpressionLaneSourceMissing(LookupError):
 
 class ExpressionLaneSourceMalformed(ValueError):
     """An expression exists but cannot be joined at the XML body seam."""
+
+
+_STRUCTURAL_CONTAINER_MARKERS = (
+    "avdelningen",
+    "avdelning",
+    "luku",
+    "osasto",
+    "osa",
+    "kap",
+)
+
+
+def _section_labels(root: etree._Element) -> tuple[str, ...]:
+    """Return source section labels from one expression body.
+
+    This is a source-coverage witness only.  It does not authorize replay and
+    deliberately ignores sections without a typed ``<num>`` label rather than
+    guessing from an eId or rendered text.
+    """
+
+    labels: list[str] = []
+    for element in root.iter():
+        if _local_name(element) != "section":
+            continue
+        num = _first_child(element, "num")
+        raw = (
+            ""
+            if num is None
+            else " ".join(
+                "".join(str(fragment) for fragment in num.itertext()).split()
+            )
+        )
+        if not raw:
+            continue
+        label = canonical_structural_label("section", _norm_num_token(raw))
+        # A few historical AKN artifacts encode a chapter/part marker in a
+        # ``section`` element.  It is source pathology, not section coverage;
+        # counting it would manufacture a pair contradiction for an otherwise
+        # valid Swedish payload.  Keep the raw bytes as the source witness and
+        # leave the structural repair to the normal FI XML ingest path.
+        lowered = label.lower()
+        if any(
+            lowered.startswith(marker) or lowered.endswith(marker)
+            for marker in _STRUCTURAL_CONTAINER_MARKERS
+        ):
+            continue
+        if label and label not in labels:
+            labels.append(label)
+    return tuple(labels)
+
+
+def _expression_section_coverage(
+    operation_tree: etree._Element,
+    payload_tree: etree._Element,
+) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    """Compare typed section-label coverage across paired source bodies."""
+
+    operation_labels = _section_labels(operation_tree)
+    payload_labels = _section_labels(payload_tree)
+    missing = tuple(label for label in operation_labels if label not in payload_labels)
+    return operation_labels, payload_labels, missing
+
+
+def _expression_section_coverage_from_bytes(
+    operation_bytes: bytes,
+    payload_bytes: bytes,
+) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    """Probe coverage without moving the composition parse boundary.
+
+    ``source_pair`` historically binds bytes first and reports malformed XML
+    when the composed document is requested.  Keep that typed failure seam:
+    a malformed pair has no coverage witness, while ``compose_document_bytes``
+    still raises ``ExpressionLaneSourceMalformed`` with the source snippet.
+    """
+
+    try:
+        operation_tree = _parse_expression_tree(operation_bytes, role="operation")
+        payload_tree = _parse_expression_tree(payload_bytes, role="payload")
+    except ExpressionLaneSourceMalformed:
+        return (), (), ()
+    return _expression_section_coverage(operation_tree, payload_tree)
 
 
 @runtime_checkable
@@ -94,6 +179,9 @@ class FinlandExpressionSourcePair:
     operation_digest: DigestWitness
     payload_digest: DigestWitness
     rule_id: str = FI_JOHTO_SV_BODY_RULE_ID
+    operation_section_labels: tuple[str, ...] = ()
+    payload_section_labels: tuple[str, ...] = ()
+    missing_payload_section_labels: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.statute_id:
@@ -108,6 +196,14 @@ class FinlandExpressionSourcePair:
             raise ValueError("operation source digest does not bind operation bytes")
         if self.payload_digest != _digest(self.payload_bytes):
             raise ValueError("payload source digest does not bind payload bytes")
+        for field_name in (
+            "operation_section_labels",
+            "payload_section_labels",
+            "missing_payload_section_labels",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not tuple or any(type(item) is not str for item in value):
+                raise TypeError(f"{field_name} must be a tuple of strings")
 
     def as_detail(self) -> dict[str, object]:
         """Stable evidence projection for findings and bench dossiers."""
@@ -119,6 +215,14 @@ class FinlandExpressionSourcePair:
             "payload_language": self.payload_language.value,
             "operation_digest": self.operation_digest.to_dict(),
             "payload_digest": self.payload_digest.to_dict(),
+            "operation_section_labels": list(self.operation_section_labels),
+            "payload_section_labels": list(self.payload_section_labels),
+            "missing_payload_section_labels": list(self.missing_payload_section_labels),
+            "pair_status": (
+                "SOURCE_EXPRESSION_CONTRADICTION"
+                if self.missing_payload_section_labels
+                else "BOUND"
+            ),
         }
 
 
@@ -170,6 +274,9 @@ class FinlandExpressionLane:
             raise ExpressionLaneSourceMissing(
                 statute_id=statute_id, language=self.payload_language
             )
+        operation_section_labels, payload_section_labels, missing = (
+            _expression_section_coverage_from_bytes(fi_bytes, sv_bytes)
+        )
         return FinlandExpressionSourcePair(
             statute_id=statute_id,
             operation_language=self.operation_language,
@@ -179,6 +286,9 @@ class FinlandExpressionLane:
             operation_digest=_digest(fi_bytes),
             payload_digest=_digest(sv_bytes),
             rule_id=self.rule_id,
+            operation_section_labels=operation_section_labels,
+            payload_section_labels=payload_section_labels,
+            missing_payload_section_labels=missing,
         )
 
     def source_pair_from_bytes(
@@ -190,6 +300,9 @@ class FinlandExpressionLane:
     ) -> FinlandExpressionSourcePair:
         """Bind already-acquired expression bytes without another source read."""
 
+        operation_section_labels, payload_section_labels, missing = (
+            _expression_section_coverage_from_bytes(operation_bytes, payload_bytes)
+        )
         return FinlandExpressionSourcePair(
             statute_id=statute_id,
             operation_language=self.operation_language,
@@ -199,6 +312,9 @@ class FinlandExpressionLane:
             operation_digest=_digest(operation_bytes),
             payload_digest=_digest(payload_bytes),
             rule_id=self.rule_id,
+            operation_section_labels=operation_section_labels,
+            payload_section_labels=payload_section_labels,
+            missing_payload_section_labels=missing,
         )
 
     def compose_document_bytes(self, pair: FinlandExpressionSourcePair) -> bytes:

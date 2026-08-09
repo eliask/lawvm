@@ -62,6 +62,38 @@ def test_expression_lane_binds_exact_sources_and_preserves_digests() -> None:
     assert b"finsk text" not in projected
 
 
+def test_expression_lane_witnesses_missing_payload_section_coverage() -> None:
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    fi = b"""
+    <akomaNtoso><act><body><section><num>5 \xc2\xa7</num></section></body></act></akomaNtoso>
+    """
+    sv = b"""
+    <akomaNtoso><act><body><section><num>1 \xc2\xa7</num></section></body></act></akomaNtoso>
+    """
+
+    pair = lane.source_pair_from_bytes(
+        "104/1991", operation_bytes=fi, payload_bytes=sv
+    )
+
+    assert pair.operation_section_labels == ("5",)
+    assert pair.payload_section_labels == ("1",)
+    assert pair.missing_payload_section_labels == ("5",)
+    assert pair.as_detail()["pair_status"] == "SOURCE_EXPRESSION_CONTRADICTION"
+
+
+def test_expression_lane_does_not_count_structural_marker_as_section() -> None:
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    fi = b"<akomaNtoso><act><body><section><num>3 luku</num></section></body></act></akomaNtoso>"
+    sv = b"<akomaNtoso><act><body></body></act></akomaNtoso>"
+
+    pair = lane.source_pair_from_bytes(
+        "104/1991", operation_bytes=fi, payload_bytes=sv
+    )
+
+    assert pair.operation_section_labels == ()
+    assert pair.missing_payload_section_labels == ()
+
+
 def test_expression_lane_never_falls_back_to_finnish_payload() -> None:
     lane = FinlandExpressionLane.fi_johtolause_sv_body()
     store = _ExpressionStore({("359/2015", "fi"): _FI_XML})
