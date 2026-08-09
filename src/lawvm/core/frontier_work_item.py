@@ -67,50 +67,67 @@ class FrontierWorkItem:
     detail: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "work_item_id", str(self.work_item_id or ""))
-        object.__setattr__(self, "jurisdiction", str(self.jurisdiction or ""))
-        object.__setattr__(self, "source_artifact_id", str(self.source_artifact_id or ""))
-        object.__setattr__(self, "source_unit_id", str(self.source_unit_id or ""))
-        object.__setattr__(self, "owner_phase", str(self.owner_phase or ""))
-        object.__setattr__(self, "frontier_family", str(self.frontier_family or ""))
-        object.__setattr__(self, "frontier_status", str(self.frontier_status or ""))
-        object.__setattr__(self, "required_claim_kind", str(self.required_claim_kind or ""))
-        object.__setattr__(self, "safe_default", str(self.safe_default or ""))
+        for field_name, value in (
+            ("work_item_id", self.work_item_id),
+            ("jurisdiction", self.jurisdiction),
+            ("source_artifact_id", self.source_artifact_id),
+            ("source_unit_id", self.source_unit_id),
+            ("owner_phase", self.owner_phase),
+            ("frontier_family", self.frontier_family),
+            ("frontier_status", self.frontier_status),
+            ("required_claim_kind", self.required_claim_kind),
+            ("safe_default", self.safe_default),
+        ):
+            object.__setattr__(
+                self,
+                field_name,
+                _required_string(field_name, value),
+            )
         object.__setattr__(
             self,
             "candidate_operation_family",
-            str(self.candidate_operation_family or ""),
+            _optional_string("candidate_operation_family", self.candidate_operation_family),
         )
-        object.__setattr__(self, "authorization_status", str(self.authorization_status or ""))
+        object.__setattr__(
+            self,
+            "authorization_status",
+            _optional_string("authorization_status", self.authorization_status),
+        )
         object.__setattr__(
             self,
             "suggested_claim_template_status",
-            str(self.suggested_claim_template_status or ""),
+            _optional_string(
+                "suggested_claim_template_status",
+                self.suggested_claim_template_status,
+            ),
         )
         object.__setattr__(
             self,
             "candidate_targets",
-            tuple(str(item) for item in self.candidate_targets if str(item)),
+            _string_tuple("candidate_targets", self.candidate_targets),
         )
         object.__setattr__(
             self,
             "guidance_refs",
-            tuple(str(item) for item in self.guidance_refs if str(item)),
+            _string_tuple("guidance_refs", self.guidance_refs),
         )
         object.__setattr__(
             self,
             "required_validator_checks",
-            tuple(str(item) for item in self.required_validator_checks if str(item)),
+            _string_tuple(
+                "required_validator_checks",
+                self.required_validator_checks,
+            ),
         )
         object.__setattr__(
             self,
             "required_proofs",
-            tuple(str(item) for item in self.required_proofs if str(item)),
+            _string_tuple("required_proofs", self.required_proofs),
         )
         object.__setattr__(
             self,
             "forbidden_shortcuts",
-            tuple(str(item) for item in self.forbidden_shortcuts if str(item)),
+            _string_tuple("forbidden_shortcuts", self.forbidden_shortcuts),
         )
         if not isinstance(self.source_witness, Mapping):
             raise ValueError("FrontierWorkItem.source_witness must be a mapping")
@@ -337,6 +354,17 @@ def frontier_work_item_with_claim_template(
     status = frontier_work_item_claim_template_status(template)
     row["suggested_claim_template_status"] = status
     row["suggested_claim_template"] = template
+    for field_name in (
+        "candidate_targets",
+        "guidance_refs",
+        "required_validator_checks",
+        "required_proofs",
+        "forbidden_shortcuts",
+    ):
+        row[field_name] = _mapping_string_tuple(
+            field_name,
+            row.get(field_name, ()),
+        )
     field_names = {item.name for item in fields(FrontierWorkItem)}
     return FrontierWorkItem(
         **{key: value for key, value in row.items() if key in field_names}
@@ -808,6 +836,38 @@ def _sequence(value: Any) -> tuple[Any, ...]:
     if isinstance(value, list | tuple):
         return tuple(value)
     return ()
+
+
+def _required_string(field_name: str, value: Any) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"FrontierWorkItem.{field_name} must be a string")
+    text = value.strip()
+    if not text:
+        raise ValueError(f"FrontierWorkItem.{field_name} is required")
+    return text
+
+
+def _optional_string(field_name: str, value: Any) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"FrontierWorkItem.{field_name} must be a string")
+    return value
+
+
+def _string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
+    if isinstance(value, str) or not isinstance(value, tuple):
+        raise TypeError(f"FrontierWorkItem.{field_name} must be a tuple of strings")
+    if not all(isinstance(item, str) for item in value):
+        raise TypeError(f"FrontierWorkItem.{field_name} must contain strings")
+    return value
+
+
+def _mapping_string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
+    """Normalize mapping rows before they cross the typed frontier carrier."""
+    if isinstance(value, str) or not isinstance(value, (list, tuple)):
+        raise ValueError(f"FrontierWorkItem.{field_name} must be a sequence")
+    if not all(isinstance(item, str) for item in value):
+        raise TypeError(f"FrontierWorkItem.{field_name} must contain strings")
+    return tuple(value)
 
 
 def _registered_claim_kind_spec(claim_kind: str) -> Any:
