@@ -1116,6 +1116,32 @@ def test_frontend_capability_declares_supported_waists_without_replay_authority(
     assert proof_surface["rows"][0]["row_kind"] == "frontend_capability"
 
 
+def test_frontend_contract_carriers_reject_untyped_direct_metadata() -> None:
+    capability = FrontendCapability(
+        frontend_id="fi.demo",
+        jurisdiction="fi",
+        scope="clause_compiler_spine",
+        capability_status="reference_clause_compiler",
+    )
+    with pytest.raises(TypeError, match="FrontendCapability.frontend_id.*string"):
+        replace(capability, frontend_id=cast(Any, 1))
+    with pytest.raises(TypeError, match="compatibility_outputs.*strings"):
+        replace(capability, compatibility_outputs=cast(Any, (1,)))
+
+    result = SurfaceParseResult(
+        frontend_id="fi.demo",
+        jurisdiction="fi",
+        source_hash="abc123",
+        parse_status="parsed",
+        original_surface_kind="SurfaceClause",
+        original_produced=True,
+    )
+    with pytest.raises(TypeError, match="enriched_surface_kind.*string"):
+        replace(result, enriched_surface_kind=cast(Any, 1))
+    with pytest.raises(ValueError, match="consumed_count.*non-negative"):
+        replace(result, consumed_count=cast(Any, True))
+
+
 def test_frontend_capability_matrix_projects_multiple_declarations() -> None:
     finland = FrontendCapability(
         frontend_id="fi.clause",
