@@ -19,7 +19,7 @@ import pytest
 from lawvm.us_federal import amendatory as us_amendatory
 from lawvm.core.ir import LegalAddress
 from lawvm.core.branch_authority import PENDING_CONDITION_STATUS
-from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.us_federal.amendatory import (
     CHAPTER_ANALYSIS_STRIKE_FINDING_RULE_ID,
     CHAPTER_TABLE_INSERT_FINDING_RULE_ID,
@@ -1890,6 +1890,39 @@ def test_add_at_end_payload_prunes_editorial_sidenotes_and_page_stamps():
     assert "Time period." not in payload.text
     assert "134 STAT." not in payload.text
     assert "(2) A plan modified under paragraph (1) may not provide for payments." in payload.text
+
+
+def test_quoted_subsection_payload_preserves_typed_descendant_paragraphs() -> None:
+    # The flattened quoted text remains the section-text witness, but the USLM
+    # paragraph children are the authoritative payload structure for follow-on
+    # edits.  Keeping them typed prevents a prose cross-reference ``paragraph
+    # (1)`` from being mistaken for the real paragraph node during dry-run.
+    body = (
+        '<section identifier="/us/pl/113/900/dA/tIII/stC/s321">'
+        '<num value="321">SEC. 321. </num>'
+        '<content><ref href="/us/usc/t10/s2229">Section 2229 of title 10, United '
+        'States Code</ref> <amendingAction type="amend">is amended</amendingAction> '
+        'to read as follows: '
+        '<quotedContent><subsection><num value="a">“(a) </num>'
+        '<content>Policy Required.—</content>'
+        '<paragraph><num value="1">“(1) </num><content>First paragraph text.</content>'
+        '</paragraph><paragraph><num value="2">“(2) </num><content>Second paragraph '
+        'references paragraph (1).</content></paragraph></subsection></quotedContent>.'
+        '</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    assert len(report.instructions) == 1
+    operation = report.instructions[0].operation
+    assert operation is not None
+    payload = operation.payload
+    assert payload is not None
+    assert payload.children
+    subsection = payload.children[0]
+    assert subsection.kind is IRNodeKind.SUBSECTION
+    assert subsection.label == "a"
+    assert [child.label for child in subsection.children] == ["1", "2"]
+    assert all(child.kind is IRNodeKind.PARAGRAPH for child in subsection.children)
+    assert "references paragraph (1)" in subsection.children[1].text
 
 
 # ---------------------------------------------------------------------------

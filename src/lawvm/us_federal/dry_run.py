@@ -2734,6 +2734,72 @@ def _index_node_text(
     return intended_root
 
 
+_TYPED_PAYLOAD_INDEX_KINDS = frozenset(
+    {
+        IRNodeKind.SECTION,
+        IRNodeKind.SUBSECTION,
+        IRNodeKind.PARAGRAPH,
+        IRNodeKind.SUBPARAGRAPH,
+        IRNodeKind.BLOCK,
+        IRNodeKind.ITEM,
+    }
+)
+
+
+def _index_typed_payload_nodes(
+    payload: IRNode,
+    target_segments: tuple[tuple[str, str], ...],
+    node_overrides: NodeOverrides,
+) -> tuple[tuple[str, str], ...] | None:
+    """Index source-owned structural descendants carried by an IR payload.
+
+    A quoted amendment payload is already a typed source tree.  Prefer that tree
+    when admitting a replacement into the running section index; reparsing its
+    flattened text would let prose cross-references such as ``paragraph (1)``
+    masquerade as structural children (AGENTS.md §1.12).  The payload root must
+    have the same typed kind/label as the named target, otherwise this helper
+    declines and the caller keeps the existing, witnessed text-index path.
+    """
+    if not target_segments:
+        return None
+
+    if payload.kind in _TYPED_PAYLOAD_INDEX_KINDS and payload.label:
+        roots = (payload,)
+    else:
+        roots = tuple(
+            child
+            for child in payload.children
+            if child.kind in _TYPED_PAYLOAD_INDEX_KINDS and child.label
+        )
+    if not roots:
+        return None
+
+    def address_kind(node: IRNode) -> str:
+        source_kind = node.attrs.get("source_kind")
+        return source_kind if isinstance(source_kind, str) else node.kind.value
+
+    target_kind, target_label = target_segments[-1]
+    matching_roots = tuple(
+        root
+        for root in roots
+        if address_kind(root) == target_kind
+        and _normalized_label_key(root.label or "")
+        == _normalized_label_key(target_label)
+    )
+    if len(matching_roots) != 1:
+        return None
+
+    def walk(node: IRNode, path: tuple[tuple[str, str], ...]) -> None:
+        node_overrides[path] = _normalize_text(node.text)
+        for child in node.children:
+            if child.kind not in _TYPED_PAYLOAD_INDEX_KINDS or not child.label:
+                continue
+            walk(child, path + ((address_kind(child), child.label),))
+
+    walk(matching_roots[0], target_segments)
+    return target_segments
+
+
 def _index_section_payload_nodes(
     payload_text: str,
     *,
@@ -4775,8 +4841,8 @@ def _materialize_one(
         # payload is plain text appended/substituted; a structural redesign of the
         # section body is NOT section-text representable -> typed refusal.
         if is_subsection:
-            payload_text = operation.payload.text if operation.payload is not None else ""
-            if not payload_text:
+            payload = operation.payload
+            if payload is None or not payload.text:
                 return USDryRunRefusal(
                     op_id=op_id,
                     rule_id=US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID,
@@ -4786,6 +4852,7 @@ def _materialize_one(
                     ),
                     target_address=str(operation.target),
                 )
+            payload_text = payload.text
             # Resolve against the RUNNING target. A structural REPLACE owns the
             # complete named unit, including its descendants: ``striking subsection
             # (b) and inserting the following`` replaces the old ``(b)`` subtree,
@@ -4863,12 +4930,27 @@ def _materialize_one(
                     for key in list(node_overrides):
                         if _subsection_segments_prefix(key, target_index_segments):
                             del node_overrides[key]
-                indexed_root = _index_node_text(
-                    new_node_text,
-                    target_index_segments,
-                    node_overrides,
-                    as_root=True,
-                )
+                indexed_root = None
+                if action is StructuralAction.REPLACE:
+                    indexed_root = _index_typed_payload_nodes(
+                        payload,
+                        target_index_segments,
+                        node_overrides,
+                    )
+                if indexed_root is None:
+                    indexed_root = _index_node_text(
+                        new_node_text,
+                        target_index_segments,
+                        node_overrides,
+                        as_root=True,
+                    )
+                elif indexed_root == target_index_segments:
+                    # The typed payload carries the source-owned root text, but
+                    # the running projection may have preserved a proven parent
+                    # marker (or otherwise normalized the replacement boundary).
+                    # Keep that root override aligned with the actual composed
+                    # text while leaving typed descendant spans authoritative.
+                    node_overrides[indexed_root] = _normalize_text(new_node_text)
                 refreshed_key = indexed_root or target_index_segments
                 _refresh_ancestor_overrides(
                     node_overrides,

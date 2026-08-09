@@ -2978,6 +2978,68 @@ def test_real_title10_2484_named_subsection_replace_preserves_section_body() -> 
     not _usc_editions_present((2012, 2014), 10),
     reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
 )
+def test_real_title10_2229_nested_paragraph_patch_uses_typed_replacement_payload() -> None:
+    # PL 113-66 §321 replaces subsection (a) of §2229 with typed paragraphs;
+    # PL 113-291 §322 then patches paragraph (1).  The replacement payload's
+    # paragraph (2) cites paragraph (1), so a flattened marker scan would index
+    # that prose reference as the target and refuse §322.  The source-owned typed
+    # descendants keep the follow-on patch scoped to paragraph (1).
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+        pl113291 = read_plaw(archive, 113, 291)
+    finally:
+        archive.close()
+
+    assert pl113291 is not None
+    lowered = lower_plaw_amendatory(
+        pl113291,
+        statute_id="PL 113-291",
+        enacted="2014-12-19",
+        proof_title="10",
+    )
+    patch_instruction = next(
+        item for item in lowered.instructions if item.instruction_id.endswith("/s322")
+    )
+    assert patch_instruction.operation is not None
+    assert patch_instruction.operation.target == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2229"),
+            ("subsection", "a"),
+            ("paragraph", "1"),
+        )
+    )
+
+    row = {item.section_key: item for item in report.rows}["10:2229"]
+    assert row.row_status == USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert "support for crisis response elements" in row.materialized_text
+    assert "service requirements, support for crisis response elements, and" in row.materialized_text
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "/us/pl/113/291/dA/tIII/stC/s322" in row.op_id
+    assert not any("/us/pl/113/291/dA/tIII/stC/s322" in refusal.op_id for refusal in report.refusals)
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
 def test_real_title10_849_article_citation_keeps_subsection_scope() -> None:
     """PL 113-291 §532's article parenthetical does not widen §849(a)."""
     from lawvm.us_federal.bench import derive_window_law_locators
@@ -5591,6 +5653,93 @@ def test_structural_subsection_replace_consumes_target_descendant_subtree() -> N
     # overrides from the before edition.
     assert (("subsection", "b"), ("paragraph", "1")) not in node_overrides
     assert (("subsection", "b"), ("paragraph", "2")) not in node_overrides
+
+
+def test_subsection_replace_indexes_typed_payload_children_not_prose_markers() -> None:
+    # The replacement payload carries real paragraph children.  Paragraph (2)'s
+    # prose cites paragraph (1); a flattened marker scan would overwrite the
+    # paragraph-(1) index with that cross-reference.  The typed payload tree must
+    # leave both child spans addressable for a follow-on patch.
+    section = _section77_before()
+    node_overrides = {
+        _subsection_segments(node.address): node.text
+        for node in split_statutory_subsections(section)[0]
+    }
+    target = LegalAddress(
+        path=(("title", "11"), ("section", "77"), ("subsection", "b"))
+    )
+    payload = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="b",
+        text=(
+            "(b) rewritten—(1) first child remains; (2) second child references "
+            "paragraph (1)."
+        ),
+        children=(
+            IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label="1",
+                text="(1) first child remains;",
+            ),
+            IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label="2",
+                text="(2) second child references paragraph (1).",
+            ),
+        ),
+    )
+    replace = LegalOperation(
+        op_id="typed-payload-subsection-replace",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        payload=payload,
+    )
+    first = _materialize_one(
+        replace,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(first, USDryRunRefusal), first
+    running, signal_rule_id, disposition = first
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert node_overrides[("subsection", "b"), ("paragraph", "1")] == "(1) first child remains;"
+    assert node_overrides[("subsection", "b"), ("paragraph", "2")].startswith(
+        "(2) second child references"
+    )
+
+    patch = LegalOperation(
+        op_id="typed-payload-paragraph-patch",
+        sequence=2,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(
+                ("title", "11"),
+                ("section", "77"),
+                ("subsection", "b"),
+                ("paragraph", "1"),
+            )
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="first child remains;"),
+            replacement="first child changed;",
+        ),
+    )
+    second = _materialize_one(
+        patch,
+        running,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(second, USDryRunRefusal), second
+    patched, patch_rule_id, patch_disposition = second
+    assert patch_rule_id == ""
+    assert patch_disposition == ""
+    assert "(1) first child changed;" in patched
+    assert "(2) second child references paragraph (1)." in patched
 
 
 def test_subsection_op_without_locatable_node_is_typed_residual_not_wrong_materialization() -> None:

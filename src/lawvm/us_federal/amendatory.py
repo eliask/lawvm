@@ -3199,6 +3199,86 @@ def _itertext_excluding_sidenotes(elem: ET.Element) -> str:
     return "".join(parts)
 
 
+_QUOTED_STRUCTURAL_PAYLOAD_KINDS: dict[str, IRNodeKind] = {
+    "section": IRNodeKind.SECTION,
+    "subsection": IRNodeKind.SUBSECTION,
+    "paragraph": IRNodeKind.PARAGRAPH,
+    "subparagraph": IRNodeKind.SUBPARAGRAPH,
+    "clause": IRNodeKind.BLOCK,
+    "subclause": IRNodeKind.BLOCK,
+    "item": IRNodeKind.ITEM,
+    "sub-item": IRNodeKind.ITEM,
+}
+
+
+def _quoted_structural_payload_node(
+    elem: ET.Element, *, text_override: str | None = None
+) -> IRNode | None:
+    """Carry one quoted USLM structural node and its typed descendants.
+
+    USLM ``quotedContent`` often contains a real subsection/paragraph tree even
+    though the flattened payload text is later used at the section-text waist.
+    Preserve that source-owned structure in the IR payload so follow-on edits can
+    resolve descendants without re-parsing prose markers (AGENTS.md §1.12).
+    ``text_override`` is used only for the existing section-body carrier, whose
+    text intentionally excludes its catchline/heading projection.
+    """
+    local = _localname(elem.tag).casefold()
+    kind = _QUOTED_STRUCTURAL_PAYLOAD_KINDS.get(local)
+    if kind is None:
+        return None
+    num = next(
+        (child for child in elem if _localname(child.tag).casefold() == "num"),
+        None,
+    )
+    label = (num.get("value") or "").strip() if num is not None else ""
+    if not label:
+        return None
+    children: list[IRNode] = []
+    for child in elem:
+        if _localname(child.tag).casefold() not in _QUOTED_STRUCTURAL_PAYLOAD_KINDS:
+            continue
+        nested = _quoted_structural_payload_node(child)
+        if nested is None:
+            return None
+        children.append(nested)
+    text = (
+        _collapse_ws_strip(_itertext_excluding_sidenotes(elem))
+        if text_override is None
+        else text_override
+    )
+    attrs = (
+        {"source_kind": local}
+        if kind.value != local
+        else {}
+    )
+    return IRNode(
+        kind=kind,
+        label=label,
+        text=text,
+        attrs=attrs,
+        children=tuple(children),
+    )
+
+
+def _quoted_section_body_text(elem: ET.Element) -> str | None:
+    """Return a structured section's body, excluding its num/catchline.
+
+    New-section quotedContent commonly carries nested subsections directly under
+    ``<section>`` instead of a flat ``<content>`` child.  The section payload still
+    needs the body-only text used by the section-text oracle, while its typed
+    descendants remain available on the child carrier.  This is a source-structure
+    projection, not a scan of rendered prose.
+    """
+    parts = [
+        _itertext_excluding_sidenotes(child)
+        for child in elem
+        if _localname(child.tag).casefold() not in {"num", "heading", "sidenote"}
+    ]
+    body = _collapse_ws_strip(" ".join(part for part in parts if part))
+    return body or None
+
+
 def _quoted_content_node(elem: ET.Element) -> IRNode | None:
     """Build an IRNode payload from the first ``<quotedContent>`` block, if any."""
     for q in elem.iter():
@@ -3235,24 +3315,24 @@ def _quoted_content_node(elem: ET.Element) -> IRNode | None:
                     ),
                     None,
                 )
-                content_elem = next(
-                    (
-                        child
-                        for child in section_elem
-                        if _localname(child.tag) == "content"
-                    ),
-                    None,
-                )
                 section_label = (num_elem.get("value") or "").strip() if num_elem is not None else ""
-                if section_label and content_elem is not None:
-                    section_child = IRNode(
-                        kind=IRNodeKind.SECTION,
-                        label=section_label,
-                        text=_collapse_ws_strip(
-                            _itertext_excluding_sidenotes(content_elem)
-                        ),
+                section_body = _quoted_section_body_text(section_elem)
+                if section_label and section_body is not None:
+                    section_child = _quoted_structural_payload_node(
+                        section_elem,
+                        text_override=section_body,
                     )
-            children = (section_child,) if section_child is not None else ()
+            if section_child is not None:
+                children = (section_child,)
+            else:
+                children = tuple(
+                    child_node
+                    for child in q
+                    if (
+                        child_node := _quoted_structural_payload_node(child)
+                    )
+                    is not None
+                )
             return IRNode(kind=IRNodeKind.CONTENT, text=text, children=children)
     return None
 
