@@ -13,6 +13,7 @@ from typing import Any, Iterable, Mapping
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import require_typed_rows
 
 
 _FRONTEND_CAPABILITY_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
@@ -452,9 +453,16 @@ def frontend_capability_matrix_evidence_report(
 ) -> EvidenceSurfaceReport:
     """Project multiple frontend declarations into one passive status matrix."""
 
+    capability_rows = require_typed_rows(
+        capabilities,
+        owner="frontend_capability_matrix_evidence_report",
+        field_name="capabilities",
+        row_types=(FrontendCapability,),
+        row_description="frontend capability",
+    )
     rows = tuple(
         _frontend_capability_row(_frontend_capability_mapping(capability))
-        for capability in capabilities
+        for capability in capability_rows
     )
     summary = {
         "frontend_capability_count": len(rows),

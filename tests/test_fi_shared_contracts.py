@@ -1300,6 +1300,18 @@ def test_frontend_capability_matrix_projects_multiple_declarations() -> None:
     assert proof_surface["rows"][0]["row_kind"] == "frontend_capability"
 
 
+def test_frontend_capability_matrix_rejects_malformed_row_collections() -> None:
+    with pytest.raises(TypeError) as exc_info:
+        frontend_capability_matrix_evidence_report(
+            cast(Any, [object()]),
+            jurisdiction="fi",
+        )
+    assert (
+        "frontend_capability_matrix_evidence_report.capabilities[0] must be a frontend capability or mapping"
+        in str(exc_info.value)
+    )
+
+
 def test_derived_compatibility_artifact_declares_non_authority_boundary() -> None:
     artifact = DerivedCompatibilityArtifact(
         artifact_id="fi:demo:parsed_ops",
