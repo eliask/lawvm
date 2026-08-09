@@ -10,7 +10,60 @@ from lawvm.core.adjudication_evidence import (
     adjudication_record_diagnostic_detail,
 )
 from lawvm.core.diagnostic_records import validate_diagnostic_detail
-from lawvm.replay_adjudication import CompileAdjudication, SourceAdjudication
+from lawvm.replay_adjudication import (
+    CompileAdjudication,
+    OracleCommensurability,
+    OracleCommensurabilityStatus,
+    SourceAdjudication,
+)
+
+
+def _oracle_commensurability() -> OracleCommensurability:
+    return OracleCommensurability(
+        work_id="2015/147",
+        language="sv",
+        legal_as_of="2024-12-19",
+        effect_event_id="2024/1011",
+        source_account_head="2024/1011",
+        included_amendment_root="2015/147",
+        observed_manifestation_id="finlex://sd-cons/2015/147/swe@20241219/main.xml",
+        keeper_version_tag="20241219",
+        keeper_date_consolidated="2024-12-19",
+        pairing_policy="fi.expression_lane.fi_johtolause_sv_body.v1",
+        status=OracleCommensurabilityStatus.EXACT_COMMENSURATE,
+    )
+
+
+@pytest.mark.parametrize(
+    "field_name",
+    (
+        "work_id",
+        "language",
+        "legal_as_of",
+        "effect_event_id",
+        "source_account_head",
+        "included_amendment_root",
+        "observed_manifestation_id",
+        "keeper_version_tag",
+        "keeper_date_consolidated",
+        "pairing_policy",
+        "reason",
+    ),
+)
+def test_oracle_commensurability_requires_text_checkpoint_fields(field_name: str) -> None:
+    from dataclasses import replace
+
+    with pytest.raises(TypeError, match=field_name):
+        replace(_oracle_commensurability(), **{field_name: cast(Any, None)})
+
+
+def test_source_adjudication_rejects_untyped_commensurability() -> None:
+    with pytest.raises(TypeError, match="commensurability"):
+        SourceAdjudication(
+            statute_id="2015/147",
+            replay_mode="strict",
+            commensurability=cast(Any, {"status": "EXACT_COMMENSURATE"}),
+        )
 
 
 def test_adjudication_diagnostic_detail_reads_carrier_blocking_and_phase() -> None:

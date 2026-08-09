@@ -47,13 +47,19 @@ class OracleCommensurability:
     reason: str = ""
 
     def __post_init__(self) -> None:
-        for field_name in (
-            "work_id",
-            "language",
-            "pairing_policy",
-            "reason",
+        for field_name, value in (
+            ("work_id", self.work_id),
+            ("language", self.language),
+            ("legal_as_of", self.legal_as_of),
+            ("effect_event_id", self.effect_event_id),
+            ("source_account_head", self.source_account_head),
+            ("included_amendment_root", self.included_amendment_root),
+            ("observed_manifestation_id", self.observed_manifestation_id),
+            ("keeper_version_tag", self.keeper_version_tag),
+            ("keeper_date_consolidated", self.keeper_date_consolidated),
+            ("pairing_policy", self.pairing_policy),
+            ("reason", self.reason),
         ):
-            value = getattr(self, field_name)
             if type(value) is not str:
                 raise TypeError(f"{field_name} must be text")
         if type(self.status) is not OracleCommensurabilityStatus:
@@ -97,6 +103,10 @@ class SourceAdjudication:
             "lineage",
             tuple(freeze_mapping(row) for row in self.lineage),
         )
+        if self.commensurability is not None and type(
+            self.commensurability
+        ) is not OracleCommensurability:
+            raise TypeError("commensurability must be OracleCommensurability")
 
 
 @dataclass(frozen=True)
