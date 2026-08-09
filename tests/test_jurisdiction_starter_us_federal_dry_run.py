@@ -69,6 +69,8 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_DEFERRED_OP_INFLATED_AS_MISSING_SOURCE_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID,
+    US_DRY_RUN_RESIDUAL_CLAIMED_BUT_ORACLE_UNCHANGED_RULE_ID,
     US_DRY_RUN_RESIDUAL_OLRC_GRAMMAR_CLEANUP_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_TITLE_SCOPE_STRIKE_RULE_ID,
     US_DRY_RUN_RESIDUAL_SOURCE_TRUNCATED_PAYLOAD_RULE_ID,
@@ -2849,6 +2851,42 @@ def test_real_title10_usc_reference_rekeys_are_oracle_projections() -> None:
     assert section2409.disposition == DISPOSITION_ORACLE_SUSPECT
     assert "50 U.S.C. 401a(4)" in section2409.materialized_text
     assert "50 U.S.C. 3003(4)" in section2409.oracle_text
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_retained_source_patch_is_oracle_projection() -> None:
+    # PL 113-67 §403(b) explicitly changes the unique ``paragraph (3)``
+    # reference in §1410(1).  The after-edition retains the exact before text;
+    # the source-faithful patch is therefore an oracle-retention residual.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:1410"]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "paragraph (3) or (4)" in row.materialized_text
+    assert "paragraph (3) or (4)" not in row.oracle_text
+    assert "/us/pl/113/67/dA/tIV/s403/b" in row.op_id
 
 
 @pytest.mark.skipif(
@@ -7792,6 +7830,78 @@ def test_source_witnessed_usc_reference_rekey_is_oracle_projection(
     )
     assert negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
     assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+
+def test_source_witnessed_retained_text_patch_is_oracle_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # An explicit source patch changes one unique phrase, but the after-edition
+    # retains the exact before text.  The source patch is the authority for the
+    # materialization; the oracle-retention finding is comparison-only.
+    def _htm(body: str) -> bytes:
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body>"
+            '<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 40 -->'
+            '<!-- field-start:head --><h3 class="section-head">&sect;40. Test</h3>'
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f'<p class="statutory-body">{body}</p>'
+            "<!-- field-end:statute --></body></html>"
+        ).encode("utf-8")
+
+    source = OperationSource(statute_id="PL 99-402", enacted="2023-01-01")
+    operation = LegalOperation(
+        op_id="PL 99-402#retained-patch",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "40"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="paragraph (3)"),
+            replacement="paragraph (3) or (4)",
+        ),
+        source=source,
+    )
+
+    class _Report:
+        enacted = "2023-01-01"
+        instructions = ()
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    before = _htm("The rule refers to paragraph (3).")
+    report = build_us_dry_run(
+        before_htm=before,
+        after_htm=before,
+        plaw_blobs={"PL 99-402": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    row = report.rows[0]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "paragraph (3) or (4)" in row.materialized_text
+    assert row.oracle_text == row.before_text
+
+    # An ambiguous repeated anchor is not admitted by the projection; the
+    # source patch remains a billable mismatch instead of being laundered as
+    # oracle retention.
+    ambiguous = build_us_dry_run(
+        before_htm=_htm("paragraph (3) appears twice: paragraph (3)."),
+        after_htm=_htm("paragraph (3) appears twice: paragraph (3)."),
+        plaw_blobs={"PL 99-402": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert ambiguous.rows[0].rule_id == US_DRY_RUN_RESIDUAL_CLAIMED_BUT_ORACLE_UNCHANGED_RULE_ID
+    assert ambiguous.rows[0].disposition == DISPOSITION_LAWVM_WRONG
 
 
 # ---------------------------------------------------------------------------

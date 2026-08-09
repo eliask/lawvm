@@ -235,6 +235,14 @@ US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_TITLE_SCOPE_STRIKE_RULE_ID = (
 US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID = (
     "us_dry_run_residual_oracle_cross_reference_rekey"
 )
+# A single explicit source text patch can change a unique phrase while the
+# after-edition retains the exact before text (for example, 10 U.S.C. §1410's
+# ``paragraph (3)`` -> ``paragraph (3) or (4)`` correction).  This comparison
+# projection is admitted only when the typed patch uniquely reproduces the
+# materialized text; ambiguous/mis-routed patches remain lawvm_wrong.
+US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID = (
+    "us_dry_run_residual_oracle_retained_source_text_patch"
+)
 # A same-wave RENUMBER may temporarily relabel a node into an occupied address
 # (for example ``(a)->(b)`` while the original ``(b)`` is about to move to
 # ``(c)``).  The section-text index cannot hold two nodes under one address, so
@@ -919,6 +927,54 @@ def _has_oracle_usc_reference_rekey(
     if not witnessed or projected == materialized:
         return False
     return _norm_editorial(projected) == _norm_editorial(oracle_text)
+
+
+def _has_oracle_retained_source_text_patch(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle_text: str,
+    operations: Sequence[LegalOperation],
+) -> bool:
+    """Prove that an explicit unique source patch was retained by the oracle.
+
+    This is deliberately narrower than a generic ``before == oracle`` check:
+    the operation must be a source-backed, section-scoped REPLACE with one
+    unique anchor, and applying that typed patch to the before text must
+    reproduce the materialization.  The oracle is classified as stale only
+    after those two independent witnesses agree; replay text is never changed.
+    """
+    if not before_text or not materialized or not oracle_text:
+        return False
+    if _norm(before_text) != _norm(oracle_text):
+        return False
+    if _norm(before_text) == _norm(materialized):
+        return False
+    for operation in operations:
+        patch = operation.text_patch
+        if (
+            operation.action is not StructuralAction.TEXT_PATCH
+            or operation.source is None
+            or patch is None
+            or patch.kind is not TextPatchKindEnum.REPLACE
+            or patch.replacement is None
+            or patch.selector.occurrence != 0
+            or patch.selector.occurrence_mode != "Auto"
+            or patch.selector.end_match_text is not None
+        ):
+            continue
+        match_text = patch.selector.match_text
+        if before_text.count(match_text) != 1:
+            continue
+        projected = _replace_token_in_text(
+            before_text,
+            match_text,
+            patch.replacement,
+            1,
+        )
+        if _norm(projected) == _norm(materialized):
+            return True
+    return False
 
 
 def _cross_reference_rekey_pairs(
@@ -6371,12 +6427,10 @@ def build_us_dry_run(
             oracle_text=oracle_text,
             pairs=usc_reference_rekeys,
         ):
-            # An active source operation explicitly witnesses the old->new
-            # reference mapping, but this section itself carries the old
-            # reference because the enacted text did not amend it.  The OLRC
-            # after-edition applied the same codification rekey editorially;
-            # keep our source-faithful materialization and classify the oracle
-            # projection only.
+            # An active source operation explicitly witnesses a cross-reference
+            # mapping, but this section itself retains the old reference while
+            # the OLRC after-edition applies the mapping editorially.  Keep our
+            # source-faithful materialization and classify the projection only.
             rows.append(
                 USDryRunSectionRow(
                     op_id=row_op_id,
@@ -6385,6 +6439,32 @@ def build_us_dry_run(
                     section_key=section_key,
                     row_status=USDryRunRowStatus.RESIDUAL,
                     rule_id=US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif _has_oracle_retained_source_text_patch(
+            before_text=before_text,
+            materialized=materialized,
+            oracle_text=oracle_text,
+            operations=operations,
+        ):
+            # The source-backed, unique text patch landed in the materialization
+            # while the oracle retained the exact before text.  This is an
+            # oracle-retention finding, never a repair-to-oracle mutation.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID,
                     disposition=DISPOSITION_ORACLE_SUSPECT,
                     match_text=row_match,
                     replacement=row_replacement,
