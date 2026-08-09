@@ -143,6 +143,11 @@ RULE_FOLLOWING_SECTION_LIST = "us_amend_following_section_list"
 # §501(c)(1)'s explicit 10 U.S.C. §525 target). The scope is admitted only when
 # that sibling group proves exactly one title; conflicting titles stay unresolved.
 RULE_RELATIVE_SIBLING_TITLE_SCOPE = "us_amend_relative_sibling_title_scope"
+# Historical USLM prose sometimes uses the plural noun with one section operand
+# ("Sections 138c of such title is repealed").  The canonical relative-target
+# recognizer admits that exact one-label shape and carries this witness on the
+# resulting operation; multi-section lists remain owned by list parsers.
+RULE_RELATIVE_PLURAL_SECTION_TARGET = "us_amend_relative_plural_section_target"
 # A plural ``in subsections (a)(2) and (c), by ...`` chapeau owns one
 # operation per explicitly listed sub-unit.  The typed fan-out keeps a phrase
 # patch inside each named node instead of applying the first section-wide match.
@@ -2210,7 +2215,7 @@ _HREF_TARGET_RE = re.compile(
 # inside the inserted text is never mistaken for the amendment target — those
 # carry the explicit "of title N" form handled by the absolute parser.
 _RELATIVE_PROSE_TARGET_RE = re.compile(
-    r"(?:^|\b)(?:in\s+)?[Ss]ection\s+"
+    r"(?:^|\b)(?:in\s+)?(?P<section_word>[Ss]ections?)\s+"
     r"(?P<section>\d+[A-Za-z]*(?:[-‐‑‒–]\d+)?)"
     r"(?P<segments>(?:\s*\([0-9A-Za-z]+\))*)"
     r"(?:\s+of\s+such\s+title\b|\s+is\s+amended\b|\s*,|\s*[—–-])"
@@ -6687,6 +6692,12 @@ def _lower_instruction(
         if target_scope_text
         else ""
     )
+    relative_plural_target = False
+    relative_match = _RELATIVE_PROSE_TARGET_RE.search(raw_scope_prefix)
+    if relative_match is not None:
+        relative_plural_target = (
+            relative_match.group("section_word").casefold() == "sections"
+        )
     explicit_scope_provenance = (
         (RULE_EXPLICIT_SUBUNIT_SCOPE,)
         if _parse_explicit_subunit_scope(target_scope_text) is not None
@@ -6761,7 +6772,7 @@ def _lower_instruction(
     # built by this instruction so the title-supply mechanism is visible.
     _metadata_provenance = (
         (TARGET_TITLE_FROM_PLAW_METADATA,) if resolution_status == "metadata_title" else ()
-    )
+    ) + ((RULE_RELATIVE_PLURAL_SECTION_TARGET,) if relative_plural_target else ())
     (
         undesignated_occurrence,
         undesignated_occurrence_mode,
@@ -6822,6 +6833,8 @@ def _lower_instruction(
             provenance.append(RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING)
         if cross_act_effective_date:
             provenance.append(RULE_CROSS_ACT_EFFECTIVE_DATE_RESOLVED)
+        if relative_plural_target:
+            provenance.append(RULE_RELATIVE_PLURAL_SECTION_TARGET)
         return LegalOperation(
             op_id=operation_id or instruction_id,
             sequence=sequence,
@@ -9769,6 +9782,11 @@ _SUCH_SECTION_TARGET_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.such_section_target",
 )
+_SUCH_TITLE_TARGET_RE = compile_classifier_regex(
+    r"\bsuch\s+title\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.such_title_target",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -9777,6 +9795,15 @@ class _PriorSiblingTargetResolution:
 
     target: LegalAddress | None = None
     candidate_targets: tuple[LegalAddress, ...] = ()
+    ambiguous: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class _PriorSiblingTitleResolution:
+    """Typed title-only scope recovered from prior amendatory siblings."""
+
+    title: str | None = None
+    candidate_titles: tuple[str, ...] = ()
     ambiguous: bool = False
 
 
@@ -9884,6 +9911,90 @@ def _prior_sibling_target_resolution(
         return _PriorSiblingTargetResolution()
 
     return _resolve_candidates(branches[:branch_index])
+
+
+def _prior_sibling_title_resolution(
+    section: ET.Element,
+    unit: ET.Element,
+) -> _PriorSiblingTitleResolution:
+    """Resolve ``such title`` from one unique prior amendatory branch title.
+
+    This is deliberately narrower than a live-tree lookup: the current branch
+    must carry the source phrase ``such title`` and the nearest prior sibling
+    branches must expose exactly one explicit USC title.  Conflicting or absent
+    titles remain unresolved, preserving the target ambiguity.
+    """
+    parent_of: dict[ET.Element, ET.Element | None] = {section: None}
+    for parent in section.iter():
+        for child in parent:
+            parent_of[child] = parent
+
+    def _outermost_branch(elem: ET.Element) -> ET.Element | None:
+        branch: ET.Element | None = None
+        current: ET.Element | None = elem
+        while current is not None and current is not section:
+            if _localname(current.tag) in _UNIT_TAGS and _amending_actions(current):
+                branch = current
+            current = parent_of.get(current)
+        return branch
+
+    branch = _outermost_branch(unit)
+    if branch is None:
+        return _PriorSiblingTitleResolution()
+    branch_head = _shallow_text(
+        branch,
+        exclude=_amendatory_unit_children(branch),
+    )
+    unit_head = _shallow_text(
+        unit,
+        exclude=_amendatory_unit_children(unit),
+    )
+    branch_section_match = _RELATIVE_PROSE_TARGET_RE.search(branch_head)
+    if (
+        branch_section_match is not None
+        and branch_section_match.group("section_word").casefold() == "section"
+    ):
+        # A singular section-bearing branch already has a dedicated
+        # ``such section``/relative-section resolver.  Do not let this
+        # title-only recovery pre-empt that narrower section scope for nested
+        # leaves (the 10 U.S.C. §8744 shape is the regression witness).
+        return _PriorSiblingTitleResolution()
+    if (
+        _SUCH_TITLE_TARGET_RE.search(branch_head) is None
+        and _SUCH_TITLE_TARGET_RE.search(unit_head) is None
+    ):
+        return _PriorSiblingTitleResolution()
+    parent = parent_of.get(branch)
+    if parent is None:
+        return _PriorSiblingTitleResolution()
+    siblings = [
+        child
+        for child in parent
+        if _localname(child.tag) in _UNIT_TAGS and _amending_actions(child)
+    ]
+    try:
+        branch_index = siblings.index(branch)
+    except ValueError:
+        return _PriorSiblingTitleResolution()
+    titles: set[str] = set()
+    for prior in siblings[:branch_index]:
+        target = _unit_own_target(
+            prior,
+            exclude=_amendatory_unit_children(prior),
+        )
+        title = _address_title(target)
+        if title:
+            titles.add(title)
+    if len(titles) == 1:
+        title = next(iter(titles))
+        return _PriorSiblingTitleResolution(
+            title=title,
+            candidate_titles=(title,),
+        )
+    return _PriorSiblingTitleResolution(
+        candidate_titles=tuple(sorted(titles)),
+        ambiguous=len(titles) > 1,
+    )
 
 
 # A unit head "Section X(...) is amended" / "Section X(...) of such title is
@@ -10094,6 +10205,13 @@ def _iter_instruction_units(
                                 _shallow_text(ancestor, exclude=exclusions),
                             )
                             inherited_via_sibling_title = True
+                if inherited is None:
+                    prior_title = _prior_sibling_title_resolution(section, elem)
+                    if prior_title.title is not None:
+                        inherited = LegalAddress(
+                            path=(("title", prior_title.title),)
+                        )
+                        inherited_via_sibling_title = True
                 if inherited is None and scope_title:
                     # Ancestor prose may itself name a target section without saying
                     # "is amended" ("(2) in section 1102(g), by redesignating ...").

@@ -4326,6 +4326,27 @@ def _materialize_one(
                 )
         return (materialized, "", "")
 
+    if action is StructuralAction.REPEAL and not is_subsection:
+        # A whole-section repeal is represented by an absent body on the
+        # section-text surface.  Admit it only when the typed target is the
+        # exact title/section node present in the before source tree; chapter,
+        # title, and source-less direct calls remain typed refusals below.  The
+        # exact source-node witness keeps this from widening a lower-granularity
+        # repeal into a sibling/container deletion (AGENTS.md §1.0/§1.3).
+        section_number = (
+            _exact_title_section_target(operation.target, title=before_section.title)
+            if before_section is not None
+            else None
+        )
+        if (
+            before_section is not None
+            and not before_section.repealed
+            and section_number == before_section.section
+        ):
+            if node_overrides is not None:
+                node_overrides.clear()
+            return ("", "", "")
+
     if action is StructuralAction.REPEAL and is_subsection:
         # "by striking subsection (X)" — remove the node's span from the section
         # text and recompose. Only at sub-section granularity; a whole-section repeal

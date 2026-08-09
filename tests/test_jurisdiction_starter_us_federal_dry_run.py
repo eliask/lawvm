@@ -923,6 +923,37 @@ def test_structural_repeal_op_is_refused_at_section_text_granularity() -> None:
     assert refusal.rule_id == US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID
 
 
+def test_whole_section_repeal_materializes_empty_only_for_exact_source_section() -> None:
+    section = _section77_before()
+    op = LegalOperation(
+        op_id="synthetic-repeal-section-77",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(
+            ("title", "11"),
+            ("section", "77"),
+        )),
+    )
+    outcome = _materialize_one(op, section.statutory_text, before_section=section)
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    assert outcome == ("", "", "")
+
+    # A container target must not inherit section-level deletion merely because
+    # a section source node was supplied to the materializer.
+    chapter_op = replace(
+        op,
+        op_id="synthetic-repeal-chapter",
+        target=LegalAddress(path=(("title", "11"), ("chapter", "3"))),
+    )
+    refusal = _materialize_one(
+        chapter_op,
+        section.statutory_text,
+        before_section=section,
+    )
+    assert isinstance(refusal, USDryRunRefusal)
+    assert refusal.rule_id == US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID
+
+
 def test_subsection_replace_when_source_tree_parse_is_ambiguous_is_source_footing_gap() -> None:
     # Section starts with unmarked prose (a definitions/intro sentence) before the
     # first enumerated marker, so the source-tree split emits an ambiguity finding
@@ -3303,6 +3334,40 @@ def test_real_title10_488_rekeys_and_reinserts_the_vacated_subsection() -> None:
     assert "(b) Periods Covered by Strategic Plan" in row.materialized_text
     assert "/s1072/a/2" in row.op_id
     assert not any("/s1072/a/2" in refusal.op_id for refusal in report.refusals)
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_138c_relative_section_repeal_materializes_absence() -> None:
+    """PL 113-291 §901(g)(2) repeals 10 U.S.C. §138c by relative title scope."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:138c"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.materialized_text == ""
+    assert row.oracle_text == ""
+    assert "/s901/g/2" in row.op_id
+    assert not any("/s901/g/2" in refusal.op_id for refusal in report.refusals)
 
 
 @pytest.mark.skipif(

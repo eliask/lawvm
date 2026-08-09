@@ -40,6 +40,7 @@ from lawvm.us_federal.amendatory import (
     RULE_CROSS_ACT_EFFECTIVE_DATE_RESOLVED,
     RULE_EXPLICIT_SUBUNIT_SCOPE,
     RULE_FOLLOWING_SECTION_LIST,
+    RULE_RELATIVE_PLURAL_SECTION_TARGET,
     RULE_RELATIVE_SIBLING_TITLE_SCOPE,
     RULE_EXPLICIT_SUBUNIT_TARGET_LIST,
     RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING,
@@ -1666,6 +1667,50 @@ def test_relative_prose_target_threads_inherited_title():
     # instruction; the section + segments come from the leaf's own prose.
     addr = parse_relative_usc_target("(B) in section 3675(b)(3), by striking", inherited_title="38")
     assert addr == LegalAddress(path=(("title", "38"), ("section", "3675"), ("subsection", "b"), ("paragraph", "3")))
+
+
+def test_relative_prose_plural_section_target_is_typed_and_scoped():
+    # PL 113-291 §901(g)(2) uses the historical one-operand plural form
+    # ``Sections 138c of such title is repealed``.  It must enter the same
+    # relative-target grammar without widening into a multi-section list.
+    addr = parse_relative_usc_target(
+        "(2) Sections 138c of such title is repealed", inherited_title="10"
+    )
+    assert addr == LegalAddress(path=(("title", "10"), ("section", "138c")))
+
+    body = (
+        '<section identifier="/us/pl/116/900/s2"><num value="2">SEC. 2. </num>'
+        '<subsection identifier="/us/pl/116/900/s2/a" role="instruction">'
+        '<num value="a">(a) </num><content>'
+        '<ref href="/us/usc/t10/s901">Section 901 of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction>—</content>'
+        '<paragraph identifier="/us/pl/116/900/s2/a/2"><num value="2">(2) </num>'
+        '<content><amendingAction type="repeal">repeal</amendingAction> '
+        'Sections 138c of such title is repealed.</content></paragraph>'
+        '</subsection>'
+        '<subsection identifier="/us/pl/116/900/s2/b" role="instruction">'
+        '<num value="b">(b) </num><content>Chapter 173 of such title '
+        '<amendingAction type="amend">is amended</amendingAction>—</content>'
+        '<paragraph identifier="/us/pl/116/900/s2/b/2"><num value="2">(2) </num>'
+        '<content><amendingAction type="repeal">repeal</amendingAction> '
+        'Sections 138c of such title is repealed.</content></paragraph>'
+        '</subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instr = next(
+        instruction
+        for instruction in report.instructions
+        if instruction.raw_text.endswith("Sections 138c of such title is repealed.")
+        and "s2/b/2" in instruction.instruction_id
+    )
+    assert instr.instruction_status.value == "accepted"
+    assert instr.target_address == LegalAddress(
+        path=(("title", "10"), ("section", "138c"))
+    )
+    assert instr.operation is not None
+    assert instr.operation.action is StructuralAction.REPEAL
+    assert instr.operation.target == instr.target_address
+    assert RULE_RELATIVE_PLURAL_SECTION_TARGET in instr.operation.provenance_tags
 
 
 def test_relative_prose_requires_an_inherited_title_never_invents_one():
