@@ -76,6 +76,66 @@ def test_source_unit_coverage_mapping_adapter_keeps_projection_normalization() -
     ]
 
 
+def test_source_unit_coverage_mapping_rejects_untyped_required_fields() -> None:
+    base = {
+        "coverage_id": "fi:coverage:1",
+        "jurisdiction": "fi",
+        "source_artifact_id": "2020/1",
+        "source_unit_id": "2020/1",
+        "owner_phase": "source_chain_elaboration",
+        "coverage_status": SOURCE_UNIT_LINEAGE_WITNESSED,
+        "unit_family": "source_lineage",
+        "safe_default": "accounting_only",
+    }
+
+    with pytest.raises(
+        TypeError,
+        match=r"SourceUnitCoverage\.coverage_id must be a string",
+    ):
+        source_unit_coverage_evidence_report(
+            {**base, "coverage_id": 1},
+            jurisdiction="fi",
+        )
+    with pytest.raises(
+        TypeError,
+        match=r"SourceUnitCoverage\.coverage_status must be a string",
+    ):
+        source_unit_coverage_evidence_report(
+            {**base, "coverage_status": 1},
+            jurisdiction="fi",
+        )
+
+
+def test_source_unit_coverage_mapping_rejects_untyped_sequence_members() -> None:
+    base = {
+        "coverage_id": "fi:coverage:1",
+        "jurisdiction": "fi",
+        "source_artifact_id": "2020/1",
+        "source_unit_id": "2020/1",
+        "owner_phase": "source_chain_elaboration",
+        "coverage_status": SOURCE_UNIT_LINEAGE_WITNESSED,
+        "unit_family": "source_lineage",
+        "safe_default": "accounting_only",
+    }
+
+    with pytest.raises(
+        TypeError,
+        match=r"SourceUnitCoverage\.refs\[0\] must be a string",
+    ):
+        source_unit_coverage_evidence_report(
+            {**base, "refs": [1]},
+            jurisdiction="fi",
+        )
+    with pytest.raises(
+        TypeError,
+        match=r"SourceUnitCoverage\.required_proofs\[0\] must be a string",
+    ):
+        source_unit_coverage_evidence_report(
+            {**base, "required_proofs": [object()]},
+            jurisdiction="fi",
+        )
+
+
 def test_source_unit_coverage_rejects_malformed_row_collections() -> None:
     valid = _coverage()
     with pytest.raises(
