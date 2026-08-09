@@ -46,6 +46,7 @@ from lawvm.finland.johtolause.clause_patterns import (
 )
 from lawvm.finland.johtolause.lexicon import Token
 from lawvm.finland.johtolause.parsed_op_clause_ast import parsed_op_to_clause_node
+from lawvm.finland.helpers import canonical_fi_clause_label
 from lawvm.finland.johtolause.surface_model import TargetKind
 from lawvm.finland.johtolause.types import ParsedOp
 
@@ -760,15 +761,19 @@ def _group_ops_by_chapter_for_ast(ops: list[ParsedOp]) -> list["ClauseNode"]:
     result: list[ClauseNode] = []
     i = 0
     while i < len(ops):
-        chapter = ops[i].chapter
+        chapter = canonical_fi_clause_label("chapter", ops[i].chapter)
         if not chapter:
             result.append(parsed_op_to_clause_node(ops[i]))
             i += 1
             continue
         j = i
-        while j < len(ops) and ops[j].chapter == chapter:
+        while j < len(ops) and canonical_fi_clause_label("chapter", ops[j].chapter) == chapter:
             j += 1
-        scoped_parts = {ops[k].part for k in range(i, j) if ops[k].part}
+        scoped_parts = {
+            canonical_fi_clause_label("part", ops[k].part)
+            for k in range(i, j)
+            if ops[k].part
+        }
         scope_path: list[tuple[str, str]] = []
         scope_part = ""
         if len(scoped_parts) == 1:

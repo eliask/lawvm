@@ -150,6 +150,26 @@ class TestSingleTargetRef:
         assert nodes[0].destination is not None
         assert nodes[0].destination.path == (("section", "8"),)
 
+    def test_chapter_renumber_labels_are_canonical(self):
+        ast = lower_to_clause_ast(
+            _clause(
+                _vg(
+                    VerbKind.SIIRTAA,
+                    _tref(
+                        kind=TargetKind.CHAPTER,
+                        label="3kap",
+                        renumber_dest="5kap",
+                    ),
+                )
+            )
+        )
+        node = _flatten_nodes(ast)[0]
+        assert isinstance(node, LabelAmend)
+        assert node.target.path == (("chapter", "3"),)
+        assert node.destination is not None
+        assert node.destination.path == (("chapter", "5"),)
+        assert node.new_label == "5"
+
     def test_source_text_preserved(self):
         ast = lower_to_clause_ast(_clause(_vg(VerbKind.MUUTTAA, _tref()), source_text="muutetaan 7 §"))
         assert ast.source_text == "muutetaan 7 §"
@@ -173,6 +193,14 @@ class TestAddressConstruction:
         node = _flatten_nodes(ast)[0]
         assert isinstance(node, RefAmend)
         assert node.target.path == (("chapter", "3"), ("section", "12"))
+
+    def test_section_with_source_shaped_chapter_is_canonical(self):
+        ast = lower_to_clause_ast(
+            _clause(_vg(VerbKind.MUUTTAA, _tref(label="12", chapter="7kap")))
+        )
+        node = _flatten_nodes(ast)[0]
+        assert isinstance(node, RefAmend)
+        assert node.target.path == (("chapter", "7"), ("section", "12"))
 
     def test_section_with_part(self):
         ast = lower_to_clause_ast(_clause(_vg(VerbKind.MUUTTAA, _tref(label="5", part="II"))))

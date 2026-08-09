@@ -12,6 +12,7 @@ from lawvm.core.clause_ast import ClauseAST, ClauseNode, LabelAmend, RefAmend, S
 from lawvm.core.ir import LegalAddress
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.semantic_types import FacetKind, LabelAction, StructuralAction
+from lawvm.finland.helpers import canonical_fi_clause_label
 from lawvm.finland.johtolause.types import ParsedOp
 
 _VERB_TO_ACTION: dict[str, StructuralAction] = {
@@ -48,12 +49,17 @@ def _build_renumber_destination_path(
     destination_path: list[tuple[str, str]] = list(target.path[:-1])
     if op.renumber_dest_part:
         destination_path = [step for step in destination_path if step[0] != "part"]
-        destination_path.insert(0, ("part", op.renumber_dest_part))
+        destination_path.insert(0, ("part", canonical_fi_clause_label("part", op.renumber_dest_part)))
     if op.renumber_dest_chapter:
         destination_path = [step for step in destination_path if step[0] != "chapter"]
         insert_at = 1 if destination_path and destination_path[0][0] == "part" else 0
-        destination_path.insert(insert_at, ("chapter", op.renumber_dest_chapter))
-    destination_path.append((dest_leaf_kind, dest_leaf_label))
+        destination_path.insert(
+            insert_at,
+            ("chapter", canonical_fi_clause_label("chapter", op.renumber_dest_chapter)),
+        )
+    destination_path.append(
+        (dest_leaf_kind, canonical_fi_clause_label(dest_leaf_kind, dest_leaf_label))
+    )
     return LegalAddress(path=tuple(destination_path))
 
 def parsed_op_to_clause_node(op: ParsedOp) -> ClauseNode:
@@ -65,9 +71,9 @@ def parsed_op_to_clause_node(op: ParsedOp) -> ClauseNode:
 
     path: list[tuple[str, str]] = []
     if op.part:
-        path.append(("part", op.part))
+        path.append(("part", canonical_fi_clause_label("part", op.part)))
     if op.chapter:
-        path.append(("chapter", op.chapter))
+        path.append(("chapter", canonical_fi_clause_label("chapter", op.chapter)))
     if op.kind == "P":
         path.append(("section", op.number))
         if op.momentti:
@@ -75,9 +81,9 @@ def parsed_op_to_clause_node(op: ParsedOp) -> ClauseNode:
             if op.item:
                 path.append(("item", op.item))
     elif op.kind == "L":
-        path.append(("chapter", op.number))
+        path.append(("chapter", canonical_fi_clause_label("chapter", op.number)))
     elif op.kind == "O":
-        path.append(("part", op.number))
+        path.append(("part", canonical_fi_clause_label("part", op.number)))
     elif op.kind == "N":
         path.append(("nimike", op.number))
     elif op.kind == "A":
@@ -107,12 +113,17 @@ def parsed_op_to_clause_node(op: ParsedOp) -> ClauseNode:
             dest_leaf_kind=dest_leaf_kind,
             dest_leaf_label=dest_leaf_label,
         )
+    canonical_renumber_dest = (
+        canonical_fi_clause_label(dest_leaf_kind, op.renumber_dest)
+        if op.renumber_dest
+        else ""
+    )
 
     if op.verb == "S":
         return LabelAmend(
             action=LabelAction.RENUMBER,
             target=target,
-            new_label=op.renumber_dest if op.renumber_dest else None,
+            new_label=canonical_renumber_dest or None,
             destination=destination,
             notes=notes,
             source_tokens=source_tokens,
@@ -124,7 +135,7 @@ def parsed_op_to_clause_node(op: ParsedOp) -> ClauseNode:
         return LabelAmend(
             action=LabelAction.HEADING_REPLACE,
             target=target,
-            new_label=op.renumber_dest if op.renumber_dest else None,
+            new_label=canonical_renumber_dest or None,
             destination=destination,
             notes=notes,
             source_tokens=source_tokens,
@@ -136,7 +147,7 @@ def parsed_op_to_clause_node(op: ParsedOp) -> ClauseNode:
         return LabelAmend(
             action=LabelAction.RENUMBER,
             target=target,
-            new_label=op.renumber_dest,
+            new_label=canonical_renumber_dest,
             destination=destination,
             notes=notes,
             source_tokens=source_tokens,
@@ -161,9 +172,9 @@ def _group_by_scope(ops: List[ParsedOp]) -> List[ClauseNode]:
     def scope_path(op: ParsedOp) -> Tuple[Tuple[str, str], ...]:
         path: list[tuple[str, str]] = []
         if op.part:
-            path.append(("part", op.part))
+            path.append(("part", canonical_fi_clause_label("part", op.part)))
         if op.chapter:
-            path.append(("chapter", op.chapter))
+            path.append(("chapter", canonical_fi_clause_label("chapter", op.chapter)))
         return tuple(path)
 
     i = 0

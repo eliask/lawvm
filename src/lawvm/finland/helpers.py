@@ -466,6 +466,42 @@ def canonical_structural_label(tag: str, norm: str) -> str:
     return norm
 
 
+def canonical_fi_clause_label(tag: str, raw: str) -> str:
+    """Return the FI ClauseAST label for a typed structural field.
+
+    ``ParsedOp`` and resolved johtolause records carry labels originating in
+    source syntax.  A source marker such as ``"7 kap."``/``"7 luku"`` is
+    evidence, not part of a semantic coordinate; it must therefore never
+    reach a ``LegalAddress``.  Chapter labels always use the shared canonical
+    structural form.  Bare Roman *part* labels remain as written (``"II"``)
+    for compatibility with the FI ClauseAST source waist; explicit part
+    markers (``"II osa"``/``"II avdelningen"``) are canonicalized just like
+    chapters.
+
+    This helper is deliberately limited to the FI parse-to-address seam.  It
+    does not inspect prose or resolve a target and therefore cannot grant
+    replay authority to a surface spelling.
+    """
+
+    if tag not in {"part", "chapter"} or not raw:
+        return raw
+    if tag == "chapter":
+        return canonical_structural_label(tag, _norm_num_token(raw))
+
+    compact = re.sub(r"\s+", "", raw.strip()).rstrip(".,:*")
+    normalized = _norm_num_token(raw)
+    lowered = normalized.lower()
+    has_part_marker = any(
+        lowered.endswith(marker) or (
+            lowered.startswith(marker)
+            and len(lowered) > len(marker)
+            and lowered[len(marker)] in "0123456789ivxlcdm"
+        )
+        for marker in ("avdelningen", "avdelning", "osasto", "osa")
+    )
+    return canonical_structural_label(tag, normalized) if has_part_marker else compact
+
+
 def canonical_structural_address(address: LegalAddress | None) -> LegalAddress | None:
     """Return a FI/SV structural address in the live-tree label form.
 
