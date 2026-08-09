@@ -79,6 +79,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_NODE_BEFORE,
     RULE_STRIKE_INSERT_TAIL,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
+    RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD,
     SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
     SENTENCE_STRIKE_FINDING_RULE_ID,
     UNDESIGNATED_PARAGRAPH_OCCURRENCE_PROVENANCE,
@@ -3709,7 +3710,10 @@ def _apply_text_patch_with_tail_dispatch(
     existing helpers return the input text unchanged when anchors are missing
     (preserving their current behavior at section-level fallback sites).
     """
-    if RULE_STRIKE_INSERT_THROUGH_TAIL in operation.provenance_tags:
+    if (
+        RULE_STRIKE_INSERT_THROUGH_TAIL in operation.provenance_tags
+        or RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD in operation.provenance_tags
+    ):
         end_match = (
             operation.text_patch.selector.end_match_text
             if operation.text_patch is not None

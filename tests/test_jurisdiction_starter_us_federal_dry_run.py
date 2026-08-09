@@ -3109,6 +3109,51 @@ def test_real_title10_1553_relative_section_and_second_occurrence_replay() -> No
     not _usc_editions_present((2012, 2014), 10),
     reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
 )
+def test_real_title10_2872a_through_tail_payload_does_not_retain_old_tail() -> None:
+    # PL 113-66 §2804(1) replaces paragraph (c)(2) through the quoted
+    # ``was paid.`` anchor with a typed quotedContent block.  The payload form
+    # must use the same bounded through-tail dispatcher as the all-quoted form;
+    # otherwise the old ``credited ... was paid`` tail survives in addition to
+    # the enacted replacement.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:2872a"]
+    assert row.row_status == USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert "under subsection (a). (3) Amounts credited under paragraph (2)" in row.materialized_text
+    assert "under subsection (a). credited to the appropriation" not in row.materialized_text
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "/us/pl/113/66/dB/tXXVIII/stA/s2804/1" in row.op_id
+    assert "/us/pl/113/66/dB/tXXVIII/stA/s2804/2" in row.op_id
+    assert not any(
+        "/us/pl/113/66/dB/tXXVIII/stA/s2804/1" in refusal.op_id
+        for refusal in report.refusals
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
 def test_real_title10_849_article_citation_keeps_subsection_scope() -> None:
     """PL 113-291 §532's article parenthetical does not widen §849(a)."""
     from lawvm.us_federal.bench import derive_window_law_locators

@@ -517,6 +517,42 @@ def test_explicit_text_occurrence_lowers_second_place_selector() -> None:
     assert materialized.count("new 1553 text") == 1
 
 
+def test_through_tail_payload_materializes_only_the_proven_right_suffix() -> None:
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t99/s80">Section 80 of title 99, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old start</quotedText>” and all that follows through '
+        '“<quotedText>old end.</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> the following: '
+        '<quotedContent>new replacement</quotedContent>.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="99")
+    instruction = report.instructions[0]
+    assert instruction.operation is not None
+    operation = instruction.operation
+    assert operation.witness_rule_id == RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD
+    assert operation.text_patch is not None
+    section = synthetic_usc_section(
+        title=99,
+        section="80",
+        text="(a) old start middle old end. keep suffix.",
+    )
+    outcome = _materialize_one(
+        operation,
+        section.statutory_text,
+        before_section=section,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert "new replacement" in materialized
+    assert "keep suffix." in materialized
+    assert "old start" not in materialized
+
+
 def test_nested_prior_sibling_scope_conflict_stays_unresolved() -> None:
     # NEGATIVE: direct nested-sibling recovery must not let XML order choose a
     # target when the preceding children name different sections.  The alias is
