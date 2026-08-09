@@ -385,6 +385,30 @@ def test_attestation_rejects_untyped_material_and_payload_shapes() -> None:
         )
 
 
+def test_attestation_rejects_untyped_identity_and_tuple_shapes() -> None:
+    with pytest.raises(TypeError, match="attestation_id must be a string"):
+        ProvenanceAttestation(
+            attestation_id=cast(Any, 7),
+            attestation_kind="claim_submitted",
+            subject=_make_artifact_ref(),
+            materials=(),
+            producer=_make_producer(),
+            produced_at=datetime(2024, 1, 1, tzinfo=timezone.utc),
+            payload={},
+        )
+
+    with pytest.raises(TypeError, match="materials must be a tuple"):
+        ProvenanceAttestation(
+            attestation_id="bad_materials_container",
+            attestation_kind="claim_submitted",
+            subject=_make_artifact_ref(),
+            materials=cast(Any, []),
+            producer=_make_producer(),
+            produced_at=datetime(2024, 1, 1, tzinfo=timezone.utc),
+            payload={},
+        )
+
+
 def test_all_registered_attestation_kinds_accepted() -> None:
     """Every registered attestation kind can construct an attestation."""
     for kind in _ATTESTATION_KIND_REGISTRY_V0:
@@ -544,6 +568,55 @@ def test_provenance_assertion_rejects_untyped_carrier_shapes() -> None:
             source_refs=(),
             dependency_refs=cast(Any, (object(),)),
             valid_at=_make_interval(),
+        )
+
+
+def test_provenance_assertion_rejects_untyped_identity_and_lineage_shapes() -> None:
+    with pytest.raises(TypeError, match="jurisdiction must be a string"):
+        ProvenanceAssertion(
+            assertion_id="assertion-shape",
+            schema_version="v0",
+            jurisdiction=cast(Any, 7),
+            kind="fi.v1.TEST",
+            layer="extraction",
+            scope={},
+            target={},
+            value={},
+            source_refs=(),
+            dependency_refs=(),
+            valid_at=_make_interval(),
+        )
+
+    with pytest.raises(TypeError, match="supersedes must be a tuple"):
+        ProvenanceAssertion(
+            assertion_id="assertion-shape",
+            schema_version="v0",
+            jurisdiction="fi",
+            kind="fi.v1.TEST",
+            layer="extraction",
+            scope={},
+            target={},
+            value={},
+            source_refs=(),
+            dependency_refs=(),
+            valid_at=_make_interval(),
+            supersedes=cast(Any, ["prior"]),
+        )
+
+    with pytest.raises(TypeError, match="disputes must contain only strings"):
+        ProvenanceAssertion(
+            assertion_id="assertion-shape",
+            schema_version="v0",
+            jurisdiction="fi",
+            kind="fi.v1.TEST",
+            layer="extraction",
+            scope={},
+            target={},
+            value={},
+            source_refs=(),
+            dependency_refs=(),
+            valid_at=_make_interval(),
+            disputes=cast(Any, (object(),)),
         )
 
 

@@ -205,14 +205,27 @@ class ProvenanceAssertion:
     rationale: str = ""
 
     def __post_init__(self) -> None:
-        if not self.assertion_id:
-            raise ValueError("ProvenanceAssertion.assertion_id must be non-empty")
-        if not self.schema_version:
-            raise ValueError("ProvenanceAssertion.schema_version must be non-empty")
-        if not self.kind:
-            raise ValueError("ProvenanceAssertion.kind must be non-empty")
-        if not self.layer:
-            raise ValueError("ProvenanceAssertion.layer must be non-empty")
+        for field_name, value in (
+            ("assertion_id", self.assertion_id),
+            ("schema_version", self.schema_version),
+            ("jurisdiction", self.jurisdiction),
+            ("kind", self.kind),
+            ("layer", self.layer),
+            ("rationale", self.rationale),
+        ):
+            if not isinstance(value, str):
+                raise TypeError(f"ProvenanceAssertion.{field_name} must be a string")
+        for field_name, value in (
+            ("assertion_id", self.assertion_id),
+            ("schema_version", self.schema_version),
+            ("jurisdiction", self.jurisdiction),
+            ("kind", self.kind),
+            ("layer", self.layer),
+        ):
+            if not value.strip():
+                raise ValueError(
+                    f"ProvenanceAssertion.{field_name} must be non-empty"
+                )
         for field_name, value in (
             ("scope", self.scope),
             ("target", self.target),
@@ -222,16 +235,30 @@ class ProvenanceAssertion:
                 raise TypeError(f"ProvenanceAssertion.{field_name} must be a mapping")
         if not isinstance(self.valid_at, Interval):
             raise TypeError("ProvenanceAssertion.valid_at must be an Interval")
-        if not isinstance(self.source_refs, tuple):
+        if type(self.source_refs) is not tuple:
             raise TypeError("ProvenanceAssertion.source_refs must be a tuple")
         if not all(isinstance(source_ref, SourceRef) for source_ref in self.source_refs):
             raise TypeError("ProvenanceAssertion.source_refs must contain only SourceRef")
-        if not isinstance(self.dependency_refs, tuple):
+        if type(self.dependency_refs) is not tuple:
             raise TypeError("ProvenanceAssertion.dependency_refs must be a tuple")
         if not all(isinstance(dependency_ref, ArtifactRef) for dependency_ref in self.dependency_refs):
             raise TypeError(
                 "ProvenanceAssertion.dependency_refs must contain only ArtifactRef"
             )
+        for field_name, value in (
+            ("supersedes", self.supersedes),
+            ("disputes", self.disputes),
+        ):
+            if type(value) is not tuple:
+                raise TypeError(f"ProvenanceAssertion.{field_name} must be a tuple")
+            if not all(isinstance(ref, str) for ref in value):
+                raise TypeError(
+                    f"ProvenanceAssertion.{field_name} must contain only strings"
+                )
+            if not all(ref.strip() for ref in value):
+                raise ValueError(
+                    f"ProvenanceAssertion.{field_name} must contain non-empty strings"
+                )
 
 
 # ---------------------------------------------------------------------------
@@ -258,10 +285,16 @@ class ProvenanceAttestation:
     signature: Signature | None = None
 
     def __post_init__(self) -> None:
-        if not self.attestation_id:
-            raise ValueError("ProvenanceAttestation.attestation_id must be non-empty")
-        if not self.attestation_kind:
-            raise ValueError("ProvenanceAttestation.attestation_kind must be non-empty")
+        for field_name, value in (
+            ("attestation_id", self.attestation_id),
+            ("attestation_kind", self.attestation_kind),
+        ):
+            if not isinstance(value, str):
+                raise TypeError(f"ProvenanceAttestation.{field_name} must be a string")
+            if not value.strip():
+                raise ValueError(
+                    f"ProvenanceAttestation.{field_name} must be non-empty"
+                )
         if self.attestation_kind not in _ATTESTATION_KIND_REGISTRY_V0:
             raise ValueError(
                 f"ProvenanceAttestation.attestation_kind={self.attestation_kind!r} "
@@ -269,7 +302,7 @@ class ProvenanceAttestation:
             )
         if not isinstance(self.subject, ArtifactRef):
             raise TypeError("ProvenanceAttestation.subject must be an ArtifactRef")
-        if not isinstance(self.materials, tuple):
+        if type(self.materials) is not tuple:
             raise TypeError("ProvenanceAttestation.materials must be a tuple")
         if not all(isinstance(material, ArtifactRef | SourceRef) for material in self.materials):
             raise TypeError(
