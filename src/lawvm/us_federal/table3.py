@@ -213,6 +213,20 @@ class Table3Resolver:
         """Build a resolver from the Table III bulk-XML bytes."""
         return cls(iter_table3_records(data))
 
+    @classmethod
+    def from_bytes_lazy(cls, data: bytes) -> Table3Resolver:
+        """Build a resolver that parses only act blocks that are looked up.
+
+        The farchive's Table III bulk document contains hundreds of thousands of
+        rows, while a Public-Law replay normally asks about one (or a handful of)
+        act keys.  The lazy resolver keeps the same indexed ``lookup``/``resolve``
+        contract, but first builds a byte-offset index of ``<act>`` blocks and
+        feeds only the requested block through :func:`iter_table3_records`.
+        ``from_bytes`` remains the eager constructor for callers that explicitly
+        need the complete in-memory index.
+        """
+        return _LazyTable3Resolver(data)
+
     # -- key derivation --------------------------------------------------
 
     @staticmethod
@@ -394,6 +408,125 @@ class Table3Resolver:
         return self.resolve_address(self._statute_id_to_act_key(statute_id), pl_section)
 
 
+# The production Table III bulk XML is a rootless sequence of ``<act>`` blocks.
+# These byte-level recognizers index block boundaries without constructing the
+# 125 MB XML tree.  They are deliberately limited to the stable Table III
+# envelope; the selected block is still parsed by the canonical typed
+# ``iter_table3_records`` parser before it can influence resolution.
+_ACT_START_RE = re.compile(rb"<act(?=[\s>])")
+_ACT_CLOSE_RE = re.compile(rb"</act\s*>")
+_ACT_NUM_RE = re.compile(rb"<num(?:\s[^>]*)?>\s*([^<]*?)\s*</num\s*>")
+_ACT_PUBLIC_LAW_RE = re.compile(
+    rb"<public-law(?:\s[^>]*)?>\s*([^<]*?)\s*</public-law\s*>"
+)
+_ACT_CONGRESS_RE = re.compile(rb"\bcongress\s*=\s*['\"]([^'\"]+)['\"]")
+_RECORD_START_RE = re.compile(rb"<record(?=[\s>])")
+
+
+class _LazyTable3Resolver(Table3Resolver):
+    """Table III resolver with demand-loaded act blocks.
+
+    ``Table3Resolver`` owns all normalization, range expansion, ambiguity
+    adjudication, and typed outcomes.  This subclass only changes when records
+    enter that existing index.  The byte-offset map is a pure source locator;
+    it never creates a legal address or bypasses the typed XML parser.
+    """
+
+    def __init__(self, data: bytes) -> None:
+        # Initialize the normal resolver state without scanning the complete
+        # record stream.  ``record_count`` is filled from the source envelope in
+        # ``_build_act_index`` so the public diagnostic remains truthful before
+        # the first lookup as well as after it.
+        super().__init__(())
+        self._raw_data = data
+        self._act_slices_by_key: dict[str, tuple[tuple[int, int], ...]] | None = None
+        self._loaded_slices: set[tuple[int, int]] = set()
+        self._fallback: Table3Resolver | None = None
+        # Build only the byte-offset account up front.  This keeps
+        # ``record_count`` truthful for diagnostics while deferring all XML
+        # element/record construction until a key is actually queried.
+        self._build_act_index()
+
+    def _build_act_index(self) -> None:
+        if self._act_slices_by_key is not None or self._fallback is not None:
+            return
+        data = self._raw_data
+        by_key: dict[str, list[tuple[int, int]]] = {}
+        for start_match in _ACT_START_RE.finditer(data):
+            start = start_match.start()
+            open_end = data.find(b">", start_match.end())
+            if open_end < 0:
+                continue
+            close_match = _ACT_CLOSE_RE.search(data, open_end + 1)
+            if close_match is None:
+                continue
+            end = close_match.end()
+            num_match = _ACT_NUM_RE.search(data, open_end + 1, close_match.start())
+            if num_match is None:
+                continue
+            act_num = normalize_act_key(num_match.group(1).decode("utf-8", "replace"))
+            if not act_num:
+                continue
+            opening = data[start : open_end + 1]
+            congress_match = _ACT_CONGRESS_RE.search(opening)
+            congress = (
+                congress_match.group(1).decode("utf-8", "replace").strip()
+                if congress_match is not None
+                else ""
+            )
+            public_law_match = _ACT_PUBLIC_LAW_RE.search(
+                data, open_end + 1, close_match.start()
+            )
+            public_law = (
+                public_law_match.group(1).decode("utf-8", "replace").strip()
+                if public_law_match is not None
+                else ""
+            )
+            span = (start, end)
+            keys = [act_num]
+            if "-" not in act_num and public_law and congress:
+                synthetic = f"{congress}-{public_law}"
+                if synthetic != act_num:
+                    keys.append(synthetic)
+            for key in keys:
+                by_key.setdefault(key, []).append(span)
+
+        if not by_key:
+            # Preserve the eager parser's behavior for a non-standard envelope
+            # instead of turning an acquisition/parser shape change into a false
+            # UNMAPPED resolution.
+            self._fallback = Table3Resolver.from_bytes(data)
+            self.record_count = self._fallback.record_count
+            return
+        self._act_slices_by_key = {
+            key: tuple(spans) for key, spans in by_key.items()
+        }
+        self.record_count = sum(1 for _ in _RECORD_START_RE.finditer(data))
+
+    def _ensure_act_key(self, act_key: str) -> None:
+        self._build_act_index()
+        if self._fallback is not None:
+            return
+        assert self._act_slices_by_key is not None
+        for span in self._act_slices_by_key.get(act_key, ()):
+            if span in self._loaded_slices:
+                continue
+            self._loaded_slices.add(span)
+            start, end = span
+            for record in iter_table3_records(self._raw_data[start:end]):
+                for key in self._act_keys_for(record):
+                    for root in self._section_roots_for(record.act_section):
+                        self._by_key.setdefault((key, root), []).append(record)
+
+    def lookup(self, act_key: str, act_section: str) -> list[Table3Record]:
+        key = normalize_act_key(act_key)
+        if key:
+            self._ensure_act_key(key)
+        if self._fallback is not None:
+            return self._fallback.lookup(act_key, act_section)
+        return super().lookup(act_key, act_section)
+
+
 # ---------------------------------------------------------------------------
 # Agreement adjudication (§1.7) — Table III vs an existing witness
 # ---------------------------------------------------------------------------
@@ -532,7 +665,10 @@ def load_default_table3_resolver() -> Table3Resolver | None:
         return None
     if not data:
         return None
-    _DEFAULT_RESOLVER = Table3Resolver.from_bytes(data)
+    # A normal replay asks about one Public Law at a time.  Keep the complete
+    # eager constructor available for import/validation callers, but let the
+    # default farchive capability index and parse only requested act blocks.
+    _DEFAULT_RESOLVER = Table3Resolver.from_bytes_lazy(data)
     return _DEFAULT_RESOLVER
 
 
