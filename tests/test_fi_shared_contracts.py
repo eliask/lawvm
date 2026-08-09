@@ -3698,6 +3698,36 @@ def test_replay_contracts_reject_invalid_envelope_shapes() -> None:
         )
 
 
+def test_replay_contracts_reject_untyped_scalar_metadata() -> None:
+    with pytest.raises(TypeError, match="ReplayAmendmentStep.action.*string"):
+        ReplayAmendmentStep(source_id="source", action=cast(Any, 1))
+    with pytest.raises(ValueError, match="ReplayAmendmentStep.source_id"):
+        ReplayAmendmentStep(source_id="   ")
+    with pytest.raises(TypeError, match="ReplayTextView.content.*string"):
+        ReplayTextView(content=cast(Any, 1))
+    with pytest.raises(TypeError, match="ReplaySummary.title.*string"):
+        ReplaySummary(
+            jurisdiction="no",
+            base_id="base",
+            as_of="2026-01-01",
+            title=cast(Any, 1),
+        )
+    with pytest.raises(TypeError, match="ReplaySummary.oracle_id.*string"):
+        ReplaySummary(
+            jurisdiction="no",
+            base_id="base",
+            as_of="2026-01-01",
+            oracle_id=cast(Any, False),
+        )
+    with pytest.raises(TypeError, match="ReplaySummary.error.*string"):
+        ReplaySummary(
+            jurisdiction="no",
+            base_id="base",
+            as_of="2026-01-01",
+            error=cast(Any, 1),
+        )
+
+
 def test_replay_contracts_freeze_detail_and_normalize_steps() -> None:
     step_detail = {"events": ["applied"]}
     step = ReplayAmendmentStep(source_id="source", detail=step_detail)

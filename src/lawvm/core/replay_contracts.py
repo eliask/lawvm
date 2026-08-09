@@ -31,8 +31,7 @@ class ReplayAmendmentStep:
             ("amendment_status", self.amendment_status),
             ("effective_date", self.effective_date),
         ):
-            if not isinstance(value, str):
-                raise ValueError(f"ReplayAmendmentStep.{field_name} must be a string")
+            _require_string(value, f"ReplayAmendmentStep.{field_name}")
         if not isinstance(self.op_count, int) or isinstance(self.op_count, bool):
             raise ValueError("ReplayAmendmentStep.op_count must be an integer")
         if self.op_count < 0:
@@ -56,8 +55,7 @@ class ReplayTextView:
 
     def __post_init__(self) -> None:
         _require_non_empty(self.format, "ReplayTextView.format")
-        if not isinstance(self.content, str):
-            raise ValueError("ReplayTextView.content must be a string")
+        _require_string(self.content, "ReplayTextView.content")
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -91,6 +89,12 @@ class ReplaySummary:
         _require_non_empty(self.base_id, "ReplaySummary.base_id")
         _require_non_empty(self.as_of, "ReplaySummary.as_of")
         _require_non_empty(self.replay_status, "ReplaySummary.replay_status")
+        for field_name, value in (
+            ("title", self.title),
+            ("oracle_id", self.oracle_id),
+            ("source_id", self.source_id),
+        ):
+            _require_string(value, f"ReplaySummary.{field_name}")
         count_fields = (
             ("amendment_count", self.amendment_count),
             ("applied_count", self.applied_count),
@@ -108,8 +112,8 @@ class ReplaySummary:
                 raise ValueError("ReplaySummary.divergence_count must be an integer")
             if self.divergence_count < 0:
                 raise ValueError("ReplaySummary.divergence_count must be non-negative")
-        if self.error is not None and not isinstance(self.error, str):
-            raise ValueError("ReplaySummary.error must be a string or None")
+        if self.error is not None:
+            _require_string(self.error, "ReplaySummary.error")
         if self.consistent is not None and not isinstance(self.consistent, bool):
             raise ValueError("ReplaySummary.consistent must be a bool or None")
         steps = tuple(self.steps)
@@ -203,6 +207,13 @@ class ReplayCheckpointCallback(Protocol):
     def __call__(self, checkpoint: ReplayCheckpoint) -> None: ...
 
 
-def _require_non_empty(value: str, name: str) -> None:
-    if not isinstance(value, str) or not value:
+def _require_string(value: object, name: str) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{name} must be a string")
+    return value
+
+
+def _require_non_empty(value: object, name: str) -> None:
+    typed_value = _require_string(value, name)
+    if not typed_value.strip():
         raise ValueError(f"{name} must be non-empty")
