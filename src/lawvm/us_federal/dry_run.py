@@ -478,10 +478,13 @@ _EDITORIAL_PUNCT_PAREN_MARKER_SPACE_RE = re.compile(r"([.;])\s+(\([A-Za-z0-9]+[)
 # The quotedText literal carries NO leading space (verified against the source
 # bytes), so the materialization is faithful and the space is oracle editorial.
 # Collapse a single space the oracle adds after a closing ``)`` or a ``,`` that is
-# followed by a word/quote character. Applied to BOTH sides symmetrically: it only
-# erases the difference when that anchor-adjacent space is the SOLE divergence — it
-# never invents agreement between texts that differ in any other character.
-_EDITORIAL_INSERT_AFTER_ANCHOR_SPACE_RE = re.compile(r"([),])\s+(?=[\w“”‘’\"'])")
+# followed by a word/quote character or the next structural marker. Applied to
+# BOTH sides symmetrically: it only erases the difference when that anchor-adjacent
+# space is the SOLE divergence — it never invents agreement between texts that
+# differ in any other character.
+_EDITORIAL_INSERT_AFTER_ANCHOR_SPACE_RE = re.compile(
+    r"([),])\s+(?=[\w“”‘’\"'(])"
+)
 # Same insert-after courtesy family for semicolon anchors, witnessed by AIA §25:
 # ``inserting "and" after the semicolon`` faithfully yields ``;and`` while OLRC
 # prints ``; and``. Keep this narrow to the conjunction token.

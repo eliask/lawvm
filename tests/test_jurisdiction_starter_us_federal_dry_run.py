@@ -3374,6 +3374,39 @@ def test_real_title10_138c_relative_section_repeal_materializes_absence() -> Non
     not _usc_editions_present((2012, 2014), 10),
     reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
 )
+def test_real_title10_5942_nested_marker_spacing_is_oracle_suspect() -> None:
+    """PL 113-291 §507's marker insertion is an OLRC spacing projection."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:5942"]
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "(a) (1)" in row.materialized_text
+    assert "(a)(1)" in row.oracle_text
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
 def test_real_title10_638a_nested_such_section_scope_replays_both_subparagraphs() -> None:
     # PL 113-66 §503(a)(2) says ``Subparagraph (B) of such section`` inside the
     # same amendatory branch whose prior sibling explicitly targets §638a(b)(2).
@@ -6213,6 +6246,23 @@ def test_norm_editorial_undoes_insert_after_anchor_courtesy_space() -> None:
     # The projection only erases a ")"-adjacent space: a real content divergence
     # (here an extra "(j)") is NOT masked into a false agreement.
     other = "subsections (c), (i), and (j) of this section"
+    assert _norm_editorial(faithful) != _norm_editorial(other)
+
+
+def test_norm_editorial_undoes_adjacent_structural_marker_space() -> None:
+    # PL 113-291 §507 inserts the ``(1)`` marker after an existing ``(a)``
+    # marker.  The enacted surface keeps the anchor-adjacent space while the
+    # consolidated Code joins the nested markers; this is the same narrow
+    # insert-after courtesy family as word/comma anchors.
+    from lawvm.core.comparison_normalization import normalize_inline_comparison_text
+
+    faithful = "(a) (1) To be eligible to command an aircraft carrier."
+    published = "(a)(1) To be eligible to command an aircraft carrier."
+    assert normalize_inline_comparison_text(faithful) != normalize_inline_comparison_text(
+        published
+    )
+    assert _norm_editorial(faithful) == _norm_editorial(published)
+    other = "(a) (2) To be eligible to command an aircraft carrier."
     assert _norm_editorial(faithful) != _norm_editorial(other)
 
 
