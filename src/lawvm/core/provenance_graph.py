@@ -766,20 +766,43 @@ class GraphBuilder:
         self._attestation_kind_registry_hash = attestation_kind_registry_hash_val
         self._nodes: list[GraphNode] = []
         self._edges: list[GraphEdge] = []
-        self._node_ids: set[str] = set()
-        self._edge_ids: set[str] = set()
+        self._nodes_by_id: dict[str, GraphNode] = {}
+        self._edges_by_id: dict[str, GraphEdge] = {}
 
     def add_node(self, node: GraphNode) -> None:
-        """Add a node.  Duplicate node_ids are silently deduplicated (idempotent)."""
-        if node.node_id not in self._node_ids:
-            self._nodes.append(node)
-            self._node_ids.add(node.node_id)
+        """Add a node, rejecting conflicting reuse of a node ID.
+
+        Re-adding an equal node is idempotent.  A second payload under the
+        same intrinsic ID is not a duplicate: silently retaining the first
+        value would make graph construction order decide provenance state.
+        """
+        existing = self._nodes_by_id.get(node.node_id)
+        if existing is not None:
+            if existing != node:
+                raise ValueError(
+                    "GraphBuilder.add_node: conflicting node for "
+                    f"node_id={node.node_id!r}"
+                )
+            return
+        self._nodes.append(node)
+        self._nodes_by_id[node.node_id] = node
 
     def add_edge(self, edge: GraphEdge) -> None:
-        """Add an edge.  Duplicate edge_ids are silently deduplicated (idempotent)."""
-        if edge.edge_id not in self._edge_ids:
-            self._edges.append(edge)
-            self._edge_ids.add(edge.edge_id)
+        """Add an edge, rejecting conflicting reuse of an edge ID.
+
+        Re-adding an equal edge is idempotent.  A second edge payload under
+        the same ID must not be discarded based on insertion order.
+        """
+        existing = self._edges_by_id.get(edge.edge_id)
+        if existing is not None:
+            if existing != edge:
+                raise ValueError(
+                    "GraphBuilder.add_edge: conflicting edge for "
+                    f"edge_id={edge.edge_id!r}"
+                )
+            return
+        self._edges.append(edge)
+        self._edges_by_id[edge.edge_id] = edge
 
     def add_assertion(self, assertion: ProvenanceAssertion) -> ArtifactRef:
         """Wrap a ProvenanceAssertion as a graph node and return its ArtifactRef."""

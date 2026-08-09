@@ -481,7 +481,7 @@ def test_producer_kind_validated() -> None:
 
 
 def test_graph_builder_deduplicates_nodes() -> None:
-    """Adding the same node_id twice results in only one node."""
+    """Adding the same node twice remains idempotent."""
     n = _make_graph_node("dup_node")
     builder = GraphBuilder(ATTESTATION_KIND_REGISTRY_V0_HASH)
     builder.add_node(n)
@@ -490,14 +490,34 @@ def test_graph_builder_deduplicates_nodes() -> None:
     assert len(graph.nodes) == 1
 
 
+def test_graph_builder_rejects_conflicting_duplicate_nodes() -> None:
+    node = _make_graph_node("dup_node")
+    conflicting = _make_graph_node("dup_node", node_type="attestation")
+    builder = GraphBuilder(ATTESTATION_KIND_REGISTRY_V0_HASH)
+    builder.add_node(node)
+
+    with pytest.raises(ValueError, match="conflicting node"):
+        builder.add_node(conflicting)
+
+
 def test_graph_builder_deduplicates_edges() -> None:
-    """Adding the same edge_id twice results in only one edge."""
+    """Adding the same edge twice remains idempotent."""
     e = _make_graph_edge("dup_edge", "cites_source", "n1", "n2")
     builder = GraphBuilder(ATTESTATION_KIND_REGISTRY_V0_HASH)
     builder.add_edge(e)
     builder.add_edge(e)  # duplicate
     graph = builder.finalize()
     assert len(graph.edges) == 1
+
+
+def test_graph_builder_rejects_conflicting_duplicate_edges() -> None:
+    edge = _make_graph_edge("dup_edge", "cites_source", "n1", "n2")
+    conflicting = _make_graph_edge("dup_edge", "depends_on", "n1", "n2")
+    builder = GraphBuilder(ATTESTATION_KIND_REGISTRY_V0_HASH)
+    builder.add_edge(edge)
+
+    with pytest.raises(ValueError, match="conflicting edge"):
+        builder.add_edge(conflicting)
 
 
 def test_empty_graph_has_deterministic_hash() -> None:
