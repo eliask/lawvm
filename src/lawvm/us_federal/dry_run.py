@@ -81,6 +81,8 @@ from lawvm.us_federal.amendatory import (
     UNDESIGNATED_PARAGRAPH_OCCURRENCE_PROVENANCE,
     US_EACH_PLACE_STRIKE_EXCEPTION_DIMENSION,
     USAmendatoryReport,
+    extract_cross_act_effective_date_references,
+    extract_public_law_title_effective_date,
     lower_plaw_amendatory,
 )
 from lawvm.us_federal.label_algebra import US_LABEL_ALGEBRA
@@ -88,6 +90,7 @@ from lawvm.us_federal.us_ordering import order_us_ops
 from lawvm.us_federal.sources import (
     UsArchiveReader,
     extract_usc_edition_currency,
+    plaw_locator,
     read_plaw_locator,
     read_usc_annual,
 )
@@ -217,6 +220,18 @@ US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_TITLE_SCOPE_STRIKE_RULE_ID = (
 # materialized text or grants replay authority.
 US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID = (
     "us_dry_run_residual_oracle_cross_reference_rekey"
+)
+# A same-wave RENUMBER may temporarily relabel a node into an occupied address
+# (for example ``(a)->(b)`` while the original ``(b)`` is about to move to
+# ``(c)``).  The section-text index cannot hold two nodes under one address, so
+# the displaced identity is carried in a typed pending crosswalk until the
+# incumbent destination is moved.  These are evidence rules, never a fallback
+# that grants replay authority.
+US_DRY_RUN_RENUMBER_PENDING_DESTINATION_RULE_ID = (
+    "us_dry_run_renumber_occupied_destination_pending_crosswalk"
+)
+US_DRY_RUN_RENUMBER_PENDING_DESTINATION_ACTIVATED_RULE_ID = (
+    "us_dry_run_renumber_pending_destination_crosswalk_activated"
 )
 # The USC annual edition's source tree does not expose the structural level the
 # amendment names: the target level is absent from the parsed section (e.g. a
@@ -1458,6 +1473,35 @@ class USDryRunTargetRecovery:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class USDryRunMigrationObservation:
+    """One typed same-wave renumber crosswalk observation.
+
+    The section-text materializer has no duplicate-address slot. When a
+    redesignation temporarily lands on an occupied destination, the source
+    identity is carried as a pending crosswalk until the incumbent destination
+    moves. This row makes that carrier visible; it never authorizes replay or
+    resolves an ambiguous target by itself.
+    """
+
+    op_id: str
+    from_address: str
+    to_address: str
+    state: str
+    rule_id: str
+    family: str = "migration"
+
+    def to_jsonable(self) -> dict[str, Any]:
+        return {
+            "op_id": self.op_id,
+            "from_address": self.from_address,
+            "to_address": self.to_address,
+            "state": self.state,
+            "rule_id": self.rule_id,
+            "family": self.family,
+        }
+
+
 @dataclass(frozen=True)
 class USDryRunTextAnchorRecovery:
     """One text-anchor recovery observation (AGENTS.md §0 typed emission)."""
@@ -1512,6 +1556,10 @@ class USDryRunReport:
     # segments). Non-blocking and non-authoritative (the dry-run surface stays
     # ``effect_execution_authorization=False``); surfaced for audit only.
     target_recoveries: tuple[USDryRunTargetRecovery, ...] = ()
+    # Typed same-wave RENUMBER crosswalk observations. A pending destination is
+    # activated only after its incumbent address is moved; this lane is evidence
+    # and remains non-authoritative while the dry-run gate is closed.
+    migration_observations: tuple[USDryRunMigrationObservation, ...] = ()
     # Owned text-anchor recoveries (AGENTS.md §0 typed emission): one row per op
     # whose quoted anchor was absent exactly but had a unique, witnessed
     # source-text variant in the located target node. Non-authoritative; surfaced
@@ -1942,6 +1990,7 @@ class USDryRunReport:
             "sunset_finding_count": len(self.sunset_findings),
             "same_moment_finding_count": len(self.same_moment_findings),
             "target_recovery_count": len(self.target_recoveries),
+            "migration_observation_count": len(self.migration_observations),
             "text_anchor_recovery_count": len(self.text_anchor_recoveries),
             "lowering_sentence_strike_sections": list(
                 self.lowering_sentence_strike_sections
@@ -1974,6 +2023,9 @@ class USDryRunReport:
         payload["sunset_reversions"] = [c.to_jsonable() for c in self.sunset_reversions]
         payload["sunset_findings"] = [f.to_jsonable() for f in self.sunset_findings]
         payload["target_recoveries"] = [r.to_jsonable() for r in self.target_recoveries]
+        payload["migration_observations"] = [
+            observation.to_jsonable() for observation in self.migration_observations
+        ]
         payload["text_anchor_recoveries"] = [
             r.to_jsonable() for r in self.text_anchor_recoveries
         ]
@@ -2293,6 +2345,68 @@ def _index_node_text(
 
 
 NodeOverrides = dict[tuple[tuple[str, str], ...], str]
+
+
+@dataclass(frozen=True, slots=True)
+class _PendingNodeRekey:
+    """A typed same-wave rekey waiting for an occupied destination to clear."""
+
+    op_id: str
+    from_address: str
+    to_address: str
+    destination_segments: tuple[tuple[str, str], ...]
+    node_text: str
+
+
+def _activate_pending_node_rekeys(
+    node_overrides: NodeOverrides,
+    pending_rekeys: list[_PendingNodeRekey],
+    *,
+    running: str,
+    observations: list[USDryRunMigrationObservation] | None,
+) -> None:
+    """Index pending same-wave renames whose destination is now unoccupied.
+
+    A pending node is activated only when no live override owns the exact
+    destination path (including descendants). A duplicate normalized destination
+    remains pending; dictionary iteration never selects an occupant by accident.
+    """
+    remaining: list[_PendingNodeRekey] = []
+    for pending in pending_rekeys:
+        occupied = any(
+            _subsection_segments_prefix(key, pending.destination_segments)
+            for key in node_overrides
+        )
+        if occupied:
+            remaining.append(pending)
+            continue
+        if pending.node_text not in running:
+            # The text was not retained by the running composition. Keep the
+            # migration witness unresolved rather than indexing a stale copy.
+            remaining.append(pending)
+            continue
+        _index_node_text(
+            pending.node_text,
+            pending.destination_segments,
+            node_overrides,
+            as_root=True,
+        )
+        _refresh_sibling_overrides(
+            node_overrides,
+            pending.destination_segments,
+            running=running,
+        )
+        if observations is not None:
+            observations.append(
+                USDryRunMigrationObservation(
+                    op_id=pending.op_id,
+                    from_address=pending.from_address,
+                    to_address=pending.to_address,
+                    state="activated",
+                    rule_id=US_DRY_RUN_RENUMBER_PENDING_DESTINATION_ACTIVATED_RULE_ID,
+                )
+            )
+    pending_rekeys[:] = remaining
 
 
 def _refresh_ancestor_overrides(
@@ -3375,6 +3489,8 @@ def _materialize_one(
     node_overrides: NodeOverrides | None = None,
     recoveries: list[USDryRunTargetRecovery] | None = None,
     text_anchor_recoveries: list[USDryRunTextAnchorRecovery] | None = None,
+    pending_rekeys: list[_PendingNodeRekey] | None = None,
+    migration_observations: list[USDryRunMigrationObservation] | None = None,
     rekey_destination: bool = True,
 ) -> tuple[str, str, str] | USDryRunRefusal:
     """Apply one op to a section's before-text -> (materialized, rule_id, disposition).
@@ -3415,6 +3531,11 @@ def _materialize_one(
     bounded look-ahead over later operations. It keeps a live redesignation
     crosswalk only when a later operation explicitly names that destination;
     direct unit callers retain the eager behavior by default.
+
+    ``pending_rekeys`` carries a same-wave source identity when a redesignation
+    lands on an occupied destination. The composition loop supplies this typed
+    carrier across operations; direct callers may omit it when no later operation
+    needs the newly named node.
     """
     action = operation.action
     op_id = operation.op_id
@@ -4350,6 +4471,32 @@ def _materialize_one(
                 and not _subsection_segments_prefix(key, target_index_segments)
                 for key in node_overrides
             )
+            if destination_occupied and pending_rekeys is not None:
+                # The relabelled source is physically present in ``materialized``
+                # but cannot yet be indexed at its destination because the
+                # incumbent destination still owns that address. Carry the
+                # source identity explicitly until a later same-wave renumber
+                # moves the incumbent; do not overwrite either node in the
+                # address-keyed index.
+                pending_rekeys.append(
+                    _PendingNodeRekey(
+                        op_id=op_id,
+                        from_address=str(operation.target),
+                        to_address=str(operation.destination),
+                        destination_segments=destination_segments,
+                        node_text=new_node_text,
+                    )
+                )
+                if migration_observations is not None:
+                    migration_observations.append(
+                        USDryRunMigrationObservation(
+                            op_id=op_id,
+                            from_address=str(operation.target),
+                            to_address=str(operation.destination),
+                            state="pending",
+                            rule_id=US_DRY_RUN_RENUMBER_PENDING_DESTINATION_RULE_ID,
+                        )
+                    )
             # An occupied destination remains indexed under its original source
             # address so a simultaneous mapping's next operation resolves that
             # source sibling rather than the node just relabelled into its slot.
@@ -4368,6 +4515,13 @@ def _materialize_one(
                     node_overrides,
                     destination_segments,
                     running=materialized,
+                )
+            if pending_rekeys is not None:
+                _activate_pending_node_rekeys(
+                    node_overrides,
+                    pending_rekeys,
+                    running=materialized,
+                    observations=migration_observations,
                 )
         return (materialized, "", "")
 
@@ -4418,6 +4572,7 @@ def build_us_dry_run(
     classification_index: Any = None,
     write_receipts_out: list[WriteReceipt] | None = None,
     after_laws_enacted_through: str = "",
+    cross_act_effective_dates: Mapping[tuple[str, str], str] | None = None,
 ) -> USDryRunReport:
     """Build the section-level dry-run report for one (before, after, PL) window.
 
@@ -4507,6 +4662,7 @@ def build_us_dry_run(
     rows: list[USDryRunSectionRow] = []
     refusals: list[USDryRunRefusal] = []
     target_recoveries: list[USDryRunTargetRecovery] = []
+    migration_observations: list[USDryRunMigrationObservation] = []
     text_anchor_recoveries: list[USDryRunTextAnchorRecovery] = []
     claimed_sections: set[str] = set()
 
@@ -4535,10 +4691,26 @@ def build_us_dry_run(
     lowering_sentence_surgery_rule_by_section: dict[str, str] = {}
     lowered_reports: list[tuple[str, str, bytes, USAmendatoryReport]] = []
     for statute_id, blob in plaw_blobs.items():
-        report = lower_plaw_amendatory(
-            blob, statute_id=statute_id, enacted=enacted, proof_title=str(title),
-            classification_index=classification_index,
-        )
+        if cross_act_effective_dates is None:
+            # Keep the minimal monkeypatch/test adapter contract used by older
+            # callers: the new optional temporal witness is only threaded when
+            # the acquisition layer actually supplied one.
+            report = lower_plaw_amendatory(
+                blob,
+                statute_id=statute_id,
+                enacted=enacted,
+                proof_title=str(title),
+                classification_index=classification_index,
+            )
+        else:
+            report = lower_plaw_amendatory(
+                blob,
+                statute_id=statute_id,
+                enacted=enacted,
+                proof_title=str(title),
+                classification_index=classification_index,
+                cross_act_effective_dates=cross_act_effective_dates,
+            )
         report_enacted = report.enacted or statute_id
         lowered_reports.append((report_enacted, statute_id, blob, report))
         # F3 (lowering-time deferral): a whole-section "amended to read as follows"
@@ -4932,6 +5104,7 @@ def build_us_dry_run(
         # occurrences) act on the running node text, each consuming its own
         # occurrence in source order. See _running_node_text / _materialize_one.
         node_overrides: NodeOverrides = {}
+        pending_rekeys: list[_PendingNodeRekey] = []
         # Seed from the before-edition split for accurate first-op addresses; new
         # windows use the synthetic section created by a window-level INSERT.
         if before_section is not None:
@@ -4945,6 +5118,8 @@ def build_us_dry_run(
                 node_overrides=node_overrides,
                 recoveries=target_recoveries,
                 text_anchor_recoveries=text_anchor_recoveries,
+                pending_rekeys=pending_rekeys,
+                migration_observations=migration_observations,
                 rekey_destination=_renumber_destination_used_later(
                     operation,
                     operations[operation_index + 1 :],
@@ -5344,6 +5519,7 @@ def build_us_dry_run(
         sunset_reversions=sunset_reversions,
         sunset_findings=sunset_findings,
         target_recoveries=tuple(target_recoveries),
+        migration_observations=tuple(migration_observations),
         text_anchor_recoveries=tuple(text_anchor_recoveries),
         same_moment_findings=same_moment_findings,
         lowering_deferred_sections=tuple(
@@ -5482,6 +5658,55 @@ class USDryRunWindowError(ValueError):
         self.rule_id = rule_id
 
 
+_PUBLIC_LAW_ID_RE = re.compile(r"^PL\s+(?P<congress>\d+)-(?P<number>\d+)$")
+
+
+def _archive_cross_act_effective_dates(
+    archive: UsArchiveReader,
+    plaw_blobs: Mapping[str, bytes],
+) -> dict[tuple[str, str], str]:
+    """Resolve explicit cross-Act commencement witnesses from the archive.
+
+    The amendatory parser returns a typed Public Law/title dependency. This
+    adapter supplies replay with a date only when the cited Public Law is
+    present and its named title contains one unambiguous title-level effective
+    date. Missing or conflicting witnesses stay unresolved, so the ordinary
+    pending-condition refusal remains visible to the dry-run report.
+    """
+    resolved: dict[tuple[str, str], str] = {}
+    ambiguous: set[tuple[str, str]] = set()
+    cited_blobs: dict[str, bytes | None] = {}
+    for blob in plaw_blobs.values():
+        for statute_id, title_token in extract_cross_act_effective_date_references(blob):
+            key = (statute_id, title_token)
+            if key in ambiguous:
+                continue
+            match = _PUBLIC_LAW_ID_RE.fullmatch(statute_id)
+            if match is None:
+                continue
+            if statute_id not in cited_blobs:
+                cited_blobs[statute_id] = read_plaw_locator(
+                    archive,
+                    plaw_locator(int(match.group("congress")), int(match.group("number"))),
+                )
+            cited_blob = cited_blobs[statute_id]
+            if cited_blob is None:
+                continue
+            effective = extract_public_law_title_effective_date(
+                cited_blob,
+                title_token=title_token,
+            )
+            if not effective:
+                continue
+            prior = resolved.get(key)
+            if prior is not None and prior != effective:
+                ambiguous.add(key)
+                resolved.pop(key, None)
+            elif key not in ambiguous:
+                resolved[key] = effective
+    return resolved
+
+
 def build_us_dry_run_from_archive(
     archive: UsArchiveReader,
     *,
@@ -5542,6 +5767,10 @@ def build_us_dry_run_from_archive(
     # window cutoff (see the ``after_laws_enacted_through`` note in
     # :func:`build_us_dry_run`); absence falls back to the December-31 heuristic.
     currency = extract_usc_edition_currency(after)
+    cross_act_effective_dates = _archive_cross_act_effective_dates(
+        archive,
+        plaw_blobs,
+    )
 
     return build_us_dry_run(
         before_htm=before,
@@ -5554,4 +5783,5 @@ def build_us_dry_run_from_archive(
         prior_edition_htms=prior_edition_htms,
         classification_index=classification_index,
         after_laws_enacted_through=currency.get("laws_enacted_through", ""),
+        cross_act_effective_dates=cross_act_effective_dates,
     )

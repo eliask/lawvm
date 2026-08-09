@@ -24,6 +24,7 @@ from lawvm.us_federal.amendatory import (
     CHAPTER_ANALYSIS_STRIKE_FINDING_RULE_ID,
     CHAPTER_TABLE_INSERT_FINDING_RULE_ID,
     COMPOUND_STRIKE_INSERT_FINDING_RULE_ID,
+    CROSS_ACT_EFFECTIVE_DATE_RESOLUTION_FINDING_RULE_ID,
     CONTEXTUAL_STRIKE_INSERT_UNPARSED_FINDING_RULE_ID,
     RULE_COMPOUND_GROUP_ATOMIC,
     DEFERRED_AMEND_TO_READ_FINDING_RULE_ID,
@@ -35,6 +36,7 @@ from lawvm.us_federal.amendatory import (
     NON_TITLE_TARGET_RULE_ID,
     RULE_ADD_AT_END,
     RULE_ADD_AT_END_NEW_SECTIONS,
+    RULE_CROSS_ACT_EFFECTIVE_DATE_RESOLVED,
     RULE_EXPLICIT_SUBUNIT_SCOPE,
     RULE_FOLLOWING_SECTION_LIST,
     RULE_RELATIVE_SIBLING_TITLE_SCOPE,
@@ -106,6 +108,7 @@ from lawvm.us_federal.amendatory import (
     _payload_opens_new_section,
     _resolve_target,
     _shallow_text,
+    cross_act_effective_date_references,
     lower_plaw_amendatory,
     parse_relative_usc_target,
     parse_usc_target_href,
@@ -1591,6 +1594,50 @@ def test_amend_to_read_without_sunset_language_lowers_immediately():
     instr = report.instructions[0]
     assert instr.operation is not None
     assert instr.operation.action is StructuralAction.REPLACE
+
+
+def test_cross_act_effective_date_requires_and_records_a_cited_title_witness():
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content>This section shall take effect immediately after the effective date '
+        'of the amendments made by title XVIII of Public Law 116-283. '
+        '<ref href="/us/usc/t10/s4121">Section 4121 of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '<quotedText>old</quotedText> and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '<quotedText>new</quotedText>.</content></section>'
+    )
+    source_text = (
+        "This section shall take effect immediately after the effective date of the "
+        "amendments made by title XVIII of Public Law 116-283."
+    )
+    assert cross_act_effective_date_references(source_text) == (
+        ("PL 116-283", "XVIII"),
+    )
+
+    unresolved = lower_plaw_amendatory(
+        _synthetic_plaw(body),
+        proof_title="10",
+    ).instructions[0]
+    assert unresolved.operation is not None
+    assert unresolved.operation.source is not None
+    assert unresolved.operation.source.effective == ""
+    assert unresolved.operation.source.legal_status == PENDING_CONDITION_STATUS
+    assert unresolved.finding is None
+
+    resolved = lower_plaw_amendatory(
+        _synthetic_plaw(body),
+        proof_title="10",
+        cross_act_effective_dates={("PL 116-283", "XVIII"): "2022-01-01"},
+    ).instructions[0]
+    assert resolved.operation is not None
+    assert resolved.operation.source is not None
+    assert resolved.operation.source.effective == "2022-01-01"
+    assert resolved.operation.source.legal_status != PENDING_CONDITION_STATUS
+    assert RULE_CROSS_ACT_EFFECTIVE_DATE_RESOLVED in resolved.operation.provenance_tags
+    assert resolved.finding is not None
+    assert resolved.finding.rule_id == CROSS_ACT_EFFECTIVE_DATE_RESOLUTION_FINDING_RULE_ID
 
 
 def test_range_redesignation_lowers_to_one_renumber_per_member_high_end_first():

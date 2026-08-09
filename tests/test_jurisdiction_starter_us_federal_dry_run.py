@@ -2614,18 +2614,38 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
 
     # Real-corpus heading-placement witnesses from PL 117-81 §716(a)(2) and
     # §215(a): §1110 receives the new subsection at the body start, while §4121 is
-    # seeded from the statutory subchapter-heading payload.  Both must land in
-    # agreement rather than remain generic insert-after residuals.
+    # seeded from the statutory subchapter-heading payload.  Their structure is
+    # source-faithful; the remaining residual is only the publisher's quote-mark
+    # projection, so it is classified oracle_suspect rather than repaired.
     heading_insert_row = {item.section_key: item for item in report.rows}["10:1110"]
-    assert heading_insert_row.row_status == USDryRunRowStatus.AGREE
-    assert heading_insert_row.disposition == ""
+    assert heading_insert_row.row_status == USDryRunRowStatus.RESIDUAL
+    assert heading_insert_row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert heading_insert_row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
     assert "/us/pl/117/81/dA/tVII/stB/s716/a/2" in heading_insert_row.op_id
-    assert heading_insert_row.materialized_text == heading_insert_row.oracle_text
+    assert _norm_editorial(heading_insert_row.materialized_text) == _norm_editorial(
+        heading_insert_row.oracle_text
+    )
+    migration_witnesses = [
+        observation
+        for observation in report.migration_observations
+        if "/us/pl/117/81/dA/tVII/stB/s716/a/1#p0" in observation.op_id
+    ]
+    assert {observation.state for observation in migration_witnesses} == {
+        "pending",
+        "activated",
+    }
     container_insert_row = {item.section_key: item for item in report.rows}["10:4121"]
-    assert container_insert_row.row_status == USDryRunRowStatus.AGREE
-    assert container_insert_row.disposition == ""
+    assert container_insert_row.row_status == USDryRunRowStatus.RESIDUAL
+    assert container_insert_row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert container_insert_row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
     assert "/us/pl/117/81/dA/tII/stB/s215/a" in container_insert_row.op_id
-    assert container_insert_row.materialized_text == container_insert_row.oracle_text
+    assert _norm_editorial(container_insert_row.materialized_text) == _norm_editorial(
+        container_insert_row.oracle_text
+    )
+    assert not any(
+        "/us/pl/117/81/dA/tII/stB/s215/a" in refusal.op_id
+        for refusal in report.refusals
+    )
 
     # PL 117-81 §511 is the real case-normalization witness: the lowerer emits
     # lowercase subparagraph labels (j-m), while the 2020 source tree renders
@@ -4950,6 +4970,8 @@ def test_renumber_chain_preserves_an_occupied_source_destination() -> None:
         _subsection_segments(node.address): node.text
         for node in split_statutory_subsections(section)[0]
     }
+    pending_rekeys = []
+    migration_observations = []
 
     def paragraph_address(label: str) -> LegalAddress:
         return LegalAddress(
@@ -4973,6 +4995,8 @@ def test_renumber_chain_preserves_an_occupied_source_destination() -> None:
         section.statutory_text,
         before_section=section,
         node_overrides=node_overrides,
+        pending_rekeys=pending_rekeys,
+        migration_observations=migration_observations,
     )
     assert not isinstance(outcome, USDryRunRefusal), outcome
     running, signal, disposition = outcome
@@ -4991,6 +5015,8 @@ def test_renumber_chain_preserves_an_occupied_source_destination() -> None:
         running,
         before_section=section,
         node_overrides=node_overrides,
+        pending_rekeys=pending_rekeys,
+        migration_observations=migration_observations,
     )
     assert not isinstance(outcome, USDryRunRefusal), outcome
     running, signal, disposition = outcome
@@ -4998,6 +5024,11 @@ def test_renumber_chain_preserves_an_occupied_source_destination() -> None:
     assert disposition == ""
     assert "(5) original four." in running
     assert "(6) original five." in running
+    assert not pending_rekeys
+    assert [observation.state for observation in migration_observations] == [
+        "pending",
+        "activated",
+    ]
 
 
 def test_index_node_text_indexes_run_in_heads() -> None:

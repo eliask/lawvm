@@ -391,6 +391,22 @@ _US_RULE_SPECS: Dict[str, str] = {
         "or quotedContent payload proof; it remains a strict-rejectable residual "
         "rather than widening into a section or phrase mutation."
     ),
+    "us_amend_normalize_structural_quote_markers": (
+        "A typed heading-anchored payload whose publisher wrapper quotes are placed "
+        "immediately before structural markers has those marker-leading quotes "
+        "normalized before replay; ordinary interior statutory quote marks remain "
+        "source text."
+    ),
+    "us_amendatory_structural_quote_marker_normalized": (
+        "A heading-anchored payload required the named structural-quote normalization "
+        "rule; the source witness and normalized text are retained as a finding "
+        "rather than silently changing the payload."
+    ),
+    "us_amend_target_inherited_from_prior_sibling": (
+        "A 'Such section' amendatory sibling inherits exactly one unique USC target "
+        "from the immediately prior amendatory branch in the same source scope; "
+        "conflicting prior targets remain unresolved."
+    ),
     "us_dry_run_refused_conflicting_whole_section_inserts_same_target": (
         "When two source-owned whole-section INSERT candidates name the same USC "
         "section catchline but carry incompatible typed payloads, the dry-run "
@@ -497,6 +513,20 @@ _US_RULE_SPECS: Dict[str, str] = {
     "us_amendatory_target_unresolved": (
         "A classified amendatory instruction whose target address could not be "
         "resolved to a concrete USC location."
+    ),
+    "us_amendatory_prior_sibling_target_ambiguous": (
+        "A 'Such section' branch had conflicting prior amendatory target witnesses; "
+        "the lowerer preserves the ambiguity and emits no guessed target."
+    ),
+    "us_amend_cross_act_effective_date_resolved": (
+        "A cross-Act commencement condition is carried on the typed operation only "
+        "after the cited Public Law/title has an explicit, unambiguous title-level "
+        "effective-date witness."
+    ),
+    "us_amendatory_cross_act_effective_date_resolved": (
+        "A source instruction's pending cross-Act commencement condition was resolved "
+        "from the cited Public Law/title witness; absent or conflicting witnesses keep "
+        "the operation pending rather than defaulting to enactment."
     ),
     "us_amendatory_target_non_us_code": (
         "An amendatory instruction whose target is not a positive-law US Code title "
@@ -846,6 +876,16 @@ _US_RULE_SPECS: Dict[str, str] = {
         "Refusal: an insert-before payload names a structural sibling already "
         "occupied in the running source tree; the dry-run refuses instead of "
         "silently overwriting that node."
+    ),
+    "us_dry_run_renumber_occupied_destination_pending_crosswalk": (
+        "When a source redesignation maps a node onto an occupied destination, the "
+        "displaced source node is retained as a typed pending migration crosswalk "
+        "instead of being silently dropped from the live index."
+    ),
+    "us_dry_run_renumber_pending_destination_crosswalk_activated": (
+        "A pending redesignation crosswalk activates only after the incumbent "
+        "destination node has itself moved and the source node's running text is "
+        "still present; activation emits a typed migration observation."
     ),
     "us_dry_run_refused_text_op_missing_text_patch": (
         "Refusal: a text op carries no text patch (no match/replacement) — nothing to "
@@ -1207,8 +1247,16 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_chapter_analysis_strike": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_section_number_strike": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_node_before_unit": US_CONFIDENCE_HEURISTIC,
+    "us_amend_normalize_structural_quote_markers": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_structural_quote_marker_normalized": US_CONFIDENCE_HEURISTIC,
+    "us_amend_target_inherited_from_prior_sibling": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_prior_sibling_target_ambiguous": US_CONFIDENCE_CERTAIN,
+    "us_amend_cross_act_effective_date_resolved": US_CONFIDENCE_CERTAIN,
+    "us_amendatory_cross_act_effective_date_resolved": US_CONFIDENCE_CERTAIN,
     "us_dry_run_refused_conflicting_whole_section_inserts_same_target": US_CONFIDENCE_CERTAIN,
     "us_dry_run_refused_insert_destination_occupied": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_renumber_occupied_destination_pending_crosswalk": US_CONFIDENCE_CERTAIN,
+    "us_dry_run_renumber_pending_destination_crosswalk_activated": US_CONFIDENCE_CERTAIN,
     "us_amend_insert_punct_word_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_designation_anchor_insert": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_designation_anchor_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,

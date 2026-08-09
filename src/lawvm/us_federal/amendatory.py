@@ -247,6 +247,17 @@ RULE_INSERT_AFTER_TABLE_OF_SECTIONS = "us_amend_insert_after_table_of_sections"
 # section-text surface, so the typed section target remains the mutation boundary
 # and the payload's leading subsection marker owns the newly created sibling.
 RULE_INSERT_AFTER_SECTION_HEADING = "us_amend_insert_after_section_heading"
+# USLM may serialize a structured quoted subsection with one opening smart quote
+# on every child ``<num>`` marker (``information:“(A)`` / ``. “(B)``).  Those marks
+# are transport wrappers, not enacted quotation characters.  Normalize only this
+# proven structural-marker shape at extraction, before the operation crosses the
+# typed payload waist; replay never rescans raw source text for it.
+RULE_NORMALIZE_STRUCTURAL_QUOTE_MARKERS = (
+    "us_amend_normalize_structural_quote_markers"
+)
+STRUCTURAL_QUOTE_MARKER_NORMALIZATION_FINDING_RULE_ID = (
+    "us_amendatory_structural_quote_marker_normalized"
+)
 # ``inserting after the heading for subchapter III the following new section``
 # uses a typed container anchor while the payload's section catchline owns the
 # created section identity.  Keep this separate from the editorial table-of-
@@ -444,6 +455,16 @@ THROUGH_TAIL_STRIKE_FINDING_RULE_ID = "us_amendatory_through_tail_strike_not_sec
 # instructions. Lowering them as immediate REPLACE ops would corrupt the in-force text
 # for any after-edition before the effective date. The temporal layer owns them.
 DEFERRED_AMEND_TO_READ_FINDING_RULE_ID = "us_amendatory_deferred_amend_to_read"
+# A section may tie its commencement to the effective date of amendments made by
+# a named title of an earlier Public Law.  Resolve that condition only from an
+# explicitly supplied cited-act/title witness; an absent or conflicting witness
+# remains ``PENDING_CONDITION_STATUS``.
+RULE_CROSS_ACT_EFFECTIVE_DATE_RESOLVED = (
+    "us_amend_cross_act_effective_date_resolved"
+)
+CROSS_ACT_EFFECTIVE_DATE_RESOLUTION_FINDING_RULE_ID = (
+    "us_amendatory_cross_act_effective_date_resolved"
+)
 
 # Owned typed findings for families that are detected-but-held-out (not the
 # generic UNLOWERED catch-all). Each names a concrete shape the parser
@@ -585,6 +606,16 @@ TARGET_TITLE_FROM_SECTION_CLASSIFICATION = "us_amend_target_title_from_section_c
 # otherwise has no resolved title; it is never allowed to override an explicit
 # "of title N" reference or an inherited title.
 TARGET_TITLE_FROM_PLAW_METADATA = "us_amend_target_title_from_plaw_metadata"
+# A relative "Such section is further amended" branch may refer to the one
+# explicitly targeted amendatory sibling immediately before it.  This is a source
+# structure recovery, not a broad live-tree lookup: the branch is admitted only
+# when the prior sibling set proves exactly one complete USC address.
+RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING = (
+    "us_amend_target_inherited_from_prior_sibling"
+)
+PRIOR_SIBLING_TARGET_AMBIGUOUS_FINDING_RULE_ID = (
+    "us_amendatory_prior_sibling_target_ambiguous"
+)
 # Scope-conflict guard: when the PLAW preamble names one title but explicit refs in
 # the act name a different title, the metadata fallback is withheld for the whole
 # Public Law to avoid cross-title target hijacking.
@@ -976,6 +1007,122 @@ _EFFECTIVE_UPON_EXPIRATION_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Cross-act commencement condition. This is a bounded, parser-owned citation
+# recognizer: the Public Law/title pair is carried as a typed key and can only
+# resolve through an explicit cited-act effective-date witness supplied by the
+# acquisition layer. The prefix and citation are separate safe predicates; the
+# small bounded join below is the grammar production and avoids overlapping
+# variable-width regex repeats.
+_CROSS_ACT_EFFECTIVE_DATE_PREFIX_RE = compile_classifier_regex(
+    r"immediately\s+after\s+the\s+effective\s+date\s+of\s+the\s+"
+    r"amendments\s+made\s+by\s+title\s+(?P<title>[A-Za-z0-9]+)\s+of\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.cross_act_effective_date_prefix",
+)
+_CROSS_ACT_CITATION_RE = compile_classifier_regex(
+    r"(?:Public\s+Law|Pub\.\s*L\.)\s*(?P<congress>\d+)\s*"
+    r"[\-\u2010\u2011\u2012\u2013\u2014]\s*(?P<number>\d+)"
+    r"(?=[)\s.,;:]|$)",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.cross_act_citation",
+)
+
+
+def _cross_act_effective_date_matches(
+    text: str,
+) -> tuple[tuple[str, str, str], ...]:
+    """Parse one bounded cross-act commencement production at a time."""
+    matches: list[tuple[str, str, str]] = []
+    for prefix in _CROSS_ACT_EFFECTIVE_DATE_PREFIX_RE.finditer(text):
+        citation = _CROSS_ACT_CITATION_RE.search(text, prefix.end(), prefix.end() + 300)
+        if citation is None:
+            continue
+        matches.append(
+            (
+                prefix.group("title"),
+                citation.group("congress"),
+                citation.group("number"),
+            )
+        )
+    return tuple(matches)
+
+
+def cross_act_effective_date_references(text: str) -> tuple[tuple[str, str], ...]:
+    """Return cited ``(Public Law id, title token)`` temporal dependencies.
+
+    This is a source-language parser helper, not replay authority. Callers must
+    prove each returned key with the cited Public Law's own title-level effective
+    date before passing it to :func:`lower_plaw_amendatory`.
+    """
+    seen: set[tuple[str, str]] = set()
+    for title, congress, number in _cross_act_effective_date_matches(text):
+        seen.add(
+            (
+                f"PL {congress}-{number}",
+                title.upper(),
+            )
+        )
+    return tuple(sorted(seen))
+
+
+def extract_cross_act_effective_date_references(data: bytes) -> tuple[tuple[str, str], ...]:
+    """Parse cross-act commencement citations from amendatory source sections.
+
+    Quoted statutory payloads are excluded from the scan, so a phrase inside new
+    law text cannot become a temporal scope for the enclosing amendment.
+    """
+    root = ET.fromstring(data)
+    main = root.find(".//u:main", _NS)
+    if main is None:
+        return ()
+    parent_of: dict[ET.Element, ET.Element | None] = {main: None}
+    for parent in main.iter():
+        for child in parent:
+            parent_of[child] = parent
+    refs: set[tuple[str, str]] = set()
+    for section in main.iter():
+        if _localname(section.tag) != "section":
+            continue
+        if _is_inside_quoted_content(section, parent_of):
+            continue
+        refs.update(cross_act_effective_date_references(_text_of(section)))
+    return tuple(sorted(refs))
+
+
+def extract_public_law_title_effective_date(data: bytes, *, title_token: str) -> str:
+    """Return one explicit title-level effective date from a cited Public Law.
+
+    The witness must be inside the named ``<title>`` and state that the title (or
+    its amendments) ``shall take effect`` on a concrete date. Multiple distinct
+    dates are treated as ambiguous and return ``""`` rather than being ordered by
+    XML position.
+    """
+    root = ET.fromstring(data)
+    wanted = title_token.strip().upper()
+    dates: set[str] = set()
+    for title in root.findall(".//u:title", _NS):
+        num_node = title.find("u:num", _NS)
+        number = (
+            num_node.get("value", "")
+            if num_node is not None
+            else ""
+        ).strip().upper()
+        if not number and num_node is not None:
+            number = "".join(num_node.itertext()).strip().upper()
+        if number != wanted:
+            continue
+        for section in title.iter():
+            if _localname(section.tag) != "section":
+                continue
+            text = _text_of(section)
+            lowered = text.lower()
+            if "this title" not in lowered or "take effect" not in lowered:
+                continue
+            parsed = _parse_effective_date(text, "")
+            if parsed:
+                dates.add(parsed)
+    return next(iter(dates)) if len(dates) == 1 else ""
+
 _LEGAL_PERIOD_NUMBER_WORDS = {
     "a": 1,
     "an": 1,
@@ -1180,7 +1327,32 @@ def _parse_after_enactment_match(m: re.Match[str], enacted: str) -> str:
     return _add_calendar_delta(base_date, n, unit).isoformat()
 
 
-def _parse_effective_date(text: str, enacted: str) -> str:
+def _cross_act_effective_date(
+    text: str,
+    cross_act_effective_dates: Mapping[tuple[str, str], str] | None,
+) -> str:
+    if not cross_act_effective_dates:
+        return ""
+    matches = _cross_act_effective_date_matches(text)
+    if not matches:
+        return ""
+    resolved = tuple(
+        cross_act_effective_dates.get(
+            (f"PL {congress}-{number}", title.upper()), ""
+        )
+        for title, congress, number in matches
+    )
+    if not resolved or any(not value for value in resolved):
+        return ""
+    unique = set(resolved)
+    return next(iter(unique)) if len(unique) == 1 else ""
+
+
+def _parse_effective_date(
+    text: str,
+    enacted: str,
+    cross_act_effective_dates: Mapping[tuple[str, str], str] | None = None,
+) -> str:
     """Return an ISO effective date if ``text`` carries a future-effective prefix.
 
     Recognises "Effective on the date that is N year(s)/month(s)/day(s) after the
@@ -1190,6 +1362,9 @@ def _parse_effective_date(text: str, enacted: str) -> str:
     lowered = text.lower()
     if "effective" not in lowered and "take effect" not in lowered:
         return ""
+    cross_act_date = _cross_act_effective_date(text, cross_act_effective_dates)
+    if cross_act_date:
+        return cross_act_date
     m = _EFFECTIVE_OR_TAKE_EFFECT_AFTER_RE.search(text)
     if m is not None:
         return _parse_after_enactment_match(m, enacted)
@@ -2022,7 +2197,8 @@ _LEADING_SUBUNIT_ANCHOR_RE = re.compile(
 # do not require a leading word boundary because the match is applied to the
 # ancestor's own chapeau text, not arbitrary mid-prose.
 _ANY_SUBUNIT_ANCHOR_RE = re.compile(
-    r"in\s+(?P<kind>subsection|paragraph|subparagraph|clause|subclause)\s+"
+    r"in\s+(?:(?:the\s+)?heading\s+of\s+)?"
+    r"(?P<kind>subsection|paragraph|subparagraph|clause|subclause)\s+"
     r"\((?P<label>[0-9A-Za-z]+)\)"
     r"(?P<more>(?:\s*\([0-9A-Za-z]+\))*)"
     r"\s*(?:,|[—–-])",
@@ -2783,6 +2959,24 @@ def _quoted_content_node(elem: ET.Element) -> IRNode | None:
     return None
 
 
+_STRUCTURAL_QUOTE_MARKER_RE = re.compile(r"“(?=\([0-9A-Za-z]+\))")
+
+
+def _normalize_structural_quote_markers(text: str) -> tuple[str, bool]:
+    """Remove USLM wrapper quotes immediately before typed unit markers.
+
+    A quotedContent block whose children are structural USC units is sometimes
+    flattened as ``...:“(A) ... . “(B) ...``.  The smart quote is an XML transport
+    delimiter repeated at each child boundary; the published statutory surface
+    carries a separating space and the marker itself.  The bounded marker pattern
+    cannot touch ordinary quoted prose (including ``‘MHS GENESIS’``), and the
+    normalized text remains a typed payload witness for the heading-insert family.
+    """
+    normalized = _STRUCTURAL_QUOTE_MARKER_RE.sub(" ", text)
+    normalized = _collapse_ws_strip(normalized)
+    return normalized, normalized != text
+
+
 def _is_heading_body_duplicate_anchor_payload(
     *, target: LegalAddress, match_text: str, payload_text: str
 ) -> bool:
@@ -3511,6 +3705,12 @@ _SENTENCE_STRIKE_RE = re.compile(
 )
 _HEADING_STRIKE_RE = re.compile(
     r"striking\s+(?:the\s+)?(?:section|subsection|paragraph|subparagraph|clause|subclause)\s+(?:heading|(?:designation\s+and\s+)?heading)\b",
+    re.IGNORECASE,
+)
+# Exact source-family prefilter; the typed branch below owns the heading finding,
+# so this predicate never authorizes a body mutation (§1.11).
+_IN_HEADING_STRIKE_RE = re.compile(
+    r"\bin\s+the\s+heading,\s+by\s+striking\b",
     re.IGNORECASE,
 )
 _DESIGNATION_STRIKE_RE = re.compile(
@@ -5707,13 +5907,28 @@ def _lower_instruction(
     inherited_address: LegalAddress | None = None,
     sibling_title_scope: LegalAddress | None = None,
     inherited_via_classification: bool = False,
+    inherited_via_prior_sibling: bool = False,
+    prior_sibling_target_ambiguous: bool = False,
     scope_text: str = "",
     plaw_title_scope: str = "",
     proof_title: str = "11",
     table_redesignate_pairs: tuple[tuple[str, str], ...] = (),
     classification_index: Any = None,
+    cross_act_effective_dates: Mapping[tuple[str, str], str] | None = None,
 ) -> USAmendmentInstruction:
-    effective = _parse_effective_date(effective_text or raw_text, enacted)
+    effective_scope_text = effective_text or raw_text
+    effective = _parse_effective_date(
+        effective_scope_text,
+        enacted,
+        cross_act_effective_dates,
+    )
+    cross_act_effective_date = _cross_act_effective_date(
+        effective_scope_text,
+        cross_act_effective_dates,
+    )
+    has_cross_act_effective_condition = bool(
+        _cross_act_effective_date_matches(effective_scope_text)
+    )
     expires = _parse_sunset_expiry(expires_text or raw_text, enacted)
     # An effective-date scope was recognized (ancestor or sibling) but could not be
     # reduced to a concrete ISO date.  Mark the operation as pending a condition
@@ -5721,7 +5936,7 @@ def _lower_instruction(
     # conditional amendment look immediately in force.
     legal_status = (
         PENDING_CONDITION_STATUS
-        if effective_text and not effective
+        if (effective_text or has_cross_act_effective_condition) and not effective
         else COMMENCED_STATUS
     )
     source = OperationSource(
@@ -5764,20 +5979,33 @@ def _lower_instruction(
 
     # Target gate: never hijack. Unresolved target → unsupported finding.
     if address is None:
+        unresolved_rule = (
+            PRIOR_SIBLING_TARGET_AMBIGUOUS_FINDING_RULE_ID
+            if prior_sibling_target_ambiguous
+            else TARGET_UNRESOLVED_FINDING_RULE_ID
+        )
+        unresolved_message = (
+            "prior amendatory siblings name conflicting USC targets for the source "
+            "'Such section' branch; target selection remains unresolved"
+            if prior_sibling_target_ambiguous
+            else (
+                f"could not resolve amendment target for {family!r} instruction "
+                f"(phrase={target_phrase!r}, href={target_href!r})"
+            )
+        )
         finding = _finding(
-            TARGET_UNRESOLVED_FINDING_RULE_ID,
-            f"could not resolve amendment target for {family!r} instruction "
-            f"(phrase={target_phrase!r}, href={target_href!r})",
+            unresolved_rule,
+            unresolved_message,
         )
         return USAmendmentInstruction(
             instruction_id=instruction_id,
             instruction_status=USInstructionStatus.UNSUPPORTED,
-            witness_rule_id=TARGET_UNRESOLVED_FINDING_RULE_ID,
+            witness_rule_id=unresolved_rule,
             action=family,
             target_phrase=target_phrase,
             target_href=target_href,
             finding=finding,
-            parse_witness=ParseWitness(rule_id=TARGET_UNRESOLVED_FINDING_RULE_ID),
+            parse_witness=ParseWitness(rule_id=unresolved_rule),
             raw_text=raw_text,
         )
 
@@ -5858,6 +6086,10 @@ def _lower_instruction(
             provenance.append(TARGET_TITLE_FROM_PLAW_METADATA)
         if resolution_status == "sibling_title_relative":
             provenance.append(RULE_RELATIVE_SIBLING_TITLE_SCOPE)
+        if inherited_via_prior_sibling:
+            provenance.append(RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING)
+        if cross_act_effective_date:
+            provenance.append(RULE_CROSS_ACT_EFFECTIVE_DATE_RESOLVED)
         return LegalOperation(
             op_id=operation_id or instruction_id,
             sequence=sequence,
@@ -5946,7 +6178,17 @@ def _lower_instruction(
         # phrase swaps, which stay anchored on their match_text.
         structural_target = _strike_insert_unit_target(raw_text, address)
         contextual_match = _CONTEXTUAL_STRIKE_INSERT_RE.search(raw_text)
-        if contextual_match is not None:
+        if _IN_HEADING_STRIKE_RE.search(raw_text) is not None:
+            # ``in the heading, by striking ... and inserting ...`` edits the
+            # section/subsection heading surface, which is outside the statutory
+            # body text owned by this dry-run.  Keep the typed heading finding and
+            # do not emit a body TEXT_PATCH that would be refused after mutating
+            # the running composition accounting.
+            finding = _finding(
+                HEADING_STRIKE_FINDING_RULE_ID,
+                "heading strike not section-representable",
+            )
+        elif contextual_match is not None:
             contextual = _parse_contextual_strike_insert(contextual_match, quoted)
             if contextual is None:
                 finding = _finding(
@@ -6929,6 +7171,20 @@ def _lower_instruction(
             # opens with a subsection marker; never broaden a scoped child target
             # or infer a sibling from a later marker in the payload.
             payload_text = payload_node.text if payload_node is not None else ""
+            normalized_structural_quotes = False
+            if payload_node is not None:
+                normalized_payload_text, normalized_structural_quotes = (
+                    _normalize_structural_quote_markers(payload_text)
+                )
+                if normalized_structural_quotes:
+                    payload_node = IRNode(
+                        kind=payload_node.kind,
+                        label=payload_node.label,
+                        text=normalized_payload_text,
+                        attrs=payload_node.attrs,
+                        children=payload_node.children,
+                    )
+                    payload_text = normalized_payload_text
             payload_label = _leading_payload_label(payload_text)
             proof_ok = (
                 payload_node is not None
@@ -6952,9 +7208,23 @@ def _lower_instruction(
                     payload=payload_node,
                     anchor=address,
                     target=address,
-                    extra_provenance_tags=(RULE_INSERT_AFTER_SECTION_HEADING,),
+                    extra_provenance_tags=(
+                        RULE_INSERT_AFTER_SECTION_HEADING,
+                        *(
+                            (RULE_NORMALIZE_STRUCTURAL_QUOTE_MARKERS,)
+                            if normalized_structural_quotes
+                            else ()
+                        ),
+                    ),
                 )
                 witness_rule_id = RULE_INSERT_AFTER_SECTION_HEADING
+                if normalized_structural_quotes:
+                    finding = _finding(
+                        STRUCTURAL_QUOTE_MARKER_NORMALIZATION_FINDING_RULE_ID,
+                        "nested quotedContent structural markers carried repeated "
+                        "USLM wrapper quotes; normalized them to the typed marker "
+                        "spacing before replay",
+                    )
         elif container_heading_anchor is not None:
             # The container heading is a legal placement anchor, while the
             # payload's single explicit section catchline owns the created node.
@@ -7489,7 +7759,11 @@ def _lower_instruction(
             _is_sunset_language(_temporal_text)
             or (
                 not effective_text
-                and not _parse_effective_date(_temporal_text, enacted)
+                and not _parse_effective_date(
+                    _temporal_text,
+                    enacted,
+                    cross_act_effective_dates,
+                )
             )
         ):
             finding = _finding(
@@ -8020,6 +8294,20 @@ def _lower_instruction(
                 "target title supplied from PLAW short-title preamble "
                 f"({plaw_title_scope}); section had no explicit 'of title N' or sidenote ref",
             )
+        elif cross_act_effective_date and finding is None:
+            finding = _finding(
+                CROSS_ACT_EFFECTIVE_DATE_RESOLUTION_FINDING_RULE_ID,
+                "resolved a cross-Act commencement condition from the cited Public "
+                f"Law/title effective-date witness ({cross_act_effective_date}); "
+                f"scope={effective_scope_text[:400]!r}",
+            )
+        elif inherited_via_prior_sibling and finding is None:
+            finding = _finding(
+                RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING,
+                "target inherited from the unique prior amendatory sibling named by "
+                "the source phrase 'Such section'; strict consumers may reject this "
+                "recovery when the sibling witness is not accepted",
+            )
         status = (
             USInstructionStatus.ACCEPTED
             if on_title_11
@@ -8428,6 +8716,92 @@ def _sibling_title_scopes(section: ET.Element) -> dict[ET.Element, LegalAddress]
             if parse_relative_usc_target(shallow, inherited_title=title) is not None:
                 scopes[member] = scope
     return scopes
+
+
+_SUCH_SECTION_TARGET_RE = compile_classifier_regex(
+    r"\bsuch\s+section\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.such_section_target",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _PriorSiblingTargetResolution:
+    """Typed result for the source ``Such section`` target-recovery lane."""
+
+    target: LegalAddress | None = None
+    candidate_targets: tuple[LegalAddress, ...] = ()
+    ambiguous: bool = False
+
+
+def _prior_sibling_target_resolution(
+    section: ET.Element,
+    unit: ET.Element,
+) -> _PriorSiblingTargetResolution:
+    """Resolve ``Such section`` from a unique prior amendatory sibling.
+
+    The USLM source sometimes puts an explicit USC reference on one top-level
+    amendatory subsection and then opens the next subsection with ``Such section
+    is further amended``.  The latter is a legal reference to the immediately
+    preceding subject, not a license to search the live USC tree.  We therefore
+    collect only the outermost amendatory branches in source order and admit the
+    recovery when every prior explicit branch names exactly one address.  Conflicting
+    prior addresses remain an ambiguity finding; no address is selected by order.
+    """
+    parent_of: dict[ET.Element, ET.Element | None] = {section: None}
+    for parent in section.iter():
+        for child in parent:
+            parent_of[child] = parent
+
+    def _outermost_branch(elem: ET.Element) -> ET.Element | None:
+        branch: ET.Element | None = None
+        current: ET.Element | None = elem
+        while current is not None and current is not section:
+            if _localname(current.tag) in _UNIT_TAGS and _amending_actions(current):
+                branch = current
+            current = parent_of.get(current)
+        return branch
+
+    branch = _outermost_branch(unit)
+    if branch is None:
+        return _PriorSiblingTargetResolution()
+    branch_head = _shallow_text(
+        branch,
+        exclude=_amendatory_unit_children(branch),
+    )
+    if _SUCH_SECTION_TARGET_RE.search(branch_head) is None:
+        return _PriorSiblingTargetResolution()
+
+    branches: list[ET.Element] = []
+    for elem in section.iter():
+        if _localname(elem.tag) not in _UNIT_TAGS or not _amending_actions(elem):
+            continue
+        if _outermost_branch(elem) is elem:
+            branches.append(elem)
+    try:
+        branch_index = branches.index(branch)
+    except ValueError:
+        return _PriorSiblingTargetResolution()
+
+    candidates: list[LegalAddress] = []
+    for prior in branches[:branch_index]:
+        target = _unit_own_target(
+            prior,
+            exclude=_amendatory_unit_children(prior),
+        )
+        if target is not None and target not in candidates:
+            candidates.append(target)
+    if len(candidates) == 1:
+        return _PriorSiblingTargetResolution(
+            target=candidates[0],
+            candidate_targets=tuple(candidates),
+        )
+    if len(candidates) > 1:
+        return _PriorSiblingTargetResolution(
+            candidate_targets=tuple(candidates),
+            ambiguous=True,
+        )
+    return _PriorSiblingTargetResolution()
 
 
 # A unit head "Section X(...) is amended" / "Section X(...) of such title is
@@ -9137,6 +9511,7 @@ def _anchor_instructions(
 def lower_plaw_amendatory(
     data: bytes, *, statute_id: str = "", enacted: str = "", proof_title: str = "11",
     classification_index: Any = None,
+    cross_act_effective_dates: Mapping[tuple[str, str], str] | None = None,
 ) -> USAmendatoryReport:
     """Lower one Public Law's USLM amendatory text into candidate operations."""
     root = ET.fromstring(data)
@@ -9167,6 +9542,7 @@ def lower_plaw_amendatory(
             enacted=enacted,
             proof_title=proof_title,
             classification_index=classification_index,
+            cross_act_effective_dates=cross_act_effective_dates,
         )
     finally:
         _US_AMENDATORY_UNIT_CHILDREN_CACHE_CTX.reset(_unit_children_cache_token)
@@ -9182,6 +9558,7 @@ def _lower_plaw_amendatory_body(
     enacted: str,
     proof_title: str,
     classification_index: Any,
+    cross_act_effective_dates: Mapping[tuple[str, str], str] | None,
 ) -> USAmendatoryReport:
     """Body of :func:`lower_plaw_amendatory`, run with the raw-source context set."""
     title_targets: set[str] = set()
@@ -9405,6 +9782,7 @@ def _lower_plaw_amendatory_body(
                     proof_title=proof_title,
                     table_redesignate_pairs=table_redesignate_pairs,
                     classification_index=classification_index,
+                    cross_act_effective_dates=cross_act_effective_dates,
                 )
                 if fanout_rule:
                     fanned = _stamp_instruction_provenance(fanned, fanout_rule)
@@ -9416,6 +9794,22 @@ def _lower_plaw_amendatory_body(
             continue
         sequence += 1
         effective_inherited_address = inherited_address
+        prior_sibling_resolution = _prior_sibling_target_resolution(section, unit)
+        inherited_via_prior_sibling = False
+        prior_sibling_target_ambiguous = prior_sibling_resolution.ambiguous
+        if effective_inherited_address is None and prior_sibling_resolution.target is not None:
+            recovered_target = prior_sibling_resolution.target
+            # The prior sibling supplies the section identity; a nested branch may
+            # still carry its own typed ``in subsection (b)/(c)`` scope.  Apply the
+            # same source-owned anchor refinement used for ordinary inherited
+            # targets, never a live-tree search or raw payload scan.
+            for anchor_text in (scope_text, raw_text):
+                recovered_target = _refine_with_any_subunit_anchor(
+                    recovered_target,
+                    anchor_text,
+                )
+            effective_inherited_address = recovered_target
+            inherited_via_prior_sibling = True
         sibling_scope_for_instruction: LegalAddress | None = None
         if effective_inherited_address is None and sibling_title_scope is not None:
             sibling_scope_for_instruction = sibling_title_scope
@@ -9435,11 +9829,14 @@ def _lower_plaw_amendatory_body(
             inherited_address=effective_inherited_address,
             sibling_title_scope=sibling_scope_for_instruction,
             inherited_via_classification=inherited_via_classification,
+            inherited_via_prior_sibling=inherited_via_prior_sibling,
+            prior_sibling_target_ambiguous=prior_sibling_target_ambiguous,
             scope_text=scope_text,
             plaw_title_scope=plaw_title_scope,
             proof_title=proof_title,
             table_redesignate_pairs=table_redesignate_pairs,
             classification_index=classification_index,
+            cross_act_effective_dates=cross_act_effective_dates,
         )
         # Whole-title each-place strike re-scope (#220, AIA §20(j) family): the
         # generic resolution above may have latched onto an incidental section
