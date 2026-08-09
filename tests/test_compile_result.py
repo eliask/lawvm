@@ -11,6 +11,7 @@ Run:
 from __future__ import annotations
 
 import pytest
+from dataclasses import replace
 from typing import Any, cast
 
 from types import SimpleNamespace
@@ -152,6 +153,31 @@ def test_legal_operation_and_provision_version_normalize_sequence_inputs() -> No
 def test_strict_profile_rejects_non_boolean_flags() -> None:
     with pytest.raises(ValueError, match="allows_target_guessing"):
         StrictProfile(name="strict", allows_target_guessing=cast(Any, "false"))
+
+
+def test_compile_evidence_carriers_reject_untyped_direct_metadata() -> None:
+    with pytest.raises(TypeError, match="StrictProfile.name.*string"):
+        StrictProfile(name=cast(Any, 1))
+
+    pathology = SourcePathology(code="SOURCE_PATHOLOGY", message="source witness")
+    with pytest.raises(TypeError, match="SourcePathology.code.*string"):
+        replace(pathology, code=cast(Any, 1))
+    with pytest.raises(TypeError, match="SourcePathology.source_statute.*string"):
+        replace(pathology, source_statute=cast(Any, 1))
+
+    witness = CompiledOpScopeWitness(
+        kind="LOWER.EXPLICIT_CHUNK_SCOPE_REQUIRED",
+        source="explicit_chunk",
+        confidence="explicit",
+    )
+    with pytest.raises(TypeError, match="CompiledOpScopeWitness.kind.*string"):
+        replace(witness, kind=cast(Any, 1))
+    with pytest.raises(TypeError, match="CompiledOpScopeWitness.tag.*string"):
+        replace(witness, tag=cast(Any, 1))
+
+    evidence = CompiledOpEvidenceRow(source_statute="2024/1", scope_witness=witness)
+    with pytest.raises(TypeError, match="CompiledOpEvidenceRow.source_statute.*string"):
+        replace(evidence, source_statute=cast(Any, 1))
 
 
 def test_source_completeness_info_rejects_impossible_counts() -> None:

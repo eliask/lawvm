@@ -68,6 +68,20 @@ def _require_bool_field(carrier_name: str, field_name: str, value: bool) -> None
         raise ValueError(f"{carrier_name}.{field_name} must be a bool")
 
 
+def _required_text(carrier_name: str, field_name: str, value: object) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{carrier_name}.{field_name} must be a string")
+    if not value.strip():
+        raise ValueError(f"{carrier_name}.{field_name} is required")
+    return value
+
+
+def _optional_text(carrier_name: str, field_name: str, value: object, *, strip: bool = False) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{carrier_name}.{field_name} must be a string")
+    return value.strip() if strip else value
+
+
 def _require_nonnegative_int(carrier_name: str, field_name: str, value: int) -> None:
     if not isinstance(value, int) or isinstance(value, bool) or value < 0:
         raise ValueError(f"{carrier_name}.{field_name} must be a non-negative int")
@@ -116,8 +130,7 @@ class StrictProfile:
     allows_unreviewed_llm_attestations: bool = False
 
     def __post_init__(self):
-        if not self.name:
-            raise ValueError("StrictProfile.name must be non-empty")
+        object.__setattr__(self, "name", _required_text("StrictProfile", "name", self.name))
         _require_bool_field("StrictProfile", "requires_explicit_effective_date", self.requires_explicit_effective_date)
         _require_bool_field("StrictProfile", "allows_target_guessing", self.allows_target_guessing)
         _require_bool_field("StrictProfile", "allows_omission_expansion", self.allows_omission_expansion)
@@ -186,6 +199,18 @@ class SourcePathology:
     detail: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "code", _required_text("SourcePathology", "code", self.code))
+        object.__setattr__(self, "message", _required_text("SourcePathology", "message", self.message))
+        object.__setattr__(
+            self,
+            "source_statute",
+            _optional_text("SourcePathology", "source_statute", self.source_statute),
+        )
+        object.__setattr__(
+            self,
+            "target_label",
+            _optional_text("SourcePathology", "target_label", self.target_label),
+        )
         object.__setattr__(self, "detail", freeze_mapping(self.detail))
         if not self.target_unit_kind:
             if any(
@@ -375,12 +400,14 @@ class CompiledOpScopeWitness:
     used_legacy_tag_fallback: bool = False
 
     def __post_init__(self) -> None:
-        if not self.kind:
-            raise ValueError("CompiledOpScopeWitness.kind must be non-empty")
-        if not self.source:
-            raise ValueError("CompiledOpScopeWitness.source must be non-empty")
-        if not self.confidence:
-            raise ValueError("CompiledOpScopeWitness.confidence must be non-empty")
+        object.__setattr__(self, "kind", _required_text("CompiledOpScopeWitness", "kind", self.kind))
+        object.__setattr__(self, "source", _required_text("CompiledOpScopeWitness", "source", self.source))
+        object.__setattr__(
+            self,
+            "confidence",
+            _required_text("CompiledOpScopeWitness", "confidence", self.confidence),
+        )
+        object.__setattr__(self, "tag", _optional_text("CompiledOpScopeWitness", "tag", self.tag))
         _require_bool_field(
             "CompiledOpScopeWitness",
             "used_legacy_tag_fallback",
@@ -397,7 +424,11 @@ class CompiledOpEvidenceRow:
     scope_witness: CompiledOpScopeWitness | None = None
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "source_statute", str(self.source_statute or "").strip())
+        object.__setattr__(
+            self,
+            "source_statute",
+            _optional_text("CompiledOpEvidenceRow", "source_statute", self.source_statute, strip=True),
+        )
         if not isinstance(self.provenance_tags, CompiledOpProvenanceTags):
             raise ValueError("CompiledOpEvidenceRow.provenance_tags must be CompiledOpProvenanceTags")
         if self.scope_witness is not None and not isinstance(self.scope_witness, CompiledOpScopeWitness):
