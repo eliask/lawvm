@@ -13,6 +13,7 @@ from typing import Any, Mapping
 
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.provenance_graph import SourceRef
+from lawvm.core.projection_rows import require_mapping_string
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,10 +100,30 @@ def source_locator_from_legacy_manual_locator(
 ) -> SourceLocator:
     """Project a legacy manual-claims source locator into the shared shape."""
 
-    statute_id = str(legacy.get("statute_id") or "")
-    proposal_id = str(legacy.get("he_id") or "")
-    artifact_kind = str(legacy.get("artifact_kind") or "")
-    version_id = str(legacy.get("version_id") or "")
+    statute_id = require_mapping_string(
+        legacy.get("statute_id"),
+        owner="SourceLocator",
+        field_name="statute_id",
+        required=False,
+    )
+    proposal_id = require_mapping_string(
+        legacy.get("he_id"),
+        owner="SourceLocator",
+        field_name="proposal_id",
+        required=False,
+    )
+    artifact_kind = require_mapping_string(
+        legacy.get("artifact_kind"),
+        owner="SourceLocator",
+        field_name="artifact_kind",
+        required=False,
+    )
+    version_id = require_mapping_string(
+        legacy.get("version_id"),
+        owner="SourceLocator",
+        field_name="version_id",
+        required=False,
+    )
     source_id = _source_id(
         artifact_kind=artifact_kind,
         statute_id=statute_id,
