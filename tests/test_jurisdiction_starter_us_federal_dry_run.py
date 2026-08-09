@@ -4191,6 +4191,67 @@ def test_real_title10_2434_bare_section_repeal_materializes_absence() -> None:
 
 
 @pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 10),
+    reason="canonical USC 2014/2016 Title 10 editions not present in the archive",
+)
+def test_real_title10_2674_subsection_repeal_does_not_delete_section() -> None:
+    """PL 114-328 §2829E(a)(4) repeals only §2674(g), not §2674 itself."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2014, after_year=2016
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators=locators,
+        )
+        plaw = read_plaw(archive, 114, 328)
+    finally:
+        archive.close()
+
+    assert plaw is not None
+    lowered = lower_plaw_amendatory(
+        plaw,
+        statute_id="PL 114-328",
+        enacted="2016-12-23",
+        proof_title="10",
+    )
+    repeal = next(
+        item
+        for item in lowered.instructions
+        if item.instruction_id.endswith("/s2829E/a/4")
+    )
+    expected = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2674"),
+            ("subsection", "g"),
+        )
+    )
+    assert repeal.target_address == expected
+    assert repeal.operation is not None
+    assert repeal.operation.target == expected
+    assert repeal.operation.action is StructuralAction.REPEAL
+    row = {item.section_key: item for item in report.rows}["10:2674"]
+    assert row.materialized_text
+    assert "Pentagon Reservation" in row.materialized_text
+    assert "(g) For purposes of subsections" not in row.materialized_text
+    assert "/us/pl/114/328/dB/tXXVIII/stC/s2829E/a/4" in row.op_id
+    assert not any(
+        "/us/pl/114/328/dB/tXXVIII/stC/s2829E/a/4" in refusal.op_id
+        for refusal in report.refusals
+    )
+
+
+@pytest.mark.skipif(
     not _usc_editions_present((2012, 2014), 10),
     reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
 )

@@ -2346,6 +2346,9 @@ _EXPLICIT_SCOPE_REDESIGNATION_SUFFIX_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.explicit_scope_redesignation_suffix",
 )
+# Terminal action owned by the singular explicit-scope grammar.  Hoist this
+# reused recognizer so large Public Laws do not compile it once per instruction.
+_EXPLICIT_SCOPE_ACTION_RE = re.compile(r"\s+is\s+(?:amended|repealed)\b")
 _HEADING_FOR_SCOPE_PREFIX_RE = re.compile(
     r"(?:^|[—–-]\s*)(?:the\s+)?heading\s+for\s+",
     re.IGNORECASE,
@@ -2384,10 +2387,17 @@ def _parse_explicit_subunit_scope(raw_text: str) -> _ExplicitSubunitScope | None
             return None
         normalized = normalized[close + 1 :].lstrip()
     lower = normalized.casefold()
-    marker = lower.find(" is amended")
-    if marker <= 0:
+    # A singular structural scope owns the child for every action family whose
+    # target is expressed as ``<unit> ... is <action>``.  Repeals are especially
+    # important here: ``Subsection (g) of such section is repealed`` must not
+    # inherit the enclosing section and let replay escalate a child repeal into
+    # whole-section deletion.  Keep the verb set narrow and typed; arbitrary
+    # historical prose (for example ``as amended by``) remains outside this
+    # scope grammar and is therefore not allowed to refine the target.
+    marker_match = _EXPLICIT_SCOPE_ACTION_RE.search(lower)
+    if marker_match is None:
         return None
-    chain = normalized[:marker].strip()
+    chain = normalized[: marker_match.start()].strip()
     # Converter-flattened units may prepend a local catchline before the
     # operative scope (``Modifications ... .—Subsection (e) ...``).  Admit only
     # the typed structural noun immediately after a dash; arbitrary prose is

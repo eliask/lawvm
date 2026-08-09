@@ -1214,6 +1214,43 @@ def test_explicit_singular_subunit_scope_accepts_named_parent_section() -> None:
     assert RULE_EXPLICIT_SUBUNIT_SCOPE in instr.operation.provenance_tags
 
 
+def test_explicit_subunit_scope_preserves_inherited_subsection_repeal() -> None:
+    # A relative child repeal must refine the inherited section target.  The
+    # source form ``Subsection (g) of such section is repealed`` is not an
+    # amendment-to-read chapeau, but it still owns a typed subsection target;
+    # inheriting only the section would let replay escalate the repeal and erase
+    # every sibling in the section.
+    body = (
+        '<section identifier="/us/pl/114/900/dA/tXXVIII/stC/s2829E">'
+        '<num value="2829E">SEC. 2829E. </num>'
+        '<subsection identifier="/us/pl/114/900/dA/tXXVIII/stC/s2829E/a" '
+        'role="instruction"><num value="a">(a) </num>'
+        '<chapeau><ref href="/us/usc/t10/s2674">Section 2674 of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended'
+        '</amendingAction>—</chapeau>'
+        '<paragraph identifier="/us/pl/114/900/dA/tXXVIII/stC/s2829E/a/4">'
+        '<num value="4">(4) </num><content>Subsection (g) of such section '
+        '<amendingAction type="repeal">is repealed</amendingAction>.</content>'
+        '</paragraph></subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instruction = next(
+        item for item in report.instructions if item.instruction_id.endswith("/a/4")
+    )
+    expected = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2674"),
+            ("subsection", "g"),
+        )
+    )
+    assert instruction.target_address == expected
+    assert instruction.operation is not None
+    assert instruction.operation.action is StructuralAction.REPEAL
+    assert instruction.operation.target == expected
+    assert RULE_EXPLICIT_SUBUNIT_SCOPE in instruction.operation.provenance_tags
+
+
 def test_flat_section_catchline_does_not_hide_explicit_subunit_scope() -> None:
     # Flat USLM sections carry ``SEC. N. heading.`` before the operative content.
     # The content still names a singular child, so target refinement must consume
