@@ -36,6 +36,9 @@ warnings.filterwarnings("ignore", message=".*duplicate.*label.*")
 
 SECTION_DIFF_FAILED_RULE_ID = "tool_export_projection_section_diff_failed"
 PROJECTION_WORKER_FAILED_RULE_ID = "tool_export_projection_worker_failed"
+PROJECTION_FINDING_EMISSION_FAILED_RULE_ID = (
+    "tool_export_projection_finding_emission_failed"
+)
 
 
 def _projection_failure_result(
@@ -152,6 +155,51 @@ def _section_diff_failed_finding(statute_id: str, exc: Exception) -> Dict[str, A
         "section_diff_status": "section_diff_failed",
         "error_type": type(exc).__name__,
     }
+
+
+def _projection_finding_emission_failed_finding(
+    statute_id: str,
+    exc: Exception,
+) -> Dict[str, Any]:
+    """Keep a section-finding emission failure visible in the evidence lane."""
+    return {
+        "statute_id": statute_id,
+        "claim_kind": PROJECTION_FINDING_EMISSION_FAILED_RULE_ID,
+        "claim_rule": "EXPORT.FINDING_EMISSION_FAILED",
+        "section_key": "",
+        "severity": "warning",
+        "detail": str(exc)[:400],
+        "rule_id": PROJECTION_FINDING_EMISSION_FAILED_RULE_ID,
+        "phase": "projection",
+        "blocking": False,
+        "strict_disposition": "record",
+        "quirks_disposition": QuirksDisposition.RECORD,
+        "error_type": type(exc).__name__,
+    }
+
+
+def _emit_section_diff_findings(
+    statute_id: str,
+    section_rows: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """Derive lightweight section findings from already-projected rows."""
+    findings: List[Dict[str, Any]] = []
+    for sec_row in section_rows:
+        diff_kind = sec_row.get("diff_kind", "")
+        if diff_kind in ("identical", "missing", "unknown"):
+            continue
+        # Each non-identical section is a finding.
+        findings.append(
+            {
+                "statute_id": statute_id,
+                "claim_kind": f"section_diff.{diff_kind}",
+                "claim_rule": "EXPORT.SECTION_DIFF",
+                "section_key": sec_row.get("section_key", ""),
+                "severity": "info" if diff_kind == "editorial_only" else "warning",
+                "detail": f"similarity={sec_row.get('similarity', -1)}",
+            }
+        )
+    return findings
 
 
 # ---------------------------------------------------------------------------
@@ -342,23 +390,15 @@ def _project_one_statute(
     # Full evidence bundles are expensive; extract section-level findings
     # from the semantic support structures we already computed above.
     try:
-        for sec_row in result["sections"]:
-            diff_kind = sec_row.get("diff_kind", "")
-            if diff_kind in ("identical", "missing", "unknown"):
-                continue
-            # Each non-identical section is a finding
-            result["findings"].append({
-                "statute_id": statute_id,
-                "claim_kind": f"section_diff.{diff_kind}",
-                "claim_rule": "EXPORT.SECTION_DIFF",
-                "section_key": sec_row.get("section_key", ""),
-                "severity": "info" if diff_kind == "editorial_only" else "warning",
-                "detail": f"similarity={sec_row.get('similarity', -1)}",
-            })
+        result["findings"].extend(
+            _emit_section_diff_findings(statute_id, result["sections"])
+        )
     except (NameError, TypeError, AttributeError):
         raise
-    except Exception:
-        pass
+    except Exception as exc:
+        result["findings"].append(
+            _projection_finding_emission_failed_finding(statute_id, exc)
+        )
 
     # --- Statute row ---
     result["statute"].append({
