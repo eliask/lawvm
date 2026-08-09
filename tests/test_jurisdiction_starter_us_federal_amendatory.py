@@ -85,6 +85,7 @@ from lawvm.us_federal.amendatory import (
     RULE_STRIKE_INSERT_END_PUNCT,
     RULE_STRIKE_INSERT_PUNCT_WORD,
     RULE_STRIKE_PUNCT_AFTER_DASH,
+    RULE_STRIKE_PUNCT_AFTER_QUOTED,
     RULE_STRIKE_PUNCT_WORD_ANCHOR,
     STRIKE_PUNCT_WORD_ANCHOR_COMPOUND_FINDING_RULE_ID,
     RULE_STRIKE_INSERT_TAIL,
@@ -161,6 +162,13 @@ def _synthetic_plaw(section_body: str) -> bytes:
         "<approvedDate>2020-01-01</approvedDate></meta>"
         f"<main>{section_body}</main></lawDoc>"
     ).encode("utf-8")
+
+
+def _canonical_archive_available() -> bool:
+    root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
+    if not root:
+        return False
+    return (Path(root) / "data" / "us_federal.farchive").exists()
 
 
 from lawvm.us_federal.effect_candidates import scan_title_effect_candidates
@@ -1013,6 +1021,42 @@ def test_explicit_singular_subunit_scope_accepts_compact_parent_chain() -> None:
     assert instr.target_address == expected
     assert instr.operation is not None
     assert instr.operation.target == expected
+    assert RULE_EXPLICIT_SUBUNIT_SCOPE in instr.operation.provenance_tags
+
+
+def test_explicit_singular_subunit_scope_accepts_compact_child_chain_of_such_section():
+    # A sibling amendatory chapeau may say ``Subsection (e)(2) of such section``
+    # rather than spelling the paragraph as a separate ``of`` phrase.  The
+    # compact suffix is still a typed subsection/paragraph descent and must not
+    # widen the nested strike/insert to the whole section.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<subsection identifier="/us/pl/116/900/s1/a" role="instruction">'
+        '<num value="a">(a) </num><content>'
+        '<ref href="/us/usc/t10/s407">Section 407 of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction>—</content>'
+        "</subsection>"
+        '<subsection identifier="/us/pl/116/900/s1/b" role="instruction">'
+        '<num value="b">(b) </num><chapeau>Subsection (e)(2) of such section '
+        '<amendingAction type="amend">is amended</amendingAction>—</chapeau>'
+        '<paragraph identifier="/us/pl/116/900/s1/b/1"><num value="1">(1) </num>'
+        '<content>by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>and includes</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>small arms</quotedText>”.</content></paragraph>'
+        "</subsection></section>"
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instr = next(item for item in report.instructions if item.instruction_id.endswith("/b/1"))
+    assert instr.target_address == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "407"),
+            ("subsection", "e"),
+            ("paragraph", "2"),
+        )
+    )
+    assert instr.operation is not None
     assert RULE_EXPLICIT_SUBUNIT_SCOPE in instr.operation.provenance_tags
 
 
@@ -3265,6 +3309,92 @@ def test_quoted_strike_at_end_lowers_to_last_occurrence_delete():
     assert patch.selector.match_text == "and"
     assert patch.selector.occurrence == -1
     assert patch.selector.occurrence_mode == "Last"
+
+
+def test_strike_punctuation_after_quoted_anchor_preserves_anchor():
+    # PL 113-291 §1071(f)(5) / 10 U.S.C. §407(a)(3)(A): the source strikes the
+    # comma after ``as applicable``.  The quoted phrase is the anchor, not the
+    # deleted operand; a generic quoted strike would erase the phrase itself.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t10/s407/a/3/A">Section 407(a)(3)(A) of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> the comma after '
+        '“<quotedText>as applicable</quotedText>”.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10"))
+    assert instr.action == "strike_punct_after_quoted"
+    assert instr.witness_rule_id == RULE_STRIKE_PUNCT_AFTER_QUOTED
+    op = instr.operation
+    assert op is not None
+    patch = op.text_patch
+    assert patch is not None
+    assert patch.selector.match_text == "as applicable,"
+    assert patch.replacement == "as applicable"
+
+    section = synthetic_usc_section(
+        title=10,
+        section="407",
+        text="(a) (3) (A) The phrase as applicable, (unless otherwise provided).",
+    )
+    outcome = _materialize_one(op, section.statutory_text, before_section=section)
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert "as applicable (unless" in materialized
+    assert "as applicable, (unless" not in materialized
+
+
+def test_strike_punctuation_after_quoted_requires_the_punctuation_relation():
+    # Negative: an ordinary quoted phrase strike remains in the existing strike
+    # family; the punctuation-after-quoted recognizer must not widen to it.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t11/s547/b">Section 547(b) of title 11, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>as applicable</quotedText>”.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body)))
+    assert instr.witness_rule_id != RULE_STRIKE_PUNCT_AFTER_QUOTED
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl113_291_section407_punctuation_after_quoted_lowers_precisely():
+    # Real-corpus witness: PL 113-291 §1071(f)(5) / 10 U.S.C. §407(a)(3)(A)
+    # strikes the comma after ``as applicable``.  The typed patch must preserve
+    # the anchor phrase while removing only its following punctuation.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 113, 291)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 113-291",
+        enacted="2014-12-19",
+        proof_title="10",
+    )
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s1071/f/5")
+    )
+    assert instr.witness_rule_id == RULE_STRIKE_PUNCT_AFTER_QUOTED
+    assert instr.operation is not None
+    patch = instr.operation.text_patch
+    assert patch is not None
+    assert patch.selector.match_text == "as applicable,"
+    assert patch.replacement == "as applicable"
 
 
 def test_end_punct_strike_insert_with_the_following_connector():
@@ -5778,13 +5908,6 @@ def test_sibling_anchors_do_not_leak_into_ancestor_target_resolution():
 # ---------------------------------------------------------------------------
 # Real positive-title recovery over the canonical archive (archive-gated, no network)
 # ---------------------------------------------------------------------------
-
-
-def _canonical_archive_available() -> bool:
-    root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
-    if not root:
-        return False
-    return (Path(root) / "data" / "us_federal.farchive").exists()
 
 
 @pytest.mark.skipif(

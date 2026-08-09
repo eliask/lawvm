@@ -330,6 +330,9 @@ RULE_STRIKE_DUPLICATE_PUNCT = "us_amend_strike_duplicate_punctuation"
 # is a precise text anchor, so the lowerer replaces ``—.`` with ``—`` in the
 # resolved target node.
 RULE_STRIKE_PUNCT_AFTER_DASH = "us_amend_strike_punct_after_dash"
+# "striking the comma after 'X'" — the struck punctuation is described relative
+# to a typed quoted anchor, so the patch matches ``X,`` and preserves ``X``.
+RULE_STRIKE_PUNCT_AFTER_QUOTED = "us_amend_strike_punct_after_quoted"
 # "striking the colon after 'X' and inserting a period" — the struck punctuation
 # is described as a word relative to a quoted anchor, rather than as a quoted old
 # operand or a terminal-position anchor.  The typed patch matches ``X:`` and
@@ -616,6 +619,12 @@ STRIKE_DUPLICATE_PUNCT_UNRECOGNIZED_FINDING_RULE_ID = (
 # as a typed residual rather than emitting a guessed punctuation patch.
 STRIKE_PUNCT_AFTER_DASH_UNRECOGNIZED_FINDING_RULE_ID = (
     "us_amendatory_strike_punct_after_dash_unrecognized"
+)
+# A punctuation-after-quoted classifier reached lowering but did not yield a
+# complete typed anchor/operand pair; keep the source clause as a distinct
+# residual rather than deleting the quoted anchor itself.
+STRIKE_PUNCT_AFTER_QUOTED_UNRECOGNIZED_FINDING_RULE_ID = (
+    "us_amendatory_strike_punct_after_quoted_unrecognized"
 )
 # A structural strike carried an ordinal tiebreaker (``the first paragraph
 # (1)``).  The labelled node can be lowered, but LegalAddress cannot encode the
@@ -2412,25 +2421,35 @@ def _parse_explicit_subunit_scope(raw_text: str) -> _ExplicitSubunitScope | None
     parts = tuple(parts_list)
     if not parts or len(parts) > len(_USC_LEVELS):
         return None
-    pieces_list: list[tuple[str, str]] = []
+    # A source may compact a child chain into one noun phrase, for example
+    # ``Subsection (e)(2) of such section``.  The first label is typed by the
+    # named noun; subsequent labels descend from that frontier.  Keep each
+    # phrase's internal order, then reverse only the ``of``-separated phrases
+    # (``Paragraph (5) of subsection (a)`` is written deepest-to-shallowest).
+    part_segments: list[tuple[tuple[str, str], ...]] = []
     for part in parts:
         fields = part.split()
         if len(fields) != 2:
             return None
         kind = fields[0].casefold()
         label_token = fields[1]
-        if (
-            kind not in _EXPLICIT_SUBUNIT_KINDS
-            or len(label_token) < 3
-            or label_token[0] != "("
-            or label_token[-1] != ")"
-            or not label_token[1:-1].isalnum()
-        ):
+        if kind not in _EXPLICIT_SUBUNIT_KINDS:
             return None
-        pieces_list.append((kind, label_token[1:-1]))
-    pieces = tuple(pieces_list)
+        labels = _SEGMENT_RE.findall(label_token)
+        if not labels or "".join(f"({label})" for label in labels) != label_token:
+            return None
+        head_level = _USC_LEVELS.index(kind)
+        part_segments.append(
+            (
+                (kind, labels[0]),
+                *tuple(_type_usc_segment_chain(labels[1:], start_frontier=head_level)),
+            )
+        )
 
-    ordered = (*compact_parent_segments, *tuple(reversed(pieces)))
+    ordered = (
+        *compact_parent_segments,
+        *tuple(segment for group in reversed(part_segments) for segment in group),
+    )
     levels = tuple(_USC_LEVELS.index(kind) for kind, _ in ordered)
     if any(
         previous >= current
@@ -3693,6 +3712,8 @@ def _classify_action(actions: list[str], raw_text: str) -> str:
             return "strike_duplicate_punct"
         if _strike_punct_after_dash_match(raw_text) is not None:
             return "strike_punct_after_dash"
+        if _strike_punct_after_quoted_match(raw_text) is not None:
+            return "strike_punct_after_quoted"
         return "strike"
     # Past-tense ``redesignated`` is historical context (for example, "as so
     # transferred and redesignated, is amended to read ..."), not an operative
@@ -4162,6 +4183,44 @@ _STRIKE_PUNCT_AFTER_DASH_RE = compile_classifier_regex(
 def _strike_punct_after_dash_match(raw_text: str) -> re.Match[str] | None:
     """Recognize a complete period-after-dash strike, or return ``None``."""
     match = _STRIKE_PUNCT_AFTER_DASH_RE.search(raw_text)
+    if match is None:
+        return None
+    suffix = raw_text[match.end() :].strip()
+    if suffix not in {
+        "",
+        ".",
+        ",",
+        ";",
+        "and",
+        "and.",
+        "and,",
+        "and;",
+        ". and",
+        ", and",
+        "; and",
+    }:
+        return None
+    return match
+
+
+# A pure strike of punctuation immediately after a quoted anchor:
+# ``striking the comma after “as applicable”``.  The quoted text is the
+# preserved anchor, not the struck operand; the lowerer therefore owns the
+# combined ``anchor + punctuation`` selector.  Keep the capture bounded and
+# require the source ``striking`` literal so this remains a classifier prefilter
+# rather than a raw-text authorization (§1.11).
+_STRIKE_PUNCT_AFTER_QUOTED_RE = compile_classifier_regex(
+    r"\bstriking\s{1,20}(?:the )?"
+    r"(?P<old_punct>comma|semicolon|period|colon)\s{1,20}after\s{1,20}"
+    r"[\"\u201c\u201d'](?P<anchor>[^\"\u201c\u201d']{1,400})[\"\u201c\u201d']",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.strike_punct_after_quoted",
+)
+
+
+def _strike_punct_after_quoted_match(raw_text: str) -> re.Match[str] | None:
+    """Recognize a complete punctuation-after-quoted strike, or return ``None``."""
+    match = _STRIKE_PUNCT_AFTER_QUOTED_RE.search(raw_text)
     if match is None:
         return None
     suffix = raw_text[match.end() :].strip()
@@ -6687,6 +6746,13 @@ def _lower_instruction(
         instruction_id=instruction_id,
         statute_id=statute_id,
     )
+    if address is not None and scope_text:
+        # A nested leaf may inherit the enclosing section from a sibling/ref
+        # lane while the intermediate chapeau owns the child scope (for example,
+        # ``Subsection (e)(2) of such section is amended—``).  The scope carrier
+        # is typed source structure; apply only its proven singular chain and
+        # never broaden or overwrite a conflicting same-level target.
+        address, _ = _refine_with_explicit_subunit_scope(address, scope_text)
     raw_scope_prefix = (
         re.split(r'["“]', target_scope_text, maxsplit=1)[0]
         if target_scope_text
@@ -7759,6 +7825,36 @@ def _lower_instruction(
                 target=_text_strike_target,
             )
             witness_rule_id = RULE_STRIKE_PUNCT_AFTER_DASH
+    elif family == "strike_punct_after_quoted":
+        match = _strike_punct_after_quoted_match(raw_text)
+        if match is None:
+            finding = _finding(
+                STRIKE_PUNCT_AFTER_QUOTED_UNRECOGNIZED_FINDING_RULE_ID,
+                "punctuation-after-quoted strike classifier matched but its typed "
+                "recognizer did not capture a complete anchor and punctuation "
+                "operand",
+            )
+        else:
+            old_char = _punctuation_word_to_char(match.group("old_punct"))
+            anchor = match.group("anchor")
+            if old_char is None or not anchor:
+                finding = _finding(
+                    STRIKE_PUNCT_AFTER_QUOTED_UNRECOGNIZED_FINDING_RULE_ID,
+                    "punctuation-after-quoted strike carried an unmapped punctuation "
+                    "operand or empty quoted anchor",
+                )
+            else:
+                op = _make_op(
+                    StructuralAction.TEXT_PATCH,
+                    rule_id=RULE_STRIKE_PUNCT_AFTER_QUOTED,
+                    text_patch=TextPatchSpec(
+                        kind=TextPatchKindEnum.REPLACE,
+                        selector=_text_selector(anchor + old_char),
+                        replacement=anchor,
+                    ),
+                    target=_text_strike_target,
+                )
+                witness_rule_id = RULE_STRIKE_PUNCT_AFTER_QUOTED
     elif family == "strike":
         # Tail / through-tail strikes name a quoted anchor but DELETE MORE than that
         # exact literal (everything after, or a bounded span). The BOUNDED "through"

@@ -3416,6 +3416,64 @@ def test_real_title10_2695_sentence_replacement_stays_missing_source() -> None:
     not _usc_editions_present((2012, 2014), 10),
     reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
 )
+def test_real_title10_407_nested_scope_and_punctuation_strike_replay() -> None:
+    """PL 113-291 §1041/§1071 stays inside §407's named child nodes."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+        pl113291 = read_plaw(archive, 113, 291)
+    finally:
+        archive.close()
+
+    assert pl113291 is not None
+    lowered = lower_plaw_amendatory(
+        pl113291,
+        statute_id="PL 113-291",
+        enacted="2014-12-19",
+        proof_title="10",
+    )
+    nested = next(
+        item for item in lowered.instructions if item.instruction_id.endswith("/s1041/b/1")
+    )
+    expected_target = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "407"),
+            ("subsection", "e"),
+            ("paragraph", "2"),
+        )
+    )
+    assert nested.target_address == expected_target
+    assert nested.operation is not None
+    assert nested.operation.target == expected_target
+    assert RULE_EXPLICIT_SUBUNIT_SCOPE in nested.operation.provenance_tags
+
+    row = {item.section_key: item for item in report.rows}["10:407"]
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "small arms, and light weapons, including man-portable air-defense systems" in row.materialized_text
+    assert "as applicable, (unless" not in row.materialized_text
+    assert "as applicable (unless" in row.materialized_text
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
 def test_real_title10_5942_nested_marker_spacing_is_oracle_suspect() -> None:
     """PL 113-291 §507's marker insertion is an OLRC spacing projection."""
     from lawvm.us_federal.bench import derive_window_law_locators
