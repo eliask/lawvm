@@ -155,6 +155,16 @@ _US_RULE_SPECS: Dict[str, str] = {
         "inclusive bounded span and replaces it with that typed payload; missing bounds "
         "remain a residual rather than widening to an open-ended delete."
     ),
+    "us_amend_strike_insert_through_structural_end": (
+        "A bounded strike-and-insert whose right edge is the typed end of a named "
+        "structural child deletes only through that child boundary and carries the "
+        "replacement as a typed payload; an absent or ambiguous child remains held out."
+    ),
+    "us_amend_strike_redesignate_compound": (
+        "A compound strike-and-redesignate instruction lowers the independently "
+        "parsed strike members before the paired redesignations, preserving source "
+        "order and retaining a typed finding when either family is not safely lowerable."
+    ),
     "us_amend_insert_after_quoted_content": (
         "An insert-after phrase with one extracted quotedText anchor and a quotedContent "
         "replacement lowers to a bounded TEXT_PATCH only when the surface anchor "
@@ -1388,6 +1398,8 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_insert_tail": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_through_tail": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_through_tail_payload": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_through_structural_end": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_redesignate_compound": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_quoted_content": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_before_quoted_content": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike": US_CONFIDENCE_HEURISTIC,
