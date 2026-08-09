@@ -38,6 +38,7 @@ from lawvm.uk_legislation.replay_target_gaps import (
     uk_source_anchored_order_observation,
     uk_subparagraph_order_shape_gap,
 )
+from lawvm.uk_legislation.replay_target_lookup import _uk_node_in_target_root
 
 
 class _InvariantTargetRoot(NamedTuple):
@@ -211,9 +212,13 @@ class UKReplayInvariantDiagnosticsMixin:
                 target_eid,
                 allow_sequence_match=False,
             )
-            if node is not None and not replay._eid_candidate_matches_target_leaf(
-                node,
-                address,
+            # EIDs are a forest-wide index, while invariant diagnostics must
+            # stay inside the operation's typed compartment.  A duplicate EID
+            # in body/supplements is therefore not a valid fast-path binding
+            # merely because its kind/label matches the parent address.
+            if node is not None and (
+                not _uk_node_in_target_root(self.statute, address, node)
+                or not replay._eid_candidate_matches_target_leaf(node, address)
             ):
                 node = None
         if node is None:
@@ -311,7 +316,10 @@ class UKReplayInvariantDiagnosticsMixin:
                 top_eid,
                 allow_sequence_match=False,
             )
-            if top_node is not None and not replay._eid_candidate_matches_target_leaf(top_node, top_address):
+            if top_node is not None and (
+                not _uk_node_in_target_root(self.statute, top_address, top_node)
+                or not replay._eid_candidate_matches_target_leaf(top_node, top_address)
+            ):
                 top_node = None
         if top_node is None:
             top_node, _top_parent, _top_idx = replay._find_node_by_target(
