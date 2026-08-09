@@ -66,6 +66,7 @@ from lawvm.core.branch_authority import PENDING_CONDITION_STATUS
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.mutation_boundary import TreePath, tree_path_from_legal_address
 from lawvm.core.mutation_boundary_proof import MutationBoundaryProof
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.core.tree_ops import normalized_label_key as _normalized_label_key
 from lawvm.replay_adjudication import CompileAdjudication
@@ -139,6 +140,17 @@ from lawvm.us_federal.us_write_receipts import emit_us_op_receipt
 _BOUNDARY_MARKER_RE = re.compile(r"(?<![^\s)])\((?P<token>[0-9A-Za-z]+)\)")
 _HEADING_QUOTED_OPERAND_RE = re.compile(
     r"[\"\u201c](?P<text>[^\"\u201c\u201d]{1,400})[\"\u201d]"
+)
+# OLRC codification notes sometimes state that an unqualified substitution was
+# executed in multiple structural locations "to reflect the probable intent of
+# Congress."  This is an oracle/editorial witness, not replay authority: the
+# source operation remains source-faithful and the comparison row is classified
+# on the oracle side.  The bounded window keeps the classifier hot-path safe.
+_ORACLE_PROBABLE_INTENT_SUBSTITUTION_RE = compile_classifier_regex(
+    r"\bwas\s+executed\s+by\s+making\s+the\s+substitution\b"
+    r".{0,360}?\bto\s+reflect\s+the\s+probable\s+intent\s+of\s+Congress\b",
+    flags=re.IGNORECASE,
+    classifier_id="us_dry_run_oracle_probable_intent_substitution",
 )
 
 # --- Stable rule-id vocabulary (agreement / residual / refusal). --------------
@@ -265,6 +277,13 @@ US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID = (
 # exact one-comma deletion closes the full comparison gap.
 US_DRY_RUN_RESIDUAL_ORACLE_PUNCTUATION_AFTER_SOURCE_PATCH_RULE_ID = (
     "us_dry_run_residual_oracle_punctuation_after_source_patch"
+)
+# The OLRC notes can explicitly record that a source substitution was applied in
+# multiple locations to reflect Congress's probable intent.  The enacted source
+# operation remains the legal-state witness; this rule classifies the comparison
+# gap as oracle editorial projection and never broadens the source operation.
+US_DRY_RUN_RESIDUAL_ORACLE_PROBABLE_INTENT_SUBSTITUTION_RULE_ID = (
+    "us_dry_run_residual_oracle_probable_intent_substitution"
 )
 # A same-wave RENUMBER may temporarily relabel a node into an occupied address
 # (for example ``(a)->(b)`` while the original ``(b)`` is about to move to
@@ -807,6 +826,58 @@ def _heading_projection_matches(
         if _norm_editorial(projected) == _norm_editorial(oracle_text):
             return True
     return False
+
+
+def _probable_intent_oracle_finding(
+    *,
+    section_key: str,
+    after_section: UscSection | None,
+    operations: Sequence[LegalOperation],
+) -> USDryRunOracleEditorialFinding | None:
+    """Return a typed OLRC note witness for a probable-intent substitution.
+
+    The note is admitted only when its quoted old/new terms match a whole-section
+    typed text patch in the source operation stream.  This is a comparison-side
+    classification: it never changes the operation's selector or materialized
+    text, and a subsection-scoped or unrelated patch cannot acquire the finding.
+    """
+    if after_section is None:
+        return None
+    if not any(
+        operation.action is StructuralAction.TEXT_PATCH
+        and len(operation.target.path) == 2
+        and operation.target.path[0][0] == "title"
+        and operation.target.path[1][0] == "section"
+        and operation.text_patch is not None
+        and bool(operation.text_patch.replacement)
+        for operation in operations
+    ):
+        return None
+
+    for note in after_section.notes:
+        if _ORACLE_PROBABLE_INTENT_SUBSTITUTION_RE.search(note.text) is None:
+            continue
+        body = _norm(note.text).casefold()
+        matching_ids = tuple(
+            operation.op_id
+            for operation in operations
+            if operation.action is StructuralAction.TEXT_PATCH
+            and len(operation.target.path) == 2
+            and operation.target.path[0][0] == "title"
+            and operation.target.path[1][0] == "section"
+            and operation.text_patch is not None
+            and operation.text_patch.replacement
+            and _norm(operation.text_patch.selector.match_text).casefold() in body
+            and _norm(operation.text_patch.replacement).casefold() in body
+        )
+        if matching_ids:
+            return USDryRunOracleEditorialFinding(
+                section_key=section_key,
+                operation_ids=matching_ids,
+                note_head=note.head,
+                note_text=note.text[:400],
+            )
+    return None
 
 
 _SECTION_REFERENCE_REKEY_RE = re.compile(
@@ -2246,6 +2317,33 @@ class USDryRunHeadingProjection:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class USDryRunOracleEditorialFinding:
+    """One source-note witness for an oracle-side probable-intent projection.
+
+    The finding carries the bounded note snippet and the typed source operation
+    ids that the note matches.  It is comparison evidence only: the dry-run gate
+    remains closed and no additional text replacement is admitted.
+    """
+
+    section_key: str
+    operation_ids: tuple[str, ...]
+    note_head: str
+    note_text: str
+    rule_id: str = US_DRY_RUN_RESIDUAL_ORACLE_PROBABLE_INTENT_SUBSTITUTION_RULE_ID
+    family: str = "oracle_editorial_projection"
+
+    def to_jsonable(self) -> dict[str, Any]:
+        return {
+            "section_key": self.section_key,
+            "operation_ids": list(self.operation_ids),
+            "note_head": self.note_head,
+            "note_text": self.note_text,
+            "rule_id": self.rule_id,
+            "family": self.family,
+        }
+
+
 @dataclass(frozen=True)
 class USDryRunReport:
     """Section-level dry-run report for one (before-edition, PL window) pair.
@@ -2299,6 +2397,9 @@ class USDryRunReport:
     # Typed heading-only findings held out by the body-text waist.  These are
     # comparison witnesses only; they never authorize heading mutation.
     heading_projections: tuple[USDryRunHeadingProjection, ...] = ()
+    # Typed OLRC note witnesses for probable-intent substitutions.  These are
+    # comparison-only oracle projections; they never authorize source mutation.
+    oracle_editorial_findings: tuple[USDryRunOracleEditorialFinding, ...] = ()
     # Source-shape witnesses for duplicate annual-edition section labels.  The
     # section-text maps retain their historical comparison projection, but every
     # duplicate candidate is surfaced here so no label disappears silently.
@@ -2734,6 +2835,7 @@ class USDryRunReport:
             "insert_after_tail_observation_count": len(self.insert_after_tail_observations),
             "structural_projection_count": len(self.structural_projections),
             "heading_projection_count": len(self.heading_projections),
+            "oracle_editorial_finding_count": len(self.oracle_editorial_findings),
             "duplicate_section_witness_count": len(self.duplicate_section_witnesses),
             "duplicate_section_witnesses": [
                 witness.to_jsonable() for witness in self.duplicate_section_witnesses
@@ -2788,6 +2890,9 @@ class USDryRunReport:
         ]
         payload["heading_projections"] = [
             projection.to_jsonable() for projection in self.heading_projections
+        ]
+        payload["oracle_editorial_findings"] = [
+            finding.to_jsonable() for finding in self.oracle_editorial_findings
         ]
         payload["duplicate_section_witnesses"] = [
             witness.to_jsonable() for witness in self.duplicate_section_witnesses
@@ -6535,6 +6640,7 @@ def build_us_dry_run(
     before_text_by_section = _section_text_projection(before_doc)
     original_before_text_by_section = dict(before_text_by_section)
     before_section_by_number = {s.section: s for s in before_doc.sections}
+    after_section_by_number = {s.section: s for s in after_doc.sections}
     original_before_section_by_number = dict(before_section_by_number)
     after_text_by_section = _section_text_projection(after_doc)
     # Keep every duplicate oracle candidate for comparison classification.  The
@@ -6559,6 +6665,7 @@ def build_us_dry_run(
     ] = []
     structural_projections: list[USDryRunStructuralProjection] = []
     heading_projections: list[USDryRunHeadingProjection] = []
+    oracle_editorial_findings: list[USDryRunOracleEditorialFinding] = []
     claimed_sections: set[str] = set()
 
     # Phase 1: lower each Public Law, then route every op to its section's
@@ -7012,6 +7119,11 @@ def build_us_dry_run(
         before_section = before_section_by_number.get(section)
         oracle_text = after_text_by_section.get(section, "")
         oracle_changed_here = _norm(before_text) != _norm(oracle_text)
+        oracle_editorial_finding = _probable_intent_oracle_finding(
+            section_key=section_key,
+            after_section=after_section_by_number.get(section),
+            operations=operations,
+        )
 
         running = before_text
         op_ids: list[str] = []
@@ -7216,6 +7328,29 @@ def build_us_dry_run(
                     section_key=section_key,
                     row_status=USDryRunRowStatus.RESIDUAL,
                     rule_id=US_DRY_RUN_RESIDUAL_ORACLE_DUPLICATE_SECTION_LABEL_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif oracle_editorial_finding is not None:
+            # The annual-edition note explicitly records that the substitution
+            # was projected into multiple structural locations to reflect
+            # Congress's probable intent.  Preserve the source operation and
+            # classify this exact comparison gap on the oracle side.
+            oracle_editorial_findings.append(oracle_editorial_finding)
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_ORACLE_PROBABLE_INTENT_SUBSTITUTION_RULE_ID,
                     disposition=DISPOSITION_ORACLE_SUSPECT,
                     match_text=row_match,
                     replacement=row_replacement,
@@ -7695,6 +7830,7 @@ def build_us_dry_run(
         insert_after_tail_observations=tuple(insert_after_tail_observations),
         structural_projections=tuple(structural_projections),
         heading_projections=tuple(heading_projections),
+        oracle_editorial_findings=tuple(oracle_editorial_findings),
         duplicate_section_witnesses=duplicate_section_witnesses,
         same_moment_findings=same_moment_findings,
         lowering_deferred_sections=tuple(

@@ -85,6 +85,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_RESIDUAL_ORACLE_DUPLICATE_SECTION_LABEL_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_PUNCTUATION_AFTER_SOURCE_PATCH_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_PROBABLE_INTENT_SUBSTITUTION_RULE_ID,
     US_DRY_RUN_RESIDUAL_CLAIMED_BUT_ORACLE_UNCHANGED_RULE_ID,
     US_DRY_RUN_RESIDUAL_OLRC_GRAMMAR_CLEANUP_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_TITLE_SCOPE_STRIKE_RULE_ID,
@@ -263,6 +264,95 @@ def test_claimed_expired_target_is_sunset_classified_but_live_target_stays_billa
     live_row = next(row for row in live_report.rows if row.section_key == "99:10")
     assert live_row.disposition == DISPOSITION_LAWVM_WRONG
     assert not live_report.sunset_reversions
+
+
+def test_probable_intent_note_classifies_source_substitution_as_oracle_suspect(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An OLRC probable-intent note is an oracle witness, never replay scope."""
+
+    def _edition(body: str, notes: str = "") -> bytes:
+        return (
+            "<!DOCTYPE html><html xmlns=\"http://www.w3.org/1999/xhtml\"><head>"
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body><div>"
+            "<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 10 -->"
+            "<!-- field-start:head --><h3 class=\"section-head\">&sect;10. Terms</h3>"
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f"<p class=\"statutory-body\">{body}</p>"
+            "<!-- field-end:statute -->"
+            f"{notes}</div></body></html>"
+        ).encode()
+
+    operation = LegalOperation(
+        op_id="PL 99-2/s1",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "10"))),
+        source=OperationSource(
+            statute_id="PL 99-2",
+            enacted="2024-01-01",
+            raw_text=(
+                "Section 10 is amended by striking old term and inserting new term."
+            ),
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="old term"),
+            replacement="new term",
+        ),
+        witness_rule_id="synthetic_probable_intent_substitution",
+    )
+
+    class _Report:
+        enacted = "2024-01-01"
+        findings = ()
+        title_targets = ("title 99",)
+
+        @staticmethod
+        def operations() -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *_args, **_kwargs: _Report(),
+    )
+    probable_intent_note = (
+        '<h4 class="note-head">Amendments</h4>'
+        '<p class="note-body">The substitution was executed by making the '
+        "substitution in the introductory provisions and subparagraph (A), to "
+        "reflect the probable intent of Congress. The terms “new term” for “old "
+        'term” were used.</p>'
+    )
+    report = build_us_dry_run(
+        before_htm=_edition("(a) old term and old term."),
+        after_htm=_edition("(a) new term and new term.", probable_intent_note),
+        plaw_blobs={"PL 99-2": b"<lawDoc/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    row = next(item for item in report.rows if item.section_key == "99:10")
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_PROBABLE_INTENT_SUBSTITUTION_RULE_ID
+    assert report.section_partition().oracle_suspect == frozenset({"99:10"})
+    assert report.oracle_editorial_findings[0].operation_ids == (operation.op_id,)
+    assert "probable intent of Congress" in report.oracle_editorial_findings[0].note_text
+    assert report.to_jsonable()["summary"]["oracle_editorial_finding_count"] == 1
+    assert report.effect_execution_authorization is False
+
+    # Nearby negative: without the source-owned editorial note, the same
+    # repeated-phrase mismatch remains a billable materialization residual.
+    no_note_report = build_us_dry_run(
+        before_htm=_edition("(a) old term and old term."),
+        after_htm=_edition("(a) new term and new term."),
+        plaw_blobs={"PL 99-2": b"<lawDoc/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    no_note_row = next(item for item in no_note_report.rows if item.section_key == "99:10")
+    assert no_note_row.disposition == DISPOSITION_LAWVM_WRONG
+    assert not no_note_report.oracle_editorial_findings
 
 
 def test_duplicate_oracle_section_label_is_typed_without_selecting_a_winner() -> None:
@@ -3493,6 +3583,54 @@ def _usc_editions_present(years: tuple[int, ...], title: int) -> bool:
         return all(read_usc_annual(archive, year, title) is not None for year in years)
     finally:
         archive.close()
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2006, 2008), 11),
+    reason="canonical USC 2006/2008 Title 11 editions not present in the archive",
+)
+def test_real_title11_783_probable_intent_note_is_oracle_suspect() -> None:
+    # PL 110-289 §1604(b)(3) says only "striking bridge bank and inserting bridge
+    # depository institution".  The 2008 USC note records that OLRC executed the
+    # substitution in both the introductory provision and subparagraph (A) "to
+    # reflect the probable intent of Congress".  Preserve the source operation's
+    # first-match materialization and classify the editorial expansion as a typed
+    # oracle residual; never widen the operation from the annual-edition text.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive,
+            title=11,
+            before_year=2006,
+            after_year=2008,
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=11,
+            before_year=2006,
+            after_year=2008,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["11:783"]
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_PROBABLE_INTENT_SUBSTITUTION_RULE_ID
+    assert "bridge bank" in row.materialized_text
+    assert "bridge bank" not in row.oracle_text
+    finding = next(
+        item for item in report.oracle_editorial_findings if item.section_key == "11:783"
+    )
+    assert finding.operation_ids == (row.op_id,)
+    assert "probable intent of Congress" in finding.note_text
+    assert "11:783" in report.section_partition().oracle_suspect
+    assert report.effect_execution_authorization is False
 
 
 @pytest.mark.skipif(
