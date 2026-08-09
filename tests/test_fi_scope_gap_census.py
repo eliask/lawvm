@@ -1106,6 +1106,7 @@ def test_real_cross_verb_pykala_insert_lands_the_declared_new_subsection() -> No
 def test_real_section_heading_host_normalization_is_evidence_only() -> None:
     """The four current heading-host rows are projection evidence, not scope guesses."""
     from lawvm.finland._compile import compile_fi_facade
+    from lawvm.core.compile_facade import CompileFacade
 
     cases = (
         ("1994/1071", "2021/1278", "op_6"),
@@ -1114,9 +1115,13 @@ def test_real_section_heading_host_normalization_is_evidence_only() -> None:
         ("1998/145", "2015/1305", "op_23"),
     )
     findings = []
+    facades_by_parent: dict[str, CompileFacade] = {}
     for parent, source, op_id in cases:
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            facade = compile_fi_facade(parent, replay_mode="legal_pit")
+        facade = facades_by_parent.get(parent)
+        if facade is None:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                facade = compile_fi_facade(parent, replay_mode="legal_pit")
+            facades_by_parent[parent] = facade
         findings.extend(
             finding
             for finding in facade.finding_ledger
@@ -1142,6 +1147,7 @@ def test_real_section_heading_host_normalization_is_evidence_only() -> None:
 def test_real_section_resolver_bound_part_rows_are_localized_evidence() -> None:
     """Every remaining pre-fix part-qualified section row has a resolver witness."""
     from lawvm.finland._compile import compile_fi_facade
+    from lawvm.core.compile_facade import CompileFacade
 
     cases = (
         ("1932/242", "2019/1126", ("op_0",)),
@@ -1163,9 +1169,17 @@ def test_real_section_resolver_bound_part_rows_are_localized_evidence() -> None:
         ("1992/1535", "2006/1425", ("op_1",)),
     )
     findings = []
+    # Several rows deliberately exercise different amendments to the same
+    # parent statute.  The facade is immutable after compilation, so compiling
+    # each parent once preserves the evidence assertions while avoiding a
+    # repeated full replay for every row.
+    facades_by_parent: dict[str, CompileFacade] = {}
     for parent, source, op_ids in cases:
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            facade = compile_fi_facade(parent, replay_mode="legal_pit")
+        facade = facades_by_parent.get(parent)
+        if facade is None:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                facade = compile_fi_facade(parent, replay_mode="legal_pit")
+            facades_by_parent[parent] = facade
         findings.extend(
             finding
             for finding in facade.finding_ledger
