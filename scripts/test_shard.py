@@ -1014,6 +1014,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_source_instruction_scope.py",
         # Producer-neutral adjudication layer: assurance_for + Adjudicator.
         "test_source_document_adjudication.py",
+        "test_source_document_proposal.py",
         # Workflow-LLM adjudicator: reconcile candidates → composed node + tier.
         "test_source_document_llm_adjudicator.py",
         # Draft-HE → ConditionalBranch ("if enacted, then …") extraction.
