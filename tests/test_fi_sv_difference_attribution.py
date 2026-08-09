@@ -1,6 +1,9 @@
+import pytest
+
 from lawvm.finland.sv_difference_attribution import (
     SvDifferenceCause,
     SvDifferenceEvidence,
+    SvDifferenceAttribution,
     attribute_sv_difference_events,
 )
 from lawvm.replay_adjudication import OracleCommensurabilityStatus
@@ -36,6 +39,24 @@ def test_attribution_charges_raw_and_cnf_mass_without_authorizing_replay() -> No
     assert row.cnf_edit_mass > 0
     assert row.cause is SvDifferenceCause.SV_PAYLOAD_BINDING_GAP
     assert row.to_dict()["cause"] == "SV_PAYLOAD_BINDING_GAP"
+
+
+def test_attribution_output_rejects_source_shaped_structural_address() -> None:
+    with pytest.raises(ValueError, match="canonical structural labels"):
+        SvDifferenceAttribution(
+            work_id="2000/269",
+            state_coordinate="event:2000/269",
+            address="chapter:7kap/section:3",
+            event_kind="wording_text_changed",
+            fi_effect_occurrence_id="",
+            sv_source_manifestation_id="",
+            operation_terminal_status="",
+            temporal_pairing_status="",
+            observed_sv_comparison_state="",
+            raw_edit_mass=0,
+            cnf_edit_mass=0,
+            cause=SvDifferenceCause.UNCLASSIFIED,
+        )
 
 
 def test_attribution_types_tombstone_and_segmentation_residuals() -> None:
@@ -162,4 +183,72 @@ def test_short_or_numeric_change_is_not_called_a_source_typo() -> None:
             },
         ),
     )
+    assert rows[0].cause is SvDifferenceCause.UNCLASSIFIED
+
+
+def test_typed_source_pathology_witness_classifies_payload_shape_gap() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="1982/182",
+            address="chapter:3/section:13/subsection:4",
+            source_pathology_codes=(
+                "DESTRUCTIVE_SHAPE_LOSS_RISK",
+                "FI_SNAPSHOT_CHILD_ORIGIN_UNRESOLVED",
+            ),
+        ),
+        events=(
+            {
+                "kind": "unit_missing_left",
+                "semantic_path": [
+                    "chapter:3",
+                    "section:13",
+                    "subsection:4",
+                ],
+                "left_text": "",
+                "right_text": "payload",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
+    assert rows[0].source_pathology_codes == (
+        "DESTRUCTIVE_SHAPE_LOSS_RISK",
+        "FI_SNAPSHOT_CHILD_ORIGIN_UNRESOLVED",
+    )
+
+
+def test_unresolved_scope_pathology_classifies_target_gap() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="1982/182",
+            address="chapter:3/section:13",
+            source_pathology_codes=("UNRESOLVED_DESCENDANT_SCOPE_CUE",),
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "left_text": "old",
+                "right_text": "new",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.SV_TARGET_BINDING_GAP
+
+
+def test_unrelated_source_pathology_is_not_inferred_without_a_join() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="1982/182",
+            address="chapter:3/section:13",
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "left_text": "old",
+                "right_text": "new",
+            },
+        ),
+    )
+
     assert rows[0].cause is SvDifferenceCause.UNCLASSIFIED

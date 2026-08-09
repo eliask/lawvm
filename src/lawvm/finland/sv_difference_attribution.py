@@ -67,6 +67,10 @@ class SvDifferenceEvidence:
     observed_sv_comparison_state: str = ""
     oracle_commensurability: OracleCommensurabilityStatus | None = None
     source_correction_kind: str = ""
+    # Typed source-pathology findings are comparison evidence only.  They are
+    # carried from the replay finding ledger after an exact target-path join;
+    # their presence never authorizes a replay mutation.
+    source_pathology_codes: tuple[str, ...] = ()
     exact_text_relayout: bool = False
 
     def __post_init__(self) -> None:
@@ -92,6 +96,10 @@ class SvDifferenceEvidence:
             self.oracle_commensurability
         ) is not OracleCommensurabilityStatus:
             raise TypeError("oracle_commensurability must be OracleCommensurabilityStatus")
+        if type(self.source_pathology_codes) is not tuple or any(
+            type(code) is not str for code in self.source_pathology_codes
+        ):
+            raise TypeError("source_pathology_codes must be a tuple of strings")
         if type(self.exact_text_relayout) is not bool:
             raise TypeError("exact_text_relayout must be bool")
 
@@ -112,6 +120,7 @@ class SvDifferenceAttribution:
     raw_edit_mass: int
     cnf_edit_mass: int
     cause: SvDifferenceCause
+    source_pathology_codes: tuple[str, ...] = ()
     witness_rule_id: str = SV_DIFFERENCE_ATTRIBUTION_RULE_ID
 
     def __post_init__(self) -> None:
@@ -134,6 +143,16 @@ class SvDifferenceAttribution:
             raise ValueError("edit mass must be non-negative")
         if type(self.cause) is not SvDifferenceCause:
             raise TypeError("cause must be SvDifferenceCause")
+        if type(self.source_pathology_codes) is not tuple or any(
+            type(code) is not str for code in self.source_pathology_codes
+        ):
+            raise TypeError("source_pathology_codes must be a tuple of strings")
+        canonical_address = _canonical_address(self.address)
+        if canonical_address != self.address:
+            raise ValueError(
+                "SvDifferenceAttribution.address must use canonical structural "
+                f"labels; got {self.address!r}, expected {canonical_address!r}"
+            )
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -150,6 +169,7 @@ class SvDifferenceAttribution:
             "raw_edit_mass": self.raw_edit_mass,
             "cnf_edit_mass": self.cnf_edit_mass,
             "cause": self.cause.value,
+            "source_pathology_codes": list(self.source_pathology_codes),
         }
 
 
@@ -241,6 +261,43 @@ def _cause_from_commensurability(
     }.get(status)
 
 
+def _cause_from_source_pathology(
+    codes: tuple[str, ...],
+) -> SvDifferenceCause | None:
+    """Map an exact typed source-pathology witness to a comparison cause.
+
+    These are deliberately narrow mappings.  A generic finding kind is not
+    enough to classify an event; callers must first join the finding's typed
+    target path to the event path.  The mapping explains an already observed
+    residual and cannot authorize replay.
+    """
+
+    upper_codes = tuple(code.upper() for code in codes)
+    if any("UNRESOLVED_DESCENDANT_SCOPE_CUE" in code for code in upper_codes):
+        return SvDifferenceCause.SV_TARGET_BINDING_GAP
+    if any(
+        "TIMELINE_EXPORT_AUTHORITY_UNRESOLVED" in code
+        or "SUBSECTION_TARGET_REBOUND" in code
+        for code in upper_codes
+    ):
+        return SvDifferenceCause.SV_TARGET_BINDING_GAP
+    if any("UNCOVERED_BODY" in code for code in upper_codes):
+        if any(
+            marker in code
+            for code in upper_codes
+            for marker in ("COLLISION", "MISSING_SCOPE", "SCOPE_UNRESOLVED")
+        ):
+            return SvDifferenceCause.SV_TARGET_BINDING_GAP
+        return SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
+    if any(
+        "DESTRUCTIVE_SHAPE_LOSS_RISK" in code
+        or "SNAPSHOT_CHILD_ORIGIN_UNRESOLVED" in code
+        for code in upper_codes
+    ):
+        return SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
+    return None
+
+
 def _is_minimal_source_typo(left_text: str, right_text: str) -> bool:
     """Recognize a conservative one-character source-quality witness.
 
@@ -279,6 +336,9 @@ def _classify_event(
     terminal_cause = _cause_from_terminal(evidence.operation_terminal_status)
     if terminal_cause is not None:
         return terminal_cause
+    pathology_cause = _cause_from_source_pathology(evidence.source_pathology_codes)
+    if pathology_cause is not None:
+        return pathology_cause
     kind = _event_value(event, "kind").strip().lower()
     if kind in {"editorial_repeal_notice", "empty_oracle_shell", "editorial_only"}:
         return SvDifferenceCause.SV_TOMBSTONE_PRESENTATION
@@ -350,6 +410,7 @@ def attribute_sv_difference_events(
                     left_text=left_text,
                     right_text=right_text,
                 ),
+                source_pathology_codes=evidence.source_pathology_codes,
             )
         )
     return tuple(rows)

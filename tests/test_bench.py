@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import os
 import warnings
 from collections import Counter
 from types import SimpleNamespace
@@ -101,6 +102,117 @@ def test_sv_terminal_section_key_canonicalizes_source_shape() -> None:
     address = LegalAddress(path=(("chapter", "7kap"), ("section", "4")))
 
     assert bench._terminal_section_key(address) == "chapter:7/section:4"
+    assert bench._comparison_event_full_path(
+        {"semantic_path": ["chapter:7kap", "section:4"]}
+    ) == (("chapter", "7"), ("section", "4"))
+
+
+def test_sv_source_pathology_join_uses_typed_target_path() -> None:
+    finding = SimpleNamespace(
+        kind="ELAB.SOURCE_PATHOLOGY",
+        source_statute="1994/328",
+        detail={
+            "code": "DESTRUCTIVE_SHAPE_LOSS_RISK",
+            "target_path": (("chapter", "3"), ("section", "13")),
+        },
+    )
+    event = {
+        "semantic_path": ["chapter:3", "section:13", "subsection:4"],
+    }
+    row = SimpleNamespace(source_statute="1994/328")
+
+    assert bench._source_pathology_codes_for_event(event, (finding,), (row,)) == (
+        "DESTRUCTIVE_SHAPE_LOSS_RISK",
+    )
+
+
+def test_sv_source_pathology_join_does_not_smear_unrelated_target() -> None:
+    finding = SimpleNamespace(
+        kind="ELAB.SOURCE_PATHOLOGY",
+        source_statute="1994/328",
+        detail={
+            "code": "DESTRUCTIVE_SHAPE_LOSS_RISK",
+            "target_path": (("chapter", "3"), ("section", "13")),
+        },
+    )
+    event = {"semantic_path": ["chapter:3", "section:14"]}
+    row = SimpleNamespace(source_statute="1994/328")
+
+    assert bench._source_pathology_codes_for_event(event, (finding,), (row,)) == ()
+
+
+def test_sv_source_pathology_join_requires_exact_terminal_source_owner() -> None:
+    finding = SimpleNamespace(
+        kind="ELAB.SOURCE_PATHOLOGY",
+        source_statute="1994/328",
+        detail={
+            "code": "DESTRUCTIVE_SHAPE_LOSS_RISK",
+            "target_path": (("chapter", "3"), ("section", "13")),
+        },
+    )
+    event = {"semantic_path": ["chapter:3", "section:13", "subsection:4"]}
+
+    # A matching path without the exact source-owner row is not enough to
+    # attach a pathology finding to a comparison event.
+    assert bench._source_pathology_codes_for_event(event, (finding,), ()) == ()
+
+
+def test_sv_source_pathology_join_projects_canonical_owner_prefix() -> None:
+    finding = SimpleNamespace(
+        kind="ELAB.SOURCE_PATHOLOGY",
+        source_statute="2007/923",
+        detail={
+            "code": "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",
+            "target_path": (
+                ("chapter", "1"),
+                ("section", "4"),
+                ("subsection", "1"),
+            ),
+        },
+    )
+    event = {
+        "semantic_path_parts": [
+            {"kind": "section", "label": "4"},
+            {"kind": "subsection", "label": "1"},
+            {"kind": "item", "label": "2"},
+        ],
+    }
+    row = SimpleNamespace(source_statute="2007/923", op_id="op_14")
+
+    assert bench._source_pathology_codes_for_event(
+        event,
+        (finding,),
+        (row,),
+        section_key="chapter:1/section:4",
+    ) == ("FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",)
+
+
+def test_sv_source_pathology_join_accepts_exact_typed_operation_owner() -> None:
+    finding = SimpleNamespace(
+        kind="ELAB.SOURCE_PATHOLOGY",
+        source_statute="2005/448",
+        detail={
+            "code": "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",
+            "op_id": "op_15",
+        },
+    )
+    event = {"semantic_path": ["section:4", "subsection:5"]}
+    row = SimpleNamespace(source_statute="2005/448", op_id="op_15")
+
+    assert bench._source_pathology_codes_for_event(
+        event,
+        (finding,),
+        (row,),
+        section_key="chapter:1/section:4",
+    ) == ("FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",)
+
+    wrong_source_row = SimpleNamespace(source_statute="2007/923", op_id="op_15")
+    assert bench._source_pathology_codes_for_event(
+        event,
+        (finding,),
+        (wrong_source_row,),
+        section_key="chapter:1/section:4",
+    ) == ()
 
 
 def test_bench_comparison_text_prefers_materialized_pit_ir() -> None:
@@ -1181,6 +1293,56 @@ def test_semantic_section_score_does_not_score_replay_against_only_repeal_shell(
 
     assert score.comparison_status == "NO_ORACLE_SECS"
     assert score.structural_similarity == -1.0
+
+
+@pytest.mark.skipif(
+    not os.path.exists("data/finlex.farchive"),
+    reason="Finlex corpus is not available",
+)
+def test_sv_2002_1126_repeal_shell_survives_temporary_source_expiry() -> None:
+    """The real SV expression lane must retain the §4 repeal shells.
+
+    2003/1112 carries a temporary source expiry, but its repeal of the §4
+    children is permanent.  Before the core timeline fix, PIT materialization
+    resurrected the old Swedish wording at the 2006-01-01 expiry boundary and
+    the comparison classified it as a text change.  The replay/oracle seam now
+    sees only the editorial repeal notices.
+    """
+
+    from lawvm.semantic.contracts import build_semantic_diff_support
+    from lawvm.semantic.structure import (
+        semantic_structure_from_ir,
+        semantic_structure_from_oracle,
+    )
+    from lawvm.tools.section_keys import extract_ir_sections, extract_oracle_sections
+
+    master, _warnings = bench._run_replay_with_bench_warning_capture(
+        "2002/1126",
+        mode="official_consolidation",
+        diagnostic_replay=False,
+        replay_kwargs={
+            "quiet": True,
+            "build_full_products": True,
+            "include_attachment_supplements": True,
+        },
+        lang="sv",
+    )
+    replay_sections = extract_ir_sections(bench._comparison_ir(master))
+    oracle_root = bench._bench_oracle_tree("2002/1126", lang="sv")
+    assert oracle_root is not None
+    oracle_sections = extract_oracle_sections(oracle_root)
+    replay_section = replay_sections["section:4"]
+    oracle_section = oracle_sections["section:4"]
+    diff = build_semantic_diff_support(
+        semantic_structure_from_ir(replay_section),
+        semantic_structure_from_oracle(oracle_section),
+    )["semantic_diff"]
+
+    assert diff["kind"] == "editorial_only"
+    assert [event["kind"] for event in diff["events"]] == [
+        "editorial_repeal_notice",
+        "editorial_repeal_notice",
+    ]
 
 
 def test_score_one_propagates_unavailable_oracle_section_status(monkeypatch) -> None:

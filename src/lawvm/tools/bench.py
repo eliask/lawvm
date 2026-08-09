@@ -46,7 +46,7 @@ from lxml import etree
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.consolidated_store import pin_selection_as_of
 from lawvm.finland.corpus import get_ground_truth, get_ground_truth_bytes, get_ground_truth_tree
-from lawvm.finland.helpers import canonical_structural_label
+from lawvm.finland.helpers import _norm_num_token, canonical_structural_label
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_timeline_diagnostics import (
     fi_bench_timeline_invariants_enabled,
@@ -1349,6 +1349,269 @@ def _terminal_evidence_for_event_rows(rows: tuple[object, ...]) -> dict[str, str
     }
 
 
+def _comparison_path_from_raw(value: object) -> tuple[tuple[str, str], ...]:
+    """Read a typed structural path from a finding/address projection."""
+
+    if isinstance(value, Mapping):
+        value = cast(Mapping[str, object], value).get("path")
+    else:
+        value = getattr(value, "path", value)
+    if not isinstance(value, (tuple, list)):
+        return ()
+    path: list[tuple[str, str]] = []
+    for raw_step in value:
+        if isinstance(raw_step, Mapping):
+            raw_mapping = cast(Mapping[str, object], raw_step)
+            kind = str(raw_mapping.get("kind") or "").strip().lower()
+            label = str(raw_mapping.get("label") or "").strip()
+        elif isinstance(raw_step, (tuple, list)) and len(raw_step) == 2:
+            kind = str(raw_step[0]).strip().lower()
+            label = str(raw_step[1]).strip()
+        else:
+            continue
+        if kind not in _BENCH_ADDRESS_PATH_KINDS:
+            continue
+        if kind in {"part", "chapter"}:
+            label = canonical_structural_label(kind, _norm_num_token(label))
+        elif kind == "section":
+            label = _norm_num_token(label)
+        else:
+            label = _norm_num_token(label)
+        if label:
+            path.append((kind, label))
+    return tuple(path)
+
+
+def _comparison_event_full_path(event: Mapping[str, object]) -> tuple[tuple[str, str], ...]:
+    """Return the full typed comparison path, including chapter/part owners."""
+
+    raw_path: object = event.get("semantic_path_parts")
+    if raw_path is None:
+        raw_path = event.get("semantic_path")
+    if isinstance(raw_path, str):
+        raw_path = tuple(part for part in raw_path.split("/") if part)
+    if not isinstance(raw_path, (tuple, list)):
+        return ()
+    parsed: list[tuple[str, str]] = []
+    for raw_step in raw_path:
+        if isinstance(raw_step, Mapping):
+            raw_mapping = cast(Mapping[str, object], raw_step)
+            kind = str(raw_mapping.get("kind") or "").strip().lower()
+            label = str(raw_mapping.get("label") or "").strip()
+        else:
+            match = _BENCH_ADDRESS_TOKEN_RE.match(str(raw_step).strip())
+            if match is None:
+                continue
+            kind = match.group("kind").lower()
+            label = match.group("label").strip()
+        if kind not in _BENCH_ADDRESS_PATH_KINDS:
+            continue
+        if kind in {"part", "chapter"}:
+            label = canonical_structural_label(kind, label)
+        elif kind == "section":
+            label = _norm_num_token(label)
+        else:
+            label = _norm_num_token(label)
+        if label:
+            parsed.append((kind, label))
+    return tuple(parsed)
+
+
+def _comparison_section_path(section_key: str) -> tuple[tuple[str, str], ...]:
+    """Parse one canonical comparison section key into typed path steps."""
+
+    if not section_key:
+        return ()
+    return _comparison_event_full_path(
+        {"semantic_path": tuple(part for part in section_key.split("/") if part)}
+    )
+
+
+def _source_pathology_relative_target_path(
+    target_path: tuple[tuple[str, str], ...],
+    section_path: tuple[tuple[str, str], ...],
+) -> tuple[tuple[str, str], ...] | None:
+    """Project a typed finding path to the event's section-relative waist.
+
+    Semantic diff events are rooted at one section, while findings may retain
+    their canonical ``part/chapter/section`` owner prefix.  Strip only that
+    prefix after checking every owner token against the current section key;
+    a mismatching chapter/part remains unresolved rather than becoming a
+    label-only match.
+    """
+
+    if not target_path:
+        return None
+    if not section_path:
+        # Unit callers may provide a fully rooted event path.  Without the
+        # section context there is no safe owner projection to perform.
+        return target_path
+    target_section_index = next(
+        (index for index, (kind, _label) in enumerate(target_path) if kind == "section"),
+        None,
+    )
+    if target_section_index is None:
+        return target_path
+    target_section = target_path[target_section_index]
+    section_owner = {
+        kind: label
+        for kind, label in section_path
+        if kind in {"part", "chapter", "section"}
+    }
+    target_owner = {
+        kind: label
+        for kind, label in target_path[: target_section_index + 1]
+        if kind in {"part", "chapter", "section"}
+    }
+    if any(section_owner.get(kind) != label for kind, label in target_owner.items()):
+        return None
+    if section_owner.get("section") != target_section[1]:
+        return None
+    return target_path[target_section_index:]
+
+
+def _source_pathology_finding_projection(
+    finding: object,
+) -> tuple[str, tuple[tuple[str, str], ...], str, tuple[str, ...]]:
+    """Project one typed finding into ``(code, target_path, source, op_ids)``.
+
+    This is a comparison-only projection.  It admits only fields already
+    owned by the Finding carrier and never scans rendered messages or source
+    prose for a target.
+    """
+
+    kind = str(getattr(finding, "kind", "")).strip()
+    if not (
+        kind == "ELAB.SOURCE_PATHOLOGY"
+        or kind.startswith("APPLY.UNCOVERED_BODY")
+    ):
+        return "", (), "", ()
+    source_statute = str(getattr(finding, "source_statute", "") or "").strip()
+    detail = getattr(finding, "detail", {})
+    mappings: list[Mapping[str, object]] = []
+    if isinstance(detail, Mapping):
+        mappings.append(cast(Mapping[str, object], detail))
+        nested = detail.get("detail")
+        if isinstance(nested, Mapping):
+            mappings.append(cast(Mapping[str, object], nested))
+
+    target_path: tuple[tuple[str, str], ...] = ()
+    for mapping in mappings:
+        for key in ("target_path", "target_address"):
+            candidate = _comparison_path_from_raw(mapping.get(key))
+            if candidate:
+                target_path = candidate
+                break
+        if target_path:
+            break
+    if not target_path:
+        for mapping in mappings:
+            steps: list[tuple[str, str]] = []
+            for key, kind_name in (
+                ("target_part", "part"),
+                ("target_chapter", "chapter"),
+                ("target_section", "section"),
+                ("target_subsection", "subsection"),
+                ("target_item", "item"),
+            ):
+                raw = str(mapping.get(key) or "").strip()
+                if not raw:
+                    continue
+                if kind_name in {"part", "chapter"}:
+                    raw = canonical_structural_label(kind_name, _norm_num_token(raw))
+                else:
+                    raw = _norm_num_token(raw)
+                if raw:
+                    steps.append((kind_name, raw))
+            if not steps:
+                unit_kind = str(mapping.get("target_unit_kind") or "").strip().lower()
+                raw_label = str(mapping.get("target_label") or "").strip()
+                if unit_kind and raw_label and unit_kind in _BENCH_ADDRESS_PATH_KINDS:
+                    steps.append((unit_kind, _norm_num_token(raw_label)))
+            if steps:
+                target_path = tuple(steps)
+                break
+
+    code = ""
+    for mapping in mappings:
+        raw_code = str(mapping.get("code") or "").strip()
+        if raw_code:
+            code = raw_code
+            break
+    if not code:
+        code = kind
+    for mapping in mappings:
+        reason = str(mapping.get("reason") or mapping.get("reason_code") or "").strip()
+        if reason and kind.startswith("APPLY.UNCOVERED_BODY"):
+            code = f"{code}:{reason}"
+            break
+    op_ids: set[str] = set()
+    for mapping in mappings:
+        raw_op_id = str(mapping.get("op_id") or "").strip()
+        if raw_op_id:
+            op_ids.add(raw_op_id)
+    return code, target_path, source_statute, tuple(sorted(op_ids))
+
+
+def _source_pathology_codes_for_event(
+    event: Mapping[str, object],
+    findings: tuple[object, ...],
+    terminal_rows: tuple[object, ...],
+    *,
+    section_key: str = "",
+) -> tuple[str, ...]:
+    """Join source pathology findings to one event by exact typed scope."""
+
+    event_path = _comparison_event_full_path(event)
+    if not event_path:
+        return ()
+    section_path = _comparison_section_path(section_key)
+    source_ids = {
+        str(getattr(row, "source_statute", "") or "").strip()
+        for row in terminal_rows
+        if str(getattr(row, "source_statute", "") or "").strip()
+    }
+    row_keys = {
+        (str(getattr(row, "op_id", "") or "").strip(), source_statute)
+        for row in terminal_rows
+        if (source_statute := str(getattr(row, "source_statute", "") or "").strip())
+        and str(getattr(row, "op_id", "") or "").strip()
+    }
+    codes: set[str] = set()
+    for finding in findings:
+        code, target_path, source_statute, op_ids = _source_pathology_finding_projection(
+            finding
+        )
+        if not code:
+            continue
+        # A finding's source identity is load-bearing.  If this event has no
+        # terminal row for that exact source, leave the cause unresolved rather
+        # than allowing a path-only join to smear one act's pathology onto an
+        # unrelated event.
+        if source_statute and source_statute not in source_ids:
+            continue
+        relative_target_path = _source_pathology_relative_target_path(
+            target_path, section_path
+        )
+        if relative_target_path is not None and relative_target_path:
+            if len(relative_target_path) <= len(event_path):
+                # A finding may name a section without the chapter wrapper;
+                # permit the suffix only for that explicitly scoped typed
+                # section path.  Never compare bare rendered prose or ordinal
+                # positions.
+                prefix_match = event_path[: len(relative_target_path)] == relative_target_path
+                suffix_match = event_path[-len(relative_target_path) :] == relative_target_path
+                if prefix_match or suffix_match:
+                    codes.add(code)
+                    continue
+        # Some typed pathology findings carry only the exact operation owner.
+        # Admit those only when both source identity and op identity match a
+        # terminal row already joined to this event's ancestor target.
+        if op_ids and any((op_id, source_statute) in row_keys for op_id in op_ids):
+            codes.add(code)
+    return tuple(sorted(codes))
+
+
 def _semantic_section_score(
     sid: str, master: Any, *, text_scores: bool, lang: str = "fi"
 ) -> _BenchSemanticScore:
@@ -1474,6 +1737,16 @@ def _semantic_section_score(
     amb_witnesses: list[str] = []
     replay_chunks: list[str] = []
     oracle_chunks: list[str] = []
+    source_pathology_findings: tuple[object, ...] = (
+        tuple(
+            finding
+            for finding in (getattr(master, "findings", ()) or ())
+            if str(getattr(finding, "kind", "")) == "ELAB.SOURCE_PATHOLOGY"
+            or str(getattr(finding, "kind", "")).startswith("APPLY.UNCOVERED_BODY")
+        )
+        if lang == "sv"
+        else ()
+    )
 
     def terminal_rows_for_section(section_key: str) -> tuple[Any, ...]:
         """Join typed terminal rows to a section without inventing a label.
@@ -1497,11 +1770,6 @@ def _semantic_section_score(
             if joined_key == section_key or joined_key.startswith(section_key + "/"):
                 matched.append(row)
         return tuple(matched)
-
-    def terminal_evidence(section_key: str, event: Mapping[str, object]) -> dict[str, str]:
-        return _terminal_evidence_for_event_rows(
-            _terminal_rows_for_event(terminal_rows_for_section(section_key), event)
-        )
 
     for key in section_keys:
         replay_node = replay_sections.get(key)
@@ -1545,6 +1813,12 @@ def _semantic_section_score(
             for event in events:
                 if not isinstance(event, Mapping):
                     continue
+                event_terminal_rows = _terminal_rows_for_event(
+                    terminal_rows_for_section(key), event
+                )
+                terminal_evidence = _terminal_evidence_for_event_rows(
+                    event_terminal_rows
+                )
                 attribution_rows = attribute_sv_difference_events(
                     evidence=SvDifferenceEvidence(
                         work_id=sid,
@@ -1556,7 +1830,13 @@ def _semantic_section_score(
                         ),
                         oracle_commensurability=raw_status,
                         exact_text_relayout=bool(sd.get("exact_text_relayout")),
-                        **terminal_evidence(key, event),
+                        source_pathology_codes=_source_pathology_codes_for_event(
+                            event,
+                            source_pathology_findings,
+                            event_terminal_rows,
+                            section_key=key,
+                        ),
+                        **terminal_evidence,
                     ),
                     events=(event,),
                 )
