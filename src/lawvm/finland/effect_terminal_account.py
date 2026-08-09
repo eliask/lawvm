@@ -309,11 +309,39 @@ def _temporal_binding_unresolved(
 def _sv_source_missing(
     findings: Sequence[Finding], *, source_statute: str, op_id: str
 ) -> bool:
+    """Return whether a typed finding explicitly blocks the SV source rail.
+
+    Do not search the rendered finding repr: unrelated diagnostics commonly
+    carry ``source_statute`` plus a nested ``*_missing`` reason (for example a
+    missing scope witness), which is not a missing Swedish manifestation.
+    """
+
     return any(
         _finding_mentions_op(finding, source_statute=source_statute, op_id=op_id)
-        and "SOURCE" in _finding_text(finding)
-        and "MISSING" in _finding_text(finding)
+        and _finding_is_explicit_sv_source_missing(finding)
         for finding in findings
+    )
+
+
+def _finding_is_explicit_sv_source_missing(finding: Finding) -> bool:
+    """Recognize only source-owned, Swedish-manifestation missing evidence."""
+
+    detail = finding.detail
+    nested = detail.get("detail") if isinstance(detail, Mapping) else None
+    candidates: list[str] = [finding.kind]
+    for mapping in (detail, nested):
+        if not isinstance(mapping, Mapping):
+            continue
+        for key in ("code", "reason_code", "reason", "message", "diagnostic_id"):
+            value = mapping.get(key)
+            if isinstance(value, str):
+                candidates.append(value)
+    upper = " ".join(candidates).upper()
+    return (
+        "SV_SOURCE_MISSING" in upper
+        or "SV SOURCE MISSING" in upper
+        or "SOURCE_MANIFESTATION_MISSING" in upper
+        or "EXPRESSION_SOURCE_MISSING" in upper
     )
 
 

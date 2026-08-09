@@ -125,6 +125,30 @@ def test_fi_sv_effect_terminal_account_preserves_temporal_and_source_residuals()
     ]
 
 
+def test_scope_missing_witness_does_not_masquerade_as_missing_sv_source() -> None:
+    finding = Finding(
+        kind="APPLY.SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP",
+        role=OBSERVATION_ROLE,
+        stage="apply",
+        source_statute="2020/1",
+        blocking=False,
+        detail={
+            "op_id": "replace-1",
+            "scope_residual": {
+                "reason_code": "canonical_legal_operation_missing",
+                "source_statute": "2020/1",
+            },
+        },
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(_operation("replace-1", StructuralAction.REPLACE, payload=True),),
+        observations=(_audit("replace-1", "replace", "APPLIED"),),
+        findings=(finding,),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
+
+
 def test_fi_sv_effect_terminal_account_does_not_collapse_duplicate_occurrences() -> None:
     operation = _operation("replace-1", StructuralAction.REPLACE, payload=True)
     rows = build_fi_sv_effect_terminal_account(
