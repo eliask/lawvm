@@ -32,9 +32,12 @@ from lawvm.core.provenance_graph import (
 )
 from lawvm.core.provenance_graph_storage import (
     PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID,
+    PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID,
     GraphStore,
     _deserialize_assertion,
+    _deserialize_attestation,
     _serialize_assertion,
+    _serialize_attestation,
 )
 
 
@@ -273,6 +276,24 @@ def test_attestation_roundtrip_via_store(tmp_path: Path) -> None:
     assert recovered.attestation_id == attestation.attestation_id
     assert recovered.attestation_kind == attestation.attestation_kind
     assert dict(recovered.payload) == dict(attestation.payload)
+
+
+def test_attestation_deserializer_rejects_missing_required_payload() -> None:
+    """Missing attestation payload must not become an empty mapping."""
+    payload = _serialize_attestation(_make_valid_attestation())
+    del payload["payload"]
+
+    with pytest.raises(ValueError, match=PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID):
+        _deserialize_attestation(payload)
+
+
+def test_attestation_deserializer_rejects_wrong_required_material_shape() -> None:
+    """A persisted object cannot masquerade as the materials list."""
+    payload = _serialize_attestation(_make_valid_attestation())
+    payload["materials"] = {}
+
+    with pytest.raises(TypeError, match=PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID):
+        _deserialize_attestation(payload)
 
 
 def test_store_read_missing_raises_file_not_found(tmp_path: Path) -> None:

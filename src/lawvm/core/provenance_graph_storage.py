@@ -56,6 +56,9 @@ PROVENANCE_MATERIAL_DISCRIMINATOR_RULE_ID = "provenance_graph.material_discrimin
 PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID = (
     "provenance_graph.assertion_required_field"
 )
+PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID = (
+    "provenance_graph.attestation_required_field"
+)
 
 
 # ---------------------------------------------------------------------------
@@ -135,6 +138,44 @@ def _required_assertion_list(
             f"ProvenanceAssertion field {field_name!r} must be a JSON list; "
             f"got {type(value).__name__}; "
             f"rule_id={PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID}"
+        )
+    return value
+
+
+def _required_attestation_mapping(
+    payload: dict[str, Any],
+    field_name: str,
+) -> dict[str, Any]:
+    if field_name not in payload:
+        raise ValueError(
+            f"ProvenanceAttestation payload is missing required field {field_name!r}; "
+            f"rule_id={PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID}"
+        )
+    value = payload[field_name]
+    if not isinstance(value, dict):
+        raise TypeError(
+            f"ProvenanceAttestation field {field_name!r} must be a JSON object; "
+            f"got {type(value).__name__}; "
+            f"rule_id={PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID}"
+        )
+    return value
+
+
+def _required_attestation_list(
+    payload: dict[str, Any],
+    field_name: str,
+) -> list[Any]:
+    if field_name not in payload:
+        raise ValueError(
+            f"ProvenanceAttestation payload is missing required field {field_name!r}; "
+            f"rule_id={PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID}"
+        )
+    value = payload[field_name]
+    if not isinstance(value, list):
+        raise TypeError(
+            f"ProvenanceAttestation field {field_name!r} must be a JSON list; "
+            f"got {type(value).__name__}; "
+            f"rule_id={PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID}"
         )
     return value
 
@@ -284,10 +325,10 @@ def _deserialize_attestation(d: dict[str, Any]) -> ProvenanceAttestation:
         attestation_id=d["attestation_id"],
         attestation_kind=d["attestation_kind"],
         subject=subject,
-        materials=tuple(_deser_material(m) for m in d.get("materials", [])),
+        materials=tuple(_deser_material(m) for m in _required_attestation_list(d, "materials")),
         producer=producer,
         produced_at=datetime.fromisoformat(d["produced_at"]),
-        payload=d.get("payload", {}),
+        payload=_required_attestation_mapping(d, "payload"),
         signature=sig,
     )
 
