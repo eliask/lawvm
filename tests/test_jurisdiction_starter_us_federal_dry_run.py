@@ -2805,6 +2805,43 @@ def test_real_title10_8744_nested_relative_sibling_scope_replays() -> None:
 
 
 @pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_533_explicit_subunit_list_replays_each_named_scope() -> None:
+    # PL 113-66 §502(1) owns two distinct phrase edits: ``subsection (a)(2)``
+    # and ``subsection (c)``.  The source-faithful materialization therefore
+    # contains both ``subsection (b) or (g)`` changes; the remaining smart-quote
+    # wrapper is an OLRC projection residual, not a replay defect.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:533"]
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert row.materialized_text.count("subsection (b) or (g)") == 2
+    assert "/us/pl/113/66/dA/tV/stA/s502/1#t0" in row.op_id
+    assert "/us/pl/113/66/dA/tV/stA/s502/1#t1" in row.op_id
+
+
+@pytest.mark.skipif(
     not _usc_editions_present((2020, 2022), 10),
     reason="USC 2020/2022 Title 10 editions not present in the canonical archive",
 )

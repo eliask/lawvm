@@ -126,6 +126,10 @@ RULE_FOLLOWING_SECTION_LIST = "us_amend_following_section_list"
 # §501(c)(1)'s explicit 10 U.S.C. §525 target). The scope is admitted only when
 # that sibling group proves exactly one title; conflicting titles stay unresolved.
 RULE_RELATIVE_SIBLING_TITLE_SCOPE = "us_amend_relative_sibling_title_scope"
+# A plural ``in subsections (a)(2) and (c), by ...`` chapeau owns one
+# operation per explicitly listed sub-unit.  The typed fan-out keeps a phrase
+# patch inside each named node instead of applying the first section-wide match.
+RULE_EXPLICIT_SUBUNIT_TARGET_LIST = "us_amend_explicit_subunit_target_list"
 # A strike instruction whose leading clause is a lowerable ``striking <unit>``
 # but whose trailing clause introduces a SECONDARY action family (``and by
 # redesignating ...`` / ``and by inserting ...`` / etc.). Only the strike
@@ -3548,6 +3552,130 @@ def _redesignate_destination(raw_text: str, target: LegalAddress) -> tuple[Legal
 
 
 _KIND_WORDS = "subsection|paragraph|subparagraph|clause|subclause|item"
+# A bounded prefilter for the explicit multi-target chapeau family.  The parser
+# below owns the parenthesised-chain grammar; this predicate only routes the
+# source shape into it and never authorizes replay by itself.
+_EXPLICIT_SUBUNIT_TARGET_LIST_HEAD_RE = compile_classifier_regex(
+    rf"^in[ \t]{{1,20}}(?P<kind>{_KIND_WORDS})s?[ \t]{{1,20}}",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.explicit_subunit_target_list_head",
+)
+_EXPLICIT_SUBUNIT_TARGET_LIST_ACTION_RE = compile_classifier_regex(
+    r"^by[ \t]{1,20}"
+    r"(?:inserting|striking|adding|amending|redesignating|renumbering|"
+    r"transferring|substituting|deleting|repealing)\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.explicit_subunit_target_list_action",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _ExplicitSubunitTargetList:
+    """One source-owned list of explicit USC sub-unit descent chains."""
+
+    kind: str
+    chains: tuple[tuple[tuple[str, str], ...], ...]
+
+
+def _parse_explicit_subunit_target_list(
+    raw_text: str,
+) -> _ExplicitSubunitTargetList | None:
+    """Parse ``in subsections (a)(2) and (c), by <action>`` safely.
+
+    The source noun fixes the first USC ladder level; each parenthesised tail is
+    typed by the same positional descent parser used by ordinary target refs.
+    A list is admitted only when its complete separator grammar is present and
+    the remaining chapeau starts a known amendatory action.  Quoted operands
+    are excluded before parsing, so text being inserted cannot smuggle a target
+    list into replay authority.
+    """
+    if not raw_text:
+        return None
+    surface = re.split(r"[\"“]", raw_text, maxsplit=1)[0].strip()
+    if surface.startswith("("):
+        close = surface.find(")")
+        if close <= 1 or not surface[1:close].isalnum():
+            return None
+        surface = surface[close + 1 :].lstrip()
+    head = _EXPLICIT_SUBUNIT_TARGET_LIST_HEAD_RE.match(surface)
+    if head is None:
+        return None
+    kind = head.group("kind").casefold()
+    cursor = head.end()
+    chains: list[tuple[str, ...]] = []
+
+    while True:
+        while cursor < len(surface) and surface[cursor].isspace():
+            cursor += 1
+        labels: list[str] = []
+        while cursor < len(surface) and surface[cursor] == "(":
+            close = surface.find(")", cursor + 1)
+            if close <= cursor + 1:
+                return None
+            label = surface[cursor + 1 : close]
+            if not label.isalnum():
+                return None
+            labels.append(label)
+            cursor = close + 1
+            while cursor < len(surface) and surface[cursor].isspace():
+                cursor += 1
+        if not labels:
+            return None
+        chains.append(tuple(labels))
+
+        # A comma may terminate the list before ``by`` or introduce ``and``;
+        # a bare ``and`` must introduce another parenthesised chain.  Anything
+        # else remains part of the action suffix and is checked below.
+        while cursor < len(surface) and surface[cursor].isspace():
+            cursor += 1
+        if cursor < len(surface) and surface[cursor] == ",":
+            cursor += 1
+            while cursor < len(surface) and surface[cursor].isspace():
+                cursor += 1
+            if surface[cursor : cursor + 3].casefold() == "and":
+                after_and = cursor + 3
+                if after_and < len(surface) and surface[after_and].isalnum():
+                    break
+                cursor = after_and
+                while cursor < len(surface) and surface[cursor].isspace():
+                    cursor += 1
+                if cursor < len(surface) and surface[cursor] == "(":
+                    continue
+                break
+            if cursor < len(surface) and surface[cursor] == "(":
+                continue
+            break
+        if surface[cursor : cursor + 3].casefold() == "and":
+            after_and = cursor + 3
+            if after_and < len(surface) and surface[after_and].isalnum():
+                return None
+            cursor = after_and
+            while cursor < len(surface) and surface[cursor].isspace():
+                cursor += 1
+            if cursor < len(surface) and surface[cursor] == "(":
+                continue
+            return None
+        break
+
+    if len(chains) < 2:
+        return None
+    suffix = surface[cursor:].strip()
+    if _EXPLICIT_SUBUNIT_TARGET_LIST_ACTION_RE.match(suffix) is None:
+        return None
+
+    first_level = _USC_LEVELS.index(kind)
+    typed_chains: list[tuple[tuple[str, str], ...]] = []
+    for chain_labels in chains:
+        typed = [(kind, chain_labels[0])]
+        typed.extend(
+            _type_usc_segment_chain(
+                list(chain_labels[1:]), start_frontier=first_level
+            )
+        )
+        typed_chains.append(tuple(typed))
+    return _ExplicitSubunitTargetList(kind=kind, chains=tuple(typed_chains))
+
+
 # A comma/"and"-separated list of parenthesised labels: ``(a), (c), (f), and
 # (g)`` or ``(B) and (C)``. A single label is handled by the singular-unit
 # recognizers; list forms are admitted only when at least two members are named.
@@ -7305,7 +7433,42 @@ def _lower_instruction(
         container_heading_anchor = _INSERT_AFTER_CONTAINER_HEADING_RE.search(raw_text)
         nested_anchor = _NESTED_SECTION_INSERT_RE.search(raw_text)
         node_anchor = _INSERT_NODE_AFTER_RE.search(raw_text)
-        if section_heading_anchor is not None:
+        explicit_target_list = _parse_explicit_subunit_target_list(raw_text)
+        if (
+            explicit_target_list is not None
+            and len(quoted) >= 2
+            and node_anchor is None
+            and section_heading_anchor is None
+            and container_heading_anchor is None
+            and nested_anchor is None
+        ):
+            # The chapeau names multiple concrete sub-units, so fan the same
+            # phrase patch out over those typed nodes.  A section-wide first
+            # occurrence would otherwise edit only (a)(2) and silently miss
+            # (c), violating the source mutation boundary.
+            anchor_text = quoted[1]
+            replacement = _join_insert_after(anchor_text, quoted[0])
+            for idx, chain in enumerate(explicit_target_list.chains):
+                target = LegalAddress(path=(*address.path, *chain))
+                member = _make_op(
+                    StructuralAction.TEXT_PATCH,
+                    rule_id=RULE_INSERT_AFTER,
+                    operation_id=f"{instruction_id}#t{idx}",
+                    text_patch=TextPatchSpec(
+                        kind=TextPatchKindEnum.REPLACE,
+                        selector=_text_selector(anchor_text, each_place=False),
+                        replacement=replacement,
+                    ),
+                    target=target,
+                    extra_provenance_tags=(RULE_EXPLICIT_SUBUNIT_TARGET_LIST,),
+                )
+                if op is None:
+                    op = member
+                else:
+                    extra_ops.append(member)
+            address = LegalAddress(path=(*address.path, *explicit_target_list.chains[0]))
+            witness_rule_id = RULE_INSERT_AFTER
+        elif section_heading_anchor is not None:
             # The section heading is not part of the statutory-text node.  A
             # source-owned ``after the heading`` instruction therefore means the
             # new subsection is the first child of the named section.  Admit it

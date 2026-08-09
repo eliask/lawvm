@@ -476,6 +476,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "explicit target in the same amendatory sibling group when that group "
         "proves exactly one title; conflicting sibling titles remain unresolved."
     ),
+    "us_amend_explicit_subunit_target_list": (
+        "An explicit 'in subsections (a)(2) and (c), by ...' chapeau fans a "
+        "phrase operation into one typed target per listed sub-unit; incomplete "
+        "or malformed lists remain on the ordinary unresolved path."
+    ),
     "us_amend_strike_compound_held_out": (
         "A compound 'strike <unit> AND <other-action> Y' instruction lowers only the "
         "strike prefix; the secondary action clause (redesignate/insert/add/renumber/"

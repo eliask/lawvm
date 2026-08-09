@@ -40,6 +40,7 @@ from lawvm.us_federal.amendatory import (
     RULE_EXPLICIT_SUBUNIT_SCOPE,
     RULE_FOLLOWING_SECTION_LIST,
     RULE_RELATIVE_SIBLING_TITLE_SCOPE,
+    RULE_EXPLICIT_SUBUNIT_TARGET_LIST,
     RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING,
     RULE_INSERT_AFTER,
     RULE_INSERT_AFTER_QUOTED_CONTENT,
@@ -3216,6 +3217,48 @@ def test_relative_of_such_title_head_rejects_conflicting_sibling_titles():
     assert instr.target_address is None
     assert instr.finding is not None
     assert instr.finding.rule_id == TARGET_UNRESOLVED_FINDING_RULE_ID
+
+
+def test_explicit_subunit_target_list_fans_phrase_patch_to_each_member():
+    # PL 113-66 §502(1) says "in subsections (a)(2) and (c), by inserting ...
+    # after ...".  A section-wide first-occurrence patch reaches only (a)(2)
+    # and silently misses (c); the typed list parser emits one node-scoped op
+    # per source-named member.
+    body = (
+        '<section identifier="/us/pl/113/66/dA/tV/stA/s502">'
+        '<num value="502">SEC. 502. </num><content>'
+        '<ref href="/us/usc/t10/s533">Section 533 of title 10, United States Code</ref> '
+        '<amendingAction type="amend">is amended</amendingAction>—'
+        '<subsection identifier="/us/pl/113/66/dA/tV/stA/s502/1">'
+        '<num value="1">(1) </num><content>in subsections (a)(2) and (c), by '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>or (g)</quotedText>” after '
+        '“<quotedText>subsection (b)</quotedText>”.</content>'
+        '</subsection></content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instr = report.instructions[0]
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    assert [op.target for op in ops] == [
+        LegalAddress(
+            path=(
+                ("title", "10"),
+                ("section", "533"),
+                ("subsection", "a"),
+                ("paragraph", "2"),
+            )
+        ),
+        LegalAddress(
+            path=(("title", "10"), ("section", "533"), ("subsection", "c"))
+        ),
+    ]
+    for op in ops:
+        assert op.text_patch is not None
+        assert op.text_patch.selector.match_text == "subsection (b)"
+        assert op.text_patch.replacement == "subsection (b) or (g)"
+        assert RULE_EXPLICIT_SUBUNIT_TARGET_LIST in op.provenance_tags
 
 
 def test_nested_relative_sibling_title_scope_threads_section_to_leaves():
