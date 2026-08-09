@@ -123,17 +123,25 @@ class SourceRef:
     byte_range: tuple[int, int]
 
     def __post_init__(self) -> None:
-        if not self.structural_locator:
+        for field_name, value in (
+            ("artifact_digest", self.artifact_digest),
+            ("structural_locator", self.structural_locator),
+            ("bounded_quote_hash", self.bounded_quote_hash),
+            ("normalization_policy_id", self.normalization_policy_id),
+        ):
+            if not isinstance(value, str):
+                raise TypeError(f"SourceRef.{field_name} must be a string")
+        if not self.structural_locator.strip():
             raise ValueError(
                 "SourceRef.structural_locator must be non-empty; "
                 "byte offsets alone are fragile — provide an xpath / akn-locator"
             )
-        if not self.artifact_digest:
+        if not self.artifact_digest.strip():
             raise ValueError("SourceRef.artifact_digest must be non-empty")
-        if not isinstance(self.byte_range, tuple) or len(self.byte_range) != 2:
+        if type(self.byte_range) is not tuple or len(self.byte_range) != 2:
             raise TypeError("SourceRef.byte_range must be a 2-tuple of ints")
         start, end = self.byte_range
-        if not isinstance(start, int) or not isinstance(end, int):
+        if type(start) is not int or type(end) is not int:
             raise TypeError("SourceRef.byte_range values must be ints")
         if start < 0 or end < start:
             raise ValueError("SourceRef.byte_range must satisfy 0 <= start <= end")
@@ -148,11 +156,18 @@ class ArtifactRef:
     content_hash: str
 
     def __post_init__(self) -> None:
-        if not self.artifact_type:
+        for field_name, value in (
+            ("artifact_type", self.artifact_type),
+            ("artifact_id", self.artifact_id),
+            ("content_hash", self.content_hash),
+        ):
+            if not isinstance(value, str):
+                raise TypeError(f"ArtifactRef.{field_name} must be a string")
+        if not self.artifact_type.strip():
             raise ValueError("ArtifactRef.artifact_type must be non-empty")
-        if not self.artifact_id:
+        if not self.artifact_id.strip():
             raise ValueError("ArtifactRef.artifact_id must be non-empty")
-        if not self.content_hash:
+        if not self.content_hash.strip():
             raise ValueError("ArtifactRef.content_hash must be non-empty")
 
 

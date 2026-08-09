@@ -248,6 +248,44 @@ def test_source_ref_valid_construction() -> None:
     assert ref.structural_locator == "/akn/fi/act/2002/738/sec_1"
 
 
+def test_source_ref_rejects_untyped_identity_and_byte_coordinates() -> None:
+    with pytest.raises(TypeError, match="artifact_digest must be a string"):
+        SourceRef(
+            artifact_digest=cast(Any, object()),
+            structural_locator="section:1",
+            bounded_quote_hash="deadbeef",
+            normalization_policy_id="fi.akn.v1",
+            byte_range=(0, 100),
+        )
+    with pytest.raises(ValueError, match="structural_locator must be non-empty"):
+        SourceRef(
+            artifact_digest="abc123",
+            structural_locator="  ",
+            bounded_quote_hash="deadbeef",
+            normalization_policy_id="fi.akn.v1",
+            byte_range=(0, 100),
+        )
+    with pytest.raises(TypeError, match="byte_range values must be ints"):
+        SourceRef(
+            artifact_digest="abc123",
+            structural_locator="section:1",
+            bounded_quote_hash="deadbeef",
+            normalization_policy_id="fi.akn.v1",
+            byte_range=(0, cast(Any, True)),
+        )
+
+
+def test_artifact_ref_rejects_untyped_or_blank_identity() -> None:
+    with pytest.raises(TypeError, match="artifact_type must be a string"):
+        ArtifactRef(
+            artifact_type=cast(Any, object()),
+            artifact_id="artifact-1",
+            content_hash="hash-1",
+        )
+    with pytest.raises(ValueError, match="artifact_id must be non-empty"):
+        ArtifactRef(artifact_type="assertion", artifact_id="  ", content_hash="hash-1")
+
+
 # ---------------------------------------------------------------------------
 # test_graph_builder_finalize_is_idempotent
 # ---------------------------------------------------------------------------
