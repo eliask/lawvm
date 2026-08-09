@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, cast
 
 import pytest
@@ -284,3 +285,37 @@ def test_target_resolution_coverage_rejects_malformed_detail_lanes() -> None:
 
     with pytest.raises(ValueError, match="detail must be a mapping"):
         TargetResolutionCandidate(target="section:5", detail=cast(Any, []))
+
+
+def test_target_resolution_carriers_reject_untyped_direct_metadata() -> None:
+    candidate = TargetResolutionCandidate(
+        target="section:5",
+        reason="exact",
+    )
+    with pytest.raises(TypeError, match="target.*string"):
+        replace(candidate, target=cast(Any, 5))
+    with pytest.raises(TypeError, match="reason.*string"):
+        replace(candidate, reason=cast(Any, 5))
+
+    coverage = TargetResolutionCoverage(
+        rule_id="test_target_exact",
+        phase="elaboration",
+        reason="explicit source target matched exactly one live node",
+        resolution_status=TARGET_RESOLVED,
+        source_target="section:5",
+        selected_target="section:5",
+        candidate_count=1,
+        candidates=(candidate,),
+    )
+    with pytest.raises(TypeError, match="rule_id.*string"):
+        replace(coverage, rule_id=cast(Any, 5))
+    with pytest.raises(TypeError, match="resolution_status.*string"):
+        replace(coverage, resolution_status=cast(Any, 5))
+    with pytest.raises(TypeError, match="selected_target.*string"):
+        replace(coverage, selected_target=cast(Any, 5))
+    with pytest.raises(TypeError, match="candidate_count.*integer"):
+        replace(coverage, candidate_count=cast(Any, True))
+    with pytest.raises(TypeError, match="blocking.*boolean"):
+        replace(coverage, blocking=cast(Any, 1))
+    with pytest.raises(TypeError, match="quirks_disposition.*QuirksDisposition"):
+        replace(coverage, quirks_disposition=cast(Any, "record"))
