@@ -683,10 +683,11 @@ PLAW_METADATA_SCOPE_CONFLICT_RULE_ID = "us_amend_plaw_metadata_scope_conflict"
 RULE_EXPLICIT_SUBUNIT_SCOPE = "us_amend_target_explicit_subunit_scope"
 
 # A text-replace instruction whose enacted text says "each place it appears" /
-# "each place appearing" — a statutory instruction to apply the replacement to
-# ALL occurrences, not just the first. This is the typed carrier for what was
-# previously a raw substring check "each place" in raw_text (AGENTS.md §1.11:
-# no surface predicate authorizes legal state — mutation scope is legal state).
+# "each place appearing" or the equivalent "both places it appears" — a
+# statutory instruction to apply the replacement to ALL occurrences, not just
+# the first. This is the typed carrier for what was previously a raw substring
+# check "each place" in raw_text (AGENTS.md §1.11: no surface predicate
+# authorizes legal state — mutation scope is legal state).
 # The regex is a named classifier compiled through compile_classifier_regex so the
 # backtracking lint and required-literal prefilter are enforced (AGENTS.md §2.4).
 EACH_PLACE_APPLIES_RULE_ID = "us_amend_text_replace_each_place"
@@ -695,18 +696,27 @@ _EACH_PLACE_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us_amendatory_each_place",
 )
+_BOTH_PLACES_RE = compile_classifier_regex(
+    r"\bboth\s+places\b",
+    re.IGNORECASE,
+    classifier_id="us_amendatory_both_places",
+)
 
 
 def _is_each_place_instruction(raw_text: str) -> bool:
     """True when the enacted instruction directs an all-occurrence replacement.
 
-    ``"each place it appears"`` / ``"each place appearing"`` is a statutory
-    instruction that the strike-and-insert applies to every occurrence of the
-    match text, not just the first. This sets ``TextSelector.occurrence = -1``
-    (all occurrences). Without this, a single-occurrence replacement leaves
-    later occurrences unmodified — a mutation-scope error.
+    ``"each place it appears"`` / ``"each place appearing"`` and equivalent
+    ``"both places it appears"`` wording are statutory instructions that the
+    strike-and-insert applies to every occurrence of the match text, not just
+    the first. This sets ``TextSelector.occurrence = -1`` (all occurrences).
+    Without this, a single-occurrence replacement leaves later occurrences
+    unmodified — a mutation-scope error.
     """
-    return _EACH_PLACE_RE.search(raw_text) is not None
+    return (
+        _EACH_PLACE_RE.search(raw_text) is not None
+        or _BOTH_PLACES_RE.search(raw_text) is not None
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -7480,18 +7490,48 @@ def _lower_instruction(
                     )
         elif len(quoted) >= 2:
             old, new = quoted[0], quoted[1]
-            op = _make_op(
-                StructuralAction.TEXT_PATCH,
-                rule_id=RULE_STRIKE_INSERT,
-                text_patch=TextPatchSpec(
-                    kind=TextPatchKindEnum.REPLACE,
-                    selector=_text_selector(old),
-                    replacement=new,
-                ),
-                target=_text_strike_target,
-                extra_provenance_tags=_selector_provenance(),
-            )
-            witness_rule_id = RULE_STRIKE_INSERT
+            explicit_target_list = _parse_explicit_subunit_target_list(raw_text)
+            if explicit_target_list is not None:
+                # ``in paragraphs (1) and (4), by striking OLD and inserting
+                # NEW`` owns two distinct child scopes. A single subsection-
+                # scoped selector would replace only the first occurrence and
+                # silently leave the other named paragraph unchanged. Fan the
+                # same typed phrase patch onto each enumerated address; the
+                # source list, not occurrence order, supplies mutation scope.
+                for idx, chain in enumerate(explicit_target_list.chains):
+                    member = _make_op(
+                        StructuralAction.TEXT_PATCH,
+                        rule_id=RULE_STRIKE_INSERT,
+                        operation_id=f"{instruction_id}#t{idx}",
+                        text_patch=TextPatchSpec(
+                            kind=TextPatchKindEnum.REPLACE,
+                            selector=_text_selector(old, each_place=False),
+                            replacement=new,
+                        ),
+                        target=LegalAddress(path=(*address.path, *chain)),
+                        extra_provenance_tags=(RULE_EXPLICIT_SUBUNIT_TARGET_LIST,),
+                    )
+                    if op is None:
+                        op = member
+                    else:
+                        extra_ops.append(member)
+                address = LegalAddress(
+                    path=(*address.path, *explicit_target_list.chains[0])
+                )
+                witness_rule_id = RULE_STRIKE_INSERT
+            else:
+                op = _make_op(
+                    StructuralAction.TEXT_PATCH,
+                    rule_id=RULE_STRIKE_INSERT,
+                    text_patch=TextPatchSpec(
+                        kind=TextPatchKindEnum.REPLACE,
+                        selector=_text_selector(old),
+                        replacement=new,
+                    ),
+                    target=_text_strike_target,
+                    extra_provenance_tags=_selector_provenance(),
+                )
+                witness_rule_id = RULE_STRIKE_INSERT
         elif (
             payload_node is not None
             and _SENTENCE_STRIKE_RE.search(raw_text) is not None
@@ -9973,6 +10013,23 @@ _SUCH_TITLE_TARGET_RE = compile_classifier_regex(
 )
 
 
+def _has_relative_such_title_target(text: str) -> bool:
+    """Whether a unit head names a relative USC section under ``such title``.
+
+    ``such title`` also appears in non-target prose such as ``the item at the
+    beginning of chapter 2 of such title``.  That wording supplies no section
+    identity and must not open the sibling-title recovery lane.  Require the
+    typed relative-section recognizer to prove the section-bearing construction;
+    the broad surface predicate remains only a cheap prefilter.
+    """
+    if _SUCH_TITLE_TARGET_RE.search(text) is None:
+        return False
+    match = _RELATIVE_PROSE_TARGET_RE.search(text)
+    if match is None:
+        return False
+    return "of such title" in match.group(0).casefold()
+
+
 @dataclass(frozen=True, slots=True)
 class _PriorSiblingTargetResolution:
     """Typed result for the source ``Such section`` target-recovery lane."""
@@ -10155,83 +10212,135 @@ def _prior_sibling_title_resolution(
             current = parent_of.get(current)
         return branch
 
+    # Find every enclosing source unit whose own shallow head says ``of such
+    # title``.  The nearest one owns the current branch's relative section, while
+    # an outer grouping unit may still be the only place where preceding title
+    # evidence is visible (for example, §1611(c)(1)(A) under the c branch).
+    scope_units: list[ET.Element] = []
+    current: ET.Element | None = unit
+    while current is not None and current is not section:
+        head = _shallow_text(
+            current,
+            exclude=_amendatory_unit_children(current),
+        )
+        if _has_relative_such_title_target(head):
+            scope_units.append(current)
+        current = parent_of.get(current)
+    if not scope_units:
+        return _PriorSiblingTitleResolution()
+
+    def _titles_from_units(units: list[ET.Element]) -> set[str]:
+        titles: set[str] = set()
+        for prior in units:
+            # A source branch may carry its explicit USC target on a nested child
+            # rather than on the branch chapeau itself (for example, §651(a)(1)
+            # establishes title 10 before top-level §651(b)/(c) say ``of such
+            # title``). Descendant targets are exact source witnesses; collecting
+            # all of them preserves ambiguity instead of selecting by XML order.
+            candidates = [
+                _unit_own_target(prior, exclude=_amendatory_unit_children(prior))
+            ]
+            candidates.extend(
+                _unit_own_target(
+                    descendant,
+                    exclude=_amendatory_unit_children(descendant),
+                )
+                for descendant in prior.iter()
+                if descendant is not prior
+                and _localname(descendant.tag) in _UNIT_TAGS
+                and _amending_actions(descendant)
+            )
+            titles.update(
+                title
+                for candidate in candidates
+                if candidate is not None
+                for title in (_address_title(candidate),)
+                if title
+            )
+        return titles
+
+    def _resolution_for_siblings(
+        siblings: list[ET.Element],
+        current_index: int,
+        *,
+        include_later_conflicts: bool,
+    ) -> _PriorSiblingTitleResolution:
+        if current_index <= 0:
+            return _PriorSiblingTitleResolution()
+        # Later siblings cannot authorize the current target, but their explicit
+        # title witnesses still matter for conflict detection. A unique title is
+        # admitted only when the preceding siblings also prove that same title;
+        # two titles anywhere in the sibling set remain an ambiguity finding.
+        prior_titles = _titles_from_units(siblings[:current_index])
+        all_titles = (
+            _titles_from_units(siblings)
+            if include_later_conflicts
+            else prior_titles
+        )
+        if len(all_titles) > 1:
+            return _PriorSiblingTitleResolution(
+                candidate_titles=tuple(sorted(all_titles)),
+                ambiguous=True,
+            )
+        if len(all_titles) == 1 and prior_titles == all_titles:
+            title = next(iter(all_titles))
+            return _PriorSiblingTitleResolution(
+                title=title,
+                candidate_titles=(title,),
+            )
+        return _PriorSiblingTitleResolution(
+            candidate_titles=tuple(sorted(all_titles)),
+        )
+
+    # First use the nearest ``such title`` unit's direct siblings. This preserves
+    # the narrow source scope and avoids consulting unrelated branches.
+    for scope_branch in scope_units:
+        parent = parent_of.get(scope_branch)
+        if parent is None:
+            continue
+        siblings = [
+            child
+            for child in parent
+            if _localname(child.tag) in _UNIT_TAGS and _amending_actions(child)
+        ]
+        try:
+            branch_index = siblings.index(scope_branch)
+        except ValueError:
+            continue
+        direct_resolution = _resolution_for_siblings(
+            siblings,
+            branch_index,
+            include_later_conflicts=True,
+        )
+        if direct_resolution.title is not None or direct_resolution.ambiguous:
+            return direct_resolution
+
+    # If the nearest scope is the first child of an amendatory grouping, the
+    # preceding title witness may live on an earlier top-level branch. Fall back
+    # to that exact outer branch set, retaining the same all-vs-prior conflict
+    # gate above.
     branch = _outermost_branch(unit)
     if branch is None:
         return _PriorSiblingTitleResolution()
-    branch_head = _shallow_text(
-        branch,
-        exclude=_amendatory_unit_children(branch),
-    )
-    unit_head = _shallow_text(
-        unit,
-        exclude=_amendatory_unit_children(unit),
-    )
-    # A nested leaf under a singular section-bearing branch must let the dedicated
-    # relative-section parser consume that branch head first (the §8744 witness).
-    # For a direct branch, however, the title-only carrier is still needed when its
-    # explicit title witness lives on a nested prior branch child (§651(b)/(c)); the
-    # direct-unit lane below combines this exact title with the current section.
-    branch_section_match = _RELATIVE_PROSE_TARGET_RE.search(branch_head)
-    if (
-        _SUCH_TITLE_TARGET_RE.search(branch_head) is None
-        and _SUCH_TITLE_TARGET_RE.search(unit_head) is None
-    ):
-        return _PriorSiblingTitleResolution()
-    if (
-        branch is not unit
-        and branch_section_match is not None
-        and branch_section_match.group("section_word").casefold() == "section"
-    ):
-        return _PriorSiblingTitleResolution()
-    parent = parent_of.get(branch)
-    if parent is None:
-        return _PriorSiblingTitleResolution()
-    siblings = [
-        child
-        for child in parent
-        if _localname(child.tag) in _UNIT_TAGS and _amending_actions(child)
-    ]
+    branches: list[ET.Element] = []
+    for elem in section.iter():
+        if _localname(elem.tag) not in _UNIT_TAGS or not _amending_actions(elem):
+            continue
+        if _outermost_branch(elem) is elem:
+            branches.append(elem)
     try:
-        branch_index = siblings.index(branch)
+        branch_index = branches.index(branch)
     except ValueError:
         return _PriorSiblingTitleResolution()
-    titles: set[str] = set()
-    for prior in siblings[:branch_index]:
-        # A prior amendatory branch may carry its explicit USC target on a nested
-        # child rather than on the branch chapeau itself (for example, §651(a)(1)
-        # establishes title 10 before top-level §651(b)/(c) say ``of such title``).
-        # Descendant targets are still source-owned and exact-title evidence; collect
-        # all of them so conflicting titles remain ambiguous instead of choosing by
-        # XML order.
-        candidates = [
-            _unit_own_target(prior, exclude=_amendatory_unit_children(prior))
-        ]
-        candidates.extend(
-            _unit_own_target(
-                descendant,
-                exclude=_amendatory_unit_children(descendant),
-            )
-            for descendant in prior.iter()
-            if descendant is not prior
-            and _localname(descendant.tag) in _UNIT_TAGS
-            and _amending_actions(descendant)
-        )
-        titles.update(
-            title
-            for candidate in candidates
-            if candidate is not None
-            for title in (_address_title(candidate),)
-            if title
-        )
-    if len(titles) == 1:
-        title = next(iter(titles))
-        return _PriorSiblingTitleResolution(
-            title=title,
-            candidate_titles=(title,),
-        )
-    return _PriorSiblingTitleResolution(
-        candidate_titles=tuple(sorted(titles)),
-        ambiguous=len(titles) > 1,
+    # A top-level branch often contains several independent title families (for
+    # example Title 10 sections followed by Title 5 executive-schedule sections).
+    # A later branch is not evidence against an already-proven prior title across
+    # those families.  Conflict detection remains active in the nearest direct
+    # sibling set above, where the source actually places competing witnesses.
+    return _resolution_for_siblings(
+        branches,
+        branch_index,
+        include_later_conflicts=False,
     )
 
 
@@ -10446,9 +10555,45 @@ def _iter_instruction_units(
                 if inherited is None:
                     prior_title = _prior_sibling_title_resolution(section, elem)
                     if prior_title.title is not None:
-                        inherited = LegalAddress(
-                            path=(("title", prior_title.title),)
-                        )
+                        # The title witness may be recovered while walking a
+                        # nested leaf whose immediate parent is only a
+                        # sub-unit anchor (``in subsection (b)—``).  Find the
+                        # nearest enclosing ``such title`` chapeau and parse
+                        # its relative section; otherwise the fallback bare
+                        # title would lose that section identity.
+                        relative_ancestor = ancestor
+                        ancestor_text = ""
+                        sibling_relative: LegalAddress | None = None
+                        while relative_ancestor is not None:
+                            relative_exclusions = _amendatory_unit_children(
+                                relative_ancestor
+                            )
+                            candidate_text = _shallow_text(
+                                relative_ancestor,
+                                exclude=relative_exclusions,
+                            )
+                            if _has_relative_such_title_target(candidate_text):
+                                ancestor_text = candidate_text
+                                sibling_relative = parse_relative_usc_target(
+                                    candidate_text,
+                                    inherited_title=prior_title.title,
+                                )
+                                break
+                            relative_ancestor = parent_of.get(relative_ancestor)
+                        if sibling_relative is not None:
+                            # The ancestor chapeau owns the relative section
+                            # (``Section 2414 of such title is amended``); carry
+                            # that complete typed address into its child list.
+                            # A bare title is only the fallback when the ancestor
+                            # carries no relative section of its own.
+                            inherited = _refine_with_any_subunit_anchor(
+                                sibling_relative,
+                                ancestor_text,
+                            )
+                        else:
+                            inherited = LegalAddress(
+                                path=(("title", prior_title.title),)
+                            )
                         inherited_via_sibling_title = True
                 if inherited is None and scope_title:
                     # Ancestor prose may itself name a target section without saying

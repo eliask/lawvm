@@ -3264,6 +3264,59 @@ def test_real_title10_2419_rekey_moves_old_section_before_reinsertion() -> None:
     not _usc_editions_present((2012, 2014), 10),
     reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
 )
+def test_real_title10_2413_2414_nested_relative_scopes_and_lists_replay() -> None:
+    """PL 113-66 §1611/§1612 keeps nested relative scopes and paragraph lists.
+
+    The ``of such title`` chapeaux in §1611 are nested under an earlier explicit
+    Title 10 sibling.  §1612 then names paragraphs (1) and (4) together; both
+    typed targets must land before the section-level comparison is made.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    rows = {row.section_key: row for row in report.rows}
+    section_2413 = rows["10:2413"]
+    assert section_2413.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert _norm_editorial(
+        section_2413.materialized_text
+    ) == _norm_editorial(section_2413.oracle_text)
+    assert "not more than one-half" not in section_2413.materialized_text
+    assert section_2413.materialized_text.count("65 percent") == 2
+    assert "75 percent" in section_2413.materialized_text
+    assert "/s1611/c/1/A" in section_2413.op_id
+    assert "/s1611/c/2" in section_2413.op_id
+
+    section_2414 = rows["10:2414"]
+    assert section_2414.row_status is USDryRunRowStatus.AGREE
+    assert section_2414.disposition == ""
+    assert section_2414.materialized_text == section_2414.oracle_text
+    assert section_2414.materialized_text.count("$750,000") == 2
+    assert "$600,000" not in section_2414.materialized_text
+    assert "/s1612/b/1#t0" in section_2414.op_id
+    assert "/s1612/b/1#t1" in section_2414.op_id
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
 def test_real_title10_142_conditional_subsection_repeal_is_deferred_before_effective_date() -> None:
     """PL 113-291 §901(j)(1)(B) is gated by §901(a)(1)'s later date."""
     from lawvm.us_federal.bench import derive_window_law_locators

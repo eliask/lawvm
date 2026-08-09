@@ -621,6 +621,27 @@ def test_plaw_116_51_each_place_text_replace():
     assert op.target == LegalAddress(path=(("title", "11"), ("section", "101"), ("paragraph", "18")))
 
 
+def test_both_places_wording_sets_all_occurrence_selector():
+    # USLM uses ``both places it appears`` as an equivalent all-occurrence
+    # instruction. It must not fall through to the first-occurrence default.
+    body = (
+        '<section identifier="/us/pl/116/900/s3"><num value="3">SEC. 3. </num>'
+        '<content><ref href="/us/usc/t11/s101">Section 101 of title 11, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old term</quotedText>” in both places it appears and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new term</quotedText>”.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11")
+    instr = report.instructions[0]
+    assert instr.operation is not None
+    patch = instr.operation.text_patch
+    assert patch is not None
+    assert patch.selector.match_text == "old term"
+    assert patch.selector.occurrence == -1
+
+
 def test_undesignated_paragraph_scope_lowers_as_paragraph_ordinal_provenance():
     # AIA §4(c) / 35 U.S.C. §112 witness shape: parent paragraphs say
     # "in the first/second/third undesignated paragraph" while leaf clauses only
@@ -4020,6 +4041,56 @@ def test_relative_head_is_not_threaded_when_section_multi_classified():
     assert instr.target_address is None
     assert instr.finding is not None
     assert instr.finding.rule_id == TARGET_UNRESOLVED_FINDING_RULE_ID
+
+
+def test_strike_insert_explicit_paragraph_list_fans_typed_targets():
+    # ``in paragraphs (1) and (4), by striking OLD and inserting NEW`` names
+    # two distinct child scopes.  A subsection-wide first-occurrence patch would
+    # silently update only paragraph (1); lowering must emit one typed operation
+    # per source-enumerated paragraph.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<subsection identifier="/us/pl/116/900/s1/a"><num value="a">(a) </num>'
+        '<chapeau><ref href="/us/usc/t10/s2414">Section 2414 of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>—'
+        '</chapeau>'
+        '<paragraph identifier="/us/pl/116/900/s1/a/1"><num value="1">(1) </num>'
+        '<content>in paragraphs (1) and (4), by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old amount</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new amount</quotedText>”.</content></paragraph>'
+        '</subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s1/a/1")
+    )
+    ops = (instr.operation, *instr.extra_operations)
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert [op.target for op in ops if op is not None] == [
+        LegalAddress(
+            path=(
+                ("title", "10"),
+                ("section", "2414"),
+                ("paragraph", "1"),
+            )
+        ),
+        LegalAddress(
+            path=(
+                ("title", "10"),
+                ("section", "2414"),
+                ("paragraph", "4"),
+            )
+        ),
+    ]
+    assert all(
+        op is not None
+        and RULE_EXPLICIT_SUBUNIT_TARGET_LIST in op.provenance_tags
+        and op.text_patch is not None
+        and op.text_patch.selector.match_text == "old amount"
+        for op in ops
+    )
 
 
 def test_strike_unit_insert_new_units_lowers_to_atomic_group_replace():

@@ -1376,10 +1376,11 @@ def _container_scope_fanout(
         # it would strike a period in EVERY section of the container (a real
         # mis-resolved chapter-target op did exactly that in PL 113-291 §901(h)).
         return None
-    if "each place" not in (operation.source.raw_text if operation.source else "").lower():
+    source_text = (operation.source.raw_text if operation.source else "").lower()
+    if "each place" not in source_text and "both places" not in source_text:
         # A container-wide text patch is only enacted through the explicit
-        # "each place (it appears / that term appears)" drafting form; without
-        # that witness the op is a mis-resolved single-target patch.
+        # all-occurrence witness ("each place" or the equivalent "both places");
+        # without that witness the op is a mis-resolved single-target patch.
         return None
     path = operation.target.path
     if not path or path[0] != ("title", str(title)):
@@ -2821,6 +2822,13 @@ def _refresh_structural_text_patch_index(
         label for kind, label in operation.target.path if kind == "title"
     )
     section_number = _section_target_number(operation.target)
+    # Index the composed section so a newly introduced marker gets its full live
+    # span (a heading-prefix patch must make a later ``insert after subsection
+    # (a)`` land after the complete subsection body). Existing overrides are
+    # execution state, however: preserve any path already rewritten by an earlier
+    # typed operation instead of letting a structural scan of a later payload
+    # clobber it with a stale/cross-reference-derived sibling span.
+    additions: NodeOverrides = {}
     if (
         len(title_labels) == 1
         and title_labels[0].isdigit()
@@ -2830,10 +2838,18 @@ def _refresh_structural_text_patch_index(
             materialized,
             title=int(title_labels[0]),
             section_number=section_number,
-            node_overrides=node_overrides,
+            node_overrides=additions,
         )
     else:
-        _index_node_text(materialized, (), node_overrides, as_root=False)
+        _index_node_text(materialized, (), additions, as_root=False)
+    for key, value in additions.items():
+        # A prior section-level patch may have indexed a provisional span before
+        # a later sibling patch split that span (the §846 ``(a)`` prefix is the
+        # witness).  Replace only an override that is no longer an exact live
+        # substring; an override still present in the composed text is the typed
+        # result of an earlier node-local operation and must remain authoritative.
+        if key not in node_overrides or node_overrides[key] not in materialized:
+            node_overrides[key] = value
 
 
 NodeOverrides = dict[tuple[tuple[str, str], ...], str]
@@ -4834,6 +4850,9 @@ def _materialize_one(
         if action is StructuralAction.INSERT:
             payload_text = operation.payload.text
             section_number = _section_target_number(operation.target)
+            payload_has_section_catchline = (
+                _insert_payload_catchline_section_number(payload_text) is not None
+            )
             # Guard (AGENTS.md §1.1: no silent target hijacking; §0: declared
             # mutation boundary). When the payload opens with a section-level
             # catchline (USLM ``§ <num>.`` OR Statutes-at-Large ``SEC. <num>.``)
@@ -4954,13 +4973,19 @@ def _materialize_one(
                 )
                 if target_title is None or section_number is None:
                     _index_node_text(payload_text, (), node_overrides, as_root=False)
-                else:
+                elif payload_has_section_catchline:
                     _index_section_payload_nodes(
                         payload_text,
                         title=target_title,
                         section_number=section_number,
                         node_overrides=node_overrides,
                     )
+                else:
+                    # An existing-section subsection insert is already a typed
+                    # body carrier. Use the marker-aware indexer so references
+                    # such as ``subsection (b)`` inside a new ``(e)`` body stay
+                    # prose and cannot clobber a live sibling override.
+                    _index_node_text(payload_text, (), node_overrides, as_root=False)
         else:  # REPLACE whole node -> the payload IS the new section body.
             # An "amend ... to read as follows" payload opens with the section's
             # own ``§ <num>. <heading>`` catchline before the first quoted body
