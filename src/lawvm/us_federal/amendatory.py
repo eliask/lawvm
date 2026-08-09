@@ -1829,6 +1829,10 @@ def _label_level(label: str, index: int) -> str:
     return _type_usc_segment_chain([label], start_frontier=index - 1)[0][0]
 
 
+_US_TARGET_PARSE_CACHE_SIZE = 16_384
+
+
+@lru_cache(maxsize=_US_TARGET_PARSE_CACHE_SIZE)
 def parse_usc_container_target(phrase: str, href: str = "") -> LegalAddress | None:
     """Parse a container-level target phrase or href into a USC LegalAddress.
 
@@ -1862,6 +1866,7 @@ def parse_usc_container_target(phrase: str, href: str = "") -> LegalAddress | No
     return None
 
 
+@lru_cache(maxsize=_US_TARGET_PARSE_CACHE_SIZE)
 def parse_usc_target_phrase(phrase: str) -> LegalAddress | None:
     """Parse a prose amendment target phrase into the pinned USC LegalAddress.
 
@@ -1878,6 +1883,7 @@ def parse_usc_target_phrase(phrase: str) -> LegalAddress | None:
     return LegalAddress(path=tuple(path))
 
 
+@lru_cache(maxsize=_US_TARGET_PARSE_CACHE_SIZE)
 def parse_relative_usc_target(phrase: str, *, inherited_title: str) -> LegalAddress | None:
     """Parse a relative target ("section X(...) of such title") under ``inherited_title``.
 
@@ -1908,6 +1914,7 @@ def _address_title(address: LegalAddress | None) -> str:
     return ""
 
 
+@lru_cache(maxsize=_US_TARGET_PARSE_CACHE_SIZE)
 def parse_usc_target_href(href: str) -> LegalAddress | None:
     """Parse a ``/us/usc/t{N}/s{section}/...`` ref href into a USC LegalAddress.
 
@@ -2340,6 +2347,7 @@ def _is_heading_body_duplicate_anchor_payload(
     return stripped_payload.endswith(match_text)
 
 
+@lru_cache(maxsize=_US_TARGET_PARSE_CACHE_SIZE)
 def _direct_target_title(target_phrase: str, target_href: str) -> str:
     """The title the unit's OWN absolute prose / href would resolve to, or "".
 
