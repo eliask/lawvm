@@ -3317,6 +3317,80 @@ def test_real_title10_2413_2414_nested_relative_scopes_and_lists_replay() -> Non
     not _usc_editions_present((2012, 2014), 10),
     reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
 )
+def test_real_title10_949f_949m_add_at_end_subunit_scopes_replay() -> None:
+    """PL 113-66 §1031 appends new text inside subsection (b), not section tails."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+        pl11366 = read_plaw(archive, 113, 66)
+    finally:
+        archive.close()
+
+    assert pl11366 is not None
+    lowered = lower_plaw_amendatory(
+        pl11366,
+        statute_id="PL 113-66",
+        enacted="2013-12-26",
+        proof_title="10",
+    )
+    for suffix, expected_target in (
+        (
+            "/s1031/b/2",
+            LegalAddress(
+                path=(("title", "10"), ("section", "949f"), ("subsection", "b"))
+            ),
+        ),
+        (
+            "/s1031/c/2",
+            LegalAddress(
+                path=(("title", "10"), ("section", "949m"), ("subsection", "b"))
+            ),
+        ),
+    ):
+        instruction = next(
+            item for item in lowered.instructions if item.instruction_id.endswith(suffix)
+        )
+        assert instruction.operation is not None
+        assert instruction.operation.target == expected_target
+        assert RULE_EXPLICIT_SUBUNIT_SCOPE in instruction.operation.provenance_tags
+
+    rows = {row.section_key: row for row in report.rows}
+    section_949f = rows["10:949f"]
+    assert section_949f.row_status is USDryRunRowStatus.AGREE
+    assert section_949f.materialized_text == section_949f.oracle_text
+    assert "justice. (c) Challenges Against Additional Members" in section_949f.materialized_text
+    assert "/s1031/b/2" in section_949f.op_id
+
+    section_949m = rows["10:949m"]
+    assert section_949m.row_status is USDryRunRowStatus.AGREE
+    assert section_949m.materialized_text == section_949m.oracle_text
+    assert "vote is taken. (4) The primary members present" in section_949m.materialized_text
+    assert "/s1031/c/2" in section_949m.op_id
+    assert not any(
+        suffix in refusal.op_id
+        for suffix in ("/s1031/b/2", "/s1031/c/2")
+        for refusal in report.refusals
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
 def test_real_title10_142_conditional_subsection_repeal_is_deferred_before_effective_date() -> None:
     """PL 113-291 §901(j)(1)(B) is gated by §901(a)(1)'s later date."""
     from lawvm.us_federal.bench import derive_window_law_locators

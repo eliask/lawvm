@@ -4255,6 +4255,44 @@ def test_add_at_end_subsection_content_still_lowers_guard_is_precise():
     assert not _payload_opens_new_section("“(2) If a disclosure is made")
 
 
+def test_add_at_end_explicit_subunit_scope_refines_inherited_section():
+    # ``adding at the end of subsection (b)`` owns a child placement even when
+    # the citation/ref lane resolves only the enclosing section.  The typed
+    # target must keep the append inside (b), never at the section tail.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s949f">Section 949f of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="add">adding</amendingAction> at the end of '
+        'subsection (b) the following new sentence: '
+        '<quotedContent>Nothing in this subsection limits the court.</quotedContent>.'
+        '</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instr = report.instructions[0]
+    assert instr.action == "add_at_end"
+    assert instr.operation is not None
+    assert instr.operation.target == LegalAddress(
+        path=(("title", "10"), ("section", "949f"), ("subsection", "b"))
+    )
+    assert RULE_EXPLICIT_SUBUNIT_SCOPE in instr.operation.provenance_tags
+
+    # A section-level add-at-end remains section-scoped when no child placement
+    # phrase is present; the new recognizer must not fire on this nearby shape.
+    section_body = body.replace(
+        "at the end of subsection (b) the following new sentence",
+        "at the end the following new sentence",
+    )
+    section_instr = lower_plaw_amendatory(
+        _synthetic_plaw(section_body), proof_title="10"
+    ).instructions[0]
+    assert section_instr.operation is not None
+    assert section_instr.operation.target == LegalAddress(
+        path=(("title", "10"), ("section", "949f"))
+    )
+    assert RULE_EXPLICIT_SUBUNIT_SCOPE not in section_instr.operation.provenance_tags
+
+
 def test_add_at_end_multisection_payload_splits_into_per_section_inserts():
     # Container-level add-at-end with a block that defines multiple new sections.
     body = (

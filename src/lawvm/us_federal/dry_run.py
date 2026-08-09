@@ -2783,6 +2783,8 @@ def _refresh_structural_text_patch_index(
     operation: LegalOperation,
     materialized: str,
     node_overrides: NodeOverrides | None,
+    *,
+    before_section: UscSection | None = None,
 ) -> None:
     """Expose typed structural markers introduced by a section text patch.
 
@@ -2803,6 +2805,37 @@ def _refresh_structural_text_patch_index(
     replacement = (patch.replacement or "").lstrip()
     if not replacement:
         return
+    # A section-level each-place phrase patch can change the lengths of every
+    # descendant span without introducing a new marker (the §949m ``members`` →
+    # ``primary members`` patch is the witness).  Re-apply that typed patch to
+    # each source-tree node so a later child append sees live spans; do not infer
+    # structure from the flattened text, and do not run this lane when a protected
+    # exception list makes occurrence ownership non-local.
+    if (
+        before_section is not None
+        and patch.selector.occurrence == -1
+        and _each_place_exception_entries(operation) is None
+    ):
+        for node in split_statutory_subsections(before_section)[0]:
+            key = _subsection_segments(node.address)
+            if not key:
+                continue
+            current = node_overrides.get(key, node.text)
+            if not _token_in_text(current, patch.selector.match_text):
+                continue
+            updated = _apply_text_patch_with_tail_dispatch(
+                operation,
+                current,
+                match_text=patch.selector.match_text,
+                replacement=replacement,
+                count=-1,
+            )
+            if updated is not None:
+                node_overrides[key] = updated
+
+    # A structural replacement may introduce a new marker.  Index the composed
+    # surface only for that source-owned shape; ordinary phrase patches use the
+    # typed node refresh above and must not be re-parsed as a second compiler.
     scan_surface = (
         replacement.replace('"', " ")
         .replace("“", " ")
@@ -4431,7 +4464,10 @@ def _materialize_one(
                         target_address=str(operation.target),
                     )
                 _refresh_structural_text_patch_index(
-                    operation, materialized, node_overrides
+                    operation,
+                    materialized,
+                    node_overrides,
+                    before_section=before_section,
                 )
                 return (materialized, "", "")
         materialized = _apply_text_patch_with_tail_dispatch(
@@ -4450,7 +4486,12 @@ def _materialize_one(
             return _refuse_absent_text_target(
                 operation, absent_kind="through end anchor", absent_text=end_match
             )
-        _refresh_structural_text_patch_index(operation, materialized, node_overrides)
+        _refresh_structural_text_patch_index(
+            operation,
+            materialized,
+            node_overrides,
+            before_section=before_section,
+        )
         return (materialized, "", "")
 
     if (

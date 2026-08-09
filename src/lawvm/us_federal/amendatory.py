@@ -2274,6 +2274,22 @@ _LEADING_SUBUNIT_ANCHOR_RE = re.compile(
 )
 
 
+# A trailing structural scope in an add-at-end chapeau: ``by adding at the end
+# of subsection (b) ...``.  This is distinct from the leading ``in subsection
+# (b), by ...`` family because the source verb owns the placement phrase rather
+# than an enclosing target chapeau.  The classifier only routes the source
+# prefix into the typed sub-unit anchor applicator below; it never authorizes a
+# replay mutation on its own (§1.11).
+_ADD_AT_END_SUBUNIT_ANCHOR_RE = compile_classifier_regex(
+    r"\badd(?:ing)?\s+at\s+the\s+end\s+(?:of\s+the\s+|of\s+)"
+    r"(?P<kind>subsection|paragraph|subparagraph|clause|subclause)\s+"
+    r"\((?P<label>[0-9A-Za-z]{1,16})\)"
+    r"(?P<more>(?>(?:\s*\([0-9A-Za-z]{1,16}\))){0,8})",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.add_at_end_subunit_anchor",
+)
+
+
 # Same shape as ``_LEADING_SUBUNIT_ANCHOR_RE`` but not anchored to the start of
 # the string, used when an ancestor unit's chapeau carries the section target and
 # a scope anchor later in the same prose ("Section X ... is amended, in subsection
@@ -2556,6 +2572,9 @@ def _refine_with_subunit_scope_anchor(
     refined, applied = _refine_with_explicit_subunit_scope(address, raw_text)
     if applied:
         return refined
+    add_at_end_match = _ADD_AT_END_SUBUNIT_ANCHOR_RE.search(raw_text)
+    if add_at_end_match is not None:
+        return _apply_subunit_anchor_match(address, add_at_end_match)
     refined = _refine_with_leading_subunit_anchor(address, raw_text)
     if refined != address:
         return refined
@@ -2667,6 +2686,9 @@ def _direct_singular_subunit_anchor(
     refined, applied = _refine_with_explicit_subunit_scope(address, raw_text)
     if applied:
         return refined, True
+    add_at_end_match = _ADD_AT_END_SUBUNIT_ANCHOR_RE.search(raw_text)
+    if add_at_end_match is not None:
+        return _apply_subunit_anchor_match(address, add_at_end_match), True
     last_match: re.Match[str] | None = None
     for match in _ANY_SUBUNIT_ANCHOR_RE.finditer(raw_text):
         if match.group("verb").casefold() != "in":
@@ -6830,6 +6852,8 @@ def _lower_instruction(
         (RULE_EXPLICIT_SUBUNIT_SCOPE,)
         if _parse_explicit_subunit_scope(target_scope_text) is not None
         or _parse_explicit_subunit_scope(scope_text) is not None
+        or _ADD_AT_END_SUBUNIT_ANCHOR_RE.search(target_scope_text) is not None
+        or _ADD_AT_END_SUBUNIT_ANCHOR_RE.search(scope_text) is not None
         or _has_direct_singular_subunit_anchor(raw_scope_prefix)
         else ()
     )
