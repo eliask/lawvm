@@ -390,6 +390,11 @@ def branch_graph_edge_from_operation(
         return None
     if not target_statute_id:
         raise ValueError("branch_graph_edge_from_operation requires target_statute_id")
+    # Import lazily: ``timeline_addresses`` depends on ``core.ir`` and
+    # ``core.provenance``; importing it while this module defines the authority
+    # literals would create a provenance→branch_authority cycle.
+    from lawvm.core.timeline_addresses import legal_address_identity_token
+
     source = op.source
     return BranchGraphEdge(
         branch_id=context.branch_id,
@@ -399,7 +404,12 @@ def branch_graph_edge_from_operation(
         source_statute_id=source.statute_id if source is not None else "",
         source_unit_id=source_unit_id or (op.group_id or ""),
         target_statute_id=target_statute_id,
-        target_address=str(op.target),
+        # ``LegalAddress.__str__`` is a display form and intentionally omits
+        # sparse duplicate-label ordinals.  Branch edges are an identity-bearing
+        # projection, so retain those selectors in the stable token; otherwise
+        # two proposed claims against distinct duplicate occurrences collapse to
+        # one graph target/text-map key.
+        target_address=legal_address_identity_token(op.target),
         operation_id=op.op_id,
         authority_layer=context.authority_layer,
         legal_status=context.legal_status,

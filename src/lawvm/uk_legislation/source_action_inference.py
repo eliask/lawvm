@@ -30,7 +30,182 @@ from lawvm.uk_legislation.source_text_reclassifications import (
     _empty_effect_type_incorporation_of_enactments_source,
     _source_parent_application_modification_context,
 )
+from lawvm.uk_legislation.table_sources import (
+    _uk_repeal_schedule_source_text,
+    _uk_repeal_table_gateway_text,
+)
 from lawvm.uk_legislation.target_parser import _split_metadata_provisions
+from lawvm.uk_legislation.xml_helpers import _tag, _text_content
+
+
+_SOURCE_ACTION_INSTRUCTION_RE = re.compile(
+    r"(?ix)"
+    r"(?P<repeal>"
+    r"\b(?:repeal\w*|omit\w*|revoke\w*|remove\w*)\s+(?:the\s+)?"
+    r"(?:whole\s+acts?|acts?|sections?|subsections?|sub-?paragraphs?|paragraphs?|"
+    r"items?|entr(?:y|ies)|schedules?|parts?|definitions?|words?)\b"
+    r"|\b(?:whole\s+acts?|acts?|sections?|subsections?|sub-?paragraphs?|paragraphs?|"
+    r"items?|entr(?:y|ies)|schedules?|parts?|definitions?|words?)\b[^.;]{0,140}?"
+    r"\b(?:is|are|shall\s+be)\s+(?:repealed|omitted|revoked)\b"
+    r")|(?P<replace>"
+    r"\bfor\s+(?:the\s+)?(?:whole\s+acts?|acts?|sections?|subsections?|"
+    r"sub-?paragraphs?|paragraphs?|items?|entr(?:y|ies)|schedules?|parts?|definitions?|"
+    r"words?)\b[^.;]{0,260}?\bsubstitut\w*\b"
+    r"|\breplace\w*\s+(?:the\s+)?(?:whole\s+acts?|acts?|sections?|subsections?|"
+    r"sub-?paragraphs?|paragraphs?|items?|entr(?:y|ies)|schedules?|parts?|definitions?|words?)\b"
+    r"|\b(?:whole\s+acts?|acts?|sections?|subsections?|sub-?paragraphs?|paragraphs?|"
+    r"items?|entr(?:y|ies)|schedules?|parts?|definitions?|words?)\b[^.;]{0,140}?"
+    r"\b(?:is|are|shall\s+be)\s+replaced\b"
+    r"|\b(?:from|between)\b[^.;]{0,220}?\bto\b[^.;]{0,100}?"
+    r"\b(?:substitut\w*|replac\w*)\b"
+    r")|(?P<insert>"
+    r"\b(?:after|before)\s+(?:the\s+)?(?:whole\s+acts?|acts?|sections?|"
+    r"subsections?|sub-?paragraphs?|paragraphs?|items?|entr(?:y|ies)|schedules?|parts?|"
+    r"definitions?|words?)\b[^.;]{0,120}?\binsert\w*\b"
+    r"|\b(?:there\s+)?(?:is|are|shall\s+be)\s+inserted\b"
+    r"|\binsert\w*\s+(?:the\s+)?(?:whole\s+acts?|acts?|sections?|subsections?|"
+    r"sub-?paragraphs?|paragraphs?|items?|entr(?:y|ies)|schedules?|parts?|definitions?|words?)\b"
+    r")"
+)
+
+_SOURCE_ACTION_SURFACE_RE = re.compile(
+    r"\b(?:repeal\w*|omit\w*|revoke\w*|remove\w*|"
+    r"substitut\w*|replac\w*|insert\w*)\b",
+    flags=re.I,
+)
+_SOURCE_ACTION_REPEAL_SURFACE_RE = re.compile(
+    r"\b(?:repeal\w*|omit\w*|revoke\w*|remove\w*)\b",
+    flags=re.I,
+)
+_SOURCE_ACTION_REPLACE_SURFACE_RE = re.compile(
+    r"\b(?:substitut\w*|replac\w*)\b",
+    flags=re.I,
+)
+_SOURCE_ACTION_RANGE_SURFACE_RE = re.compile(
+    r"\b(?:from|between)\b[^.;]{0,320}?\bto\b",
+    flags=re.I,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class UKSourceActionWitness:
+    """One source-language amendment instruction recognized by the parser.
+
+    The witness is deliberately smaller than a replay operation: it records
+    only the action family and the bounded source production that proved it.
+    Target binding and payload ownership remain downstream typed phases.
+    """
+
+    action: str
+    production: str
+    source_text: str
+
+
+def parse_uk_source_action_instruction(
+    source_text: str,
+) -> Optional[UKSourceActionWitness]:
+    """Parse one explicit structural action production from source prose.
+
+    This is the sole grammar recognizer for the missing-action lane.  A bare
+    verb mention (for example ``does not repeal`` or ``replace ... in
+    practice``) is not an instruction and returns ``None``; callers must keep
+    that residual visible instead of allowing a substring to authorize replay.
+    """
+    normalized = " ".join((source_text or "").split()).strip()
+    if not normalized:
+        return None
+    matches = tuple(_SOURCE_ACTION_INSTRUCTION_RE.finditer(normalized))
+    action_by_group = {
+        "repeal": "repeal",
+        "replace": "replace",
+        "insert": "insert",
+    }
+    for group, action in action_by_group.items():
+        for match in matches:
+            if match.group(group) is None:
+                continue
+            return UKSourceActionWitness(
+                action=action,
+                production=f"uk_source_action:{group}",
+                source_text=match.group(0)[:400],
+            )
+    return None
+
+
+def _surface_action_candidate(source_text: str) -> Optional[str]:
+    """Return a routing-only surface candidate, never replay authority."""
+    normalized = " ".join((source_text or "").split()).strip()
+    if _SOURCE_ACTION_SURFACE_RE.search(normalized) is not None:
+        lowered = normalized.lower()
+        if _SOURCE_ACTION_REPEAL_SURFACE_RE.search(lowered) is not None:
+            return "repeal"
+        if _SOURCE_ACTION_REPLACE_SURFACE_RE.search(lowered) is not None:
+            return "replace"
+        return "insert"
+    if _SOURCE_ACTION_RANGE_SURFACE_RE.search(normalized) is not None:
+        return "replace"
+    return None
+
+
+def _source_has_repeal_schedule_table(
+    *,
+    extracted_el: Optional[ET._Element],
+    source_root: Optional[ET._Element],
+    extracted_text: str,
+) -> bool:
+    """Prove that a surface mention belongs to an extracted repeal table.
+
+    The table-source owner supplies the semantic shape; a title/word mention
+    alone is not enough to authorize a structural repeal action.
+    """
+    roots: tuple[Optional[ET._Element], Optional[ET._Element]] = (
+        extracted_el,
+        source_root,
+    )
+    for root in roots:
+        if root is None or not any(_tag(node).lower() == "table" for node in root.iter()):
+            continue
+        if (
+            root is source_root
+            and root is not extracted_el
+            and not _uk_repeal_table_gateway_text(extracted_text)
+        ):
+            continue
+        root_text = _text_content(root)
+        if _uk_repeal_schedule_source_text(extracted_text) or _uk_repeal_schedule_source_text(root_text):
+            return True
+    return False
+
+
+def _parse_repeal_schedule_table_action(
+    *,
+    extracted_el: Optional[ET._Element],
+    source_root: Optional[ET._Element],
+    extracted_text: str,
+) -> Optional[UKSourceActionWitness]:
+    if not _source_has_repeal_schedule_table(
+        extracted_el=extracted_el,
+        source_root=source_root,
+        extracted_text=extracted_text,
+    ):
+        return None
+    normalized = " ".join((extracted_text or "").split()).strip()
+    witness_text = normalized
+    if not _uk_repeal_schedule_source_text(witness_text):
+        for root in (extracted_el, source_root):
+            if root is None:
+                continue
+            candidate = _text_content(root)
+            if _uk_repeal_schedule_source_text(candidate):
+                witness_text = " ".join(candidate.split()).strip()
+                break
+    if not _uk_repeal_schedule_source_text(witness_text):
+        return None
+    return UKSourceActionWitness(
+        action="repeal",
+        production="uk_source_action:repeal_schedule_table",
+        source_text=witness_text[:400],
+    )
 
 
 @dataclass(frozen=True)
@@ -39,6 +214,7 @@ class UKActionInference:
     blocked: bool = False
     source_parent_substitution_range_payload: Optional[dict[str, Any]] = None
     source_parent_at_end_added_payload: Optional[dict[str, Any]] = None
+    source_action_witness: Optional[UKSourceActionWitness] = None
 
 
 def append_no_supported_action_rejection(
@@ -127,6 +303,19 @@ def _source_section_target_matches_affected_provision(
         text,
         flags=re.I,
     )
+    if source_match is None:
+        # UK drafting often places the host Act citation between the section
+        # and subsection references (``in section 13 of the 1990 Act, in
+        # subsection (1)``).  Keep the bridge bounded and require the typed
+        # ``in subsection`` marker; a free ``(1)`` elsewhere is not target
+        # authority.
+        source_match = re.search(
+            r"\bin\s+section\s+(?P<section>[0-9A-Za-z]+)\b"
+            r"[^.;]{0,120}?\bin\s+subsection\s*"
+            r"\((?P<subsection>[0-9A-Za-z]+)\)",
+            text,
+            flags=re.I,
+        )
     affected_match = re.fullmatch(
         r"\s*s\.\s*(?P<section>[0-9A-Za-z]+)\s*"
         r"\((?P<subsection>[0-9A-Za-z]+)\)\s*",
@@ -234,7 +423,6 @@ def infer_uk_effect_action_from_source(
         )
         return UKActionInference(action=None, blocked=True)
 
-    text_lower = (extracted_text or "").lower()
     if _empty_effect_type_commencement_source(extracted_text or ""):
         _append_uk_effect_lowering_rejection(
             lowering_rejections_out,
@@ -440,26 +628,51 @@ def infer_uk_effect_action_from_source(
         )
         return UKActionInference(action=None, blocked=True)
 
-    if "repeal" in text_lower or "omit" in text_lower:
-        blocked = _block_non_textual_overlay("repeal")
+    surface_action = _surface_action_candidate(extracted_text or "")
+    if surface_action is not None:
+        blocked = _block_non_textual_overlay(surface_action)
         if blocked is not None:
             return blocked
-        return UKActionInference(action="repeal")
-    if "substitute" in text_lower or "replace" in text_lower:
-        blocked = _block_non_textual_overlay("replace")
-        if blocked is not None:
-            return blocked
-        return UKActionInference(action="replace")
-    if "insert" in text_lower:
-        blocked = _block_non_textual_overlay("insert")
-        if blocked is not None:
-            return blocked
-        return UKActionInference(action="insert")
-    if re.search(r"\bfrom\b.*\bto\b", text_lower, re.I | re.S):
-        blocked = _block_non_textual_overlay("replace")
-        if blocked is not None:
-            return blocked
-        return UKActionInference(action="replace")
+        source_action_witness = parse_uk_source_action_instruction(
+            extracted_text or ""
+        )
+        if source_action_witness is None:
+            source_action_witness = _parse_repeal_schedule_table_action(
+                extracted_el=extracted_el,
+                source_root=source_root,
+                extracted_text=extracted_text or "",
+            )
+
+        if source_action_witness is None:
+            if is_uk_benign_application_overlay_effect_type(effect_type):
+                return UKActionInference(action=None)
+            _append_uk_effect_lowering_rejection(
+                lowering_rejections_out,
+                rule_id="uk_effect_source_action_inference_unresolved_rejected",
+                family="source_action_inference",
+                reason_code="source_action_instruction_unresolved",
+                reason=(
+                    "UK source text contains an action-like surface token, but "
+                    "the canonical source-action recognizer found no complete "
+                    "amendment instruction. Replay must not infer an action from "
+                    "a contextual mention, negation, or unrelated date range."
+                ),
+                effect=effect,
+                extracted_el=extracted_el,
+                extracted_text=extracted_text,
+                detail={
+                    "surface_action_candidate": surface_action,
+                    "recognizer": "uk_source_action_instruction",
+                    "source_text_preview": _preview_source_text(
+                        extracted_text or "", limit=320
+                    ),
+                },
+            )
+            return UKActionInference(action=None, blocked=True)
+        return UKActionInference(
+            action=source_action_witness.action,
+            source_action_witness=source_action_witness,
+        )
 
     source_parent_whole_schedule_insert = _source_parent_whole_schedule_insert_payload(
         extracted_el=extracted_el,

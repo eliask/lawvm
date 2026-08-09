@@ -80,6 +80,9 @@ _UK_EFFECT_SCHEDULE_PART_P1GROUP_WRAPPER_RULE_ID = (
 _UK_EFFECT_SCHEDULE_SUBPARAGRAPH_DEFINITION_ENTRIES_RULE_ID = (
     "uk_effect_schedule_subparagraph_definition_entries_lowered"
 )
+_UK_EFFECT_SCHEDULE_DIRECT_P_ENTRY_RULE_ID = (
+    "uk_effect_schedule_direct_p_entry_promoted_to_paragraph"
+)
 _UK_EFFECT_QUOTED_STRUCTURAL_PAYLOAD_LABEL_RULE_ID = (
     "uk_effect_quoted_structural_payload_label_normalized"
 )
@@ -358,8 +361,15 @@ def _normalize_inserted_whole_schedule_part_p1group_wrapping(
         part_label = node.label or ""
         if not part_label:
             return node
-        part_target = LegalAddress(
-            path=(("schedule", schedule_label), ("part", part_label))
+        part_target = dc_replace(
+            target,
+            path=(("schedule", schedule_label), ("part", part_label)),
+            special=None,
+            ordinals=tuple(
+                (index, ordinal)
+                for index, ordinal in target.ordinals
+                if index < 2
+            ),
         )
         return _normalize_inserted_schedule_part_p1group_wrapping(
             node,
@@ -484,6 +494,97 @@ def _normalize_schedule_subparagraph_definition_schedule_entries(
             "target": str(target),
             "promoted_count": promoted_count,
             "action": curr_action,
+            "strict_disposition": "record",
+            "quirks_disposition": QuirksDisposition.APPLY,
+        },
+    )
+    return payload_node_mut
+
+
+def _normalize_whole_schedule_direct_p_entries(
+    payload_node_mut: Optional[IRNode],
+    curr_action: str,
+    target: LegalAddress,
+    effect: UKEffectRecord,
+    target_ref: str,
+    extracted_el: Optional[ET._Element],
+    extracted_text: Optional[str],
+    lowering_rejections_out: Optional[list[dict[str, Any]]],
+) -> Optional[IRNode]:
+    """Promote source ``P`` entries on a whole-schedule payload to paragraphs.
+
+    The affecting-act XML for a whole schedule can put substantive prose in a
+    direct ``<P>`` under ``<ScheduleBody>``.  The shared schedule parser keeps
+    such a source ``P`` as a ``schedule_entry`` (the normal representation for
+    schedule list prose), but a top-level schedule admits paragraphs rather than
+    schedule entries.  Restrict this recovery to the exact source witness
+    (``source_tag=P`` and ``source_context=schedule_body``), preserving all
+    source attributes and leaving list-item entries untouched.  This is a
+    payload-only normalization; it never inspects or rewrites the live tree.
+    """
+    if payload_node_mut is None:
+        return None
+    if curr_action not in ("insert", "replace"):
+        return payload_node_mut
+    if not _is_schedule_target(target) or _addr_leaf_kind(target) != "schedule":
+        return payload_node_mut
+    if payload_node_mut.kind.value != "schedule":
+        return payload_node_mut
+
+    promoted_count = 0
+    new_children: list[IRNode] = []
+    for child in payload_node_mut.children:
+        source_tag = str(child.attrs.get("source_tag") or "")
+        source_context = str(child.attrs.get("source_context") or "")
+        if (
+            child.kind.value == "schedule_entry"
+            and not child.children
+            and source_tag == "P"
+            and source_context == "schedule_body"
+        ):
+            attrs = dict(child.attrs)
+            original_rule_id = str(attrs.get("source_rule_id") or "")
+            if original_rule_id:
+                attrs["source_original_rule_id"] = original_rule_id
+            attrs["source_rule_id"] = _UK_EFFECT_SCHEDULE_DIRECT_P_ENTRY_RULE_ID
+            attrs["promoted_from_kind"] = "schedule_entry"
+            new_children.append(
+                IRNode(
+                    kind=IRNodeKind.PARAGRAPH,
+                    label=None,
+                    text=child.text,
+                    attrs=attrs,
+                )
+            )
+            promoted_count += 1
+        else:
+            new_children.append(child)
+
+    if promoted_count == 0:
+        return payload_node_mut
+
+    payload_node_mut = dc_replace(payload_node_mut, children=new_children)
+    _append_uk_effect_lowering_observation(
+        lowering_rejections_out,
+        rule_id=_UK_EFFECT_SCHEDULE_DIRECT_P_ENTRY_RULE_ID,
+        family="payload_normalization",
+        reason_code="whole_schedule_direct_p_entry_promoted_to_paragraph",
+        reason=(
+            "UK whole-schedule payload carried substantive source <P> prose as a "
+            "schedule_entry under the schedule root; lowering promoted only those "
+            "source-tagged entries to unlabelled paragraphs, which the canonical "
+            "schedule container admits."
+        ),
+        effect=effect,
+        extracted_el=extracted_el,
+        extracted_text=extracted_text,
+        detail={
+            "target_ref": target_ref,
+            "target": str(target),
+            "promoted_count": promoted_count,
+            "action": curr_action,
+            "source_tag": "P",
+            "source_context": "schedule_body",
             "strict_disposition": "record",
             "quirks_disposition": QuirksDisposition.APPLY,
         },
@@ -826,7 +927,16 @@ def extract_uk_structural_payload_ir(
 
     actual_el = _select_whole_schedule_element(extracted_el, target)
     if actual_el is None and action == "insert" and _addr_container(target) == "schedule" and len(target.path) > 1:
-        schedule_root_target = LegalAddress(path=target.path[:1], special=None, root=target.root)
+        schedule_root_target = dc_replace(
+            target,
+            path=target.path[:1],
+            special=None,
+            ordinals=tuple(
+                (index, ordinal)
+                for index, ordinal in target.ordinals
+                if index < 1
+            ),
+        )
         actual_el = _select_whole_schedule_element(extracted_el, schedule_root_target)
     if content_ir is None and actual_el is None and action == "insert":
         actual_el = _find_schedule_p1group_wrapper_payload_element(
@@ -1087,6 +1197,16 @@ def prepare_uk_operation_payload_node(
             lowering_rejections_out=lowering_rejections_out,
         )
         payload_node_mut = _normalize_schedule_subparagraph_definition_schedule_entries(
+            payload_node_mut,
+            curr_action=curr_action,
+            target=target,
+            effect=effect,
+            target_ref=target_ref,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            lowering_rejections_out=lowering_rejections_out,
+        )
+        payload_node_mut = _normalize_whole_schedule_direct_p_entries(
             payload_node_mut,
             curr_action=curr_action,
             target=target,

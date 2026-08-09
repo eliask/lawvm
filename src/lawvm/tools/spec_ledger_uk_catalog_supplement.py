@@ -169,6 +169,8 @@ _UK_RULE_SPECS_SUPPLEMENT: Dict[str, str] = {
         "A typeless effect whose source is a commencement instrument is refused, since structural replay must not synthesize a mutation from in-force language.",
     "uk_effect_empty_type_as_if_words_omitted_rejected":
         "A typeless effect using temporary 'shall have effect as if words were omitted' language is refused, since lowering must not infer a structural repeal of the broad affected provision.",
+    "uk_effect_source_action_inference_unresolved_rejected":
+        "A source action-like surface mention that does not match a complete typed amendment instruction is refused, since contextual prose, negation, or an unrelated date range cannot authorize replay.",
 
     # -- Unsupported target facet/scope & structural-shape refusals --------------
     "uk_effect_heading_only_ref_rejected":

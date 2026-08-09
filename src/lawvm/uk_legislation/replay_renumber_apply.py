@@ -30,6 +30,10 @@ from lawvm.uk_legislation.uk_grafter import _clean_num
 # Emitted when a provision is rewritten into a parent-with-child shape and the
 # lineage event carries the old→new path pair for PIT materialization.
 UK_REPLAY_DESCENDANT_RENUMBER_RULE_ID = "uk_replay_descendant_renumber_provision"
+# A RENUMBER is a label/lineage operation inside one statute compartment.  A
+# destination root is not a relocation permission; cross-compartment moves need
+# a distinct MOVE/migration lane (§1.6).
+UK_REPLAY_RENUMBER_ROOT_MISMATCH_RULE_ID = "uk_replay_renumber_root_mismatch"
 
 
 class _RenumberReplaySelf(Protocol):
@@ -106,6 +110,35 @@ class UKReplayRenumberApplyMixin:
 
     def _apply_renumber_op(self, op: LegalOperation, target: LegalAddress) -> None:
         replay = _renumber_replay_self(self)
+        source_target = canonicalize_uk_address(op.target)
+        destination = (
+            canonicalize_uk_address(op.destination)
+            if op.destination is not None
+            else None
+        )
+        if destination is not None:
+            source_root = source_target.root or "body"
+            destination_root = destination.root or "body"
+            if source_root != destination_root:
+                _append_uk_replay_adjudication(
+                    replay.adjudications_out,
+                    kind=UK_REPLAY_RENUMBER_ROOT_MISMATCH_RULE_ID,
+                    message=(
+                        "UK replay skipped renumber: source and destination "
+                        "belong to different statute compartments."
+                    ),
+                    op=op,
+                    detail=uk_replay_blocking_action_target_detail(
+                        op,
+                        source_target,
+                        destination=str(destination),
+                        family="target_resolution_recovery",
+                        reason_code="renumber_destination_root_mismatch",
+                        source_root=source_root,
+                        destination_root=destination_root,
+                    ),
+                )
+                return
         if op.text_split is not None:
             self._apply_nested_text_split_renumber(op)
             return
@@ -121,8 +154,6 @@ class UKReplayRenumberApplyMixin:
             replay._record_invariant_violations(op)
             replay._emit_top_section_snapshot(op)
             return
-        source_target = canonicalize_uk_address(op.target)
-        destination = canonicalize_uk_address(op.destination) if op.destination is not None else None
         if destination is not None and self._renumber_shape_supported(source_target, destination):
             source_node, _source_parent, _source_idx = replay._find_node_by_target(source_target)
             if source_node is None:
@@ -303,6 +334,7 @@ class UKReplayRenumberApplyMixin:
                         LegalAddress(
                             path=destination.path
                             + ((_kind_str(child.kind), child.label or ""),),
+                            ordinals=destination.ordinals,
                             root=destination.root,
                         )
                     ),
@@ -551,7 +583,15 @@ class UKReplayRenumberApplyMixin:
         destination_node, _destination_parent, _destination_idx = replay._find_node_by_target(destination)
         if destination_node is not None:
             return False
-        grandparent_target = LegalAddress(path=source_target.path[:-2], root=source_target.root)
+        grandparent_target = dc_replace(
+            source_target,
+            path=source_target.path[:-2],
+            ordinals=tuple(
+                (index, ordinal)
+                for index, ordinal in source_target.ordinals
+                if index < len(source_target.path) - 2
+            ),
+        )
         grandparent_node, _grandparent_parent, _grandparent_idx = replay._find_node_by_target(
             grandparent_target
         )

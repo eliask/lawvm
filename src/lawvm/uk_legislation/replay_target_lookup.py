@@ -18,6 +18,7 @@ from lawvm.core.target_resolution import (
     TargetResolutionCoverage,
 )
 from lawvm.core.semantic_types import FacetKind, legacy_text_action_value
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.addressing import _action_name, _addr_container, _addr_leaf_kind, _addr_leaf_label, _uk_kind_value
 from lawvm.uk_legislation.canonicalize import (
@@ -316,20 +317,86 @@ class _ScheduleItemTargetCandidate(NamedTuple):
     index: int
 
 
+def _resolved_path_ordinals(
+    resolved_path: TreePath,
+    source_address: LegalAddress | None,
+) -> tuple[tuple[int, int], ...]:
+    """Carry source duplicate selectors onto a recovered physical path.
+
+    Transparent enacted wrappers (for example ``part``) may prefix a path that
+    the source names directly.  A recovered diagnostic must shift the sparse
+    ordinal coordinates with that prefix; otherwise selecting the second
+    duplicate source section is reported as the unqualified first-looking
+    physical section.  Only a proven contiguous suffix/prefix relationship is
+    admitted; an unrelated path stays unqualified rather than inventing a
+    coordinate frame.
+    """
+
+    if source_address is None or not source_address.ordinals:
+        return ()
+    source_path = source_address.path
+    if not source_path or not resolved_path:
+        return ()
+    max_offset = len(resolved_path) - len(source_path)
+    if max_offset >= 0:
+        for offset in range(max_offset + 1):
+            if resolved_path[offset:] == source_path:
+                return tuple(
+                    (index + offset, ordinal)
+                    for index, ordinal in source_address.ordinals
+                )
+    # A recovery may select an ancestor of the source target.  Preserve only
+    # ordinal coordinates that belong to that proven common prefix.
+    for offset in range(len(resolved_path)):
+        matched = len(resolved_path) - offset
+        if matched <= len(source_path) and resolved_path[offset:] == source_path[:matched]:
+            return tuple(
+                (index + offset, ordinal)
+                for index, ordinal in source_address.ordinals
+                if index < matched
+            )
+    return ()
+
+
 def _target_resolution_address_for_node(
     statute: IRStatute,
     target_node: IRNode,
     path_resolver: Callable[[IRNode], TreePath | None] | None = None,
+    *,
+    root_selector: str | None = None,
+    source_address: LegalAddress | None = None,
 ) -> str:
     """Return a diagnostic legal-address string for a mutable replay node."""
+    # ``LegalAddress.__str__`` is a display form and intentionally omits sparse
+    # ordinals.  Recovery candidates are identity-bearing evidence, so render
+    # them with the stable token that carries duplicate occurrence selectors.
+    from lawvm.core.timeline_addresses import legal_address_identity_token
+
     if path_resolver is not None and isinstance(target_node, IRNode):
         resolved_path = path_resolver(target_node)
         if resolved_path is not None:
-            return str(LegalAddress(path=resolved_path))
+            resolved_root = (
+                None
+                if resolved_path and resolved_path[0][0] == "lawvm_root"
+                else root_selector
+            )
+            return legal_address_identity_token(
+                LegalAddress(
+                    path=resolved_path,
+                    ordinals=_resolved_path_ordinals(resolved_path, source_address),
+                    root=resolved_root,
+                )
+            )
 
     def _walk(node: IRNode, path: tuple[tuple[str, str], ...]) -> str:
         if node is target_node:
-            return str(LegalAddress(path=path))
+            return legal_address_identity_token(
+                LegalAddress(
+                    path=path,
+                    ordinals=_resolved_path_ordinals(path, source_address),
+                    root=root_selector,
+                )
+            )
         for child in node.children:
             child_path = path
             child_kind = _uk_kind_value(child.kind)
@@ -506,7 +573,11 @@ class UKReplayTargetLookupMixin:
             if cached is not None:
                 return cached
             target_eid = self._derive_target_eid(target)
-            if target_eid:
+            # An EID identifies a node, but it does not identify the ordinal
+            # occurrence of a duplicate label at a path step.  Bypass the
+            # fast path whenever the source carried an explicit ordinal so a
+            # sibling-aware path walk remains authoritative.
+            if target_eid and not target.ordinals:
                 node, parent, idx = self._find_node_and_parent_statute(
                     target_eid,
                     allow_sequence_match=False,
@@ -519,6 +590,7 @@ class UKReplayTargetLookupMixin:
         def _find(address: LegalAddress) -> NodeLookupResult:
             path = list(address.path)
             container = _addr_container(address)
+            path_index_offset = 1 if container == "schedule" and path else 0
 
             # 1. Resolve top-level container
             roots: list[UKCanonicalNodeMatch] = []
@@ -526,12 +598,41 @@ class UKReplayTargetLookupMixin:
                 # First path segment is ("schedule", label)
                 sched_label = path[0][1] if path else None
                 remaining = path[1:]
-                roots = uk_schedule_root_candidates(
-                    cast(list[IRNode], self.statute.supplements),
-                    sched_label=sched_label,
-                    remaining_path=tuple(remaining),
-                    match_kind_label=uk_match_kind_label,
-                )
+                root_ordinal = address.ordinal_at(0) if path else None
+                if root_ordinal is None:
+                    roots = uk_schedule_root_candidates(
+                        cast(list[IRNode], self.statute.supplements),
+                        sched_label=sched_label,
+                        remaining_path=tuple(remaining),
+                        match_kind_label=uk_match_kind_label,
+                    )
+                else:
+                    # ``uk_schedule_root_candidates`` deliberately stops at
+                    # the first matching label for legacy, ordinal-free
+                    # addresses.  An explicit LegalAddress ordinal instead
+                    # selects the requested occurrence among all matching
+                    # schedule roots, keeping duplicate schedule labels
+                    # addressable and preventing a first-match fallback.
+                    schedules = cast(list[IRNode], self.statute.supplements)
+                    if sched_label:
+                        roots = [
+                            UKCanonicalNodeMatch(schedule, None, index)
+                            for index, schedule in enumerate(schedules)
+                            if uk_match_kind_label(schedule, "schedule", sched_label)
+                        ]
+                        if not roots and len(schedules) == 1:
+                            schedule = schedules[0]
+                            if not _clean_num(str(schedule.label or "")):
+                                roots = [UKCanonicalNodeMatch(schedule, None, 0)]
+                    else:
+                        roots = [
+                            UKCanonicalNodeMatch(schedule, None, index)
+                            for index, schedule in enumerate(schedules)
+                            if not _clean_num(str(schedule.label or ""))
+                        ]
+                    if not 1 <= root_ordinal <= len(roots):
+                        return NodeLookupResult(node=None, parent=None, index=None)
+                    roots = [roots[root_ordinal - 1]]
                 if sched_label and roots and not remaining:
                     sch, _, idx = roots[0]
                     return NodeLookupResult(node=cast(IRNode, sch), parent=None, index=idx)
@@ -546,11 +647,13 @@ class UKReplayTargetLookupMixin:
 
             is_eur = _uk_statute_is_eur_metadata(self.statute)
             curr_cands = roots
-            for p_kind, p_label in path:
+            for path_step, (p_kind, p_label) in enumerate(path):
+                legal_ordinal = address.ordinal_at(path_index_offset + path_step)
                 next_cands: list[UKCanonicalNodeMatch] = []
                 for curr_node, _, _ in curr_cands:
                     if curr_node is None:
                         continue
+                    direct_matches: list[UKCanonicalNodeMatch] = []
                     for i, child in enumerate(curr_node.children):
                         if is_eur:
                             nk = _uk_kind_value(child.kind).lower()
@@ -560,10 +663,15 @@ class UKReplayTargetLookupMixin:
                             if nk == "subsection" and tk == "paragraph":
                                 continue
                         if uk_match_kind_label(child, p_kind, p_label):
-                            next_cands.append(UKCanonicalNodeMatch(child, curr_node, i))
-                    if not next_cands and allow_compound_subsection_alias and p_kind.lower() == "subsection" and p_label:
+                            direct_matches.append(UKCanonicalNodeMatch(child, curr_node, i))
+                    if direct_matches:
+                        if legal_ordinal is None:
+                            next_cands.extend(direct_matches)
+                        elif legal_ordinal <= len(direct_matches):
+                            next_cands.append(direct_matches[legal_ordinal - 1])
+                    elif allow_compound_subsection_alias and p_kind.lower() == "subsection" and p_label:
                         compound = self._find_compound_subsection_candidate(curr_node, p_label)
-                        if compound[0] is not None:
+                        if compound[0] is not None and legal_ordinal in (None, 1):
                             next_cands.append(compound)
                 if not next_cands:
                     if container == "schedule":
@@ -573,6 +681,12 @@ class UKReplayTargetLookupMixin:
                             p_label=p_label,
                             match_kind_label=uk_match_kind_label,
                         )
+                        if legal_ordinal is not None:
+                            partition_matches = (
+                                [partition_matches[legal_ordinal - 1]]
+                                if legal_ordinal <= len(partition_matches)
+                                else []
+                            )
                         if len(partition_matches) == 1:
                             resolved_node, resolved_parent, _resolved_idx = partition_matches[0]
                             if (
@@ -608,11 +722,11 @@ class UKReplayTargetLookupMixin:
                                                 "explicit_schedule_paragraph_resolved_through_partition_wrappers"
                                             ),
                                             resolution_status=TARGET_RECOVERED,
-                                            source_target=str(target),
+                                            source_target=legal_address_identity_token(target),
                                             candidate_count=1,
                                             candidates=(
                                                 TargetResolutionCandidate(
-                                                    target=str(target),
+                                                    target=legal_address_identity_token(target),
                                                     reason="schedule_partition_transparent_single_paragraph",
                                                     detail={
                                                         "paragraph_label": str(p_label),
@@ -624,7 +738,7 @@ class UKReplayTargetLookupMixin:
                                                     },
                                                 ),
                                             ),
-                                            selected_target=str(target),
+                                            selected_target=legal_address_identity_token(target),
                                             scope_confidence=(
                                                 SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT
                                             ),
@@ -646,6 +760,12 @@ class UKReplayTargetLookupMixin:
                             p_kind=p_kind,
                             p_label=p_label,
                         )
+                        if legal_ordinal is not None:
+                            ordinal_matches = (
+                                [ordinal_matches[legal_ordinal - 1]]
+                                if legal_ordinal <= len(ordinal_matches)
+                                else []
+                            )
                         if ordinal_matches:
                             if target_resolution_op is not None:
                                 for resolved_node, resolved_parent, _resolved_idx in ordinal_matches:
@@ -683,11 +803,11 @@ class UKReplayTargetLookupMixin:
                                                         "explicit_schedule_paragraph_resolved_through_unlabeled_wrapper"
                                                     ),
                                                     resolution_status=TARGET_RECOVERED,
-                                                    source_target=str(target),
+                                                    source_target=legal_address_identity_token(target),
                                                     candidate_count=1,
                                                     candidates=(
                                                         TargetResolutionCandidate(
-                                                            target=str(target),
+                                                            target=legal_address_identity_token(target),
                                                             reason="unlabeled_p1group_single_paragraph_child",
                                                             detail={
                                                                 "paragraph_label": str(p_label),
@@ -695,7 +815,7 @@ class UKReplayTargetLookupMixin:
                                                             },
                                                         ),
                                                     ),
-                                                    selected_target=str(target),
+                                                    selected_target=legal_address_identity_token(target),
                                                     scope_confidence=(
                                                         SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT
                                                     ),
@@ -743,6 +863,12 @@ class UKReplayTargetLookupMixin:
                                         rma_key, tuple(per_node)
                                     )
                                     all_recursive.extend(per_node)
+                            if legal_ordinal is not None:
+                                all_recursive = (
+                                    [all_recursive[legal_ordinal - 1]]
+                                    if legal_ordinal <= len(all_recursive)
+                                    else []
+                                )
                             if len(all_recursive) == 1:
                                 res_node, res_p, res_i = all_recursive[0]
                                 if target_resolution_op is not None:
@@ -750,6 +876,8 @@ class UKReplayTargetLookupMixin:
                                         self.statute,
                                         cast(IRNode, res_node),
                                         path_resolver=self._tree_path_for_mutable_node,
+                                        root_selector=target.root,
+                                        source_address=target,
                                     ) or str(target)
                                     _append_uk_replay_adjudication(
                                         self.adjudications_out,
@@ -776,7 +904,7 @@ class UKReplayTargetLookupMixin:
                                                 phase="replay",
                                                 reason="unique_recursive_descendant_matched_failed_target_step",
                                                 resolution_status=TARGET_RECOVERED,
-                                                source_target=str(target),
+                                                source_target=legal_address_identity_token(target),
                                                 candidate_count=1,
                                                 candidates=(
                                                     TargetResolutionCandidate(
@@ -826,6 +954,8 @@ class UKReplayTargetLookupMixin:
                                                 self.statute,
                                                 match[0],
                                                 path_resolver=self._tree_path_for_mutable_node,
+                                                root_selector=target.root,
+                                                source_address=target,
                                             )
                                             or (
                                                 f"{str(match[0].kind)}:{str(match[0].label or '')}"
@@ -874,7 +1004,7 @@ class UKReplayTargetLookupMixin:
                                                 phase="replay",
                                                 reason="multiple_recursive_descendants_matched_failed_target_step",
                                                 resolution_status=TARGET_AMBIGUOUS,
-                                                source_target=str(target),
+                                                source_target=legal_address_identity_token(target),
                                                 candidate_count=len(all_recursive),
                                                 candidates=target_resolution_candidates,
                                                 scope_confidence=SCOPE_CONFIDENCE_FALLBACK,
@@ -967,6 +1097,8 @@ class UKReplayTargetLookupMixin:
             self.statute,
             recovered_node,
             path_resolver=self._tree_path_for_mutable_node,
+            root_selector=target.root,
+            source_address=target,
         ) or str(target)
         _append_uk_replay_adjudication(
             self.adjudications_out,

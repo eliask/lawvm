@@ -208,8 +208,26 @@ def _order_ops_by_before_edges(
     ops: Sequence[LegalOperation],
     before_edges: dict[str, set[str]],
 ) -> list[LegalOperation]:
+    return [
+        ops[index]
+        for index in _order_op_indices_by_before_edges(ops, before_edges)
+    ]
+
+
+def _order_op_indices_by_before_edges(
+    ops: Sequence[LegalOperation],
+    before_edges: dict[str, set[str]],
+) -> list[int]:
+    """Return the stable topological order as input positions.
+
+    Preparation accounting needs to carry each operation's original input
+    position through the same ordering used for replay.  Returning positions
+    keeps that provenance typed and avoids re-identifying duplicate ``op_id``
+    values after the ordering step.
+    """
+
     if not before_edges:
-        return list(ops)
+        return list(range(len(ops)))
     op_indices_by_id: dict[str, list[int]] = {}
     for index, op in enumerate(ops):
         op_indices_by_id.setdefault(op.op_id, []).append(index)
@@ -241,5 +259,5 @@ def _order_ops_by_before_edges(
             if not predecessors[successor]:
                 ready.append(successor)
     if len(ordered_indices) != len(ops):
-        return list(ops)
-    return [ops[index] for index in ordered_indices]
+        return list(range(len(ops)))
+    return ordered_indices

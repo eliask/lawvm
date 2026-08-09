@@ -20,6 +20,7 @@ from lawvm.core.target_resolution import (
     TargetResolutionCoverage,
 )
 from lawvm.core.semantic_types import StructuralAction, legacy_text_action_value
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.core.totalization import FailureClass, Reject
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.core.quirks_disposition import QuirksDisposition
@@ -35,11 +36,24 @@ UK_REPLAY_UNTYPED_WHOLE_CONTAINER_STRUCTURAL_BLOCKED_RULE_ID = (
 )
 
 
+def _target_identity_text(target: object) -> str:
+    """Render a valid address with its sparse identity, or preserve a bad witness."""
+
+    if isinstance(target, LegalAddress):
+        return legal_address_identity_token(target)
+    return str(target)
+
+
 @dataclass(frozen=True)
 class UKReplayPrepareResult:
     accepted_ops: tuple[LegalOperation, ...]
     rejected_ops: tuple[LegalOperation, ...]
     rejected_adjudications: tuple[CompileAdjudication, ...]
+    # Original input positions are preparation provenance, not legal identity.
+    # They let the conserved wrapper align seam outcomes positionally even when
+    # duplicate ``op_id`` values occur or alias normalization rebuilds an op.
+    accepted_input_indices: tuple[int, ...] = ()
+    rejected_input_indices: tuple[int, ...] = ()
 
     @property
     def filter_result(self) -> FilterResult[LegalOperation]:
@@ -142,7 +156,7 @@ def uk_replay_action_target_detail(
         phase="replay",
         blocking=blocking,
         action=legacy_text_action_value(op),
-        target=str(target),
+        target=_target_identity_text(target),
         **extra,
     )
     if not explicit_rule_id:
@@ -183,13 +197,13 @@ def uk_replay_recovery_action_target_detail(
             phase="replay",
             reason=str(detail.get("reason") or "recovery_selected_alternate_target"),
             resolution_status=TARGET_RECOVERED,
-            source_target=str(op.target),
+            source_target=_target_identity_text(op.target),
             candidate_count=1,
             candidates=(
                 TargetResolutionCandidate(
                     target=recovery_target,
                     reason=str(extra.get("source_shape") or family),
-                    detail={"target_argument": str(target)},
+                    detail={"target_argument": _target_identity_text(target)},
                 ),
             ),
             selected_target=recovery_target,

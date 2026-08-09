@@ -7,7 +7,7 @@ and any action reclassification.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dc_replace
 import re
 from lxml import etree as ET
 from typing import Any, NamedTuple, Optional
@@ -199,7 +199,11 @@ def _word_level_structural_child_substitution(
     if source_kind == target_kind and source_label == target_label:
         return detail, None
     if target_kind == "subsection" and source_kind == "paragraph":
-        refined_target = LegalAddress(path=(*target.path, ("paragraph", source_label)))
+        refined_target = dc_replace(
+            target,
+            path=(*target.path, ("paragraph", source_label)),
+            special=None,
+        )
         return {
             **detail,
             "source_parent_kind": target_kind,

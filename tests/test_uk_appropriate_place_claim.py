@@ -16,7 +16,6 @@ from typing import Any
 
 import pytest
 
-from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.tools.uk_semantic_claims import UK_OPERATION_FAMILY_PROOF_SEMANTICS
 from lawvm.uk_legislation.appropriate_place_claim import (
     APPROPRIATE_PLACE_CANDIDATE_RULE_ID,
@@ -27,6 +26,7 @@ from lawvm.uk_legislation.appropriate_place_claim import (
     APPROPRIATE_PLACE_INSERT_CLAIM_KIND,
     APPROPRIATE_PLACE_INSERT_EMITTED_RULE_ID,
     APPROPRIATE_PLACE_INSERT_WITHHELD_RULE_ID,
+    APPROPRIATE_PLACE_INSERT_WITHHELD_UNSUPPORTED_CONTAINER_RULE_ID,
     APPROPRIATE_PLACE_POSITION_PROOF_SEMANTIC,
     CLAIM_REJECTED_POSITION_RULE_ID,
     CLAIM_REJECTED_NUMERIC_WITNESS_RULE_ID,
@@ -341,36 +341,32 @@ def test_validate_accepts_append_at_end() -> None:
 
 
 # ── gate: apply / withhold ───────────────────────────────────────────────────
-def test_gate_emits_insert_at_claimed_alphabetical_slot() -> None:
+def test_gate_withholds_generic_list_claim_until_replay_carrier_exists() -> None:
     claim = _alpha_claim(alphabetical_index=1)
     g = gate_appropriate_place_insert(
         claim, sequence=3, target_list=_LIST, validated=True
     )
-    assert g.emitted
-    assert g.rule_id == APPROPRIATE_PLACE_INSERT_EMITTED_RULE_ID
-    assert g.operation is not None
-    op = g.operation
-    assert op.action is StructuralAction.INSERT
-    assert op.sequence == 3
-    # alphabetical_index 1 anchors after the member at index 0 ("apple").
-    assert g.anchor_eid == "apple"
-    assert op.anchor is not None and op.anchor.leaf_label() == "apple"
-    assert op.target.leaf_label() == "widget"
-    assert op.payload is not None and op.payload.kind is IRNodeKind.ITEM
+    assert not g.emitted
+    assert (
+        g.rule_id
+        == APPROPRIATE_PLACE_INSERT_WITHHELD_UNSUPPORTED_CONTAINER_RULE_ID
+    )
+    assert g.operation is None
 
 
-def test_gate_emits_insert_at_named_preceding_sibling() -> None:
+def test_gate_withholds_named_generic_list_claim() -> None:
     g = gate_appropriate_place_insert(
         _preceding_claim(), sequence=0, target_list=_LIST, validated=True
     )
-    assert g.emitted
-    assert g.anchor_eid == "banana"
-    assert g.operation is not None
-    assert g.operation.anchor is not None
-    assert g.operation.anchor.leaf_label() == "banana"
+    assert not g.emitted
+    assert (
+        g.rule_id
+        == APPROPRIATE_PLACE_INSERT_WITHHELD_UNSUPPORTED_CONTAINER_RULE_ID
+    )
+    assert g.operation is None
 
 
-def test_gate_emits_head_insert_for_first_following_sibling() -> None:
+def test_gate_withholds_head_generic_list_claim() -> None:
     claim = _preceding_claim(
         position_kind=POSITION_FOLLOWING_SIBLING,
         preceding_sibling_eid="",
@@ -379,19 +375,24 @@ def test_gate_emits_head_insert_for_first_following_sibling() -> None:
     g = gate_appropriate_place_insert(
         claim, sequence=0, target_list=_LIST, validated=True
     )
-    assert g.emitted
-    # The follower is first => no preceding sibling => head insert (no anchor).
-    assert g.anchor_eid == ""
-    assert g.operation is not None and g.operation.anchor is None
+    assert not g.emitted
+    assert (
+        g.rule_id
+        == APPROPRIATE_PLACE_INSERT_WITHHELD_UNSUPPORTED_CONTAINER_RULE_ID
+    )
+    assert g.operation is None
 
 
-def test_gate_emits_head_insert_for_index_zero() -> None:
+def test_gate_withholds_head_generic_index_claim() -> None:
     g = gate_appropriate_place_insert(
         _alpha_claim(alphabetical_index=0), sequence=0, target_list=_LIST, validated=True
     )
-    assert g.emitted
-    assert g.anchor_eid == ""
-    assert g.operation is not None and g.operation.anchor is None
+    assert not g.emitted
+    assert (
+        g.rule_id
+        == APPROPRIATE_PLACE_INSERT_WITHHELD_UNSUPPORTED_CONTAINER_RULE_ID
+    )
+    assert g.operation is None
 
 
 def test_gate_withholds_when_not_validated() -> None:
@@ -433,5 +434,6 @@ def test_validator_and_gate_rule_ids_cataloged() -> None:
         CLAIM_REJECTED_POSITION_RULE_ID,
         APPROPRIATE_PLACE_INSERT_EMITTED_RULE_ID,
         APPROPRIATE_PLACE_INSERT_WITHHELD_RULE_ID,
+        APPROPRIATE_PLACE_INSERT_WITHHELD_UNSUPPORTED_CONTAINER_RULE_ID,
     ):
         assert rule_id in specs

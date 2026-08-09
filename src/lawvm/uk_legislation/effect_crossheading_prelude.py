@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import re
 from lxml import etree as ET
 from typing import Any, Optional
@@ -470,7 +470,7 @@ def refine_crossheading_or_heading_facet_target(
     """Attach typed heading facet ownership and emit lowering observations."""
     refined_target = target
     if crossheading_replacement_text is not None:
-        refined_target = LegalAddress(path=refined_target.path, special=FacetKind.HEADING)
+        refined_target = replace(refined_target, special=FacetKind.HEADING)
         _append_uk_effect_lowering_observation(
             lowering_rejections_out,
             rule_id=(
@@ -499,7 +499,7 @@ def refine_crossheading_or_heading_facet_target(
             },
         )
     if crossheading_text_patch_fragment is not None:
-        refined_target = LegalAddress(path=refined_target.path, special=FacetKind.HEADING)
+        refined_target = replace(refined_target, special=FacetKind.HEADING)
         fragment_rule_id = str(crossheading_text_patch_fragment.get("rule_id") or "")
         source_parent_rule = fragment_rule_id in {
             _CROSSHEADING_SOURCE_PARENT_GOVERNING_WORDS_SUBSTITUTION_RULE,
@@ -562,7 +562,7 @@ def refine_crossheading_or_heading_facet_target(
     if not heading_facet_target:
         return refined_target
 
-    refined_target = LegalAddress(path=refined_target.path, special=FacetKind.HEADING)
+    refined_target = replace(refined_target, special=FacetKind.HEADING)
     heading_append_fragment = _heading_facet_append_fragment(extracted_text)
     heading_after_anchor_insert_fragment = _heading_facet_after_anchor_insert_fragment(
         extracted_text
@@ -680,7 +680,7 @@ def build_crossheading_compound_heading_op(
     extracted_text: Optional[str],
     lowering_rejections_out: Optional[list[dict[str, Any]]],
 ) -> LegalOperation:
-    heading_target = LegalAddress(path=target.path, special=FacetKind.HEADING)
+    heading_target = replace(target, special=FacetKind.HEADING)
     _append_uk_effect_lowering_observation(
         lowering_rejections_out,
         rule_id=_CROSSHEADING_AND_STRUCTURAL_REPLACEMENT_SPLIT_RULE,

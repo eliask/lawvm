@@ -155,6 +155,193 @@ def _duplicate_text_statute() -> IRStatute:
     )
 
 
+def test_replay_honors_explicit_sibling_ordinal_through_replace() -> None:
+    """An ordinal selects the requested duplicate before the EID fast path."""
+
+    statute = IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            label=None,
+            text="",
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="first section."),
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="second section."),
+            ),
+        ),
+        supplements=(),
+    )
+    executor = UKReplayExecutor(statute)
+    first_target = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 1),),
+    )
+    second_target = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 2),),
+    )
+
+    first, first_parent, first_index = executor._find_node_by_target(first_target)
+    second, second_parent, second_index = executor._find_node_by_target(second_target)
+    assert first is not None and first.text == "first section."
+    assert second is not None and second.text == "second section."
+    assert first_parent is executor.statute.body
+    assert second_parent is executor.statute.body
+    assert first_index == 0
+    assert second_index == 1
+    # Distinct sparse ordinals must not collide in the resolver cache.
+    assert len(executor._target_lookup_cache) == 2
+
+    op = LegalOperation(
+        op_id="uk-test-duplicate-section-ordinal-replace",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=second_target,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="changed second."),
+        source=_source(),
+    )
+    executor.apply_op(op)
+
+    assert executor.statute.body.children[0].text == "first section."
+    assert executor.statute.body.children[1].text == "changed second."
+
+
+def test_replay_recovery_adjudications_preserve_duplicate_ordinal_identity() -> None:
+    """Recovery evidence identifies the ordinal-selected node below a Part."""
+
+    statute = IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            label=None,
+            text="",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="I",
+                    children=(
+                        IRNode(kind=IRNodeKind.SECTION, label="1", text="first."),
+                        IRNode(kind=IRNodeKind.SECTION, label="1", text="second."),
+                    ),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+    adjudications: list[CompileAdjudication] = []
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+    target = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 2),),
+    )
+    op = LegalOperation(
+        op_id="uk-test-part-wrapper-ordinal-replace",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="changed."),
+        source=_source(),
+    )
+
+    executor.apply_op(op)
+
+    assert executor.statute.body.children[0].children[0].text == "first."
+    assert executor.statute.body.children[0].children[1].text == "changed."
+    identity = "part:I/section:1[ordinals:1=2]"
+    recursive = [
+        row
+        for row in adjudications
+        if row.kind == "uk_replay_target_resolved_by_recursive_descent"
+    ]
+    assert recursive
+    assert recursive[0].detail["target"] == "section:1[ordinals:0=2]"
+    assert recursive[0].detail["recovered_target"] == identity
+    assert recursive[0].detail["target_resolution"]["source_target"] == (
+        "section:1[ordinals:0=2]"
+    )
+    assert recursive[0].detail["target_resolution"]["selected_target"] == identity
+    physical = [
+        row
+        for row in adjudications
+        if row.kind == "uk_replay_target_physical_path_bound"
+    ]
+    assert physical
+    assert physical[0].detail["target_resolution"]["selected_target"] == identity
+
+
+def test_replay_honors_explicit_schedule_root_ordinal() -> None:
+    """Duplicate schedule labels remain addressable in the supplements root."""
+
+    statute = IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Test Act",
+        body=IRNode(kind=IRNodeKind.BODY, label=None, text="", children=()),
+        supplements=(
+            IRNode(kind=IRNodeKind.SCHEDULE, label="1", text="first schedule."),
+            IRNode(kind=IRNodeKind.SCHEDULE, label="1", text="second schedule."),
+        ),
+    )
+    executor = UKReplayExecutor(statute)
+    rooted_target = LegalAddress(
+        path=(("schedule", "1"),),
+        root="supplements",
+        ordinals=((0, 2),),
+    )
+    legacy_target = LegalAddress(
+        path=(("schedule", "1"),),
+        ordinals=((0, 2),),
+    )
+
+    rooted, rooted_parent, rooted_index = executor._find_node_by_target(rooted_target)
+    legacy, legacy_parent, legacy_index = executor._find_node_by_target(legacy_target)
+    assert rooted is executor.statute.supplements[1]
+    assert legacy is executor.statute.supplements[1]
+    assert rooted_parent is None
+    assert legacy_parent is None
+    assert rooted_index == 1
+    assert legacy_index == 1
+
+
+def test_conserved_partition_keeps_same_id_prepare_rejection_positional() -> None:
+    """A filtered duplicate id must not consume a sibling's landed outcome."""
+
+    malformed = LegalOperation(
+        op_id="uk-test-same-id-prepare-then-land",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=cast(LegalAddress, object()),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="must not land."),
+        source=_source(),
+    )
+    landed = LegalOperation(
+        op_id=malformed.op_id,
+        sequence=2,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="landed."),
+        source=_source(),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    result = replay_uk_ops_conserved(
+        _base_statute(),
+        [malformed, landed],
+        adjudications_out=adjudications,
+    )
+
+    assert result.applied_ops == (landed,)
+    assert len(result.skipped_items) == 1
+    skipped = result.skipped_items[0]
+    assert skipped.item is malformed
+    assert skipped.reason_code == "uk_replay_malformed_target_address"
+    assert result.statute.body.children[0].text == "landed."
+    assert [row.kind for row in adjudications] == [
+        "uk_replay_malformed_target_address",
+    ]
+
+
 def test_replay_uk_ops_can_emit_core_mutation_event_for_node_replace() -> None:
     mutation_events: list[MutationEvent] = []
     op = LegalOperation(
@@ -283,7 +470,11 @@ def _sort_order_statute() -> IRStatute:
     )
 
 
-def _insertion_anchor_witness_attrs(*, preceding_eid: str) -> dict[str, Any]:
+def _insertion_anchor_witness_attrs(
+    *,
+    preceding_eid: str,
+    target: LegalAddress | None = None,
+) -> dict[str, Any]:
     """Build a payload sidecar witness carrying a source insertion anchor.
 
     Mirrors the dict shape that ``_witness_for_op`` rehydrates; the required
@@ -305,7 +496,7 @@ def _insertion_anchor_witness_attrs(*, preceding_eid: str) -> dict[str, Any]:
         op_id="uk-test-sort-order-observation",
         sequence=1,
         action=StructuralAction.INSERT,
-        target=LegalAddress(path=(("section", "3"),)),
+        target=target or LegalAddress(path=(("section", "3"),)),
         payload=None,
         source=_source(),
         effect_witness=UKEffectWitness(
@@ -344,6 +535,92 @@ def _insertion_anchor_witness_attrs(*, preceding_eid: str) -> dict[str, Any]:
         ),
     )
     return {"rewrite_witness": _lowered_witness_to_payload_data(witness)}
+
+
+def _structured_tail_witness_attrs(
+    *,
+    target: LegalAddress,
+    trim_selector: str,
+    source_anchor: str,
+    trim_mode: str,
+) -> dict[str, Any]:
+    """Build the typed source-tail carrier used by replay recovery tests."""
+    from lawvm.uk_legislation.witness_sidecars import _lowered_witness_to_payload_data
+    from lawvm.uk_legislation.witnesses import (
+        UKApplicabilityWitness,
+        UKEffectWitness,
+        UKLoweredOperationWitness,
+        UKProvisionExtractionWitness,
+        UKStructuredTailSubstitutionWitness,
+        UKTargetExpansionWitness,
+    )
+
+    witness = UKLoweredOperationWitness(
+        op_id="uk-test-structured-tail",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        payload=None,
+        source=_source(),
+        effect_witness=UKEffectWitness(
+            effect_id="structured-tail",
+            affected_provisions_raw="",
+            affecting_provisions_raw="",
+            effect_type_raw="words substituted",
+            comments_raw="",
+            authority_layer="EFFECT_FEED_INDEX",
+            applicability=UKApplicabilityWitness(
+                effective_date=None,
+                in_force_dates=(),
+                requires_applied=False,
+                applied=False,
+                effect_type_raw="words substituted",
+            ),
+        ),
+        extraction_witness=UKProvisionExtractionWitness(
+            effect_id="structured-tail",
+            authority_layer="EFFECT_FEED_INDEX",
+            extracted_tag=None,
+            extracted_text="",
+            extracted_source_present=True,
+            metadata_fallback_used=False,
+            extraction_failure_kind=None,
+        ),
+        target_expansion_witness=UKTargetExpansionWitness(
+            original_ref="",
+            expanded_refs=(),
+            expansion_source="source",
+        ),
+        text_rewrite_witness=None,
+        insertion_anchor_witness=None,
+        structured_tail_witness=UKStructuredTailSubstitutionWitness(
+            trim_selector=trim_selector,
+            source_anchor=source_anchor,
+            trim_mode=trim_mode,
+        ),
+    )
+    return {"rewrite_witness": _lowered_witness_to_payload_data(witness)}
+
+
+def test_lowered_witness_sidecar_round_trips_root_and_ordinals() -> None:
+    from lawvm.uk_legislation.witness_sidecars import _lowered_witness_from_payload_data
+
+    attrs = _insertion_anchor_witness_attrs(
+        preceding_eid="schedule-1-paragraph-3",
+        target=LegalAddress(
+            path=(("schedule", "1"), ("paragraph", "4")),
+            ordinals=((0, 2), (1, 3)),
+            root="supplements",
+        ),
+    )
+
+    witness = _lowered_witness_from_payload_data(cast(dict[str, Any], attrs["rewrite_witness"]))
+
+    assert witness.target == LegalAddress(
+        path=(("schedule", "1"), ("paragraph", "4")),
+        ordinals=((0, 2), (1, 3)),
+        root="supplements",
+    )
 
 
 def test_replay_uk_ops_classifies_witnessed_sort_order_as_source_anchored_observation() -> None:
@@ -2254,6 +2531,16 @@ def test_replay_blocks_coercive_rewrite_witness_fields() -> None:
             "invalid_typed_shape:target_special_unknown",
         ),
         (
+            "target_root",
+            "",
+            "invalid_typed_shape:target_root_not_nonempty_string",
+        ),
+        (
+            "target_ordinals",
+            [[0, "2"]],
+            "invalid_typed_shape:target_ordinal_entry_not_integer",
+        ),
+        (
             "extraction_source_present",
             "false",
             "invalid_typed_shape:extracted_source_present_not_boolean",
@@ -2303,6 +2590,12 @@ def test_replay_blocks_coercive_rewrite_witness_fields() -> None:
         elif field_name == "target_path":
             target = cast(dict[str, Any], witness_data["target"])
             target["path"] = value
+        elif field_name == "target_root":
+            target = cast(dict[str, Any], witness_data["target"])
+            target["root"] = value
+        elif field_name == "target_ordinals":
+            target = cast(dict[str, Any], witness_data["target"])
+            target["ordinals"] = value
         elif field_name == "anchor_preceding_eid":
             anchor = cast(
                 dict[str, Any], witness_data["insertion_anchor_witness"]
@@ -3211,6 +3504,38 @@ def test_replay_uk_ops_emit_mutation_event_for_sibling_renumber() -> None:
     assert event.replaced_paths == ()
 
 
+def test_replay_rejects_cross_root_renumber_without_relabeling_source() -> None:
+    before = _base_statute()
+    op = LegalOperation(
+        op_id="uk-test-cross-root-renumber",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=LegalAddress(
+            path=(("section", "1"),),
+            root="body",
+        ),
+        destination=LegalAddress(
+            path=(("section", "2"),),
+            root="supplements",
+        ),
+        source=_source(),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(
+        before,
+        [op],
+        adjudications_out=adjudications,
+        allow_oracle_alignment=False,
+    )
+
+    assert replayed == before
+    assert [item.kind for item in adjudications] == [
+        "uk_replay_renumber_root_mismatch",
+    ]
+    assert adjudications[0].detail["reason_code"] == "renumber_destination_root_mismatch"
+
+
 def test_same_parent_sibling_renumber_reindexes_warm_eid_lookup() -> None:
     statute = IRStatute(
         statute_id="ukpga/2000/1",
@@ -4089,7 +4414,7 @@ def test_executor_blocks_schedule_descendant_body_root_fallback() -> None:
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_missing_schedule_branch_gap"
     assert classify_uk_replay_adjudication_bucket(adjudications[0].kind) == "source_shape"
-    assert adjudications[0].detail["target"] == "schedule:5A/part:1"
+    assert adjudications[0].detail["target"] == "@supplements schedule:5A/part:1"
     assert adjudications[0].detail["payload_kind"] == "part"
     assert adjudications[0].detail["payload_label"] == "Part 1"
     assert adjudications[0].detail["blocking"] is True
@@ -4198,7 +4523,7 @@ def test_executor_classifies_absent_child_repeal_under_present_parent() -> None:
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_absent_child_repeal_target_gap"
     assert classify_uk_replay_adjudication_bucket(adjudications[0].kind) == "source_shape"
-    assert adjudications[0].detail["target"] == "schedule:3A/paragraph:4/subparagraph:2/item:f"
+    assert adjudications[0].detail["target"] == "@supplements schedule:3A/paragraph:4/subparagraph:2/item:f"
     assert adjudications[0].detail["blocking"] is True
     assert adjudications[0].detail["strict_disposition"] == "block"
 
@@ -4285,10 +4610,10 @@ def test_executor_resolves_source_parent_range_schedule_paragraph_target_to_uniq
     assert all(row.detail["strict_disposition"] == "block" for row in recovery_rows)
     assert all(row.detail["quirks_disposition"] == "apply" for row in recovery_rows)
     assert {row.detail["target_resolution"]["selected_target"] for row in recovery_rows} == {
-        "schedule:1/paragraph:1/item:d",
-        "schedule:1/paragraph:1/item:e",
-        "schedule:1/paragraph:1/item:f",
-        "schedule:1/paragraph:1/item:g",
+        "@supplements schedule:1/paragraph:1/item:d",
+        "@supplements schedule:1/paragraph:1/item:e",
+        "@supplements schedule:1/paragraph:1/item:f",
+        "@supplements schedule:1/paragraph:1/item:g",
     }
     assert all(
         row.detail["target_resolution"]["target_resolution_status"] == "recovered"
@@ -5730,18 +6055,91 @@ def test_executor_recovers_implicit_first_subparagraph_parent_text_patch() -> No
     assert paragraph.children[0].text == "a separate item"
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_implicit_first_subparagraph_parent_text_recovered"
-    assert adjudications[0].detail["target"] == "schedule:6/paragraph:43A/subparagraph:1"
-    assert adjudications[0].detail["recovery_target"] == "schedule:6/paragraph:43A"
+    assert adjudications[0].detail["target"] == "@supplements schedule:6/paragraph:43A/subparagraph:1"
+    assert adjudications[0].detail["recovery_target"] == "@supplements schedule:6/paragraph:43A"
     assert adjudications[0].detail["family"] == "target_resolution_recovery"
     assert adjudications[0].detail["blocking"] is False
     assert adjudications[0].detail["strict_disposition"] == "block"
     assert adjudications[0].detail["quirks_disposition"] == "apply"
     assert adjudications[0].detail["target_resolution"]["target_resolution_status"] == "recovered"
     assert adjudications[0].detail["target_resolution"]["source_target"] == (
-        "schedule:6/paragraph:43A/subparagraph:1"
+        "@supplements schedule:6/paragraph:43A/subparagraph:1"
     )
-    assert adjudications[0].detail["target_resolution"]["selected_target"] == "schedule:6/paragraph:43A"
+    assert adjudications[0].detail["target_resolution"]["selected_target"] == "@supplements schedule:6/paragraph:43A"
     assert adjudications[0].detail["target_resolution"]["scope_confidence"] == "fallback"
+
+
+def test_executor_recovery_detail_preserves_schedule_ordinal_identity() -> None:
+    """Parent-text recovery evidence remains bound to a duplicate schedule."""
+
+    def schedule(text_prefix: str) -> IRNode:
+        return IRNode(
+            kind=IRNodeKind.SCHEDULE,
+            label="6",
+            text="",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PARAGRAPH,
+                    label="43A",
+                    text=(
+                        f"{text_prefix} youth rehabilitation order imposes an "
+                        "electronic monitoring requirement, the offender must comply."
+                    ),
+                    children=(IRNode(kind=IRNodeKind.ITEM, label="i", text="item"),),
+                ),
+            ),
+        )
+
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="ukpga/2020/17",
+        title="Test Act",
+        body=IRNode(kind=IRNodeKind.BODY, label=None, text="", children=()),
+        supplements=(schedule("first"), schedule("second")),
+    )
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+    target = LegalAddress(
+        path=(
+            ("schedule", "6"),
+            ("paragraph", "43A"),
+            ("subparagraph", "1"),
+        ),
+        ordinals=((0, 2),),
+    )
+
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_duplicate_schedule_parent_text_recovery",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=target,
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(
+                    match_text="electronic monitoring requirement", occurrence=0
+                ),
+                replacement="electronic compliance monitoring requirement",
+            ),
+            source=_source(),
+        )
+    )
+
+    assert "electronic compliance monitoring requirement" not in (
+        executor.statute.supplements[0].children[0].text
+    )
+    assert "electronic compliance monitoring requirement" in (
+        executor.statute.supplements[1].children[0].text
+    )
+    assert len(adjudications) == 1
+    detail = adjudications[0].detail
+    assert detail["target"] == (
+        "@supplements schedule:6/paragraph:43A/subparagraph:1[ordinals:0=2]"
+    )
+    assert detail["recovery_target"] == (
+        "@supplements schedule:6/paragraph:43A[ordinals:0=2]"
+    )
+    assert detail["target_resolution"]["source_target"] == detail["target"]
+    assert detail["target_resolution"]["selected_target"] == detail["recovery_target"]
 
 
 def test_executor_recovers_direct_section_paragraph_text_patch_from_unique_child() -> None:
@@ -7420,7 +7818,7 @@ def test_executor_classifies_missing_schedule_range_gap_separately_from_repeal()
 
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_missing_schedule_range_gap"
-    assert adjudications[0].detail["target"] == "schedule:2"
+    assert adjudications[0].detail["target"] == "@supplements schedule:2"
     assert [schedule.label for schedule in statute.supplements] == ["1", "3"]
 
 
@@ -7454,7 +7852,7 @@ def test_executor_classifies_missing_schedule_range_gap_for_text_patch() -> None
 
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_missing_schedule_range_gap"
-    assert adjudications[0].detail["target"] == "schedule:2"
+    assert adjudications[0].detail["target"] == "@supplements schedule:2"
 
 
 def test_executor_classifies_missing_schedule_branch_gap_separately_from_repeal() -> None:
@@ -7484,7 +7882,7 @@ def test_executor_classifies_missing_schedule_branch_gap_separately_from_repeal(
 
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_missing_schedule_branch_gap"
-    assert adjudications[0].detail["target"] == "schedule:2/paragraph:1"
+    assert adjudications[0].detail["target"] == "@supplements schedule:2/paragraph:1"
     assert [schedule.label for schedule in statute.supplements] == ["1"]
 
 
@@ -7537,6 +7935,31 @@ def test_executor_records_unsupported_action() -> None:
     assert adjudications[0].detail["strict_disposition"] == "block"
     assert adjudications[0].detail["quirks_disposition"] == "record"
     assert adjudications[0].op_id == "uk_test_renumber_unsupported"
+
+
+def test_executor_conserves_unlowered_move_as_typed_unsupported_action() -> None:
+    before = _base_statute()
+    adjudications: list[CompileAdjudication] = []
+    executor = UKReplayExecutor(before, adjudications_out=adjudications)
+
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_move_unlowered",
+            sequence=1,
+            action=StructuralAction.MOVE,
+            target=LegalAddress(path=(("section", "1"),)),
+            destination=LegalAddress(path=(("section", "2"),)),
+            source=_source(),
+        )
+    )
+
+    assert executor.statute == before
+    assert len(adjudications) == 1
+    adjudication = adjudications[0]
+    assert adjudication.kind == "uk_replay_unsupported_action"
+    assert adjudication.detail["action"] == "move"
+    assert adjudication.detail["reason_code"] == "uk_move_relocation_unlowered"
+    assert adjudication.detail["destination"] == "section:2"
 
 
 def test_executor_classifies_missing_source_for_supported_descendant_renumber() -> None:
@@ -7612,7 +8035,7 @@ def test_executor_classifies_existing_destination_for_supported_sibling_renumber
     adjudication = adjudications[0]
     assert adjudication.kind == "uk_replay_existing_target_conflict_gap"
     assert adjudication.detail["action"] == "renumber"
-    assert adjudication.detail["target"] == "schedule:26/paragraph:5"
+    assert adjudication.detail["target"] == "@supplements schedule:26/paragraph:5"
     assert adjudication.detail["destination"] == "@supplements schedule:26/paragraph:15"
     assert adjudication.detail["reason_code"] == "renumber_destination_target_present"
     assert adjudication.detail["family"] == "source_shape_gap"
@@ -8512,7 +8935,7 @@ def test_executor_records_schedule_root_label_malformed_target_gap() -> None:
 
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_malformed_target_schedule_root_label_gap"
-    assert adjudications[0].detail["target"] == "schedule:"
+    assert adjudications[0].detail["target"] == "@supplements schedule:"
 
 
 def test_executor_records_schedule_partition_target_gap() -> None:
@@ -8563,7 +8986,7 @@ def test_executor_records_schedule_partition_target_gap() -> None:
 
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_schedule_partition_part_target_gap"
-    assert adjudications[0].detail["target"] == "schedule:2/paragraph:80"
+    assert adjudications[0].detail["target"] == "@supplements schedule:2/paragraph:80"
     assert statute.supplements[0].children[0].children[0].text == "Partitioned paragraph."
 
 
@@ -8604,7 +9027,7 @@ def test_executor_records_schedule_paragraph_carrier_gap() -> None:
 
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_schedule_p1group_wrapper_carrier_gap"
-    assert adjudications[0].detail["target"] == "schedule:1/paragraph:1/subparagraph:3A"
+    assert adjudications[0].detail["target"] == "@supplements schedule:1/paragraph:1/subparagraph:3A"
 
 
 def test_executor_resolves_unlabeled_schedule_p1group_single_paragraph_child() -> None:
@@ -8667,8 +9090,8 @@ def test_executor_resolves_unlabeled_schedule_p1group_single_paragraph_child() -
     assert adjudications[0].detail["family"] == "target_resolution_recovery"
     target_resolution = adjudications[0].detail["target_resolution"]
     assert target_resolution["target_resolution_status"] == "recovered"
-    assert target_resolution["source_target"] == "schedule:1/paragraph:4/subparagraph:2B"
-    assert target_resolution["selected_target"] == "schedule:1/paragraph:4/subparagraph:2B"
+    assert target_resolution["source_target"] == "@supplements schedule:1/paragraph:4/subparagraph:2B"
+    assert target_resolution["selected_target"] == "@supplements schedule:1/paragraph:4/subparagraph:2B"
     assert target_resolution["scope_confidence"] == "explicit_source_with_context"
     assert target_resolution["target_candidates"][0]["wrapper_kind"] == "p1group"
 
@@ -8711,7 +9134,7 @@ def test_executor_keeps_ambiguous_unlabeled_schedule_p1group_blocked() -> None:
 
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_schedule_p1group_wrapper_carrier_gap"
-    assert adjudications[0].detail["target"] == "schedule:1/paragraph:1/subparagraph:3A"
+    assert adjudications[0].detail["target"] == "@supplements schedule:1/paragraph:1/subparagraph:3A"
 
 
 def test_executor_records_schedule_paragraph_absent_carrier_gap() -> None:
@@ -8751,7 +9174,7 @@ def test_executor_records_schedule_paragraph_absent_carrier_gap() -> None:
 
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_schedule_paragraph_carrier_gap"
-    assert adjudications[0].detail["target"] == "schedule:1/paragraph:1/subparagraph:3A"
+    assert adjudications[0].detail["target"] == "@supplements schedule:1/paragraph:1/subparagraph:3A"
 
 
 def test_executor_recovers_empty_descendant_text_patch_on_parent_text() -> None:
@@ -8804,8 +9227,8 @@ def test_executor_recovers_empty_descendant_text_patch_on_parent_text() -> None:
     assert item.text == "Flat parent text mentions section 59(2)(b)."
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_empty_descendant_parent_text_recovered"
-    assert adjudications[0].detail["target"] == "schedule:1/paragraph:1/item:d/item:i"
-    assert adjudications[0].detail["recovery_target"] == "schedule:1/paragraph:1/item:d"
+    assert adjudications[0].detail["target"] == "@supplements schedule:1/paragraph:1/item:d/item:i"
+    assert adjudications[0].detail["recovery_target"] == "@supplements schedule:1/paragraph:1/item:d"
     assert adjudications[0].detail["blocking"] is False
     assert adjudications[0].detail["strict_disposition"] == "block"
     assert adjudications[0].detail["quirks_disposition"] == "apply"
@@ -8901,12 +9324,14 @@ def test_executor_materializes_source_carried_labeled_child_text_substitution() 
     assert event.helper == "_replace_node_in_statute"
     assert event.outcome == "replaced_node"
     assert event.resolved_target_path == (
+        ("lawvm_root", "body"),
         ("section", "11"),
         ("subsection", "4"),
         ("paragraph", "b"),
     )
     assert event.replaced_paths == (
         (
+            ("lawvm_root", "body"),
             ("section", "11"),
             ("subsection", "4"),
             ("paragraph", "b"),
@@ -9159,6 +9584,32 @@ def test_prepare_point_alias_preserves_address_root_and_ordinals() -> None:
     )
     assert prepared_target.ordinals == ((2, 2),)
     assert prepared_target.root == "supplements"
+    assert "uk_address_alias:point_to_item" in prepared.accepted_ops[0].provenance_tags
+
+
+def test_prepare_point_alias_preserves_move_destination_carrier() -> None:
+    move_destination = LegalAddress(
+        path=(("schedule", "1"), ("point", "ii")),
+        ordinals=((1, 4),),
+        root="supplements",
+    )
+    op = LegalOperation(
+        op_id="uk_test_point_move_destination_alias",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        move_destination=move_destination,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="replacement"),
+        source=_source(),
+    )
+
+    prepared = _prepare_replay_uk_ops([op])
+
+    prepared_move_destination = prepared.accepted_ops[0].move_destination
+    assert prepared_move_destination is not None
+    assert prepared_move_destination.path == (("schedule", "1"), ("item", "ii"))
+    assert prepared_move_destination.ordinals == ((1, 4),)
+    assert prepared_move_destination.root == "supplements"
     assert "uk_address_alias:point_to_item" in prepared.accepted_ops[0].provenance_tags
 
 
@@ -9466,8 +9917,25 @@ def test_executor_recovers_source_carried_structured_tail_substitution() -> None
                 sequence=1,
                 action=StructuralAction.REPLACE,
                 target=LegalAddress(path=(("schedule", "20"), ("paragraph", "5"), ("item", label))),
-                payload=IRNode(kind=IRNodeKind.ITEM, label=label, text=text),
+                payload=IRNode(
+                    kind=IRNodeKind.ITEM,
+                    label=label,
+                    text=text,
+                    attrs=_structured_tail_witness_attrs(
+                        target=LegalAddress(
+                            path=(
+                                ("schedule", "20"),
+                                ("paragraph", "5"),
+                                ("item", label),
+                            )
+                        ),
+                        trim_selector="TEXT_AFTER_where_TO_END",
+                        source_anchor="where",
+                        trim_mode="after_quoted_text_to_end",
+                    ),
+                ),
                 source=source,
+                witness_rule_id="uk_effect_source_carried_structured_tail_substitution_lowered",
             )
         )
 
@@ -9531,8 +9999,25 @@ def test_executor_recovers_source_carried_structured_tail_substitution_from_anch
                 sequence=1,
                 action=StructuralAction.REPLACE,
                 target=LegalAddress(path=(("section", "5"), ("subsection", "2"), ("paragraph", label))),
-                payload=IRNode(kind=IRNodeKind.PARAGRAPH, label=label, text=text),
+                payload=IRNode(
+                    kind=IRNodeKind.PARAGRAPH,
+                    label=label,
+                    text=text,
+                    attrs=_structured_tail_witness_attrs(
+                        target=LegalAddress(
+                            path=(
+                                ("section", "5"),
+                                ("subsection", "2"),
+                                ("paragraph", label),
+                            )
+                        ),
+                        trim_selector="TEXT_FROM_more than_TO_END",
+                        source_anchor="more than",
+                        trim_mode="from_quoted_text_to_end",
+                    ),
+                ),
                 source=source,
+                witness_rule_id="uk_effect_source_carried_structured_tail_substitution_lowered",
             )
         )
 
@@ -9551,6 +10036,68 @@ def test_executor_recovers_source_carried_structured_tail_substitution_from_anch
     assert adjudications[0].detail["trim_mode"] == "from_quoted_text_to_end"
     assert adjudications[0].detail["parent_tail_trimmed"] is True
     assert adjudications[1].detail["parent_tail_trimmed"] is False
+
+
+def test_executor_does_not_reparse_raw_text_for_structured_tail_recovery() -> None:
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="ukpga/2020/17",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="5",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="2",
+                            text="The order may last for more than the old limit.",
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk-test-raw-only-structured-tail",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(
+                path=(
+                    ("section", "5"),
+                    ("subsection", "2"),
+                    ("paragraph", "a"),
+                )
+            ),
+            payload=IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label="a",
+                text="more than 6 months",
+            ),
+            source=OperationSource(
+                statute_id="ukpga/2026/2",
+                title="Amending Act",
+                raw_text=(
+                    "2 In subsection (2), for the words from “more than” to the end "
+                    "of the subsection substitute — a more than 6 months."
+                ),
+            ),
+        )
+    )
+
+    subsection = executor.statute.body.children[0].children[0]
+    assert subsection.text == "The order may last for more than the old limit."
+    assert [(child.kind, child.label, child.text) for child in subsection.children] == [
+        (IRNodeKind.PARAGRAPH, "a", "more than 6 months"),
+    ]
+    assert not any(
+        row.kind == "uk_replay_source_carried_structured_tail_substitution_recovered"
+        for row in adjudications
+    )
 
 
 def test_executor_classifies_repeated_form_label_payload_shape_gap() -> None:
@@ -9594,7 +10141,7 @@ def test_executor_classifies_repeated_form_label_payload_shape_gap() -> None:
         if adjudication.kind == "uk_replay_repeated_form_label_payload_shape_gap"
     ]
     assert len(shape_adjudications) == 2
-    assert shape_adjudications[0].detail["target"] == "schedule:5A"
+    assert shape_adjudications[0].detail["target"] == "@supplements schedule:5A"
     assert shape_adjudications[0].detail["blocking"] is False
     assert shape_adjudications[0].detail["strict_disposition"] == "record"
     assert shape_adjudications[0].detail["quirks_disposition"] == "record"
@@ -9649,7 +10196,7 @@ def test_executor_records_schedule_unlabeled_paragraph_target_gap() -> None:
 
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_schedule_unlabeled_paragraph_target_gap"
-    assert adjudications[0].detail["target"] == "schedule:1/paragraph:1/subparagraph:2"
+    assert adjudications[0].detail["target"] == "@supplements schedule:1/paragraph:1/subparagraph:2"
     assert statute.supplements[0].children[0].children[0].text == "Unlabeled paragraph descendant."
 
 
@@ -9675,7 +10222,7 @@ def test_executor_records_annex_schedule_reference_gap() -> None:
 
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_annex_schedule_reference_gap"
-    assert adjudications[0].detail["target"] == "schedule:1"
+    assert adjudications[0].detail["target"] == "@supplements schedule:1"
 
 
 def test_executor_records_schedule_container_text_target_gap() -> None:
@@ -9720,7 +10267,7 @@ def test_executor_records_schedule_container_text_target_gap() -> None:
 
     assert len(adjudications) == 1
     assert adjudications[0].kind == "uk_replay_schedule_container_text_target_gap"
-    assert adjudications[0].detail["target"] == "schedule:1/part:2"
+    assert adjudications[0].detail["target"] == "@supplements schedule:1/part:2"
     assert statute.supplements[0].children[0].text == "Existing paragraph."
 
 

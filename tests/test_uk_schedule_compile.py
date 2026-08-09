@@ -110,7 +110,10 @@ from lawvm.uk_legislation.table_selectors import (
     _source_text_names_section_label,
 )
 from lawvm.uk_legislation.target_anchors import uk_match_kind_label
-from lawvm.uk_legislation.target_parser import _parse_schedule_group_note_target
+from lawvm.uk_legislation.target_parser import (
+    _parse_schedule_group_note_target,
+    _schedule_part_context_removed_target,
+)
 from lawvm.uk_legislation.text_rewrite_fragments import (
     UK_NEGATIVE_LEFT_CONTEXT_EXCLUDED_CHILDREN_SUBSTITUTION_RULE_ID,
 )
@@ -1913,6 +1916,50 @@ def test_pipeline_compile_ops_threads_missing_feed_payload_rejection() -> None:
     assert len(parse_rejections) == 1
     assert parse_rejections[0]["rule_id"] == "uk_effect_feed_locator_payload_missing_rejected"
     assert parse_rejections[0]["feed_locator"] == locator
+
+
+def test_pipeline_compile_ops_bridges_feed_generation_residual_to_effect_diagnostics() -> None:
+    """The ordinary evidence sink must not turn an incomplete feed into a clean no-op."""
+    page_one_locator = (
+        "https://www.legislation.gov.uk/changes/affected/ukpga/2000/12/"
+        "data.feed?results-count=50&sort=modified"
+    )
+    page_two_locator = f"{page_one_locator}&page=2"
+    page_one = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom" '
+        b'xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata" '
+        b'xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation">'
+        b"<leg:totalPages>3</leg:totalPages><entry><ukm:Effect "
+        b'EffectId="page-one" Type="inserted" Applied="true"/>'
+        b"</entry></feed>"
+    )
+    page_two = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom" '
+        b'xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata">'
+        b'<entry><ukm:Effect EffectId="page-two" Type="inserted" '
+        b'Applied="true"/></entry></feed>'
+    )
+    archive = _FakeUKArchive(
+        {page_one_locator: page_one, page_two_locator: page_two},
+        locators=[page_one_locator, page_two_locator],
+    )
+    diagnostics: list[dict[str, Any]] = []
+
+    compiled = UKReplayPipeline(Path(".")).compile_ops_for_statute(
+        "ukpga/2000/12",
+        archive=archive,
+        effect_diagnostics_out=diagnostics,
+    )
+
+    assert compiled == []
+    residuals = [
+        row
+        for row in diagnostics
+        if row["rule_id"] == "uk_effect_feed_generation_incomplete_rejected"
+    ]
+    assert len(residuals) == 1
+    assert residuals[0]["missing_pages"] == (3,)
+    assert residuals[0]["blocking"] is True
 
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
@@ -20723,6 +20770,23 @@ def test_compile_source_carried_structured_tail_substitution_to_child_replaces()
     assert {op.witness_rule_id for op in ops} == {
         "uk_effect_source_carried_structured_tail_substitution_lowered"
     }
+    structured_tail_witnesses = [
+        op.payload.attrs["rewrite_witness"]["structured_tail_witness"]
+        for op in ops
+        if op.payload is not None
+    ]
+    assert structured_tail_witnesses == [
+        {
+            "trim_selector": "TEXT_FROM_more than_TO_END",
+            "source_anchor": "more than",
+            "trim_mode": "from_quoted_text_to_end",
+        },
+        {
+            "trim_selector": "TEXT_FROM_more than_TO_END",
+            "source_anchor": "more than",
+            "trim_mode": "from_quoted_text_to_end",
+        },
+    ]
     assert [row["rule_id"] for row in lowering_records] == [
         "uk_effect_source_carried_structured_tail_substitution_lowered",
     ]
@@ -20819,6 +20883,19 @@ def test_compile_source_carried_structured_tail_rejects_unknown_payload_kind(
                 ),
             },
             "malformed_payload_field",
+        ),
+        (
+            {
+                "payload_kind": "paragraph",
+                "payloads": (
+                    {
+                        "label": "a",
+                        "text": "replacement",
+                        "target_ref": "s. 5(2)(a)",
+                    },
+                ),
+            },
+            "malformed_trim_selector",
         ),
     ],
 )
@@ -51336,7 +51413,7 @@ def test_replay_schedule_table_end_rows_appends_to_unique_table() -> None:
         "uk_replay_schedule_table_end_rows_insert_resolved"
     ]
     assert adjudications[0].detail["action"] == "insert"
-    assert adjudications[0].detail["target"] == "schedule:5"
+    assert adjudications[0].detail["target"] == "@supplements schedule:5"
     assert adjudications[0].detail["reason_code"] == "explicit_schedule_end_unique_table"
     assert adjudications[0].detail["blocking"] is False
 
@@ -51389,7 +51466,7 @@ def test_replay_schedule_table_end_rows_blocks_non_table_carrier() -> None:
         if adjudication.kind == "uk_replay_schedule_table_end_rows_insert_unresolved"
     )
     assert unresolved.detail["action"] == "insert"
-    assert unresolved.detail["target"] == "schedule:5"
+    assert unresolved.detail["target"] == "@supplements schedule:5"
     assert unresolved.detail["reason_code"] == "schedule_not_single_table_backed"
     assert unresolved.detail["blocking"] is True
     assert unresolved.detail["strict_disposition"] == "block"
@@ -51492,7 +51569,7 @@ def test_replay_schedule_list_entry_table_rows_insert_mutates_table_only() -> No
         "uk_replay_schedule_list_entry_table_rows_insert_resolved"
     ]
     assert adjudications[0].detail["action"] == "insert"
-    assert adjudications[0].detail["target"] == "schedule:5"
+    assert adjudications[0].detail["target"] == "@supplements schedule:5"
     assert adjudications[0].detail["blocking"] is False
     assert adjudications[0].detail["strict_disposition"] == "record"
 
@@ -51649,7 +51726,7 @@ def test_replay_schedule_list_entry_table_rows_blocks_duplicate_anchor() -> None
     ]
     assert adjudications[0].detail["reason_code"] == "anchor_not_unique_or_payload_empty"
     assert adjudications[0].detail["action"] == "insert"
-    assert adjudications[0].detail["target"] == "schedule:5"
+    assert adjudications[0].detail["target"] == "@supplements schedule:5"
     assert adjudications[0].detail["blocking"] is True
 
 
@@ -52444,6 +52521,7 @@ def test_parse_schedule_group_note_target_preserves_note_carrier() -> None:
     target = _parse_schedule_group_note_target("Sch. 9 Group 6 Note 3")
 
     assert target is not None
+    assert target.root == "supplements"
     assert target.path == (
         ("schedule", "9"),
         ("chapter", "group 6"),
@@ -52456,6 +52534,7 @@ def test_parse_schedule_group_note_child_target_preserves_item_carrier() -> None
     target = _parse_schedule_group_note_target("Sch. 8 Pt. 2 Group 12 Note 6(b)")
 
     assert target is not None
+    assert target.root == "supplements"
     assert target.path == (
         ("schedule", "8"),
         ("part", "2"),
@@ -52468,6 +52547,12 @@ def test_parse_schedule_group_note_child_target_preserves_item_carrier() -> None
 
 def test_parse_schedule_group_note_target_rejects_multi_child_surface() -> None:
     assert _parse_schedule_group_note_target("Sch. 8 Pt. 2 Group 15 Note (1D)(e)(f)") is None
+
+
+def test_parse_affected_target_roots_schedule_group_note_target() -> None:
+    target = _parse_affected_target("Sch. 9 Group 6 Note 3")
+
+    assert target.root == "supplements"
 
 
 def test_match_schedule_group_note_carriers_without_fake_paragraphs() -> None:
@@ -52527,7 +52612,7 @@ def test_compile_schedule_group_note_target_rejection_carries_modeled_target() -
     assert rejection["schedule_note_target_model_status"] == "modeled_group_note_non_executable"
     assert (
         rejection["modeled_target"]
-        == "schedule:9/chapter:group 6/p1group:notes/subparagraph:3"
+        == "@supplements schedule:9/chapter:group 6/p1group:notes/subparagraph:3"
     )
     assert rejection["blocking"] is True
 
@@ -56765,6 +56850,20 @@ def test_parse_schedule_part_wrapper_paragraph_target() -> None:
     assert target.path == (("schedule", "1"), ("part", "3"), ("paragraph", "wrapper1n1"))
 
 
+def test_schedule_part_context_removal_preserves_root_and_shifts_ordinals() -> None:
+    target = LegalAddress(
+        path=(("schedule", "1"), ("part", "3"), ("paragraph", "wrapper1n1")),
+        ordinals=((0, 2), (2, 3)),
+        root="supplements",
+    )
+
+    assert _schedule_part_context_removed_target(target) == LegalAddress(
+        path=(("schedule", "1"), ("paragraph", "wrapper1n1")),
+        ordinals=((0, 2), (1, 3)),
+        root="supplements",
+    )
+
+
 def test_parse_schedule_bare_part_abbreviation_target() -> None:
     target = _parse_affected_target("Sch. 4 Pt 1")
 
@@ -58943,7 +59042,11 @@ def test_compile_schedule_part_heading_word_omit_targets_heading_facet_not_list_
 
     assert len(ops) == 1
     assert ops[0].action is StructuralAction.TEXT_PATCH
-    assert ops[0].target == LegalAddress(path=(("schedule", "6"), ("part", "17")), special=FacetKind.HEADING)
+    assert ops[0].target == LegalAddress(
+        path=(("schedule", "6"), ("part", "17")),
+        special=FacetKind.HEADING,
+        root="supplements",
+    )
     assert ops[0].text_patch is not None
     assert ops[0].text_patch.selector.match_text == "requirement"
     assert ops[0].witness_rule_id != "uk_effect_schedule_list_entry_repeal"
@@ -59033,6 +59136,7 @@ def test_compile_italic_heading_before_paragraph_becomes_lowers_to_heading_facet
     assert ops[0].target == LegalAddress(
         path=(("schedule", "6"), ("paragraph", "101")),
         special=FacetKind.HEADING,
+        root="supplements",
     )
     assert ops[0].text_patch == _replace_patch(
         "TEXT_ALL",
@@ -59084,6 +59188,7 @@ def test_compile_italic_heading_before_that_paragraph_becomes_lowers_to_heading_
     assert ops[0].target == LegalAddress(
         path=(("schedule", "6"), ("paragraph", "45")),
         special=FacetKind.HEADING,
+        root="supplements",
     )
     assert ops[0].text_patch == _replace_patch(
         "TEXT_ALL",
@@ -59134,6 +59239,7 @@ def test_compile_schedule_part_heading_substitute_lowers_to_full_heading_replace
     assert ops[0].target == LegalAddress(
         path=(("schedule", "2"), ("part", "6")),
         special=FacetKind.HEADING,
+        root="supplements",
     )
     assert ops[0].text_patch == _replace_patch("TEXT_ALL", "Powers to amend this Schedule")
     assert any(
@@ -59347,6 +59453,7 @@ def test_compile_heading_facet_words_following_anchor_to_tail_replace() -> None:
     assert ops[0].target == LegalAddress(
         path=(("schedule", "14"), ("part", "3")),
         special=FacetKind.HEADING,
+        root="supplements",
     )
     assert ops[0].text_patch is not None
     assert ops[0].text_patch.kind is TextPatchKindEnum.REPLACE
@@ -61542,7 +61649,11 @@ def test_compile_schedule_heading_after_anchor_insert_targets_heading_carrier() 
     assert len(ops) == 1
     assert ops[0].action is StructuralAction.TEXT_PATCH
     assert ops[0].payload is None
-    assert ops[0].target == LegalAddress(path=(("schedule", "1"),), special=FacetKind.HEADING)
+    assert ops[0].target == LegalAddress(
+        path=(("schedule", "1"),),
+        special=FacetKind.HEADING,
+        root="supplements",
+    )
     assert ops[0].text_patch == _replace_patch("Offences", "Offences committed before commencement")
     assert not any(note.startswith("schedule_list_entry_selector:") for note in ops[0].provenance_tags)
     assert [record["rule_id"] for record in lowering_records] == [
@@ -62496,7 +62607,11 @@ def test_compile_crossheading_before_paragraph_replace_lowers_to_heading_patch()
 
     assert len(ops) == 1
     assert ops[0].action is StructuralAction.TEXT_PATCH
-    assert ops[0].target == LegalAddress(path=(("schedule", "9"), ("paragraph", "132")), special=FacetKind.HEADING)
+    assert ops[0].target == LegalAddress(
+        path=(("schedule", "9"), ("paragraph", "132")),
+        special=FacetKind.HEADING,
+        root="supplements",
+    )
     assert ops[0].text_patch is not None
     assert ops[0].text_patch.selector.match_text == "TEXT_ALL"
     assert ops[0].text_patch.replacement == "Modifications of scheme rules"
@@ -62748,6 +62863,7 @@ def test_compile_crossheading_child_row_uses_governing_words_substitution() -> N
     assert op.target == LegalAddress(
         path=(("schedule", "2"), ("paragraph", "3")),
         special=FacetKind.HEADING,
+        root="supplements",
     )
     assert op.text_patch == _replace_patch("invalid care allowance", "carer’s allowance")
     assert (
@@ -62800,7 +62916,11 @@ def test_compile_crossheading_target_replace_lowers_to_owned_heading_patch() -> 
 
     assert len(ops) == 1
     assert ops[0].action is StructuralAction.TEXT_PATCH
-    assert ops[0].target == LegalAddress(path=(("schedule", "6"), ("paragraph", "121")), special=FacetKind.HEADING)
+    assert ops[0].target == LegalAddress(
+        path=(("schedule", "6"), ("paragraph", "121")),
+        special=FacetKind.HEADING,
+        root="supplements",
+    )
     assert ops[0].text_patch is not None
     assert ops[0].text_patch.selector.match_text == "TEXT_ALL"
     assert ops[0].text_patch.replacement == "Appeals"
@@ -62865,7 +62985,11 @@ def test_compile_crossheading_and_paragraph_replace_splits_titled_payload() -> N
     assert len(ops) == 2
     heading_op, paragraph_op = ops
     assert heading_op.action is StructuralAction.TEXT_PATCH
-    assert heading_op.target == LegalAddress(path=(("schedule", "6"), ("paragraph", "6")), special=FacetKind.HEADING)
+    assert heading_op.target == LegalAddress(
+        path=(("schedule", "6"), ("paragraph", "6")),
+        special=FacetKind.HEADING,
+        root="supplements",
+    )
     assert heading_op.text_patch == _replace_patch(
         "TEXT_ALL",
         "Accommodation for person in receipt of housing support",
@@ -63068,6 +63192,7 @@ def test_compile_crossheading_before_that_paragraph_uses_metadata_anchor() -> No
     assert ops[0].target == LegalAddress(
         path=(("schedule", "4"), ("paragraph", "9")),
         special=FacetKind.HEADING,
+        root="supplements",
     )
     assert ops[0].text_patch == _replace_patch("Director", "OFT")
     assert (
@@ -63182,6 +63307,7 @@ def test_compile_crossheading_child_row_uses_parent_tail_substitution() -> None:
     assert ops[0].target == LegalAddress(
         path=(("schedule", "6"), ("paragraph", "9")),
         special=FacetKind.HEADING,
+        root="supplements",
     )
     assert ops[0].text_patch == _replace_patch("the Authority", "S4C")
     assert (
@@ -65194,13 +65320,16 @@ def test_compile_numbered_schedule_entry_repeal_refines_partition_target() -> No
     assert len(ops) == 1
     op = ops[0]
     assert op.action is StructuralAction.REPEAL
-    assert op.target == LegalAddress(path=(("schedule", "2"), ("part", "2"), ("paragraph", "86")))
+    assert op.target == LegalAddress(
+        path=(("schedule", "2"), ("part", "2"), ("paragraph", "86")),
+        root="supplements",
+    )
     assert op.witness_rule_id != "uk_effect_schedule_list_entry_repeal"
     assert any(
         row["rule_id"] == "uk_effect_numbered_schedule_entry_repeal_target_refined"
         and row["blocking"] is False
         and row["original_target"] == "@supplements schedule:2/part:2"
-        and row["refined_target"] == "schedule:2/part:2/paragraph:86"
+        and row["refined_target"] == "@supplements schedule:2/part:2/paragraph:86"
         for row in observations
     )
 
@@ -67113,7 +67242,7 @@ def test_pipeline_apply_ops_applies_source_owned_whole_act_all_occurrences_text_
     assert {snapshot.target for snapshot in lo_ops} == {
         LegalAddress(path=(("section", "1"),)),
         LegalAddress(path=(("section", "2"),)),
-        LegalAddress(path=(("schedule", "1"),)),
+        LegalAddress(path=(("schedule", "1"),), root="supplements"),
     }
 
 

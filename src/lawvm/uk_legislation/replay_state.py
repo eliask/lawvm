@@ -15,6 +15,7 @@ from lawvm.core.tree_ops import with_children
 from lawvm.uk_legislation.addressing import _action_name
 from lawvm.uk_legislation.canonicalize import (
     UKCanonicalNodeMatch,
+    UK_SUPPLEMENTS_ROOT,
     uk_is_transparent_wrapper_kind,
 )
 from lawvm.uk_legislation.apply_rebuild import (
@@ -38,6 +39,65 @@ _UK_TOP_SCOPED_EID_PREFIXES = frozenset(
 UK_REPLAY_PHYSICAL_SNAPSHOT_BINDING_RULE_ID = (
     "uk_replay_physical_snapshot_path_bound"
 )
+
+
+def _normalised_snapshot_path(path: TreePath) -> tuple[tuple[str, str], ...]:
+    return tuple(
+        (
+            " ".join(str(kind or "").strip().lower().split()),
+            " ".join(str(label or "").strip().lower().split()),
+        )
+        for kind, label in path
+    )
+
+
+def _snapshot_physical_path_ordinals(
+    physical_path: TreePath,
+    source_address: LegalAddress,
+) -> tuple[tuple[int, int], ...]:
+    """Shift source duplicate selectors onto a replay-owned physical path."""
+    if not source_address.ordinals or not source_address.path or not physical_path:
+        return ()
+    normalized_physical = _normalised_snapshot_path(physical_path)
+    normalized_source = _normalised_snapshot_path(tuple(source_address.path))
+    max_offset = len(normalized_physical) - len(normalized_source)
+    if max_offset < 0:
+        return ()
+    for offset in range(max_offset + 1):
+        if normalized_physical[offset:] == normalized_source:
+            return tuple(
+                (index + offset, ordinal)
+                for index, ordinal in source_address.ordinals
+            )
+    return ()
+
+
+def _snapshot_canonical_path_ordinals(
+    physical_path: TreePath,
+    canonical_path: TreePath,
+    source_address: LegalAddress,
+) -> tuple[tuple[int, int], ...]:
+    """Shift selectors through wrapper recovery and canonical path projection."""
+    physical_ordinals = _snapshot_physical_path_ordinals(physical_path, source_address)
+    if not physical_ordinals:
+        return ()
+    retained_indices = tuple(
+        index
+        for index, (kind, label) in enumerate(physical_path)
+        if (
+            str(label or "").strip()
+            or not uk_is_transparent_wrapper_kind(str(kind or ""))
+        )
+    )
+    physical_to_canonical = {
+        physical_index: canonical_index
+        for canonical_index, physical_index in enumerate(retained_indices)
+    }
+    return tuple(
+        (physical_to_canonical[index], ordinal)
+        for index, ordinal in physical_ordinals
+        if index in physical_to_canonical and physical_to_canonical[index] < len(canonical_path)
+    )
 
 class NodeIndexEntry(NamedTuple):
     node: IRNode
@@ -116,7 +176,13 @@ class UKCoWAncestorChainLocateFailed(Exception):
         )
 
 
-type TargetLookupKey = tuple[tuple[tuple[str, Optional[str]], ...], bool, bool]
+type TargetLookupKey = tuple[
+    tuple[tuple[str, Optional[str]], ...],
+    Optional[str],
+    tuple[tuple[int, int], ...],
+    bool,
+    bool,
+]
 # Key: (id(root_node), kind, label) → (serial, tuple-of-matches capped at 2)
 type _RecursiveMatchAllKey = tuple[int, str, str]
 type _NodeTreePathIndex = dict[int, tuple[IRNode, TreePath]]
@@ -402,6 +468,8 @@ class UKReplayStateMixin:
     ) -> TargetLookupKey:
         return (
             tuple((str(kind), label) for kind, label in target.path),
+            target.root,
+            target.ordinals,
             bool(allow_compound_subsection_alias),
             bool(allow_recursive_match),
         )
@@ -1842,6 +1910,8 @@ class UKReplayStateMixin:
                     parent=new_parent if new_parent is not None else entry.parent,
                     index=entry.index,
                 )
+                for node_eid in self._node_eid_values(entry.node):
+                    suffix_keys_to_rekey.update(self._eid_suffix_alias_keys(node_eid))
         if self._eid_suffix_lookup_index is not None:
             # Every live suffix alias is derived from an eId-bearing node.  The
             # exact index loop above supplies those aliases for ordinary
@@ -2261,26 +2331,18 @@ class UKReplayStateMixin:
             " ".join(str(target_label or "").strip().lower().split()),
         )
 
-        def _normalised_path(path: TreePath) -> tuple[tuple[str, str], ...]:
-            return tuple(
-                (
-                    " ".join(str(kind or "").strip().lower().split()),
-                    " ".join(str(label or "").strip().lower().split()),
-                )
-                for kind, label in path
-            )
-
-        source_path = _normalised_path(tuple(op.target.path))
+        source_path = _normalised_snapshot_path(tuple(op.target.path))
         candidates = tuple(
             path
             for path in self._uk_snapshot_physical_paths
             if path
-            and _normalised_path(path)[-1:] == (target_leaf,)
-            and _normalised_path(path) != source_path
+            and _normalised_snapshot_path(path)[-1:] == (target_leaf,)
+            and _normalised_snapshot_path(path) != source_path
         )
         if len(candidates) != 1:
             return None
         path = candidates[0]
+        physical_ordinals = _snapshot_physical_path_ordinals(path, op.target)
 
         def _resolve(path_to_node: TreePath) -> IRNode | None:
             """Resolve the replay-owned path without picking an ambiguous leaf.
@@ -2309,13 +2371,20 @@ class UKReplayStateMixin:
             )
             if not frontier:
                 return None
-            for kind, label in path_to_node[1:]:
-                frontier = tuple(
+            for depth, (kind, label) in enumerate(path_to_node[1:], start=1):
+                matches = tuple(
                     child
                     for node in frontier
                     for child in node.children
                     if str(child.kind) == kind and (child.label or "") == label
                 )
+                ordinal = dict(physical_ordinals).get(depth)
+                if ordinal is not None:
+                    if not 1 <= ordinal <= len(matches):
+                        return None
+                    frontier = (matches[ordinal - 1],)
+                else:
+                    frontier = matches
                 if not frontier:
                     return None
             return frontier[0] if len(frontier) == 1 else None
@@ -2380,6 +2449,14 @@ class UKReplayStateMixin:
             snapshot_path = self._canonical_snapshot_path(physical_path)
             if not snapshot_path:
                 return
+            snapshot_root = op.target.root
+            if snapshot_root is None and snapshot_path[0][0] == "schedule":
+                snapshot_root = UK_SUPPLEMENTS_ROOT
+            snapshot_ordinals = _snapshot_canonical_path_ordinals(
+                physical_path,
+                snapshot_path,
+                op.target,
+            )
             if physical_node is not None:
                 action_name = _action_name(op.action)
                 snapshot_action = (
@@ -2396,7 +2473,11 @@ class UKReplayStateMixin:
                         ),
                         sequence=op.sequence,
                         action=snapshot_action,
-                        target=LegalAddress(path=snapshot_path),
+                        target=LegalAddress(
+                            path=snapshot_path,
+                            ordinals=snapshot_ordinals,
+                            root=snapshot_root,
+                        ),
                         payload=physical_node,
                         source=op.source,
                         group_id=op.group_id,
@@ -2414,7 +2495,11 @@ class UKReplayStateMixin:
                         ),
                         sequence=op.sequence,
                         action=StructuralAction.REPEAL,
-                        target=LegalAddress(path=snapshot_path),
+                        target=LegalAddress(
+                            path=snapshot_path,
+                            ordinals=snapshot_ordinals,
+                            root=snapshot_root,
+                        ),
                         payload=None,
                         source=op.source,
                         group_id=op.group_id,
@@ -2428,22 +2513,48 @@ class UKReplayStateMixin:
             physical_top is not None and physical_top != canonical_top
         )
         snapshot_top = physical_top or canonical_top
-        top_addr = LegalAddress(path=(snapshot_top,))
+        snapshot_root = op.target.root
+        if snapshot_root is None and snapshot_top[0] == "schedule":
+            snapshot_root = UK_SUPPLEMENTS_ROOT
+        snapshot_ordinals: tuple[tuple[int, int], ...] = ()
+        if (
+            target.ordinal_at(0) is not None
+            and _normalised_snapshot_path((snapshot_top,))
+            == _normalised_snapshot_path((canonical_top,))
+        ):
+            snapshot_ordinals = ((0, target.ordinal_at(0) or 0),)
+        top_addr = LegalAddress(
+            path=(snapshot_top,),
+            ordinals=snapshot_ordinals,
+            root=snapshot_root,
+        )
 
         # Find the top-level node in the current (post-op) statute state.
         # We look in body children and schedules.
+        top_candidates: list[IRNode] = []
+        roots: tuple[IRNode, ...]
+        if snapshot_root == UK_SUPPLEMENTS_ROOT:
+            roots = tuple(self.statute.supplements)
+        elif snapshot_root == "body":
+            roots = (self.statute.body,)
+        else:
+            roots = (self.statute.body, *self.statute.supplements)
+        for root in roots:
+            children = root.children if root is self.statute.body else (root,)
+            top_candidates.extend(
+                child
+                for child in children
+                if str(child.kind) == snapshot_top[0]
+                and child.label is not None
+                and child.label == snapshot_top[1]
+            )
         top_node: Optional[IRNode] = None
-        for child in self.statute.body.children:
-            if str(child.kind) == snapshot_top[0] and (
-                child.label is not None and child.label == snapshot_top[1]
-            ):
-                top_node = child
-                break
-        if top_node is None:
-            for sch in self.statute.supplements:
-                if str(sch.kind) == snapshot_top[0] and sch.label == snapshot_top[1]:
-                    top_node = sch
-                    break
+        if snapshot_ordinals:
+            ordinal = snapshot_ordinals[0][1]
+            if 1 <= ordinal <= len(top_candidates):
+                top_node = top_candidates[ordinal - 1]
+        elif top_candidates:
+            top_node = top_candidates[0]
 
         if _action_name(op.action) == "repeal" and top_node is None:
             # Node was removed — emit tombstone

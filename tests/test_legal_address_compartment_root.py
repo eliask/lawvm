@@ -21,9 +21,16 @@ These tests pin:
 """
 from __future__ import annotations
 
+from typing import cast
+
 import pytest
 
-from lawvm.core.effect_lifecycle import legal_address_wire
+from lawvm.core.effect_lifecycle import (
+    EffectRef,
+    SourceInstrumentRef,
+    effect_graph_wire,
+    legal_address_wire,
+)
 from lawvm.core.ir import LegalAddress
 from lawvm.core.semantic_types import FacetKind
 
@@ -78,6 +85,49 @@ def test_wire_emits_root_only_when_set() -> None:
     supp_wire = legal_address_wire(supp)
     assert supp_wire is not None
     assert supp_wire["root"] == "supplements"
+
+
+def test_wire_preserves_sparse_duplicate_label_ordinals() -> None:
+    """An effect-graph address must retain the selected duplicate occurrence."""
+    address = LegalAddress(
+        path=(("schedule", "1"), ("paragraph", "1")),
+        root="supplements",
+        ordinals=((0, 2), (1, 3)),
+    )
+
+    wire = legal_address_wire(address)
+
+    assert wire is not None
+    assert wire["root"] == "supplements"
+    assert wire["ordinals"] == ((0, 2), (1, 3))
+
+
+def test_effect_graph_wire_preserves_ordinal_target_identity() -> None:
+    """The public effect-graph projection must not erase duplicate selection."""
+    target = LegalAddress(
+        path=(("schedule", "1"),),
+        root="supplements",
+        ordinals=((0, 2),),
+    )
+    effect = EffectRef(
+        effect_id="effect:uk:ordinal-target",
+        source_instrument=SourceInstrumentRef(
+            instrument_id="uk/bill/2026/1",
+            title="Ordinal target witness",
+        ),
+        target_statute="ukpga/2000/1",
+        target_address=target,
+    )
+
+    payload = effect_graph_wire(
+        source_effects=(effect,),
+        effect_relations=(),
+        effect_lifecycle_events=(),
+    )
+
+    source_effects = cast(tuple[dict[str, object], ...], payload["source_effects"])
+    target_wire = cast(dict[str, object], source_effects[0]["target_address"])
+    assert target_wire["ordinals"] == ((0, 2),)
 
 
 def test_blank_root_is_rejected() -> None:

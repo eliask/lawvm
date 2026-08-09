@@ -43,6 +43,8 @@ from lawvm.uk_legislation.canonicalize import (
     UK_SUPPLEMENTS_ROOT,
     uk_is_schedule_address,
 )
+from lawvm.uk_legislation.provenance_notes import _table_row_insert_selector
+from lawvm.uk_legislation.table_selectors import UK_TABLE_ENTRY_ROW_INSERT_RULE_ID
 
 #: Named migration rule id owning the bound→landed divergence on a UK RENUMBER
 #: op (source label → destination label). Mirrors SE's ``se_renumber_relabel``
@@ -80,10 +82,14 @@ def emit_uk_op_receipt(
     adjudication); no receipt is emitted — the adjudication carries the witness.
 
     The mutation footprint is categorized by the op's action:
-    REPLACE/text-replace → ``replaced_paths``; INSERT → ``created_paths``;
-    REPEAL/text-repeal → ``removed_paths``; RENUMBER →
+    REPLACE/text-replace → ``replaced_paths``; ordinary INSERT →
+    ``created_paths``; REPEAL/text-repeal → ``removed_paths``; RENUMBER →
     ``renumbered_paths`` ``(from, to)`` sourced from ``op.target`` and
     ``op.destination`` with ``migration_rule_ids=(uk_section_renumber_relabel,)``.
+    A typed table-row INSERT is the narrow physical-write exception: replay
+    copy-on-writes the containing table, so its actual changed table path is
+    recorded in ``replaced_paths`` and the source-owned row-insert rule explains
+    the bound provision → landed table placement.
 
     Pre/post structural subtree hashes are taken at the landed primary path's
     covering region via :func:`structural_subtree_hash` (the canonical recipe
@@ -106,14 +112,20 @@ def emit_uk_op_receipt(
     replaced_paths: TreePaths = ()
     removed_paths: TreePaths = ()
     renumbered_paths: tuple[tuple[TreePath, TreePath], ...] = ()
+    recovery_rule_ids: tuple[str, ...] = ()
     migration_rule_ids: tuple[str, ...] = ()
 
-    # Landed primary path + footprint categorization. For INSERT/REPEAL/REPLACE
-    # the targeted legal address IS the landed address (bound == landed
-    # semantically; the deep ``changed[0]`` is a tree-nesting artifact, not a
-    # semantic divergence). RENUMBER lands at the destination — bound != landed
-    # by construction, explained by the named migration rule. Mirrors NO's
-    # action-keyed landed/footprint resolution.
+    # The table-row selector is a typed provenance carrier.  Use it only to
+    # classify the already-observed landed diff; replay authority remains with
+    # the selector-aware apply helper.
+    table_row_insert = action_value == "insert" and _table_row_insert_selector(op) is not None
+
+    # Landed primary path + footprint categorization. Ordinary
+    # INSERT/REPEAL/REPLACE operations land at their bound legal address;
+    # typed table-row INSERT is the explicit physical-write exception below.
+    # RENUMBER lands at the destination — bound != landed by construction,
+    # explained by the named migration rule. Mirrors NO's action-keyed
+    # landed/footprint resolution.
     if whole_act:
         # A whole-act target owns the complete forest. Keep the synthetic
         # forest root as the identity and expose concrete changed paths in the
@@ -127,8 +139,16 @@ def emit_uk_op_receipt(
         landed_primary_path: TreePath | None = bound_target_path or None
         replaced_paths = changed
     elif action_value == "insert":
-        landed_primary_path = bound_target_path or None
-        created_paths = (bound_target_path,) if bound_target_path else ()
+        if table_row_insert and changed:
+            # A row insertion rebuilds the existing table node.  The section
+            # or subsection is the semantic binding, while the table path is
+            # the physical write and therefore the receipt's landed primary.
+            landed_primary_path = changed[0]
+            replaced_paths = changed
+            recovery_rule_ids = (UK_TABLE_ENTRY_ROW_INSERT_RULE_ID,)
+        else:
+            landed_primary_path = bound_target_path or None
+            created_paths = (bound_target_path,) if bound_target_path else ()
     elif action_value in {"repeal", "text_repeal"}:
         landed_primary_path = bound_target_path or None
         removed_paths = (bound_target_path,) if bound_target_path else ()
@@ -177,6 +197,7 @@ def emit_uk_op_receipt(
         replaced_paths=replaced_paths,
         removed_paths=removed_paths,
         renumbered_paths=renumbered_paths,
+        recovery_rule_ids=recovery_rule_ids,
         migration_rule_ids=migration_rule_ids,
         pre_hashes=pre_hashes,
         post_hashes=post_hashes,

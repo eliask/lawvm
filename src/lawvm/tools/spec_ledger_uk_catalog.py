@@ -55,6 +55,10 @@ _UK_DYNAMIC_RULE_ID_SUFFIXES: Tuple[str, ...] = (
 
 
 _UK_RULE_SPECS: Dict[str, str] = {
+    "uk_transition_graph_enactment_date_unavailable":
+        "A UK transition-graph bundle without one unique valid enacted XML date records a source-pathology residual and withholds the commencement axis instead of deriving a date from the statute id.",
+    "uk_transition_graph_undated_operation_withheld":
+        "UK operations without a resolved effective date remain conserved in the transition-graph bundle but are withheld from point-in-time materialization rather than assigned to every date.",
     "uk_effect_feed_generation_page_count_missing_rejected":
         "An archived UK effect feed page set without a page-one nonnegative totalPages witness is withheld because completeness cannot be proved.",
     "uk_effect_feed_generation_ambiguous_rejected":
@@ -122,6 +126,10 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "'for \"X\" substitute \"Y\"' replaces the quoted text X with Y at the target.",
     "uk_effect_passive_quoted_substitution_text_patch":
         "'\"X\" is substituted by \"Y\"' (passive voice) replaces quoted X with Y at the target.",
+    "uk_effect_is_replaced_with_substitution_text_patch":
+        "A generic 'the words X are replaced with Y' instruction rewrites X to Y at the target.",
+    "uk_effect_reversed_order_substitution_text_patch":
+        "A reversed-order 'substitute X for Y' instruction replaces quoted Y with X at the target.",
     "uk_effect_unquoted_anchor_quoted_substitution_text_patch":
         "A substitution anchored on an unquoted phrase replaces the quoted payload at that anchor.",
     "uk_effect_words_before_quoted_anchor_substitution_text_patch":
@@ -456,6 +464,10 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "Schedule definition-list items lowered as schedule_entry children of a subparagraph "
         "are promoted to paragraph siblings under the enclosing paragraph to match canonical "
         "nesting.",
+    "uk_effect_schedule_direct_p_entry_promoted_to_paragraph":
+        "A whole-schedule payload whose source-owned direct P prose was lowered as a schedule_entry "
+        "promotes that entry to an unlabelled paragraph, while leaving non-P list entries untouched "
+        "so the schedule root satisfies canonical nesting.",
 
     # -- Repeal-table feeds (Schedule of repeals; OPC §6.1) ---------------------
     "uk_effect_repeal_table_structural_repeal":
@@ -656,6 +668,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A legacy rootless schedule-shaped address is stamped with the typed supplements compartment before replay lookup; the surface path alone does not authorize routing.",
     "uk_replay_top_level_schedule_insert_recovered":
         "A top-level schedule insertion is recovered into the supplements root only when the typed payload is a schedule node.",
+    "uk_replay_insertion_anchor_root_mismatch":
+        "An insertion anchor EID resolved outside the operation's explicit UK compartment root is ignored and recorded so a side-channel anchor cannot reroute the insertion across the body/supplements forest.",
     "uk_replay_body_root_fallback_insert_resolved":
         "A missing parent insertion is recovered at the explicitly selected body or supplements root and retained as a boundary witness.",
     "uk_replay_source_parent_flattened_child_range_recovered":
@@ -666,6 +680,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A recursive-descent target resolution that finds multiple candidates is reported ambiguous, not chosen.",
     "uk_replay_descendant_renumber_provision":
         "A renumber of a provision cascades to renumber its descendant labels accordingly.",
+    "uk_replay_renumber_root_mismatch":
+        "A UK RENUMBER whose source and destination compartments differ is withheld; cross-compartment relocation requires an explicit migration operation.",
     "uk_replay_replace_materialized_as_insert_for_missing_leaf":
         "A replace whose target leaf is missing is materialized as an insert of the replacement leaf.",
     "uk_replay_schedule_entry_repeal_granularity_blocked":
@@ -830,6 +846,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A validated appropriate-place insert claim emits the INSERT operation at the claimed preceding/following sibling or alphabetical-order slot.",
     "uk_appropriate_place_insert_withheld_unvalidated":
         "An appropriate-place insert claim is unvalidated, so the insert is withheld and the effect stays on the manual frontier.",
+    "uk_appropriate_place_insert_withheld_unsupported_container":
+        "An appropriate-place claim is validated as editorial evidence but withheld because its generic list/entry container has no typed UK replay carrier yet.",
     "uk_manual_frontier_table_appropriate_place_candidate":
         "An 'in the appropriate place' insert into a table needing manual placement judgement.",
     "uk_manual_frontier_repeal_table_candidate":

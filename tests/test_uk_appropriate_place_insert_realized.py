@@ -38,9 +38,10 @@ hard-coded so the test runs without the 1.1 GB archive):
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
-from lawvm.core.ir import IRNode, IRStatute
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.uk_legislation.appropriate_place_claim import (
     APPROPRIATE_PLACE_INDEX_ENTRY_CLAIM_KIND,
@@ -172,6 +173,18 @@ def test_gate_emits_table_row_op_anchored_after_preceding_oracle_sibling():
     assert any(
         str(tag).startswith("table_row_insert_selector:")
         for tag in gate.operation.provenance_tags
+    )
+
+
+def test_gate_roots_schedule_table_row_claim_target() -> None:
+    claim = replace(_registered_society_claim(), target_list_eid="schedule-4")
+
+    gate = gate_appropriate_place_insert(claim, sequence=0, validated=True)
+
+    assert gate.operation is not None
+    assert gate.operation.target == LegalAddress(
+        path=(("schedule", "4"),),
+        root="supplements",
     )
 
 

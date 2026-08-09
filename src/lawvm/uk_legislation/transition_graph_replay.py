@@ -14,10 +14,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
-from typing import Any
 
-from lawvm.core.ir import IRNode, IRStatute
+from lawvm.core.compile_result import SourcePathology
+from lawvm.core.ir import IRNode, IRStatute, LegalOperation
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.tools.export_transition_graph import ReplayBundle
 from lawvm.tools.transition_graph_profile import TransitionGraphExportProfile
 
@@ -25,8 +27,16 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]  # LawVM/
 _DEFAULT_DB = _REPO_ROOT / "data" / "uk_legislation.farchive"
 _LEG_BASE = "https://www.legislation.gov.uk"
 _TITLE_RE = re.compile(rb"<dc:title>([^<]+)</dc:title>")
-_ENACTMENT_DATE_RE = re.compile(
-    rb"<ukm:EnactmentDate\b[^>]*\bDate=\"([0-9]{4}-[0-9]{2}-[0-9]{2})\""
+
+# Transition-graph export is a projection, but its date axis still has legal
+# meaning.  An enacted-date fallback derived from a statute-id year makes an
+# invented commencement look authoritative, so the adapter records the missing
+# witness and leaves that axis absent instead.
+UK_TRANSITION_GRAPH_ENACTMENT_DATE_UNAVAILABLE_RULE_ID = (
+    "uk_transition_graph_enactment_date_unavailable"
+)
+UK_TRANSITION_GRAPH_UNDATED_OPERATION_WITHHELD_RULE_ID = (
+    "uk_transition_graph_undated_operation_withheld"
 )
 
 
@@ -35,13 +45,13 @@ class _UKTransitionGraphReplayState:
     """Captured once-compiled UK replay program, re-applied per change-date."""
 
     base_ir: IRStatute
-    ops: tuple[Any, ...]
+    ops: tuple[LegalOperation, ...]
     enacted_date: str
 
 
-def _op_effective(op: Any) -> str:
-    src = getattr(op, "source", None)
-    return (getattr(src, "effective", "") if src is not None else "") or ""
+def _op_effective(op: LegalOperation) -> str:
+    src = op.source
+    return (src.effective if src is not None else "") or ""
 
 
 def _statute_root_node(statute: IRStatute) -> IRNode:
@@ -65,13 +75,36 @@ def _resolve_title(base_ir: IRStatute, enacted_bytes: bytes, statute_id: str) ->
     return statute_id
 
 
-def _resolve_enacted_date(enacted_bytes: bytes, statute_id: str) -> str:
-    match = _ENACTMENT_DATE_RE.search(enacted_bytes)
-    if match:
-        return match.group(1).decode("ascii")
-    parts = statute_id.split("/")
-    year = parts[-2] if len(parts) >= 3 else "1900"
-    return f"{year}-01-01"
+def _resolve_enacted_date(enacted_bytes: bytes) -> str:
+    """Return the one valid XML enactment-date witness, or ``""``.
+
+    The statute id is deliberately not consulted: its year identifies the
+    publication family, not a legally effective date.  A missing, malformed,
+    or conflicting metadata witness therefore remains an explicit residual for
+    the transition-graph bundle instead of becoming a guessed axis boundary.
+    """
+    root = parse_corpus_xml(enacted_bytes)
+    candidates: set[str] = set()
+    invalid_witness = False
+    for element in root.iter():
+        if not isinstance(element.tag, str) or element.tag.rsplit("}", 1)[-1] != "EnactmentDate":
+            continue
+        raw_date = (element.get("Date") or "").strip()
+        if not raw_date:
+            invalid_witness = True
+            continue
+        try:
+            parsed = date.fromisoformat(raw_date)
+        except ValueError:
+            invalid_witness = True
+            continue
+        if parsed.isoformat() == raw_date:
+            candidates.add(raw_date)
+        else:
+            invalid_witness = True
+    if invalid_witness or len(candidates) != 1:
+        return ""
+    return next(iter(candidates))
 
 
 def run_uk_transition_graph_replay(
@@ -111,9 +144,49 @@ def run_uk_transition_graph_replay(
         )
 
     title = _resolve_title(base_ir, enacted_bytes, statute_id)
-    enacted_date = _resolve_enacted_date(enacted_bytes, statute_id)
+    enacted_date = _resolve_enacted_date(enacted_bytes)
     effective_dates = {_op_effective(op) for op in ops if _op_effective(op)}
-    change_dates = sorted({enacted_date, *effective_dates})
+    if enacted_date:
+        effective_dates.add(enacted_date)
+    change_dates = sorted(effective_dates)
+
+    source_pathologies: list[SourcePathology] = []
+    if not enacted_date:
+        source_pathologies.append(
+            SourcePathology(
+                code=UK_TRANSITION_GRAPH_ENACTMENT_DATE_UNAVAILABLE_RULE_ID,
+                message=(
+                    "The enacted XML has no unique valid ukm:EnactmentDate "
+                    "witness; the transition-graph commencement axis is withheld "
+                    "rather than guessed from the statute id."
+                ),
+                source_statute=statute_id,
+                detail={
+                    "change_dates_excluded": True,
+                    "source_preview": enacted_bytes[:400].decode("utf-8", "replace"),
+                },
+            )
+        )
+
+    undated_ops = tuple(op for op in ops if not _op_effective(op))
+    if undated_ops:
+        source_pathologies.append(
+            SourcePathology(
+                code=UK_TRANSITION_GRAPH_UNDATED_OPERATION_WITHHELD_RULE_ID,
+                message=(
+                    "UK operations without a resolved effective date remain in "
+                    "the replay bundle but are withheld from every point-in-time "
+                    "materialization; assigning them to all dates would invent "
+                    "legal timing."
+                ),
+                source_statute=statute_id,
+                detail={
+                    "undated_op_count": len(undated_ops),
+                    "undated_op_ids": tuple(op.op_id for op in undated_ops),
+                    "change_dates_excluded": True,
+                },
+            )
+        )
 
     state = _UKTransitionGraphReplayState(
         base_ir=base_ir,
@@ -130,7 +203,7 @@ def run_uk_transition_graph_replay(
         change_dates=change_dates,
         replay_findings=[],
         failed_ops=[],
-        source_pathologies=[],
+        source_pathologies=source_pathologies,
     )
 
 
@@ -140,12 +213,11 @@ def materialize_uk_transition_graph_tree(bundle: ReplayBundle, as_of: str) -> IR
 
     state = bundle.result
     assert isinstance(state, _UKTransitionGraphReplayState)
-    # Only ops with a RESOLVED effective date are placed on the timeline. An op
-    # with no effective date cannot be honestly materialised at any point — and
-    # the change-date axis (built from non-empty effective dates) already ignores
-    # them, so including them here would mis-place an undated amendment at every
-    # date (e.g. an undated whole-schedule text_repeal would flatten the
-    # structured schedule from date 0 onward). Drop them rather than guess.
+    # Only ops with a RESOLVED effective date are placed on the timeline. The
+    # bundle carries a typed source-pathology for every withheld undated op;
+    # including one here would mis-place an undated amendment at every date
+    # (e.g. an undated whole-schedule text_repeal would flatten the structured
+    # schedule from date 0 onward).
     ops_in_force = [op for op in state.ops if (eff := _op_effective(op)) and eff <= as_of]
     pipeline = uk_replay_module.UKReplayPipeline(_REPO_ROOT)
     replayed = pipeline.apply_ops(

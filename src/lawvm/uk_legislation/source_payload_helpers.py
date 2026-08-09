@@ -305,7 +305,10 @@ def _flat_p1para_schedule_paragraph_insert_payload(
             heading_texts.append(text)
     if not paragraph_label or not paragraph_text:
         return None
-    paragraph_target = LegalAddress(path=target.path, special=target.special)
+    # This helper only changes the payload carrier, not the address.  Reuse the
+    # typed target so explicit roots and duplicate-label witnesses remain part
+    # of the EID witness and later replay resolution.
+    paragraph_target = target
     return {
         "kind": IRNodeKind.PARAGRAPH.value,
         "label": paragraph_label,

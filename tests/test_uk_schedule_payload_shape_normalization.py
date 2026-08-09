@@ -14,15 +14,20 @@ Both fixes are owned normalizations in
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
-from lawvm.core.ir import IRNodeKind, LegalAddress
+import pytest
+
+from lawvm.core.ir import IRNode, IRNodeKind, IRStatute, LegalAddress
 from lawvm.uk_legislation.effect_payload_normalization import (
     prepare_uk_operation_payload_node,
     _UK_EFFECT_SCHEDULE_PART_P1GROUP_WRAPPER_RULE_ID,
+    _UK_EFFECT_SCHEDULE_DIRECT_P_ENTRY_RULE_ID,
     _UK_EFFECT_SCHEDULE_SUBPARAGRAPH_DEFINITION_ENTRIES_RULE_ID,
 )
 from lawvm.uk_legislation.effects import UKEffectRecord
+from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline, replay_uk_ops
 
 
 def _minimal_effect() -> UKEffectRecord:
@@ -369,6 +374,81 @@ def test_schedule_paragraph_definition_entries_under_paragraph_unchanged() -> No
     assert _UK_EFFECT_SCHEDULE_SUBPARAGRAPH_DEFINITION_ENTRIES_RULE_ID not in rule_ids
 
 
+def test_whole_schedule_direct_source_p_entry_promoted_to_paragraph() -> None:
+    """A direct source ``P`` under a whole schedule is a substantive paragraph."""
+    content_ir = _node(
+        "schedule",
+        "A1",
+        children=[
+            {
+                "kind": "schedule_entry",
+                "label": None,
+                "text": "This condition is met where the processing is necessary.",
+                "attrs": {
+                    "source_rule_id": "uk_schedule_list_entry_preserved",
+                    "source_tag": "P",
+                    "source_context": "schedule_body",
+                    "source_ordinal": "1",
+                },
+                "children": [],
+            },
+        ],
+    )
+    observations: list[dict[str, Any]] = []
+    result = _call_prepare(
+        content_ir=content_ir,
+        target=_target_schedule("A1"),
+        target_ref="Sch. A1",
+        observations=observations,
+    )
+    assert result.payload_node is not None
+    assert len(result.payload_node.children) == 1
+    paragraph = result.payload_node.children[0]
+    assert paragraph.kind == IRNodeKind.PARAGRAPH
+    assert paragraph.label is None
+    assert paragraph.text.startswith("This condition is met")
+    assert paragraph.attrs["promoted_from_kind"] == "schedule_entry"
+    assert paragraph.attrs["source_original_rule_id"] == "uk_schedule_list_entry_preserved"
+    assert paragraph.attrs["source_rule_id"] == _UK_EFFECT_SCHEDULE_DIRECT_P_ENTRY_RULE_ID
+    assert any(
+        observation.get("rule_id") == _UK_EFFECT_SCHEDULE_DIRECT_P_ENTRY_RULE_ID
+        and observation.get("promoted_count") == 1
+        for observation in observations
+    )
+
+
+def test_whole_schedule_non_p_list_entry_is_not_promoted() -> None:
+    """The recovery does not broaden into an unowned list-entry conversion."""
+    content_ir = _node(
+        "schedule",
+        "A1",
+        children=[
+            {
+                "kind": "schedule_entry",
+                "label": None,
+                "text": "A list entry remains source-tagged as a list entry.",
+                "attrs": {
+                    "source_rule_id": "uk_schedule_list_entry_preserved",
+                    "source_tag": "ListItem",
+                    "source_context": "schedule_body",
+                },
+                "children": [],
+            },
+        ],
+    )
+    observations: list[dict[str, Any]] = []
+    result = _call_prepare(
+        content_ir=content_ir,
+        target=_target_schedule("A1"),
+        observations=observations,
+    )
+    assert result.payload_node is not None
+    assert result.payload_node.children[0].kind == IRNodeKind.SCHEDULE_ENTRY
+    assert _UK_EFFECT_SCHEDULE_DIRECT_P_ENTRY_RULE_ID not in [
+        observation.get("rule_id") for observation in observations
+    ]
+
+
 def test_non_schedule_payload_not_normalized() -> None:
     """Body-section payloads are not touched by the schedule shape normalizers."""
     content_ir = _node(
@@ -388,3 +468,44 @@ def test_non_schedule_payload_not_normalized() -> None:
     rule_ids = [obs.get("rule_id") for obs in observations]
     assert _UK_EFFECT_SCHEDULE_PART_P1GROUP_WRAPPER_RULE_ID not in rule_ids
     assert _UK_EFFECT_SCHEDULE_SUBPARAGRAPH_DEFINITION_ENTRIES_RULE_ID not in rule_ids
+
+
+def test_real_archive_schedule_a1_payload_replays_without_schedule_entry_violation() -> None:
+    """The production UKPGA 2018/12 -> DUAA 2025 Schedule A1 path is covered."""
+    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    if not db_path.exists():
+        pytest.skip("UK farchive is not available")
+    from farchive import Farchive
+
+    with Farchive(str(db_path), readonly=True) as archive:
+        ops = UKReplayPipeline(Path(".")).compile_ops_for_statute(
+            "ukpga/2018/12", archive=archive
+        )
+
+    matching = [
+        op
+        for op in ops
+        if op.target.path == (("schedule", "a1"),)
+        and op.payload is not None
+        and op.payload.kind is IRNodeKind.SCHEDULE
+    ]
+    assert len(matching) == 1
+    schedule_op = matching[0]
+    assert [child.kind for child in schedule_op.payload.children] == [
+        IRNodeKind.PARAGRAPH
+    ]
+    assert schedule_op.payload.children[0].attrs["source_tag"] == "P"
+
+    base = IRStatute(
+        statute_id="ukpga/2018/12",
+        title="Income Tax Act 2018",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(),
+    )
+    adjudications: list[Any] = []
+    replayed = replay_uk_ops(base, [schedule_op], adjudications_out=adjudications)
+    assert [schedule.label for schedule in replayed.supplements] == ["Schedule A1"]
+    assert not any(
+        adjudication.kind == "uk_replay_tree_invariant_violation"
+        for adjudication in adjudications
+    )

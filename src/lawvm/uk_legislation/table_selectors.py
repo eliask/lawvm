@@ -3,7 +3,7 @@ from __future__ import annotations
 import functools
 import re
 from lxml import etree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dc_replace
 from typing import Any, NamedTuple, Optional
 
 from lawvm.core.ir import IRNode, LegalAddress
@@ -4876,7 +4876,15 @@ def _uk_parent_target_before_table_marker(target: LegalAddress) -> LegalAddress 
         path.append((str(kind), str(label or "")))
     if not path or len(path) == len(target.path):
         return None
-    return LegalAddress(path=tuple(path), special=target.special)
+    return dc_replace(
+        target,
+        path=tuple(path),
+        ordinals=tuple(
+            (index, ordinal)
+            for index, ordinal in target.ordinals
+            if index < len(path)
+        ),
+    )
 
 
 def _uk_schedule_table_end_rows_selector(

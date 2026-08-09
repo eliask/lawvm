@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Any, Optional, Sequence
 
 from lawvm.core.ir import LegalAddress, LegalOperation
@@ -16,7 +16,7 @@ from lawvm.uk_legislation.replay_prepare_filters import (
 from lawvm.uk_legislation.replay_prepare_ordering import (
     _classify_same_source_text_patch_overlaps,
     _collect_renumber_before_insert_edges,
-    _order_ops_by_before_edges,
+    _order_op_indices_by_before_edges,
 )
 from lawvm.uk_legislation.replay_target_lookup import (
     append_uk_replay_malformed_target_address_adjudication,
@@ -36,6 +36,14 @@ from lawvm.uk_legislation.whole_act_text_patch import (
 
 
 _UK_ADDRESS_ALIAS_PROVENANCE_TAG = "uk_address_alias:point_to_item"
+
+
+@dataclass(frozen=True, slots=True)
+class _PreparedInputOperation:
+    """One normalized operation plus its original input position."""
+
+    input_index: int
+    operation: LegalOperation
 
 
 def _canonicalize_uk_address_aliases(address: Optional[LegalAddress]) -> Optional[LegalAddress]:
@@ -64,7 +72,13 @@ def _canonicalize_uk_operation_address_aliases(op: LegalOperation) -> LegalOpera
     target = _canonicalize_uk_address_aliases(op.target)
     anchor = _canonicalize_uk_address_aliases(op.anchor)
     destination = _canonicalize_uk_address_aliases(op.destination)
-    if target is op.target and anchor is op.anchor and destination is op.destination:
+    move_destination = _canonicalize_uk_address_aliases(op.move_destination)
+    if (
+        target is op.target
+        and anchor is op.anchor
+        and destination is op.destination
+        and move_destination is op.move_destination
+    ):
         return op
 
     provenance_tags = op.provenance_tags
@@ -76,6 +90,7 @@ def _canonicalize_uk_operation_address_aliases(op: LegalOperation) -> LegalOpera
         target=target if target is not None else op.target,
         anchor=anchor,
         destination=destination,
+        move_destination=move_destination,
         provenance_tags=provenance_tags,
     )
 
@@ -88,13 +103,15 @@ def prepare_replay_uk_ops(
     adjudications_out: Optional[list[CompileAdjudication]] = None,
 ) -> UKReplayPrepareResult:
     """Normalize replay ops so every UK replay entry point applies the same semantics."""
-    prepared_input: list[LegalOperation] = []
+    prepared_input: list[_PreparedInputOperation] = []
     rejected_ops: list[LegalOperation] = []
     rejected_adjudications: list[CompileAdjudication] = []
-    for op in ops:
+    rejected_input_indices: list[int] = []
+    for input_index, op in enumerate(ops):
         malformed_target = _uk_target_address_shape_error(op.target)
         if malformed_target is not None:
             rejected_ops.append(op)
+            rejected_input_indices.append(input_index)
             rejected_adjudications.append(
                 append_uk_replay_malformed_target_address_adjudication(
                     adjudications_out,
@@ -103,19 +120,26 @@ def prepare_replay_uk_ops(
                 )
             )
             continue
-        prepared_input.append(_canonicalize_uk_operation_address_aliases(op))
-    prepared_input_ops = tuple(prepared_input)
+        prepared_input.append(
+            _PreparedInputOperation(
+                input_index=input_index,
+                operation=_canonicalize_uk_operation_address_aliases(op),
+            )
+        )
+    prepared_input_ops = tuple(entry.operation for entry in prepared_input)
     overlap_classification = _classify_same_source_text_patch_overlaps(
         prepared_input_ops,
         base_executor=base_executor,
     )
 
-    filtered_ops: list[LegalOperation] = []
-    for op in prepared_input_ops:
+    filtered_entries: list[_PreparedInputOperation] = []
+    for entry in prepared_input:
+        op = entry.operation
         if _is_unsafe_schedule_entry_repeal_op(op):
             if verbose:
                 print("  replay_uk_ops: skipping unsafe schedule-entry repeal widened to schedule")
             rejected_ops.append(op)
+            rejected_input_indices.append(entry.input_index)
             rejected_adjudications.append(
                 append_schedule_entry_repeal_granularity_blocked_adjudication(
                     adjudications_out,
@@ -130,6 +154,7 @@ def prepare_replay_uk_ops(
                     "repeal/replace (empty uk_effect_type) that would clobber children"
                 )
             rejected_ops.append(op)
+            rejected_input_indices.append(entry.input_index)
             rejected_adjudications.append(
                 append_untyped_whole_container_structural_blocked_adjudication(
                     adjudications_out,
@@ -149,6 +174,7 @@ def prepare_replay_uk_ops(
             if verbose:
                 print("  replay_uk_ops: skipping overlapping same-source ordinal text patch")
             rejected_ops.append(op)
+            rejected_input_indices.append(entry.input_index)
             rejected_adjudications.append(
                 append_same_source_text_patch_overlap_blocked_adjudication(
                     adjudications_out,
@@ -158,18 +184,19 @@ def prepare_replay_uk_ops(
             continue
         if str(op.target.special or "") == "whole_act":
             if legacy_text_action_value(op) == "repeal":
-                filtered_ops.append(op)
+                filtered_entries.append(entry)
                 continue
             if (
                 legacy_text_action_value(op) == "text_replace"
                 and op.witness_rule_id
                 == UK_SIMPLE_WHOLE_ACT_ALL_OCCURRENCES_SUBSTITUTION_RULE_ID
             ):
-                filtered_ops.append(op)
+                filtered_entries.append(entry)
                 continue
             if verbose:
                 print("  replay_uk_ops: skipping unsupported whole_act op")
             rejected_ops.append(op)
+            rejected_input_indices.append(entry.input_index)
             rejected_adjudications.append(
                 append_unsupported_whole_act_prepare_filter_adjudication(
                     adjudications_out,
@@ -177,16 +204,19 @@ def prepare_replay_uk_ops(
                 )
             )
             continue
-        filtered_ops.append(op)
-    filtered_ops = _order_ops_by_before_edges(
-        filtered_ops,
-        {
-            **overlap_classification.disjoint_before_edges,
-            **_collect_renumber_before_insert_edges(filtered_ops),
-        },
-    )
+        filtered_entries.append(entry)
+    filtered_ops = tuple(entry.operation for entry in filtered_entries)
+    before_edges = {
+        **overlap_classification.disjoint_before_edges,
+        **_collect_renumber_before_insert_edges(filtered_ops),
+    }
+    ordered_indices = _order_op_indices_by_before_edges(filtered_ops, before_edges)
+    ordered_entries = tuple(filtered_entries[index] for index in ordered_indices)
+    ordered_ops = tuple(entry.operation for entry in ordered_entries)
     return UKReplayPrepareResult(
-        accepted_ops=tuple(filtered_ops),
+        accepted_ops=ordered_ops,
         rejected_ops=tuple(rejected_ops),
         rejected_adjudications=tuple(rejected_adjudications),
+        accepted_input_indices=tuple(entry.input_index for entry in ordered_entries),
+        rejected_input_indices=tuple(rejected_input_indices),
     )

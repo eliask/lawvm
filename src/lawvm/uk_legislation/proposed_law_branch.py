@@ -33,6 +33,7 @@ from lawvm.core.graph import CorpusGraph
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.timeline_addresses import legal_address_identity_token
 
 
 @dataclass(frozen=True)
@@ -288,7 +289,9 @@ def _text_map(
     current: bool,
 ) -> Mapping[str, str]:
     return {
-        f"{spec.target_statute_id}#{spec.target}": spec.current_text if current else spec.proposed_text
+        f"{spec.target_statute_id}#{legal_address_identity_token(spec.target)}": (
+            spec.current_text if current else spec.proposed_text
+        )
         for spec in specs
     }
 
@@ -301,7 +304,11 @@ def _spec_from_dict(data: Any) -> UKProposedLawOperationSpec:
         operation_id=_required_str(data, "operation_id"),
         source_unit_id=_required_str(data, "source_unit_id"),
         target_statute_id=_required_str(data, "target_statute_id"),
-        target=_address_from_data(data.get("target_path")),
+        target=_address_from_data(
+            data.get("target_path"),
+            root=data.get("target_root"),
+            ordinals=data.get("target_ordinals"),
+        ),
         action=StructuralAction(_required_str(data, "action")),
         proposed_node=(
             None
@@ -313,7 +320,12 @@ def _spec_from_dict(data: Any) -> UKProposedLawOperationSpec:
     )
 
 
-def _address_from_data(data: Any) -> LegalAddress:
+def _address_from_data(
+    data: Any,
+    *,
+    root: Any = None,
+    ordinals: Any = None,
+) -> LegalAddress:
     if not isinstance(data, Sequence) or isinstance(data, str):
         raise ValueError("target_path must be a sequence of [kind, label] pairs")
     parts: list[tuple[str, str]] = []
@@ -326,7 +338,26 @@ def _address_from_data(data: Any) -> LegalAddress:
         parts.append((kind, label))
     if not parts:
         raise ValueError("target_path must be non-empty")
-    return LegalAddress(path=tuple(parts))
+    if root is not None and (not isinstance(root, str) or not root):
+        raise ValueError("target_root must be a non-empty string when provided")
+    ordinal_pairs: list[tuple[int, int]] = []
+    if ordinals is not None:
+        if not isinstance(ordinals, Sequence) or isinstance(ordinals, str):
+            raise ValueError("target_ordinals must be a sequence of [path_index, ordinal] pairs")
+        for item in ordinals:
+            if not isinstance(item, Sequence) or isinstance(item, str) or len(item) != 2:
+                raise ValueError(
+                    "target_ordinals entries must be [path_index, ordinal] pairs"
+                )
+            index, ordinal = item
+            if type(index) is not int or type(ordinal) is not int:
+                raise ValueError("target_ordinals pair members must be integers")
+            ordinal_pairs.append((index, ordinal))
+    return LegalAddress(
+        path=tuple(parts),
+        ordinals=tuple(ordinal_pairs),
+        root=root,
+    )
 
 
 def _node_from_dict(data: Any) -> IRNode:
