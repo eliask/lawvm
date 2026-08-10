@@ -42,6 +42,7 @@ from lawvm.tools.transition_graph_profile import TransitionGraphExportProfile
 from lawvm.tools.transition_graph_jurisdictions import (
     TransitionGraphJurisdictionAdapter,
     transition_graph_adapter_for_jurisdiction,
+    transition_graph_task_scope,
 )
 
 _SAFE_FILE_PART_RE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -597,27 +598,28 @@ def _export_job_worker(job: ViewerExportJob) -> ViewerExportOutcome:
     try:
         adapter, profile = _profile_for_jurisdiction(job.jurisdiction, job.language)
         runner = _runner_for_jurisdiction(job.jurisdiction, job.language, adapter)
-        stats = export_transition_graph(
-            job.work_id,
-            job.db_path,
-            granularity=job.granularity,
-            quiet=True,
-            profile=profile,
-            replay_runner=runner,
-            tree_materializer=adapter.tree_materializer,
-        )
-        return ViewerExportOutcome(
-            job=job,
-            entry=_entry_from_stats(
-                stats,
-                work_id=job.work_id,
-                language=job.language,
-                db_path=job.db_path,
-                manifest_path=job.manifest_path,
-                jurisdiction=job.jurisdiction,
-                default_language=adapter.profile.lang,
-            ),
-        )
+        with transition_graph_task_scope(adapter):
+            stats = export_transition_graph(
+                job.work_id,
+                job.db_path,
+                granularity=job.granularity,
+                quiet=True,
+                profile=profile,
+                replay_runner=runner,
+                tree_materializer=adapter.tree_materializer,
+            )
+            return ViewerExportOutcome(
+                job=job,
+                entry=_entry_from_stats(
+                    stats,
+                    work_id=job.work_id,
+                    language=job.language,
+                    db_path=job.db_path,
+                    manifest_path=job.manifest_path,
+                    jurisdiction=job.jurisdiction,
+                    default_language=adapter.profile.lang,
+                ),
+            )
     except Exception as exc:  # noqa: BLE001 - every job receives a ledger row
         return ViewerExportOutcome(
             job=job,

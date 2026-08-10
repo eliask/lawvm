@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import dataclasses
 from concurrent.futures import Future
 from pathlib import Path
 
+import pytest
+
 from lawvm.tools import export_viewer_corpus as exporter
 from lawvm.tools.export_transition_graph import ExportStats
+from lawvm.tools.transition_graph_jurisdictions import transition_graph_task_scope
 from tests.api_support import make_synthetic_family_db
 
 
@@ -331,3 +335,50 @@ def test_parallel_scheduler_recycles_workers_and_bounds_pending_jobs(monkeypatch
     assert max(pool_holder[0].pending_sizes) <= 4
     assert pool_holder[0].init_args["max_workers"] == 2
     assert pool_holder[0].init_args["max_tasks_per_child"] == 3
+
+
+def test_transition_graph_task_scope_tears_down_on_failure() -> None:
+    calls: list[str] = []
+    adapter = dataclasses.replace(
+        exporter._adapter_for("fi"),
+        task_cleanup=lambda: calls.append("cleanup"),
+    )
+
+    with pytest.raises(RuntimeError, match="synthetic task failure"):
+        with transition_graph_task_scope(adapter):
+            raise RuntimeError("synthetic task failure")
+
+    assert calls == ["cleanup"]
+
+
+def test_export_worker_runs_task_teardown_after_export(tmp_path: Path, monkeypatch) -> None:
+    calls: list[str] = []
+    adapter = dataclasses.replace(
+        exporter._adapter_for("fi"),
+        task_cleanup=lambda: calls.append("cleanup"),
+    )
+    monkeypatch.setattr(
+        exporter,
+        "_profile_for_jurisdiction",
+        lambda *_args: (adapter, adapter.profile),
+    )
+    monkeypatch.setattr(exporter, "_runner_for_jurisdiction", lambda *_args: object())
+    monkeypatch.setattr(
+        exporter,
+        "export_transition_graph",
+        lambda _work_id, out_path, **_kwargs: _stats(Path(out_path), "2000/1"),
+    )
+    job = exporter.ViewerExportJob(
+        work_id="2000/1",
+        language="fi",
+        jurisdiction="fi",
+        db_path=tmp_path / "fi-2000-1.db",
+        manifest_path=tmp_path / "manifest.json",
+        granularity="subsection",
+    )
+
+    outcome = exporter._export_job_worker(job)
+
+    assert outcome.failure is None
+    assert outcome.entry is not None
+    assert calls == ["cleanup"]

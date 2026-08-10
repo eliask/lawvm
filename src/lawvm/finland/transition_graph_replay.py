@@ -11,6 +11,21 @@ from lawvm.tools.transition_graph_profile import TransitionGraphExportProfile
 from lawvm.finland.expression_lane import FinlandExpressionLane
 
 
+def clear_fi_transition_graph_task_caches() -> None:
+    """Release FI replay-local indexes after one export task.
+
+    The normal replay entrypoint already invokes these hooks in its own
+    ``finally`` block.  The exporter calls this second, explicit task-boundary
+    hook so teardown also covers failures in post-replay materialization and
+    keeps the serial (workers=1) exporter path safe.
+    """
+    from lawvm.finland.metadata import clear_replay_source_caches
+    from lawvm.finland.scope import clear_scope_caches
+
+    clear_scope_caches()
+    clear_replay_source_caches()
+
+
 def run_fi_transition_graph_replay(
     statute_id_yearnum: str,
     *,
