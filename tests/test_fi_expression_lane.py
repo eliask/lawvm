@@ -33,6 +33,7 @@ from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.source_coordinate_lexer import lex_finlex_source_coordinates
 from lawvm.finland.structural_source import (
     normalize_finlex_part_cross_heading_text,
+    parse_finlex_part_cross_heading_text,
 )
 from lawvm.finland.swedish_source_reference import parse_swedish_source_references
 from lawvm.finland.transparent_store import TransparentCorpusStore
@@ -792,6 +793,22 @@ def test_finlex_part_marker_normalizer_is_language_shared_and_title_safe() -> No
     assert normalize_finlex_part_cross_heading_text("II avdelningen") == "2 osa"
     assert normalize_finlex_part_cross_heading_text("III osasto.") == "3 osa"
     assert normalize_finlex_part_cross_heading_text("Avdelningen för sjöfart") is None
+
+
+def test_finlex_part_marker_parser_is_shared_with_apply_scaffolds() -> None:
+    parsed = parse_finlex_part_cross_heading_text("II avdelningen Nya regler")
+
+    assert parsed is not None
+    assert parsed.label == "2"
+    assert parsed.source_label == "II"
+    assert parsed.marker == "avdelningen"
+    assert parsed.title == "Nya regler"
+    assert parsed.marker_only is False
+
+    marker_only = parse_finlex_part_cross_heading_text("III osasto.")
+    assert marker_only is not None
+    assert marker_only.label == "3"
+    assert marker_only.marker_only is True
 
 
 def test_expression_lane_preserves_sv_payload_subtree_shape() -> None:

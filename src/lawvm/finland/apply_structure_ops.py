@@ -49,6 +49,7 @@ from lawvm.finland.scoped_section_resolver import (
 )
 from lawvm.finland.helpers import _norm_num_token, _roman_label_to_arabic
 from lawvm.finland.replay_notices import replay_print
+from lawvm.finland.structural_source import parse_finlex_part_cross_heading_text
 from lawvm.finland.standalone_targets import (
     StandaloneSectionTargetsInput,
     normalize_standalone_section_targets,
@@ -124,13 +125,6 @@ class _IRStateLike(Protocol):
 # boundary violation). The blocking VERDICT is derived from the typed residual
 # (StageResult.has_blocking_residual), not from a bare divergence_explained read.
 CONTAINER_BOUNDARY_DIVERGENCE_FINDING_CODE = "REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET"
-
-_PART_HEADING_MARKER_RE = re.compile(
-    r"^(?P<label>(?:[IVXLCDM]{1,12}|\d{1,4}[a-z]?))\s{1,8}(?P<unit>osa|osasto)\b"
-    r"(?:$|\s{1,8}(?P<title>[^\n]{0,200})$)",
-    flags=re.I,
-)
-
 
 @dataclass(frozen=True, slots=True)
 class LetterSuffixChapterAbsorptionResult:
@@ -759,27 +753,15 @@ def _part_scaffold_from_cross_heading_marker(
     if payload is None or payload.kind is not IRNodeKind.CROSS_HEADING:
         return payload
     marker_text = irnode_to_text(payload).strip()
-    # lawvm-regex: owning_parser own-subtree (irnode_to_text(payload)) part-marker shape on the apply operator's own muutos_ir, not source-plane mint
-    match = _PART_HEADING_MARKER_RE.match(" ".join(marker_text.split()))
-    if match is None:
+    parsed = parse_finlex_part_cross_heading_text(marker_text)
+    if parsed is None or parsed.label != part_label:
         return payload
-    source_label = _normalize_part_label_for_scaffold(match.group("label"))
-    if source_label != part_label:
-        return payload
-    unit_text = match.group("unit")
-    title = (match.group("title") or "").strip()
     children: list[IRNode] = [
-        IRNode(kind=IRNodeKind.NUM, text=f"{match.group('label')} {unit_text}".strip())
+        IRNode(kind=IRNodeKind.NUM, text=f"{parsed.source_label} {parsed.marker}".strip())
     ]
-    if title:
-        children.append(IRNode(kind=IRNodeKind.HEADING, text=title))
+    if parsed.title:
+        children.append(IRNode(kind=IRNodeKind.HEADING, text=parsed.title))
     return IRNode(kind=IRNodeKind.PART, label=part_label, children=tuple(children))
-
-
-def _normalize_part_label_for_scaffold(label: str) -> str:
-    normalized = _norm_num_token(label).lower()
-    arabic = _roman_label_to_arabic(normalized)
-    return str(arabic) if arabic is not None else normalized
 
 
 def _move_section_payload_to_target_chapter(
