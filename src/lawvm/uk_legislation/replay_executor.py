@@ -90,6 +90,8 @@ from lawvm.uk_legislation.replay_target_lookup import (
     _uk_target_address_shape_error,
     _uk_statute_metadata_shape_error,
     _target_resolution_address_for_node,
+    uk_body_chapter_p1group_path_matches_target,
+    uk_body_pgroup_wrapper_path_matches_target,
     uk_schedule_p1group_wrapper_path_matches_target,
     uk_schedule_part_p1group_wrapper_path_matches_target,
 )
@@ -809,13 +811,14 @@ class UKReplayExecutor(
             return
         # This lane owns transparent top-level Part wrappers in the body, the
         # corresponding Schedule/Part wrappers in the supplements forest, one
-        # direct anonymous Schedule/p1group/paragraph carrier, and the narrow
-        # Schedule/Part/anonymous-p1group storage carrier below.  The resolver
-        # has already selected the exact leaf in the operation's compartment;
-        # declaring that physical prefix is therefore a narrow recovery
-        # allowance, not a path search or a permission to cross roots.  Other
-        # wrapper/facet shapes remain conservative until they have their own
-        # typed physical-identity witness.
+        # direct anonymous Schedule/p1group/paragraph carrier, the narrow
+        # Schedule/Part/anonymous-p1group storage carrier below, and one body
+        # Part/.../p1group/Section/pgroup carrier.  The resolver has already
+        # selected the exact leaf in the operation's compartment; declaring
+        # that physical prefix is therefore a narrow recovery allowance, not a
+        # path search or a permission to cross roots. Other wrapper/facet
+        # shapes remain conservative until they have their own typed
+        # physical-identity witness.
         physical_root_kind = str(physical_path[0][0]).casefold()
         schedule_part_wrapper = (
             physical_root_kind == "schedule"
@@ -832,6 +835,20 @@ class UKReplayExecutor(
         schedule_part_p1group_wrapper = (
             physical_root_kind == "schedule"
             and uk_schedule_part_p1group_wrapper_path_matches_target(
+                physical_path,
+                op.target,
+            )
+        )
+        body_pgroup_wrapper = (
+            physical_root_kind == "part"
+            and uk_body_pgroup_wrapper_path_matches_target(
+                physical_path,
+                op.target,
+            )
+        )
+        body_chapter_p1group_wrapper = (
+            physical_root_kind == "part"
+            and uk_body_chapter_p1group_path_matches_target(
                 physical_path,
                 op.target,
             )
@@ -878,6 +895,23 @@ class UKReplayExecutor(
             # the wrapper shape and target suffix; it does not search or admit
             # a sibling part.
             boundary_path = physical_path[:2]
+        elif body_chapter_p1group_wrapper:
+            # This body carrier has no nested pgroup: the transparent
+            # chapter owns the CoW write for the exact selected section.
+            # The typed helper proves the chapter/p1group/section shape and
+            # logical target suffix before this prefix is admitted.
+            boundary_path = physical_path[:2]
+        elif body_pgroup_wrapper:
+            # The enacted body section is the CoW storage owner for this exact
+            # pgroup carrier. The typed helper proves the transparent wrapper
+            # sequence and the source target suffix before this prefix is
+            # admitted.
+            section_index = next(
+                index
+                for index, (kind, _label) in enumerate(physical_path)
+                if str(kind).casefold() == "section"
+            )
+            boundary_path = physical_path[: section_index + 1]
         if not boundary_path:
             return
         if not self._declare_uk_recovery_path(
@@ -911,9 +945,17 @@ class UKReplayExecutor(
                     "explicit_target_schedule_part_p1group_storage_parent"
                     if schedule_part_p1group_wrapper
                     else (
-                    "explicit_target_schedule_p1group_wrapper"
-                    if schedule_p1group_wrapper
-                    else "explicit_target_physical_wrapper"
+                        "explicit_target_body_chapter_p1group_storage_parent"
+                        if body_chapter_p1group_wrapper
+                        else (
+                            "explicit_target_body_pgroup_storage_parent"
+                            if body_pgroup_wrapper
+                            else (
+                                "explicit_target_schedule_p1group_wrapper"
+                                if schedule_p1group_wrapper
+                                else "explicit_target_physical_wrapper"
+                            )
+                        )
                     )
                 ),
                 physical_target_path="/".join(
@@ -966,12 +1008,30 @@ class UKReplayExecutor(
                 target_parent,
             )
         )
+        body_pgroup_parent = (
+            physical_root_kind == "part"
+            and target_parent is not None
+            and uk_body_pgroup_wrapper_path_matches_target(
+                physical_path,
+                target_parent,
+            )
+        )
+        body_chapter_p1group_parent = (
+            physical_root_kind == "part"
+            and target_parent is not None
+            and uk_body_chapter_p1group_path_matches_target(
+                physical_path,
+                target_parent,
+            )
+        )
         if (
             physical_root_kind != "part"
             and not schedule_part_wrapper
             and not schedule_root_parent
             and not schedule_p1group_parent
             and not schedule_part_p1group_parent
+            and not body_chapter_p1group_parent
+            and not body_pgroup_parent
         ):
             return
         nominal_parent = tuple(
@@ -979,11 +1039,19 @@ class UKReplayExecutor(
         )
         if physical_path == nominal_parent:
             return
-        boundary_path = (
-            physical_path[:2]
-            if schedule_part_p1group_parent
-            else physical_path
-        )
+        if schedule_part_p1group_parent:
+            boundary_path = physical_path[:2]
+        elif body_chapter_p1group_parent:
+            boundary_path = physical_path[:2]
+        elif body_pgroup_parent:
+            section_index = next(
+                index
+                for index, (kind, _label) in enumerate(physical_path)
+                if str(kind).casefold() == "section"
+            )
+            boundary_path = physical_path[: section_index + 1]
+        else:
+            boundary_path = physical_path
         if not self._declare_uk_recovery_path(
             boundary_path,
             rule_id=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
@@ -1014,9 +1082,17 @@ class UKReplayExecutor(
                     "explicit_insert_parent_schedule_part_p1group_storage_parent"
                     if schedule_part_p1group_parent
                     else (
-                    "explicit_insert_parent_schedule_p1group_wrapper"
-                    if schedule_p1group_parent
-                    else "explicit_insert_parent_physical_wrapper"
+                        "explicit_insert_parent_body_chapter_p1group_storage_parent"
+                        if body_chapter_p1group_parent
+                        else (
+                            "explicit_insert_parent_body_pgroup_storage_parent"
+                            if body_pgroup_parent
+                            else (
+                                "explicit_insert_parent_schedule_p1group_wrapper"
+                                if schedule_p1group_parent
+                                else "explicit_insert_parent_physical_wrapper"
+                            )
+                        )
                     )
                 ),
                 physical_target_path="/".join(

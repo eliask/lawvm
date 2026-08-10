@@ -372,6 +372,118 @@ def uk_schedule_part_p1group_wrapper_path_matches_target(
     return logical_suffix == target_suffix
 
 
+def uk_body_pgroup_wrapper_path_matches_target(
+    path: TreePath,
+    target: LegalAddress,
+) -> bool:
+    """Prove one body ``part/.../p1group/section/pgroup`` carrier binding.
+
+    Body provisions in the enacted UK IR may be nested below an optional
+    ``chapter`` and ``crossheading`` before one anonymous ``p1group``; the
+    section then owns an anonymous ``pgroup`` containing the source-named
+    subsection/item descendants.  The typed resolver has already selected the
+    physical node or insertion parent.  This predicate strips only those two
+    transparent carriers and requires the remaining path to equal the logical
+    body target (or its logical parent for an insert).  It never searches or
+    chooses among wrappers.
+    """
+
+    if not isinstance(target, LegalAddress) or not target.path:
+        return False
+    if target.root not in (None, "body"):
+        return False
+    if str(target.path[0][0]).casefold() != "section":
+        return False
+    if len(path) < 4 or str(path[0][0]).casefold() != "part":
+        return False
+
+    cursor = 1
+    if cursor < len(path) and str(path[cursor][0]).casefold() == "chapter":
+        cursor += 1
+    if cursor < len(path) and str(path[cursor][0]).casefold() == "crossheading":
+        cursor += 1
+    if (
+        cursor >= len(path)
+        or str(path[cursor][0]).casefold() != "p1group"
+        or str(path[cursor][1]).strip()
+    ):
+        return False
+    cursor += 1
+    if (
+        cursor + 1 >= len(path)
+        or str(path[cursor][0]).casefold() != "section"
+        or str(path[cursor + 1][0]).casefold() != "pgroup"
+        or str(path[cursor + 1][1]).strip()
+    ):
+        return False
+
+    logical_path = (
+        (str(path[cursor][0]), str(path[cursor][1])),
+        tuple((str(kind), str(label)) for kind, label in path[cursor + 2 :]),
+    )
+    flattened_path = (logical_path[0], *logical_path[1])
+    target_path = tuple(
+        (str(kind), str(label)) for kind, label in target.path
+    )
+    return flattened_path == target_path
+
+
+def uk_body_chapter_p1group_path_matches_target(
+    path: TreePath,
+    target: LegalAddress,
+) -> bool:
+    """Prove a body ``part/chapter/p1group/section`` carrier without ``pgroup``.
+
+    A second enacted shape keeps source-named subsection descendants directly
+    under the section after the anonymous ``p1group``.  It is intentionally
+    separate from :func:`uk_body_pgroup_wrapper_path_matches_target`: the
+    storage owner is the transparent chapter in this shape, while the nested
+    ``pgroup`` shape is owned by the section.  The already-selected physical
+    path must match the logical target after only the named wrappers are
+    removed; no search or sibling selection occurs here.
+    """
+
+    if not isinstance(target, LegalAddress) or not target.path:
+        return False
+    if target.root not in (None, "body"):
+        return False
+    if str(target.path[0][0]).casefold() != "section":
+        return False
+    if len(path) < 4 or str(path[0][0]).casefold() != "part":
+        return False
+
+    cursor = 1
+    if cursor >= len(path) or str(path[cursor][0]).casefold() != "chapter":
+        return False
+    cursor += 1
+    if cursor < len(path) and str(path[cursor][0]).casefold() == "crossheading":
+        cursor += 1
+    if (
+        cursor >= len(path)
+        or str(path[cursor][0]).casefold() != "p1group"
+        or str(path[cursor][1]).strip()
+    ):
+        return False
+    cursor += 1
+    if cursor >= len(path) or str(path[cursor][0]).casefold() != "section":
+        return False
+    if any(
+        str(kind).casefold() == "pgroup"
+        for kind, _label in path[cursor + 1 :]
+    ):
+        return False
+
+    logical_path = (
+        (str(path[cursor][0]), str(path[cursor][1])),
+        tuple((str(kind), str(label)) for kind, label in path[cursor + 1 :]),
+    )
+    flattened_path = (logical_path[0], *logical_path[1])
+    target_path = tuple(
+        (str(kind), str(label)) for kind, label in target.path
+    )
+    return flattened_path == target_path
+
+
 def _uk_statute_metadata_shape_error(statute: IRStatute) -> tuple[str, str] | None:
     """Return a present UK statute metadata field with an invalid shape."""
 
