@@ -202,6 +202,52 @@ def test_phase_local_replay_gate_rejects_nonstring_detail_keys() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("field_name", "value", "message"),
+    (
+        ("claim_id", 42, "PhaseLocalReplayGate.claim_id must be a string"),
+        (
+            "required_proofs",
+            ("mutation_boundary_proof", 0),
+            "PhaseLocalReplayGate.required_proofs must contain strings",
+        ),
+        (
+            "satisfied_proofs",
+            ("mutation_boundary_proof", False),
+            "PhaseLocalReplayGate.satisfied_proofs must contain strings",
+        ),
+        (
+            "candidate_targets",
+            ("section:2", None),
+            "PhaseLocalReplayGate.candidate_targets must contain strings",
+        ),
+    ),
+)
+def test_phase_local_replay_gate_rejects_untyped_identity_and_proof_values(
+    field_name: str,
+    value: object,
+    message: str,
+) -> None:
+    """The phase gate must not stringify or drop malformed proof inputs."""
+
+    kwargs: dict[str, Any] = {
+        "gate_id": "fi-gate-untyped",
+        "jurisdiction": "fi",
+        "claim_id": "claim-1",
+        "claim_kind": "fi.v1.SPARSE_SLOT_PAYLOAD_RESOLUTION",
+        "frontier_ref": "frontier-1",
+        "owner_phase": "typed_elaboration",
+        "authorization_rule_id": "fi_sparse_slot_phase_gate_v1",
+        "required_proofs": ("mutation_boundary_proof",),
+        "satisfied_proofs": ("mutation_boundary_proof",),
+        "candidate_targets": (),
+    }
+    kwargs[field_name] = value
+
+    with pytest.raises(TypeError, match=message):
+        PhaseLocalReplayGate(**kwargs)  # type: ignore[arg-type]
+
+
 def test_phase_local_replay_gate_authorizes_only_complete_exact_claim() -> None:
     gate = PhaseLocalReplayGate(
         gate_id="fi-gate-1",
