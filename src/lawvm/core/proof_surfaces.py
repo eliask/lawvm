@@ -26,6 +26,7 @@ PROOF_SURFACE_SUMMARY_RULE_ID = "proof_surfaces.summary_mapping"
 PROOF_SURFACE_SOURCE_WITNESS_SEQUENCE_RULE_ID = (
     "proof_surfaces.source_witness_sequence"
 )
+PROOF_SURFACE_REFERENCE_SEQUENCE_RULE_ID = "proof_surfaces.reference_sequence"
 
 
 @dataclass(frozen=True, slots=True)
@@ -397,9 +398,19 @@ def _refs(
             if value:
                 refs.append(value)
         elif isinstance(value, (list, tuple)):
-            if not all(isinstance(item, str) for item in value):
-                raise TypeError(f"ProofSurface.{key} must contain strings")
-            refs.extend(item for item in value if item)
+            for index, item in enumerate(value):
+                if not isinstance(item, str):
+                    raise TypeError(
+                        f"ProofSurface.{key} must contain strings; "
+                        f"invalid index={index}; "
+                        f"rule_id={PROOF_SURFACE_REFERENCE_SEQUENCE_RULE_ID}"
+                    )
+                if not item.strip():
+                    raise ValueError(
+                        f"ProofSurface.{key}[{index}] must be non-blank; "
+                        f"rule_id={PROOF_SURFACE_REFERENCE_SEQUENCE_RULE_ID}"
+                    )
+                refs.append(item)
         elif isinstance(value, Mapping) and key in allow_mappings:
             continue
         elif isinstance(value, Mapping):
@@ -515,9 +526,22 @@ def _optional_string(
 
 def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     if isinstance(values, str) or not isinstance(values, tuple):
-        raise TypeError(f"ProofSurfaceRow.{field_name} must be a tuple of strings")
-    if not all(isinstance(value, str) for value in values):
-        raise TypeError(f"ProofSurfaceRow.{field_name} must contain strings")
+        raise TypeError(
+            f"ProofSurfaceRow.{field_name} must be a tuple of strings; "
+            f"rule_id={PROOF_SURFACE_REFERENCE_SEQUENCE_RULE_ID}"
+        )
+    for index, value in enumerate(values):
+        if not isinstance(value, str):
+            raise TypeError(
+                f"ProofSurfaceRow.{field_name} must contain strings; "
+                f"invalid index={index}; "
+                f"rule_id={PROOF_SURFACE_REFERENCE_SEQUENCE_RULE_ID}"
+            )
+        if not value.strip():
+            raise ValueError(
+                f"ProofSurfaceRow.{field_name}[{index}] must be non-blank; "
+                f"rule_id={PROOF_SURFACE_REFERENCE_SEQUENCE_RULE_ID}"
+            )
     return values
 
 

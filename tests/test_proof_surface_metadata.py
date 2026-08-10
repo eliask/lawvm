@@ -54,6 +54,13 @@ def test_proof_surface_row_rejects_untyped_direct_metadata() -> None:
         replace(row, detail=cast(Any, {1: "malformed witness"}))
 
 
+def test_proof_surface_row_rejects_blank_reference_entries() -> None:
+    row = _row()
+
+    with pytest.raises(ValueError, match=r"proof_surfaces\.reference_sequence"):
+        replace(row, proof_refs=cast(Any, ("  ",)))
+
+
 def test_proof_surface_rejects_untyped_direct_metadata() -> None:
     surface = _surface()
 

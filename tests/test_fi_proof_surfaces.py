@@ -192,6 +192,18 @@ def test_proof_surface_projection_rejects_untyped_reference_values() -> None:
             )
         )
 
+    with pytest.raises(ValueError, match=r"proof_surfaces\.reference_sequence"):
+        proof_surface_from_evidence_report(
+            cast(
+                Any,
+                {
+                    "jurisdiction": "fi",
+                    "report_kind": "test_report",
+                    "rows": [{"row_id": "row-1", "witness_refs": ["w-1", "  "]}],
+                },
+            )
+        )
+
 
 def test_static_finland_source_pathology_codes_are_explicitly_registered() -> None:
     source_pathology_path = Path("src/lawvm/finland/source_pathology.py")
