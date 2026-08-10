@@ -1791,6 +1791,60 @@ def test_payload_elaboration_projection_rejects_malformed_binding_rows() -> None
         )
 
 
+@pytest.mark.parametrize(
+    ("payload", "error_type", "match"),
+    (
+        (
+            {"payload_completeness": object()},
+            TypeError,
+            r"PayloadElaboration\.payload_completeness.*mapping",
+        ),
+        (
+            {"payload_completeness": {"reasons": [1]}},
+            TypeError,
+            r"PayloadElaboration\.payload_completeness\.reasons.*strings",
+        ),
+        (
+            {"slot_binding_report": {"bindings": [], "unassigned_source_slots": [1]}},
+            TypeError,
+            r"PayloadElaboration\.slot_binding_report\.unassigned_source_slots.*strings",
+        ),
+        (
+            {"elaborated_op_count": "1"},
+            TypeError,
+            r"PayloadElaboration\.elaborated_op_count.*non-negative integer",
+        ),
+        (
+            {"rejected_op_count": -1},
+            ValueError,
+            r"PayloadElaboration\.rejected_op_count.*non-negative integer",
+        ),
+        (
+            {"forbidden_shortcuts": "shortcut"},
+            TypeError,
+            r"PayloadElaboration\.forbidden_shortcuts.*list/tuple",
+        ),
+    ),
+)
+def test_payload_elaboration_projection_rejects_untyped_optional_fields(
+    payload: dict[str, Any],
+    error_type: type[Exception],
+    match: str,
+) -> None:
+    with pytest.raises(error_type, match=match):
+        payload_elaboration_evidence_report(
+            cast(
+                Any,
+                {
+                    "result_id": "fi:demo:payload",
+                    "jurisdiction": "fi",
+                    "owner_phase": "payload_elaboration",
+                    **payload,
+                },
+            )
+        )
+
+
 def test_payload_elaboration_carriers_reject_untyped_direct_metadata() -> None:
     completeness = PayloadCompletenessWitness(kind="complete", reasons=("exact",))
     with pytest.raises(TypeError, match="kind.*string"):
