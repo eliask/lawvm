@@ -12,7 +12,9 @@ Tests cover:
 """
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timezone
+from pathlib import Path
 from typing import Any, cast
 
 import pytest
@@ -36,6 +38,7 @@ from lawvm.core.provenance_graph import (
     attestation_kind_registry_hash,
     get_attestation_kind,
 )
+from lawvm.core.provenance_graph_storage import GraphStore
 
 
 # ---------------------------------------------------------------------------
@@ -638,6 +641,44 @@ def test_provenance_assertion_rejects_untyped_identity_and_lineage_shapes() -> N
             valid_at=_make_interval(),
             disputes=cast(Any, (object(),)),
         )
+
+
+@pytest.mark.parametrize("field_name", ["supersedes", "disputes"])
+def test_assertion_deserialization_rejects_scalar_lineage_carriers(
+    field_name: str, tmp_path: Path
+) -> None:
+    """A scalar lineage id must not be split into a tuple of characters."""
+    store = GraphStore(tmp_path)
+    assertion = _make_assertion()
+    store.write_assertion(assertion)
+    path = store._objects_dir() / f"{assertion.assertion_id}.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload[field_name] = "prior-assertion"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(
+        TypeError,
+        match=rf"field '{field_name}' must be a JSON list",
+    ):
+        store.read_assertion(assertion.assertion_id)
+
+
+def test_assertion_deserialization_rejects_non_string_lineage_entries(
+    tmp_path: Path,
+) -> None:
+    store = GraphStore(tmp_path)
+    assertion = _make_assertion()
+    store.write_assertion(assertion)
+    path = store._objects_dir() / f"{assertion.assertion_id}.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["supersedes"] = ["prior-assertion", 7]
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(
+        TypeError,
+        match="supersedes.*entries must be strings.*index=1",
+    ):
+        store.read_assertion(assertion.assertion_id)
 
 
 def test_graph_builder_add_assertion_returns_artifact_ref() -> None:
