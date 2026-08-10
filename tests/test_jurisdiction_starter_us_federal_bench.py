@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -145,6 +146,41 @@ def test_evaluate_window_produces_the_witness_anchored_row() -> None:
     # The dry-run gate stays closed throughout.
     assert result.report is not None
     assert result.report.effect_execution_authorization is False
+
+
+def test_bench_projects_lowering_findings_into_window_and_aggregate(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Typed lowerer findings survive the bench's lightweight projection."""
+    from lawvm.us_federal.amendatory import USAmendatoryFinding
+
+    baseline = evaluate_window(_synthetic_archive(), _synthetic_window())
+    assert baseline.report is not None
+    finding = USAmendatoryFinding(
+        rule_id="us_amendatory_unlowered",
+        message="synthetic unsupported source form",
+        statute_id="PL 99-905",
+        instruction_id="i1",
+        raw_text="Section 10 is amended by an unsupported source form.",
+    )
+    lowered = replace(baseline.report, lowering_findings=(finding,))
+    monkeypatch.setattr(
+        "lawvm.us_federal.bench.build_us_dry_run_from_archive",
+        lambda *_args, **_kwargs: lowered,
+    )
+
+    report = run_bench(_synthetic_archive(), [_synthetic_window()], corpus_path="fixture")
+    result = report.results[0]
+    assert result.lowering_finding_count == 1
+    assert result.lowering_finding_rule_counts == (("us_amendatory_unlowered", 1),)
+    window_json = result.to_jsonable()
+    assert window_json["lowering_finding_count"] == 1
+    assert window_json["lowering_finding_rule_counts"] == {
+        "us_amendatory_unlowered": 1
+    }
+    aggregate = report.aggregate()
+    assert aggregate["lowering_finding_count"] == 1
+    assert aggregate["lowering_finding_rule_counts"] == {
+        "us_amendatory_unlowered": 1
+    }
 
 
 def test_empty_witness_delta_is_a_typed_skip_not_a_zero_evaluation() -> None:
