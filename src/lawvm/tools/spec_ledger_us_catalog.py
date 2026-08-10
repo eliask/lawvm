@@ -433,6 +433,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "normalization; each bounded member emits a RENUMBER and the typo remains "
         "a strict-rejectable finding."
     ),
+    "us_amend_redesignate_range_comma_connector": (
+        "A source-published redesignation range with a comma between the "
+        "destination label and its 'through' connector is admitted only through "
+        "a bounded punctuation-tolerance lane; each typed member emits a "
+        "RENUMBER and the comma remains a strict-rejectable finding."
+    ),
     "us_amend_redesignate_pairs": (
         "A 'redesignating <A>, <B>, and <C> as <X>, <Y>, and <Z>, respectively' "
         "instruction maps in source order and emits one RENUMBER per pair, relabelling "
@@ -1715,6 +1721,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_redesignate": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_range": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_range_through_typo": US_CONFIDENCE_HEURISTIC,
+    "us_amend_redesignate_range_comma_connector": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_pairs": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_mixed_list": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_explicit_parent_context": US_CONFIDENCE_HEURISTIC,

@@ -95,6 +95,7 @@ from lawvm.us_federal.amendatory import (
     RULE_REDESIGNATE_EACH_PARENT_CONTEXT,
     RULE_REDESIGNATE_RANGE,
     RULE_REDESIGNATE_RANGE_THOUGH,
+    RULE_REDESIGNATE_RANGE_COMMA,
     RULE_REDESIGNATE_RANGE_CROSS_KIND,
     RULE_REDESIGNATE_RANGE_ROMAN,
     RULE_REDESIGNATE_MIXED_LIST,
@@ -6724,6 +6725,31 @@ def test_redesignate_range_historical_through_typo_is_typed_and_rejectable():
     ]
 
 
+def test_redesignate_range_destination_connector_comma_is_typed_and_rejectable():
+    # Historical-tolerance witness: PL 114-328 §922(c)(2)(A) publishes a comma
+    # between the first destination label and ``through``. The punctuation is
+    # not an operand, but it remains a strict-rejectable source finding.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t42/s1383/e/2">Paragraph (2) of subsection '
+        '(e) of section 1383 of title 42, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="redesignate">redesignating</amendingAction> '
+        'subsections (f) through (k) as subsections (g), through (l), respectively;'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.instruction_status == "accepted"
+    assert instr.operation is not None
+    assert instr.witness_rule_id == RULE_REDESIGNATE_RANGE_COMMA
+    assert instr.finding is not None
+    assert instr.finding.rule_id == RULE_REDESIGNATE_RANGE_COMMA
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 6
+    assert [str(op.target.leaf_label()) for op in ops] == list("kjihgf")
+    assert [str(op.destination.leaf_label()) for op in ops if op.destination] == list("lkjihg")
+
+
 def test_redesignate_range_through_typo_rule_does_not_fire_on_through():
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
@@ -8533,6 +8559,37 @@ def test_real_pl114_328_realigning_margin_redesignations_lower():
             else us_amendatory.RULE_REDESIGNATE_RANGE_ROMAN
         )
         assert instr.witness_rule_id == expected_rule
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_328_destination_connector_comma_is_typed():
+    # Canonical witness: PL 114-328 §922(c)(2)(A).
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 328)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(blob, proof_title="10")
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s922/c/2/A")
+    )
+    assert instr.instruction_status == "accepted"
+    assert instr.operation is not None
+    assert instr.witness_rule_id == RULE_REDESIGNATE_RANGE_COMMA
+    assert instr.finding is not None
+    assert instr.finding.rule_id == RULE_REDESIGNATE_RANGE_COMMA
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 6
+    assert [str(op.target.leaf_label()) for op in ops] == list("kjihgf")
+    assert [str(op.destination.leaf_label()) for op in ops if op.destination] == list("lkjihg")
 
 
 @pytest.mark.skipif(

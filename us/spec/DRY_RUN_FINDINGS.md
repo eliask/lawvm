@@ -1079,6 +1079,18 @@ semantic `realigning paragraph (2)` tail untouched. Synthetic positive/negative
 and archive-backed PL 114-255/PL 114-328 witnesses pin all three surface
 variants across four instructions.
 
+## F57 — destination-connector commas stay typed punctuation residuals — RESOLVED
+
+PL 114-328 §922(c)(2)(A) publishes `subsections (f) through (k) as
+subsections (g), through (l), respectively`. The comma between the first
+destination label and `through` is a source punctuation pathology, not a new
+range endpoint. The canonical range parser now admits this exact bounded comma,
+emits the six high-end-first `RENUMBER`s, and attaches
+`us_amend_redesignate_range_comma_connector` as both operation witness and
+strict-rejectable finding. Ordinary connector punctuation remains on the
+unmodified range lane. Synthetic and archive-backed witnesses pin the mapping
+and residual accounting.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

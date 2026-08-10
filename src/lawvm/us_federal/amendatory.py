@@ -228,6 +228,11 @@ RULE_REDESIGNATE_RANGE = "us_amend_redesignate_range"
 # remains source-witnessed, while the finding preserves the pathology for strict
 # consumers. Source witness: PL 114-94 §24332(3).
 RULE_REDESIGNATE_RANGE_THOUGH = "us_amend_redesignate_range_through_typo"
+# A source-published comma between the destination label and the ``through``
+# connector is a bounded punctuation pathology, not a new operand. Preserve it
+# as a strict-rejectable witness while keeping the typed range mapping intact.
+# Source witness: PL 114-328 §922(c)(2)(A).
+RULE_REDESIGNATE_RANGE_COMMA = "us_amend_redesignate_range_comma_connector"
 RULE_REDESIGNATE_PAIRS = "us_amend_redesignate_pairs"
 # ``redesignating paragraphs (3) through (5), (8), and (9) as paragraphs
 # (4) through (6), (11), and (12), respectively`` — a single source-order
@@ -6350,7 +6355,7 @@ _REDESIGNATE_RANGE_RE = re.compile(
     rf"redesignating\s+(?P<from_kind>{_KIND_WORDS})s?\s+"
     r"\((?P<from_lo>[0-9A-Za-z]+)\)\s+(?P<from_connector>through|though)\s+\((?P<from_hi>[0-9A-Za-z]+)\)\s*,?\s+as\s+"
     rf"(?P<to_kind>{_KIND_WORDS})s?\s+"
-    r"\((?P<to_lo>[0-9A-Za-z]+)\)\s+(?P<to_connector>through|though)\s+\((?P<to_hi>[0-9A-Za-z]+)\)"
+    r"\((?P<to_lo>[0-9A-Za-z]+)\)(?P<to_connector_comma>,?)\s+(?P<to_connector>through|though)\s+\((?P<to_hi>[0-9A-Za-z]+)\)"
     # Some enacted lists omit the comma before ``respectively``. The word is
     # still an explicit list-order marker; punctuation is not a semantic
     # operand, so accept either ``..., respectively`` or ``... respectively``.
@@ -6376,6 +6381,17 @@ def _redesignate_range_has_through_typo(raw_text: str) -> bool:
         match.group("from_connector") == "though"
         or match.group("to_connector") == "though"
     )
+
+
+def _redesignate_range_has_connector_comma(raw_text: str) -> bool:
+    """Return whether the typed range captured a comma before ``through``.
+
+    The comma is a source-published punctuation pathology, not an arbitrary
+    punctuation cleanup: the canonical range recognizer owns the destination
+    endpoint and exposes the exact comma capture for the named tolerance lane.
+    """
+    match = _REDESIGNATE_RANGE_RE.search(_strip_redesignate_modifiers(raw_text))
+    return match is not None and bool(match.group("to_connector_comma"))
 
 
 # "redesignating paragraphs (2) and (4) as paragraphs (4) and (5), respectively" —
@@ -6970,8 +6986,11 @@ def _parse_strike_redesignate_tail(
             pair[0].path[-1][0] != pair[1].path[-1][0]
             for pair in range_pairs
         )
+        has_connector_comma = _redesignate_range_has_connector_comma(tail)
         rule_id = (
-            RULE_REDESIGNATE_RANGE_ROMAN
+            RULE_REDESIGNATE_RANGE_COMMA
+            if has_connector_comma
+            else RULE_REDESIGNATE_RANGE_ROMAN
             if has_roman
             else RULE_REDESIGNATE_RANGE_CROSS_KIND
             if cross_kind
@@ -13001,8 +13020,11 @@ def _lower_instruction(
                 _REDESIGNATE_RANGE_THOUGH_RE.search(redesignate_text) is not None
                 and _redesignate_range_has_through_typo(redesignate_text)
             )
+            range_comma = _redesignate_range_has_connector_comma(redesignate_text)
             if range_typo:
                 rule_id = RULE_REDESIGNATE_RANGE_THOUGH
+            elif range_comma:
+                rule_id = RULE_REDESIGNATE_RANGE_COMMA
             elif has_roman:
                 rule_id = RULE_REDESIGNATE_RANGE_ROMAN
             elif cross_kind:
@@ -13031,6 +13053,13 @@ def _lower_instruction(
                     "range connector used the published typo 'though' for 'through'; "
                     "lowerable only through the named historical-tolerance rule "
                     "and strict-rejectable",
+                )
+            elif range_comma and finding is None:
+                finding = _finding(
+                    RULE_REDESIGNATE_RANGE_COMMA,
+                    "source-published comma appeared between the destination "
+                    "label and the range connector; the bounded punctuation "
+                    "tolerance is strict-rejectable",
                 )
         elif mixed_pairs is not None:
             # Mixed range/list operands such as ``(3) through (5), (8), and
