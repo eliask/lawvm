@@ -3093,6 +3093,26 @@ def test_mutation_boundary_proof_rejects_untyped_required_identity() -> None:
         )
 
 
+def test_mutation_boundary_proof_rejects_untyped_path_steps() -> None:
+    with pytest.raises(
+        TypeError,
+        match=r"MutationBoundaryProof\.changed_paths\[0\] step 0.*"
+        r"mutation_boundary_proof\.tree_path",
+    ):
+        MutationBoundaryProof(
+            proof_id="proof-path-step",
+            jurisdiction="fi",
+            materialization_surface="finland_strict_report",
+            operation_id="op-path-step",
+            owner_phase="replay_apply",
+            rule_id="mutation_boundary_path_set_proved",
+            boundary_proof_status="proved",
+            changed_paths=cast(Any, ((('section', 1),),)),
+            safe_default="preserve_report_as_passive_boundary_evidence_not_replay_authorization",
+            forbidden_shortcuts=("mutation_boundary_report_as_replay_authorization",),
+        )
+
+
 @pytest.mark.parametrize(
     ("field_name", "field_value", "error_type", "message"),
     (

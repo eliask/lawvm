@@ -69,6 +69,7 @@ MUTATION_BOUNDARY_DETAIL_RULE_ID = "mutation_boundary_proof.typed_detail_mapping
 MUTATION_BOUNDARY_PROOF_STRING_SEQUENCE_RULE_ID = (
     "mutation_boundary_proof.string_sequence"
 )
+MUTATION_BOUNDARY_PROOF_TREE_PATH_RULE_ID = "mutation_boundary_proof.tree_path"
 
 _VALID_STATUSES = frozenset(MutationBoundaryProofStatus.__args__)
 _UNRESOLVED_RESULT_CODES = frozenset(
@@ -1009,7 +1010,14 @@ def _validated_tree_paths(field_name: str, paths: Any) -> TreePaths:
                 raise ValueError(
                     f"{field_name}[{index}] step {step_index} must have kind and label"
                 )
-            tree_steps.append((str(step_tuple[0]), str(step_tuple[1])))
+            kind, label = step_tuple
+            if not isinstance(kind, str) or not isinstance(label, str):
+                raise TypeError(
+                    f"{field_name}[{index}] step {step_index} must contain "
+                    "string kind and label; "
+                    f"rule_id={MUTATION_BOUNDARY_PROOF_TREE_PATH_RULE_ID}"
+                )
+            tree_steps.append((kind, label))
         tree_path = tuple(tree_steps)
         issues = validate_tree_path(tree_path, field_name=f"{field_name}[{index}]")
         if issues:
