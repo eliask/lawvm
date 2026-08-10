@@ -3170,3 +3170,25 @@ validated placement evidence but emit the named
 operation. This preserves the manual frontier until a local-list target and
 payload selector are added together. The claim/realization/replay-gate set
 passes 47 tests, including a compile → replay guard-liveness witness.
+
+### v249 source-bound appropriate-place claims preserve multi-row table payloads (2026-08-10)
+
+The UK ``appropriate_place`` claim carrier now accepts an explicitly authored
+``table_rows`` tuple: each source row and cell survives strict JSON projection
+and is emitted as one typed TABLE payload, while the legacy scalar fields remain
+required as a bounded witness. The real ``ukpga/2020/17`` NI Troubles 2023
+effect is the motivating source: its heading row and three-cell detail row are
+inserted after the reviewed ``Public Order Act 2023`` predecessor, and the
+dependent Employment Rights row can then resolve its source-named anchor.
+
+The compile seam does not treat the persisted claim as a portable permit. After
+the claim validator binds the exact effect and extracted affecting-source text,
+it constructs the ordinary ``UKLoweredOperationWitness`` from that selection,
+subject-checks operation/effect/target/action identity, and attaches the normal
+payload sidecar. Source-first authority therefore admits the opt-in operation
+without widening an untyped provenance lane; the conservative parser rejection
+is retained as evidence and is downgraded only with the named claim witness.
+With no authored claim, lowering and the manual frontier remain unchanged, and
+the persisted row remains ``proposed``. The focused claim/archive/replay set is
+100 passed; the source-first canary is status OK (723 operations, zero blocking
+lowering/authority rejections, effect-accounting and guard-liveness PASS).
