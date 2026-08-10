@@ -1656,7 +1656,7 @@ def test_live_root_rejects_dynamic_mapping_subclasses_before_iteration() -> None
     binding = _resolver_binding()
     binding_record = ResolverBindingAccountRecord(0, _MEMBER_LEAF, binding)
     object.__setattr__(binding, "detail", StatefulDict())
-    with pytest.raises(TypeError, match="ResolverBinding.detail must be exactly dict"):
+    with pytest.raises(TypeError, match="ResolverBinding.detail must be exactly FrozenDict"):
         _account(resolver_bindings=(binding_record,))
 
     receipt = _receipt()
