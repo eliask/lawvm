@@ -406,6 +406,12 @@ RULE_INSERT_NODE_EXPLICIT_SUBUNIT_SCOPE = (
 # section-text materializer honors the direction for sub-section anchors, while
 # higher planes retain the same explicit anchor for chapter/full-tree ordering.
 RULE_INSERT_NODE_BEFORE = "us_amend_insert_node_before_unit"
+# A source-order prefix variant: ``before subsection (b), as redesignated by
+# paragraph (2), by inserting the following``.  The ordinary node recognizer
+# owns ``inserting before ... the following``; keep this spelling separate so
+# the source-order normalization remains auditable and strict-rejectable.
+# Source witness: PL 114-255 §6004(c)(3), 42 U.S.C. §290aa–4.
+RULE_INSERT_NODE_BEFORE_PREFIX = "us_amend_insert_node_before_prefix"
 # 'inserting after the table of sections the following new section(s)' — the
 # table is an editorial chapter aggregate, but the quoted payload carries an
 # explicit section catchline. Keep the chapter as an evidence anchor while
@@ -6894,6 +6900,45 @@ _INSERT_NODE_AFTER_RE = re.compile(
     r"(?:the\s+following|(?=[\"“]))",
     re.IGNORECASE,
 )
+# Source-order sibling splice: ``before subsection (b), as redesignated by
+# paragraph (2), by inserting the following``.  This is deliberately a separate
+# recognizer from ``_INSERT_NODE_AFTER_RE``: the latter owns the ordinary
+# ``inserting before ... the following`` order, while these bounded prefilters
+# route the inverted order into the typed anchor/payload proof below.  The
+# qualifier and tail are separate predicates so no optional group contains a
+# second variable-width matcher (the classifier safety gate rejects that shape).
+_INSERT_NODE_BEFORE_PREFIX_HEAD_RE = compile_classifier_regex(
+    rf"\bbefore[ \t]{{1,20}}(?P<kind>{_KIND_WORDS})[ \t]{{1,20}}"
+    r"(?:\((?P<label_p>[0-9A-Za-z]{1,20})\)|(?P<label_s>[0-9A-Za-z]{1,20}))",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.insert_node_before_prefix_head",
+)
+_INSERT_NODE_BEFORE_PREFIX_TAIL_RE = compile_classifier_regex(
+    r"\bby[ \t]{1,20}inserting[ \t]{1,20}"
+    r"(?:following|the[ \t]{1,20}following)\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.insert_node_before_prefix_tail",
+)
+_INSERT_NODE_BEFORE_PREFIX_QUALIFIER_RE = compile_classifier_regex(
+    r"[ \t]{0,20},[ \t]{0,20}as[ \t]{1,20}[^,]{1,160},[ \t]{0,20}",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.insert_node_before_prefix_qualifier",
+)
+
+
+def _insert_node_before_prefix_match(raw_prefix: str) -> re.Match[str] | None:
+    """Return the source-order anchor head only for the bounded prefix family."""
+    head = _INSERT_NODE_BEFORE_PREFIX_HEAD_RE.search(raw_prefix)
+    if head is None:
+        return None
+    tail = _INSERT_NODE_BEFORE_PREFIX_TAIL_RE.search(raw_prefix, head.end())
+    if tail is None or tail.start() - head.end() > 240:
+        return None
+    between = raw_prefix[head.end() : tail.start()]
+    if between.strip(" \t,"):
+        if _INSERT_NODE_BEFORE_PREFIX_QUALIFIER_RE.fullmatch(between) is None:
+            return None
+    return head
 # ``inserting after the heading the following new subsection`` is a section-body
 # splice, not a phrase-level insert: the heading lives outside the statutory text
 # surface and the typed quotedContent payload carries the new subsection node.
@@ -11911,6 +11956,9 @@ def _lower_instruction(
         container_heading_anchor = _INSERT_AFTER_CONTAINER_HEADING_RE.search(raw_text)
         nested_anchor = _NESTED_SECTION_INSERT_RE.search(raw_text)
         node_anchor = _INSERT_NODE_AFTER_RE.search(raw_text)
+        node_before_prefix = _insert_node_before_prefix_match(
+            re.split(r'["“]', raw_text, maxsplit=1)[0]
+        )
         insert_at_end_anchor = _INSERT_AT_END_SUBUNIT_RE.search(raw_text)
         insert_at_end_new_subunit = _INSERT_AT_END_NEW_SUBUNIT_RE.search(
             re.split(r'["“]', raw_text, maxsplit=1)[0]
@@ -12067,6 +12115,97 @@ def _lower_instruction(
                     extra_ops.append(member)
             address = LegalAddress(path=(*address.path, *explicit_target_list.chains[0]))
             witness_rule_id = RULE_INSERT_AFTER
+        elif node_before_prefix is not None:
+            # ``before subsection (b), as redesignated by paragraph (2), by
+            # inserting the following`` puts the placement anchor before the
+            # action verb.  Admit only the same typed sibling proof as the
+            # ordinary ``inserting before ... the following`` lane: one
+            # quotedContent child, matching source kind, an exact parent host,
+            # and a distinct payload label.  The source-order normalization is
+            # recorded separately so strict consumers can reject it without
+            # losing the original INSERT intent.
+            anchor_kind = (node_before_prefix.group("kind") or "").lower()
+            anchor_label = (
+                node_before_prefix.group("label_p")
+                or node_before_prefix.group("label_s")
+                or ""
+            )
+            parent_kind = (
+                _USC_LEVELS[_USC_LEVELS.index(anchor_kind) - 1]
+                if anchor_kind in _USC_LEVELS and _USC_LEVELS.index(anchor_kind) > 0
+                else "section"
+                if anchor_kind == _USC_LEVELS[0]
+                else ""
+            )
+            payload_child = (
+                payload_node.children[0]
+                if payload_node is not None and len(payload_node.children) == 1
+                else None
+            )
+            payload_child_kind = (
+                payload_child.attrs.get("source_kind", payload_child.kind.value)
+                if payload_child is not None
+                else ""
+            )
+            payload_label = payload_child.label if payload_child is not None else None
+            payload_leading_label = (
+                _leading_payload_label(payload_node.text or "")
+                if payload_node is not None
+                else None
+            )
+            host_address: LegalAddress | None
+            if (
+                address.path
+                and address.path[-1] == (anchor_kind, anchor_label)
+            ):
+                host_address = address.parent()
+            elif address.leaf_kind() == parent_kind:
+                host_address = address
+            else:
+                host_address = None
+            proof_ok = (
+                payload_node is not None
+                and payload_node.kind is IRNodeKind.CONTENT
+                and bool(payload_node.text)
+                and payload_child is not None
+                and bool(payload_label)
+                and payload_child_kind == anchor_kind
+                and payload_leading_label is not None
+                and payload_leading_label.casefold() == payload_label.casefold()
+                and payload_label.casefold() != anchor_label.casefold()
+                and bool(parent_kind)
+                and host_address is not None
+            )
+            if not proof_ok:
+                finding = _finding(
+                    INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
+                    "source-order before-insert requires one typed quotedContent "
+                    "child matching the named anchor kind, a distinct child label, "
+                    "and an exact parent host; held out rather than inventing a "
+                    "sibling address",
+                )
+            else:
+                assert payload_node is not None
+                assert payload_label is not None
+                assert host_address is not None
+                anchor_address = LegalAddress(
+                    path=(*host_address.path, (anchor_kind, anchor_label))
+                )
+                target_address = LegalAddress(
+                    path=(*host_address.path, (anchor_kind, payload_label))
+                )
+                op = _make_op(
+                    StructuralAction.INSERT,
+                    rule_id=RULE_INSERT_NODE_BEFORE_PREFIX,
+                    payload=payload_node,
+                    anchor=anchor_address,
+                    target=target_address,
+                    extra_provenance_tags=(
+                        RULE_INSERT_NODE_BEFORE_PREFIX,
+                        RULE_INSERT_NODE_EXPLICIT_SUBUNIT_SCOPE,
+                    ),
+                )
+                witness_rule_id = RULE_INSERT_NODE_BEFORE_PREFIX
         elif _INSERT_BEFORE_UNQUOTED_ITEM_RE.search(raw_text) is not None:
             # ``inserting before the item relating to <description> the
             # following new item: “...”`` carries one unquoted statutory-list

@@ -83,6 +83,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_BEFORE_QUOTED_CONTENT,
     RULE_INSERT_AFTER_SECTION_HEADING,
     RULE_INSERT_NODE_BEFORE,
+    RULE_INSERT_NODE_BEFORE_PREFIX,
     RULE_INSERT_NODE_AFTER,
     RULE_INSERT_PUNCT_WORD_ANCHOR,
     RULE_STRIKE_INSERT_TAIL,
@@ -6792,7 +6793,10 @@ def _materialize_one(
                 rule_id,
                 disposition,
             )
-        is_before = operation.witness_rule_id == RULE_INSERT_NODE_BEFORE
+        is_before = operation.witness_rule_id in {
+            RULE_INSERT_NODE_BEFORE,
+            RULE_INSERT_NODE_BEFORE_PREFIX,
+        }
         tail_boundary = None
         if not is_before:
             tail_boundary = _insert_after_unlabeled_tail_boundary(

@@ -1260,6 +1260,24 @@ multi-child, or absent payload remains the existing
 negative, materialization, and archive-backed PL 114-10 witnesses pin the child
 identity and boundary.
 
+## F69 — source-order before-inserts retain the sibling anchor — RESOLVED
+
+PL 114-255 §6004(c)(3) says `before subsection (b), as redesignated by
+paragraph (2), by inserting the following`; the source places the `before`
+anchor ahead of the operative `inserting` verb. The ordinary node-insert
+recognizer therefore did not see a complete `inserting before ... the following`
+shape, leaving the typed subsection payload as a missing-operands residual.
+
+The lowering seam now recognizes only this bounded source-order prefix and then
+requires one typed `quotedContent` child whose kind matches the named anchor,
+whose parent is the resolved host, and whose leading label is a distinct new
+sibling. It emits an `INSERT` with the exact predecessor anchor and payload-owned
+target under `us_amend_insert_node_before_prefix`; the dry-run materializer
+honors the same BEFORE direction. A missing, mismatched, duplicate, or
+wrong-host payload remains the existing typed residual. Synthetic positive /
+negative, materialization, and archive-backed PL 114-255 witnesses pin the
+source-order normalization and mutation boundary.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
