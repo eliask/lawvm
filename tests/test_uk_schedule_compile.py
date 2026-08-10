@@ -11812,6 +11812,84 @@ def test_compile_child_qualified_final_word_omission() -> None:
     assert lowering_records[-1]["occurrence"] == -1
 
 
+def test_compile_child_qualified_final_word_omission_accepts_schedule_item_alias() -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P3 xmlns="{_LEG_NS}" id="schedule-6-paragraph-18-4-a">
+          <Pnumber>a</Pnumber>
+          <Text>a omit the “and” at the end of paragraph (a),</Text>
+        </P3>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_schedule_item_final_word_omission_alias",
+        effect_type="word omitted",
+        applied=True,
+        requires_applied=True,
+        modified="2022-02-02",
+        affected_uri="/id/ukpga/2020/17/schedule/6/paragraph/18/4/a",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2020",
+        affected_number="17",
+        affected_provisions="Sch. 6 para. 18(4)(a)",
+        affecting_uri="/id/ukpga/2022/32",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2022",
+        affecting_number="32",
+        affecting_provisions="Sch. 17 para. 19(2)(a)",
+        affecting_title="Test Act",
+        in_force_dates=[{"date": "2022-02-02", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert len(ops) == 1
+    assert ops[0].action is StructuralAction.TEXT_PATCH
+    assert ops[0].target.path == (
+        ("schedule", "6"),
+        ("paragraph", "18"),
+        ("subparagraph", "4"),
+        ("item", "a"),
+    )
+    assert ops[0].text_patch is not None
+    assert ops[0].text_patch.kind is TextPatchKindEnum.DELETE
+    assert ops[0].text_patch.selector.match_text == "and"
+    assert ops[0].text_patch.selector.occurrence == -1
+    assert any(
+        row["rule_id"] == "uk_effect_child_qualified_final_word_omission_target_refined"
+        and row["reason_code"]
+        == "source_explicit_paragraph_matches_schedule_item_target_alias"
+        and row["blocking"] is False
+        for row in lowering_records
+    )
+    assert not any(row["blocking"] is True for row in lowering_records)
+
+    mismatch = dc_replace(
+        effect,
+        effect_id="uk_test_schedule_item_final_word_omission_alias_mismatch",
+        affected_uri="/id/ukpga/2020/17/schedule/6/paragraph/18/4/b",
+        affected_provisions="Sch. 6 para. 18(4)(b)",
+    )
+    mismatch_records: list[dict[str, Any]] = []
+    assert compile_effect_to_ir_ops(
+        mismatch,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=mismatch_records,
+    ) == []
+    assert any(
+        row["rule_id"] == "uk_effect_child_qualified_word_omission_target_mismatch_rejected"
+        and row["blocking"] is True
+        for row in mismatch_records
+    )
+
+
 def test_compile_child_qualified_final_word_omission_rejects_target_mismatch() -> None:
     extracted_el = ET.fromstring(
         f"""
