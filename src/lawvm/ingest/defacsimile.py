@@ -74,6 +74,23 @@ class DeFacsimileClaim:
     method: str = "model_adjudicated"
     rationale: str = ""
 
+    def __post_init__(self) -> None:
+        for field_name, value in (("targets", self.targets), ("absorbed", self.absorbed)):
+            if type(value) is not tuple:
+                raise TypeError(f"DeFacsimileClaim.{field_name} must be a tuple of SpanRef")
+            if not all(isinstance(ref, SpanRef) for ref in value):
+                raise TypeError(
+                    f"DeFacsimileClaim.{field_name} must contain only SpanRef"
+                )
+        if type(self.corroborating_producers) is not tuple:
+            raise TypeError(
+                "DeFacsimileClaim.corroborating_producers must be a tuple of strings"
+            )
+        if not all(isinstance(producer, str) for producer in self.corroborating_producers):
+            raise TypeError(
+                "DeFacsimileClaim.corroborating_producers must contain only strings"
+            )
+
 
 # ===========================================================================
 # Track C — Level-2 de-facsimile: ledger carrier, the PURE fold, verify_ledger,

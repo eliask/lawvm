@@ -107,6 +107,15 @@ def test_simulacrum_carriers_construct_and_are_frozen() -> None:
         ref.page_num = 9  # ty: ignore[invalid-assignment]
 
 
+@pytest.mark.parametrize(
+    "bad_path",
+    ["0", [0], (0, "1"), (-1,)],
+)
+def test_span_ref_rejects_untyped_or_negative_paths(bad_path: object) -> None:
+    with pytest.raises(TypeError, match="SpanRef.node_path"):
+        SpanRef(page_num=3, node_path=bad_path)  # ty: ignore[invalid-argument-type]
+
+
 # --------------------------------------------------------------------------- #
 # De-facsimile claim carriers (frozen; carriers only).
 # --------------------------------------------------------------------------- #
@@ -133,6 +142,24 @@ def test_defacsimile_claim_construct_with_defaults() -> None:
     assert claim.absorbed == (SpanRef(2, (0, 0)),)
     with pytest.raises((AttributeError, TypeError)):
         claim.op = DeFacsimileOp.KEEP  # ty: ignore[invalid-assignment]
+
+
+def test_defacsimile_claim_rejects_scalar_and_untyped_witness_sequences() -> None:
+    ref = SpanRef(1, (0,))
+    with pytest.raises(TypeError, match="targets must be a tuple"):
+        DeFacsimileClaim(
+            op=DeFacsimileOp.DROP_FURNITURE,
+            targets="not-a-target-sequence",  # ty: ignore[invalid-argument-type]
+            tier=AssuranceTier.SINGLE_WITNESS,
+            corroborating_producers=("producer",),
+        )
+    with pytest.raises(TypeError, match="corroborating_producers must be a tuple"):
+        DeFacsimileClaim(
+            op=DeFacsimileOp.DROP_FURNITURE,
+            targets=(ref,),
+            tier=AssuranceTier.SINGLE_WITNESS,
+            corroborating_producers="producer",  # ty: ignore[invalid-argument-type]
+        )
 
 
 # --------------------------------------------------------------------------- #

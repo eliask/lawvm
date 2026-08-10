@@ -32,6 +32,18 @@ class SpanRef:
     page_num: int
     node_path: Tuple[int, ...]
 
+    def __post_init__(self) -> None:
+        if type(self.page_num) is not int or self.page_num < 0:
+            raise TypeError("SpanRef.page_num must be a non-negative exact int")
+        if type(self.node_path) is not tuple:
+            raise TypeError("SpanRef.node_path must be a tuple of non-negative exact ints")
+        for index, child_index in enumerate(self.node_path):
+            if type(child_index) is not int or child_index < 0:
+                raise TypeError(
+                    "SpanRef.node_path entries must be non-negative exact ints; "
+                    f"index={index}; got {type(child_index).__name__}"
+                )
+
 
 @dataclass(frozen=True, slots=True)
 class FreeformRegion:
