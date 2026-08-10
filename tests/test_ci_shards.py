@@ -283,6 +283,17 @@ def test_ci_static_checks_cover_uk_acquisition_scripts() -> None:
         assert _covered(script), f"{script} is not statically checked"
 
 
+def test_ci_typecheck_resolves_declared_pdf_extra() -> None:
+    script = (Path(__file__).resolve().parents[1] / "scripts" / "ci_sharded.sh").read_text(
+        encoding="utf-8"
+    )
+
+    # Guarded PDF imports remain in the statically checked tree.  Keep the
+    # canonical gate tied to the declared extra rather than relying on a
+    # developer's accidentally pre-populated virtualenv.
+    assert 'uv run --extra pdf ty check "${STATIC_CHECK_PATHS[@]}"' in script
+
+
 def test_test_shard_new_zealand_group_expands_to_subshards() -> None:
     module = _load_test_shard_module()
 

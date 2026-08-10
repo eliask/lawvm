@@ -8,7 +8,7 @@ from lawvm.core import tree_ops
 from lawvm.core.apply_seam import (
     ApplyFailure,
     ApplyProfile,
-    ApplySeamRecoveryRaised,
+    ApplySeamRecoveryContractViolation,
     MaterializeResult,
     OpAcceptance,
     RecoveryDecision,
@@ -230,7 +230,7 @@ def test_failed_materializer_claim_cannot_land_a_changed_candidate() -> None:
     assert account.receipt_totality_status == "proved"
 
 
-def test_recovery_skip_is_mechanically_state_preserving() -> None:
+def test_recovery_skip_rejects_changed_failed_state() -> None:
     before = _body()
     op = _op()
 
@@ -250,28 +250,21 @@ def test_recovery_skip_is_mechanically_state_preserving() -> None:
             ),
         )
 
-    applied = apply_op(
-        before,
-        op,
-        provenance=None,
-        profile=ApplyProfile(jurisdiction="syn", materializer=_failed_with_changed_state),
-    )
+    with pytest.raises(ApplySeamRecoveryContractViolation) as caught:
+        apply_op(
+            before,
+            op,
+            provenance=None,
+            profile=ApplyProfile(
+                jurisdiction="syn", materializer=_failed_with_changed_state
+            ),
+        )
 
-    assert not applied.applied
-    assert applied.new_state is before
-    assert applied.findings[0] == "typed-failure-witness"
-    assert any(
-        getattr(finding, "kind", None) == "REPLAY_FAILED_OP_MUTATED_TREE"
-        and getattr(finding, "blocking", False)
-        for finding in applied.findings[1:]
-    )
-    assert applied.invariant_account.recovery_disposition == "skipped"
-    assert applied.invariant_account.recovery_reason_code == "SYNTHETIC.FAILURE"
-    assert applied.invariant_account.materializer_claim_status == "contradicted"
-    assert applied.invariant_account.failed_candidate_write
-    assert "failed_materializer_mutation" in (
-        applied.invariant_account.invariant_rejection_codes
-    )
+    violation = caught.value
+    assert violation.action == "skip"
+    assert violation.failure.reason_code == "SYNTHETIC.FAILURE"
+    assert violation.failure.state is before
+    assert "preserve base state" in violation.detail
 
 
 def test_block_gate_rejects_candidate_and_preserves_its_typed_proof() -> None:
@@ -477,7 +470,7 @@ def test_recovery_decision_shape_and_second_failure_fail_loud() -> None:
             ),
         )
 
-    with pytest.raises(ApplySeamRecoveryRaised) as raised:
+    with pytest.raises(ApplySeamRecoveryContractViolation) as raised:
         apply_op(
             _body(),
             _op("original"),
@@ -490,4 +483,6 @@ def test_recovery_decision_shape_and_second_failure_fail_loud() -> None:
                 ),
             ),
         )
+    assert raised.value.action == "rewrite"
     assert raised.value.failure.reason_code == "FAIL.rewritten"
+    assert "second failure" in raised.value.detail

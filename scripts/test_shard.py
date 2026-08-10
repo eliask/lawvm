@@ -632,7 +632,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_editorial_adjudication.py",
         "test_fi_replay_base_evidence.py",
         "test_fi_replay_capture.py",
-        "test_fi_replay_findings.py",
         "test_fi_replay_state.py",
         "test_fi_resolution_conformance.py",
         # #186 θ (theta) TotalizationTable extended to Finland. FI is
@@ -1177,6 +1176,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_apply_seam_authorization_gate.py",
         "test_apply_seam_boundary_unification.py",
         "test_apply_seam_invariant_account.py",
+        "test_apply_seam_phase_local_admission.py",
         "test_apply_seam_occupancy_gate.py",
         "test_apply_seam_provenance_gate.py",
         "test_ee_occupancy_enforcement.py",
