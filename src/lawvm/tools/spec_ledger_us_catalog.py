@@ -794,6 +794,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "the heading surface, not the statutory body; hold it out rather than "
         "applying the heading operand to a matching body phrase."
     ),
+    "us_amendatory_heading_capitalization_not_section_representable": (
+        "A 'heading ... is amended by capitalizing' instruction edits the OLRC "
+        "heading surface, not the running statutory body; it remains a typed "
+        "residual rather than becoming a word-level body patch."
+    ),
     "us_amendatory_heading_replace_not_section_representable": (
         "A heading-only amend-to-read instruction is not a replacement of the "
         "section body; it remains a typed residual instead of overwriting the "
@@ -1672,6 +1677,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_designation_anchor_insert": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_designation_anchor_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_sentence_anchor_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_heading_capitalization_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_following": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_range_cross_kind": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_multi_kind_pairs": US_CONFIDENCE_HEURISTIC,

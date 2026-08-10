@@ -37,8 +37,10 @@ from lawvm.us_federal.amendatory import (
     HEADING_STRIKE_FINDING_RULE_ID,
     HEADING_REPLACE_FINDING_RULE_ID,
     HEADING_INSERT_FINDING_RULE_ID,
+    HEADING_CAPITALIZATION_FINDING_RULE_ID,
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
     INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
+    UNRECOGNIZED_AMENDATORY_FORM_FINDING_RULE_ID,
     INSERT_AFTER_TABLE_OF_SECTIONS_MISSING_CATCHLINE_FINDING_RULE_ID,
     DASHED_SECTION_INSERT_FINDING_RULE_ID,
     NON_TITLE_TARGET_RULE_ID,
@@ -11673,6 +11675,73 @@ def test_heading_insert_emits_typed_not_section_representable_finding():
     assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
     assert instr.finding is not None
     assert instr.finding.rule_id == HEADING_INSERT_FINDING_RULE_ID
+
+
+def test_heading_capitalization_emits_typed_not_section_representable_finding():
+    # PL 116-92 §1114(b)(2): capitalization changes the heading surface, not
+    # the section body. It must not fall into the generic unknown-form bucket.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t5/s8749">Section 8749 of title 5, United States Code</ref>, '
+        "The heading of section 8749, as amended by section 1114(b)(2) and "
+        "redesignated by section 807(d)(6) of the John S. McCain National Defense "
+        "Authorization Act for Fiscal Year 2019 (Public Law 115–232), is amended "
+        '<amendingAction type="amend">by capitalizing</amendingAction> '
+        "the initial letter of the fifth, sixth, and seventh words and the initial "
+        "letter of the last two words."
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="5").instructions[0]
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == HEADING_CAPITALIZATION_FINDING_RULE_ID
+    assert instr.finding.rule_id != UNRECOGNIZED_AMENDATORY_FORM_FINDING_RULE_ID
+
+    # A nearby body-level capitalization instruction does not claim a heading;
+    # keep it on the generic residual rather than widening the heading family.
+    heading_prefix = (
+        "The heading of section 8749, as amended by section 1114(b)(2) and "
+        "redesignated by section 807(d)(6) of the John S. McCain National Defense "
+        "Authorization Act for Fiscal Year 2019 (Public Law 115–232), is amended "
+    )
+    nearby = body.replace(heading_prefix, "")
+    nearby_instr = lower_plaw_amendatory(
+        _synthetic_plaw(nearby), proof_title="5"
+    ).instructions[0]
+    assert nearby_instr.finding is not None
+    assert nearby_instr.finding.rule_id == UNRECOGNIZED_AMENDATORY_FORM_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_92_heading_capitalization_stays_typed_residual():
+    # Canonical witness: PL 116-92 §1114(b)(2) has two heading capitalization
+    # instructions. Both remain no-operation, strict-rejectable residuals.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 92)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(blob, proof_title="5")
+    matches = [
+        item
+        for item in report.instructions
+        if "capitalizing the initial letter" in item.raw_text
+    ]
+    assert len(matches) == 2
+    for instr in matches:
+        assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+        assert instr.operation is None
+        assert instr.finding is not None
+        assert instr.finding.rule_id == HEADING_CAPITALIZATION_FINDING_RULE_ID
+        assert instr.finding.rule_id != UNRECOGNIZED_AMENDATORY_FORM_FINDING_RULE_ID
 
 
 def test_heading_insert_finding_does_not_hold_out_body_insert():

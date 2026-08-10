@@ -793,6 +793,17 @@ source synonym and emits `us_amendatory_designation_anchor_insert_not_section_re
 instead of the generic missing-operands finding. Synthetic and canonical archive
 witnesses pin the no-operation, strict-rejectable boundary.
 
+## F35 — heading capitalization stays a typed residual — RESOLVED (accounting)
+
+PL 116-92 §1114(b)(2) capitalizes selected words in the headings of §§8749 and
+8749a. A heading is outside the running section body, so a word-level text patch
+would have no reliable granularity and could mutate a body occurrence instead.
+The source shape now emits
+`us_amendatory_heading_capitalization_not_section_representable` rather than the
+generic unrecognized-form finding; no operation is authorized. Synthetic and
+canonical archive witnesses pin the strict-rejectable boundary and a nearby
+body-level negative.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

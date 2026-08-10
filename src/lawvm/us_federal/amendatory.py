@@ -592,6 +592,9 @@ SENTENCE_STRIKE_FINDING_RULE_ID = "us_amendatory_sentence_strike_not_section_rep
 HEADING_STRIKE_FINDING_RULE_ID = "us_amendatory_heading_strike_not_section_representable"
 HEADING_REPLACE_FINDING_RULE_ID = "us_amendatory_heading_replace_not_section_representable"
 HEADING_INSERT_FINDING_RULE_ID = "us_amendatory_heading_insert_not_section_representable"
+HEADING_CAPITALIZATION_FINDING_RULE_ID = (
+    "us_amendatory_heading_capitalization_not_section_representable"
+)
 TAIL_STRIKE_FINDING_RULE_ID = "us_amendatory_tail_strike_not_section_representable"
 DESIGNATION_STRIKE_FINDING_RULE_ID = "us_amendatory_designation_strike_not_section_representable"
 # Inserting relative to a SENTENCE anchor ("after the first sentence",
@@ -5148,6 +5151,17 @@ _HEADING_INSERT_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.heading_insert",
 )
+# A heading-only capitalization clause (``the heading of section N ... is
+# amended by capitalizing the initial letter ...``) changes the OLRC heading
+# surface, not the running section body. Keep it out of the generic unknown
+# action bucket and, critically, do not turn the word list into a body patch.
+# This is a bounded router; the lowering branch below emits the typed residual
+# and no operation (§1.11).
+_HEADING_CAPITALIZATION_RE = compile_classifier_regex(
+    r"\bheadings?\b.{0,260}?\bamended\s+by\s+capitalizing\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.heading_capitalization",
+)
 # Exact source-family prefilter; the typed branch below owns the heading finding,
 # so this predicate never authorizes a body mutation (§1.11).
 _IN_HEADING_STRIKE_RE = re.compile(
@@ -8893,7 +8907,17 @@ def _lower_instruction(
     inverted_tail_anchor_match = _INVERTED_TAIL_STRIKE_ANCHOR_RE.search(raw_text)
     inverted_tail = _parse_inverted_tail_strike_insert(inverted_tail_match, quoted)
 
-    if _HEADING_INSERT_RE.search(raw_text) is not None:
+    if _HEADING_CAPITALIZATION_RE.search(raw_text) is not None:
+        # ``the heading of section N ... is amended by capitalizing ...`` edits
+        # the heading surface, which is outside the statutory body text owned by
+        # this section-level dry-run. Preserve the source clause as a typed
+        # residual rather than treating its word list as a body replacement.
+        finding = _finding(
+            HEADING_CAPITALIZATION_FINDING_RULE_ID,
+            "heading capitalization is not section-representable; held out "
+            "rather than applying its word-level edit to statutory text",
+        )
+    elif _HEADING_INSERT_RE.search(raw_text) is not None:
         # ``the heading of such section is amended by inserting ...`` edits the
         # heading surface, which is outside the statutory body text owned by this
         # dry-run.  Preserve the source clause as a typed residual rather than
