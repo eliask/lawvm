@@ -298,6 +298,13 @@ US_DRY_RUN_RESIDUAL_ORACLE_PUNCTUATION_AFTER_SOURCE_PATCH_RULE_ID = (
 US_DRY_RUN_RESIDUAL_ORACLE_BOUNDARY_SPACE_AFTER_SOURCE_PATCH_RULE_ID = (
     "us_dry_run_residual_oracle_boundary_space_after_source_patch"
 )
+# The OLRC may resolve a source phrase such as ``the date of the enactment of the
+# Intelligence Authorization Act for Fiscal Year 2024`` to the enacted calendar
+# date in the after-edition.  The typed source date is the witness; this rule only
+# explains that exact oracle projection and never rewrites the materialization.
+US_DRY_RUN_RESIDUAL_ORACLE_ENACTED_DATE_EXPANSION_AFTER_SOURCE_PATCH_RULE_ID = (
+    "us_dry_run_residual_oracle_enacted_date_expansion_after_source_patch"
+)
 # The OLRC notes can explicitly record that a source substitution was applied in
 # multiple locations to reflect Congress's probable intent.  The enacted source
 # operation remains the legal-state witness; this rule classifies the comparison
@@ -1242,6 +1249,75 @@ def _has_oracle_boundary_space_after_source_patch(
                 materialized[:replacement_start]
                 + " "
                 + materialized[replacement_start:]
+            )
+            if _norm_editorial(projected) == _norm_editorial(oracle_text):
+                matching_projections += 1
+        if matching_projections == 1:
+            return True
+    return False
+
+
+def _has_oracle_enacted_date_expansion_after_source_patch(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle_text: str,
+    operations: Sequence[LegalOperation],
+) -> bool:
+    """Prove an OLRC calendar-date expansion at a source patch boundary.
+
+    A source-backed replacement that names a future enactment date may be
+    rendered by the OLRC as the concrete enacted date.  Admit exactly one
+    replacement whose typed ``OperationSource.enacted`` date formats to an
+    oracle replacement and whose one-for-one projection closes the complete
+    comparison gap.  Ambiguous occurrences, an unparseable source date, or any
+    second text difference stays a normal replay residual.
+    """
+    if not before_text or not materialized or not oracle_text:
+        return False
+    if _norm_editorial(materialized) == _norm_editorial(oracle_text):
+        return False
+    for operation in operations:
+        patch = operation.text_patch
+        source = operation.source
+        if (
+            operation.action is not StructuralAction.TEXT_PATCH
+            or source is None
+            or patch is None
+            or patch.kind is not TextPatchKindEnum.REPLACE
+            or patch.replacement is None
+            or patch.selector.occurrence != 0
+            or patch.selector.occurrence_mode != "Auto"
+            or patch.selector.end_match_text is not None
+            or "date of the enactment" not in patch.replacement.casefold()
+        ):
+            continue
+        try:
+            enacted = date.fromisoformat(source.enacted)
+        except ValueError:
+            continue
+        match_text = patch.selector.match_text
+        replacement = patch.replacement
+        if before_text.count(match_text) != 1:
+            continue
+        date_phrase_start = replacement.casefold().find("the date of the enactment")
+        if date_phrase_start < 0:
+            continue
+        oracle_date = f"{enacted.strftime('%B')} {enacted.day}, {enacted.year}"
+        oracle_replacement = replacement[:date_phrase_start] + oracle_date
+        if oracle_text.count(oracle_replacement) != 1:
+            continue
+        matching_projections = 0
+        search_start = 0
+        while True:
+            replacement_start = materialized.find(replacement, search_start)
+            if replacement_start < 0:
+                break
+            search_start = replacement_start + 1
+            projected = (
+                materialized[:replacement_start]
+                + oracle_replacement
+                + materialized[replacement_start + len(replacement) :]
             )
             if _norm_editorial(projected) == _norm_editorial(oracle_text):
                 matching_projections += 1
@@ -8054,6 +8130,33 @@ def build_us_dry_run(
                     section_key=section_key,
                     row_status=USDryRunRowStatus.RESIDUAL,
                     rule_id=US_DRY_RUN_RESIDUAL_ORACLE_BOUNDARY_SPACE_AFTER_SOURCE_PATCH_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif _has_oracle_enacted_date_expansion_after_source_patch(
+            before_text=before_text,
+            materialized=materialized,
+            oracle_text=oracle_text,
+            operations=operations,
+        ):
+            # The typed source patch names an enacted-date phrase; the OLRC
+            # after-edition resolves it to the exact source enactment date.
+            # Preserve the enacted phrase and classify only this oracle-side
+            # projection.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_ORACLE_ENACTED_DATE_EXPANSION_AFTER_SOURCE_PATCH_RULE_ID,
                     disposition=DISPOSITION_ORACLE_SUSPECT,
                     match_text=row_match,
                     replacement=row_replacement,

@@ -87,6 +87,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_PUNCTUATION_AFTER_SOURCE_PATCH_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_BOUNDARY_SPACE_AFTER_SOURCE_PATCH_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_ENACTED_DATE_EXPANSION_AFTER_SOURCE_PATCH_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_PROBABLE_INTENT_SUBSTITUTION_RULE_ID,
     US_DRY_RUN_RESIDUAL_CLAIMED_BUT_ORACLE_UNCHANGED_RULE_ID,
     US_DRY_RUN_RESIDUAL_OLRC_GRAMMAR_CLEANUP_RULE_ID,
@@ -3767,6 +3768,40 @@ def test_real_title50_3519_boundary_space_is_oracle_projection() -> None:
     assert "titleas a participant" in row.materialized_text
     assert "title as a participant" in row.oracle_text
     assert "/us/pl/118/31/dG/tIX/s7901/g/5" in row.op_id
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2022, 2023), 50),
+    reason="canonical USC 2022/2023 Title 50 editions not present in the archive",
+)
+def test_real_title50_3368_enacted_date_is_oracle_projection() -> None:
+    """PL 118-31 §7327(d) resolves an enacted-date phrase in the OLRC text."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=50, before_year=2022, after_year=2023
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=50,
+            before_year=2022,
+            after_year=2023,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["50:3368"]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_ENACTED_DATE_EXPANSION_AFTER_SOURCE_PATCH_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "until the date of the enactment" in row.materialized_text
+    assert "until December 22, 2023" in row.oracle_text
+    assert "/us/pl/118/31/dG/tIII/stA/s7327/d" in row.op_id
 
 
 @pytest.mark.skipif(
@@ -10927,6 +10962,86 @@ def test_source_witnessed_boundary_space_cleanup_is_oracle_projection(
         before_htm=_htm("The title, old phrase remains."),
         after_htm=_htm("The title new phrase remains. Additional oracle text."),
         plaw_blobs={"PL 99-405": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+
+def test_source_witnessed_enacted_date_expansion_is_oracle_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The enacted source names a future enactment date; the OLRC after-edition
+    # resolves that phrase to the exact date carried by OperationSource.enacted.
+    # The source phrase remains the materialized witness.
+    def _htm(body: str) -> bytes:
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body>"
+            '<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 42 -->'
+            '<!-- field-start:head --><h3 class="section-head">&sect;42. Test</h3>'
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f'<p class="statutory-body">{body}</p>'
+            "<!-- field-end:statute --></body></html>"
+        ).encode("utf-8")
+
+    replacement = (
+        "until the date of the enactment of the "
+        "Intelligence Authorization Act for Fiscal Year 2024"
+    )
+    operation = LegalOperation(
+        op_id="PL 99-406#enacted-date",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "42"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="or more frequently as needed", occurrence=0),
+            replacement=replacement,
+        ),
+        source=OperationSource(
+            statute_id="PL 99-406",
+            enacted="2023-12-22",
+            raw_text=(
+                'by striking "or more frequently as needed" and inserting '
+                f'"{replacement}"'
+            ),
+        ),
+    )
+
+    class _Report:
+        enacted = "2023-12-22"
+        instructions = ()
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    report = build_us_dry_run(
+        before_htm=_htm("The list updates or more frequently as needed."),
+        after_htm=_htm("The list updates until December 22, 2023."),
+        plaw_blobs={"PL 99-406": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    row = report.rows[0]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_ENACTED_DATE_EXPANSION_AFTER_SOURCE_PATCH_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert replacement in row.materialized_text
+    assert "December 22, 2023" in row.oracle_text
+
+    # A second oracle difference keeps this source-backed date expansion in the
+    # ordinary replay-bug lane rather than laundering unrelated text.
+    negative = build_us_dry_run(
+        before_htm=_htm("The list updates or more frequently as needed."),
+        after_htm=_htm("The list updates until December 22, 2023. Extra."),
+        plaw_blobs={"PL 99-406": b"<uslm/>"},
         title=99,
         before_year="2023",
         after_year="2024",

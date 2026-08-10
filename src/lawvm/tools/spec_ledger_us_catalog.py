@@ -1030,6 +1030,13 @@ _US_RULE_SPECS: Dict[str, str] = {
         "classifies only this exact one-space oracle projection as oracle_suspect; any "
         "second difference remains lawvm_wrong."
     ),
+    "us_dry_run_residual_oracle_enacted_date_expansion_after_source_patch": (
+        "Contradiction: a source-backed replacement names a future enactment date, "
+        "while the OLRC after-edition renders the exact enacted calendar date. The "
+        "dry-run preserves the source-faithful phrase and classifies only the unique "
+        "typed date expansion as oracle_suspect; any second difference remains "
+        "lawvm_wrong."
+    ),
     "us_dry_run_residual_oracle_probable_intent_substitution": (
         "Contradiction: an OLRC amendments note explicitly records that a source "
         "substitution was executed in multiple structural locations to reflect "

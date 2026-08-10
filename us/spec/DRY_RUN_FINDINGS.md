@@ -434,6 +434,24 @@ Pinned by `test_source_witnessed_boundary_space_cleanup_is_oracle_projection` an
 the real Title 50 §3519 regression
 `test_real_title50_3519_boundary_space_is_oracle_projection`.
 
+## F12 — enacted-date phrase expansion — RESOLVED (oracle projection)
+
+PL 118-31 §7327(d) replaces the source phrase `or more frequently as needed`
+with `until the date of the enactment of the Intelligence Authorization Act for
+Fiscal Year 2024`. Literal source composition preserves that enacted phrase;
+the 2023 Code renders the same boundary as `until December 22, 2023`, the typed
+`OperationSource.enacted` date. The new comparison-only rule
+`us_dry_run_residual_oracle_enacted_date_expansion_after_source_patch` admits the
+shape only when a source-backed `TEXT_PATCH` has the enacted-date phrase, the
+source date formats to exactly one oracle date, and replacing exactly one
+materialized occurrence closes the complete gap. Unparseable/ambiguous dates or
+any second difference remain `lawvm_wrong`; the materialized source phrase is
+never rewritten.
+
+Pinned by `test_source_witnessed_enacted_date_expansion_is_oracle_projection` and
+the real Title 50 §3368 regression
+`test_real_title50_3368_enacted_date_is_oracle_projection`.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
