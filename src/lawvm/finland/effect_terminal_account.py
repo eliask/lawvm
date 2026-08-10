@@ -21,7 +21,6 @@ from lawvm.core.stage_result import Residual
 from lawvm.finland.ops import ResolvedOp
 from lawvm.finland.helpers import (
     canonical_structural_address,
-    canonical_structural_label,
 )
 from lawvm.finland.payload_realization_binding import (
     PayloadRealizationBindingStatus,
@@ -454,10 +453,15 @@ def _audit_target_identity(detail: Mapping[str, object]) -> str:
     if target_norm:
         unit_kind = str(detail.get("target_unit_kind") or "section").strip().lower()
         if unit_kind in {"section", "chapter", "part"}:
-            label = target_norm
-            if unit_kind in {"chapter", "part"}:
-                label = canonical_structural_label(unit_kind, label)
-            return f"{unit_kind}:{label}"
+            # A legacy audit without a typed path may still be joined only
+            # when its scalar target is already at the canonical waist.  Do
+            # not normalize ``chapter:7kap`` here: this helper is downstream
+            # of FI target ownership, and a source-shaped scalar must remain
+            # an unmatched/contradictory audit witness.
+            candidate = LegalAddress(path=((unit_kind, target_norm),))
+            if canonical_structural_address(candidate) != candidate:
+                return "<unbound-target>"
+            return str(candidate)
     return "<unbound-target>"
 
 
@@ -1007,7 +1011,11 @@ def build_fi_sv_effect_terminal_account(
         # Older callers may expose an audit without typed target columns.  A
         # single candidate is still a safe exact join; two or more candidates
         # remain ambiguous rather than falling back to list order.
-        if not matching and len(audit_candidates) == 1:
+        if (
+            not matching
+            and len(audit_candidates) == 1
+            and _audit_target_identity(audit_candidates[0]) != "<unbound-target>"
+        ):
             matching = audit_candidates
         if len(matching) != 1:
             status = (

@@ -433,6 +433,40 @@ def test_fi_sv_effect_terminal_account_rejects_source_shaped_chapter() -> None:
     assert "7kap" not in str(row[0].to_observation())
 
 
+def test_fi_sv_effect_terminal_account_does_not_join_source_shaped_legacy_audit() -> None:
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(
+            LegalOperation(
+                op_id="replace-7",
+                sequence=0,
+                action=StructuralAction.REPLACE,
+                target=LegalAddress(
+                    path=(("chapter", "7"), ("section", "4"))
+                ),
+                payload=IRNode(kind=IRNodeKind.SECTION, label="4"),
+                source=OperationSource(statute_id="2020/4"),
+            ),
+        ),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": "2020/4",
+                "detail": {
+                    "op_id": "replace-7",
+                    "action_type": "replace",
+                    "target_unit_kind": "chapter",
+                    "target_norm": "7kap",
+                    "disposition": "APPLIED",
+                },
+            },
+        ),
+        findings=(),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.BLOCKED_TARGET_BINDING_MISSING
+    assert rows[0].disposition == "MISSING_AUDIT"
+
+
 def test_fi_sv_effect_terminal_account_consumes_typed_relabel_skip_as_noop() -> None:
     rows = build_fi_sv_effect_terminal_account(
         legal_operations=(
