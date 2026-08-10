@@ -76,13 +76,17 @@ class USTitleEffectCandidateReport:
         for row in self.rows:
             if row.report is None:
                 continue
-            for instr in row.report.instructions:
-                if instr.operation is None:
-                    continue
+            # ``report.operations()`` includes every primary and extra member
+            # emitted by a compound/range instruction. Iterating instructions
+            # and reading only ``instr.operation`` silently dropped the rest of
+            # the candidate stream from the title-scoped projection.
+            for operation in row.report.operations():
                 # Only emit candidates whose resolved target is on this title.
-                addr = instr.target_address
-                if addr is not None and addr.path and addr.path[0] == ("title", self.title):
-                    ops.append(instr.operation)
+                if operation.target.path and operation.target.path[0] == (
+                    "title",
+                    self.title,
+                ):
+                    ops.append(operation)
         return tuple(ops)
 
     def findings(self) -> tuple[USAmendatoryFinding, ...]:

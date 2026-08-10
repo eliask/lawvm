@@ -2192,6 +2192,14 @@ class USAmendmentInstruction:
             "target_href": self.target_href,
             "target_address": str(self.target_address) if self.target_address else "",
             "operation": _operation_jsonable(self.operation),
+            # A single source instruction may lower to an atomic group or a
+            # range/list of operations. Keep every member in the projection;
+            # serializing only ``operation`` would make the emitted account
+            # disagree with ``USAmendatoryReport.operations()`` (§1.8).
+            "extra_operations": [
+                _operation_jsonable(operation)
+                for operation in self.extra_operations
+            ],
             "finding": self.finding.to_jsonable() if self.finding else None,
             "parse_witness_rule_id": self.parse_witness.rule_id if self.parse_witness else "",
             "raw_text": self.raw_text,
@@ -2219,6 +2227,7 @@ class USAmendatoryReport:
     def coverage(self) -> dict[str, Any]:
         total = len(self.instructions)
         lowered = sum(1 for i in self.instructions if i.operation is not None)
+        candidate_operations = len(self.operations())
         accepted = unsupported = needs_review = 0
         for i in self.instructions:
             match i.instruction_status:
@@ -2242,7 +2251,7 @@ class USAmendatoryReport:
             "instructions_accepted": accepted,
             "instructions_unsupported": unsupported,
             "instructions_needs_review": needs_review,
-            "candidate_operations": lowered,
+            "candidate_operations": candidate_operations,
             "action_counts": dict(sorted(action_counts.items())),
             "witness_rule_counts": dict(sorted(witness_rule_counts.items())),
             "finding_rule_counts": dict(sorted(finding_rule_counts.items())),

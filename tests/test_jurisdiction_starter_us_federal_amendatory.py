@@ -192,8 +192,16 @@ def _canonical_archive_available() -> bool:
     return (Path(root) / "data" / "us_federal.farchive").exists()
 
 
-from lawvm.us_federal.effect_candidates import scan_title_effect_candidates
-from lawvm.us_federal.sources import open_us_federal_farchive, plaw_locator
+from lawvm.us_federal.effect_candidates import (
+    USLawCandidateRow,
+    USTitleEffectCandidateReport,
+    scan_title_effect_candidates,
+)
+from lawvm.us_federal.sources import (
+    PlawMemberIdentity,
+    open_us_federal_farchive,
+    plaw_locator,
+)
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures" / "us_federal"
 
@@ -2890,6 +2898,47 @@ def test_coverage_counts_are_witness_anchored_not_replay():
     )
     # There are unlowered forms in this multi-target law -> findings exist.
     assert cov["findings_total"] >= 1
+
+
+def test_compound_candidate_accounting_survives_json_and_title_projection():
+    """Every member of a compound candidate remains visible at each waist."""
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t11/s101">Section 101 of title 11, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'subsections (i) through (k) as subsections (j) through (l), respectively.'
+        "</content></section>"
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body))
+    instruction = report.instructions[0]
+
+    # One source instruction owns three typed RENUMBER operations.
+    assert instruction.operation is not None
+    assert len(instruction.extra_operations) == 2
+    assert len(report.operations()) == 3
+    assert report.coverage()["candidate_operations"] == 3
+
+    # The JSON evidence waist must carry the same three operations, not just the
+    # primary member.
+    serialized = report.to_jsonable()
+    serialized_instruction = serialized["instructions"][0]
+    assert serialized_instruction["operation"] is not None
+    assert len(serialized_instruction["extra_operations"]) == 2
+
+    # The title-scoped candidate projection must preserve the extra members too.
+    title_report = USTitleEffectCandidateReport(
+        title="11",
+        rows=(
+            USLawCandidateRow(
+                identity=PlawMemberIdentity(congress=116, number=900, kind="publ"),
+                targets_title=True,
+                report=report,
+            ),
+        ),
+    )
+    assert len(title_report.operations()) == 3
+    assert title_report.coverage()["title_candidate_operations"] == 3
 
 
 # ---------------------------------------------------------------------------
