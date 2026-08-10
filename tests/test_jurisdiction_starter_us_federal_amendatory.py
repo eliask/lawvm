@@ -96,6 +96,7 @@ from lawvm.us_federal.amendatory import (
     RULE_REDESIGNATE_RANGE,
     RULE_REDESIGNATE_RANGE_THOUGH,
     RULE_REDESIGNATE_RANGE_COMMA,
+    RULE_REDESIGNATE_BARE_ADDED_BY,
     RULE_REDESIGNATE_RANGE_CROSS_KIND,
     RULE_REDESIGNATE_RANGE_ROMAN,
     RULE_REDESIGNATE_MIXED_LIST,
@@ -7953,6 +7954,80 @@ def test_redesignate_with_as_added_by_provenance_still_lowers():
     # — it's provenance, not a structural transformation).
     assert instr.finding is None
     assert RULE_REDESIGNATE_ORDINAL_DROPPED not in instr.operation.provenance_tags
+
+
+def test_redesignate_with_bare_added_by_public_law_lineage_is_typed():
+    # PL 114-10 §101(b)(2)(B)(ii)(I) omits the comma before the provenance
+    # phrase: paragraph (7) added by section ... of Public Law ... as paragraph
+    # (8). The bounded source citation is normalized, but its recovery remains
+    # a strict-rejectable witness.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t42/s1395w-4/m">Subsection (m) of section '
+        '1395w–4 of title 42, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="redesignate">redesignating</amendingAction> '
+        'paragraph (7) added by section 10327(a) of Public Law 111–148 as paragraph '
+        '(8);</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.instruction_status == "accepted"
+    assert instr.operation is not None
+    assert instr.operation.action is StructuralAction.RENUMBER
+    assert str(instr.operation.target.leaf_label()) == "7"
+    assert instr.operation.destination is not None
+    assert str(instr.operation.destination.leaf_label()) == "8"
+    assert instr.witness_rule_id == us_amendatory.RULE_REDESIGNATE
+    assert RULE_REDESIGNATE_BARE_ADDED_BY in instr.operation.provenance_tags
+    assert instr.finding is not None
+    assert instr.finding.rule_id == RULE_REDESIGNATE_BARE_ADDED_BY
+
+
+def test_redesignate_bare_added_by_unrecognized_citation_stays_residual():
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t11/s101">Section 101 of title 11, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'paragraph (7) added by section 10327(a) of an Act as paragraph (8);'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_10_bare_added_by_redesignation_lowers():
+    # Canonical witness: PL 114-10 §101(b)(2)(B)(ii)(I), 42 U.S.C.
+    # §1395w-4(m)(7) -> (8).
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 10)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(blob, proof_title="42")
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s101/b/2/B/ii/I")
+    )
+    assert instr.instruction_status == "accepted"
+    assert instr.operation is not None
+    assert instr.witness_rule_id == us_amendatory.RULE_REDESIGNATE
+    assert RULE_REDESIGNATE_BARE_ADDED_BY in instr.operation.provenance_tags
+    assert instr.finding is not None
+    assert instr.finding.rule_id == RULE_REDESIGNATE_BARE_ADDED_BY
+    assert str(instr.operation.target) == "title:42/section:1395w–4/subsection:m/paragraph:7"
+    assert instr.operation.destination is not None
+    assert str(instr.operation.destination) == "title:42/section:1395w–4/subsection:m/paragraph:8"
 
 
 def test_redesignate_pairs_with_in_order_filler_lowers_normally():
