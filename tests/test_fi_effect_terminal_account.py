@@ -658,6 +658,56 @@ def test_fi_sv_effect_terminal_account_reconciles_unique_unscoped_source_contain
     assert rows[0].payload_binding_ref == "bare-section-46"
 
 
+def test_fi_sv_effect_terminal_account_prefers_unscoped_leaf_over_ancestor() -> None:
+    """A unique source leaf must not be shadowed by its chapter container."""
+
+    operation = LegalOperation(
+        op_id="insert-23a",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("chapter", "4"), ("section", "23a"))),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="23a"),
+        source=OperationSource(statute_id="2005/275"),
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(operation,),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": "2005/275",
+                "detail": {
+                    "op_id": "insert-23a",
+                    "action_type": "insert",
+                    "target_unit_kind": "section",
+                    "target_norm": "23a",
+                    "target_chapter": "4",
+                    "disposition": "APPLIED",
+                },
+            },
+        ),
+        findings=(
+            _payload_binding_finding(
+                source_statute="2005/275",
+                target_path=(("chapter", "4"),),
+                binding_ref="chapter-4",
+            ),
+            _payload_binding_finding(
+                source_statute="2005/275",
+                target_path=(("section", "23a"),),
+                payload_source_path=(("section", "23a"),),
+                binding_ref="section-23a",
+            ),
+        ),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
+    assert rows[0].payload_binding_ref == "section-23a"
+    assert (
+        rows[0].payload_binding_join_mode
+        is PayloadBindingJoinMode.UNSCOPED_SOURCE_CONTAINER
+    )
+
+
 def test_fi_sv_effect_terminal_account_reconciles_typed_unique_scope_rewrite() -> None:
     """A proved FI chapter rewrite may join its source-body chapter alias."""
 

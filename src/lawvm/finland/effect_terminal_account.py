@@ -474,6 +474,25 @@ def _payload_binding_evidence(
             binding_ref="",
             join_mode=PayloadBindingJoinMode.AMBIGUOUS,
         )
+    unscoped = [
+        evidence
+        for _address, evidence in candidates
+        if evidence.join_mode is PayloadBindingJoinMode.UNSCOPED_SOURCE_CONTAINER
+    ]
+    if len(unscoped) == 1:
+        # A unique unscoped leaf is a more specific source subject than a
+        # generic chapter/container binding.  This is the same exact-subject
+        # precedence used above, expressed for the source body's suffix
+        # coordinate; duplicate unscoped leaves remain ambiguous.
+        return unscoped[0]
+    if len(unscoped) > 1:
+        return _PayloadBindingEvidence(
+            status=PayloadRealizationBindingStatus.AMBIGUOUS,
+            relation=PayloadRealizationRelation.AMBIGUOUS,
+            source_address=None,
+            binding_ref="",
+            join_mode=PayloadBindingJoinMode.AMBIGUOUS,
+        )
     prefix = [evidence for _address, evidence in candidates]
     if len(prefix) == 1:
         return prefix[0]
