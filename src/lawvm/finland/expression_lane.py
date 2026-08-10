@@ -453,6 +453,16 @@ class FinlandExpressionLane:
     operation_language: FinlandExpressionLanguage
     payload_language: FinlandExpressionLanguage
     rule_id: str = FI_JOHTO_PAYLOAD_BODY_RULE_ID
+    # A missing payload expression normally blocks the paired replay: using
+    # another language would be an invisible semantic fallback.  The viewer
+    # corpus exporter may opt into a conservative gap mode where that one
+    # amendment is recorded as a source residual and later available
+    # amendments continue to replay.  The base statute remains strict.
+    allow_missing_payload_source: bool = False
+
+    def __post_init__(self) -> None:
+        if type(self.allow_missing_payload_source) is not bool:
+            raise TypeError("allow_missing_payload_source must be bool")
 
     @classmethod
     def fi_johtolause_sv_body(cls) -> "FinlandExpressionLane":
@@ -467,6 +477,7 @@ class FinlandExpressionLane:
         cls,
         *,
         payload_language: FinlandExpressionLanguage,
+        allow_missing_payload_source: bool = False,
     ) -> "FinlandExpressionLane":
         """Pair FI operations with one exact Finlex payload expression.
 
@@ -487,6 +498,7 @@ class FinlandExpressionLane:
             operation_language=FinlandExpressionLanguage.FI,
             payload_language=payload_language,
             rule_id=FI_JOHTO_PAYLOAD_BODY_RULE_ID,
+            allow_missing_payload_source=allow_missing_payload_source,
         )
 
     def expression_ref(
