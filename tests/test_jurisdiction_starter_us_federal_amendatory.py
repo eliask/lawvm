@@ -58,6 +58,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_NODE_AFTER,
     RULE_INSERT_NODE_EXPLICIT_SUBUNIT_SCOPE,
     RULE_INSERT_NODE_BEFORE,
+    RULE_INSERT_REDESIGNATE_COMPOUND,
     RULE_INSERT_AFTER_TABLE_OF_SECTIONS,
     RULE_INSERT_NESTED_SECTION_AFTER_HOST,
     RULE_INSERT_PUNCT_WORD_ANCHOR,
@@ -5465,6 +5466,75 @@ def test_compound_redesignate_and_inserting_lowers_redesignate_prefix_only():
     assert instr.finding.rule_id == RULE_REDESIGNATE_COMPOUND_HELD_OUT
 
 
+def test_insert_first_redesignate_compound_lowers_atomic_insert_and_renumbers():
+    # Real-corpus shape: insert a new subsection after (d), then redesignate
+    # (f)/(g) to (g)/(h) inside a parenthetical chapeau.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t42/s16396">Section 16396 of title 42, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="insert">inserting</amendingAction> after subsection '
+        '(d) the following (and <amendingAction type="redesignate">redesignating</amendingAction> '
+        'subsections (f) and (g) as subsections (g) and (h), respectively):'
+        '<quotedContent><subsection><num value="e">(e) Coordination.</num>'
+        '<content>Text.</content></subsection></quotedContent>.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.action == "redesignate"
+    assert instr.witness_rule_id == RULE_INSERT_REDESIGNATE_COMPOUND
+    assert instr.finding is not None
+    assert instr.finding.rule_id == RULE_INSERT_REDESIGNATE_COMPOUND
+    insert = instr.operation
+    assert insert is not None
+    renumber_high, renumber_low = instr.extra_operations
+    ops = (insert, renumber_high, renumber_low)
+    assert len(ops) == 3
+    assert insert.action is StructuralAction.INSERT
+    assert insert.witness_rule_id == RULE_INSERT_NODE_AFTER
+    assert insert.anchor == LegalAddress(
+        path=(("title", "42"), ("section", "16396"), ("subsection", "d"))
+    )
+    assert insert.target == LegalAddress(
+        path=(("title", "42"), ("section", "16396"), ("subsection", "e"))
+    )
+    assert renumber_high.target == LegalAddress(
+        path=(("title", "42"), ("section", "16396"), ("subsection", "g"))
+    )
+    assert renumber_high.destination == LegalAddress(
+        path=(("title", "42"), ("section", "16396"), ("subsection", "h"))
+    )
+    assert renumber_low.target == LegalAddress(
+        path=(("title", "42"), ("section", "16396"), ("subsection", "f"))
+    )
+    assert renumber_low.destination == LegalAddress(
+        path=(("title", "42"), ("section", "16396"), ("subsection", "g"))
+    )
+    assert all(
+        RULE_INSERT_REDESIGNATE_COMPOUND in op.provenance_tags
+        for op in ops
+    )
+    assert len({op.group_id for op in ops}) == 1
+
+
+def test_insert_first_redesignate_compound_rejects_occupied_payload_label():
+    # The payload cannot reuse the anchor label; without that identity proof the
+    # whole compound remains residual rather than overwriting an occupied node.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t42/s16396">Section 16396 of title 42, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="insert">inserting</amendingAction> after subsection '
+        '(d) the following (and <amendingAction type="redesignate">redesignating</amendingAction> '
+        'subsections (f) and (g) as subsections (g) and (h), respectively):'
+        '<quotedContent><subsection><num value="d">(d) Wrong label.</num>'
+        '<content>Text.</content></subsection></quotedContent>.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
+
+
 def test_compound_redesignate_reinserts_vacated_subsection_as_atomic_pair():
     # A vacated source label can be immediately reinserted as a new sibling.
     # The source-owned compound lowers to one RENUMBER plus one INSERT; generic
@@ -6599,6 +6669,52 @@ def test_real_pl116_260_comma_before_as_redesignation_lowers():
         ("title:20/section:1091/subsection:s", "title:20/section:1091/subsection:q"),
         ("title:20/section:1091/subsection:t", "title:20/section:1091/subsection:r"),
     ]
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_260_insert_first_redesignate_compound_lowers():
+    # Real residual witness: PL 116-260 §9004 inserts subsection (e) after
+    # 42 U.S.C. §16396(d) and redesignates (f)/(g) to (g)/(h) in one chapeau.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 260)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-260",
+        enacted="2020-12-27",
+        proof_title="42",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if str(item.target_address) == "title:42/section:16396"
+        and item.action == "redesignate"
+    )
+    assert instr.witness_rule_id == RULE_INSERT_REDESIGNATE_COMPOUND
+    assert instr.finding is not None
+    assert instr.finding.rule_id == RULE_INSERT_REDESIGNATE_COMPOUND
+    insert = instr.operation
+    assert insert is not None
+    ops = (insert, *instr.extra_operations)
+    assert len(ops) == 3
+    assert str(ops[0].target) == "title:42/section:16396/subsection:e"
+    assert str(ops[0].anchor) == "title:42/section:16396/subsection:d"
+    assert str(ops[1].target) == "title:42/section:16396/subsection:g"
+    assert str(ops[1].destination) == "title:42/section:16396/subsection:h"
+    assert str(ops[2].target) == "title:42/section:16396/subsection:f"
+    assert str(ops[2].destination) == "title:42/section:16396/subsection:g"
+    assert all(
+        RULE_INSERT_REDESIGNATE_COMPOUND in op.provenance_tags
+        for op in ops
+    )
 
 
 def test_real_pl116_283_excerpt_lowers_singular_redesignation_with_lineage_marker():

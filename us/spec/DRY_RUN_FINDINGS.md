@@ -550,6 +550,23 @@ Pinned by the synthetic comma-before-as regression and the archive-gated
 PL 116-260 witness. A nearby malformed or unequal list still fails the existing
 typed cardinality checks; punctuation alone never authorizes a new target.
 
+## F19 — insert-first sibling redesignation compound — RESOLVED (lowering)
+
+PL 116-260 §9004 amends 42 U.S.C. §16396 by inserting subsection "(e)" after
+subsection "(d)" and, in the same parenthetical chapeau, redesignating
+subsections "(f)" and "(g)" as "(g)" and "(h)". The ordinary redesignation
+recognizers could not see through the parenthetical after the insert anchor and
+left the whole instruction as an unrecognized redesignation. A bounded
+parenthetical scanner now delegates the sibling list to the existing typed
+pair parser, proves the typed payload label "(e)" and anchor "(d)" share the
+section target, and emits one atomic group: an anchored INSERT followed by
+high-end-first RENUMBER operations. The source-shape recovery remains a
+strict-rejectable finding under us_amend_insert_redesignate_compound; occupied
+payload labels and mismatched parents remain residual.
+
+Pinned by synthetic positive/negative production-path tests and the
+archive-gated PL 116-260 witness.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

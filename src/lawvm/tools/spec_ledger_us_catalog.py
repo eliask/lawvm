@@ -261,6 +261,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "redesignation prefix while retaining the secondary insert as a named "
         "residual rather than silently dropping or fusing the two actions."
     ),
+    "us_amend_insert_redesignate_compound": (
+        "An insert-first compound with a bounded sibling redesignation "
+        "parenthetical emits one typed INSERT plus high-end-first RENUMBER "
+        "members after the payload, anchor, and shared-parent proofs agree."
+    ),
     "us_amend_target_title_from_plaw_metadata": (
         "A bare 'Section N(...)' amendatory target whose title was supplied by the "
         "Public Law's own short-title preamble (the dc:title metadata) because the "
@@ -1431,6 +1436,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_punct_after_quoted": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_structural_unit_list": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_insert_compound": US_CONFIDENCE_HEURISTIC,
+    "us_amend_insert_redesignate_compound": US_CONFIDENCE_HEURISTIC,
     "us_amend_text_replace_explicit_occurrence": US_CONFIDENCE_HEURISTIC,
     "us_amend_relative_plural_section_target": US_CONFIDENCE_HEURISTIC,
     "us_amend_target_title_from_plaw_metadata": US_CONFIDENCE_HEURISTIC,

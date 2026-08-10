@@ -227,6 +227,11 @@ RULE_REDESIGNATE_COMPOUND_HELD_OUT = "us_amend_redesignate_compound_held_out"
 # recognizer emits the RENUMBER and INSERT as one typed atomic group; generic
 # compound redesignate forms remain on the held-out lane above.
 RULE_REDESIGNATE_INSERT_COMPOUND = "us_amend_redesignate_insert_compound"
+# A source-owned insert-first compound: insert a new structural child, then
+# redesignate named sibling children inside the same parenthetical chapeau.
+# The two lanes are emitted as one atomic operation group only after both the
+# typed payload/anchor and the typed redesignation list prove the same parent.
+RULE_INSERT_REDESIGNATE_COMPOUND = "us_amend_insert_redesignate_compound"
 # 'redesignating clauses (i) through (iv) as clauses (ii) through (v)' — a
 # contiguous range whose endpoints are roman-numeral labels. Mapping a roman
 # range to its member-by-member relabel requires enumerating the roman numerals
@@ -5408,6 +5413,14 @@ _REDESIGNATE_INSERT_COMPOUND_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.redesignate_insert_compound",
 )
+# An insert-first compound has the redesignation in a bounded parenthetical
+# immediately after the typed "the following" anchor. This prefilter only locates
+# the parenthetical; balanced scanning plus _redesignate_pairs owns the operands.
+_INSERT_REDESIGNATE_PARENT_RE = compile_classifier_regex(
+    r"\(\s*and\s+redesignating\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.insert_redesignate_parenthetical",
+)
 # "redesignating section 311 as section 312" (and the plural pairs form
 # ``redesignating sections 624 (...), 625 (...), and 626 (...) as sections 625,
 # 626, and 627, respectively``) — section labels are BARE numerals, never
@@ -7360,6 +7373,90 @@ def _redesignate_insert_compound(
         where=(match.group("where") or "after").lower(),
         anchor_kind=anchor_kind,
         anchor_label=anchor_label,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _InsertRedesignateCompound:
+    """Typed proof for an insert followed by a sibling redesignation list."""
+
+    pairs: tuple[tuple[LegalAddress, LegalAddress], ...]
+    anchor: LegalAddress
+    target: LegalAddress
+    where: str
+
+
+def _insert_redesignate_compound(
+    raw_text: str,
+    *,
+    payload_node: IRNode | None,
+    address: LegalAddress,
+) -> _InsertRedesignateCompound | None:
+    """Admit the witnessed insert-first compound only after both lanes agree.
+
+    The source shape is "inserting after subsection (d) the following (and
+    redesignating subsections (f) and (g) as subsections (g) and (h),
+    respectively): <payload>". A balanced scan isolates the parenthetical;
+    the canonical pair-list parser owns the redesignation operands, while the
+    existing node-insert recognizer owns the anchor and payload placement.
+    """
+    if payload_node is None or not payload_node.text:
+        return None
+    node_match = _INSERT_NODE_AFTER_RE.search(raw_text)
+    if node_match is None:
+        return None
+    marker = _INSERT_REDESIGNATE_PARENT_RE.search(raw_text, node_match.end())
+    if marker is None or raw_text[node_match.end() : marker.start()].strip():
+        return None
+
+    depth = 0
+    close: int | None = None
+    scan_end = min(len(raw_text), marker.start() + 1200)
+    for index in range(marker.start(), scan_end):
+        char = raw_text[index]
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                close = index
+                break
+            if depth < 0:
+                return None
+    if close is None:
+        return None
+    parenthetical = raw_text[marker.start() + 1 : close].strip()
+    if not parenthetical.casefold().startswith("and redesignating "):
+        return None
+    redesignate_text = parenthetical[len("and ") :]
+    pairs = _redesignate_pairs(redesignate_text, address)
+    if pairs is None:
+        return None
+
+    anchor_kind = (node_match.group("kind") or "").lower()
+    anchor_label = node_match.group("label_p") or node_match.group("label_s") or ""
+    if anchor_kind not in _USC_LEVELS or not address.path:
+        return None
+    anchor = LegalAddress(path=(*address.path, (anchor_kind, anchor_label)))
+    payload_label = _leading_payload_label(payload_node.text)
+    if (
+        payload_label is None
+        or payload_label.casefold() == anchor_label.casefold()
+        or any(
+            source.path[:-1] != address.path
+            or destination.path[:-1] != address.path
+            or source.path[-1][0] != anchor_kind
+            or destination.path[-1][0] != anchor_kind
+            for source, destination in pairs
+        )
+    ):
+        return None
+    target = LegalAddress(path=(*address.path, (anchor_kind, payload_label)))
+    return _InsertRedesignateCompound(
+        pairs=pairs,
+        anchor=anchor,
+        target=target,
+        where=(node_match.group("where") or "after").lower(),
     )
 
 
@@ -10048,6 +10145,11 @@ def _lower_instruction(
             payload_node=payload_node,
             address=address,
         )
+        insert_redesignate_compound = _insert_redesignate_compound(
+            raw_text,
+            payload_node=payload_node,
+            address=address,
+        )
         nested_compound_pairs = _redesignate_nested_compound(
             raw_text,
             address,
@@ -10199,7 +10301,49 @@ def _lower_instruction(
                     elif descriptor_pair_list is not None:
                         pair_list = descriptor_pair_list
                         descriptor_used = True
-        if nested_compound_pairs is not None:
+        if insert_redesignate_compound is not None:
+            # The source first inserts a new child and then carries a bounded
+            # parenthetical sibling redesignation. Admit both typed lanes only
+            # after the helper proved their shared parent and payload label.
+            insert_rule = (
+                RULE_INSERT_NODE_BEFORE
+                if insert_redesignate_compound.where == "before"
+                else RULE_INSERT_NODE_AFTER
+            )
+            op = _make_op(
+                StructuralAction.INSERT,
+                rule_id=insert_rule,
+                payload=payload_node,
+                anchor=insert_redesignate_compound.anchor,
+                target=insert_redesignate_compound.target,
+                extra_provenance_tags=(
+                    RULE_INSERT_NODE_EXPLICIT_SUBUNIT_SCOPE,
+                    RULE_INSERT_REDESIGNATE_COMPOUND,
+                ),
+            )
+            # A contiguous sibling shift must be applied from the high end so
+            # an intermediate destination cannot shadow its still-live source.
+            for idx, (from_addr, to_addr) in enumerate(
+                reversed(insert_redesignate_compound.pairs)
+            ):
+                extra_ops.append(
+                    _make_op(
+                        StructuralAction.RENUMBER,
+                        rule_id=RULE_REDESIGNATE_PAIRS,
+                        operation_id=f"{instruction_id}#ir{idx}",
+                        target=from_addr,
+                        destination=to_addr,
+                        extra_provenance_tags=(RULE_INSERT_REDESIGNATE_COMPOUND,),
+                    )
+                )
+            witness_rule_id = RULE_INSERT_REDESIGNATE_COMPOUND
+            finding = _finding(
+                RULE_INSERT_REDESIGNATE_COMPOUND,
+                "insert-first compound was split into a typed INSERT and "
+                "sibling RENUMBER group; strict consumers may reject the "
+                "source-shape recovery",
+            )
+        elif nested_compound_pairs is not None:
             # The first RENUMBER establishes the destination parent; the
             # remaining child RENUMBERs intentionally target that new parent so
             # replay can project the nested chain in source order.
@@ -10548,6 +10692,8 @@ def _lower_instruction(
                 extra_prov.append(RULE_REDESIGNATE_COMPOUND_HELD_OUT)
             if compound_insert is not None:
                 extra_prov.append(RULE_REDESIGNATE_INSERT_COMPOUND)
+            if insert_redesignate_compound is not None:
+                extra_prov.append(RULE_INSERT_REDESIGNATE_COMPOUND)
             if extra_prov:
                 # Re-issue the op(s) with the additional provenance tags so the
                 # strip trail is preserved on every lowered operation (§0).
