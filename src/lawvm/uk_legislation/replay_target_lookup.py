@@ -294,6 +294,41 @@ def _uk_node_in_target_root(
     return False
 
 
+def uk_schedule_p1group_wrapper_path_matches_target(
+    path: TreePath,
+    target: LegalAddress,
+) -> bool:
+    """Prove one direct anonymous schedule ``p1group`` carrier prefix.
+
+    Some enacted schedules store a source-named paragraph below exactly one
+    unlabeled ``p1group`` (``schedule -> p1group -> paragraph``), while the
+    typed source address omits that presentation wrapper.  This helper only
+    recognizes the path already selected by replay's typed resolver: the
+    wrapper must be the direct child of the schedule root, its next child must
+    be a paragraph, and the wrapper-stripped physical path must be a prefix of
+    the source target.  It never searches, ordinal-selects, or widens a target.
+    """
+
+    if not isinstance(target, LegalAddress) or len(path) < 3 or not target.path:
+        return False
+    if str(path[0][0]).casefold() != "schedule":
+        return False
+    if str(path[1][0]).casefold() != "p1group" or str(path[1][1]).strip():
+        return False
+    if str(path[2][0]).casefold() != "paragraph":
+        return False
+    logical_physical_prefix = (
+        (str(target.path[0][0]), str(target.path[0][1])),
+        tuple((str(kind), str(label)) for kind, label in path[2:]),
+    )
+    flattened_prefix = (logical_physical_prefix[0], *logical_physical_prefix[1])
+    target_prefix = tuple(
+        (str(kind), str(label))
+        for kind, label in target.path[: len(flattened_prefix)]
+    )
+    return flattened_prefix == target_prefix
+
+
 def _uk_statute_metadata_shape_error(statute: IRStatute) -> tuple[str, str] | None:
     """Return a present UK statute metadata field with an invalid shape."""
 

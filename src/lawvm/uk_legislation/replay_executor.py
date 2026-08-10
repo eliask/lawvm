@@ -90,6 +90,7 @@ from lawvm.uk_legislation.replay_target_lookup import (
     _uk_target_address_shape_error,
     _uk_statute_metadata_shape_error,
     _target_resolution_address_for_node,
+    uk_schedule_p1group_wrapper_path_matches_target,
 )
 from lawvm.uk_legislation.replay_text_action_apply import UKReplayTextActionApplyMixin
 from lawvm.uk_legislation.replay_text_apply import UKReplayTextApplyMixin
@@ -805,9 +806,10 @@ class UKReplayExecutor(
         physical_path = self._tree_path_for_mutable_node(node)
         if physical_path is None:
             return
-        # This increment owns transparent top-level Part wrappers in the body
-        # and the corresponding Schedule/Part wrappers in the supplements forest.
-        # The resolver has already selected the exact leaf in the operation's
+        # This lane owns transparent top-level Part wrappers in the body, the
+        # corresponding Schedule/Part wrappers in the supplements forest, and
+        # one direct anonymous Schedule/p1group/paragraph carrier.  The
+        # resolver has already selected the exact leaf in the operation's
         # compartment; declaring that physical prefix is therefore a narrow
         # recovery allowance, not a path search or a permission to cross roots.
         # Other wrapper/facet shapes remain conservative until they have their
@@ -818,7 +820,18 @@ class UKReplayExecutor(
             and len(physical_path) > 1
             and str(physical_path[1][0]).casefold() == "part"
         )
-        if physical_root_kind != "part" and not schedule_part_wrapper:
+        schedule_p1group_wrapper = (
+            physical_root_kind == "schedule"
+            and uk_schedule_p1group_wrapper_path_matches_target(
+                physical_path,
+                op.target,
+            )
+        )
+        if (
+            physical_root_kind != "part"
+            and not schedule_part_wrapper
+            and not schedule_p1group_wrapper
+        ):
             return
         nominal_path = tuple(
             (str(kind), str(label)) for kind, label in op.target.path
@@ -878,7 +891,11 @@ class UKReplayExecutor(
                 op.target,
                 family="target_resolution_recovery",
                 recovery_target=recovery_target,
-                source_shape="explicit_target_physical_wrapper",
+                source_shape=(
+                    "explicit_target_schedule_p1group_wrapper"
+                    if schedule_p1group_wrapper
+                    else "explicit_target_physical_wrapper"
+                ),
                 physical_target_path="/".join(
                     f"{kind}:{label}" for kind, label in physical_path
                 ),
@@ -913,10 +930,19 @@ class UKReplayExecutor(
             and str(target.path[-2][0]).casefold() == "schedule"
             and uk_match_kind_label(parent, "schedule", str(target.path[-2][1]))
         )
+        target_parent = target.parent()
+        schedule_p1group_parent = (
+            target_parent is not None
+            and uk_schedule_p1group_wrapper_path_matches_target(
+                physical_path,
+                target_parent,
+            )
+        )
         if (
             physical_root_kind != "part"
             and not schedule_part_wrapper
             and not schedule_root_parent
+            and not schedule_p1group_parent
         ):
             return
         nominal_parent = tuple(
@@ -950,7 +976,11 @@ class UKReplayExecutor(
                 target,
                 family="target_resolution_recovery",
                 recovery_target=recovery_target,
-                source_shape="explicit_insert_parent_physical_wrapper",
+                source_shape=(
+                    "explicit_insert_parent_schedule_p1group_wrapper"
+                    if schedule_p1group_parent
+                    else "explicit_insert_parent_physical_wrapper"
+                ),
                 physical_target_path="/".join(
                     f"{kind}:{label}" for kind, label in physical_path
                 ),

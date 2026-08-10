@@ -40,6 +40,7 @@ from lawvm.uk_legislation.replay_target_diagnostics import (
 )
 from lawvm.uk_legislation.replay_target_lookup import (
     UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+    uk_schedule_p1group_wrapper_path_matches_target,
 )
 from lawvm.uk_legislation.target_anchors import uk_match_kind_label
 from lawvm.uk_legislation.replay_target_gaps import (
@@ -676,6 +677,7 @@ class UKReplayTextActionApplyMixin:
                 if heading_carrier is not None
                 else None
             )
+            target_carrier_path = self._cached_node_tree_path(node)
             if target.special is FacetKind.HEADING and heading_carrier is None:
                 _append_uk_replay_adjudication(
                     self.adjudications_out,
@@ -1480,6 +1482,44 @@ class UKReplayTextActionApplyMixin:
                         )
                         break
             if applied:
+                if (
+                    target.special is None
+                    and target_carrier_path is not None
+                    and uk_schedule_p1group_wrapper_path_matches_target(
+                        target_carrier_path,
+                        target,
+                    )
+                    and target_carrier_path
+                    != tuple((str(kind), str(label)) for kind, label in target.path)
+                    and self._declare_uk_recovery_path(
+                        target_carrier_path,
+                        rule_id=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                        address=target,
+                    )
+                ):
+                    _append_uk_replay_adjudication(
+                        self.adjudications_out,
+                        kind=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                        message=(
+                            "UK replay bound a source-named target below a direct "
+                            "anonymous schedule p1group to its exact enacted "
+                            "paragraph carrier before the mutation-boundary audit."
+                        ),
+                        op=op,
+                        detail=uk_replay_recovery_action_target_detail(
+                            op,
+                            target,
+                            family="target_resolution_recovery",
+                            recovery_target=str(target),
+                            source_shape="explicit_target_schedule_p1group_wrapper",
+                            physical_target_path="/".join(
+                                f"{kind}:{label}" for kind, label in target_carrier_path
+                            ),
+                            declared_boundary_path="/".join(
+                                f"{kind}:{label}" for kind, label in target_carrier_path
+                            ),
+                        ),
+                    )
                 if (
                     target.special is FacetKind.HEADING
                     and heading_carrier_path is not None

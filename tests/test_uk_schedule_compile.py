@@ -77581,7 +77581,12 @@ def test_executor_prefers_exact_schedule_eid_over_ordinal_p1group_fallback() -> 
     ordinal_fallback = executor.statute.supplements[0].children[1].children[0].children[0]
     assert correct.text == "within 6 12 months"
     assert ordinal_fallback.text == "wrong ordinal fallback target"
-    assert [adjudication.kind for adjudication in adjudications] == []
+    assert [adjudication.kind for adjudication in adjudications] == [
+        "uk_replay_target_physical_path_bound"
+    ]
+    assert adjudications[0].detail["source_shape"] == (
+        "explicit_target_schedule_p1group_wrapper"
+    )
 
 
 def test_executor_matches_compound_subsection_item_carrier_against_2b_then_paragraph_d() -> None:
