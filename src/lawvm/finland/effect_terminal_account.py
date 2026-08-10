@@ -734,10 +734,14 @@ def _status_for_audit(
         )
     if disposition == "APPLIED":
         if action in _PAYLOAD_ACTIONS and payload_present:
-            if (
-                payload_binding is not None
-                and payload_binding.status is not PayloadRealizationBindingStatus.PROVED
-            ):
+            if payload_binding is None:
+                return (
+                    FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_AMBIGUOUS,
+                    "apply landed a payload-bearing operation without a typed "
+                    "payload-realization binding witness",
+                    "ambiguous",
+                )
+            if payload_binding.status is not PayloadRealizationBindingStatus.PROVED:
                 return _binding_terminal_status(payload_binding)
             return (
                 FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD,
@@ -766,6 +770,13 @@ def _status_for_audit(
             return (
                 FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_AMBIGUOUS,
                 "typed findings mark the Swedish payload binding ambiguous",
+                "ambiguous",
+            )
+        if action in _PAYLOAD_ACTIONS and payload_present and payload_binding is None:
+            return (
+                FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_AMBIGUOUS,
+                "apply failed for a payload-bearing operation without a typed "
+                "payload-realization binding witness",
                 "ambiguous",
             )
         if action in _PAYLOAD_ACTIONS and not payload_present:

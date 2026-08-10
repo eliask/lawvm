@@ -45,6 +45,32 @@ def _audit(op_id: str, action: str, disposition: str) -> dict[str, object]:
     }
 
 
+def _payload_binding_finding(
+    *,
+    source_statute: str = "2020/1",
+    target_path: tuple[tuple[str, str], ...] = (("section", "1"),),
+    binding_status: str = "PROVED",
+    relation: str = "IDENTICAL_ADDRESS",
+    payload_source_path: tuple[tuple[str, str], ...] | None = None,
+    binding_ref: str = "binding-1",
+) -> Finding:
+    source_path = payload_source_path or target_path
+    return Finding(
+        kind="SOURCE.EXPRESSION_PAYLOAD_BINDING",
+        role=OBSERVATION_ROLE,
+        stage="process_muutoslaki",
+        source_statute=source_statute,
+        blocking=False,
+        detail={
+            "legal_target_path": target_path,
+            "binding_status": binding_status,
+            "relation": relation,
+            "payload_source_address_path": source_path,
+            "binding_ref": binding_ref,
+        },
+    )
+
+
 def test_fi_sv_effect_terminal_account_distinguishes_payload_free_repeal() -> None:
     rows = build_fi_sv_effect_terminal_account(
         legal_operations=(
@@ -55,7 +81,7 @@ def test_fi_sv_effect_terminal_account_distinguishes_payload_free_repeal() -> No
             _audit("replace-1", "replace", "APPLIED"),
             _audit("repeal-1", "repeal", "APPLIED"),
         ),
-        findings=(),
+        findings=(_payload_binding_finding(),),
     )
 
     assert [row.status for row in rows] == [
@@ -150,7 +176,9 @@ def test_scope_missing_witness_does_not_masquerade_as_missing_sv_source() -> Non
         findings=(finding,),
     )
 
-    assert rows[0].status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
+    assert rows[0].status is FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_AMBIGUOUS
+    assert "binding witness" in rows[0].reason
+    assert rows[0].status is not FiSvEffectTerminalStatus.BLOCKED_SV_SOURCE_MISSING
 
 
 def test_fi_sv_effect_terminal_account_does_not_collapse_duplicate_occurrences() -> None:
@@ -222,7 +250,24 @@ def test_fi_sv_effect_terminal_account_joins_multi_target_same_op_by_typed_path(
     rows = build_fi_sv_effect_terminal_account(
         legal_operations=operations,
         observations=observations,
-        findings=(),
+        findings=(
+            _payload_binding_finding(
+                target_path=(
+                    ("section", "1"),
+                    ("subsection", "1"),
+                    ("item", "9"),
+                ),
+                binding_ref="binding-9",
+            ),
+            _payload_binding_finding(
+                target_path=(
+                    ("section", "1"),
+                    ("subsection", "1"),
+                    ("item", "17"),
+                ),
+                binding_ref="binding-17",
+            ),
+        ),
     )
 
     assert [row.status for row in rows] == [
@@ -350,7 +395,13 @@ def test_fi_sv_effect_terminal_account_uses_typed_lo_payload_for_recovery() -> N
                 },
             },
         ),
-        findings=(),
+        findings=(
+            _payload_binding_finding(
+                source_statute="2020/3",
+                target_path=(("chapter", "3"), ("section", "7")),
+                binding_ref="binding-chapter-3-section-7",
+            ),
+        ),
     )
 
     assert rows[0].status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
