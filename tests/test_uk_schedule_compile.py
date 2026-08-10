@@ -19757,6 +19757,90 @@ def test_real_2020_17_definition_child_repeal_lowers_connector_and_child() -> No
             evict_source_root_caches(selection.source_context.root)
 
 
+@pytest.mark.skipif(
+    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    reason="UK farchive is not available",
+)
+def test_real_2020_17_definition_child_at_end_insert_replays_named_child() -> None:
+    """Witness the production Sentencing Act 2026 paragraph-(a) row."""
+    from farchive import Farchive
+    from lawvm.uk_legislation.enacted_base_loader import load_enacted_base
+    from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
+    from lawvm.uk_legislation.source_context import evict_source_root_caches
+
+    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    effect_id = "key-c63f65eb68978f42ae6c5918bf07dfce"
+    with Farchive(str(db_path), readonly=True) as archive:
+        effects = {
+            effect.effect_id: effect
+            for effect in load_effects_for_statute_from_archive("ukpga/2020/17", archive)
+        }
+        effect = effects[effect_id]
+        selection = select_source_for_effect(
+            effect=effect,
+            archive=archive,
+            applicability_mode="effective_date_plus_feed_applied",
+            extraction_cache={},
+            enacted_extraction_cache={},
+            effect_diagnostics_out=[],
+        )
+        try:
+            lowering_records: list[dict[str, object]] = []
+            ops = compile_effect_to_ir_ops(
+                effect,
+                selection.extracted_el,
+                source_root=selection.source_context.root,
+                lowering_rejections_out=lowering_records,
+                allow_payload_identity_synthesis=False,
+            )
+            assert len(ops) == 1
+            assert ops[0].target.path == (("section", "46"),)
+            assert ops[0].text_patch is not None
+            assert ops[0].text_patch.selector.match_text == (
+                "TEXT_IN_DEFINITION_CHILD_PARAGRAPH_relevant failure"
+                f"{US}a{US}AT_END"
+            )
+            assert not [row for row in lowering_records if row.get("blocking")]
+
+            enacted_url = (
+                "https://www.legislation.gov.uk/ukpga/2020/17/enacted/data.xml"
+            )
+            enacted_bytes = archive.get(enacted_url)
+            assert enacted_bytes is not None
+            base = load_enacted_base(
+                "ukpga/2020/17",
+                enacted_bytes,
+                archive,
+                source_path=enacted_url,
+            ).base_ir
+            adjudications: list[CompileAdjudication] = []
+            executor = UKReplayExecutor(base, adjudications_out=adjudications)
+            executor.apply_op(ops[0])
+
+            stack = [executor.statute.body]
+            definition: IRNode | None = None
+            while stack:
+                node = stack.pop()
+                if node.attrs.get("definition_term") == "relevant failure":
+                    definition = node
+                    break
+                stack.extend(reversed(node.children))
+            assert definition is not None
+            children = {
+                str(child.attrs.get("definition_child_label")): child
+                for child in definition.children
+                if child.attrs.get("definition_child_label")
+            }
+            assert children["a"].text.endswith("order, or")
+            assert children["b"].text.endswith("sentence order, or")
+            kinds = [row.kind for row in adjudications]
+            assert "uk_replay_in_definition_child_structured_text_rewrite_applied" in kinds
+            assert "uk_replay_target_ambiguous_recursive_descent" not in kinds
+            assert "uk_replay_target_not_found" not in kinds
+        finally:
+            evict_source_root_caches(selection.source_context.root)
+
+
 def test_compile_source_carried_definition_child_omission_ignores_unrelated_broad_ancestor_definition() -> None:
     source_root = ET.fromstring(
         f"""
@@ -41338,6 +41422,150 @@ def test_compile_direct_section_paragraph_after_insert_scopes_to_source_definiti
         and record["source_child_label"] == "a"
         and record["source_unscoped_match_text"] == "authority"
         for record in lowering_observations
+    )
+
+
+def test_compile_source_parent_definition_child_at_end_insert_scopes_subsection_target() -> None:
+    source_root = ET.fromstring(
+        f"""
+        <Legislation xmlns="{_LEG_NS}">
+          <Body>
+            <P2 id="schedule-5-paragraph-11-3">
+              <Pnumber>3</Pnumber>
+              <P2para>
+                <Text>In section 46(2) (criminal courts charge duty), in the definition of “relevant failure”—</Text>
+                <P3 id="schedule-5-paragraph-11-3-a">
+                  <Pnumber>a</Pnumber>
+                  <P3para><Text>a at the end of paragraph (a), insert “or” ;</Text></P3para>
+                </P3>
+              </P2para>
+            </P2>
+          </Body>
+        </Legislation>
+        """
+    )
+    extracted_el = source_root.find(
+        f".//{{{_LEG_NS}}}P3[@id='schedule-5-paragraph-11-3-a']"
+    )
+    assert extracted_el is not None
+    effect = UKEffectRecord(
+        effect_id="uk_test_source_parent_definition_child_at_end_insert",
+        effect_type="word inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2026-05-11",
+        affected_uri="/id/ukpga/2020/17/section/46/2",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2020",
+        affected_number="17",
+        affected_provisions="s. 46(2)",
+        affecting_uri="/id/ukpga/2026/2",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2026",
+        affecting_number="2",
+        affecting_provisions="Sch. 5 para. 11(3)(a)",
+        affecting_title="Sentencing Act 2026",
+        in_force_dates=[{"date": "2026-05-11", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        source_root=source_root,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert len(ops) == 1
+    op = ops[0]
+    assert op.action is StructuralAction.TEXT_PATCH
+    assert op.target.path == (("section", "46"),)
+    assert op.text_patch is not None
+    assert op.text_patch.selector.match_text == (
+        "TEXT_IN_DEFINITION_CHILD_PARAGRAPH_relevant failure"
+        f"{US}a{US}AT_END"
+    )
+    assert op.text_patch.replacement == "or"
+    assert (
+        f"{_NOTE_TEXT_REWRITE_RULE}"
+        "uk_effect_source_parent_definition_child_at_end_text_insertion_patch"
+        in op.provenance_tags
+    )
+    assert any(
+        row["rule_id"] == "uk_effect_source_parent_definition_child_target_refined"
+        and row["source_definition_term"] == "relevant failure"
+        and row["source_child_label"] == "a"
+        for row in lowering_records
+    )
+    assert any(
+        row["rule_id"]
+        == "uk_effect_source_parent_definition_child_at_end_text_insertion_patch"
+        and row["source_unscoped_match_text"] == "TEXT_FROM__TO_END"
+        for row in lowering_records
+    )
+
+
+def test_compile_source_parent_definition_child_at_end_requires_named_definition_context() -> None:
+    source_root = ET.fromstring(
+        f"""
+        <Legislation xmlns="{_LEG_NS}">
+          <Body>
+            <P2 id="schedule-5-paragraph-11-3">
+              <Pnumber>3</Pnumber>
+              <P2para>
+                <Text>In section 46(2), in subsection (2)—</Text>
+                <P3 id="schedule-5-paragraph-11-3-a">
+                  <Pnumber>a</Pnumber>
+                  <P3para><Text>a at the end of paragraph (a), insert “or” ;</Text></P3para>
+                </P3>
+              </P2para>
+            </P2>
+          </Body>
+        </Legislation>
+        """
+    )
+    extracted_el = source_root.find(
+        f".//{{{_LEG_NS}}}P3[@id='schedule-5-paragraph-11-3-a']"
+    )
+    assert extracted_el is not None
+    effect = UKEffectRecord(
+        effect_id="uk_test_source_parent_definition_child_at_end_label_mismatch",
+        effect_type="word inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2026-05-11",
+        affected_uri="/id/ukpga/2020/17/section/46/2",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2020",
+        affected_number="17",
+        affected_provisions="s. 46(2)",
+        affecting_uri="/id/ukpga/2026/2",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2026",
+        affecting_number="2",
+        affecting_provisions="Sch. 5 para. 11(3)(a)",
+        affecting_title="Sentencing Act 2026",
+        in_force_dates=[{"date": "2026-05-11", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        source_root=source_root,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert len(ops) == 1
+    assert ops[0].text_patch is not None
+    assert not any(
+        row["rule_id"]
+        == "uk_effect_source_parent_definition_child_at_end_text_insertion_patch"
+        for row in lowering_records
+    )
+    assert not any(
+        row["rule_id"] == "uk_effect_source_parent_definition_child_target_refined"
+        for row in lowering_records
     )
 
 

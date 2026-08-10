@@ -75,6 +75,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "When the named section is nested under transparent UK p1group/crossheading wrappers, structural cross-heading insertion climbs only to the nearest legal ancestor and inserts before that wrapper, preserving the target identity and recording the placement witness.",
     "uk_effect_child_qualified_final_word_omission_target_refined":
         "A child-qualified final-word omission narrows the mutation target to the explicitly named child occurrence rather than allowing a parent-level omission to consume adjacent children.",
+    "uk_effect_source_parent_definition_child_at_end_text_insertion_patch":
+        "When a source row explicitly inserts words at the end of a named definition child, lowering scopes the append to that definition term and child label and refines replay to the containing section.",
     "uk_effect_prospective_affecting_provision_start_date_missing":
         "When an affecting provision is prospective but its source chain supplies no authoritative commencement date, the compiler records a typed missing-date residual and does not invent a timeline boundary.",
     "uk_effect_prospective_affecting_provision_inherited_start_date_observed":
