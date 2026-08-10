@@ -346,6 +346,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         products = replace(
             products,
             fi_sv_effect_terminal_account=terminal_account,
+            fi_sv_effect_terminal_coverage=terminal_coverage,
         )
     return products
 
