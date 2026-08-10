@@ -81,6 +81,30 @@ def test_swedish_source_reference_parser_is_typed_and_coordinate_only() -> None:
     assert parsed.references[0].source_span == "8 § 8 punkten"
 
 
+def test_swedish_source_reference_parser_expands_ranges_and_coordinate_lists() -> None:
+    parsed = parse_swedish_source_references(
+        "ändras 1–7 § samt fogas nya kapitelrubriker före 1, 3 och 6 §"
+    )
+
+    assert parsed.status == "recognized"
+    assert [str(reference.address) for reference in parsed.references] == [
+        *(f"section:{label}" for label in range(1, 8)),
+        "section:1",
+        "section:3",
+        "section:6",
+    ]
+    assert all(reference.source_span.startswith("1–7 §") for reference in parsed.references[:7])
+    assert parsed.references[-1].source_span == "1, 3 och 6 §"
+
+
+def test_swedish_source_reference_parser_keeps_oversized_range_as_residual() -> None:
+    parsed = parse_swedish_source_references("ändras 1–5001 § som följer:")
+
+    assert parsed.references == ()
+    assert parsed.status == "residual"
+    assert parsed.residual_text == "1–5001 §"
+
+
 def test_fi_target_and_sv_payload_coordinate_are_separate_typed_carriers() -> None:
     lane = FinlandExpressionLane.fi_johtolause_sv_body()
     fi = """
@@ -232,6 +256,49 @@ def test_real_1971_525_binds_fi_section_three_to_sv_section_eight() -> None:
         assert str(binding.legal_target) == "section:3"
         assert str(binding.payload_source_address).startswith("section:8")
         assert model.lookup_payload_ir("section", "3").lookup_status == "unique"
+    finally:
+        store.close()
+
+
+def test_real_2018_936_binds_swedish_range_payloads_to_all_fi_sections() -> None:
+    """A Swedish ``1–7 §`` span must not collapse to its endpoint only."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        try:
+            pair = lane.source_pair(store, "2018/936")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2018/936 expression pair")
+        model = AmendmentSourceModel.from_tree(
+            etree.fromstring(pair.operation_bytes),
+            source_ref="2018/936",
+            source_bytes=pair.operation_bytes,
+            payload_tree=lane.normalized_payload_tree(pair.payload_bytes),
+            payload_source_bytes=pair.payload_bytes,
+        )
+
+        bindings = tuple(
+            model.payload_realization_binding("section", str(label))
+            for label in range(1, 8)
+        )
+        assert all(
+            binding.binding_status is PayloadRealizationBindingStatus.PROVED
+            for binding in bindings
+        )
+        assert [binding.payload_source_unit_id for binding in bindings] == [
+            "section:1/1",
+            "section:1/2",
+            "section:2/3",
+            "section:2/4",
+            "section:2/5",
+            "section:3/6",
+            "section:3/7",
+        ]
     finally:
         store.close()
 
