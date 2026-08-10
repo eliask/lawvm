@@ -6,8 +6,10 @@ consumes the live typed structural comparison produced by
 every semantic diff event.  It deliberately does not infer a replay operation,
 alter either side, or promote an attribution into execution authority.
 
-The JSON projection is re-derivable from the typed rows.  Unknown evidence is
-kept as ``UNCLASSIFIED`` rather than being made to fit an existing cause.
+The JSON projection is re-derivable from the typed rows. Evidence that has no
+stronger source/oracle/temporal owner is routed to the named
+``SOURCE_FOOTING_GAP`` residual with its blocking proof list; explicit
+``UNCLASSIFIED`` rows remain fail-closed for malformed/manual carriers.
 """
 
 from __future__ import annotations
@@ -62,6 +64,7 @@ from lawvm.tools.structural_review import StructuralSectionComparison
 
 FI_FI_ATTRIBUTION_RULE_ID = "fi.fi.difference_attribution.v1"
 FI_FI_EXPORT_VERSION = "fi-fi-ledger-v1"
+FI_SOURCE_FOOTING_GAP_RULE_ID = "fi.fi.source_footing_gap.v1"
 FI_SOURCE_FURNITURE_RULE_ID = "fi.source_furniture.promulgation_closure.v1"
 FI_TABLE_PROJECTION_RULE_ID = "fi.table_projection.comparison.v1"
 FI_TABLE_ANCHOR_INTRO_ELISION_RULE_ID = "fi.table_projection.anchor_intro_elision.v1"
@@ -568,6 +571,19 @@ class FiFiEventRow:
             raise TypeError("event_ctsf_witness must be FiFiEventCTSFEqualityWitness")
         if not all(isinstance(item, str) and item for item in self.table_projection_witness_ids):
             raise TypeError("table_projection_witness_ids must contain non-empty strings")
+        if self.cause is FiFiCause.SOURCE_FOOTING_GAP:
+            if self.witness_rule_id != FI_SOURCE_FOOTING_GAP_RULE_ID:
+                raise ValueError(
+                    "source-footing FI-FI rows must carry the source-footing rule id"
+                )
+            if self.owner_phase != "fi.fi.compare.source_footing_gap":
+                raise ValueError(
+                    "source-footing FI-FI rows must carry their owning phase"
+                )
+            if not self.missing_proofs:
+                raise ValueError(
+                    "source-footing FI-FI rows must preserve missing proofs"
+                )
         if self.agreement_family != _CAUSE_TO_FAMILY[self.cause]:
             raise ValueError(
                 "agreement_family must be the existing AgreementResidual projection "
@@ -1779,7 +1795,12 @@ def _classify_event(
         is not OracleCommensurabilityStatus.EXACT_COMMENSURATE
     ):
         return FiFiCause.TEMPORAL_MISMATCH
-    return FiFiCause.UNCLASSIFIED
+    # Every comparison event must have an accountable owner. This terminal
+    # residual is deliberately not a replay diagnosis: it records that the
+    # source/operation/transition proof needed to decide the row is absent.
+    # The original event text, typed alignment basis, and missing-proof list
+    # remain carried for external adjudication.
+    return FiFiCause.SOURCE_FOOTING_GAP
 
 
 def _evidence_reason(
@@ -2004,11 +2025,21 @@ def attribute_fi_fi_comparisons(
                     ),
                     migration_ids=migration_ids,
                     missing_proofs=missing_proofs,
+                    owner_phase=(
+                        "fi.fi.compare.source_footing_gap"
+                        if cause is FiFiCause.SOURCE_FOOTING_GAP
+                        else "fi.fi.compare.attribute"
+                    ),
                     exact_text_relayout=comparison.exact_text_relayout,
                     amb_alternate_match=comparison.amb_alternate_match,
                     seg_displacement_match=comparison.seg_displacement_match,
                     legal_salience_flags=_surface_salience_flags(left_text, right_text),
                     occurrence_count=occurrence_count,
+                    witness_rule_id=(
+                        FI_SOURCE_FOOTING_GAP_RULE_ID
+                        if cause is FiFiCause.SOURCE_FOOTING_GAP
+                        else FI_FI_ATTRIBUTION_RULE_ID
+                    ),
                 )
             )
     status = FiFiStatuteStatus.DIVERGENCE if events else FiFiStatuteStatus.AGREEMENT
@@ -2396,6 +2427,7 @@ __all__ = [
     "FI_FI_ATTRIBUTION_RULE_ID",
     "FI_FI_EXPORT_VERSION",
     "FI_EVENT_CTSF_EQUALITY_RULE_ID",
+    "FI_SOURCE_FOOTING_GAP_RULE_ID",
     "FI_SOURCE_FURNITURE_RULE_ID",
     "FI_TABLE_PROJECTION_RULE_ID",
     "FI_TABLE_ANCHOR_INTRO_ELISION_RULE_ID",

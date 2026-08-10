@@ -17,6 +17,7 @@ from lawvm.finland.fi_fi_attribution import (
     FiFiStateCoordinate,
     FiFiStatuteRow,
     FiFiStatuteStatus,
+    FI_SOURCE_FOOTING_GAP_RULE_ID,
     attribute_fi_fi_comparisons,
     build_fi_fi_replay_evidence,
     build_fi_fi_ledger,
@@ -97,7 +98,8 @@ def test_attribute_rows_keep_unknown_as_unclassified() -> None:
 
     assert statute.status is FiFiStatuteStatus.DIVERGENCE
     assert statute.event_count == len(events) == 1
-    assert events[0].cause is FiFiCause.UNCLASSIFIED
+    assert events[0].cause is FiFiCause.SOURCE_FOOTING_GAP
+    assert events[0].witness_rule_id == FI_SOURCE_FOOTING_GAP_RULE_ID
     assert events[0].evidence_reason is FiFiEvidenceReason.TEXT_SOURCE_JOIN_UNPROVED
     assert events[0].raw_edit_mass > 0
     assert events[0].event_id.startswith("fi-fi-event:")
@@ -154,7 +156,7 @@ def test_event_join_records_unique_typed_operation_receipt_without_promoting_bug
     assert "source_manifestation_join" not in events[0].missing_proofs
     assert "operation_receipt_join" not in events[0].missing_proofs
     assert "first_divergent_transition" in events[0].missing_proofs
-    assert events[0].cause is FiFiCause.UNCLASSIFIED
+    assert events[0].cause is FiFiCause.SOURCE_FOOTING_GAP
 
 
 def test_event_join_fails_closed_on_two_operations_covering_one_event() -> None:
@@ -398,7 +400,7 @@ def test_promulgation_formula_not_trailing_stays_unclassified() -> None:
     )
 
     assert len(events) == 1
-    assert events[0].cause is FiFiCause.UNCLASSIFIED
+    assert events[0].cause is FiFiCause.SOURCE_FOOTING_GAP
     assert events[0].source_furniture_witness is None
     assert events[0].evidence_reason is FiFiEvidenceReason.STRUCTURAL_OCCUPANCY_UNJOINED
 
@@ -758,7 +760,7 @@ def test_ordinal_alignment_residual_gets_typed_evidence_reason() -> None:
         ),
     )
 
-    assert events[0].cause is FiFiCause.UNCLASSIFIED
+    assert events[0].cause is FiFiCause.SOURCE_FOOTING_GAP
     assert events[0].evidence_reason is FiFiEvidenceReason.ALIGNMENT_ORDINAL_UNPROVED
 
 
@@ -801,7 +803,7 @@ def test_event_ctsf_equal_heading_is_representation_only_inside_non_equal_sectio
     assert heading.event_ctsf_witness.rule_id == FI_EVENT_CTSF_EQUALITY_RULE_ID
     assert heading.event_ctsf_witness.left_normalized_text == heading.event_ctsf_witness.right_normalized_text
     wording = next(event for event in events if event.event_kind == "wording_text_changed")
-    assert wording.cause is FiFiCause.UNCLASSIFIED
+    assert wording.cause is FiFiCause.SOURCE_FOOTING_GAP
     assert wording.event_ctsf_witness is None
 
 
@@ -829,7 +831,7 @@ def test_event_ctsf_equal_heading_does_not_hide_a_real_typo() -> None:
     )
 
     assert events[0].event_ctsf_witness is None
-    assert events[0].cause is FiFiCause.UNCLASSIFIED
+    assert events[0].cause is FiFiCause.SOURCE_FOOTING_GAP
 
 
 def test_event_ctsf_witness_passes_closure_without_replay_authority() -> None:

@@ -1,10 +1,11 @@
 """Evidence-only FI--FI oracle/source adjudication joins.
 
-The structural ledger intentionally leaves difficult rows ``UNCLASSIFIED``.
-This module provides the next promotion seam without making a heuristic into
-replay authority: a metadata probe creates a candidate, an explicit witness
-promotes it, and only a promoted row may change the descriptive cause on an
-event.  The operation, timeline, and source bytes are never rewritten here.
+The structural ledger routes difficult rows to a typed
+``SOURCE_FOOTING_GAP`` residual. This module provides the next promotion seam
+without making a heuristic into replay authority: a metadata probe creates a
+candidate, an explicit witness promotes it, and only a promoted row may change
+the descriptive cause on an event. The operation, timeline, and source bytes
+are never rewritten here.
 """
 
 from __future__ import annotations
