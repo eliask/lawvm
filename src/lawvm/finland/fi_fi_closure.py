@@ -228,6 +228,26 @@ def evaluate_fi_fi_closure(
                 event_ids=tuple(row.statute_id for row in errors[:20]),
             )
         )
+    blocking_statute_residuals = tuple(
+        (row, residual)
+        for row in ledger.statute_rows
+        for residual in row.residuals
+        if residual.blocking
+    )
+    if blocking_statute_residuals:
+        blockers.append(
+            FiFiClosureBlocker(
+                code="STATUTE_RESIDUAL_BLOCKER",
+                detail=(
+                    "one or more statutes retain a typed blocking source or "
+                    "selection residual"
+                ),
+                count=len(blocking_statute_residuals),
+                event_ids=tuple(
+                    row.statute_id for row, _residual in blocking_statute_residuals[:20]
+                ),
+            )
+        )
     summary = ledger.summary()
     operation_joined = tuple(
         event for event in selected if event.operation_occurrence_id

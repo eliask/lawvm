@@ -1173,6 +1173,75 @@ def test_merge_section_targeted_ops_keeps_first_duplicate_when_neither_duplicate
     assert irnode_to_text(result_sub2).strip() == "first duplicate"
 
 
+def test_merge_section_targeted_ops_resolves_nested_subsection_omission() -> None:
+    """Targeted section plans must not append an omission-bearing subsection."""
+    master_sec = _sec(
+        "15",
+        _sub(
+            "1",
+            _para("1", "old one"),
+            _para("2", "old two"),
+            _para("3", "old three"),
+        ),
+    )
+    amend_sec = _sec(
+        "15",
+        _sub(
+            "1",
+            _para("1", "new one"),
+            _omission(),
+            _para("3", "new three"),
+        ),
+        _omission(),
+    )
+
+    result = _merge_section_with_targeted_ops_ir(
+        master_sec,
+        amend_sec,
+        group_ops=[
+            _op(OpType.REPLACE, target_section="15"),
+            _op(OpType.REPLACE, target_section="15", target_paragraph=1),
+        ],
+    )
+
+    assert result is not None
+    result_sub = next(c for c in result.children if c.kind is IRNodeKind.SUBSECTION)
+    assert not _has_omission(result_sub)
+    assert [c.label for c in result_sub.children] == ["1", "2", "3"]
+    assert irnode_to_text(result_sub.children[1]).strip() == "old two"
+    assert irnode_to_text(result_sub.children[2]).strip() == "new three"
+    assert result_sub.attrs["lawvm_payload_normalization_rule"] == (
+        "ELAB.TARGETED_INNER_OMISSION_RESOLUTION",
+    )
+
+
+def test_omission_invariant_cleanup_records_repeated_live_marker() -> None:
+    """Repeated live omission markers are removed with a typed merge rule."""
+    from lawvm.finland.merge import merge_section_with_omission_invariants
+
+    master_sec = _sec("15", _sub("1", _content("live"), _omission()))
+    amend_sec = _sec("15", _omission(), _sub("2", _content("new")))
+    findings = []
+
+    merged = merge_section_with_omission_invariants(
+        master_sec,
+        amend_sec,
+        source_statute="2021/299",
+        op_id="uncovered_merge_15",
+        findings_out=findings,
+    )
+
+    assert merged is not None
+    assert not _has_omission(merged.node)
+    assert merged.event.violations == ()
+    assert merged.event.normalization_rule_ids == (
+        "ELAB.INHERITED_OMISSION_MARKER_CLEANUP",
+    )
+    assert findings and findings[-1].detail["rule"] == (
+        "ELAB.INHERITED_OMISSION_MARKER_CLEANUP"
+    )
+
+
 def test_merge_section_keeps_carried_tail_when_text_only_prefix_matches() -> None:
     """Carried tail subsection must survive when only a prefix matches.
 

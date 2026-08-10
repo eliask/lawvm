@@ -18,6 +18,7 @@ from lawvm.finland.fi_fi_attribution import (
     FiFiTableProjectionWitness,
     FiFiStateCoordinate,
     FiFiStatuteRow,
+    FiFiStatuteResidual,
     FiFiStatuteStatus,
     FI_SOURCE_FOOTING_GAP_RULE_ID,
     attribute_fi_fi_comparisons,
@@ -1058,6 +1059,60 @@ def test_ledger_requires_total_statute_and_event_accounting() -> None:
     )
     with pytest.raises(ValueError, match="statute conservation"):
         bad.validate()
+
+
+def test_statute_selection_blocker_is_typed_residual_not_generic_error() -> None:
+    coordinate = FiFiStateCoordinate(
+        mode="official_consolidation", selector_mode="bench_comparable"
+    )
+    residual = FiFiStatuteResidual(
+        rule_id="fi_cross_act_commencement_target_unqualified",
+        family="temporal_recovery",
+        phase="acquisition",
+        source_statute="2000/588",
+        reason="affected provision is not source-qualified",
+        source_snippet="muuttanut ... päätöksen (238/1998) ...",
+    )
+    row = FiFiStatuteRow(
+        statute_id="1998/238",
+        status=FiFiStatuteStatus.DIVERGENCE,
+        section_count=0,
+        event_count=0,
+        coordinate=coordinate,
+        residuals=(residual,),
+    )
+    ledger = FiFiCorpusLedger(
+        statute_rows=(row,),
+        event_rows=(),
+        expected_statute_ids=("1998/238",),
+    )
+    report = evaluate_fi_fi_closure(ledger)
+    assert not report.passed
+    assert [blocker.code for blocker in report.blockers] == [
+        "STATUTE_RESIDUAL_BLOCKER"
+    ]
+    record = row.to_dict()
+    assert record["error_code"] == ""
+    assert record["residuals"][0]["replay_authorized"] is False
+
+
+def test_operation_occurrence_preserves_explicit_root_footprint() -> None:
+    occurrence = FiFiOperationOccurrence(
+        operation_occurrence_id="occ-root",
+        operation_id="op-root",
+        source_statute="2020/1256",
+        sequence=1,
+        action="renumber",
+        target_paths=((
+            ("part", "2"),
+            ("chapter", "1"),
+        ),),
+        terminal_status="applied",
+        replaced_paths=((),),
+    )
+    assert occurrence.to_dict()["root_footprint_rule_id"] == (
+        "fi.fi.operation_occurrence.root_footprint.v1"
+    )
 
 
 def test_default_ids_are_the_fi_fi_bench_and_not_sv() -> None:

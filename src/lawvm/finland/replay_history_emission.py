@@ -48,6 +48,7 @@ from lawvm.finland.apply_resolved_op import (
     FI_VTS_CROSS_STATUTE_TARGET_RESOLUTION_RULE_ID,
     _part_container_scope_rebind_prefix,
     _proves_exact_full_tree_transition,
+    _resolve_canonical_ir_path,
 )
 from lawvm.finland.promotion_apply_occurrence import (
     FiExpiredTemporarySectionInsertProof,
@@ -216,6 +217,36 @@ class _SectionInsertChapterMergeAbsorbProof:
     apply_sequence: int
 
     rule_id: str = FI_SECTION_INSERT_CHAPTER_MERGE_ABSORB_PROJECTION_RULE_ID
+
+
+@dataclass(frozen=True, slots=True)
+class _PartReboundSectionProjectionProof:
+    """Proof for a complete section write observed through one child leaf.
+
+    A FI section replacement can be applied under an explicitly resolved part
+    while the receipt's identity-pruned diff records only the changed content
+    leaf.  This carrier keeps the projection at the source-owned section
+    address only when the full before/after trees prove that exact replacement
+    and the landed section is byte-identical to the complete source payload.
+    """
+
+    target_path: tuple[tuple[str, str], ...]
+    payload: IRNode
+
+
+@dataclass(frozen=True, slots=True)
+class _PartReboundDescendantProjectionProof:
+    """Proof for one exact descendant write observed through a part wrapper.
+
+    Some subsection replacements carry their authored payload on the typed
+    resolved-subsection carrier while the lowered ``LegalOperation`` keeps a
+    deliberately empty payload.  The part-wrapper receipt is enough to
+    publish that payload only when the landed descendant and full-tree delta
+    prove the exact source transition.
+    """
+
+    target_path: tuple[tuple[str, str], ...]
+    payload: IRNode
 
 
 @dataclass(frozen=True, slots=True)
@@ -784,6 +815,14 @@ _EXACT_ANCESTOR_PROJECTION_RECOVERY_KINDS: frozenset[RecoveryKind] = frozenset(
         RecoveryKind.SUBSECTION_REPLACE_PREDECESSOR_TAIL_EXTRACT_INSERT,
         RecoveryKind.SUBSECTION_REPLACE_STANDALONE_TAIL_SIBLING_PRUNE,
     }
+)
+# The core receipt boundary may legitimately report the immutable tree root as
+# the observed footprint.  A generic descendant recovery exporter cannot turn
+# that root replacement into a LegalAddress target: doing so would widen a
+# subsection operation to the whole statute.  Keep the operation in the
+# source/apply account and emit a named timeline residual instead.
+FI_TIMELINE_ROOT_ANCESTOR_PROJECTION_REFUSAL_RULE_ID = (
+    "fi.timeline.root_ancestor_projection_refusal.v1"
 )
 
 # These two recovery families can land through a parent paragraph because the
@@ -2981,6 +3020,226 @@ def _source_complete_chapter_insert_occupied_projection(
     )
 
 
+def _part_rebound_complete_section_projection_proof(
+    rop: ResolvedOp,
+    evidence: AppliedGroupMemberEvidence,
+    *,
+    receipt: WriteReceipt | None,
+    audit: ObservedWriteAudit | None,
+    source: OperationSource,
+    amendment_id: str,
+    path_hint: tuple[tuple[str, str], ...] | None,
+) -> _PartReboundSectionProjectionProof | None:
+    """Prove one complete section replacement hidden by a part wrapper.
+
+    This is deliberately narrower than a generic ancestor recovery: it accepts
+    only a whole-section REPLACE with the dedicated part-container scope rule,
+    one source-complete payload, and an exact full-tree transition at the
+    typed part-qualified section path. The observed child footprint remains in
+    the receipt; the projection is promoted to the section only by this proof.
+    """
+
+    if (
+        receipt is None
+        or audit is None
+        or rop.resolved_action_type != "REPLACE"
+        or not rop.targets_whole_unit("section")
+        or rop.op.lo is None
+        or rop.op.lo.action is not StructuralAction.REPLACE
+        or rop.op.lo.parse_witness is None
+        or receipt.recovery_rule_ids
+        != (FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,)
+        or receipt.action != "replace"
+        or receipt.op_id != (rop.op_id or "")
+        or audit.op_id != receipt.op_id
+        or evidence.disposition != "APPLIED"
+        or evidence.migration_events
+        or _mutation_boundary_failure_reason(evidence) is not None
+        or receipt.bound_target_path is None
+        or receipt.landed_primary_path is None
+        or not receipt.declared_footprint
+        or receipt.migration_rule_ids
+        or receipt.fallback_rule_ids
+        or receipt.created_paths
+        or receipt.removed_paths
+        or receipt.consumed_paths
+        or receipt.renumbered_paths
+        or receipt.placeholder_created_paths
+        or receipt.placeholder_consumed_paths
+        or audit.undeclared_paths
+        or audit.unobserved_declared_paths
+        or evidence.full_tree_before is None
+        or evidence.full_tree_after is None
+    ):
+        return None
+    target_path = _typed_part_container_rebind_prefix(evidence, receipt)
+    if target_path is None or not target_path or target_path[-1][0] != "section":
+        return None
+    if any(
+        _normalize_receipt_path_for_comparison(path)[: len(target_path)]
+        != target_path
+        for path in (
+            receipt.landed_primary_path,
+            *receipt.declared_footprint,
+        )
+    ):
+        return None
+    resolved_path = (
+        _normalize_receipt_path_for_comparison(
+            tuple(rop.resolved_target_address.path)
+        )
+        if rop.resolved_target_address is not None
+        else ()
+    )
+    if not resolved_path or resolved_path[-1][0] != "section":
+        return None
+    binding_reason = _canonical_lo_binding_failure_reason(
+        rop,
+        expected_target_path=resolved_path,
+        source=source,
+        expected_amendment_id=amendment_id,
+        path_hint=path_hint,
+    )
+    if binding_reason is not None:
+        return None
+    if not _proves_exact_full_tree_transition(
+        evidence.full_tree_before,
+        evidence.full_tree_after,
+        target_path=target_path,
+        action="REPLACE",
+    ):
+        return None
+    payload = _complete_whole_section_payload(rop)
+    landed = _resolve_canonical_ir_path(evidence.full_tree_after, target_path)
+    if payload is None or landed is None or landed != payload:
+        return None
+    if _landed_state_hash_account_failure_reason(receipt, evidence) is not None:
+        return None
+    if _landed_audit_account_failure_reason(
+        receipt,
+        audit,
+        authorized_rule_ids=frozenset(receipt.recovery_rule_ids),
+    ) is not None:
+        return None
+    if audit.audit_status not in {"clean", "qualified"}:
+        return None
+    return _PartReboundSectionProjectionProof(
+        target_path=target_path,
+        payload=payload,
+    )
+
+
+def _part_rebound_exact_subsection_projection_proof(
+    rop: ResolvedOp,
+    evidence: AppliedGroupMemberEvidence,
+    *,
+    receipt: WriteReceipt | None,
+    audit: ObservedWriteAudit | None,
+    source: OperationSource,
+    amendment_id: str,
+    path_hint: tuple[tuple[str, str], ...] | None,
+) -> _PartReboundDescendantProjectionProof | None:
+    """Prove one source-owned subsection REPLACE through an enclosing part.
+
+    This is intentionally a subsection-only seam.  It does not turn a
+    section-shaped carrier into a section operation and it does not infer a
+    payload from rendered text: the payload must come from
+    ``resolved_amend_sub_ir`` and match the exact landed subtree.
+    """
+
+    if (
+        receipt is None
+        or audit is None
+        or rop.resolved_action_type != "REPLACE"
+        or rop.op.lo is None
+        or rop.op.lo.action is not StructuralAction.REPLACE
+        or rop.op.lo.parse_witness is None
+        or receipt.recovery_rule_ids
+        != (FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,)
+        or receipt.action != "replace"
+        or receipt.op_id != (rop.op_id or "")
+        or audit.op_id != receipt.op_id
+        or evidence.disposition != "APPLIED"
+        or evidence.migration_events
+        or _mutation_boundary_failure_reason(evidence) is not None
+        or receipt.bound_target_path is None
+        or receipt.landed_primary_path is None
+        or not receipt.declared_footprint
+        or receipt.migration_rule_ids
+        or receipt.fallback_rule_ids
+        or receipt.created_paths
+        or receipt.removed_paths
+        or receipt.consumed_paths
+        or receipt.renumbered_paths
+        or receipt.placeholder_created_paths
+        or receipt.placeholder_consumed_paths
+        or audit.undeclared_paths
+        or audit.unobserved_declared_paths
+        or evidence.full_tree_before is None
+        or evidence.full_tree_after is None
+    ):
+        return None
+
+    target_path = _typed_part_container_rebind_prefix(evidence, receipt)
+    if target_path is None or not target_path or target_path[-1][0] != "subsection":
+        return None
+    if any(
+        _normalize_receipt_path_for_comparison(path)[: len(target_path)]
+        != target_path
+        for path in (receipt.landed_primary_path, *receipt.declared_footprint)
+    ):
+        return None
+
+    resolved_path = (
+        _normalize_receipt_path_for_comparison(
+            tuple(rop.resolved_target_address.path)
+        )
+        if rop.resolved_target_address is not None
+        else ()
+    )
+    if not resolved_path or resolved_path[-1][0] != "subsection":
+        return None
+    binding_reason = _canonical_lo_binding_failure_reason(
+        rop,
+        expected_target_path=resolved_path,
+        source=source,
+        expected_amendment_id=amendment_id,
+        path_hint=path_hint,
+    )
+    if binding_reason is not None:
+        return None
+    if not _proves_exact_full_tree_transition(
+        evidence.full_tree_before,
+        evidence.full_tree_after,
+        target_path=target_path,
+        action="REPLACE",
+    ):
+        return None
+
+    payload = rop.resolved_amend_sub_ir()
+    if payload is None or payload.kind is not IRNodeKind.SUBSECTION:
+        return None
+    if payload.label != target_path[-1][1]:
+        payload = _relabel_subsection_ir(payload, target_path[-1][1])
+    landed = _resolve_canonical_ir_path(evidence.full_tree_after, target_path)
+    if landed is None or landed != payload:
+        return None
+    if _landed_state_hash_account_failure_reason(receipt, evidence) is not None:
+        return None
+    if _landed_audit_account_failure_reason(
+        receipt,
+        audit,
+        authorized_rule_ids=frozenset(receipt.recovery_rule_ids),
+    ) is not None:
+        return None
+    if audit.audit_status not in {"clean", "qualified"}:
+        return None
+    return _PartReboundDescendantProjectionProof(
+        target_path=target_path,
+        payload=payload,
+    )
+
+
 def emit_landed_recovery_timeline_ops(
     group_rops: list[ResolvedOp],
     apply_evidence: tuple[AppliedGroupMemberEvidence, ...],
@@ -3013,6 +3272,96 @@ def emit_landed_recovery_timeline_ops(
         receipt = evidence.write_receipt
         audit = evidence.write_audit
         source = _timeline_source_for_rop(rop, group_source)
+        part_rebound_subsection = _part_rebound_exact_subsection_projection_proof(
+            rop,
+            evidence,
+            receipt=receipt,
+            audit=audit,
+            source=source,
+            amendment_id=amendment_id,
+            path_hint=path_hint,
+        )
+        if part_rebound_subsection is not None:
+            template = rop.op.lo
+            if template is None:
+                raise RuntimeError(
+                    "FI_PART_REBOUND_SUBSECTION_EXPORT_TEMPLATE_LOST"
+                )
+            lo_ops_out.append(
+                dc_replace(
+                    template,
+                    op_id=(
+                        "part_rebound_subsection_timeline_"
+                        f"{rop.op_id or group_sequence}"
+                    ),
+                    sequence=evidence.apply_sequence,
+                    action=StructuralAction.REPLACE,
+                    target=LegalAddress(path=part_rebound_subsection.target_path),
+                    payload=part_rebound_subsection.payload,
+                    anchor=None,
+                    destination=None,
+                    source=source,
+                    group_id=f"finland-johto:{amendment_id}",
+                    provenance_tags=tuple(
+                        dict.fromkeys(
+                            (
+                                *template.provenance_tags,
+                                FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,
+                            )
+                        )
+                    ),
+                    witness_rule_id=FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,
+                    execution_authorization=None,
+                )
+            )
+            if rop.op_id:
+                owned.add(rop.op_id)
+            continue
+        part_rebound_section = _part_rebound_complete_section_projection_proof(
+            rop,
+            evidence,
+            receipt=receipt,
+            audit=audit,
+            source=source,
+            amendment_id=amendment_id,
+            path_hint=path_hint,
+        )
+        if part_rebound_section is not None:
+            template = rop.op.lo
+            if template is None:
+                raise RuntimeError(
+                    "FI_PART_REBOUND_SECTION_EXPORT_TEMPLATE_LOST"
+                )
+            lo_ops_out.append(
+                dc_replace(
+                    template,
+                    op_id=(
+                        "part_rebound_section_timeline_"
+                        f"{rop.op_id or group_sequence}"
+                    ),
+                    sequence=evidence.apply_sequence,
+                    action=StructuralAction.REPLACE,
+                    target=LegalAddress(path=part_rebound_section.target_path),
+                    payload=part_rebound_section.payload,
+                    anchor=None,
+                    destination=None,
+                    source=source,
+                    group_id=f"finland-johto:{amendment_id}",
+                    provenance_tags=tuple(
+                        dict.fromkeys(
+                            (
+                                *template.provenance_tags,
+                                FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,
+                            )
+                        )
+                    ),
+                    witness_rule_id=FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,
+                    execution_authorization=None,
+                )
+            )
+            if rop.op_id:
+                owned.add(rop.op_id)
+            continue
         root_reparent_heading, root_reparent_reason = (
             _root_reparent_heading_projection(
                 rop,
@@ -7203,6 +7552,22 @@ def _exact_export_evidence_failure_reason(
         if recovery_kind is RecoveryKind.ITEM_INSERT_SUFFIX_RENUMBER:
             if suffix_migration_reason is not None:
                 return suffix_migration_reason
+        # A numeric REPLACE recovery is only an execution-footprint proof: it
+        # establishes that the local tree changed from an absent paragraph to
+        # the authored payload.  When elaboration also carries a typed target
+        # version dependency, the source explicitly says that the old wording
+        # lives in another enacted version.  An absent live target then leaves
+        # the source footing unresolved; projecting the local recovery as a
+        # timeline INSERT would silently turn an unqualified cross-version
+        # claim into legal authority.  Keep the replay/audit account visible,
+        # but withhold the derived row behind the same mutation-boundary
+        # refusal used for an unproved landed write.
+        if (
+            recovery_kind is RecoveryKind.NUMERIC_ITEM_REPLACE_AS_INSERT
+            and rop.op.lo is not None
+            and rop.op.lo.target_version_dependency is not None
+        ):
+            return "exact_landed_mutation_boundary_violation"
         if not _timeline_bound_target_matches(
             rop,
             bound_path=receipt.bound_target_path,
@@ -7264,6 +7629,12 @@ def _exact_export_evidence_failure_reason(
                 != rop.resolved_amend_sub_ir()
             ):
                 return "exact_scope_fallback_payload_not_canonical"
+        if (
+            not root_level_scope_fallback
+            and recovery_kind in _EXACT_ANCESTOR_PROJECTION_RECOVERY_KINDS
+            and receipt.landed_primary_path == ()
+        ):
+            return FI_TIMELINE_ROOT_ANCESTOR_PROJECTION_REFUSAL_RULE_ID
         if (
             not root_level_scope_fallback
             and recovery_kind in _EXACT_ANCESTOR_PROJECTION_RECOVERY_KINDS
@@ -8068,6 +8439,17 @@ _NON_SEMANTIC_SOURCE_WITNESS_ATTRS = frozenset(
         "lawvm_source_inline_tags",
     }
 )
+_COMPLETE_PAYLOAD_SOURCE_NORMALIZATION_ATTRS = frozenset(
+    {
+        # These attrs are minted by FI source normalization and carried on
+        # normalized descendants.  They remain witnesses, not replay
+        # authority; the complete-payload proof below admits them only when
+        # the landed payload is otherwise exactly the canonical source value.
+        "lawvm_source_normalization_rule",
+        "lawvm_source_normalization_original_label",
+        "lawvm_source_normalization_merged_label",
+    }
+)
 
 
 def _has_unproved_semantic_projection_attrs(
@@ -8166,6 +8548,7 @@ def _complete_payload_marker_delta_is_proved(
         canonical_without_markers == landed_without_markers
         and not _has_unproved_semantic_projection_attrs(
             landed_without_markers,
+            proved_attrs=_COMPLETE_PAYLOAD_SOURCE_NORMALIZATION_ATTRS,
         )
     )
 
@@ -8318,12 +8701,21 @@ def _exact_ancestor_recovery_projection_state(
 
     if len(receipt.recovery_rule_ids) != 1:
         return None
-    recovery_kind = coerce_recovery_kind(receipt.recovery_rule_ids[0])
+    recovery_rule_id = receipt.recovery_rule_ids[0]
+    # This is a timeline projection rule, not a replay recovery kind.  It has a
+    # dotted, versioned identifier by design and is handled by the dedicated
+    # part-container lane above; do not feed it through the closed recovery-kind
+    # vocabulary (which would turn a valid typed receipt into an unregistered
+    # enum failure).
+    if recovery_rule_id == FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID:
+        return None
+    recovery_kind = coerce_recovery_kind(recovery_rule_id)
     if recovery_kind not in _EXACT_ANCESTOR_PROJECTION_RECOVERY_KINDS:
         return None
     landed_path = receipt.landed_primary_path
     if (
         landed_path is None
+        or not landed_path
         or len(landed_path) >= len(target_path)
         or target_path[: len(landed_path)] != landed_path
         or receipt.bound_target_path != target_path

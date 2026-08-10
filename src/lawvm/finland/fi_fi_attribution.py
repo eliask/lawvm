@@ -74,6 +74,12 @@ FI_TEMPORAL_CHECKPOINT_RULE_ID = "fi.fi.temporal_checkpoint_noncommensurate.v1"
 FI_REPEAL_TOMBSTONE_RULE_ID = "fi.fi.repeal_tombstone_account.v1"
 FI_EXACT_TEXT_PATCH_RULE_ID = "fi.fi.exact_text_patch_account.v1"
 FI_PARAMETER_UPDATE_RULE_ID = "fi.fi.parameter_update_account.v1"
+# ``WriteReceipt`` permits the explicit root path ``()`` when an immutable
+# tree replacement is the only observable footprint (for example a relabel
+# whose sibling identity keys are ambiguous).  It is still a typed footprint,
+# not a LegalAddress target.  Keep it visible in the evidence carrier rather
+# than rejecting the whole statute comparison or manufacturing a child path.
+FI_FI_ROOT_FOOTPRINT_RULE_ID = "fi.fi.operation_occurrence.root_footprint.v1"
 
 _NEGATION_SALIENCE_RE = compile_classifier_regex(
     r"\b(?:ei|eikä|ainoastaan|vain|kielletty|kielletään|ilman)\b",
@@ -175,6 +181,49 @@ class FiFiStateCoordinate:
             "source_bundle_version_id": self.source_bundle_version_id,
             "prior_history_status": self.prior_history_status,
             "oracle_manifestation_id": self.oracle_manifestation_id,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FiFiStatuteResidual:
+    """Typed statute-level residual when comparison cannot start.
+
+    A blocking amendment-selection pathology is not a Python comparison error
+    and must not be flattened into ``FiFiStatuteStatus.ERROR``.  The residual
+    carries the bounded source witness and remains comparison/evidence-plane
+    data; it never supplies a replay operation or authority.
+    """
+
+    rule_id: str
+    family: str
+    phase: str
+    source_statute: str
+    reason: str
+    source_snippet: str = ""
+    blocking: bool = True
+    safe_default: str = "preserve_residual_without_replay_mutation"
+
+    def __post_init__(self) -> None:
+        for field_name in ("rule_id", "family", "phase", "source_statute", "reason"):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"FI-FI statute residual {field_name} is required")
+        if type(self.source_snippet) is not str or len(self.source_snippet) > 400:
+            raise ValueError("FI-FI statute residual source snippet must be bounded text")
+        if type(self.blocking) is not bool:
+            raise TypeError("FI-FI statute residual blocking must be bool")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rule_id": self.rule_id,
+            "family": self.family,
+            "phase": self.phase,
+            "source_statute": self.source_statute,
+            "reason": self.reason,
+            "source_snippet": self.source_snippet,
+            "blocking": self.blocking,
+            "safe_default": self.safe_default,
+            "replay_authorized": False,
         }
 
 
@@ -432,8 +481,23 @@ class FiFiOperationOccurrence:
             "placeholder_created_paths",
         ):
             values = getattr(self, field_name)
-            if any(type(path) is not tuple or not path for path in values):
+            if any(type(path) is not tuple for path in values):
                 raise TypeError(f"FI-FI occurrence {field_name} must contain typed paths")
+            for path in values:
+                # The empty tuple is the explicit, typed tree root accepted by
+                # the core receipt boundary.  It is allowed only for landed
+                # footprint fields; operation target_paths remain non-empty
+                # LegalAddress projections above.
+                if any(
+                    type(step) is not tuple
+                    or len(step) != 2
+                    or type(step[0]) is not str
+                    or type(step[1]) is not str
+                    for step in path
+                ):
+                    raise TypeError(
+                        f"FI-FI occurrence {field_name} must contain typed paths"
+                    )
         for field_name in ("pre_hashes", "post_hashes"):
             values = getattr(self, field_name)
             if any(
@@ -465,6 +529,19 @@ class FiFiOperationOccurrence:
             "removed_paths": [list(path) for path in self.removed_paths],
             "replaced_paths": [list(path) for path in self.replaced_paths],
             "placeholder_created_paths": [list(path) for path in self.placeholder_created_paths],
+            "root_footprint_rule_id": (
+                FI_FI_ROOT_FOOTPRINT_RULE_ID
+                if any(
+                    not path
+                    for paths in (
+                        self.removed_paths,
+                        self.replaced_paths,
+                        self.placeholder_created_paths,
+                    )
+                    for path in paths
+                )
+                else ""
+            ),
             "pre_hashes": [list(pair) for pair in self.pre_hashes],
             "post_hashes": [list(pair) for pair in self.post_hashes],
             "text_patch_kind": self.text_patch_kind,
@@ -977,6 +1054,7 @@ class FiFiStatuteRow:
     event_count: int
     coordinate: FiFiStateCoordinate
     table_projection_witnesses: tuple[FiFiTableProjectionWitness, ...] = ()
+    residuals: tuple[FiFiStatuteResidual, ...] = ()
     error_code: str = ""
     error_detail: str = ""
 
@@ -996,6 +1074,8 @@ class FiFiStatuteRow:
             raise TypeError(
                 "table_projection_witnesses must contain FiFiTableProjectionWitness records"
             )
+        if not all(isinstance(residual, FiFiStatuteResidual) for residual in self.residuals):
+            raise TypeError("residuals must contain FiFiStatuteResidual records")
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -1009,6 +1089,7 @@ class FiFiStatuteRow:
             "table_projection_witnesses": [
                 witness.to_dict() for witness in self.table_projection_witnesses
             ],
+            "residuals": [residual.to_dict() for residual in self.residuals],
             "error_code": self.error_code,
             "error_detail": self.error_detail,
         }
@@ -1122,6 +1203,20 @@ class FiFiCorpusLedger:
             "table_projection_mismatch_count": sum(
                 sum(not witness.exact for witness in row.table_projection_witnesses)
                 for row in self.statute_rows
+            ),
+            "statute_residual_count": sum(
+                len(row.residuals) for row in self.statute_rows
+            ),
+            "statute_blocking_residual_count": sum(
+                sum(residual.blocking for residual in row.residuals)
+                for row in self.statute_rows
+            ),
+            "statute_residual_rule_counts": dict(
+                Counter(
+                    residual.rule_id
+                    for row in self.statute_rows
+                    for residual in row.residuals
+                )
             ),
             "statute_status_counts": dict(
                 Counter(row.status.value for row in self.statute_rows)
@@ -2755,8 +2850,14 @@ def _build_fi_fi_statute_result(
     )
     from lawvm.finland.replay_entrypoint import replay_xml
     from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
+    from lawvm.finland.replay_pipeline import BlockingAmendmentSelectionResiduals
 
     selector = _selector_from_mode(oracle_selector_mode)
+    coordinate = _coordinate(
+        mode=mode,
+        selector_mode=selector.mode.value,
+        as_of=as_of,
+    )
     try:
         # The comparator resolves the selected oracle internally.  Its cached
         # inspection is cheap to reuse here and gives every row the actual
@@ -2852,6 +2953,33 @@ def _build_fi_fi_statute_result(
             ),
         )
         return _FiFiStatuteWorkResult(statute_row=row, event_rows=event_rows)
+    except BlockingAmendmentSelectionResiduals as exc:
+        # A source-qualified selection blocker is a typed statute residual,
+        # not a failed comparison implementation.  Preserve every residual's
+        # bounded source snippet and keep the blocker visible to closure.
+        residuals = tuple(
+            FiFiStatuteResidual(
+                rule_id=residual.rule_id,
+                family=residual.family,
+                phase=residual.phase,
+                source_statute=residual.amendment_id,
+                reason=residual.reason,
+                source_snippet=residual.source_snippet,
+                blocking=residual.blocking,
+            )
+            for residual in exc.residuals
+        )
+        return _FiFiStatuteWorkResult(
+            statute_row=FiFiStatuteRow(
+                statute_id=statute_id,
+                status=FiFiStatuteStatus.DIVERGENCE,
+                section_count=0,
+                event_count=0,
+                coordinate=coordinate,
+                residuals=residuals,
+            ),
+            event_rows=(),
+        )
     except (OSError, RuntimeError, ValueError, LookupError, TypeError) as exc:
         # This is a typed total-accounting residual, not a silent continue.
         # Strict mode turns it into a blocking failure after the ledger is
@@ -2987,6 +3115,12 @@ def build_fi_fi_ledger(
     failures = [
         row for row in statute_rows if row.status is FiFiStatuteStatus.ERROR
     ]
+    blocking_residuals = [
+        residual
+        for row in statute_rows
+        for residual in row.residuals
+        if residual.blocking
+    ]
     ledger = FiFiCorpusLedger(
         statute_rows=tuple(statute_rows),
         event_rows=tuple(event_rows),
@@ -2995,10 +3129,11 @@ def build_fi_fi_ledger(
     ledger.validate()
     if strict:
         unclassified = [row for row in event_rows if row.cause is FiFiCause.UNCLASSIFIED]
-        if failures or unclassified:
+        if failures or blocking_residuals or unclassified:
             raise ValueError(
                 "FI-FI strict export blocked: "
-                f"errors={len(failures)} unclassified_events={len(unclassified)}"
+                f"errors={len(failures)} blocking_statute_residuals="
+                f"{len(blocking_residuals)} unclassified_events={len(unclassified)}"
             )
     return ledger
 
@@ -3080,6 +3215,7 @@ __all__ = [
     "FiFiSourceFurnitureWitness",
     "FiFiTableProjectionWitness",
     "FiFiStateCoordinate",
+    "FiFiStatuteResidual",
     "FiFiStatuteRow",
     "FiFiStatuteStatus",
     "attribute_fi_fi_comparisons",
