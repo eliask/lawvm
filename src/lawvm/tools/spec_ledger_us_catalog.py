@@ -812,6 +812,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "the operand extractor could not surface both the inserted text and the anchor "
         "text. Held out rather than guessed."
     ),
+    "us_amendatory_dashed_section_insert_missing_proof": (
+        "A dashed section-anchor insert was recognized, but the inherited host and "
+        "the payload's SEC. catchline do not yet prove one legal placement. It is "
+        "held out rather than hijacking the target or inventing a new section."
+    ),
     "us_amendatory_insert_after_table_of_sections_missing_catchline": (
         "A table-of-sections anchored insert carried no single explicit section "
         "catchline in a title/chapter/subchapter/part-scoped payload, so the new "
@@ -824,6 +829,11 @@ _US_RULE_SPECS: Dict[str, str] = {
     "us_amendatory_strike_insert_missing_operands": (
         "A 'strike-and-insert' instruction missing the two quoted strings or quoted "
         "block payload the form requires. Held out rather than guess the operand assignment."
+    ),
+    "us_amendatory_strike_after_punctuation_tail_not_section_representable": (
+        "A strike-and-insert that removes everything after a named punctuation mark is "
+        "a punctuation-bounded tail mutation, not an ordinary two-operand text patch; "
+        "it remains a strict-rejectable residual until its endpoint is typed."
     ),
     "us_amendatory_add_at_end_missing_payload": (
         "An 'add at the end' instruction with no quoted payload operand. Held out rather "
@@ -1567,6 +1577,8 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_unrecognized_redesignate_shape": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_unrecognized_form": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_insert_after_missing_operands": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_dashed_section_insert_missing_proof": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_strike_after_punctuation_tail_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_insert_after_table_of_sections_missing_catchline": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_contextual_strike_insert_unparsed": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_no_quoted_anchor": US_CONFIDENCE_HEURISTIC,

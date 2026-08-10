@@ -39,6 +39,7 @@ from lawvm.us_federal.amendatory import (
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
     INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
     INSERT_AFTER_TABLE_OF_SECTIONS_MISSING_CATCHLINE_FINDING_RULE_ID,
+    DASHED_SECTION_INSERT_FINDING_RULE_ID,
     NON_TITLE_TARGET_RULE_ID,
     RULE_ADD_AT_END,
     RULE_ADD_AT_END_PUNCT,
@@ -67,6 +68,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_NESTED_SECTION_AFTER_HOST,
     RULE_INSERT_PUNCT_WORD_ANCHOR,
     SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
+    STRIKE_AFTER_PUNCTUATION_TAIL_FINDING_RULE_ID,
     SUBCHAPTER_INSERT_FINDING_RULE_ID,
     SUBPART_INSERT_FINDING_RULE_ID,
     SUBSECTION_RANGE_INSERT_FINDING_RULE_ID,
@@ -7124,6 +7126,47 @@ def test_real_pl116_260_typed_end_placement_families_lower():
     assert numeric_sentence.finding is not None
     assert numeric_sentence.finding.rule_id == SENTENCE_STRIKE_FINDING_RULE_ID
 
+    # The same real PL 116-260 stream contains three previously generic
+    # missing-operand residuals.  They now retain their source-owned family:
+    # two sentence-relative insertions and one dashed section-anchor insert.
+    sentence_insert_report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-260",
+        enacted="2020-12-27",
+        proof_title="42",
+    )
+    sentence_insert_expectations = {
+        "/dCC/tI/stB/s122/a/3": SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
+        "/dCC/tI/stB/s125/d/2": SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
+        "/dBB/tI/s113/a": DASHED_SECTION_INSERT_FINDING_RULE_ID,
+    }
+    for suffix, expected_rule_id in sentence_insert_expectations.items():
+        residual = next(
+            item
+            for item in sentence_insert_report.instructions
+            if item.instruction_id.endswith(suffix)
+        )
+        assert residual.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+        assert residual.operation is None
+        assert residual.finding is not None
+        assert residual.finding.rule_id == expected_rule_id
+
+    strike_tail_report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-260",
+        enacted="2020-12-27",
+        proof_title="15",
+    )
+    strike_tail = next(
+        item
+        for item in strike_tail_report.instructions
+        if item.instruction_id.endswith("/dN/tIII/s329/a/1/C/i")
+    )
+    assert strike_tail.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert strike_tail.operation is None
+    assert strike_tail.finding is not None
+    assert strike_tail.finding.rule_id == STRIKE_AFTER_PUNCTUATION_TAIL_FINDING_RULE_ID
+
 
 def test_real_pl116_283_excerpt_lowers_singular_redesignation_with_lineage_marker():
     # Exact USLM excerpt from PL 116-283 §1716(a)(1)(D).  The surrounding
@@ -9581,6 +9624,80 @@ def test_sentence_scoped_punct_word_insert_lowers_to_typed_finding():
     assert instr.finding.rule_id == SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID
     assert instr.finding.rule_id != INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
     assert not report.operations()
+
+
+def test_noncanonical_sentence_anchor_insert_forms_stay_typed_findings():
+    # Real PL 116-260 witnesses use both noncanonical orders:
+    # ``inserting the following third sentence following such second sentence``
+    # and ``inserting before the period at the end of the first sentence``.
+    # Neither sentence boundary is a typed section-text selector, so both must
+    # remain on the existing sentence-anchor residual instead of the generic
+    # missing-operands lane.
+    forms = (
+        "the following third sentence following such second sentence: "
+        '“<quotedText>For services furnished on or after January 1, 2022, this paragraph applies.</quotedText>”.',
+        "before the period at the end of the first sentence "
+        '“<quotedText>, or whether a facility is a rural emergency hospital.</quotedText>”.',
+    )
+    for clause in forms:
+        body = (
+            '<section identifier="/us/pl/116/900/s1"><num>1.</num><content>'
+            '<ref href="/us/usc/t42/s1395aa">Section 1864 of title 42, United States Code</ref>, '
+            '<amendingAction type="amend">is amended</amendingAction> by '
+            f'<amendingAction type="insert">inserting</amendingAction> {clause}'
+            "</content></section>"
+        )
+        instr = lower_plaw_amendatory(
+            _synthetic_plaw(body), proof_title="42"
+        ).instructions[0]
+        assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+        assert instr.operation is None
+        assert instr.finding is not None
+        assert instr.finding.rule_id == SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID
+        assert instr.finding.rule_id != INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+def test_dashed_section_anchor_insert_stays_held_out_without_placement_proof():
+    # PL 116-260 §113 / 42 U.S.C. 300gg et seq. uses a dashed section anchor and
+    # a ``SEC.`` payload catchline.  The current node-splice parser deliberately
+    # does not widen its executable label grammar until the nonpositive target
+    # and created-section identity are proved together.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num>1.</num><content>'
+        '<ref href="/us/usc/t11/s101">Section 101 of title 11, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> after section 2799A–2 '
+        'the following new section:<quotedContent><section><num value="2799A-3">'
+        '“SEC. 2799A-3. New section.</num><content>New text.</content></section>'
+        '</quotedContent>.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
+    assert instr.action == "insert_after"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == DASHED_SECTION_INSERT_FINDING_RULE_ID
+    assert instr.finding.rule_id != INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+def test_strike_after_punctuation_tail_stays_typed_residual():
+    # PL 116-260 §329(a)(1)(C)(i) says ``striking all after the semicolon and
+    # inserting 'and'``.  This is a punctuation-bounded tail mutation, not a
+    # quoted-old/quoted-new replacement; no replay op may be minted until the
+    # exact tail endpoint is represented by a typed selector.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num>1.</num><content>'
+        '<ref href="/us/usc/t15/s636">Section 636 of title 15, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> all after the semicolon and '
+        '<amendingAction type="insert">inserting</amendingAction> “<quotedText>and</quotedText>”.'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="15").instructions[0]
+    assert instr.action == "strike_insert"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == STRIKE_AFTER_PUNCTUATION_TAIL_FINDING_RULE_ID
+    assert instr.finding.rule_id != STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID
 
 
 def test_strike_insert_structural_payload_after_quoted_phrase_stays_text_patch():

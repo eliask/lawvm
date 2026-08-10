@@ -538,6 +538,29 @@ DESIGNATION_STRIKE_FINDING_RULE_ID = "us_amendatory_designation_strike_not_secti
 # sentence boundary from prose alone. Held out as a typed finding rather than
 # guessed into a phrase-swap op.
 SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID = "us_amendatory_sentence_anchor_insert_not_section_representable"
+# A source may spell a sentence-relative insertion in a noncanonical order:
+# ``inserting the following third sentence following such second sentence`` or
+# ``inserting before the period at the end of the first sentence``.  Both still
+# name an editorial sentence boundary, so they remain on the same typed
+# residual rather than falling into the generic missing-operands bucket.
+#
+# A structural section anchor carrying an enacted dash (for example
+# ``section 2799A–2``) needs a separate proof path: the current node-splice
+# grammar accepts only its ordinary alphanumeric labels, and widening it
+# without proving the host/created-section identities would authorize the
+# wrong node.  The classifier below therefore only routes the source to a
+# strict-rejectable finding.
+#
+# Likewise, ``striking all after the semicolon and inserting`` describes a
+# punctuation-bounded tail mutation that is not the ordinary two-operand
+# strike/insert patch.  Keep it visible until a typed tail operation owns its
+# exact boundary.
+DASHED_SECTION_INSERT_FINDING_RULE_ID = (
+    "us_amendatory_dashed_section_insert_missing_proof"
+)
+STRIKE_AFTER_PUNCTUATION_TAIL_FINDING_RULE_ID = (
+    "us_amendatory_strike_after_punctuation_tail_not_section_representable"
+)
 # "Inserting 'X' after the subsection/paragraph designation" — the anchor is
 # a structural sub-unit's *designator* (the "(a)" / "(1)" label), not a
 # substring of the node text. LawVM's TEXT_REPLACE matches against body text;
@@ -4109,6 +4132,14 @@ def _classify_action(actions: list[str], raw_text: str) -> str:
         and (has_anchor or _INSERT_AT_END_SUBUNIT_RE.search(raw_text) is not None)
         and not has_strike
     ):
+        # ``_END_PUNCT_INSERT_RE`` also accepts a positional ``of the first
+        # sentence`` descriptor.  That endpoint is not the terminal boundary
+        # owned by the end-punctuation family; keep the source on the typed
+        # sentence-anchor residual instead.  The established ``last sentence``
+        # form remains executable because it names the node's terminal mark and
+        # is intentionally outside this classifier.
+        if _SENTENCE_POSITIONAL_INSERT_RE.search(raw_text) is not None:
+            return "insert_after"
         if _END_PUNCT_INSERT_RE.search(raw_text) is not None:
             return "insert_end_punct"
         return "insert_after"
@@ -4798,6 +4829,63 @@ _SENTENCE_ANCHOR_INSERT_RE = re.compile(
     r")",
     re.IGNORECASE,
 )
+# Noncanonical sentence-relative insertion orders seen in the archive.  This is
+# a classifier-only prefilter; the lowerer still emits the existing typed
+# sentence-anchor finding and never uses these surface captures as replay
+# authority.
+_SENTENCE_POSITIONAL_INSERT_RE = compile_classifier_regex(
+    r"(?:"
+    r"\binserting\s+the\s+following\s+"
+    r"(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+"
+    r"sentence\s+following\s+such\s+"
+    r"(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+sentence\b"
+    r"|"
+    r"\binserting\s+before\s+the\s+"
+    r"(?:period|semicolon|comma|colon)\s+at\s+the\s+end\s+of\s+the\s+"
+    r"(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+sentence\b"
+    r")",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.sentence_anchor_insert_positional",
+)
+
+
+def _sentence_anchor_insert_match(raw_text: str) -> re.Match[str] | None:
+    """Return a typed sentence-anchor classifier match, if any.
+
+    The established recognizer owns the canonical forms; the positional
+    classifier covers only the two source-witnessed orderings that otherwise
+    disappear into generic insert-after diagnostics.
+    """
+
+    match = _SENTENCE_ANCHOR_INSERT_RE.search(raw_text)
+    if match is not None:
+        return match
+    return _SENTENCE_POSITIONAL_INSERT_RE.search(raw_text)
+
+
+# ``inserting after section 2799A–2 the following new section``.  Dashed
+# section labels are valid source labels, but this branch deliberately does not
+# widen the executable node-splice grammar: the target may have arrived via a
+# lossy named-Act/Table-III route, and the payload's ``SEC.`` catchline is not
+# yet proof that the inherited address is the intended host.  Route the exact
+# construction to a typed residual until that proof seam is implemented.
+_DASHED_SECTION_INSERT_RE = compile_classifier_regex(
+    r"\b(?:inserting|adding)\s+(?:after|before)\s+section\s+"
+    r"[0-9A-Za-z]+[-‐‑‒–][0-9A-Za-z]+\s+the\s+following\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.dashed_section_insert",
+)
+
+# ``striking all after the semicolon and inserting`` is a punctuation-bounded
+# tail replacement, not the ordinary quoted-old/quoted-new strike/insert
+# family.  The classifier only names the residual; it never emits a text patch.
+_STRIKE_AFTER_PUNCTUATION_TAIL_RE = compile_classifier_regex(
+    r"\bstriking\s+all\s+after\s+the\s+"
+    r"(?:semicolon|comma|period|colon)\s+and\s+inserting\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.strike_after_punctuation_tail",
+)
+
 # "inserting a comma/semicolon/period/em dash/closing parenthesis after '<X>'" —
 # a phrase-swap whose INSERTED operand is a punctuation WORD, not a quoted
 # literal. The anchor is the quoted text X; the lowered op replaces X with
@@ -8822,7 +8910,15 @@ def _lower_instruction(
             # first sentence and inserting the following: 'The Comptroller
             # General shall...'"); PL 108-375 §1074 ("striking the second and
             # third sentences and inserting '<X>'").
-            if _SENTENCE_STRIKE_RE.search(raw_text) is not None:
+            if _STRIKE_AFTER_PUNCTUATION_TAIL_RE.search(raw_text) is not None:
+                finding = _finding(
+                    STRIKE_AFTER_PUNCTUATION_TAIL_FINDING_RULE_ID,
+                    "strike-and-insert whose strike half removes everything after "
+                    "a named punctuation mark; this punctuation-bounded tail is "
+                    "not the ordinary quoted two-operand text patch and remains "
+                    "held out until a typed boundary operation proves the span",
+                )
+            elif _SENTENCE_STRIKE_RE.search(raw_text) is not None:
                 finding = _finding(
                     SENTENCE_STRIKE_FINDING_RULE_ID,
                     "strike-and-insert whose strike half names a positionally-"
@@ -9951,7 +10047,7 @@ def _lower_instruction(
                         target=LegalAddress(path=(("title", insert_title), ("section", new_section_number))),
                     )
             witness_rule_id = rule_id
-        elif _SENTENCE_ANCHOR_INSERT_RE.search(raw_text) is not None:
+        elif _sentence_anchor_insert_match(raw_text) is not None:
             finding = _finding(
                 SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
                 "insert scoped to a SENTENCE ordinal (the "
@@ -10181,7 +10277,15 @@ def _lower_instruction(
                     "host-section/catchline proof; held out rather than "
                     "mis-anchoring the insert",
                 )
-            elif _SENTENCE_ANCHOR_INSERT_RE.search(raw_text) is not None:
+            elif _DASHED_SECTION_INSERT_RE.search(raw_text) is not None:
+                finding = _finding(
+                    DASHED_SECTION_INSERT_FINDING_RULE_ID,
+                    "dashed section anchor insert was recognized, but the host "
+                    "address and new SEC. catchline do not yet provide a typed "
+                    "placement proof; held out rather than widening the node "
+                    "splice or hijacking the inherited target",
+                )
+            elif _sentence_anchor_insert_match(raw_text) is not None:
                 finding = _finding(
                     SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
                     "insert relative to a SENTENCE anchor (the "
@@ -10204,7 +10308,7 @@ def _lower_instruction(
                 )
     elif family == "add_at_end":
         # lawvm-regex: prefilter typed sentence-anchor holdout recognizer; never authorizes replay
-        if _SENTENCE_ANCHOR_INSERT_RE.search(raw_text) is not None:
+        if _sentence_anchor_insert_match(raw_text) is not None:
             finding = _finding(
                 SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
                 "insert relative to a SENTENCE anchor/interval (the "
