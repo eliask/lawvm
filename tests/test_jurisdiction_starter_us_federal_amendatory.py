@@ -5688,6 +5688,94 @@ def test_add_at_end_punctuation_lowers_to_typed_text_end_append():
     assert unsupported_instr.finding.rule_id == ADD_AT_END_MISSING_PAYLOAD_FINDING_RULE_ID
 
 
+def test_insert_at_end_punctuation_word_lowers_to_typed_text_end_append():
+    # The corpus also uses ``inserting a semicolon at the end`` for a terminal
+    # punctuation append (PL 116-92 §1731(a)(34), 10 U.S.C. §2273(b)(1)).  The
+    # typed insert action must not fall through to the generic add-at-end
+    # missing-payload residual.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s2273">Section 2273 of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="insert">inserting</amendingAction> a semicolon at the end.'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.action == "add_at_end"
+    assert instr.witness_rule_id == RULE_ADD_AT_END_PUNCT
+    assert instr.finding is None
+    op = instr.operation
+    assert op is not None
+    assert op.action is StructuralAction.TEXT_PATCH
+    assert op.target == LegalAddress(path=(("title", "10"), ("section", "2273")))
+    patch = op.text_patch
+    assert patch is not None
+    assert patch.kind is TextPatchKindEnum.APPEND
+    assert patch.selector.match_text == "TEXT_END"
+    assert patch.replacement == ";"
+
+
+def test_insert_at_end_punctuation_word_compound_tail_stays_held_out():
+    # A punctuation append followed by another action is not a single terminal
+    # patch.  Keep the whole source instruction visible instead of accepting the
+    # punctuation prefix and silently dropping the compound tail.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s2273">Section 2273 of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="insert">inserting</amendingAction> a semicolon at the end '
+        'and inserting “other text”.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == ADD_AT_END_MISSING_PAYLOAD_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_92_s1731_unquoted_terminal_punctuation_lowers():
+    # Real-corpus witness: PL 116-92 §1731(a)(34) / 10 U.S.C. §2273(b)(1).
+    # The source uses the typed verb ``inserting`` rather than ``adding`` and
+    # names the punctuation word without a quoted payload.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 92)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-92",
+        enacted="2019-12-20",
+        proof_title="10",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s1731/a/34")
+    )
+    assert instr.action == "add_at_end"
+    assert instr.witness_rule_id == RULE_ADD_AT_END_PUNCT
+    assert instr.finding is None
+    assert instr.target_address == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2273"),
+            ("subsection", "b"),
+            ("paragraph", "1"),
+        )
+    )
+    patch = _patch(instr)
+    assert patch.kind is TextPatchKindEnum.APPEND
+    assert patch.selector.match_text == "TEXT_END"
+    assert patch.replacement == ";"
+
+
 def test_typed_add_at_end_prefix_wins_over_operative_words_in_payload():
     # The source action is typed ``add`` and its chapeau owns append semantics.
     # Quoted payload prose may itself contain ``after``/``substituting`` words;

@@ -384,10 +384,12 @@ RULE_INSERT_PUNCT_WORD_ANCHOR = "us_amend_insert_punct_word_anchor"
 # a first-occurrence string replace that could hit mid-text punctuation.
 RULE_STRIKE_INSERT_END_PUNCT = "us_amend_strike_insert_end_punctuation"
 RULE_INSERT_END_PUNCT = "us_amend_insert_end_punctuation"
-# ``adding a period/semicolon/comma/colon at the end`` is a typed terminal
-# append, not a structural child insertion.  Keep the source punctuation word
-# and the explicit TEXT_END selector in the operation so replay does not have
-# to infer an anchor from rendered text.
+# ``adding`` or ``inserting a period/semicolon/comma/colon at the end`` is a
+# typed terminal append, not a structural child insertion.  The USLM corpus
+# uses both verbs for this same punctuation-word construction (for example,
+# PL 116-92 §1731(a)(34) says ``inserting a semicolon at the end``). Keep the
+# source punctuation word and the explicit TEXT_END selector in the operation
+# so replay does not have to infer an anchor from rendered text.
 RULE_ADD_AT_END_PUNCT = "us_amend_add_at_end_punctuation"
 # Pure quoted strike whose location is positional: "striking 'and' at the end".
 # The quoted token is deleted from the target node's rightmost occurrence, not
@@ -2625,7 +2627,7 @@ _ADD_AT_END_ACTION_PREFIX_RE = compile_classifier_regex(
     classifier_id="us.amendatory.add_at_end_action_prefix",
 )
 _ADD_AT_END_PUNCT_RE = compile_classifier_regex(
-    r"\badding[ \t]+(?:a[ \t]|an[ \t])?"
+    r"\b(?:adding|inserting)[ \t]+(?:a[ \t]|an[ \t])?"
     r"(?P<punct>period|semicolon|comma|colon)[ \t]+at[ \t]+the[ \t]+end\b",
     re.IGNORECASE,
     classifier_id="us.amendatory.add_at_end_punctuation",
@@ -11267,6 +11269,17 @@ def _lower_instruction(
             # period at the end" cannot manufacture replay authority.
             add_action_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0]
             punctuation_match = _ADD_AT_END_PUNCT_RE.search(add_action_prefix)
+            if punctuation_match is not None:
+                # The terminal punctuation phrase owns one append only.  A
+                # lexical tail such as ``and inserting ...`` is a separate
+                # action and must keep the instruction on the residual lane;
+                # otherwise accepting the punctuation prefix would silently
+                # drop that tail (§1.8 / §1.11).  Final sentence punctuation is
+                # presentation, not a second operation, so it is the only
+                # suffix admitted here.
+                punctuation_tail = add_action_prefix[punctuation_match.end() :].strip()
+                if punctuation_tail not in {"", ".", ",", ";"}:
+                    punctuation_match = None
             if punctuation_match is not None:
                 punctuation = _end_punctuation_char(
                     punctuation_match.group("punct")

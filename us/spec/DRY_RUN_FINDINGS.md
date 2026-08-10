@@ -716,6 +716,20 @@ cross-kind blocks, and non-enumerable ranges remain the existing residual. The
 synthetic replacement/repeal witness, out-of-order negative, and archive-backed
 §1011 case pin the boundary.
 
+## F29 — unquoted terminal punctuation append — RESOLVED (lowering)
+
+PL 116-92 §1731(a)(34) / 10 U.S.C. §2273(b)(1) says to insert a semicolon at
+the end of the target section without a quoted payload. The existing terminal
+punctuation parser recognized the equivalent ``adding a semicolon at the end``
+wording but left the typed ``inserting`` form as
+`us_amendatory_add_at_end_missing_payload`.
+
+The source-family recognizer now admits either typed verb only for a known
+punctuation word and an explicit `TEXT_END` append. A compound tail remains a
+typed missing-payload residual, so accepting the punctuation prefix cannot drop
+the rest of the instruction. Synthetic positive/compound witnesses and the
+archive-backed §1731 instruction pin the boundary.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
