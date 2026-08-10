@@ -5,14 +5,31 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from lawvm.core.elaboration_context import TargetUnitKind
-from lawvm.finland.ops import AmendmentOp, projection_scope_confidence
+from lawvm.finland.ops import (
+    AmendmentOp,
+    ScopeResolutionSource,
+    projection_scope_confidence,
+)
 from lawvm.finland.source_model import AmendmentSourceModel
 
 
-def group_has_scope_source(group_ops: Iterable[AmendmentOp], source: str) -> bool:
-    source_norm = str(source or "").strip()
-    if not source_norm:
-        return False
+def group_has_scope_source(
+    group_ops: Iterable[AmendmentOp],
+    source: ScopeResolutionSource,
+) -> bool:
+    """Return whether any op carries the requested typed scope-source witness.
+
+    Scope-source values authorize target recovery.  Accepting a free-form string
+    here would let a typo silently disable (or redirect) a recovery family after
+    the typed witness waist.  Keep the boundary fail-loud and require the
+    frontend-owned enum; callers that need a serialized value can use
+    ``source.value`` at the projection edge.
+    """
+    if not isinstance(source, ScopeResolutionSource):
+        raise TypeError(
+            "FI_SCOPE_SOURCE_TYPED_BOUNDARY: group_has_scope_source requires "
+            "ScopeResolutionSource"
+        )
     return any(
         (
             (
@@ -23,7 +40,7 @@ def group_has_scope_source(group_ops: Iterable[AmendmentOp], source: str) -> boo
                 )
             )
             is not None
-            and witness.source == source_norm
+            and witness.source is source
         )
         for op in group_ops
     )
@@ -32,12 +49,12 @@ def group_has_scope_source(group_ops: Iterable[AmendmentOp], source: str) -> boo
 def allow_unscoped_live_section_retarget(
     group_ops: Iterable[AmendmentOp],
 ) -> str | None:
-    if group_has_scope_source(group_ops, "carry_forward"):
-        return "carry_forward"
-    if group_has_scope_source(group_ops, "explicit_scope_rewrite"):
-        return "explicit_scope_rewrite"
-    if group_has_scope_source(group_ops, "explicit_chunk"):
-        return "explicit_chunk"
+    if group_has_scope_source(group_ops, ScopeResolutionSource.CARRY_FORWARD):
+        return ScopeResolutionSource.CARRY_FORWARD.value
+    if group_has_scope_source(group_ops, ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE):
+        return ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE.value
+    if group_has_scope_source(group_ops, ScopeResolutionSource.EXPLICIT_CHUNK):
+        return ScopeResolutionSource.EXPLICIT_CHUNK.value
     return None
 
 
@@ -59,7 +76,9 @@ def resolve_group_surface_scope(
     """
     surface_target_chapter = target_chapter
     surface_target_part = target_part
-    carry_forward_scoped = group_has_scope_source(group_ops, "carry_forward")
+    carry_forward_scoped = group_has_scope_source(
+        group_ops, ScopeResolutionSource.CARRY_FORWARD
+    )
 
     if target_unit_kind != "section":
         return surface_target_chapter, surface_target_part

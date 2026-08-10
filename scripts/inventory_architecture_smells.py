@@ -23,9 +23,9 @@ ratchets (mirroring ``scripts/inventory_parser_smells.py`` for the regex ratchet
     member, never a raw string literal. The scan finds ``Compare`` nodes where
     one operand is a scope-related ``.source`` attribute access and the other is
     a str literal (or a set/tuple/list of str literals), and the raw-string
-    ``group_has_scope_source(..., "<literal>")`` calls. The committed baseline is
-    0 in the already-migrated comparison files and N (the residue) in the
-    scope-source PRODUCER files; it is monotone non-increasing.
+    ``group_has_scope_source(..., "<literal>")`` calls. The committed baseline
+    is monotone non-increasing; once a producer is migrated to the enum its
+    zero count is retained as a ratchet against reintroducing authority bleed.
 
 Both baselines live next to the regex ratchet baseline under ``tests/data/`` and
 are regenerated with ``--update-baseline``. See ``tests/test_authority_boundary_ratchet.py``
@@ -344,8 +344,8 @@ def authority_boundary_baseline_snapshot(repo_root: Path | None = None) -> dict[
 # ``ScopeResolutionSource`` enum member, never a raw string. We catch two shapes:
 #   (1) a Compare node where one operand is a scope-related ``.source`` attribute
 #       and the other is a str literal (or a collection of str literals);
-#   (2) a ``group_has_scope_source(..., "<literal>")`` call (the helper takes a
-#       raw ``source: str`` and compares it internally).
+#   (2) a ``group_has_scope_source(..., "<literal>")`` call (the helper boundary
+#       requires ``ScopeResolutionSource`` and compares members internally).
 _SCOPE_SOURCE_ATTR = "source"
 # Receiver names that mark a ``.source`` as scope-related (reasonably inclusive,
 # but excludes the many unrelated ``op.source`` / ``finding.source`` accesses).
@@ -361,9 +361,9 @@ _SCOPE_RECEIVER_HINTS = frozenset(
 _GROUP_SCOPE_SOURCE_HELPER = "group_has_scope_source"
 _SCOPE_SOURCE_SCAN_ROOTS = ("src/lawvm/finland",)
 
-# The D ledger's already-migrated comparison files (must stay at 0) and the
-# scope-source producer files (residue fenced here). Recorded for documentation /
-# the contract test; the scan itself covers all of src/lawvm/finland.
+# The D ledger's migrated comparison files (must stay at 0). Recorded for
+# documentation / the contract test; the scan itself covers all of
+# src/lawvm/finland and the baseline preserves any later producer migration.
 SCOPE_SOURCE_COMPARISON_FILES: tuple[str, ...] = (
     "src/lawvm/finland/apply_structure_ops.py",
     "src/lawvm/finland/frontend_compile.py",
@@ -490,9 +490,9 @@ def scope_source_baseline_snapshot(repo_root: Path | None = None) -> dict[str, A
             "Monotone raw-string scope-source ratchet baseline (Audit D). Counts "
             "scope `.source` comparisons against a str literal / collection of str "
             "literals (and group_has_scope_source raw-string calls) instead of a "
-            "ScopeResolutionSource enum member. The 4 migrated comparison files MUST "
-            "be 0; the producer files carry the fenced residue. Per-file counts may "
-            "only fall, never rise; a fall must be committed (regenerate with "
+            "ScopeResolutionSource enum member. Migrated files are pinned at 0 and "
+            "per-file counts may only fall, never rise; a fall must be committed "
+            "(regenerate with "
             "`uv run python scripts/inventory_architecture_smells.py --ratchet scope "
             "--update-baseline`). See tests/test_scope_source_ratchet.py."
         ),

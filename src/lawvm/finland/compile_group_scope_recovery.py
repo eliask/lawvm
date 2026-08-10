@@ -835,7 +835,9 @@ def _maybe_apply_body_chapter_insert_correction(
     body_part = body_scope[0] if body_scope is not None else None
     body_chapter = body_scope[1] if body_scope is not None else None
     resolved_body_chapter = body_chapter
-    carry_forward_scoped = group_has_scope_source(request.group_ops, "carry_forward")
+    carry_forward_scoped = group_has_scope_source(
+        request.group_ops, ScopeResolutionSource.CARRY_FORWARD
+    )
     same_amendment_stem_scoped = any(
         (
             witness := projection_scope_confidence(
@@ -910,7 +912,9 @@ def _maybe_apply_body_chapter_insert_correction(
             blocking=False,
         )
         return PhaseResult(output=result, findings=(finding,))
-    live_stem_host_scoped = group_has_scope_source(request.group_ops, "live_stem_host")
+    live_stem_host_scoped = group_has_scope_source(
+        request.group_ops, ScopeResolutionSource.LIVE_STEM_HOST
+    )
     combined_root_insert_range_owns_section = (
         body_chapter is not None
         and _combined_root_insert_range_owns_section(
@@ -1108,7 +1112,9 @@ def _maybe_apply_body_chapter_insert_correction(
         and not same_amendment_stem_scoped
         and not carry_forward_scoped
         and (
-            not group_has_scope_source(request.group_ops, "live_stem_host")
+            not group_has_scope_source(
+                request.group_ops, ScopeResolutionSource.LIVE_STEM_HOST
+            )
             or source_owned_existing_chapter_with_sibling_heading
         )
         and request.source_model.body_has_real_chapter_container(body_chapter)
@@ -1681,7 +1687,9 @@ def _maybe_retarget_live_section(
             and body_chapter == request.target_chapter
             and group_targets_whole_section
             and any(op.op_type == OpType.INSERT for op in request.group_ops)
-            and not group_has_scope_source(request.group_ops, "live_stem_host")
+            and not group_has_scope_source(
+                request.group_ops, ScopeResolutionSource.LIVE_STEM_HOST
+            )
             and body_chapter is not None
             and request.source_model.body_has_real_chapter_container(body_chapter)
             and request.source_model.body_has_section(
