@@ -40,6 +40,7 @@ from lawvm.core.coverage import (
     CoverageUnit,
 )
 from lawvm.core.coverage_totality import (
+    COVERAGE_CLAIM_UNMATCHED,
     COVERAGE_UNIT_UNCLASSIFIED,
     assert_coverage_totality,
     default_gap_classifier,
@@ -268,6 +269,47 @@ def test_chapter_free_claim_covers_unit_by_label_alone() -> None:
     unit = _unit("section_2_17", kind="section", label="17")
     claim = _claim("section_17")  # chapter-free
     observations, _ = assert_coverage_totality([unit], [], [], [claim])
+    assert observations == ()
+
+
+def test_unmatched_claim_reference_is_a_typed_residual() -> None:
+    """A claim must resolve to a source/target unit; its string alone is not ownership."""
+    claim = _claim("section_999")
+    observations, report = assert_coverage_totality(
+        [], [], [], [claim], source_statute="fi/coverage"
+    )
+
+    assert len(observations) == 1
+    observation = observations[0]
+    assert observation.kind == COVERAGE_CLAIM_UNMATCHED
+    assert observation.source_statute == "fi/coverage"
+    assert observation.detail["covered_unit_id"] == "section_999"
+    assert observation.detail["reason"] == (
+        "claim_reference_matches_neither_source_nor_target_unit"
+    )
+    # The original claim is retained; the observation owns the residual rather
+    # than silently deleting or rewriting the accepted ledger entry.
+    assert report.claims == (claim,)
+
+
+def test_empty_claim_is_a_typed_residual() -> None:
+    claim = _claim()
+    observations, report = assert_coverage_totality([], [], [], [claim])
+
+    assert len(observations) == 1
+    assert observations[0].kind == COVERAGE_CLAIM_UNMATCHED
+    assert observations[0].detail["covered_unit_id"] is None
+    assert observations[0].detail["reason"] == "claim_has_no_covered_unit_references"
+    assert report.claims == (claim,)
+
+
+def test_claim_reference_matching_either_universe_is_not_residualized() -> None:
+    source = _unit("section_1", label="1")
+    target = _unit("section_2", label="2")
+    observations, _ = assert_coverage_totality(
+        [source], [], [target], [_claim("section_1", "section_2")]
+    )
+
     assert observations == ()
 
 

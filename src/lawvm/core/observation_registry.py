@@ -2090,6 +2090,19 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 "classified as a typed gap by the coverage disposition: it fell "
                 "out of the coverage partition with no owner (a silent drop).",
                 ("preservation", "strictness"), role="observation"),
+    # The dual claim-reference arm of coverage totality. A CoverageClaim can
+    # otherwise remain in the report while every covered_unit_id matches neither
+    # the extracted source universe nor the target universe, making an accepted
+    # claim look accounted for while touching no unit. The residual retains the
+    # original claim and reference in Observation.detail; it never grants replay
+    # authority and the caller decides observe-vs-strict handling.
+    FindingSpec("COVERAGE.CLAIM_UNMATCHED", "coverage-totality",
+                "audit", "strict_fail", "coverage_totality_audit",
+                "A coverage claim has no covered unit reference, or a referenced "
+                "unit id matches neither the source-unit nor target-unit universe; "
+                "the claim remains in the report and the unaccounted reference is "
+                "surfaced as a typed residual.",
+                ("preservation", "strictness"), role="observation"),
     # D9 / §B5 PROJECTION.REDERIVABLE_FROM_DOSSIER (roadmap §B5): every committed
     # projection row (seam/dump/viewer row, parquet/SQLite export, review packet)
     # must be re-derivable from the committed dossier — its committed
