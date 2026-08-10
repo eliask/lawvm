@@ -42,6 +42,7 @@ _SOURCE_UNIT_COVERAGE_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "source_unit_coverage_as_complete_source_enumeration",
     "lineage_witness_as_source_unit_exhaustiveness_proof",
 )
+SOURCE_UNIT_DETAIL_RULE_ID = "source_unit_coverage.typed_detail_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,9 +112,7 @@ class SourceUnitCoverage:
         )
         if not self.forbidden_shortcuts:
             raise ValueError("SourceUnitCoverage.forbidden_shortcuts is required")
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("SourceUnitCoverage.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        object.__setattr__(self, "detail", freeze_mapping(_mapping_or_empty(self.detail)))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -312,6 +311,12 @@ def _mapping_or_empty(value: Any) -> Mapping[str, Any]:
         return {}
     if not isinstance(value, Mapping):
         raise ValueError("SourceUnitCoverage.detail must be a mapping")
+    non_string_keys = tuple(key for key in value if not isinstance(key, str))
+    if non_string_keys:
+        raise TypeError(
+            "SourceUnitCoverage.detail keys must be strings; "
+            f"rule_id={SOURCE_UNIT_DETAIL_RULE_ID}"
+        )
     return value
 
 

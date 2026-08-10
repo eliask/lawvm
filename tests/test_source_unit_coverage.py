@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, cast
 
 import pytest
@@ -51,6 +52,22 @@ def test_source_unit_coverage_rejects_untyped_sequences() -> None:
         _coverage(refs=cast(Any, "2020/1"))
     with pytest.raises(TypeError, match="required_proofs.*strings"):
         _coverage(required_proofs=cast(Any, (1,)))
+
+
+def test_source_unit_coverage_rejects_non_string_detail_keys() -> None:
+    coverage = _coverage()
+
+    valid = replace(coverage, detail={"witness": "valid"})
+    assert valid.detail["witness"] == "valid"
+
+    with pytest.raises(TypeError, match=r"source_unit_coverage\.typed_detail_mapping"):
+        replace(coverage, detail=cast(Any, {1: "malformed witness"}))
+
+    with pytest.raises(TypeError, match=r"source_unit_coverage\.typed_detail_mapping"):
+        source_unit_coverage_evidence_report(
+            cast(Any, {**coverage.to_dict(), "detail": {1: "malformed witness"}}),
+            jurisdiction="fi",
+        )
 
 
 def test_source_unit_coverage_mapping_adapter_keeps_projection_normalization() -> None:
