@@ -27,8 +27,10 @@ from lxml import etree
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.xml_ingest import xml_to_ir_node
-from lawvm.corpus_store import get_corpus_store
+from lawvm.corpus_store import CorpusStore, get_corpus_store
 from lawvm.core.pipeline_capture import CaptureStore
+from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.source_witness import SourceWitness
 from lawvm.finland.helpers import _fi_label_postprocessor
 
 # ---------------------------------------------------------------------------
@@ -46,7 +48,7 @@ DRIFT_THRESHOLD = 0.98  # below this similarity = "drifted"
 def _collect_sections(ir_node: IRNode) -> dict[str, str]:
     """Recursively collect {label: text} for every section node in the IR tree."""
     result: dict[str, str] = {}
-    if ir_node.kind == "section" and ir_node.label:
+    if ir_node.kind is IRNodeKind.SECTION and ir_node.label:
         result[ir_node.label] = re.sub(r"\s+", " ", irnode_to_text(ir_node)).strip()
     for child in ir_node.children:
         result.update(_collect_sections(child))
@@ -81,6 +83,26 @@ class SectionResult:
     oracle_text: str
     similarity: float
     touched: bool  # True if any amendment in capture DB addressed this section
+    oracle_witness: SourceWitness
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.oracle_witness, SourceWitness):
+            raise TypeError(
+                "DRIFT_ORACLE_WITNESS_REQUIRED: SectionResult.oracle_witness "
+                "must be a SourceWitness"
+            )
+        if self.oracle_witness.digest is None:
+            raise ValueError(
+                "DRIFT_ORACLE_WITNESS_DIGEST_REQUIRED: oracle comparison "
+                "requires a content digest witness"
+            )
+
+    @property
+    def oracle_digest(self) -> str:
+        """Stable ``algorithm:digest`` footing for reports and CSV output."""
+        digest = self.oracle_witness.digest
+        assert digest is not None  # enforced by __post_init__
+        return f"{digest.digest_algorithm}:{digest.digest}"
 
     @property
     def drift_candidate(self) -> bool:
@@ -109,7 +131,7 @@ def _load_touched_labels(store: CaptureStore) -> dict[str, set[str]]:
 def _analyse_statute(
     sid: str,
     touched_labels: set[str],
-    cs: Any,
+    cs: CorpusStore,
 ) -> list[SectionResult]:
     """Compare base vs oracle for one statute; return per-section results."""
     src_bytes = cs.read_source(sid)
@@ -120,9 +142,10 @@ def _analyse_statute(
         return []
     base_secs = _collect_sections(base_ir)
 
-    oracle_bytes = cs.read_oracle(sid)
-    if oracle_bytes is None:
+    oracle_read = cs.read_oracle_witness(sid)
+    if oracle_read is None:
         return []
+    oracle_bytes, oracle_witness = oracle_read
     try:
         oracle_tree = etree.fromstring(oracle_bytes)
     except etree.XMLSyntaxError:
@@ -145,6 +168,7 @@ def _analyse_statute(
             oracle_text=o,
             similarity=sim,
             touched=(label in touched_labels),
+            oracle_witness=oracle_witness,
         ))
     return results
 
@@ -277,6 +301,7 @@ def _write_csv(all_results: list[SectionResult], output_path: Path) -> None:
             "drifted_sections": nd,
             "drift_pct": round(nd / n * 100, 2) if n else 0.0,
             "mean_sim_untouched": round(ms, 6),
+            "oracle_digest": group[0].oracle_digest,
         })
 
     rows.sort(key=lambda x: x["mean_sim_untouched"])
@@ -285,7 +310,8 @@ def _write_csv(all_results: list[SectionResult], output_path: Path) -> None:
         writer = csv.DictWriter(
             f,
             fieldnames=["sid", "year", "total_sections", "untouched_sections",
-                        "drifted_sections", "drift_pct", "mean_sim_untouched"],
+                        "drifted_sections", "drift_pct", "mean_sim_untouched",
+                        "oracle_digest"],
         )
         writer.writeheader()
         writer.writerows(rows)
