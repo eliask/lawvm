@@ -700,6 +700,13 @@ SENTENCE_STRIKE_FINDING_RULE_ID = "us_amendatory_sentence_strike_not_section_rep
 FLUSH_SENTENCE_FINDING_RULE_ID = (
     "us_amendatory_flush_sentence_not_section_representable"
 )
+# Positional word strikes (``striking the first three words`` / ``the third
+# word and the comma following``) name a rendered-text offset without carrying
+# the old literal. The source may further qualify a heading or table item, but
+# neither form proves a safe TEXT_PATCH selector at this waist.
+POSITIONAL_WORD_STRIKE_FINDING_RULE_ID = (
+    "us_amendatory_positional_word_strike_not_section_representable"
+)
 # A sentence-to-subparagraph redesignation names ordinal sentence positions,
 # not stable legal-address labels. Keep the structural conversion held out until
 # a source-span/identity carrier can prove each sentence without positional
@@ -5485,6 +5492,26 @@ def _flush_sentence_match(raw_text: str) -> re.Match[str] | None:
 
     action_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0]
     return _FLUSH_SENTENCE_RE.search(action_prefix)
+
+
+_POSITIONAL_WORD_STRIKE_RE = compile_classifier_regex(
+    r"\bstriking[ \t]+(?:the[ \t])?(?:"
+    r"(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final)"
+    r"[ \t]+(?:two|three|four|five|six|seven|eight|nine|ten)[ \t]+words?"
+    r"|(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final)"
+    r"[ \t]+word"
+    r"|(?:two|three|four|five|six|seven|eight|nine|ten)[ \t]+words?"
+    r")\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.positional_word_strike",
+)
+
+
+def _positional_word_strike_match(raw_text: str) -> re.Match[str] | None:
+    """Return a positional word-strike descriptor from the action prefix."""
+
+    action_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0]
+    return _POSITIONAL_WORD_STRIKE_RE.search(action_prefix)
 
 
 _HEADING_STRIKE_RE = re.compile(
@@ -10441,6 +10468,16 @@ def _lower_instruction(
             "continuation whose exact child boundary is not proven; held out "
             "rather than widening the target or deleting a sibling",
         )
+    elif (
+        family == "strike_insert"
+        and _positional_word_strike_match(raw_text) is not None
+        and _FUTURE_EFFECTIVE_RE.search(raw_text) is None
+    ):
+        finding = _finding(
+            POSITIONAL_WORD_STRIKE_FINDING_RULE_ID,
+            "strike-and-insert names a positional word span without a typed old "
+            "literal; held out rather than guessing a rendered-text selector",
+        )
     elif family == "strike_insert":
         # A strike-and-insert unit that ALSO splices a whole new structural node
         # ("striking 'and' at the end of paragraph (1), … and by inserting after
@@ -11931,6 +11968,16 @@ def _lower_instruction(
             "strike names a flush sentence, an unlabeled source-tree continuation "
             "whose exact child boundary is not proven; held out rather than "
             "deleting a sibling",
+        )
+    elif (
+        family == "strike"
+        and _positional_word_strike_match(raw_text) is not None
+        and _FUTURE_EFFECTIVE_RE.search(raw_text) is None
+    ):
+        finding = _finding(
+            POSITIONAL_WORD_STRIKE_FINDING_RULE_ID,
+            "strike names a positional word span without a typed old literal; "
+            "held out rather than guessing a rendered-text selector",
         )
     elif family == "strike":
         # Tail / through-tail strikes name a quoted anchor but DELETE MORE than that
