@@ -31,7 +31,7 @@ def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
         status=SimpleNamespace(value="BLOCKED_TARGET_BINDING_MISSING"),
         target_address=LegalAddress(
             path=(
-                ("chapter", "7kap"),
+                ("chapter", "7"),
                 ("section", "4"),
                 ("subsection", "1"),
                 ("item", "1"),
@@ -44,7 +44,7 @@ def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
         status=SimpleNamespace(value="APPLIED_WITH_EXACT_SV_PAYLOAD"),
         target_address=LegalAddress(
             path=(
-                ("chapter", "7kap"),
+                ("chapter", "7"),
                 ("section", "4"),
                 ("subsection", "1"),
                 ("item", "2"),
@@ -54,7 +54,7 @@ def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
     rows = (blocked_item, applied_item)
 
     item_event = {
-        "semantic_path": ["chapter:7kap", "section:4", "subsection:1", "item:1"]
+        "semantic_path": ["chapter:7", "section:4", "subsection:1", "item:1"]
     }
     assert bench._terminal_rows_for_event(rows, item_event) == (blocked_item,)
     evidence = bench._terminal_evidence_for_event_rows(
@@ -63,7 +63,7 @@ def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
     assert evidence["operation_terminal_status"] == "BLOCKED_TARGET_BINDING_MISSING"
     assert evidence["fi_effect_occurrence_id"] == "blocked-item"
     applied_event = {
-        "semantic_path": ["chapter:7kap", "section:4", "subsection:1", "item:2"]
+        "semantic_path": ["chapter:7", "section:4", "subsection:1", "item:2"]
     }
     applied_evidence = bench._terminal_evidence_for_event_rows(
         bench._terminal_rows_for_event(rows, applied_event)
@@ -72,7 +72,7 @@ def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
 
     # A parent event has no child target owner; a mixed history never gets a
     # priority-selected winner that would smear one operation across siblings.
-    parent_event = {"semantic_path": ["chapter:7kap", "section:4"]}
+    parent_event = {"semantic_path": ["chapter:7", "section:4"]}
     assert bench._terminal_rows_for_event(rows, parent_event) == ()
     assert bench._terminal_evidence_for_event_rows((blocked_item, applied_item)) == {}
 
@@ -82,7 +82,7 @@ def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
         status=SimpleNamespace(value="BLOCKED_SV_SOURCE_MISSING"),
         target_address=LegalAddress(
             path=(
-                ("chapter", "7kap"),
+                ("chapter", "7"),
                 ("section", "4"),
                 ("subsection", "1"),
                 ("item", "3"),
@@ -98,13 +98,13 @@ def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
     assert mixed_source_evidence["sv_payload_binding_status"] == "proved"
 
 
-def test_sv_terminal_section_key_canonicalizes_source_shape() -> None:
+def test_sv_terminal_section_key_rejects_source_shape() -> None:
     address = LegalAddress(path=(("chapter", "7kap"), ("section", "4")))
 
-    assert bench._terminal_section_key(address) == "chapter:7/section:4"
+    assert bench._terminal_section_key(address) == ""
     assert bench._comparison_event_full_path(
         {"semantic_path": ["chapter:7kap", "section:4"]}
-    ) == (("chapter", "7"), ("section", "4"))
+    ) == ()
 
 
 def test_sv_source_pathology_join_uses_typed_target_path() -> None:

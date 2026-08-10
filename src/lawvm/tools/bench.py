@@ -1226,6 +1226,26 @@ _BENCH_ADDRESS_PATH_KINDS = frozenset(
 )
 
 
+def _strict_bench_label(kind: str, raw_label: object) -> str | None:
+    """Return a label only when it is already at the typed comparison waist.
+
+    ``chapter:7kap``/``7 luku`` are source syntax, not semantic addresses.
+    The replay/parser seams own their normalization; the benchmark must not
+    re-derive it from a rendered event or terminal row.  Returning ``None``
+    leaves the comparison join unresolved, which is the safe evidence-only
+    outcome for a malformed projection.
+    """
+
+    label = str(raw_label).strip()
+    if not label:
+        return None
+    if kind in {"part", "chapter"}:
+        canonical = canonical_structural_label(kind, label)
+    else:
+        canonical = _norm_num_token(label)
+    return canonical if canonical == label else None
+
+
 def _terminal_target_path(address: object) -> tuple[tuple[str, str], ...]:
     """Return the canonical section-descendant path owned by a terminal row.
 
@@ -1251,9 +1271,10 @@ def _terminal_target_path(address: object) -> tuple[tuple[str, str], ...]:
             started = True
         if not started:
             continue
-        if kind in {"part", "chapter", "section"}:
-            label = canonical_structural_label(kind, label)
-        result.append((kind, label))
+        strict_label = _strict_bench_label(kind, label)
+        if strict_label is None:
+            return ()
+        result.append((kind, strict_label))
     return tuple(result)
 
 
@@ -1272,9 +1293,10 @@ def _terminal_section_key(address: object) -> str:
         if kind not in {"part", "chapter", "section"}:
             continue
         label = str(raw_step[1]).strip()
-        if kind in {"part", "chapter"}:
-            label = canonical_structural_label(kind, label)
-        pieces.append(f"{kind}:{label}")
+        strict_label = _strict_bench_label(kind, label)
+        if strict_label is None:
+            return ""
+        pieces.append(f"{kind}:{strict_label}")
         if kind == "section":
             saw_section = True
             break
@@ -1312,9 +1334,10 @@ def _event_target_path(event: Mapping[str, object]) -> tuple[tuple[str, str], ..
             started = True
         if not started:
             continue
-        if kind in {"part", "chapter", "section"}:
-            label = canonical_structural_label(kind, label)
-        result.append((kind, label))
+        strict_label = _strict_bench_label(kind, label)
+        if strict_label is None:
+            return ()
+        result.append((kind, strict_label))
     return tuple(result)
 
 
@@ -1428,14 +1451,10 @@ def _comparison_path_from_raw(value: object) -> tuple[tuple[str, str], ...]:
             continue
         if kind not in _BENCH_ADDRESS_PATH_KINDS:
             continue
-        if kind in {"part", "chapter"}:
-            label = canonical_structural_label(kind, _norm_num_token(label))
-        elif kind == "section":
-            label = _norm_num_token(label)
-        else:
-            label = _norm_num_token(label)
-        if label:
-            path.append((kind, label))
+        strict_label = _strict_bench_label(kind, label)
+        if strict_label is None:
+            return ()
+        path.append((kind, strict_label))
     return tuple(path)
 
 
@@ -1463,14 +1482,10 @@ def _comparison_event_full_path(event: Mapping[str, object]) -> tuple[tuple[str,
             label = match.group("label").strip()
         if kind not in _BENCH_ADDRESS_PATH_KINDS:
             continue
-        if kind in {"part", "chapter"}:
-            label = canonical_structural_label(kind, label)
-        elif kind == "section":
-            label = _norm_num_token(label)
-        else:
-            label = _norm_num_token(label)
-        if label:
-            parsed.append((kind, label))
+        strict_label = _strict_bench_label(kind, label)
+        if strict_label is None:
+            return ()
+        parsed.append((kind, strict_label))
     return tuple(parsed)
 
 
@@ -1584,17 +1599,18 @@ def _source_pathology_finding_projection(
                 raw = str(mapping.get(key) or "").strip()
                 if not raw:
                     continue
-                if kind_name in {"part", "chapter"}:
-                    raw = canonical_structural_label(kind_name, _norm_num_token(raw))
-                else:
-                    raw = _norm_num_token(raw)
-                if raw:
-                    steps.append((kind_name, raw))
+                strict_label = _strict_bench_label(kind_name, raw)
+                if strict_label is None:
+                    steps = []
+                    break
+                steps.append((kind_name, strict_label))
             if not steps:
                 unit_kind = str(mapping.get("target_unit_kind") or "").strip().lower()
                 raw_label = str(mapping.get("target_label") or "").strip()
                 if unit_kind and raw_label and unit_kind in _BENCH_ADDRESS_PATH_KINDS:
-                    steps.append((unit_kind, _norm_num_token(raw_label)))
+                    strict_label = _strict_bench_label(unit_kind, raw_label)
+                    if strict_label is not None:
+                        steps.append((unit_kind, strict_label))
             if steps:
                 target_path = tuple(steps)
                 break
