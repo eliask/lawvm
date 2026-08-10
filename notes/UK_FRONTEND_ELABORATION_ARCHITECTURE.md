@@ -3267,3 +3267,17 @@ the full UK shard is 5,541 passed, 16 skipped, and 4 expected xpasses; and the
 source-first canary is status OK (723 operations, 2,718 effect rows, 98 boundary
 observations, 331 replay-bug adjudications, 98.4% score, effect-accounting PASS,
 and guard-liveness PASS).
+
+### v255 schedule-root heading facets carry their exact carrier boundary (2026-08-10)
+
+An explicit schedule-root heading facet can name ``schedule:1/heading`` while
+the enacted heading text is stored directly on the ``SCHEDULE 1`` node. The
+heading text-action lane now captures that single-node physical path and
+declares the registered physical-target rule only after the existing UK
+kind/label matcher proves the target schedule in the supplements compartment.
+Nested schedule wrappers and mismatched roots remain conservative. The direct
+production witness and focused physical-boundary/replay/receipt set (434
+passed) are green; the full UK shard is 5,542 passed, 16 skipped, and 4 expected
+xpasses; and the source-first canary is status OK (723 operations, 2,718 effect
+rows, 96 boundary observations, 329 replay-bug adjudications, 98.4% score,
+effect-accounting PASS, and guard-liveness PASS).
