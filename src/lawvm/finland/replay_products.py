@@ -93,6 +93,7 @@ from lawvm.finland.tree_invariant_allowances import (
 )
 
 if TYPE_CHECKING:
+    from lawvm.finland.ops import LawLevelTextPatchApplyObservation
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.ops import ResolvedOp
     from lawvm.core.write_receipt import WriteReceipt
@@ -241,6 +242,13 @@ class ReplayProducts:
     # placeholder under the named item-repeal rule, but the tombstone itself
     # never creates legal content or authorizes a mutation.
     tombstones: tuple[TombstoneRecord, ...] = ()
+    # Evidence-only observations from the owning law-level text patcher.
+    # These are not WriteReceipt rows: global patches currently have no
+    # LegalAddress-bound receipt, so their exact selector cardinality and
+    # touched-node hashes travel on this separate typed carrier.
+    law_level_text_patch_observations: tuple[
+        "LawLevelTextPatchApplyObservation", ...
+    ] = ()
     # StageResult-endgame: the full typed materialization account (coverage +
     # residuals + findings), carried so the certificate dossier routes it into a
     # per-stage account subroot instead of discarding it. ``None`` only on the

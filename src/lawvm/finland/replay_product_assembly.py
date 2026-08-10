@@ -22,7 +22,10 @@ from lawvm.finland.effect_terminal_account import (
     build_fi_sv_effect_terminal_account,
 )
 from lawvm.finland.effect_lifecycle_signals import EffectLifecycleOverride
-from lawvm.finland.ops import AmendmentOp, _apply_law_level_text_patches
+from lawvm.finland.ops import (
+    AmendmentOp,
+    _apply_law_level_text_patches_with_observations,
+)
 from lawvm.finland.corpus import (
     get_consolidated_oracle_inspection,
     get_consolidated_oracle_absent_repeal_target_versions,
@@ -484,9 +487,17 @@ def _apply_law_level_patches_if_needed(
     request.replay_print(
         f"  Applying {len(law_level_patches)} law-level text replacement(s)"
     )
-    patched_ir = _apply_law_level_text_patches(
+    patched_ir, observations = _apply_law_level_text_patches_with_observations(
         products.materialized_state.ir,
         law_level_patches,
     )
+    if request.capture_sinks.text_patch_observations is not None:
+        request.capture_sinks.text_patch_observations.extend(observations)
     products.materialized_state = products.materialized_state.with_ir(patched_ir)
+    products = replace(
+        products,
+        law_level_text_patch_observations=tuple(
+            request.capture_sinks.text_patch_observations or ()
+        ),
+    )
     return products
