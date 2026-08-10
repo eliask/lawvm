@@ -385,7 +385,17 @@ class AmbiguousReferenceFinding:
     strict_disposition: str = "record"
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "candidate_target_ids", tuple(self.candidate_target_ids))
+        if isinstance(self.candidate_target_ids, str):
+            raise TypeError(
+                "AmbiguousReferenceFinding.candidate_target_ids must be an iterable "
+                "of strings, not a string"
+            )
+        candidate_ids = tuple(self.candidate_target_ids)
+        if not all(isinstance(candidate_id, str) for candidate_id in candidate_ids):
+            raise TypeError(
+                "AmbiguousReferenceFinding.candidate_target_ids must contain strings"
+            )
+        object.__setattr__(self, "candidate_target_ids", candidate_ids)
 
 
 @dataclass(frozen=True, slots=True)
@@ -610,7 +620,17 @@ class ReferenceResolution:
     branch: str = ""
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "target_set", tuple(self.target_set))
+        if isinstance(self.target_set, str):
+            raise TypeError(
+                "ReferenceResolution.target_set must be an iterable of ProvisionRef, "
+                "not a string"
+            )
+        target_set = tuple(self.target_set)
+        if not all(isinstance(target, ProvisionRef) for target in target_set):
+            raise TypeError(
+                "ReferenceResolution.target_set must contain ProvisionRef objects"
+            )
+        object.__setattr__(self, "target_set", target_set)
         if not self.surface_expr_id:
             raise ValueError("ReferenceResolution.surface_expr_id must be non-empty")
         # An enumerable-semantics resolution must actually enumerate at least one

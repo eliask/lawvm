@@ -190,8 +190,18 @@ class AmbiguousActorMention:
     strict_disposition: str = "record"
 
     def __post_init__(self) -> None:
+        if isinstance(self.candidate_canonical_ids, str):
+            raise TypeError(
+                "AmbiguousActorMention.candidate_canonical_ids must be an iterable "
+                "of strings, not a string"
+            )
+        candidate_ids = tuple(self.candidate_canonical_ids)
+        if not all(isinstance(candidate_id, str) for candidate_id in candidate_ids):
+            raise TypeError(
+                "AmbiguousActorMention.candidate_canonical_ids must contain strings"
+            )
         object.__setattr__(
-            self, "candidate_canonical_ids", tuple(self.candidate_canonical_ids)
+            self, "candidate_canonical_ids", candidate_ids
         )
 
 
