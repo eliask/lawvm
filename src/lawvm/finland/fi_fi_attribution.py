@@ -72,6 +72,8 @@ FI_SOURCE_FURNITURE_RULE_ID = "fi.source_furniture.promulgation_closure.v1"
 FI_TABLE_PROJECTION_RULE_ID = "fi.table_projection.comparison.v1"
 FI_TABLE_ANCHOR_INTRO_ELISION_RULE_ID = "fi.table_projection.anchor_intro_elision.v1"
 FI_TABLE_SELECTOR_RULE_ID = "fi.fi.table_selector.v1"
+FI_TABLE_ROW_CELL_MATCH_RULE_ID = "fi.fi.table_row_cell_match.v1"
+FI_TABLE_ROW_CELL_RESIDUAL_RULE_ID = "fi.fi.table_row_cell_residual.v1"
 FI_EVENT_CTSF_EQUALITY_RULE_ID = "fi.fi.event_ctsf_equality.v1"
 FI_TEMPORAL_CHECKPOINT_RULE_ID = "fi.fi.temporal_checkpoint_noncommensurate.v1"
 FI_REPEAL_TOMBSTONE_RULE_ID = "fi.fi.repeal_tombstone_account.v1"
@@ -156,6 +158,7 @@ class FiFiEvidenceReason(StrEnum):
     TABLE_PROJECTION_CANDIDATE = "table_projection_candidate"
     EVENT_CTSF_EQUAL = "event_ctsf_equal"
     SOURCE_TEXT_QUALITY_CANDIDATE = "source_text_quality_candidate"
+    TABLE_ROW_CELL_UNPROVED = "table_row_cell_unproved"
     TEMPORAL_CHECKPOINT_NONCOMMENSURATE = "temporal_checkpoint_noncommensurate"
     ALIGNMENT_ORDINAL_UNPROVED = "alignment_ordinal_unproved"
     STRUCTURAL_OCCUPANCY_UNJOINED = "structural_occupancy_unjoined"
@@ -836,6 +839,7 @@ class FiFiReplayEvidence:
     law_level_text_patch_observations: tuple[
         LawLevelTextPatchApplyObservation, ...
     ] = ()
+    table_row_cell_match_proofs: tuple[FiFiTableRowCellMatchProof, ...] = ()
 
     def __post_init__(self) -> None:
         if not all(
@@ -884,6 +888,11 @@ class FiFiReplayEvidence:
         ):
             raise TypeError("FI-FI table selector proofs must be typed records")
         if not all(
+            isinstance(item, FiFiTableRowCellMatchProof)
+            for item in self.table_row_cell_match_proofs
+        ):
+            raise TypeError("FI-FI table row/cell proofs must be typed records")
+        if not all(
             isinstance(item, FiFiFirstTransitionWitness)
             for item in self.first_transition_witnesses
         ):
@@ -928,6 +937,9 @@ class FiFiReplayEvidence:
             ],
             "table_selector_proofs": [
                 item.to_dict() for item in self.table_selector_proofs
+            ],
+            "table_row_cell_match_proofs": [
+                item.to_dict() for item in self.table_row_cell_match_proofs
             ],
             "first_transition_witnesses": [
                 item.to_dict() for item in self.first_transition_witnesses
@@ -1095,6 +1107,200 @@ class FiFiSourceTextQualityWitness:
 
 
 @dataclass(frozen=True, slots=True)
+class FiFiTableRowCellResidual:
+    """Bounded evidence for a non-exact table/list row or cell comparison.
+
+    The residual names the typed table witness, the content-addressed row
+    differences, and the cell selectors that still need a source-backed join.
+    It is deliberately comparison-only: row/cell digest agreement is not a
+    legal operation and this carrier never authorizes replay.
+    """
+
+    rule_id: str
+    table_witness_id: str
+    semantic_path: tuple[str, ...]
+    table_side: Literal["replay", "oracle"]
+    mismatch_kind: Literal["row_count", "row_content", "row_count_and_content"]
+    table_row_count: int
+    counterpart_row_count: int
+    unmatched_table_rows: tuple[tuple[str, str], ...]
+    unmatched_counterpart_rows: tuple[tuple[str, str], ...]
+    unmatched_table_cells: tuple[tuple[str, str, str], ...] = ()
+    cell_selector_keys: tuple[str, ...] = ()
+    selector_proof_ids: tuple[str, ...] = ()
+    row_cell_proof_ids: tuple[str, ...] = ()
+    missing_proofs: tuple[str, ...] = (
+        "table_row_or_cell_match",
+        "typed_table_selector",
+    )
+    safe_default: str = "preserve_residual_without_replay_mutation"
+
+    def __post_init__(self) -> None:
+        if self.rule_id != FI_TABLE_ROW_CELL_RESIDUAL_RULE_ID:
+            raise ValueError("unexpected FI table row/cell residual rule")
+        if not self.table_witness_id.strip() or not self.semantic_path:
+            raise ValueError("table row/cell residual lacks its typed subject")
+        if self.table_side not in {"replay", "oracle"}:
+            raise ValueError("table row/cell residual has an invalid side")
+        if self.mismatch_kind not in {
+            "row_count",
+            "row_content",
+            "row_count_and_content",
+        }:
+            raise ValueError("unsupported table row/cell mismatch kind")
+        if self.table_row_count < 1 or self.counterpart_row_count < 0:
+            raise ValueError("table row/cell residual row counts must be non-negative")
+        for field_name in (
+            "unmatched_table_rows",
+            "unmatched_counterpart_rows",
+        ):
+            values = getattr(self, field_name)
+            if type(values) is not tuple:
+                raise TypeError(f"{field_name} must be a tuple")
+            if any(
+                type(pair) is not tuple
+                or len(pair) != 2
+                or type(pair[0]) is not str
+                or not pair[0].strip()
+                or type(pair[1]) is not str
+                or len(pair[1]) != 64
+                for pair in values
+            ):
+                raise ValueError(f"{field_name} must contain selector/sha256 pairs")
+        if any(
+            type(entry) is not tuple
+            or len(entry) != 3
+            or type(entry[0]) is not str
+            or not entry[0].strip()
+            or type(entry[1]) is not str
+            or not entry[1].strip()
+            or type(entry[2]) is not str
+            or len(entry[2]) != 64
+            for entry in self.unmatched_table_cells
+        ):
+            raise ValueError("unmatched table cells must be row/column/sha256 triples")
+        for field_name in (
+            "cell_selector_keys",
+            "selector_proof_ids",
+            "row_cell_proof_ids",
+            "missing_proofs",
+        ):
+            values = getattr(self, field_name)
+            if type(values) is not tuple or any(
+                type(value) is not str or not value.strip() for value in values
+            ):
+                raise TypeError(f"{field_name} must contain non-empty strings")
+        if not self.missing_proofs and self.mismatch_kind != "row_count":
+            raise ValueError("table row/cell residual must preserve missing proofs")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rule_id": self.rule_id,
+            "table_witness_id": self.table_witness_id,
+            "semantic_path": list(self.semantic_path),
+            "table_side": self.table_side,
+            "mismatch_kind": self.mismatch_kind,
+            "table_row_count": self.table_row_count,
+            "counterpart_row_count": self.counterpart_row_count,
+            "unmatched_table_rows": [list(item) for item in self.unmatched_table_rows],
+            "unmatched_counterpart_rows": [
+                list(item) for item in self.unmatched_counterpart_rows
+            ],
+            "unmatched_table_cells": [
+                list(item) for item in self.unmatched_table_cells
+            ],
+            "cell_selector_keys": list(self.cell_selector_keys),
+            "selector_proof_ids": list(self.selector_proof_ids),
+            "row_cell_proof_ids": list(self.row_cell_proof_ids),
+            "missing_proofs": list(self.missing_proofs),
+            "safe_default": self.safe_default,
+            "replay_authorized": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FiFiTableRowCellMatchProof:
+    """Source-anchored proof that one table's rows match its flat counterpart.
+
+    The proof is intentionally stricter than selector ownership: it requires
+    equal ordered row digests on both typed sides.  A source anchor and
+    manifestation are still required, so a caller cannot manufacture a proof
+    from the comparison projection alone.
+    """
+
+    rule_id: str
+    table_witness_id: str
+    row_selector_keys: tuple[str, ...]
+    cell_selector_keys: tuple[str, ...]
+    table_row_digests: tuple[tuple[str, str], ...]
+    counterpart_row_digests: tuple[tuple[str, str], ...]
+    source_manifestation_id: str
+    source_anchor_present: bool
+
+    def __post_init__(self) -> None:
+        if self.rule_id != FI_TABLE_ROW_CELL_MATCH_RULE_ID:
+            raise ValueError("unexpected FI table row/cell match proof rule")
+        if not self.table_witness_id.strip() or not self.source_manifestation_id.strip():
+            raise ValueError("table row/cell match proof requires typed identities")
+        if type(self.source_anchor_present) is not bool or not self.source_anchor_present:
+            raise ValueError("table row/cell match proof requires a source anchor")
+        for field_name in ("row_selector_keys", "cell_selector_keys"):
+            values = getattr(self, field_name)
+            if type(values) is not tuple or any(
+                type(value) is not str or not value.strip() for value in values
+            ):
+                raise TypeError(f"{field_name} must contain non-empty strings")
+        if not self.table_row_digests or not self.counterpart_row_digests:
+            raise ValueError("table row/cell match proof requires row digests")
+        for field_name in ("table_row_digests", "counterpart_row_digests"):
+            values = getattr(self, field_name)
+            if type(values) is not tuple or any(
+                type(pair) is not tuple
+                or len(pair) != 2
+                or type(pair[0]) is not str
+                or not pair[0].strip()
+                or type(pair[1]) is not str
+                or len(pair[1]) != 64
+                for pair in values
+            ):
+                raise ValueError(f"{field_name} must contain selector/sha256 pairs")
+        if tuple(digest for _key, digest in self.table_row_digests) != tuple(
+            digest for _key, digest in self.counterpart_row_digests
+        ):
+            raise ValueError("table row/cell match proof requires equal row digests")
+
+    @property
+    def proof_id(self) -> str:
+        payload = "|".join(
+            (
+                self.rule_id,
+                self.table_witness_id,
+                *self.row_selector_keys,
+                *self.cell_selector_keys,
+                *(f"{key}:{digest}" for key, digest in self.table_row_digests),
+                self.source_manifestation_id,
+            )
+        )
+        return f"fi-fi-table-row-cell:{hashlib.sha256(payload.encode('utf-8')).hexdigest()[:24]}"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "proof_id": self.proof_id,
+            "rule_id": self.rule_id,
+            "table_witness_id": self.table_witness_id,
+            "row_selector_keys": list(self.row_selector_keys),
+            "cell_selector_keys": list(self.cell_selector_keys),
+            "table_row_digests": [list(item) for item in self.table_row_digests],
+            "counterpart_row_digests": [
+                list(item) for item in self.counterpart_row_digests
+            ],
+            "source_manifestation_id": self.source_manifestation_id,
+            "source_anchor_present": self.source_anchor_present,
+            "replay_authorized": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class FiFiTableProjectionWitness:
     """Comparison-only witness for one typed table versus a flat list run.
 
@@ -1122,6 +1328,10 @@ class FiFiTableProjectionWitness:
     row_selector_keys: tuple[str, ...] = ()
     cell_selector_keys: tuple[str, ...] = ()
     selector_proof_ids: tuple[str, ...] = ()
+    row_entry_digests: tuple[tuple[str, str], ...] = ()
+    counterpart_entry_digests: tuple[tuple[str, str], ...] = ()
+    cell_entry_digests: tuple[tuple[str, str, str], ...] = ()
+    row_cell_proof_ids: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.rule_id != FI_TABLE_PROJECTION_RULE_ID:
@@ -1150,6 +1360,37 @@ class FiFiTableProjectionWitness:
             raise TypeError("table cell selector keys must be non-empty strings")
         if any(type(proof_id) is not str or not proof_id.strip() for proof_id in self.selector_proof_ids):
             raise TypeError("table selector proof ids must be non-empty strings")
+        for field_name in ("row_entry_digests", "counterpart_entry_digests"):
+            values = getattr(self, field_name)
+            if type(values) is not tuple or any(
+                type(pair) is not tuple
+                or len(pair) != 2
+                or type(pair[0]) is not str
+                or not pair[0].strip()
+                or type(pair[1]) is not str
+                or len(pair[1]) != 64
+                for pair in values
+            ):
+                raise ValueError(f"{field_name} must contain selector/sha256 pairs")
+        if self.row_entry_digests and len(self.row_entry_digests) != self.row_count:
+            raise ValueError("table row entry digests must cover every table row")
+        if any(
+            type(entry) is not tuple
+            or len(entry) != 3
+            or type(entry[0]) is not str
+            or not entry[0].strip()
+            or type(entry[1]) is not str
+            or not entry[1].strip()
+            or type(entry[2]) is not str
+            or len(entry[2]) != 64
+            for entry in self.cell_entry_digests
+        ):
+            raise ValueError("table cell entry digests must be row/column/sha256 triples")
+        if any(
+            type(proof_id) is not str or not proof_id.strip()
+            for proof_id in self.row_cell_proof_ids
+        ):
+            raise TypeError("table row/cell proof ids must be non-empty strings")
 
     @property
     def witness_id(self) -> str:
@@ -1185,8 +1426,62 @@ class FiFiTableProjectionWitness:
                 *(() if self.selector_proof_ids else ("typed_table_selector",)),
             )
         return (
-            "table_row_or_cell_match",
+            *(() if self.row_cell_proof_ids else ("table_row_or_cell_match",)),
             *(() if self.selector_proof_ids else ("typed_table_selector",)),
+        )
+
+    @property
+    def row_cell_residual(self) -> FiFiTableRowCellResidual | None:
+        """Return bounded unmatched row/cell evidence for a content mismatch."""
+
+        if self.coverage != "content_mismatch":
+            return None
+        if not self.row_entry_digests or not self.counterpart_entry_digests:
+            return None
+        unmatched_table, unmatched_counterpart = _unmatched_digest_pairs(
+            self.row_entry_digests,
+            self.counterpart_entry_digests,
+        )
+        count_mismatch = self.row_count != len(self.counterpart_entry_digests)
+        content_mismatch = bool(unmatched_table or unmatched_counterpart)
+        if not count_mismatch and not content_mismatch:
+            return None
+        if count_mismatch and content_mismatch:
+            mismatch_kind: Literal[
+                "row_count", "row_content", "row_count_and_content"
+            ] = "row_count_and_content"
+        elif count_mismatch:
+            mismatch_kind = "row_count"
+        else:
+            mismatch_kind = "row_content"
+        unmatched_row_keys = {key for key, _digest in unmatched_table}
+        unmatched_cells = tuple(
+            entry
+            for entry in self.cell_entry_digests
+            if entry[0] in unmatched_row_keys
+        )
+        missing = tuple(
+            proof
+            for proof in (
+                *(() if self.row_cell_proof_ids else ("table_row_or_cell_match",)),
+                *(() if self.selector_proof_ids else ("typed_table_selector",)),
+            )
+        )
+        return FiFiTableRowCellResidual(
+            rule_id=FI_TABLE_ROW_CELL_RESIDUAL_RULE_ID,
+            table_witness_id=self.witness_id,
+            semantic_path=self.semantic_path,
+            table_side=self.table_side,
+            mismatch_kind=mismatch_kind,
+            table_row_count=self.row_count,
+            counterpart_row_count=len(self.counterpart_entry_digests),
+            unmatched_table_rows=unmatched_table,
+            unmatched_counterpart_rows=unmatched_counterpart,
+            unmatched_table_cells=unmatched_cells,
+            cell_selector_keys=self.cell_selector_keys,
+            selector_proof_ids=self.selector_proof_ids,
+            row_cell_proof_ids=self.row_cell_proof_ids,
+            missing_proofs=missing,
         )
 
     def applies_to(self, semantic_path: tuple[str, ...]) -> bool:
@@ -1219,6 +1514,17 @@ class FiFiTableProjectionWitness:
             "row_selector_keys": list(self.row_selector_keys),
             "cell_selector_keys": list(self.cell_selector_keys),
             "selector_proof_ids": list(self.selector_proof_ids),
+            "row_entry_digests": [list(item) for item in self.row_entry_digests],
+            "counterpart_entry_digests": [
+                list(item) for item in self.counterpart_entry_digests
+            ],
+            "cell_entry_digests": [list(item) for item in self.cell_entry_digests],
+            "row_cell_proof_ids": list(self.row_cell_proof_ids),
+            "row_cell_residual": (
+                self.row_cell_residual.to_dict()
+                if self.row_cell_residual is not None
+                else None
+            ),
             "safe_default": "preserve_residual_without_replay_mutation",
         }
 
@@ -1695,6 +2001,10 @@ class FiFiCorpusLedger:
                 sum(not witness.exact for witness in row.table_projection_witnesses)
                 for row in self.statute_rows
             ),
+            "table_row_cell_residual_count": sum(
+                sum(witness.row_cell_residual is not None for witness in row.table_projection_witnesses)
+                for row in self.statute_rows
+            ),
             "statute_residual_count": sum(
                 len(row.residuals) for row in self.statute_rows
             ),
@@ -2130,6 +2440,7 @@ def build_fi_fi_replay_evidence(
         LawLevelTextPatchApplyObservation
     ] = (),
     promotion_apply_occurrences: Iterable[FiPromotionApplyOccurrence] = (),
+    table_row_cell_match_proofs: Iterable[FiFiTableRowCellMatchProof] = (),
 ) -> FiFiReplayEvidence:
     """Project typed replay captures into a conservative FI-FI join index.
 
@@ -2302,6 +2613,12 @@ def build_fi_fi_replay_evidence(
         for item in supplied_table_selector_proofs
     ):
         raise TypeError("FI-FI table selector proofs must be typed records")
+    supplied_table_row_cell_proofs = tuple(table_row_cell_match_proofs)
+    if not all(
+        isinstance(item, FiFiTableRowCellMatchProof)
+        for item in supplied_table_row_cell_proofs
+    ):
+        raise TypeError("FI-FI table row/cell proofs must be typed records")
     observations = tuple(law_level_text_patch_observations)
     if not all(
         isinstance(item, LawLevelTextPatchApplyObservation) for item in observations
@@ -2362,6 +2679,7 @@ def build_fi_fi_replay_evidence(
         text_patch_match_proofs=tuple((*supplied_match_proofs, *observation_proofs)),
         parameter_source_proofs=supplied_parameter_proofs,
         table_selector_proofs=supplied_table_selector_proofs,
+        table_row_cell_match_proofs=supplied_table_row_cell_proofs,
         first_transition_witnesses=transition_witnesses,
         law_level_text_patch_observations=observations,
     )
@@ -2826,6 +3144,69 @@ def _table_row_entries(table: TableBody) -> tuple[tuple[str, str], ...]:
     return tuple((row.row_key.value, _table_row_value(row)) for row in table.rows)
 
 
+def _digest_text(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _digest_entries(
+    entries: tuple[tuple[str, str], ...],
+) -> tuple[tuple[str, str], ...]:
+    return tuple((key, _digest_text(value)) for key, value in entries)
+
+
+def _unmatched_digest_pairs(
+    left: tuple[tuple[str, str], ...],
+    right: tuple[tuple[str, str], ...],
+) -> tuple[tuple[tuple[str, str], ...], tuple[tuple[str, str], ...]]:
+    """Return content-addressed unmatched entries without treating keys as identity."""
+
+    remaining = Counter(digest for _key, digest in right)
+    unmatched_left: list[tuple[str, str]] = []
+    for entry in left:
+        digest = entry[1]
+        if remaining[digest]:
+            remaining[digest] -= 1
+        else:
+            unmatched_left.append(entry)
+    unmatched_right: list[tuple[str, str]] = []
+    consumed: Counter[str] = Counter()
+    for entry in right:
+        digest = entry[1]
+        if consumed[digest] < remaining[digest]:
+            consumed[digest] += 1
+            unmatched_right.append(entry)
+    # ``remaining`` counts unmatched occurrences after the left-side pass;
+    # the second pass above emits exactly those occurrences in right order.
+    return tuple(unmatched_left), tuple(unmatched_right)
+
+
+def _table_cell_entry_digests(
+    table: TableBody,
+) -> tuple[tuple[str, str, str], ...]:
+    return tuple(
+        (
+            row.row_key.value,
+            cell.column_key,
+            _digest_text(ctsf_normalize_wording(cell.text)),
+        )
+        for row in table.rows
+        for cell in row.cells
+    )
+
+
+def _counterpart_entry_digests(
+    paths: tuple[tuple[str, ...], ...],
+    values: tuple[str, ...],
+) -> tuple[tuple[str, str], ...]:
+    return tuple(
+        (
+            "/".join(path) if path else f"counterpart:{index}",
+            _digest_text(value),
+        )
+        for index, (path, value) in enumerate(zip(paths, values, strict=False))
+    )
+
+
 def _table_digest(entries: tuple[tuple[str, str], ...]) -> str:
     # Digest logical row values, not the table's local row-key basis.  A flat
     # counterpart intentionally has positional keys while a table may expose
@@ -3001,6 +3382,11 @@ def _table_projection_witnesses(
                             }
                         )
                     )
+                    row_entry_digests = _digest_entries(table_entries)
+                    counterpart_entry_digests = _counterpart_entry_digests(
+                        counterpart_paths,
+                        counterpart_values,
+                    )
                     covered_paths = (path,) + counterpart_paths
                     witnesses.append(
                         FiFiTableProjectionWitness(
@@ -3024,6 +3410,9 @@ def _table_projection_witnesses(
                             normalization_rule_ids=normalization_rule_ids,
                             row_selector_keys=row_keys,
                             cell_selector_keys=cell_selector_keys,
+                            row_entry_digests=row_entry_digests,
+                            counterpart_entry_digests=counterpart_entry_digests,
+                            cell_entry_digests=_table_cell_entry_digests(table),
                         )
                     )
             for child in reversed(node.children):
@@ -3066,6 +3455,42 @@ def _attach_table_selector_proofs(
             replace(
                 witness,
                 selector_proof_ids=tuple(dict.fromkeys(selector_ids)),
+            )
+        )
+    return tuple(attached)
+
+
+def _attach_table_row_cell_match_proofs(
+    witnesses: tuple[FiFiTableProjectionWitness, ...],
+    proofs: tuple[FiFiTableRowCellMatchProof, ...],
+) -> tuple[FiFiTableProjectionWitness, ...]:
+    """Attach only source-anchored exact row/cell digest proofs."""
+
+    attached: list[FiFiTableProjectionWitness] = []
+    for witness in witnesses:
+        proof_ids: list[str] = []
+        for proof in proofs:
+            if proof.table_witness_id != witness.witness_id:
+                continue
+            if not witness.row_entry_digests or not witness.counterpart_entry_digests:
+                continue
+            if tuple(digest for _key, digest in proof.table_row_digests) != tuple(
+                digest for _key, digest in witness.row_entry_digests
+            ):
+                continue
+            if tuple(digest for _key, digest in proof.counterpart_row_digests) != tuple(
+                digest for _key, digest in witness.counterpart_entry_digests
+            ):
+                continue
+            if not set(proof.row_selector_keys).issubset(set(witness.row_selector_keys)):
+                continue
+            if not set(proof.cell_selector_keys).issubset(set(witness.cell_selector_keys)):
+                continue
+            proof_ids.append(proof.proof_id)
+        attached.append(
+            replace(
+                witness,
+                row_cell_proof_ids=tuple(dict.fromkeys(proof_ids)),
             )
         )
     return tuple(attached)
@@ -3364,6 +3789,8 @@ def _evidence_reason(
         return FiFiEvidenceReason.SEGMENTATION_DISPLACEMENT
     if comparison.amb_alternate_match:
         return FiFiEvidenceReason.AMBIGUOUS_ORACLE_MATCH
+    if any(witness.row_cell_residual is not None for witness in table_projection_witnesses):
+        return FiFiEvidenceReason.TABLE_ROW_CELL_UNPROVED
     if report.verdict.get("cnf_unsupported", 0):
         return FiFiEvidenceReason.CTSF_UNSUPPORTED
     if report.ctsf_equal is True:
@@ -3416,6 +3843,11 @@ def attribute_fi_fi_comparisons(
         table_projection_witnesses = _attach_table_selector_proofs(
             table_projection_witnesses,
             replay_evidence.table_selector_proofs,
+        )
+    if replay_evidence is not None and replay_evidence.table_row_cell_match_proofs:
+        table_projection_witnesses = _attach_table_row_cell_match_proofs(
+            table_projection_witnesses,
+            replay_evidence.table_row_cell_match_proofs,
         )
     for section_key in sorted(comparisons):
         comparison = comparisons[section_key]
@@ -4128,6 +4560,8 @@ __all__ = [
     "FI_TABLE_PROJECTION_RULE_ID",
     "FI_TABLE_ANCHOR_INTRO_ELISION_RULE_ID",
     "FI_TABLE_SELECTOR_RULE_ID",
+    "FI_TABLE_ROW_CELL_MATCH_RULE_ID",
+    "FI_TABLE_ROW_CELL_RESIDUAL_RULE_ID",
     "FI_TEMPORAL_CHECKPOINT_RULE_ID",
     "FiFiCause",
     "FiFiEvidenceReason",
@@ -4149,6 +4583,8 @@ __all__ = [
     "FiFiSourceTextQualityWitness",
     "FiFiTableProjectionWitness",
     "FiFiTableSelectorProof",
+    "FiFiTableRowCellMatchProof",
+    "FiFiTableRowCellResidual",
     "FiFiStateCoordinate",
     "FiFiStatuteResidual",
     "FiFiStatuteRow",
