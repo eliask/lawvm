@@ -4785,12 +4785,15 @@ _INSERT_TERM_ANCHOR_RE = re.compile(
 # is a prefilter only; the lowerer verifies that the capture exactly equals the
 # extracted quotedText operand before constructing a TEXT_PATCH.  USLM can omit
 # the presentational space before ``the following`` when the closing quote is
-# owned by the quotedText element, so the separator is deliberately ``\s*``;
-# typed anchor equality remains the authority gate.
+# owned by the quotedText element, and may qualify the block as ``the following
+# new paragraph (1):``.  The separator is deliberately ``\s*``; typed
+# anchor/payload equality remains the authority gate.
 _INSERT_RELATIVE_QUOTED_CONTENT_RE = compile_classifier_regex(
     r"\binserting\s+(?P<where>after|before)\s+"
     r"[\"\u201c\u201d'](?P<anchor>[^\"\u201c\u201d']{1,800})[\"\u201c\u201d']\s*"
-    r"the\s+following\s*:",
+    r"the\s+following"
+    r"(?:\s+new\s+(?P<new_kind>section|subsection|paragraph|subparagraph|clause|subclause)"
+    r"\s+\((?P<new_label>[0-9A-Za-z]+)\)\s*|\s*):",
     re.IGNORECASE,
     classifier_id="us.amendatory.insert_relative_quoted_content",
 )
@@ -9470,7 +9473,19 @@ def _lower_instruction(
                 anchor_text = _collapse_inner_ws(
                     following_match.group("anchor") or ""
                 )
-                if anchor_text != _collapse_inner_ws(quoted[0]):
+                qualified_label = following_match.group("new_label")
+                if qualified_label is not None:
+                    # A structural qualifier belongs to a typed quotedContent
+                    # block, not to a second inline quotedText operand. Keep the
+                    # source shape residual rather than letting a phrase swap
+                    # smuggle a new node through the qualifier.
+                    finding = _finding(
+                        INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
+                        "qualified following-insert requires a typed quotedContent "
+                        "payload; held out rather than treating the qualifier as "
+                        "an untyped phrase operand",
+                    )
+                elif anchor_text != _collapse_inner_ws(quoted[0]):
                     finding = _finding(
                         INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
                         "following-insert anchor did not match the first typed "
@@ -9687,12 +9702,21 @@ def _lower_instruction(
             # quotedText operand must exactly match its anchor capture, so a
             # payload cannot smuggle a different target into replay.
             anchor_text = _collapse_inner_ws(quoted_content_match.group("anchor") or "")
+            qualified_label = quoted_content_match.group("new_label")
+            payload_label = _leading_payload_label(payload_node.text or "")
             if anchor_text != _collapse_inner_ws(quoted[0]):
                 finding = _finding(
                     INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
                     "quoted-content insert anchor did not match the extracted "
                     "quotedText operand; held out rather than using raw-text "
                     "captures as replay authority",
+                )
+            elif qualified_label is not None and payload_label != qualified_label:
+                finding = _finding(
+                    INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
+                    "qualified following-insert payload label did not match its "
+                    "typed quotedContent leading label; held out rather than "
+                    "inventing a sibling identity",
                 )
             else:
                 where = (quoted_content_match.group("where") or "after").lower()

@@ -7803,6 +7803,96 @@ def test_insert_after_quoted_content_payload_lowers_to_typed_phrase_patch():
     )
 
 
+def test_insert_after_qualified_quoted_content_payload_checks_leading_label():
+    # PL 108-136 §601 uses ``the following new paragraph (1):`` after a quoted
+    # phrase anchor. The qualifier is structural evidence, not a second prose
+    # operand; the typed payload's leading label must agree before a TEXT_PATCH
+    # is emitted.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t10/s2216/d">Section 2216(d) of title 10, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> after '
+        '“<quotedText>purposes:</quotedText>” the following new paragraph (1):'
+        '<quotedContent><paragraph><num value="1">“(1) </num>'
+        '<content>For paying the costs.</content></paragraph></quotedContent>.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10"))
+    assert instr.witness_rule_id == RULE_INSERT_AFTER_QUOTED_CONTENT
+    patch = _patch(instr)
+    assert patch.selector.match_text == "purposes:"
+    # The nested structural ``num`` carries its source curly-quote marker into
+    # the phrase patch; this lowering assertion stays source-faithful while
+    # proving the qualified label and payload text were admitted.
+    assert patch.replacement is not None
+    assert patch.replacement.startswith("purposes:")
+    assert "(1) For paying the costs." in patch.replacement
+
+    # A mismatched typed leading label stays a typed residual instead of
+    # accepting the source qualifier as authority for a different sibling.
+    mismatch = body.replace('value="1">“(1)', 'value="2">“(2)')
+    rejected = lower_plaw_amendatory(
+        _synthetic_plaw(mismatch), proof_title="10"
+    ).instructions[0]
+    assert rejected.operation is None
+    assert rejected.finding is not None
+    assert rejected.finding.rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+    # A structural qualifier must not make a two-inline-quote phrase swap look
+    # like a typed node insert; that unowned shape stays held out as well.
+    inline_body = body.replace(
+        '<quotedContent><paragraph><num value="1">“(1) </num>'
+        '<content>For paying the costs.</content></paragraph></quotedContent>',
+        '<quotedText>For paying the costs.</quotedText>',
+    )
+    inline = lower_plaw_amendatory(
+        _synthetic_plaw(inline_body), proof_title="10"
+    ).instructions[0]
+    assert inline.operation is None
+    assert inline.finding is not None
+    assert inline.finding.rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl108_136_qualified_insert_after_payload_lowers():
+    # Real-corpus witness: PL 108-136 §601 / #instr565 / 10 U.S.C. §2216(d).
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 108, 136)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 108-136",
+        enacted="2003-11-24",
+        proof_title="10",
+    )
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("#instr565")
+    )
+    assert instr.finding is not None
+    assert instr.finding.rule_id == RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING
+    assert instr.witness_rule_id == RULE_INSERT_AFTER_QUOTED_CONTENT
+    assert instr.operation is not None
+    assert RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING in instr.operation.provenance_tags
+    assert instr.operation.target == LegalAddress(
+        path=(("title", "10"), ("section", "2216"), ("subsection", "d"))
+    )
+    patch = instr.operation.text_patch
+    assert patch is not None
+    assert patch.selector.match_text == "purposes:"
+    assert patch.replacement is not None
+    assert "For paying the costs" in patch.replacement
+
+
 def test_insert_before_quoted_content_payload_lowers_to_typed_phrase_patch():
     # PL 113-291 §594(b)(1)/(3) uses the inverse drafting order: the typed
     # quotedText is the anchor, while the new heading arrives in quotedContent

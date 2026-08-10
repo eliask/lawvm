@@ -469,6 +469,23 @@ Pinned by the synthetic positive/negative tests and the real
 unrecognized-redesignation residual count falls by one while all other residuals
 remain accounted for.
 
+## F14 — qualified following-insert quoted payload — RESOLVED (lowering)
+
+PL 108-136 §601 inserts after `purposes:` **the following new paragraph (1):**
+with a typed `quotedContent` payload. The qualifier is structural evidence, not
+an additional inline phrase operand: the lowerer now admits the source only when
+the typed `quotedText` anchor matches the captured phrase and the payload's
+leading label matches the qualified label. A mismatched label remains the named
+`us_amendatory_insert_after_missing_operands` residual rather than inventing a
+sibling identity. The real operation retains the existing prior-sibling target
+inheritance finding and provenance, so the recovery remains visible to strict
+consumers.
+
+Pinned by the synthetic label-match/mismatch test and the real
+`PL 108-136#instr565` regression. The nested payload's source quote marker is
+preserved in the phrase patch; this change does not perform an editorial text
+normalization.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
