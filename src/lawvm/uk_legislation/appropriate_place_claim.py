@@ -69,7 +69,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace as dc_replace
 from typing import Any, Optional, Sequence
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
@@ -88,6 +88,8 @@ from lawvm.uk_legislation.source_adjudication import (
 from lawvm.uk_legislation.source_definition_fragments import (
     _looks_like_appropriate_place_definition_entry_insert_text,
 )
+from lawvm.uk_legislation.witness_sidecars import _payload_with_rewrite_witness
+from lawvm.uk_legislation.witnesses import UKLoweredOperationWitness
 
 # ── Claim kind + rule ids ────────────────────────────────────────────────────
 APPROPRIATE_PLACE_INSERT_CLAIM_KIND = "appropriate_place_insert"
@@ -264,6 +266,12 @@ class AppropriatePlaceInsertClaim:
     - ``relating_column_index_raw``: bounded source witness retained when a
       persisted table-row claim carries a malformed or missing column index;
       the validator rejects it before it can reach the table-row gate.
+    - ``table_rows``: optional, explicitly authored multi-row payload for a
+      table-row claim.  Each inner tuple is one source-owned row and each cell
+      is preserved verbatim.  The legacy ``entry_label`` / ``entry_text``
+      fields remain required as the claim's scalar entry witness; when
+      ``table_rows`` is present the emitted payload is a TABLE containing these
+      rows rather than a synthetic two-cell ROW.
     """
 
     claim_id: str
@@ -284,6 +292,7 @@ class AppropriatePlaceInsertClaim:
     claimant: str = ""
     claim_status: str = "proposed"
     relating_column_index_raw: str = ""
+    table_rows: tuple[tuple[str, ...], ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         row: dict[str, Any] = {
@@ -308,6 +317,10 @@ class AppropriatePlaceInsertClaim:
             row["alphabetical_index_raw"] = self.alphabetical_index_raw
         if self.relating_column_index_raw:
             row["relating_column_index_raw"] = self.relating_column_index_raw
+        if self.table_rows:
+            # JSON is the persisted carrier; do not leak tuples into a store
+            # projection even though the in-memory claim is immutable/typed.
+            row["table_rows"] = [list(cells) for cells in self.table_rows]
         return row
 
 
@@ -400,6 +413,32 @@ def claim_from_dict(row: Any) -> AppropriatePlaceInsertClaim:
             relating_column_index = int(raw_column) if raw_column is not None else 1
         except (TypeError, ValueError):
             relating_column_index = 1
+    raw_table_rows = row.get("table_rows")
+    table_rows: tuple[tuple[str, ...], ...] = ()
+    if raw_table_rows is not None:
+        if not isinstance(raw_table_rows, list):
+            raise ValueError("manual claim field 'table_rows' must be a list of rows")
+        if not raw_table_rows:
+            raise ValueError(
+                "manual claim field 'table_rows' must contain at least one row"
+            )
+        parsed_rows: list[tuple[str, ...]] = []
+        for row_index, raw_table_row in enumerate(raw_table_rows):
+            if not isinstance(raw_table_row, list) or not raw_table_row:
+                raise ValueError(
+                    "manual claim field 'table_rows' row "
+                    f"{row_index} must be a non-empty list of cell strings"
+                )
+            cells: list[str] = []
+            for cell_index, raw_cell in enumerate(raw_table_row):
+                if not isinstance(raw_cell, str):
+                    raise ValueError(
+                        "manual claim field 'table_rows' cell "
+                        f"{row_index}/{cell_index} must be a string"
+                    )
+                cells.append(raw_cell)
+            parsed_rows.append(tuple(cells))
+        table_rows = tuple(parsed_rows)
     return AppropriatePlaceInsertClaim(
         claim_id=uk_claim_string_field(row, "claim_id"),
         claim_kind=uk_claim_string_field(row, "claim_kind"),
@@ -419,6 +458,7 @@ def claim_from_dict(row: Any) -> AppropriatePlaceInsertClaim:
         relating_column_index_raw=relating_column_index_raw,
         claimant=uk_claim_string_field(row, "claimant"),
         claim_status=uk_claim_string_field(row, "claim_status", default="proposed"),
+        table_rows=table_rows,
     )
 
 
@@ -630,8 +670,9 @@ def _schema_error(claim: AppropriatePlaceInsertClaim) -> str:
     if claim.container_kind not in _CONTAINER_KINDS:
         return f"unsupported container_kind {claim.container_kind!r}"
     if claim.container_kind == CONTAINER_TABLE_ROW:
-        # A table ROW carries two cells; both must be owned so the payload is a
-        # real row, never a one-cell fragment the apply path would reject anyway.
+        # The legacy single-row carrier has two cells; both remain required even
+        # when an explicitly authored multi-row payload is present, so the
+        # scalar witness can never silently disappear at the gate.
         if not (claim.entry_label and claim.entry_text):
             return (
                 "table_row container requires both entry_label and entry_text "
@@ -646,6 +687,22 @@ def _schema_error(claim: AppropriatePlaceInsertClaim) -> str:
             )
         if claim.relating_column_index < 1:
             return "table_row container requires a positive relating_column_index"
+        if claim.table_rows:
+            if not isinstance(claim.table_rows, tuple):
+                return "table_rows must be a tuple of non-empty cell tuples"
+            for row_index, table_row in enumerate(claim.table_rows):
+                if not isinstance(table_row, tuple) or not table_row:
+                    return (
+                        "table_rows row "
+                        f"{row_index} must be a non-empty tuple of cell strings"
+                    )
+                if any(not isinstance(cell, str) for cell in table_row):
+                    return (
+                        "table_rows row "
+                        f"{row_index} contains a non-string cell"
+                    )
+    elif claim.table_rows:
+        return "table_rows is only supported by the table_row container"
     if claim.position_kind == POSITION_PRECEDING_SIBLING:
         if not claim.preceding_sibling_eid:
             return "preceding_sibling position requires preceding_sibling_eid"
@@ -734,21 +791,33 @@ class AppropriatePlaceInsertGateResult:
 
 
 def _claim_table_row_payload(claim: AppropriatePlaceInsertClaim) -> IRNode:
-    """Build the ROW payload (two CELL cells) for a table-row appropriate-place insert.
+    """Build the row/table payload for a table-row appropriate-place insert.
 
     The shape mirrors what the normal UK table-row lowering lane emits for a
     single-row insert: a ``ROW`` of ``CELL`` cells, tagged with the
     ``uk_table_entry_label_insert_payload`` source rule the apply path recognizes.
     Cell texts are the OWNED entry label (column 1) and entry text (column 2).
+    When a claim carries ``table_rows``, preserve the complete source-owned
+    payload as a TABLE; replay already has a typed multi-row table carrier and
+    inserts every row atomically at the one owned anchor.
     """
-    return IRNode(
-        kind=IRNodeKind.ROW,
-        children=(
-            IRNode(kind=IRNodeKind.CELL, text=claim.entry_label),
-            IRNode(kind=IRNodeKind.CELL, text=claim.entry_text),
-        ),
-        attrs={"source_rule_id": "uk_table_entry_label_insert_payload"},
-    )
+    def _row(cells: tuple[str, ...]) -> IRNode:
+        return IRNode(
+            kind=IRNodeKind.ROW,
+            children=tuple(IRNode(kind=IRNodeKind.CELL, text=cell) for cell in cells),
+            attrs={"source_rule_id": "uk_table_entry_label_insert_payload"},
+        )
+
+    if claim.table_rows:
+        return IRNode(
+            kind=IRNodeKind.TABLE,
+            children=tuple(_row(cells) for cells in claim.table_rows),
+            attrs={
+                "source_rule_id": "uk_table_entry_label_insert_payload",
+                "source_payload_mode": "table_rows",
+            },
+        )
+    return _row((claim.entry_label, claim.entry_text))
 
 
 def _table_row_insert_operation(
@@ -778,7 +847,15 @@ def _table_row_insert_operation(
         "column_index": claim.relating_column_index,
         "relating_text": claim.preceding_sibling_eid,
         "direction": "after",
-        "source_payload_mode": "single_table_row",
+        "source_payload_mode": (
+            "table_rows" if claim.table_rows else "single_table_row"
+        ),
+        # UK section tables are commonly wrapped in an implicit subsection
+        # (for example s.379(1)).  The typed table_row claim owns the table
+        # carrier, so the existing resolver may inspect that one subsection;
+        # it still rejects zero/multiple carriers and never scans unrelated
+        # descendants.
+        "allow_implicit_subsection_one_table": True,
     }
     note = f"{_NOTE_TABLE_ROW_INSERT_SELECTOR}{json.dumps(selector, ensure_ascii=False)}"
     return LegalOperation(
@@ -899,4 +976,45 @@ def gate_appropriate_place_insert(
     raise AssertionError(
         "validated appropriate-place claim reached an unsupported container "
         "after the gate guard"
+    )
+
+
+def attach_appropriate_place_replay_witness(
+    claim: AppropriatePlaceInsertClaim,
+    operation: LegalOperation,
+    witness: UKLoweredOperationWitness,
+) -> LegalOperation:
+    """Attach the compile-owned source witness to a claimed INSERT operation.
+
+    A validated manual claim is evidence until the compile seam binds it to the
+    exact effect/source extraction.  The source-first authority filter therefore
+    requires the same typed lowered-operation witness carried by ordinary
+    lowering.  This helper is deliberately a subject check, not an authorization
+    flag: it accepts only a witness whose operation/effect/target/action agree
+    with the already-emitted claim operation, then stores the canonical sidecar
+    that the authority filter decodes.
+    """
+    if operation.op_id != witness.op_id:
+        raise ValueError(
+            "appropriate-place replay witness op_id does not match emitted operation"
+        )
+    if operation.action is not witness.action:
+        raise ValueError(
+            "appropriate-place replay witness action does not match emitted operation"
+        )
+    if operation.target != witness.target:
+        raise ValueError(
+            "appropriate-place replay witness target does not match emitted operation"
+        )
+    if witness.effect_witness.effect_id != claim.effect_id:
+        raise ValueError(
+            "appropriate-place replay witness effect does not match the bound claim"
+        )
+    if operation.payload is None:
+        raise ValueError(
+            "appropriate-place replay witness requires the emitted payload carrier"
+        )
+    return dc_replace(
+        operation,
+        payload=_payload_with_rewrite_witness(operation.payload, witness),
     )

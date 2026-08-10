@@ -170,7 +170,7 @@ def test_apply_failure_rejects_unowned_metadata() -> None:
         ApplyFailure(op=op, reason_code="target_missing", message=" ", state=None)
 
 
-def test_apply_seam_rejects_failed_materialization_that_changed_state() -> None:
+def test_apply_seam_accounts_failed_materialization_that_changed_state() -> None:
     body = _body(_section("1", "orig"))
     op = _text_replace("1", op_id="partial-failure")
 
@@ -192,19 +192,23 @@ def test_apply_seam_rejects_failed_materialization_that_changed_state() -> None:
             ),
         )
 
-    with pytest.raises(
-        ApplySeamRecoveryContractViolation,
-        match="skip disposition requires failed materialization",
-    ) as caught:
-        apply_op(
-            body,
-            op,
-            provenance=op.source,
-            profile=_profile(_partial_failure),
-            source_statute="x/recovery-contract",
-        )
-    assert caught.value.action == "skip"
-    assert caught.value.failure.op is op
+    applied = apply_op(
+        body,
+        op,
+        provenance=op.source,
+        profile=_profile(_partial_failure),
+        source_statute="x/recovery-contract",
+    )
+    assert not applied.applied
+    assert applied.new_state is body
+    assert any(
+        getattr(finding, "kind", None) == "REPLAY_FAILED_OP_MUTATED_TREE"
+        and getattr(finding, "blocking", False)
+        for finding in applied.findings
+    )
+    assert applied.invariant_account.failed_candidate_write
+    assert applied.invariant_account.recovery_disposition == "skipped"
+    assert applied.invariant_account.recovery_reason_code == "target_missing"
 
 
 def test_apply_seam_rejects_second_failure_after_rewrite() -> None:

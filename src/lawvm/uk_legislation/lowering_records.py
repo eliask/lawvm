@@ -468,6 +468,58 @@ def mark_source_pathology_nonreplay_lowering_rejections_nonblocking(
     return changed
 
 
+_APPROPRIATE_PLACE_CLAIM_REJECTED_RULES = frozenset(
+    {
+        "uk_effect_table_entry_instruction_rejected",
+        "uk_effect_appropriate_place_insert_rejected",
+        "uk_effect_appropriate_place_definition_entry_insert_rejected",
+    }
+)
+
+
+def mark_appropriate_place_claim_lowering_rejections_nonblocking(
+    *,
+    effect: UKEffectRecord,
+    claim_id: str,
+    lowering_rejections: list[dict[str, Any]],
+    start_index: int,
+) -> bool:
+    """Reclassify the source lowering residual consumed by a validated claim.
+
+    The source parser must keep its original appropriate-place rejection visible
+    even after the claim gate emits a typed INSERT.  Once the exact bound claim
+    has supplied the missing position/carrier, that residual is evidence of the
+    parser's conservative stop, not a remaining replay blocker.  The downgrade
+    carries the existing gate rule as its witness and is scoped to this effect's
+    newly emitted records only.
+    """
+    if start_index >= len(lowering_rejections):
+        return False
+    changed = False
+    for rejection in lowering_rejections[start_index:]:
+        if str(rejection.get("effect_id") or "") != str(effect.effect_id or ""):
+            continue
+        if str(rejection.get("rule_id") or "") not in _APPROPRIATE_PLACE_CLAIM_REJECTED_RULES:
+            continue
+        if not is_blocking_compile_record(CompileRecord.from_mapping(rejection)):
+            continue
+        rejection["blocking"] = False
+        rejection["strict_disposition"] = "record"
+        rejection["nonblocking_reclassification_rule_id"] = (
+            "uk_appropriate_place_insert_emitted_at_claimed_position"
+        )
+        rejection["replay_relevance"] = "appropriate_place_claim_promoted"
+        rejection["claim_id"] = str(claim_id or "")
+        rejection["reclassification_reason"] = (
+            "A validated, source-bound appropriate-place claim supplied the exact "
+            "table position and typed payload carrier; the conservative lowering "
+            "residual remains evidence but is no longer a replay blocker."
+        )
+        _ensure_uk_owner_phase(rejection)
+        changed = True
+    return changed
+
+
 def mark_manual_frontier_nonreplay_lowering_rejections_nonblocking(
     *,
     manual_frontier: Mapping[str, str],

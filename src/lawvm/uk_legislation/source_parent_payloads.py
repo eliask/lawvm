@@ -22,6 +22,7 @@ from lawvm.uk_legislation.source_structural_sibling import _child_kind_for_struc
 from lawvm.uk_legislation.target_parser import _parse_affected_target, _split_metadata_provisions
 from lawvm.uk_legislation.xml_helpers import _direct_structural_num, _tag
 from lawvm.uk_legislation.xml_helpers import _text_content
+from lawvm.uk_legislation.uk_grafter import _clean_num
 
 
 UK_SOURCE_PARENT_SUBSTITUTION_RANGE_PAYLOAD_RULE_ID = (
@@ -410,6 +411,22 @@ _UK_SOURCE_CARRIED_STRUCTURED_TAIL_SUBSTITUTION_RE = re.compile(
     r"(?:to the end(| of the subsection)|onwards) "
     r"(?:there (?:shall be|is|are) substituted|substitute[d]?)"
     r"(?P<payload>.{0,4000})$",
+    flags=re.I | re.S,
+)
+# The enacted corpus also uses the equivalent ``following “anchor” substitute``
+# form for a paragraph whose replacement is a visible ``a ... b ...`` item
+# sequence.  Keep this as a sibling production of the structured-tail parser;
+# it is not a generic ``following`` text fallback.  The target/row/item checks
+# below bind it to one explicit schedule paragraph and the exact labelled
+# payload range before it can emit replay authority.
+_UK_SOURCE_CARRIED_PARAGRAPH_FOLLOWING_TAIL_SUBSTITUTION_RE = re.compile(
+    r"^\s*(?:|(?:[0-9A-Za-z]+|[ivxlcdm]+) |(?:[0-9A-Za-z]+|[ivxlcdm]+) "
+    r"(?:[0-9A-Za-z]+|[ivxlcdm]+) )"
+    r"(?P<row_label>[0-9A-Za-z]+|[ivxlcdm]+) "
+    r"in\s+paragraph\s+(?P<paragraph>[0-9A-Za-z]+),? "
+    r"for\s+the\s+words\s+following\s+[“\"'‘](?P<anchor>[^“”\"'‘’]{0,300})[”\"'’] "
+    r"(?:there (?:shall be|is|are) substituted|substitute[d]?)"
+    r"\s*[—–-]\s*(?P<payload>.{0,4000})$",
     flags=re.I | re.S,
 )
 # Same fix strategy as CARRIED_TAIL above.
@@ -1118,12 +1135,38 @@ def _source_after_paragraph_insert_connector_sibling(
     if not anchor_label or not payload_label or _next_alpha_label(anchor_label) != payload_label:
         return None
     parent_target = _parse_affected_target(affected_provisions or "")
+    # Some UK effect rows already name the newly inserted child in their
+    # affected-provision metadata (for example ``... para. 14(2)(c) and
+    # word``), while the source row itself proves the sibling insertion
+    # ``after paragraph (b) ... c ...``.  Treat that terminal child as the
+    # inserted-child carrier only when its typed kind/label agree; otherwise
+    # retain the ordinary containing-parent expansion below.
+    target_leaf_kind = str(_addr_leaf_kind(parent_target) or "").lower()
+    target_leaf_label = _clean_num(_addr_leaf_label(parent_target) or "")
+    target_mode = "parent"
+    child_parent = parent_target
+    if payload_label == target_leaf_label:
+        if len(parent_target.path) < 2 or not target_leaf_kind:
+            return None
+        child_parent = dc_replace(
+            parent_target,
+            path=parent_target.path[:-1],
+            special=None,
+            ordinals=tuple(
+                (index, ordinal)
+                for index, ordinal in parent_target.ordinals
+                if index < len(parent_target.path) - 1
+            ),
+        )
+        target_mode = "inserted_child"
     child_kind = _child_kind_for_structural_sibling_insert(
-        target=parent_target,
+        target=child_parent,
         source_kind="paragraph",
         inserted_label=payload_label,
     )
     if not child_kind:
+        return None
+    if target_mode == "inserted_child" and child_kind != target_leaf_kind:
         return None
     payload_text = " ".join(text_match.group("text").split()).strip()
     payload_text = re.sub(r"\s*;\s*\.?\s*$", "", payload_text).strip()
@@ -1131,16 +1174,20 @@ def _source_after_paragraph_insert_connector_sibling(
         return None
     anchor_target = canonicalize_uk_address(
         dc_replace(
-            parent_target,
-            path=(*parent_target.path, (child_kind, anchor_label)),
+            child_parent,
+            path=(*child_parent.path, (child_kind, anchor_label)),
             special=None,
         )
     )
-    payload_target = canonicalize_uk_address(
-        dc_replace(
-            parent_target,
-            path=(*parent_target.path, (child_kind, payload_label)),
-            special=None,
+    payload_target = (
+        canonicalize_uk_address(parent_target)
+        if target_mode == "inserted_child"
+        else canonicalize_uk_address(
+            dc_replace(
+                parent_target,
+                path=(*parent_target.path, (child_kind, payload_label)),
+                special=None,
+            )
         )
     )
     return {
@@ -1151,6 +1198,7 @@ def _source_after_paragraph_insert_connector_sibling(
         "anchor_label": anchor_label,
         "anchor_target": str(anchor_target),
         "anchor_patch": " ".join(text_match.group("connector").split()),
+        "target_mode": target_mode,
         "payload": {
             "kind": child_kind,
             "label": payload_label,
@@ -1455,11 +1503,13 @@ def _source_carried_structured_tail_substitution(
     affecting_provisions: str = "",
     source_root: Optional[ET._Element] = None,
 ) -> Optional[dict[str, Any]]:
-    """Lower parent-tail word substitutions carrying visible child labels.
+    """Lower parent-tail substitutions carrying visible child labels.
 
-    This deliberately handles only the tight subsection -> paragraph form:
-    the effect target must be the same subsection named by source, and every
-    replacement child label must be visibly present in the source row.
+    The accepted productions are deliberately tight: subsection → paragraph
+    ``from ... to the end`` and the source-witnessed schedule paragraph → item
+    ``following ... substitute`` form.  In both cases the effect target, source
+    row, and every replacement child label must agree before replay authority
+    is emitted.
     """
     if extracted_el is None or _tag(extracted_el) not in {
         "P1",
@@ -1488,11 +1538,19 @@ def _source_carried_structured_tail_substitution(
         source_parent_id = combined["source_parent_id"]
         source_parent_instruction = combined["source_parent_instruction"]
     text_match = _UK_SOURCE_CARRIED_STRUCTURED_TAIL_SUBSTITUTION_RE.match(text)
+    paragraph_following_text_match = (
+        _UK_SOURCE_CARRIED_PARAGRAPH_FOLLOWING_TAIL_SUBSTITUTION_RE.match(text)
+    )
     subparagraph_text_match = _UK_SOURCE_CARRIED_STRUCTURED_SUBPARAGRAPH_TAIL_SUBSTITUTION_RE.match(text)
     subparagraph_effect_context_match = (
         _UK_SOURCE_CARRIED_STRUCTURED_SUBPARAGRAPH_EFFECT_CONTEXT_TAIL_SUBSTITUTION_RE.match(text)
     )
-    if text_match is None and subparagraph_text_match is None and subparagraph_effect_context_match is None:
+    if (
+        text_match is None
+        and paragraph_following_text_match is None
+        and subparagraph_text_match is None
+        and subparagraph_effect_context_match is None
+    ):
         return None
     try:
         target = canonicalize_uk_address(_parse_affected_target(affected_provisions))
@@ -1503,6 +1561,7 @@ def _source_carried_structured_tail_substitution(
     target_ref_prefix = ""
     target_label_key = ""
     affecting_row_label = ""
+    item_steps: tuple[tuple[str, str], ...] = ()
     active_match: re.Match[str]
     source_scope_context = "explicit_source"
     if text_match is not None:
@@ -1525,6 +1584,50 @@ def _source_carried_structured_tail_substitution(
         target_label_key = "subsection"
         anchor = " ".join(text_match.group("anchor").split()).strip()
         payload_tail = " ".join(text_match.group("payload").split()).strip()
+    elif paragraph_following_text_match is not None:
+        active_match = paragraph_following_text_match
+        if _addr_leaf_kind(target) != "item":
+            return None
+        source_paragraph = _source_parent_range_label(
+            paragraph_following_text_match.group("paragraph")
+        )
+        target_paragraph = ""
+        paragraph_index = -1
+        for index, (kind, label) in enumerate(target.path):
+            if str(kind or "").lower() == "paragraph":
+                paragraph_index = index
+                target_paragraph = _source_parent_range_label(str(label or ""))
+                break
+        if not source_paragraph or source_paragraph != target_paragraph:
+            return None
+        source_row_label = _source_parent_range_label(_direct_structural_num(extracted_el))
+        matched_row_label = _source_parent_range_label(
+            paragraph_following_text_match.group("row_label")
+        )
+        if not source_row_label or source_row_label != matched_row_label:
+            return None
+        schedule_label = ""
+        for kind, label in target.path:
+            if str(kind or "").lower() == "schedule":
+                schedule_label = str(label or "")
+                break
+        if not schedule_label or paragraph_index < 0:
+            return None
+        item_steps = tuple(
+            (str(kind or "").lower(), _source_parent_range_label(str(label or "")))
+            for kind, label in target.path[paragraph_index + 1 :]
+            if str(kind or "").lower() == "item"
+        )
+        if len(item_steps) != 2 or any(not label for _, label in item_steps):
+            return None
+        payload_kind = "item"
+        target_prefix = f"schedule:{schedule_label}/paragraph:{source_paragraph}"
+        target_ref_prefix = f"Sch. {schedule_label} para. {source_paragraph}"
+        target_label_key = "paragraph"
+        anchor = " ".join(paragraph_following_text_match.group("anchor").split()).strip()
+        payload_tail = " ".join(
+            paragraph_following_text_match.group("payload").split()
+        ).strip()
     else:
         if subparagraph_text_match is not None:
             active_match = subparagraph_text_match
@@ -1619,6 +1722,12 @@ def _source_carried_structured_tail_substitution(
     expected_labels = tuple(chr(label_ord) for label_ord in range(start_ord, start_ord + len(payloads)))
     if tuple(payload["label"] for payload in payloads) != expected_labels:
         return None
+    if paragraph_following_text_match is not None:
+        if tuple(payload["label"] for payload in payloads) != tuple(
+            label for _, label in item_steps
+        ):
+            return None
+    following_tail = paragraph_following_text_match is not None
     return {
         "rule_id": UK_SOURCE_CARRIED_STRUCTURED_TAIL_SUBSTITUTION_RULE_ID,
         "source_id": str(extracted_el.get("id") or ""),
@@ -1629,8 +1738,16 @@ def _source_carried_structured_tail_substitution(
         "target": str(target),
         target_label_key: _source_parent_range_label(_addr_leaf_label(target) or ""),
         "source_anchor": anchor,
-        "trim_selector": f"TEXT_FROM_{anchor}_TO_END",
-        "trim_mode": "from_quoted_text_to_end",
+        "trim_selector": (
+            f"TEXT_AFTER_{anchor}_TO_END"
+            if following_tail
+            else f"TEXT_FROM_{anchor}_TO_END"
+        ),
+        "trim_mode": (
+            "after_quoted_text_to_end"
+            if following_tail
+            else "from_quoted_text_to_end"
+        ),
         "payload_kind": payload_kind,
         "source_scope_context": source_scope_context,
         "affecting_row_label": affecting_row_label,

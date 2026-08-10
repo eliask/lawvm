@@ -921,10 +921,21 @@ def _parse_definition_unordered_list(
             if ordered_list is not None
             else []
         )
+        # A definition item may continue with local prose after its nested
+        # ordered list (for example, ``or an equivalent sentence ...``).  The
+        # list is a typed child carrier, so retaining only ``intro`` silently
+        # drops that source-owned tail and leaves later ``words following
+        # paragraph (...)`` amendments with no replay witness.  Preserve the
+        # tail on the definition-item carrier, exactly as provision-level
+        # ``uk_post_child_text_tail`` does for a structural child tail.
+        post_child_tail = _post_child_local_text_tail(para) if ordered_list is not None else ""
+        node_text = " ".join(part for part in (intro, post_child_tail) if part)
+        if post_child_tail:
+            attrs["uk_post_child_text_tail"] = post_child_tail
         node = IRNode(
             kind=IRNodeKind.PARAGRAPH,
             label=None,
-            text=intro,
+            text=node_text,
             attrs=attrs,
             children=tuple(children),
         )

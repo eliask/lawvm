@@ -820,6 +820,53 @@ def test_parse_uk_statute_ir_bytes_preserves_definition_number_override_labels()
     ] == "aa"
 
 
+def test_parse_definition_item_preserves_post_ordered_list_tail() -> None:
+    xml = """<?xml version="1.0" encoding="UTF-8"?>
+<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation">
+  <Body>
+    <P1 id="section-273"><Pnumber>273</Pnumber><P1para>
+      <P2 id="section-273-12"><Pnumber>12</Pnumber><P2para>
+        <Text>For the purposes of this subsection—</Text>
+        <UnorderedList Class="Definition" Decoration="none">
+          <ListItem><Para>
+            <Text>“extended sentence” means—</Text>
+            <OrderedList Type="alpha" Decoration="parens">
+              <ListItem><Para><Text>a sentence under section 254, or</Text></Para></ListItem>
+              <ListItem><Para><Text>a sentence under section 266,</Text></Para></ListItem>
+            </OrderedList>
+            <Text>or an equivalent sentence imposed under the law of Scotland;</Text>
+          </Para></ListItem>
+          <ListItem><Para>
+            <Text>“other sentence” means—</Text>
+            <OrderedList Type="alpha" Decoration="parens">
+              <ListItem><Para><Text>a different sentence.</Text></Para></ListItem>
+            </OrderedList>
+          </Para></ListItem>
+        </UnorderedList>
+      </P2para></P2>
+    </P1para></P1>
+  </Body>
+</Legislation>
+""".encode()
+
+    ir = parse_uk_statute_ir_bytes(
+        xml,
+        statute_id="ukpga/2020/17",
+        version_label="enacted",
+        source_path="https://www.legislation.gov.uk/ukpga/2020/17/enacted/data.xml",
+    )
+
+    definition = ir.body.children[0].children[0].children[0]
+    assert definition.attrs["definition_term"] == "extended sentence"
+    assert definition.attrs["uk_post_child_text_tail"] == (
+        "or an equivalent sentence imposed under the law of Scotland;"
+    )
+    assert definition.text == (
+        "“extended sentence” means— or an equivalent sentence imposed under the law of Scotland;"
+    )
+    assert [child.attrs["definition_child_label"] for child in definition.children] == ["a", "b"]
+
+
 def test_parse_uk_statute_ir_bytes_preserves_schedule_unordered_list_entries() -> None:
     xml = """<?xml version="1.0" encoding="UTF-8"?>
 <Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation"

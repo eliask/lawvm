@@ -77,6 +77,9 @@ from lawvm.core.quirks_disposition import QuirksDisposition
 
 
 _UK_SCHEDULE_LIST_ENTRY_TABLE_ROWS_RULE_ID = "uk_effect_schedule_list_entry_table_rows_lowered"
+_UK_NON_SCHEDULE_TABLE_PAYLOAD_DEFERRED_RULE_ID = (
+    "uk_effect_non_schedule_table_payload_deferred_to_table_row_lowering"
+)
 _UK_SCHEDULE_LIST_ENTRY_SELECTOR_SHAPE_REJECTED_RULE_ID = (
     "uk_effect_schedule_list_entry_selector_shape_rejected"
 )
@@ -952,6 +955,43 @@ def try_lower_schedule_list_entry_mutation(
                     "source_antecedent_text"
                 ],
             }
+
+    # A non-schedule local-list recognizer can also match the wording
+    # ``after the entry for ... insert`` used by body tables.  When the
+    # source carries an owned tabular payload, the table-row lowerer is the
+    # semantic owner: the schedule-list lane would route the same payload to
+    # a schedule carrier and emit a misleading schedule-target residual.
+    # Defer only this typed combination; ordinary non-schedule list entries
+    # and schedule table payloads keep their existing lanes.
+    if (
+        schedule_list_entry_selector is not None
+        and str(schedule_list_entry_selector.get("entry_carrier_family") or "")
+        == "non_schedule_local_list"
+        and _uk_schedule_list_entry_table_payload(extracted_el) is not None
+    ):
+        _append_uk_effect_lowering_observation(
+            lowering_rejections_out,
+            rule_id=_UK_NON_SCHEDULE_TABLE_PAYLOAD_DEFERRED_RULE_ID,
+            family="source_table_elaboration",
+            reason_code="non_schedule_table_payload_owned_by_table_row_lowering",
+            reason=(
+                "UK source wording matched the local-list recognizer, but its "
+                "owned tabular payload is a body-table row insertion; defer to "
+                "the canonical table-row lowerer so replay resolves the exact "
+                "entry anchor in the table carrier."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "selector_rule_id": str(
+                    schedule_list_entry_selector.get("rule_id") or ""
+                ),
+                "entry_carrier_family": "non_schedule_local_list",
+                "target": str(target),
+            },
+        )
+        schedule_list_entry_selector = None
 
     if schedule_list_entry_selector is not None:
         selector_rule_id = str(

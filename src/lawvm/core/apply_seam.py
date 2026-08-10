@@ -1470,9 +1470,9 @@ def apply_op(
                     detail="rewritten materialization returned a second failure",
                 )
         else:
-            # A skip is only legal when failed materialization preserved the exact
-            # pre-op state.  A partial write is a recovery contract violation,
-            # not a candidate that may be silently rolled back into replay.
+            # Measure a failed candidate before rollback.  A partial write is
+            # never admitted to legal state, but it remains a typed invariant
+            # witness instead of disappearing behind the recovery policy.
             recovery_disposition = "skipped"
             failed_candidate_region = profile.region_metric.observed_region(
                 base_state,
@@ -1481,17 +1481,10 @@ def apply_op(
             failed_candidate_write = not profile.region_metric.is_empty(
                 failed_candidate_region
             )
-            if failed_candidate_write:
-                raise ApplySeamRecoveryContractViolation(
-                    failure,
-                    action="skip",
-                    detail=(
-                        "skip disposition requires failed materialization to "
-                        "preserve base state"
-                    ),
-                )
             # Preserve the materializer's typed skip findings while normalizing
-            # an equal-but-fresh state back to the exact input identity.
+            # both equal-but-fresh and changed candidates to exact input
+            # identity.  ``failed_candidate_write`` and the hard finding below
+            # keep a changed failed attempt auditable.
             result = MaterializeResult(
                 new_state=base_state,
                 findings=result.findings,

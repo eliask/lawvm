@@ -8,6 +8,7 @@ from typing import Any, Optional, Protocol, Sequence
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.semantic_types import FacetKind
+from lawvm.core.timeline_addresses import legal_address_prefix
 from lawvm.uk_legislation.canonicalize import uk_is_schedule_address
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.effect_crossheading_prelude import (
@@ -65,7 +66,10 @@ from lawvm.uk_legislation.heading_facets import (
     _is_heading_only_ref,
 )
 from lawvm.uk_legislation.lowering_records import _append_uk_effect_lowering_observation
-from lawvm.uk_legislation.nlp_parser import parse_fragment_substitution
+from lawvm.uk_legislation.nlp_parser import (
+    UK_MIXED_BODY_HEADING_INSERT_SPLIT_RULE_ID,
+    parse_fragment_substitution,
+)
 from lawvm.uk_legislation.source_amendment_program_fragments import (
     _fragment_substitution_amendment_program_inserted_parent_child_insert,
     lower_amendment_program_inserted_anchor_structural_insert,
@@ -1029,13 +1033,23 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
             unlowered_overlap_target=t_str if unlowered_overlap_reason else "",
             unlowered_overlap_reason=unlowered_overlap_reason,
         )
+    mixed_body_heading_split_rule_id = next(
+        (
+            str(fragment.get("rule_id") or "")
+            for fragment in fragment_subs or ()
+            if str(fragment.get("rule_id") or "")
+            in {
+                _MIXED_BODY_HEADING_SPLIT_RULE_ID,
+                UK_MIXED_BODY_HEADING_INSERT_SPLIT_RULE_ID,
+            }
+        ),
+        "",
+    )
     split_mixed_body_heading = (
-        target.special is None
-        and fragment_subs is not None
-        and any(
-            str(fragment.get("rule_id") or "") == _MIXED_BODY_HEADING_SPLIT_RULE_ID
-            for fragment in fragment_subs
-        )
+        target.special is None and bool(mixed_body_heading_split_rule_id)
+    )
+    mixed_body_heading_insert_split = (
+        mixed_body_heading_split_rule_id == UK_MIXED_BODY_HEADING_INSERT_SPLIT_RULE_ID
     )
     finalization_targets_str = (
         [*ctx.targets_str, f"{t_str} heading"]
@@ -1099,16 +1113,26 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
         )
     target_ops.extend(finalization.ops)
     if split_mixed_body_heading:
-        heading_target = replace(target, special=FacetKind.HEADING)
+        heading_target = (
+            legal_address_prefix(target, len(target.path) - 1)
+            if mixed_body_heading_insert_split and target.path
+            else target
+        )
+        heading_target = replace(heading_target, special=FacetKind.HEADING)
         _append_uk_effect_lowering_observation(
             lowering_rejections_out,
-            rule_id=_MIXED_BODY_HEADING_SPLIT_RULE_ID,
+            rule_id=mixed_body_heading_split_rule_id,
             family="target_facet_lowering",
-            reason_code="mixed_body_heading_substitution_heading_facet_split",
+            reason_code=(
+                "mixed_body_heading_insert_heading_facet_split"
+                if mixed_body_heading_insert_split
+                else "mixed_body_heading_substitution_heading_facet_split"
+            ),
             reason=(
                 "UK source explicitly includes the heading in a quoted "
-                "substitution; lowering emits a separate heading-facet text "
-                "operation instead of smuggling the heading claim into the body op."
+                + ("insertion" if mixed_body_heading_insert_split else "substitution")
+                + "; lowering emits a separate heading-facet text operation "
+                "instead of smuggling the heading claim into the body op."
             ),
             effect=effect,
             extracted_el=extracted_el,
