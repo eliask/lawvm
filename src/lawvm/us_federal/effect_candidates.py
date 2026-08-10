@@ -22,6 +22,7 @@ from lawvm.core.ir import LegalOperation
 from lawvm.us_federal.amendatory import (
     USAmendatoryFinding,
     USAmendatoryReport,
+    _operation_jsonable,
     lower_plaw_amendatory,
 )
 from lawvm.us_federal.sources import (
@@ -53,12 +54,24 @@ class USLawCandidateRow:
         return self.report.operations() if self.report is not None else ()
 
     def to_jsonable(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "public_law": self.identity.public_law_label,
             "locator": self.identity.locator,
             "targets_title": self.targets_title,
             "coverage": self.report.coverage() if self.report is not None else None,
         }
+        if self.report is not None:
+            # A row is an evidence projection, not just a scoreboard.  Preserve
+            # the instruction carriers (including every ``extra_operations``
+            # member) and typed findings so the JSON waist cannot silently lose
+            # candidate ownership that remains visible in ``report``.
+            report_payload = self.report.to_jsonable()
+            payload["instructions"] = report_payload["instructions"]
+            payload["findings"] = report_payload["findings"]
+        else:
+            payload["instructions"] = []
+            payload["findings"] = []
+        return payload
 
 
 @dataclass(frozen=True)
@@ -134,12 +147,17 @@ class USTitleEffectCandidateReport:
             "replay_claims": False,
             "candidate_claims": True,
             "coverage": self.coverage(),
+            # Keep the flattened title-scoped op stream and findings alongside
+            # the per-law instruction projections.  Both are evidence only; the
+            # candidate claim never grants replay authority.
+            "operations": [
+                _operation_jsonable(operation) for operation in self.operations()
+            ],
+            "findings": [finding.to_jsonable() for finding in self.findings()],
         }
         if include_rows:
             payload["laws"] = [r.to_jsonable() for r in self.rows if r.targets_title]
         return payload
-
-
 def _law_targets_title(data: bytes, title: str) -> bool:
     """Witness-anchored detection that a law's amendatory text targets ``title``.
 

@@ -2940,6 +2940,37 @@ def test_compound_candidate_accounting_survives_json_and_title_projection():
     assert len(title_report.operations()) == 3
     assert title_report.coverage()["title_candidate_operations"] == 3
 
+    title_json = title_report.to_jsonable()
+    assert len(title_json["operations"]) == 3
+    assert len(title_json["laws"][0]["instructions"][0]["extra_operations"]) == 2
+    assert title_json["findings"] == []
+
+
+def test_title_candidate_json_preserves_unlowered_findings() -> None:
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>Part I of title 11, United States Code, is amended by "
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“Section 5 of the Securities Act of 1933”.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body))
+    assert report.findings
+
+    title_report = USTitleEffectCandidateReport(
+        title="11",
+        rows=(
+            USLawCandidateRow(
+                identity=PlawMemberIdentity(congress=116, number=900, kind="publ"),
+                targets_title=True,
+                report=report,
+            ),
+        ),
+    )
+    payload = title_report.to_jsonable()
+    assert payload["findings"]
+    assert payload["findings"] == [finding.to_jsonable() for finding in report.findings]
+    assert payload["laws"][0]["findings"] == payload["findings"]
+
 
 # ---------------------------------------------------------------------------
 # Window scan over a tmp farchive built from fixtures (NO network)
