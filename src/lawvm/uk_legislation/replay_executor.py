@@ -799,12 +799,20 @@ class UKReplayExecutor(
         physical_path = self._tree_path_for_mutable_node(node)
         if physical_path is None:
             return
-        # This first increment owns the high-volume body shape: a source-named
-        # section is carried below an enacted Part.  Schedule-specific wrapper
-        # recoveries and facet carriers already have their own typed owners and
-        # stay on those adjudication lanes until their physical identities are
-        # separately modeled.
-        if str(physical_path[0][0]).casefold() != "part":
+        # This increment owns transparent top-level Part wrappers in the body
+        # and the corresponding Schedule/Part wrappers in the supplements forest.
+        # The resolver has already selected the exact leaf in the operation's
+        # compartment; declaring that physical prefix is therefore a narrow
+        # recovery allowance, not a path search or a permission to cross roots.
+        # Other wrapper/facet shapes remain conservative until they have their
+        # own typed physical-identity witness.
+        physical_root_kind = str(physical_path[0][0]).casefold()
+        schedule_part_wrapper = (
+            physical_root_kind == "schedule"
+            and len(physical_path) > 1
+            and str(physical_path[1][0]).casefold() == "part"
+        )
+        if physical_root_kind != "part" and not schedule_part_wrapper:
             return
         nominal_path = tuple(
             (str(kind), str(label)) for kind, label in op.target.path
@@ -886,7 +894,13 @@ class UKReplayExecutor(
         physical_path = self._tree_path_for_mutable_node(parent)
         if physical_path is None or not physical_path:
             return
-        if str(physical_path[0][0]).casefold() != "part":
+        physical_root_kind = str(physical_path[0][0]).casefold()
+        schedule_part_wrapper = (
+            physical_root_kind == "schedule"
+            and len(physical_path) > 1
+            and str(physical_path[1][0]).casefold() == "part"
+        )
+        if physical_root_kind != "part" and not schedule_part_wrapper:
             return
         nominal_parent = tuple(
             (str(kind), str(label)) for kind, label in target.path[:-1]

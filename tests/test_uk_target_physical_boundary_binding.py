@@ -44,6 +44,95 @@ def _insert_op() -> LegalOperation:
     )
 
 
+def _schedule_replace_op() -> LegalOperation:
+    return LegalOperation(
+        op_id="uk-target-physical-schedule-boundary",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(("schedule", "1"), ("paragraph", "1")),
+            root="supplements",
+        ),
+        payload=IRNode(kind=IRNodeKind.PARAGRAPH, label="1", text="new schedule wording"),
+        source=OperationSource(statute_id="uksi/2026/1", title="Amending Regulations"),
+    )
+
+
+def _schedule_insert_op() -> LegalOperation:
+    return LegalOperation(
+        op_id="uk-target-physical-schedule-parent",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(
+            path=(("schedule", "1"), ("section", "6a")),
+            root="supplements",
+        ),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="6a", text="inserted schedule wording"),
+        source=OperationSource(statute_id="uksi/2026/2", title="Amending Regulations"),
+    )
+
+
+def _schedule_part_wrapped_statute() -> IRStatute:
+    return IRStatute(
+        statute_id="uksi/2000/1",
+        title="Test Regulations",
+        body=IRNode(kind=IRNodeKind.BODY),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PART,
+                        label="PART I",
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.P1GROUP,
+                                children=(
+                                    IRNode(
+                                        kind=IRNodeKind.PARAGRAPH,
+                                        label="1",
+                                        text="old schedule wording",
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
+def _schedule_section_part_statute() -> IRStatute:
+    def section(label: str) -> IRNode:
+        return IRNode(kind=IRNodeKind.SECTION, label=label, text="old")
+
+    return IRStatute(
+        statute_id="uksi/2000/2",
+        title="Test Regulations",
+        body=IRNode(kind=IRNodeKind.BODY),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PART,
+                        label="PART I",
+                        children=(section("5"), section("6"), section("7")),
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.PART,
+                        label="PART II",
+                        children=(section("10"), section("11")),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
 def _table_alias_op() -> LegalOperation:
     selector = {
         "rule_id": "uk_effect_source_parent_table_column_entry_omission_text_patch",
@@ -202,6 +291,54 @@ def test_insert_under_part_binds_the_resolved_physical_parent(monkeypatch) -> No
     binding = [row for row in adjudications if row.kind == _BINDING_KIND]
     assert len(binding) == 1
     assert binding[0].detail["physical_target_path"] == "part:PART I"
+    assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+
+
+def test_explicit_schedule_target_under_part_binds_physical_path_before_boundary_audit(
+    monkeypatch,
+) -> None:
+    """A rooted schedule target keeps its transparent Part wrapper in evidence."""
+    monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
+    adjudications = []
+
+    result = replay_uk_ops(
+        _schedule_part_wrapped_statute(),
+        [_schedule_replace_op()],
+        adjudications_out=adjudications,
+    )
+
+    paragraph = result.supplements[0].children[0].children[0].children[0]
+    assert paragraph.text == "new schedule wording"
+    binding = [row for row in adjudications if row.kind == _BINDING_KIND]
+    assert len(binding) == 1
+    assert binding[0].detail["physical_target_path"] == (
+        "schedule:1/part:PART I/p1group:/paragraph:1"
+    )
+    assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+
+
+def test_schedule_insert_under_part_binds_the_resolved_physical_parent(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
+    adjudications = []
+
+    result = replay_uk_ops(
+        _schedule_section_part_statute(),
+        [_schedule_insert_op()],
+        adjudications_out=adjudications,
+    )
+
+    section_labels = [
+        child.label
+        for child in result.supplements[0].children[0].children
+    ]
+    assert section_labels == ["5", "6", "6a", "7"]
+    binding = [row for row in adjudications if row.kind == _BINDING_KIND]
+    assert len(binding) == 1
+    assert binding[0].detail["physical_target_path"] == (
+        "schedule:1/part:PART I"
+    )
     assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
 
 
