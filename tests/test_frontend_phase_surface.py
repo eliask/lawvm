@@ -84,6 +84,14 @@ def test_frontend_phase_row_rejects_untyped_sequences() -> None:
         replace(_phase_row(), detail=cast(Any, {1: "malformed witness"}))
 
 
+def test_frontend_phase_surface_rejects_blank_native_sequence_entries() -> None:
+    with pytest.raises(ValueError, match=r"frontend_phase_surface\.string_sequence"):
+        _phase_row(input_artifacts=("  ",))
+
+    with pytest.raises(ValueError, match=r"frontend_phase_surface\.string_sequence"):
+        _diagnostic(forbidden_shortcuts=("",))
+
+
 def test_frontend_phase_surface_rejects_bool_source_length_and_list_path() -> None:
     with pytest.raises(ValueError, match="source_length.*integer"):
         _surface(source_length=cast(Any, True))
