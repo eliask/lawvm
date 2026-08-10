@@ -777,6 +777,16 @@ class NZDryRunReport:
     preflight_status: str
     scope: str = NZ_DRY_RUN_SCOPE_COMPLETE_SET
     scope_completeness: NZDryRunScopeCompleteness | None = None
+    # Findings emitted by named recovery/swallow boundaries while building this
+    # report.  They are evidence only; a finding never authorizes replay.
+    findings: tuple[Finding, ...] = ()
+
+    def __post_init__(self) -> None:
+        resolved_findings = tuple(self.findings)
+        for finding in resolved_findings:
+            if not isinstance(finding, Finding):
+                raise TypeError("NZDryRunReport.findings must contain Finding instances")
+        object.__setattr__(self, "findings", resolved_findings)
 
     def matched_proofs(self) -> tuple[NZMutationBoundaryProof, ...]:
         return tuple(proof for proof in self.proofs if proof.oracle_match == "agrees")
@@ -808,6 +818,8 @@ class NZDryRunReport:
             "preflight_status": self.preflight_status,
             "operations_dry_run": len(self.proofs),
             "operations_refused": len(self.refusals),
+            "findings": len(self.findings),
+            "finding_kind_counts": _counts(finding.kind for finding in self.findings),
             "dry_run_oracle_agreements": len(matched),
             "dry_run_oracle_residuals": len(residual),
             "neighbors_unchanged_all": all(proof.neighbors_unchanged for proof in self.proofs),
@@ -910,6 +922,7 @@ class NZDryRunReport:
             return payload
         payload["mutation_boundary_proofs"] = [proof.to_jsonable() for proof in self.proofs]
         payload["refusals"] = [refusal.to_jsonable() for refusal in self.refusals]
+        payload["findings"] = [_finding_to_jsonable(finding) for finding in self.findings]
         payload["agreement_surface"] = self.agreement_surface()
         return payload
 
@@ -919,6 +932,7 @@ def build_archived_work_dry_run_repeal(
     work_id: str,
     *,
     scope: str = NZ_DRY_RUN_SCOPE_COMPLETE_SET,
+    findings_out: Optional[List[Finding]] = None,
 ) -> NZDryRunReport:
     """Build the dry-run repeal report for one archived NZ work.
 
@@ -929,14 +943,20 @@ def build_archived_work_dry_run_repeal(
     """
 
     if scope == NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_REPLACE:
-        return build_archived_work_dry_run_replace(db_path, work_id)
+        return build_archived_work_dry_run_replace(db_path, work_id, findings_out=findings_out)
     if scope == NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_INSERT:
-        return build_archived_work_dry_run_insert(db_path, work_id)
+        return build_archived_work_dry_run_insert(db_path, work_id, findings_out=findings_out)
 
     preflight = build_archived_work_effect_candidate_preflight(db_path, work_id)
     archive = open_farchive(db_path)
     try:
-        return build_dry_run_repeal(archive, work_id=work_id, preflight=preflight, scope=scope)
+        return build_dry_run_repeal(
+            archive,
+            work_id=work_id,
+            preflight=preflight,
+            scope=scope,
+            findings_out=findings_out,
+        )
     finally:
         archive.close()
 
@@ -947,6 +967,7 @@ def build_dry_run_repeal(
     work_id: str,
     preflight: NZEffectCandidatePreflightReport,
     scope: str = NZ_DRY_RUN_SCOPE_COMPLETE_SET,
+    findings_out: Optional[List[Finding]] = None,
 ) -> NZDryRunReport:
     """Build a dry-run report for one archived NZ work.
 
@@ -958,6 +979,12 @@ def build_dry_run_repeal(
 
     if scope not in _VALID_DRY_RUN_SCOPES:
         raise ValueError(f"unknown dry-run scope {scope!r}; expected one of {_VALID_DRY_RUN_SCOPES}")
+
+    findings = findings_out if findings_out is not None else []
+    findings_start = len(findings)
+
+    def _report_findings() -> tuple[Finding, ...]:
+        return tuple(findings[findings_start:])
 
     if scope == NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_REPLACE:
         # The structural-replace scope consumes the operation surface + amending
@@ -977,7 +1004,13 @@ def build_dry_run_repeal(
         )
 
     if scope == NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_TEXT_REPLACE:
-        return _build_dry_run_text_replace(archive, work_id=work_id, preflight=preflight, scope=scope)
+        return _build_dry_run_text_replace(
+            archive,
+            work_id=work_id,
+            preflight=preflight,
+            scope=scope,
+            findings_out=findings,
+        )
 
     preflight_status = str(preflight.summary()["preflight_status"])
     proofs: list[NZMutationBoundaryProof] = []
@@ -1004,6 +1037,7 @@ def build_dry_run_repeal(
             ),
             preflight_status=preflight_status,
             scope=scope,
+            findings=_report_findings(),
         )
 
     repeal_rows = _replayable_repeal_rows(preflight)
@@ -1027,6 +1061,7 @@ def build_dry_run_repeal(
             preflight_status=preflight_status,
             scope=scope,
             scope_completeness=scope_completeness,
+            findings=_report_findings(),
         )
 
     # Cache parsed source documents per XML locator so a work with multiple
@@ -1036,7 +1071,14 @@ def build_dry_run_repeal(
     for row in repeal_rows:
         operation = row.operation
         assert operation is not None  # guaranteed by _replayable_repeal_rows
-        outcome = _dry_run_one_repeal(archive, work_id, row, operation, parsed_cache)
+        outcome = _dry_run_one_repeal(
+            archive,
+            work_id,
+            row,
+            operation,
+            parsed_cache,
+            findings,
+        )
         if isinstance(outcome, NZDryRunRefusal):
             refusals.append(outcome)
         else:
@@ -1050,6 +1092,7 @@ def build_dry_run_repeal(
         preflight_status=preflight_status,
         scope=scope,
         scope_completeness=scope_completeness,
+        findings=_report_findings(),
     )
 
 
@@ -1059,6 +1102,7 @@ def _build_dry_run_text_replace(
     work_id: str,
     preflight: NZEffectCandidatePreflightReport,
     scope: str,
+    findings_out: List[Finding],
 ) -> NZDryRunReport:
     """Dry-run the ready single-occurrence text-substitution operations of a work.
 
@@ -1070,6 +1114,11 @@ def _build_dry_run_text_replace(
     preflight_status = str(preflight.summary()["preflight_status"])
     text_rows = _replayable_text_replace_rows(preflight)
     scope_completeness = _selected_family_text_replace_scope_completeness(preflight, text_rows)
+    findings_start = len(findings_out)
+
+    def _report_findings() -> tuple[Finding, ...]:
+        return tuple(findings_out[findings_start:])
+
     if not text_rows:
         return NZDryRunReport(
             work_id=work_id,
@@ -1085,6 +1134,7 @@ def _build_dry_run_text_replace(
             preflight_status=preflight_status,
             scope=scope,
             scope_completeness=scope_completeness,
+            findings=_report_findings(),
         )
 
     parsed_cache: dict[str, NZSourceDocument | None] = {}
@@ -1095,7 +1145,7 @@ def _build_dry_run_text_replace(
         operation = row.operation
         assert operation is not None  # guaranteed by _replayable_text_replace_rows
         outcome = _dry_run_one_text_replace(
-            archive, work_id, row, operation, parsed_cache, amendment_census
+            archive, work_id, row, operation, parsed_cache, amendment_census, findings_out
         )
         if isinstance(outcome, NZDryRunRefusal):
             refusals.append(outcome)
@@ -1110,6 +1160,7 @@ def _build_dry_run_text_replace(
         preflight_status=preflight_status,
         scope=scope,
         scope_completeness=scope_completeness,
+        findings=_report_findings(),
     )
 
 
@@ -1347,6 +1398,7 @@ def _dry_run_one_repeal(
     row: NZCanonicalEffectCandidateRow,
     operation: LegalOperation,
     parsed_cache: dict[str, NZSourceDocument | None],
+    findings_out: List[Finding],
 ) -> NZMutationBoundaryProof | NZDryRunRefusal:
     op_id = operation.op_id
     target_address = str(operation.target)
@@ -1516,6 +1568,7 @@ def _dry_run_one_text_replace(
     operation: LegalOperation,
     parsed_cache: dict[str, NZSourceDocument | None],
     amendment_census: frozenset[tuple[str, str]] = frozenset(),
+    findings_out: List[Finding] | None = None,
 ) -> NZMutationBoundaryProof | NZDryRunRefusal:
     op_id = operation.op_id
     target_address = str(operation.target)
@@ -1774,7 +1827,13 @@ def _dry_run_one_text_replace(
         # holds but our single-substitution payload does not. Typed out
         # (refuse-don't-guess), never reclassified as an oracle error.
         if not window_unprovable and oracle_present and row.amending_work_id and row.amending_provision_hrefs:
-            amending_root = _amending_act_root(archive, row.amending_work_id, {})
+            amending_root = _amending_act_root(
+                archive,
+                row.amending_work_id,
+                {},
+                op_id=op_id,
+                findings_out=findings_out,
+            )
             if amending_root is not None:
                 amending_node = _amending_node_by_href(amending_root, row.amending_provision_hrefs[0])
                 if amending_node is not None and _amend_provision_overlaps_target_in_other_step(
@@ -1957,7 +2016,12 @@ def _text_replace_payload_text(operation: LegalOperation) -> str:
 # NZSourceNode subtree by :func:`extract_structural_replacement`.
 
 
-def build_archived_work_dry_run_replace(db_path: Path, work_id: str) -> NZDryRunReport:
+def build_archived_work_dry_run_replace(
+    db_path: Path,
+    work_id: str,
+    *,
+    findings_out: Optional[List[Finding]] = None,
+) -> NZDryRunReport:
     """Build the structural whole-provision replace dry-run report for one work.
 
     Mirrors the repeal/text-replace selected-family discipline: it relaxes only
@@ -1973,7 +2037,12 @@ def build_archived_work_dry_run_replace(db_path: Path, work_id: str) -> NZDryRun
     surface = build_archived_work_operation_surface(db_path, work_id)
     archive = open_farchive(db_path)
     try:
-        return build_dry_run_replace(archive, work_id=work_id, surface=surface)
+        return build_dry_run_replace(
+            archive,
+            work_id=work_id,
+            surface=surface,
+            findings_out=findings_out,
+        )
     finally:
         archive.close()
 
@@ -1983,11 +2052,18 @@ def build_dry_run_replace(
     *,
     work_id: str,
     surface: Any,
+    findings_out: Optional[List[Finding]] = None,
 ) -> NZDryRunReport:
     """Build the structural-replace report from an operation surface + archive."""
 
     replace_rows = _replace_witness_rows(surface)
     scope_completeness = _selected_family_replace_scope_completeness(surface, replace_rows)
+    findings = findings_out if findings_out is not None else []
+    findings_start = len(findings)
+
+    def _report_findings() -> tuple[Finding, ...]:
+        return tuple(findings[findings_start:])
+
     if not replace_rows:
         return NZDryRunReport(
             work_id=work_id,
@@ -2003,6 +2079,7 @@ def build_dry_run_replace(
             preflight_status="operation_surface_witnesses",
             scope=NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_REPLACE,
             scope_completeness=scope_completeness,
+            findings=_report_findings(),
         )
 
     parsed_cache: dict[str, NZSourceDocument | None] = {}
@@ -2012,7 +2089,13 @@ def build_dry_run_replace(
     refusals: list[NZDryRunRefusal] = []
     for row in replace_rows:
         outcome = _dry_run_one_replace(
-            archive, work_id, row, parsed_cache, amending_root_cache, amendment_census
+            archive,
+            work_id,
+            row,
+            parsed_cache,
+            amending_root_cache,
+            amendment_census,
+            findings,
         )
         if isinstance(outcome, NZDryRunRefusal):
             refusals.append(outcome)
@@ -2027,6 +2110,7 @@ def build_dry_run_replace(
         preflight_status="operation_surface_witnesses",
         scope=NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_REPLACE,
         scope_completeness=scope_completeness,
+        findings=_report_findings(),
     )
 
 
@@ -2127,6 +2211,7 @@ def _dry_run_one_replace(
     parsed_cache: dict[str, NZSourceDocument | None],
     amending_root_cache: dict[str, Any],
     amendment_census: frozenset[tuple[str, str]],
+    findings_out: List[Finding],
 ) -> NZMutationBoundaryProof | NZDryRunRefusal:
     op_id = f"nz:{work_id}:{row.row_id}:replace"
     target_address = row.target_address_candidate.address or row.amended_provision
@@ -2179,7 +2264,13 @@ def _dry_run_one_replace(
     provision_label = _top_level_provision_label(source_path)
 
     # Extract the replacement payload from the amending act <amend> subtree.
-    amending_root = _amending_act_root(archive, row.amending_work_id, amending_root_cache)
+    amending_root = _amending_act_root(
+        archive,
+        row.amending_work_id,
+        amending_root_cache,
+        op_id=op_id,
+        findings_out=findings_out,
+    )
     if amending_root is None:
         return NZDryRunRefusal(
             op_id=op_id,
@@ -2496,7 +2587,12 @@ def _oracle_partition_replace(
 #   present; present-but-different -> residual content mismatch. Never loosened.
 
 
-def build_archived_work_dry_run_insert(db_path: Path, work_id: str) -> NZDryRunReport:
+def build_archived_work_dry_run_insert(
+    db_path: Path,
+    work_id: str,
+    *,
+    findings_out: Optional[List[Finding]] = None,
+) -> NZDryRunReport:
     """Build the structural whole-provision insert dry-run report for one work."""
 
     from lawvm.new_zealand.operation_surface import build_archived_work_operation_surface
@@ -2504,7 +2600,12 @@ def build_archived_work_dry_run_insert(db_path: Path, work_id: str) -> NZDryRunR
     surface = build_archived_work_operation_surface(db_path, work_id)
     archive = open_farchive(db_path)
     try:
-        return build_dry_run_insert(archive, work_id=work_id, surface=surface)
+        return build_dry_run_insert(
+            archive,
+            work_id=work_id,
+            surface=surface,
+            findings_out=findings_out,
+        )
     finally:
         archive.close()
 
@@ -2514,11 +2615,18 @@ def build_dry_run_insert(
     *,
     work_id: str,
     surface: Any,
+    findings_out: Optional[List[Finding]] = None,
 ) -> NZDryRunReport:
     """Build the structural-insert report from an operation surface + archive."""
 
     insert_rows = _insert_witness_rows(surface)
     scope_completeness = _selected_family_insert_scope_completeness(surface, insert_rows)
+    findings = findings_out if findings_out is not None else []
+    findings_start = len(findings)
+
+    def _report_findings() -> tuple[Finding, ...]:
+        return tuple(findings[findings_start:])
+
     if not insert_rows:
         return NZDryRunReport(
             work_id=work_id,
@@ -2534,6 +2642,7 @@ def build_dry_run_insert(
             preflight_status="operation_surface_witnesses",
             scope=NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_INSERT,
             scope_completeness=scope_completeness,
+            findings=_report_findings(),
         )
 
     parsed_cache: dict[str, NZSourceDocument | None] = {}
@@ -2562,6 +2671,7 @@ def build_dry_run_insert(
             amending_root_cache,
             block_member_labels,
             amendment_census,
+            findings,
         )
         if isinstance(outcome, NZDryRunRefusal):
             refusals.append(outcome)
@@ -2576,6 +2686,7 @@ def build_dry_run_insert(
         preflight_status="operation_surface_witnesses",
         scope=NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_INSERT,
         scope_completeness=scope_completeness,
+        findings=_report_findings(),
     )
 
 
@@ -2890,6 +3001,7 @@ def _dry_run_one_insert(
     amending_root_cache: dict[str, Any],
     block_member_labels: Mapping[tuple[tuple[str, ...], str], frozenset[str]] | None = None,
     amendment_census: frozenset[tuple[str, str]] = frozenset(),
+    findings_out: List[Finding] | None = None,
 ) -> NZMutationBoundaryProof | NZDryRunRefusal:
     op_id = f"nz:{work_id}:{row.row_id}:insert"
     target_address = row.target_address_candidate.address or row.amended_provision
@@ -2972,7 +3084,13 @@ def _dry_run_one_insert(
         )
 
     # Extract the new-node payload from the amending act <amend> subtree.
-    amending_root = _amending_act_root(archive, row.amending_work_id, amending_root_cache)
+    amending_root = _amending_act_root(
+        archive,
+        row.amending_work_id,
+        amending_root_cache,
+        op_id=op_id,
+        findings_out=findings_out,
+    )
     if amending_root is None:
         return NZDryRunRefusal(
             op_id=op_id,
@@ -3542,7 +3660,12 @@ def _reextract_structural_replacement_for_proof(
     leaf_kind = _leaf_source_kind(resolved_path)
     leaf_label = _leaf_source_label(resolved_path)
     provision_label = _top_level_provision_label(resolved_path)
-    amending_root = _amending_act_root(archive, proof.replace_amending_work_id, amending_root_cache)
+    amending_root = _amending_act_root(
+        archive,
+        proof.replace_amending_work_id,
+        amending_root_cache,
+        op_id=proof.op_id,
+    )
     if amending_root is None:
         raise NZStructuralMaterializationError(
             "amending act XML unreadable while re-materializing a verified replace proof"
@@ -3587,7 +3710,12 @@ def _reextract_structural_insertion_for_proof(
     leaf_label = _leaf_source_label(new_node_path)
     is_nested = len(new_node_path) > 1
     provision_label = _top_level_provision_label(new_node_path[:-1]) if is_nested else None
-    amending_root = _amending_act_root(archive, proof.insert_amending_work_id, amending_root_cache)
+    amending_root = _amending_act_root(
+        archive,
+        proof.insert_amending_work_id,
+        amending_root_cache,
+        op_id=proof.op_id,
+    )
     if amending_root is None:
         raise NZStructuralMaterializationError(
             "amending act XML unreadable while re-materializing a verified insert proof"
@@ -4421,6 +4549,7 @@ def _amending_act_root(
     amending_work_id: str,
     cache: dict[str, Any],
     *,
+    op_id: str | None = None,
     findings_out: Optional[List[Finding]] = None,
 ) -> Any:
     if amending_work_id in cache:
@@ -4449,19 +4578,12 @@ def _amending_act_root(
     # stays miss-shaped and the consumer detects the missing amending work via
     # its existing None path.
     #
-    # Structural gap (iter4 W2 STOP-and-report): no NZ production caller
-    # threads ``findings_out`` because the upstream call-chain
-    # (``_dry_run_one_X`` -> ``build_dry_run_X`` -> ``NZDryRunReport``,
-    # and ``_extract_X_payload`` -> ``_apply_X_op`` -> ``_apply_transition``
-    # -> ``build_chain_replay``) does not carry a ``list[Finding]`` ledger;
-    # widening signatures across that 5+ site chain is out-of-scope for W2.
-    # The swallow falls through to ``log_emitter`` stderr WARNING
-    # (sanctioned IO/utility carve-out per ``core/named_swallow.py``) — never silent.
     emit = None if findings_out is not None else log_emitter()
     root: Any = swallow_call(
         _resolve_amending_root,
         rule_id="nz_dry_run_amending_act_root",
         default=None,
+        op_id=op_id,
         jurisdiction="nz",
         source_artifact=amending_work_id,
         clause_text=f"amending_work_id={amending_work_id[:400]}",
@@ -5244,6 +5366,19 @@ def _prove_temporal_window_fit(
             return True, NZ_WINDOW_UNPROVABLE_STRUCTURAL_DRIFT
 
     return False, ""
+
+
+def _finding_to_jsonable(finding: Finding) -> dict[str, Any]:
+    """Project one report finding without turning it into replay authority."""
+
+    return {
+        "kind": finding.kind,
+        "role": finding.role,
+        "stage": finding.stage,
+        "detail": dict(finding.detail),
+        "source_statute": finding.source_statute,
+        "blocking": finding.blocking,
+    }
 
 
 def _counts(values: Any) -> dict[str, int]:
