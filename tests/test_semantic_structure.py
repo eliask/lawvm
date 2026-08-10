@@ -657,9 +657,10 @@ def test_aligned_semantic_node_to_dict_preserves_parent_facets() -> None:
     }
 
 
-def test_align_semantic_trees_threads_child_ordinal_fallback_basis() -> None:
-    # When both children have ordinal_fallback labels and matching values, they pair
-    # correctly (via first-pass key match) with match_basis="ordinal_fallback".
+def test_align_semantic_trees_does_not_authorize_ordinal_fallback_pair() -> None:
+    # A matching synthetic ordinal is not semantic identity.  These short,
+    # non-identical witnesses are therefore kept as one-sided evidence rather
+    # than paired as an ordinal fallback.
     left = SemanticStructureNode(
         kind="section",
         label="10",
@@ -688,15 +689,16 @@ def test_align_semantic_trees_threads_child_ordinal_fallback_basis() -> None:
         match_basis="exact_label",
         children=(
             AlignedSemanticNode(
-                left=left.children[0],
-                right=right.children[0],
-                match_basis="ordinal_fallback",
+                left=left.children[0], right=None, match_basis="left_only"
+            ),
+            AlignedSemanticNode(
+                left=None, right=right.children[0], match_basis="right_only"
             ),
         ),
     )
 
 
-def test_align_semantic_trees_marks_ordinal_fallback_matches() -> None:
+def test_align_semantic_trees_uses_content_anchor_for_cross_basis_exact_text() -> None:
     left = SemanticStructureNode(
         kind="section",
         label="10",
@@ -724,12 +726,12 @@ def test_align_semantic_trees_marks_ordinal_fallback_matches() -> None:
             AlignedSemanticNode(
                 left=left.children[0],
                 right=right.children[0],
-                match_basis="ordinal_fallback",
+                match_basis="content_anchor",
             ),
             AlignedSemanticNode(
                 left=left.children[1],
                 right=right.children[1],
-                match_basis="ordinal_fallback",
+                match_basis="content_anchor",
             ),
         ),
     )
@@ -927,9 +929,9 @@ def test_semantic_diff_treats_heading_and_intro_changes_as_non_structural_facets
     )
 
 
-def test_semantic_diff_events_preserve_ordinal_fallback_basis() -> None:
-    # When both sides have ordinal_fallback labels with the same value, match succeeds
-    # and a wording change is detected. The match_basis propagates as "ordinal_fallback".
+def test_semantic_diff_events_keep_ordinal_fallback_witness_one_sided() -> None:
+    # A shared synthetic ordinal cannot authorize a wording pair.  The
+    # comparison remains an explicit two-sided residual.
     left = SemanticStructureNode(
         kind="section",
         label="10",
@@ -954,15 +956,21 @@ def test_semantic_diff_events_preserve_ordinal_fallback_basis() -> None:
 
     assert got == (
         SemanticDiffEvent(
-            kind="wording_text_changed",
+            kind="unit_missing_right",
             semantic_path=semantic_path("section:10", "subsection:1"),
-            match_basis="ordinal_fallback",
+            match_basis="left_only",
             unit_kind="subsection",
             unit_label="1",
-            facet_kind="wording",
             left_text="A",
-            right_text="A muuttunut",
             left_badge="1 mom.",
+        ),
+        SemanticDiffEvent(
+            kind="unit_missing_left",
+            semantic_path=semantic_path("section:10", "subsection:1"),
+            match_basis="right_only",
+            unit_kind="subsection",
+            unit_label="1",
+            right_text="A muuttunut",
             right_badge="1 mom.",
         ),
     )

@@ -54,7 +54,10 @@ from lawvm.finland.replay_timeline_diagnostics import (
     fi_timeline_invariants_opt_in_enabled,
 )
 from lawvm.finland.proof_surfaces import finland_bench_run_evidence_surface
-from lawvm.finland.bench_run_manifest import FinlandBenchRunDisposition
+from lawvm.finland.bench_run_manifest import (
+    FinlandBenchRunDisposition,
+    build_finland_bench_run_manifest,
+)
 from lawvm.core.bench_diff_events import (
     BenchSemanticDiffEventRow,
     write_bench_semantic_event_rows,
@@ -167,11 +170,22 @@ def _sv_oracle_commensurability(
         language = str(getattr(commensurability, "language", "") or "").strip().lower()
         raw_status = getattr(commensurability, "status", "")
         status = str(getattr(raw_status, "value", raw_status) or "").strip()
-        if language == "sv" and status in _SV_ORACLE_NONCOMMENSURABLE_STATUSES:
+        if language == "sv" and status:
             merged = Counter(diagnostics)
             merged[f"oracle_commensurability:{status}"] += 1
+            proof = getattr(commensurability, "checkpoint_proof", None)
+            proof_id = str(getattr(proof, "proof_id", "") or "").strip()
+            if proof_id:
+                merged[f"oracle_checkpoint_proof:{proof_id}"] += 1
             merged["oracle_suspect"] += 1
-            return status, merged
+            if status in _SV_ORACLE_NONCOMMENSURABLE_STATUSES:
+                return status, merged
+            # An exact typed checkpoint is evidence, not a warning. Preserve
+            # its proof ID in the diagnostic ledger while keeping the score.
+            merged["oracle_suspect"] -= 1
+            if merged["oracle_suspect"] <= 0:
+                del merged["oracle_suspect"]
+            return None, merged
     suspect = str(getattr(source_adjudication, "oracle_suspect", "") or "").strip()
     if not suspect:
         return None, diagnostics
@@ -3706,12 +3720,23 @@ def _finland_bench_run_dispositions(
     *,
     lev_sims: Optional[Dict[str, float]],
     replay_elapsed: Optional[Mapping[str, float]],
+    diagnostic_counts: Optional[Mapping[str, Mapping[str, int]]] = None,
 ) -> tuple[FinlandBenchRunDisposition, ...]:
     """Convert every attempted legacy row into a typed manifest disposition."""
 
     dispositions: list[FinlandBenchRunDisposition] = []
     for count, sid, similarity, raw_status, elapsed in results:
         bench_status = _fi_status_to_bench_status(raw_status)
+        row_diagnostics = diagnostic_counts.get(sid, {}) if diagnostic_counts else {}
+        commensurability_status = "UNJOINED"
+        commensurability_proof_id = ""
+        for key, value in row_diagnostics.items():
+            if not value:
+                continue
+            if key.startswith("oracle_commensurability:"):
+                commensurability_status = key.partition(":")[2]
+            elif key.startswith("oracle_checkpoint_proof:"):
+                commensurability_proof_id = key.partition(":")[2]
         structural_similarity = similarity if raw_status == "OK" and similarity >= 0 else None
         text_similarity = None
         if lev_sims is not None:
@@ -3730,6 +3755,8 @@ def _finland_bench_run_dispositions(
                 replay_elapsed_seconds=(
                     replay_elapsed.get(sid) if replay_elapsed is not None else None
                 ),
+                commensurability_status=commensurability_status,
+                commensurability_proof_id=commensurability_proof_id,
             )
         )
     return tuple(dispositions)
@@ -3743,27 +3770,27 @@ def _write_bench_run_manifest(
     mode: str,
     lang: str,
     corpus_path: str,
+    selection_as_of: str,
+    source_archive_path: str,
+    lock_path: str,
     dispositions: tuple[FinlandBenchRunDisposition, ...],
 ) -> Path:
     """Persist a complete, typed disposition account beside one run CSV."""
 
-    unit_ids = [row.unit_id for row in dispositions]
-    if len(set(unit_ids)) != len(unit_ids):
-        raise ValueError("benchmark manifest contains duplicate unit IDs")
-    payload = {
-        "schema": "lawvm.finland_bench_manifest.v1",
-        "rule_id": "fi.bench.run_manifest.v1",
-        "label": label,
-        "timestamp": timestamp,
-        "mode": mode,
-        "language": lang,
-        "corpus_path": corpus_path,
-        "unit_count": len(dispositions),
-        "dispositions": [row.to_dict() for row in dispositions],
-    }
+    manifest = build_finland_bench_run_manifest(
+        label=label,
+        timestamp=timestamp,
+        mode=mode,
+        language=lang,
+        corpus_path=corpus_path,
+        selection_as_of=selection_as_of,
+        source_archive_path=source_archive_path,
+        lock_path=lock_path,
+        dispositions=dispositions,
+    )
     path = _bench_manifest_path(run_path)
     path.write_text(
-        json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n",
+        json.dumps(manifest.to_dict(), ensure_ascii=True, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
     return path
@@ -5882,6 +5909,7 @@ def main(args) -> None:
             results,
             lev_sims=lev_sims,
             replay_elapsed=replay_elapsed,
+            diagnostic_counts=diagnostic_counts,
         )
         manifest_path = _write_bench_run_manifest(
             run_path=run_path,
@@ -5890,6 +5918,11 @@ def main(args) -> None:
             mode=bench_mode,
             lang=lang,
             corpus_path=corpus_path,
+            selection_as_of=selection_as_of.isoformat(),
+            source_archive_path=os.environ.get(
+                "LAWVM_FARCHIVE_DB", "data/finlex.farchive"
+            ),
+            lock_path="uv.lock",
             dispositions=dispositions,
         )
         semantic_events_sidecar_path = _save_bench_semantic_events_sidecar(

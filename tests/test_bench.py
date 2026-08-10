@@ -493,11 +493,16 @@ def test_finland_bench_manifest_conserves_scored_and_crash_rows(tmp_path, monkey
         mode="official_consolidation",
         lang="sv",
         corpus_path="data/finland/bench_corpus_sv.csv",
+        selection_as_of="2026-06-19",
+        source_archive_path="data/finlex.farchive",
+        lock_path="uv.lock",
         dispositions=dispositions,
     )
 
     payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload["schema"] == "lawvm.finland_bench_manifest.v2"
     assert payload["unit_count"] == 3
+    assert payload["selection_as_of"] == "2026-06-19"
     assert [row["bench_status"] for row in payload["dispositions"]] == [
         "no_truth",
         "crash",
