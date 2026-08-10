@@ -18,7 +18,7 @@ import argparse
 import csv
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 import hashlib
 import json
@@ -657,6 +657,8 @@ class FiFiTableProjectionWitness:
     coverage: Literal["exact_sequence", "content_mismatch", "counterpart_absent"]
     covered_paths: tuple[tuple[str, ...], ...]
     normalization_rule_ids: tuple[str, ...] = ()
+    row_selector_keys: tuple[str, ...] = ()
+    cell_selector_keys: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.rule_id != FI_TABLE_PROJECTION_RULE_ID:
@@ -679,6 +681,10 @@ class FiFiTableProjectionWitness:
             isinstance(rule_id, str) and rule_id for rule_id in self.normalization_rule_ids
         ):
             raise TypeError("table projection normalization rules must be non-empty strings")
+        if any(type(key) is not str or not key.strip() for key in self.row_selector_keys):
+            raise TypeError("table row selector keys must be non-empty strings")
+        if any(type(key) is not str or not key.strip() for key in self.cell_selector_keys):
+            raise TypeError("table cell selector keys must be non-empty strings")
 
     @property
     def witness_id(self) -> str:
@@ -739,6 +745,8 @@ class FiFiTableProjectionWitness:
             "covered_paths": [list(path) for path in self.covered_paths],
             "normalization_rule_ids": list(self.normalization_rule_ids),
             "missing_proofs": list(self.missing_proofs),
+            "row_selector_keys": list(self.row_selector_keys),
+            "cell_selector_keys": list(self.cell_selector_keys),
             "safe_default": "preserve_residual_without_replay_mutation",
         }
 
@@ -2129,6 +2137,15 @@ def _table_projection_witnesses(
                             counterpart_values = values
                             coverage = "content_mismatch"
                     row_keys = tuple(key for key, _ in table_entries)
+                    cell_selector_keys = tuple(
+                        sorted(
+                            {
+                                cell.column_key
+                                for row in table.rows
+                                for cell in row.cells
+                            }
+                        )
+                    )
                     covered_paths = (path,) + counterpart_paths
                     witnesses.append(
                         FiFiTableProjectionWitness(
@@ -2150,6 +2167,8 @@ def _table_projection_witnesses(
                             coverage=coverage,
                             covered_paths=covered_paths,
                             normalization_rule_ids=normalization_rule_ids,
+                            row_selector_keys=row_keys,
+                            cell_selector_keys=cell_selector_keys,
                         )
                     )
             for child in reversed(node.children):
@@ -2809,6 +2828,16 @@ def _build_fi_fi_statute_result(
                 ),
                 event_rows=(),
             )
+        commensurability = (
+            replay_master.source_adjudication.commensurability
+            if replay_master.source_adjudication is not None
+            else None
+        )
+        if commensurability is not None and commensurability.source_account_head:
+            coordinate = replace(
+                coordinate,
+                source_bundle_version_id=commensurability.source_account_head,
+            )
         row, event_rows = attribute_fi_fi_comparisons(
             statute_id,
             comparisons,
@@ -2818,11 +2847,7 @@ def _build_fi_fi_statute_result(
                 replay_master.write_receipts,
                 replay_master.migration_events,
                 source_witnesses,
-                commensurability=(
-                    replay_master.source_adjudication.commensurability
-                    if replay_master.source_adjudication is not None
-                    else None
-                ),
+                commensurability=commensurability,
                 tombstones=replay_master.products.tombstones,
             ),
         )
