@@ -86,6 +86,36 @@ def test_authorization_mapping_boundary_rejects_present_null_detail() -> None:
         execution_authorization_evidence_report(row, jurisdiction="fi")
 
 
+def test_authorization_rejects_non_string_detail_keys() -> None:
+    with pytest.raises(
+        TypeError,
+        match=r"execution_authorization\.typed_detail_mapping",
+    ):
+        ExecutionAuthorization(
+            executable=False,
+            effect_execution_authorization=False,
+            authorization_status="blocked",
+            authorization_rule_id="rule-1",
+            owner_phase="apply",
+            strict_disposition="block",
+            required_proofs=("phase_local_replay_authorization",),
+            safe_default="block_until_phase_local_gate",
+            detail=cast(Any, {1: "malformed witness"}),
+        )
+
+    row = _authorization().to_dict()
+    row["detail"] = cast(Any, {1: "malformed witness"})
+    assert any(
+        "execution_authorization.typed_detail_mapping" in issue
+        for issue in validate_execution_authorization(row)
+    )
+    with pytest.raises(
+        ValueError,
+        match=r"execution_authorization\.typed_detail_mapping",
+    ):
+        execution_authorization_evidence_report(row, jurisdiction="fi")
+
+
 def test_authorization_mapping_boundary_keeps_missing_detail_empty() -> None:
     row = _authorization().to_dict()
     row.pop("detail")
