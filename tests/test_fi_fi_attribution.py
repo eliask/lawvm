@@ -917,6 +917,34 @@ def _typed_table_replay_evidence(*, source_anchor: bool = True, duplicate: bool 
     )
 
 
+def test_landed_receipt_anchor_promotes_source_footing_without_operation_copy() -> None:
+    target = LegalAddress(path=(("section", "2"),))
+    operation = LegalOperation(
+        op_id="receipt-anchor-op",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=target,
+        source=OperationSource(statute_id="2006/395"),
+    )
+    receipt = WriteReceipt(
+        op_id=operation.op_id,
+        helper="synthetic-anchor",
+        action="replace",
+        bound_target_path=target.path,
+        landed_primary_path=target.path,
+        source_anchor=SourceAnchor(
+            source_artifact_id="synthetic-receipt-source",
+            byte_offset=0,
+            byte_len=1,
+            quote_hash="sha256:" + "0" * 64,
+        ),
+    )
+
+    evidence = build_fi_fi_replay_evidence((operation,), (receipt,))
+
+    assert evidence.operation_occurrences[0].source_anchor_present is True
+
+
 def test_typed_table_payload_produces_d8_selector_proof_on_unique_applied_join() -> None:
     left, right = _table_fixture(counterpart_suffix=" (changed)")
     evidence = _typed_table_replay_evidence()

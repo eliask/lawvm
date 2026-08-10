@@ -2754,6 +2754,16 @@ def build_fi_fi_replay_evidence(
         source_anchor_present = bool(
             operation.source is not None and operation.source.source_anchor is not None
         )
+        # The apply boundary is an independent typed owner of the source
+        # anchor.  Some recovery/legacy operation producers do not copy the
+        # anchor back onto ``LegalOperation.source``; a landed receipt with an
+        # exact source anchor still proves the operation's source footing.  Do
+        # not infer an anchor from raw text or an operation id: only the typed
+        # receipt carrier may widen this boolean.
+        if not source_anchor_present:
+            source_anchor_present = any(
+                receipt.source_anchor is not None for receipt in matched_receipts
+            )
         typed_table_payload = _typed_table_payload_present(operation.payload)
         occurrences.append(
             FiFiOperationOccurrence(
