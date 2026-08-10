@@ -86,6 +86,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_DEFERRED_OP_INFLATED_AS_MISSING_SOURCE_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_CITATION_SUFFIX_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_DUPLICATE_SECTION_LABEL_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_PUNCTUATION_AFTER_SOURCE_PATCH_RULE_ID,
@@ -3852,6 +3853,40 @@ def test_real_title50_98h6_projects_slip_law_catchline_before_replay() -> None:
         finding.rule_id == RULE_AMEND_TO_READ_SOURCE_CATCHLINE
         for finding in report.lowering_findings
     )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2022, 2023), 50),
+    reason="canonical USC 2022/2023 Title 50 editions not present in the archive",
+)
+def test_real_title50_98h3_citation_suffix_is_oracle_projection() -> None:
+    """PL 118-31 §1411(e)(2)(C) carries one OLRC citation-suffix cleanup."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=50, before_year=2022, after_year=2023
+        )
+        assert locators is not None
+        assert locators == {"PL 118-31": "us://plaw/118/publ31.xml"}
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=50,
+            before_year=2022,
+            after_year=2023,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["50:98h–3"]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_CITATION_SUFFIX_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "section 4801 of title 10, United States Code" in row.materialized_text
+    assert "section 4801 of title 10, United States Code" not in row.oracle_text
 
 
 @pytest.mark.skipif(
@@ -10803,6 +10838,80 @@ def test_olrc_grammar_cleanup_after_clause_deletion_is_oracle_suspect(
     negative_row = negative.rows[0]
     assert negative_row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
     assert negative_row.disposition == DISPOSITION_LAWVM_WRONG
+
+
+def test_source_witnessed_prose_usc_citation_suffix_is_oracle_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A typed source replacement introduces a complete prose-form citation.  The
+    # OLRC surface drops only the courtesy ``, United States Code`` suffix; the
+    # materialized source text remains unchanged and the comparison row carries
+    # the projection finding.
+    def _htm(body: str) -> bytes:
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body><div>"
+            "<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 40 -->"
+            '<!-- field-start:head --><h3 class="section-head">&sect;40. Test</h3>'
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f'<p class="statutory-body">{body}</p>'
+            "<!-- field-end:statute --></div></body></html>"
+        ).encode("utf-8")
+
+    operation = LegalOperation(
+        op_id="PL 99-403#citation",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "40"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="old citation", occurrence=1),
+            replacement="section 4801 of title 10, United States Code",
+        ),
+        source=OperationSource(statute_id="PL 99-403", enacted="2024-01-01"),
+    )
+
+    class _Report:
+        enacted = "2024-01-01"
+        instructions = ()
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+
+    report = build_us_dry_run(
+        before_htm=_htm("The source carries old citation."),
+        after_htm=_htm("The source carries section 4801 of title 10."),
+        plaw_blobs={"PL 99-403": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    row = report.rows[0]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_CITATION_SUFFIX_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "United States Code" in row.materialized_text
+    assert "United States Code" not in row.oracle_text
+
+    # A second, unrelated oracle change is not laundered through the suffix
+    # projection; the full-text proof fails and the row remains billable.
+    negative = build_us_dry_run(
+        before_htm=_htm("The source carries old citation."),
+        after_htm=_htm(
+            "The source carries section 4801 of title 10, United States Code "
+            "with a changed ending."
+        ),
+        plaw_blobs={"PL 99-403": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
 
 
 def test_source_witnessed_cross_reference_rekey_is_oracle_projection(

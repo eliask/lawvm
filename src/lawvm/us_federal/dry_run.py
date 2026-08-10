@@ -281,6 +281,15 @@ US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_TITLE_SCOPE_STRIKE_RULE_ID = (
 US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID = (
     "us_dry_run_residual_oracle_cross_reference_rekey"
 )
+# A typed inserted/replacement payload may carry the full prose citation
+# ``section N of title T, United States Code`` while the OLRC surface drops the
+# courtesy ``United States Code`` suffix.  This is a comparison-only projection:
+# the enacted payload remains the legal-state text, and the suffix is admitted
+# only when a unique source payload citation plus the complete after-edition
+# comparison prove that it is the sole difference.
+US_DRY_RUN_RESIDUAL_ORACLE_CITATION_SUFFIX_RULE_ID = (
+    "us_dry_run_residual_oracle_citation_suffix_cleanup"
+)
 # Explicit source text patches can change unique phrases while the after-edition
 # retains the exact before text (for example, 10 U.S.C. §1410's ``paragraph
 # (3)`` -> ``paragraph (3) or (4)`` correction).  This comparison projection is
@@ -957,6 +966,16 @@ _USC_REFERENCE_RE = re.compile(
     re.IGNORECASE,
 )
 _USC_SECTION_DASH_SPACE_RE = re.compile(r"[ \t]{0,3}[-\u2010-\u2015][ \t]{0,3}")
+# Complete prose-form citation whose OLRC projection may drop the trailing
+# ``United States Code`` courtesy suffix.  This recognizer is a bounded source
+# predicate only; the typed operation payload and full-text equality proof below
+# authorize the comparison classification.
+_PROSE_USC_CITATION_SUFFIX_RE = compile_classifier_regex(
+    r"(?P<prefix>\bsection[ ]+[0-9A-Za-z()]{1,40}[ ]+of[ ]+title[ ]+[0-9]{1,3})"
+    r"(?P<suffix>,[ ]+United[ ]+States[ ]+Code)\b",
+    re.IGNORECASE,
+    classifier_id="us.dry_run.prose_usc_citation_suffix",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1092,6 +1111,72 @@ def _has_oracle_usc_reference_rekey(
         if before_has_old and materialized_has_old and before_projected != before_text:
             witnessed = True
     if not witnessed or projected == materialized:
+        return False
+    return _norm_editorial(projected) == _norm_editorial(oracle_text)
+
+
+def _has_oracle_citation_suffix_cleanup(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle_text: str,
+    operations: Sequence[LegalOperation],
+) -> bool:
+    """Prove an OLRC-only ``United States Code`` citation suffix cleanup.
+
+    The source witness must be a typed operation payload or text-patch
+    replacement that carries the complete prose-form citation.  The exact
+    citation must be absent from the before text, occur once in the materialized
+    text, and leave one matching prefix in the oracle after removing only the
+    suffix.  This keeps a raw phrase from becoming comparison authority and
+    rejects ambiguous/repeated citations conservatively.
+    """
+    if not before_text or not materialized or not oracle_text:
+        return False
+    source_citations: list[tuple[str, str]] = []
+    for operation in operations:
+        payload_texts: list[str] = []
+        if operation.payload is not None and operation.payload.text:
+            payload_texts.append(operation.payload.text)
+        if operation.text_patch is not None and operation.text_patch.replacement:
+            payload_texts.append(operation.text_patch.replacement)
+        for payload_text in payload_texts:
+            for match in _PROSE_USC_CITATION_SUFFIX_RE.finditer(payload_text):
+                pair = (
+                    match.group(0).casefold(),
+                    match.group("prefix").casefold(),
+                )
+                if pair not in source_citations:
+                    source_citations.append(pair)
+    if not source_citations:
+        return False
+
+    projected = materialized
+    projected_any = False
+    for full_folded, prefix_folded in source_citations:
+        if any(
+            match.group(0).casefold() == full_folded
+            for match in _PROSE_USC_CITATION_SUFFIX_RE.finditer(before_text)
+        ):
+            continue
+        materialized_matches = tuple(
+            match
+            for match in _PROSE_USC_CITATION_SUFFIX_RE.finditer(projected)
+            if match.group(0).casefold() == full_folded
+        )
+        if len(materialized_matches) != 1:
+            continue
+        if oracle_text.casefold().count(prefix_folded) != 1:
+            continue
+        match = materialized_matches[0]
+        replacement = match.group("prefix")
+        projected = (
+            projected[: match.start()]
+            + replacement
+            + projected[match.end() :]
+        )
+        projected_any = True
+    if not projected_any or projected == materialized:
         return False
     return _norm_editorial(projected) == _norm_editorial(oracle_text)
 
@@ -8281,6 +8366,33 @@ def build_us_dry_run(
                     section_key=section_key,
                     row_status=USDryRunRowStatus.RESIDUAL,
                     rule_id=US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif _has_oracle_citation_suffix_cleanup(
+            before_text=before_text,
+            materialized=materialized,
+            oracle_text=oracle_text,
+            operations=operations,
+        ):
+            # The source payload introduced a complete prose-form citation, but
+            # OLRC dropped only its courtesy ``United States Code`` suffix. Keep
+            # the enacted citation in materialization and classify the exact
+            # oracle projection; no source text is rewritten here.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_ORACLE_CITATION_SUFFIX_RULE_ID,
                     disposition=DISPOSITION_ORACLE_SUSPECT,
                     match_text=row_match,
                     replacement=row_replacement,
