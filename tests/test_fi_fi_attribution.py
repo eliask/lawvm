@@ -12,6 +12,8 @@ from lawvm.finland.fi_fi_attribution import (
     FiFiReplayEvidence,
     FiFiShardManifest,
     FI_EVENT_CTSF_EQUALITY_RULE_ID,
+    FI_EXACT_TEXT_PATCH_RULE_ID,
+    FI_REPEAL_TOMBSTONE_RULE_ID,
     FI_SOURCE_FURNITURE_RULE_ID,
     FiFiTableProjectionWitness,
     FiFiStateCoordinate,
@@ -27,6 +29,9 @@ from lawvm.finland.fi_fi_attribution import (
 )
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.provenance import OperationSource
+from lawvm.core.timeline_results import TombstoneRecord
+from lawvm.core.ir import TextPatchSpec, TextSelector
+from lawvm.core.semantic_types import TextPatchKindEnum
 from lawvm.core.table_model import RowKey, TableBody, TableCell, TableRow
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.write_receipt import WriteReceipt
@@ -159,6 +164,106 @@ def test_event_join_records_unique_typed_operation_receipt_without_promoting_bug
     assert events[0].cause is FiFiCause.SOURCE_FOOTING_GAP
 
 
+def test_d5_repeal_witness_requires_receipt_tombstone_and_repeat_proof() -> None:
+    target = LegalAddress(path=(("section", "3"), ("subsection", "2")))
+    operation = LegalOperation(
+        op_id="repeal-op-1",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=target,
+        source=OperationSource(statute_id="1985/694"),
+    )
+    receipt = WriteReceipt(
+        op_id="repeal-op-1",
+        helper="synthetic-repeal",
+        action="repeal",
+        bound_target_path=target.path,
+        landed_primary_path=target.path,
+        replaced_paths=(target.path,),
+        pre_hashes={"section:3/subsection:2": "before"},
+        post_hashes={"section:3/subsection:2": "after"},
+    )
+    tombstone = TombstoneRecord(
+        address=target,
+        kind="subsection",
+        label="2",
+        source_statute="1985/694",
+    )
+    evidence = build_fi_fi_replay_evidence(
+        (operation,),
+        (receipt,),
+        tombstones=(tombstone,),
+    )
+    comparison = _comparison(_section("old"), _section("new"), key="section:3")
+    event = SemanticDiffEvent(
+        kind="editorial_repeal_notice",
+        semantic_path=("section:3", "subsection:2"),
+        match_basis="exact_label",
+        unit_kind="subsection",
+        unit_label="2",
+        left_text="",
+        right_text="2 momentti on kumottu.",
+    )
+    comparison = replace(comparison, events=(event,))
+    _, events = attribute_fi_fi_comparisons(
+        "1975/701",
+        {"section:3": comparison},
+        coordinate=FiFiStateCoordinate(
+            mode="official_consolidation", selector_mode="bench_comparable"
+        ),
+        replay_evidence=evidence,
+    )
+    witness = events[0].repeal_witness
+    assert witness is not None
+    assert witness.rule_id == FI_REPEAL_TOMBSTONE_RULE_ID
+    assert witness.tombstone_addresses == ("section:3/subsection:2",)
+    assert witness.mutation_footprint_status == "proved"
+    assert "idempotent_repeat" in witness.missing_proofs
+    assert events[0].safe_default == "preserve_residual_without_replay_mutation"
+
+
+def test_d6_text_patch_witness_keeps_exact_match_unproved_without_source_anchor() -> None:
+    target = LegalAddress(path=(("section", "1"),))
+    operation = LegalOperation(
+        op_id="patch-op-1",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=target,
+        source=OperationSource(statute_id="2006/395"),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="vanha"),
+            replacement="uusi",
+        ),
+    )
+    receipt = WriteReceipt(
+        op_id="patch-op-1",
+        helper="synthetic-patch",
+        action="text_patch",
+        bound_target_path=target.path,
+        landed_primary_path=target.path,
+        replaced_paths=(target.path,),
+        pre_hashes={"section:1": "before"},
+        post_hashes={"section:1": "after"},
+    )
+    evidence = build_fi_fi_replay_evidence((operation,), (receipt,))
+    comparison = _comparison(_section("vanha"), _section("uusi"), key="section:1")
+    _, events = attribute_fi_fi_comparisons(
+        "2006/395",
+        {"section:1": comparison},
+        coordinate=FiFiStateCoordinate(
+            mode="official_consolidation", selector_mode="bench_comparable"
+        ),
+        replay_evidence=evidence,
+    )
+    witness = events[0].text_patch_witness
+    assert witness is not None
+    assert witness.rule_id == FI_EXACT_TEXT_PATCH_RULE_ID
+    assert witness.exact_match_status == "unproved"
+    assert "exact_match_count" in witness.missing_proofs
+    assert events[0].safe_default == "preserve_residual_without_replay_mutation"
+
+
 def test_event_join_fails_closed_on_two_operations_covering_one_event() -> None:
     target = LegalAddress(path=(("chapter", "1"), ("section", "1")))
     operations = tuple(
@@ -217,6 +322,9 @@ def test_event_rows_carry_typed_checkpoint_commensurability_without_replay_autho
     assert events[0].commensurable is False
     assert events[0].commensurability_reason.startswith("keeper manifestation")
     assert events[0].commensurability_proof_id == ""
+    assert events[0].checkpoint_witness is not None
+    assert events[0].checkpoint_witness.source_account_head == "synthetic/temporal"
+    assert events[0].checkpoint_witness.latest_common_event_id == "synthetic/temporal"
     assert events[0].cause is FiFiCause.TEMPORAL_MISMATCH
     assert (
         events[0].evidence_reason
