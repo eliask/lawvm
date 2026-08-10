@@ -551,6 +551,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "targets the USC editorial apparatus (TOC), not the statutory text; held out "
         "as a typed finding."
     ),
+    "us_amendatory_chapter_analysis_redesignate": (
+        "A 'redesignating the item relating to section N as relating to section M' "
+        "instruction targets the chapter table-of-sections editorial apparatus, not "
+        "a statutory node; held out as a typed finding rather than lowered to a "
+        "section/unit RENUMBER."
+    ),
     "us_amendatory_section_number_strike": (
         "A 'by striking section N' whole-section strike targets the section as a unit; "
         "held out as a typed finding when the section is not in the before edition."
@@ -1713,6 +1719,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_redesignate_subchapter": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_such": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_chapter_analysis_strike": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_chapter_analysis_redesignate": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_section_number_strike": US_CONFIDENCE_HEURISTIC,
     "us_amend_repeal_section_number": US_CONFIDENCE_CERTAIN,
     "us_amend_local_effective_date_reference": US_CONFIDENCE_CERTAIN,

@@ -753,6 +753,13 @@ INSERT_AFTER_TABLE_OF_SECTIONS_MISSING_CATCHLINE_FINDING_RULE_ID = (
 # §603 ("analysis for chapter 110... inserting after the item relating to
 # section 2252A the following new item: '2252B. Misleading domain names…'").
 CHAPTER_ANALYSIS_INSERT_FINDING_RULE_ID = "us_amendatory_chapter_analysis_insert"
+# A chapter table-of-sections item may be relabelled without touching a
+# statutory node (``redesignating the item relating to section N as relating to
+# section M``). Keep this editorial aggregate lane distinct from executable
+# section/unit RENUMBERs. Source witness: PL 114-94 §11306(b)(2)(A).
+CHAPTER_ANALYSIS_REDESIGNATE_FINDING_RULE_ID = (
+    "us_amendatory_chapter_analysis_redesignate"
+)
 # A table-of-chapters amendment is the parallel editorial aggregate form: the
 # source changes the chapter-list apparatus at a title/subtitle head, not a
 # statutory section body. Keep it distinct from the section-item analysis rule
@@ -4581,6 +4588,8 @@ def _classify_action(actions: list[str], raw_text: str) -> str:
         re.search(r"\bredesignat(?:e|ing)\b", lowered) is not None
         and not (has_strike or has_insert)
     ):
+        if _CHAPTER_ANALYSIS_REDESIGNATE_RE.search(action_prefix) is not None:
+            return "chapter_analysis_redesignate"
         return "redesignate"
     if (
         has_insert
@@ -5317,6 +5326,17 @@ _CHAPTER_ANALYSIS_INSERT_RE = compile_classifier_regex(
     r")",
     re.IGNORECASE,
     classifier_id="us_amendatory_chapter_analysis_insert",
+)
+# Editorial table-of-sections redesignation. Both operands must be section
+# references and the source verb must be ``redesignating``. This only routes to
+# a typed finding; it never authorizes a table-node mutation (§1.11).
+_CHAPTER_ANALYSIS_REDESIGNATE_RE = compile_classifier_regex(
+    r"\bredesignating[ \t]{1,40}the[ \t]{1,40}item[ \t]{1,40}"
+    r"relating[ \t]{1,40}to[ \t]{1,40}section[ \t]{1,40}"
+    r"[0-9A-Za-z]{1,16}[ \t]{1,40}as[ \t]{1,40}relating[ \t]{1,40}"
+    r"to[ \t]{1,40}section[ \t]{1,40}[0-9A-Za-z]{1,16}",
+    re.IGNORECASE,
+    classifier_id="us_amendatory_chapter_analysis_redesignate",
 )
 # "inserting after the table of sections the following new section(s)" — unlike
 # the chapter-analysis item form above, the quoted payload is statutory text. The
@@ -12437,6 +12457,14 @@ def _lower_instruction(
             "amendment is a formatting-only directive (margin/ems move, indenting) "
             "that changes the OLRC rendering, not the statutory text; LawVM's "
             "text-level op set has no INDENT",
+        )
+    elif family == "chapter_analysis_redesignate":
+        finding = _finding(
+            CHAPTER_ANALYSIS_REDESIGNATE_FINDING_RULE_ID,
+            "table-of-sections / chapter-analysis redesignation targets the "
+            "editorial contents apparatus, not a statutory node; LawVM has no "
+            "chapter-analysis node and holds the source lane out as a typed "
+            "residual",
         )
     elif family == "redesignate":
         # Detect two prefix性状 on the raw text BEFORE running the recognizers:

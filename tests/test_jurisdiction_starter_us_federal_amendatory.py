@@ -23,6 +23,8 @@ from lawvm.core.branch_authority import PENDING_CONDITION_STATUS
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.us_federal.amendatory import (
     CHAPTER_ANALYSIS_STRIKE_FINDING_RULE_ID,
+    CHAPTER_ANALYSIS_REDESIGNATE_FINDING_RULE_ID,
+    UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID,
     CHAPTER_TABLE_INSERT_FINDING_RULE_ID,
     ADD_AT_END_MISSING_PAYLOAD_FINDING_RULE_ID,
     COMPOUND_STRIKE_INSERT_FINDING_RULE_ID,
@@ -11514,6 +11516,76 @@ def test_chapter_analysis_insert_the_following_after_form_lowers_to_typed_findin
     assert instr.instruction_status != "accepted"
     assert instr.finding is not None
     assert instr.finding.rule_id == "us_amendatory_chapter_analysis_insert"
+
+
+def test_chapter_analysis_redesignate_item_lowers_to_typed_finding():
+    # Editorial table-of-sections row relabel: the source names no statutory
+    # node, so this must not become a section/unit RENUMBER. Source witness:
+    # PL 114-94 §11306(b)(2)(A).
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t49/c249">The table of contents for chapter 249 of title '
+        '49, United States Code</ref> is <amendingAction type="amend">amended</amendingAction> '
+        'by <amendingAction type="redesignate">redesignating</amendingAction> the item '
+        'relating to section 24904 as relating to section 24903;'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="49").instructions[0]
+    assert instr.action == "chapter_analysis_redesignate"
+    assert instr.instruction_status == "unsupported"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == CHAPTER_ANALYSIS_REDESIGNATE_FINDING_RULE_ID
+    assert instr.finding.rule_id != UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
+
+
+def test_chapter_analysis_redesignate_classifier_does_not_fire_on_statutory_unit():
+    # NEGATIVE: an ordinary subsection relabel is legal-state structure, not an
+    # editorial table row, and remains owned by the canonical redesignation parser.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t49/s24904">Section 24904 of title 49, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'subsection (a) as subsection (b);</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="49").instructions[0]
+    assert instr.action == "redesignate"
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.operation.witness_rule_id == us_amendatory.RULE_REDESIGNATE
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_94_table_of_contents_redesignate_lowers_to_typed_finding():
+    # Archive witness: PL 114-94 §11306(b)(2)(A). The chapter table row is an
+    # editorial aggregate, so no statutory operation is emitted.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 94)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 114-94",
+        enacted="2015-12-04",
+        proof_title="49",
+    )
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s11306/b/2/A")
+    )
+    assert instr.action == "chapter_analysis_redesignate"
+    assert instr.instruction_status == "unsupported"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == CHAPTER_ANALYSIS_REDESIGNATE_FINDING_RULE_ID
 
 
 def test_chapter_table_insert_lowers_to_typed_finding():

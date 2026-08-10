@@ -1009,6 +1009,20 @@ shape remains the existing unrecognized redesignation residual. Synthetic
 positive/negative and archive-backed PL 114-95 tests pin the target and
 destination pairs and the residual accounting.
 
+## F52 — table-of-sections row redesignations stay editorial residuals — RESOLVED
+
+PL 114-94 §11306(b)(2)(A) redesignates the table-of-sections item relating to
+49 U.S.C. §24904 as the item relating to §24903. This names an editorial
+contents row, not a statutory section or subunit; the current legal-state waist
+has no chapter-analysis node on which to authorize a `RENUMBER`.
+
+The action classifier now recognizes this bounded `redesignating the item
+relating to section N as relating to section M` family and lowers it to the
+typed `us_amendatory_chapter_analysis_redesignate` finding with no operation.
+The classifier is fenced from ordinary statutory redesignations, and the
+synthetic positive/negative plus archive-backed PL 114-94 witness pin the
+residual accounting and strict-mode boundary.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
