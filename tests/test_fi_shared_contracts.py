@@ -2680,6 +2680,29 @@ def test_proof_obligation_coverage_complete_rejects_missing_proofs() -> None:
         )
 
 
+def test_proof_obligation_coverage_rejects_untyped_or_dropped_fields() -> None:
+    base: dict[str, Any] = {
+        "scope_id": "uk-frontier:eff-1:proofs",
+        "phase": "typed_elaboration",
+        "rule_id": "test_proof_boundary",
+        "reason": "typed proof boundary",
+        "proof_status": PROOF_OBLIGATION_BLOCKED,
+    }
+
+    with pytest.raises(TypeError, match=r"proof_obligations\.string_field"):
+        ProofObligationCoverage(**cast(Any, {**base, "scope_id": 1}))
+    with pytest.raises(TypeError, match=r"proof_obligations\.string_sequence"):
+        ProofObligationCoverage(
+            **cast(Any, {**base, "missing_proofs": ("mutation_boundary_proof", 1)})
+        )
+    with pytest.raises(ValueError, match=r"proof_obligations\.string_sequence"):
+        ProofObligationCoverage(
+            **cast(Any, {**base, "missing_proofs": ("", "mutation_boundary_proof")})
+        )
+    with pytest.raises(TypeError, match=r"proof_obligations\.count_mapping"):
+        ProofObligationCoverage(**cast(Any, {**base, "blocker_counts": {1: 1}}))
+
+
 def test_agreement_residual_classifies_without_replay_promotion() -> None:
     residual = AgreementResidual(
         residual_id="uk-broad:ukpga/1938/22",
@@ -3034,6 +3057,61 @@ def test_mutation_boundary_proof_rejects_untyped_required_identity() -> None:
             boundary_proof_status="proved",
             safe_default="preserve_report_as_passive_boundary_evidence_not_replay_authorization",
             forbidden_shortcuts=("mutation_boundary_report_as_replay_authorization",),
+        )
+
+
+@pytest.mark.parametrize(
+    ("field_name", "field_value", "error_type", "message"),
+    (
+        (
+            "result_codes",
+            (17,),
+            TypeError,
+            r"MutationBoundaryProof\.result_codes\[0\] must be a string; "
+            r"rule_id=mutation_boundary_proof\.string_sequence",
+        ),
+        (
+            "forbidden_shortcuts",
+            ("",),
+            ValueError,
+            r"MutationBoundaryProof\.forbidden_shortcuts\[0\] must be a "
+            r"non-empty string; rule_id=mutation_boundary_proof\.string_sequence",
+        ),
+    ),
+)
+def test_mutation_boundary_proof_rejects_untyped_or_dropped_sequence_entries(
+    field_name: str,
+    field_value: tuple[object, ...],
+    error_type: type[Exception],
+    message: str,
+) -> None:
+    """Malformed proof labels stay visible at the typed proof boundary.
+
+    A non-string entry cannot be stringified into a new rule id, and an empty
+    entry cannot disappear from the accounting tuple.  Both would otherwise
+    alter the proof's evidence without a finding.
+    """
+
+    with pytest.raises(error_type, match=message):
+        MutationBoundaryProof(
+            proof_id="proof-sequence",
+            jurisdiction="fi",
+            materialization_surface="finland_strict_report",
+            operation_id="op-sequence",
+            owner_phase="replay_apply",
+            rule_id="mutation_boundary_path_set_proved",
+            boundary_proof_status="proved",
+            result_codes=(
+                cast(tuple[str, ...], field_value)
+                if field_name == "result_codes"
+                else ()
+            ),
+            forbidden_shortcuts=(
+                cast(tuple[str, ...], field_value)
+                if field_name == "forbidden_shortcuts"
+                else ("shortcut",)
+            ),
+            safe_default="preserve_report_as_passive_boundary_evidence_not_replay_authorization",
         )
 
 
