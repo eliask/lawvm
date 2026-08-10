@@ -46,6 +46,12 @@ def test_candidate_set_rejects_untyped_direct_metadata() -> None:
         replace(coverage, blocker_counts=cast(Any, {1: 1}))
 
 
+def test_candidate_set_rejects_blank_native_candidate_ids() -> None:
+    coverage = _coverage(candidate_count=1)
+    with pytest.raises(ValueError, match=r"candidate_set_coverage\.string_tuple"):
+        replace(coverage, candidate_ids=("  ",))
+
+
 def test_candidate_set_rejects_selected_id_without_enumerated_owner() -> None:
     with pytest.raises(ValueError, match="selected_candidate_ids.*subset"):
         _coverage(selected_candidate_ids=("ghost",))

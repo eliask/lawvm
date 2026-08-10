@@ -3709,8 +3709,8 @@ def test_v2_preflight_rejects_valid_but_different_write_lane_records() -> None:
         subject_leaf_hash=frame.audit.subject_leaf_hash,
         audit=dc_replace(
             frame.audit.audit,
-            audit_status="qualified",
-            matched_rule_ids=("different-rule",),
+            observed_changed_paths=((('section', '2'),),),
+            receipt_declared_paths=((('section', '2'),),),
         ),
     )
     wrong_header_receipt = dc_replace(
