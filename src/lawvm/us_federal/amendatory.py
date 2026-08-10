@@ -386,6 +386,12 @@ RULE_TARGET_TITLE_SCOPE_INSERT_NODE_AFTER = (
 # typed child append. Keep it distinct from the generic add-at-end family so
 # the source action (INSERT) and the explicit child anchor remain auditable.
 RULE_INSERT_AT_END_SUBUNIT = "us_amend_insert_at_end_subunit"
+# ``inserting at the end the following new subparagraph`` names the host only;
+# the typed quotedContent child supplies the newly-created sub-unit identity.
+# Keep this distinct from the explicit-child form above: the source does not
+# authorize us to invent a child address from a label or from a live-tree scan.
+# Source witness: PL 114-10 §516(a), 42 U.S.C. §1395y(b)(5).
+RULE_INSERT_AT_END_NEW_SUBUNIT = "us_amend_insert_at_end_new_subunit"
 # A structural node insert whose typed payload opens with the new sibling's
 # label. The anchor names the predecessor; this rule records the additional
 # target identity carried by the payload so the op cannot fall back to the host
@@ -2726,6 +2732,17 @@ _INSERT_AT_END_SUBUNIT_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.insert_at_end_subunit",
 )
+# The host-only append spelling omits ``of <typed child>`` and instead carries
+# one labelled child in the typed quotedContent payload.  This is a classifier
+# prefilter only; the lowering branch below requires the payload child kind and
+# label before emitting an INSERT.
+_INSERT_AT_END_NEW_SUBUNIT_RE = compile_classifier_regex(
+    r"\binserting[ \t]{1,40}at[ \t]{1,40}the[ \t]{1,40}end[ \t]{1,40}"
+    r"the[ \t]{1,40}following[ \t]{1,40}new[ \t]{1,40}"
+    r"(?P<kind>subsection|paragraph|subparagraph|clause|subclause)\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.insert_at_end_new_subunit",
+)
 _ADD_AT_END_ACTION_PREFIX_RE = compile_classifier_regex(
     r"\badd(?:ing)?[ \t]{1,40}at[ \t]{1,40}the[ \t]{1,40}end\b",
     re.IGNORECASE,
@@ -4671,7 +4688,11 @@ def _classify_action(actions: list[str], raw_text: str) -> str:
         return "redesignate"
     if (
         has_insert
-        and (has_anchor or _INSERT_AT_END_SUBUNIT_RE.search(raw_text) is not None)
+        and (
+            has_anchor
+            or _INSERT_AT_END_SUBUNIT_RE.search(raw_text) is not None
+            or _INSERT_AT_END_NEW_SUBUNIT_RE.search(action_prefix) is not None
+        )
         and not has_strike
     ):
         # ``_END_PUNCT_INSERT_RE`` also accepts a positional ``of the first
@@ -11891,8 +11912,73 @@ def _lower_instruction(
         nested_anchor = _NESTED_SECTION_INSERT_RE.search(raw_text)
         node_anchor = _INSERT_NODE_AFTER_RE.search(raw_text)
         insert_at_end_anchor = _INSERT_AT_END_SUBUNIT_RE.search(raw_text)
+        insert_at_end_new_subunit = _INSERT_AT_END_NEW_SUBUNIT_RE.search(
+            re.split(r'["“]', raw_text, maxsplit=1)[0]
+        )
         explicit_target_list = _parse_explicit_subunit_target_list(raw_text)
-        if insert_at_end_anchor is not None:
+        if insert_at_end_new_subunit is not None:
+            # ``inserting at the end the following new subparagraph`` names the
+            # host but not an existing child anchor.  Admit only one typed
+            # quotedContent child whose source kind is exactly the noun in the
+            # chapeau and whose parent kind is the resolved host.  The operation
+            # intentionally keeps ``anchor == target == host``: the core/dry-run
+            # append seam indexes the payload child beneath that typed host.
+            new_kind = (insert_at_end_new_subunit.group("kind") or "").lower()
+            parent_kind = {
+                "subsection": "section",
+                "paragraph": "subsection",
+                "subparagraph": "paragraph",
+                "clause": "subparagraph",
+                "subclause": "clause",
+            }.get(new_kind, "")
+            payload_child = (
+                payload_node.children[0]
+                if payload_node is not None and len(payload_node.children) == 1
+                else None
+            )
+            payload_child_kind = (
+                payload_child.attrs.get("source_kind", payload_child.kind.value)
+                if payload_child is not None
+                else ""
+            )
+            payload_child_label = (
+                payload_child.label if payload_child is not None else None
+            )
+            payload_leading_label = (
+                _leading_payload_label(payload_node.text or "")
+                if payload_node is not None
+                else None
+            )
+            proof_ok = (
+                payload_node is not None
+                and payload_node.kind is IRNodeKind.CONTENT
+                and bool(payload_node.text)
+                and payload_child is not None
+                and bool(payload_child_label)
+                and payload_child_kind == new_kind
+                and payload_leading_label is not None
+                and payload_leading_label.casefold() == payload_child_label.casefold()
+                and address.leaf_kind() == parent_kind
+            )
+            if not proof_ok:
+                finding = _finding(
+                    INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
+                    "host-only insert-at-end requires exactly one typed quotedContent "
+                    "child matching the new sub-unit noun and the resolved parent; "
+                    "held out rather than inventing a child address",
+                )
+            else:
+                assert payload_node is not None
+                op = _make_op(
+                    StructuralAction.INSERT,
+                    rule_id=RULE_INSERT_AT_END_NEW_SUBUNIT,
+                    payload=payload_node,
+                    anchor=address,
+                    target=address,
+                    extra_provenance_tags=(RULE_INSERT_AT_END_NEW_SUBUNIT,),
+                )
+                witness_rule_id = RULE_INSERT_AT_END_NEW_SUBUNIT
+        elif insert_at_end_anchor is not None:
             # The source names the exact child node and supplies either one
             # inline quotedText sentence or one typed quotedContent block.
             # Refine the already-resolved target only by that typed anchor; do

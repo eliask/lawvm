@@ -1243,6 +1243,23 @@ catchline inserts retain their existing catchline proof. Synthetic
 positive/negative and archive-backed PL 114-94 witnesses pin the placement and
 mutation boundary.
 
+## F68 — host-only append payloads retain the new sub-unit owner — RESOLVED
+
+PL 114-10 §516(a) says `inserting at the end the following new subparagraph`;
+unlike the explicit-child append family, the chapeau names only the host
+paragraph. Its `quotedContent` carries one typed subparagraph `(E)`, which is the
+source-owned identity witness for the new child.
+
+The lowerer now recognizes this exact host-only spelling while preserving the
+typed `INSERT` action. It admits the operation only when `quotedContent` has
+exactly one labelled child whose kind matches the chapeau noun and whose parent
+level matches the resolved target; the operation keeps the host as both anchor
+and mutation boundary so replay appends beneath that host. A mismatched,
+multi-child, or absent payload remains the existing
+`us_amendatory_insert_after_missing_operands` residual. Synthetic positive /
+negative, materialization, and archive-backed PL 114-10 witnesses pin the child
+identity and boundary.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
