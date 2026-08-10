@@ -667,6 +667,24 @@ sibling or apply only part of the compound. Extra/out-of-order labels and
 flattened payloads remain the existing strict-rejectable residual. Synthetic
 positive/negative tests and the archive-backed §581 witness pin the boundary.
 
+## F26 — subsection-bounded tail payload — RESOLVED (lowering)
+
+PL 116-283 §2801(d)(1) / 10 U.S.C. §2808(e) strikes `“of the decision”` and
+everything that follows **through the end of the subsection**, then inserts one
+typed `quotedContent` replacement. The generic tail family previously could not
+prove that this endpoint belonged to the exact resolved subsection, so the
+instruction remained `us_amendatory_tail_strike_insert_missing_operands`.
+
+The lowerer now admits this spelling only for an exact subsection target, one
+quoted OLD anchor, one non-empty typed replacement block, and one strike/insert
+action pair. It carries the ordinary tail provenance for the existing
+subtree-bounded materializer and emits
+`us_amend_strike_insert_tail_subsection_end_payload` as the source witness.
+Child targets (such as §3503(C)), missing payloads, and compound tails are
+blocked before generic through-tail branches and remain strict-rejectable typed
+residuals. Synthetic replay, child/compound negatives, and the archive-backed
+§2801 witness pin the boundary; sibling subsection text is preserved in replay.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

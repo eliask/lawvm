@@ -269,6 +269,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "REPLACEs and the remaining named siblings become REPEALs in one atomic "
         "group, while extra or out-of-order payload labels remain residuals."
     ),
+    "us_amend_strike_insert_tail_subsection_end_payload": (
+        "A tail strike whose source endpoint is the end of the exact resolved "
+        "subsection admits one quoted OLD anchor plus one typed quotedContent "
+        "replacement through the existing tail materializer; child targets and "
+        "compound action tails remain residuals."
+    ),
     "us_amend_insert_before_anchor": (
         "An 'insert <new> before <anchor>' instruction places the new text immediately "
         "before the quoted anchor text in the target section."
@@ -1573,6 +1579,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_insert_after_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_unquoted_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_structural_unit_list_partial_payload": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_tail_subsection_end_payload": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_before_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_punct_after_quoted": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_structural_unit_list": US_CONFIDENCE_HEURISTIC,

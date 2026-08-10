@@ -413,6 +413,14 @@ RULE_STRIKE_PUNCT_WORD_ANCHOR = "us_amend_strike_punct_word_anchor"
 # follows 'X' and inserting 'Y'") carries X into the replacement because the
 # words "all that follows" exclude the anchor itself.
 RULE_STRIKE_INSERT_TAIL = "us_amend_strike_insert_tail"
+# A bounded spelling of the open-ended tail family: the source names the
+# target subsection's own endpoint (``through the end of the subsection``) and
+# carries the replacement in one typed quotedContent payload.  It is admitted
+# only for an exact subsection target; a child target cannot widen to its host
+# subsection merely because the prose names that endpoint.
+RULE_STRIKE_INSERT_TAIL_SUBSECTION_END_PAYLOAD = (
+    "us_amend_strike_insert_tail_subsection_end_payload"
+)
 # Open-ended tail variant whose replacement is a source-owned punctuation word
 # (``striking “X” and all that follows and inserting a period``).  Keep this
 # distinct from the ordinary quoted-replacement tail so the punctuation-word
@@ -5665,6 +5673,40 @@ _THROUGH_TAIL_POSITIONAL_END_RE = re.compile(
     re.IGNORECASE,
 )
 
+# ``... through the end of the subsection and inserting the following`` is
+# source-bounded when the resolved target itself is that subsection.  This
+# classifier only routes the endpoint phrase; the typed parser below proves
+# the one quoted OLD anchor, one quotedContent replacement, exact subsection
+# scope, and single strike/insert action pair.
+_SUBSECTION_END_TAIL_STRIKE_RE = compile_classifier_regex(
+    r"\band[ \t]{1,40}all[ \t]{1,40}that[ \t]{1,40}follows[ \t]{1,40}"
+    r"through[ \t]{1,40}the[ \t]{1,40}end[ \t]{1,40}of[ \t]{1,40}"
+    r"(?:the )?subsection[ \t]{1,40}and[ \t]{1,40}inserting\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.subsection_end_tail_strike",
+)
+
+
+def _parse_subsection_end_tail_strike_insert(
+    raw_text: str,
+    target: LegalAddress,
+    quoted: list[str],
+    payload_node: IRNode | None,
+    actions: list[str],
+) -> IRNode | None:
+    """Prove a target-subsection-bounded tail with a typed replacement block."""
+    if (
+        _SUBSECTION_END_TAIL_STRIKE_RE.search(raw_text) is None
+        or len(quoted) != 1
+        or payload_node is None
+        or not payload_node.text
+        or target.leaf_kind() != "subsection"
+        or actions.count("delete") != 1
+        or actions.count("insert") != 1
+    ):
+        return None
+    return payload_node
+
 # A positional punctuation endpoint can still be source-proven when the
 # instruction names the terminal mark explicitly: ``through the period at the
 # end and inserting ...``.  This is a classifier only; the typed parser below
@@ -9213,6 +9255,13 @@ def _lower_instruction(
                     quoted,
                     payload_node,
                 )
+                subsection_end_payload = _parse_subsection_end_tail_strike_insert(
+                    raw_text,
+                    address,
+                    quoted,
+                    payload_node,
+                    actions,
+                )
                 tail_punctuation = _parse_tail_punctuation_word_strike_insert(
                     raw_text,
                     address,
@@ -9220,7 +9269,22 @@ def _lower_instruction(
                     payload_node,
                 )
                 through_match = _THROUGH_TAIL_STRIKE_RE.search(raw_text)
-                if tail_punctuation is not None:
+                if (
+                    subsection_end_payload is None
+                    and _SUBSECTION_END_TAIL_STRIKE_RE.search(raw_text) is not None
+                ):
+                    # The endpoint is source-bounded to a subsection, but the
+                    # typed proof above failed (wrong granularity, missing
+                    # payload, or a compound action tail).  Do not let the
+                    # generic through/open-ended branches reinterpret another
+                    # quote as the endpoint or silently widen a child target.
+                    finding = _finding(
+                        TAIL_STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID,
+                        "subsection-end tail strike matched the source spelling but "
+                        "its exact subsection scope, single action pair, or typed "
+                        "quotedContent replacement was not proven; held out",
+                    )
+                elif tail_punctuation is not None:
                     # Open-ended tail with a prose punctuation-word replacement:
                     # the typed quoted OLD anchor owns the cut point, while the
                     # punctuation parser owns the replacement character.  Keep
@@ -9275,6 +9339,28 @@ def _lower_instruction(
                         ),
                     )
                     witness_rule_id = RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT
+                elif subsection_end_payload is not None:
+                    # The source names the exact target subsection's endpoint,
+                    # so the existing typed tail materializer can safely cut
+                    # from the OLD anchor through that node's end.  Carry the
+                    # ordinary tail provenance for dispatch while retaining a
+                    # dedicated witness for this bounded source spelling.
+                    old = quoted[0]
+                    op = _make_op(
+                        StructuralAction.TEXT_PATCH,
+                        rule_id=RULE_STRIKE_INSERT_TAIL_SUBSECTION_END_PAYLOAD,
+                        text_patch=TextPatchSpec(
+                            kind=TextPatchKindEnum.REPLACE,
+                            selector=_text_selector(old),
+                            replacement=subsection_end_payload.text,
+                        ),
+                        target=_text_strike_target,
+                        extra_provenance_tags=(
+                            RULE_STRIKE_INSERT_TAIL,
+                            RULE_STRIKE_INSERT_TAIL_SUBSECTION_END_PAYLOAD,
+                        ),
+                    )
+                    witness_rule_id = RULE_STRIKE_INSERT_TAIL_SUBSECTION_END_PAYLOAD
                 elif structural_end is not None:
                     op = _make_op(
                         StructuralAction.REPLACE,
