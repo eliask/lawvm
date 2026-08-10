@@ -1,6 +1,9 @@
 """Tests for the Finland SourceSurfaceBundle builder (Pro r5 Phase 1)."""
 from __future__ import annotations
 
+from dataclasses import replace
+from typing import Any, cast
+
 import pytest
 
 from lawvm.core.frozen_values import FrozenDict
@@ -146,3 +149,52 @@ def test_surface_lens_carriers_snapshot_mapping_views() -> None:
     assert result.coverage["nested"]["count"] == 1
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
         result.coverage["new"] = "blocked"
+
+
+def test_surface_lens_carriers_reject_non_string_mapping_keys() -> None:
+    metadata = {"nested": {"values": [1]}}
+    unit = SourceSurfaceUnit(
+        source_unit_id="u1",
+        work_id="w1",
+        address=None,
+        raw_text="x",
+        source_hash="source-hash",
+        source_ref=SourceSpanRef(
+            source_unit_id="u1",
+            source_hash="source-hash",
+            work_id="w1",
+            address=None,
+            char_start=0,
+            char_end=1,
+            text_hash="text-hash",
+        ),
+        metadata=metadata,
+    )
+    context = SurfaceAnalysisContext(options={"service": object()})
+    result = SurfaceLensResult(
+        lens_id="test.lens.v0",
+        node_seeds=(),
+        edge_seeds=(),
+        residuals=(),
+        diagnostics=(),
+        coverage={"owned": 1},
+    )
+
+    with pytest.raises(
+        TypeError,
+        match=r"SourceSurfaceUnit\.metadata keys must be strings; "
+        r"rule_id=legal_surface_lens\.source_unit_metadata_mapping",
+    ):
+        replace(unit, metadata=cast(Any, {1: "malformed"}))
+    with pytest.raises(
+        TypeError,
+        match=r"SurfaceAnalysisContext\.options keys must be strings; "
+        r"rule_id=legal_surface_lens\.analysis_options_mapping",
+    ):
+        replace(context, options=cast(Any, {1: "malformed"}))
+    with pytest.raises(
+        TypeError,
+        match=r"SurfaceLensResult\.coverage keys must be strings; "
+        r"rule_id=legal_surface_lens\.result_coverage_mapping",
+    ):
+        replace(result, coverage=cast(Any, {1: "malformed"}))
