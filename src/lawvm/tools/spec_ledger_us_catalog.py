@@ -1023,6 +1023,13 @@ _US_RULE_SPECS: Dict[str, str] = {
         "closed one-comma projection as oracle_suspect; any additional text gap stays "
         "lawvm_wrong."
     ),
+    "us_dry_run_residual_oracle_boundary_space_after_source_patch": (
+        "Contradiction: a source-backed replacement crosses a word boundary without a "
+        "leading space (for example, `titleas`), while the OLRC after-edition restores "
+        "one courtesy space. The dry-run preserves the enacted materialization and "
+        "classifies only this exact one-space oracle projection as oracle_suspect; any "
+        "second difference remains lawvm_wrong."
+    ),
     "us_dry_run_residual_oracle_probable_intent_substitution": (
         "Contradiction: an OLRC amendments note explicitly records that a source "
         "substitution was executed in multiple structural locations to reflect "

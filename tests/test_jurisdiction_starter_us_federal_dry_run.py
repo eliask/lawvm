@@ -86,6 +86,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_RESIDUAL_ORACLE_DUPLICATE_SECTION_LABEL_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_PUNCTUATION_AFTER_SOURCE_PATCH_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_BOUNDARY_SPACE_AFTER_SOURCE_PATCH_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_PROBABLE_INTENT_SUBSTITUTION_RULE_ID,
     US_DRY_RUN_RESIDUAL_CLAIMED_BUT_ORACLE_UNCHANGED_RULE_ID,
     US_DRY_RUN_RESIDUAL_OLRC_GRAMMAR_CLEANUP_RULE_ID,
@@ -3732,6 +3733,40 @@ def test_real_title50_98h1_absent_text_anchor_is_a_source_gap_not_replay_bug() -
     )
     assert refusal.rule_id == US_DRY_RUN_REFUSED_TEXT_TARGET_NODE_ABSENT_RULE_ID
     assert "required by section 11(a)(2) of this Act" in refusal.message
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2022, 2023), 50),
+    reason="canonical USC 2022/2023 Title 50 editions not present in the archive",
+)
+def test_real_title50_3519_boundary_space_is_oracle_projection() -> None:
+    """PL 118-31 §7901(g)(5) leaves one source replacement boundary unspaced."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=50, before_year=2022, after_year=2023
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=50,
+            before_year=2022,
+            after_year=2023,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["50:3519"]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_BOUNDARY_SPACE_AFTER_SOURCE_PATCH_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "titleas a participant" in row.materialized_text
+    assert "title as a participant" in row.oracle_text
+    assert "/us/pl/118/31/dG/tIX/s7901/g/5" in row.op_id
 
 
 @pytest.mark.skipif(
@@ -10818,6 +10853,80 @@ def test_source_witnessed_oracle_terminal_period_is_projection(
         before_htm=_htm("The old phrase remains. Later."),
         after_htm=_htm("The new phrase remains. Later"),
         plaw_blobs={"PL 99-404": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+
+def test_source_witnessed_boundary_space_cleanup_is_oracle_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The enacted replacement drops the leading space carried by a comma-prefixed
+    # match (`, old` -> `new`), so literal source-faithful composition yields
+    # `titlenew`.  OLRC restores one word-boundary space; classify only that exact
+    # comparison projection and never mutate the materialized text.
+    def _htm(body: str) -> bytes:
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body>"
+            '<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 41 -->'
+            '<!-- field-start:head --><h3 class="section-head">&sect;41. Test</h3>'
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f'<p class="statutory-body">{body}</p>'
+            "<!-- field-end:statute --></body></html>"
+        ).encode("utf-8")
+
+    operation = LegalOperation(
+        op_id="PL 99-405#boundary-space",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "41"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text=", old", occurrence=0),
+            replacement="new",
+        ),
+        source=OperationSource(
+            statute_id="PL 99-405",
+            enacted="2023-01-01",
+            raw_text='by striking ", old" and inserting "new"',
+        ),
+    )
+
+    class _Report:
+        enacted = "2023-01-01"
+        instructions = ()
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    report = build_us_dry_run(
+        before_htm=_htm("The title, old phrase remains."),
+        after_htm=_htm("The title new phrase remains."),
+        plaw_blobs={"PL 99-405": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    row = report.rows[0]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_BOUNDARY_SPACE_AFTER_SOURCE_PATCH_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "titlenew" in row.materialized_text
+    assert "title new" in row.oracle_text
+
+    # A missing space not witnessed at the source patch boundary must remain a
+    # normal mismatch rather than being laundered into the projection family.
+    negative = build_us_dry_run(
+        before_htm=_htm("The title, old phrase remains."),
+        after_htm=_htm("The title new phrase remains. Additional oracle text."),
+        plaw_blobs={"PL 99-405": b"<uslm/>"},
         title=99,
         before_year="2023",
         after_year="2024",

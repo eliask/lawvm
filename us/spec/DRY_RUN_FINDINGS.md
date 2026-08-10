@@ -418,6 +418,22 @@ manifest this reduces `lawvm_wrong` **9 → 8** and increases the accounted
 `missing_source` lane **43 → 44**; the materialized text is byte-for-byte
 unchanged.
 
+## F11 — one source replacement-boundary space — RESOLVED (oracle projection)
+
+PL 118-31 §7901(g)(5) strikes the comma-prefixed source phrase `, as a
+participant` and inserts `as a participant`. Literal source composition therefore
+produces `titleas`; the 2023 Code renders `title as`. The new comparison-only rule
+`us_dry_run_residual_oracle_boundary_space_after_source_patch` admits this shape
+only when a typed, source-backed replacement has the punctuation-plus-space match
+witness and adding exactly one space at one unique candidate closes the full
+materialized/oracle gap. Repeated candidates, unrelated whitespace, or any second
+difference remain `lawvm_wrong`. The source-faithful materialized text is never
+rewritten and the dry-run authority gate remains closed.
+
+Pinned by `test_source_witnessed_boundary_space_cleanup_is_oracle_projection` and
+the real Title 50 §3519 regression
+`test_real_title50_3519_boundary_space_is_oracle_projection`.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

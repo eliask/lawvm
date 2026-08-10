@@ -290,6 +290,14 @@ US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID = (
 US_DRY_RUN_RESIDUAL_ORACLE_PUNCTUATION_AFTER_SOURCE_PATCH_RULE_ID = (
     "us_dry_run_residual_oracle_punctuation_after_source_patch"
 )
+# The OLRC may restore one missing word-boundary space at a source replacement
+# boundary (for example, striking ``, as a participant`` and inserting ``as a
+# participant`` mechanically leaves ``titleas``).  The projection is admitted
+# only when the exact source-backed patch is unique and adding that one space
+# closes the complete comparison gap; it never edits the materialized text.
+US_DRY_RUN_RESIDUAL_ORACLE_BOUNDARY_SPACE_AFTER_SOURCE_PATCH_RULE_ID = (
+    "us_dry_run_residual_oracle_boundary_space_after_source_patch"
+)
 # The OLRC notes can explicitly record that a source substitution was applied in
 # multiple locations to reflect Congress's probable intent.  The enacted source
 # operation remains the legal-state witness; this rule classifies the comparison
@@ -1172,6 +1180,72 @@ def _has_oracle_punctuation_after_source_patch(
             oracle_text[:oracle_position] + oracle_text[oracle_position + 1 :]
         )
         if _norm_editorial(projected) == _norm_editorial(materialized):
+            return True
+    return False
+
+
+def _has_oracle_boundary_space_after_source_patch(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle_text: str,
+    operations: Sequence[LegalOperation],
+) -> bool:
+    """Prove one OLRC courtesy space at a source replacement boundary.
+
+    The source patch is the authority for the replacement operands; this helper
+    only explains a comparison residual.  It admits exactly one projection shape:
+    a unique replacement whose source match begins with punctuation + whitespace,
+    whose materialized replacement now touches a preceding word, and whose one-space
+    insertion makes the complete materialized/oracle comparison agree.  A missing
+    space elsewhere, an ambiguous replacement, or any second text difference stays
+    a normal replay residual.
+    """
+    if not before_text or not materialized or not oracle_text:
+        return False
+    if _norm_editorial(materialized) == _norm_editorial(oracle_text):
+        return False
+    for operation in operations:
+        patch = operation.text_patch
+        if (
+            operation.action is not StructuralAction.TEXT_PATCH
+            or operation.source is None
+            or patch is None
+            or patch.kind is not TextPatchKindEnum.REPLACE
+            or patch.replacement is None
+            or patch.selector.occurrence != 0
+            or patch.selector.occurrence_mode != "Auto"
+            or patch.selector.end_match_text is not None
+        ):
+            continue
+        match_text = patch.selector.match_text
+        replacement = patch.replacement
+        if (
+            before_text.count(match_text) < 1
+            or len(match_text) < 2
+            or match_text[0] not in ",;:"
+            or not match_text[1].isspace()
+            or not replacement
+            or replacement[0].isspace()
+        ):
+            continue
+        matching_projections = 0
+        search_start = 0
+        while True:
+            replacement_start = materialized.find(replacement, search_start)
+            if replacement_start < 0:
+                break
+            search_start = replacement_start + 1
+            if replacement_start <= 0 or not materialized[replacement_start - 1].isalnum():
+                continue
+            projected = (
+                materialized[:replacement_start]
+                + " "
+                + materialized[replacement_start:]
+            )
+            if _norm_editorial(projected) == _norm_editorial(oracle_text):
+                matching_projections += 1
+        if matching_projections == 1:
             return True
     return False
 
@@ -7953,6 +8027,33 @@ def build_us_dry_run(
                     section_key=section_key,
                     row_status=USDryRunRowStatus.RESIDUAL,
                     rule_id=US_DRY_RUN_RESIDUAL_ORACLE_PUNCTUATION_AFTER_SOURCE_PATCH_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif _has_oracle_boundary_space_after_source_patch(
+            before_text=before_text,
+            materialized=materialized,
+            oracle_text=oracle_text,
+            operations=operations,
+        ):
+            # A source-backed replacement crossed a word boundary without a
+            # leading space; the OLRC after-edition restores one courtesy space.
+            # Preserve the enacted materialization and classify only this exact
+            # oracle-side projection.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_ORACLE_BOUNDARY_SPACE_AFTER_SOURCE_PATCH_RULE_ID,
                     disposition=DISPOSITION_ORACLE_SUSPECT,
                     match_text=row_match,
                     replacement=row_replacement,
