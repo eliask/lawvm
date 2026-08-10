@@ -1150,6 +1150,20 @@ or arbitrary parenthetical remains residual. Synthetic positive/malformed and
 archive-backed PL 114-201 witnesses pin the two source-order `RENUMBER`s and
 their title-42 scope.
 
+## F62 — chapter redesignation lists stay bounded and source-ordered — RESOLVED
+
+PL 114-328 §1241(a)(1) says `redesignating chapters 13, 15, 17, and 18 as
+chapters 12, 13, 14, and 15, respectively`. The chapter parser previously
+handled only one bare chapter label, leaving this explicit non-contiguous list
+as a generic redesignation residual.
+
+The chapter lane now admits a bounded list only when the source and destination
+cardinalities match, every label is unique, and `respectively` supplies the
+pairing proof. It emits four title-scoped `RENUMBER`s in source order and does
+not infer a range across the gaps. A mismatched list remains residual.
+Synthetic positive/mismatch and archive-backed PL 114-328 witnesses pin the
+title-10 scope and migration mapping.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

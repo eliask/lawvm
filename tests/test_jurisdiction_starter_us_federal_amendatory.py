@@ -14419,6 +14419,75 @@ def test_chapter_level_redesignate_renumber_lowers_single_pair():
     assert op.destination == LegalAddress(path=(("title", "10"), ("chapter", "106A")))
 
 
+def test_chapter_level_redesignate_renumber_list_lowers_in_source_order():
+    # PL 114-328 §1241(a)(1): chapters 13, 15, 17, and 18 become 12, 13, 14,
+    # and 15, respectively. Equal cardinality and ``respectively`` own the
+    # source-order mapping; no chapter range is inferred from the gaps.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s1">Title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="redesignate">redesignating</amendingAction> '
+        'chapters 13, 15, 17, and 18 as chapters 12, 13, 14, and 15, '
+        'respectively;</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    renumbers: list[tuple[str, str]] = []
+    for op in ops:
+        assert op.destination is not None
+        renumbers.append((str(op.target.leaf_label()), str(op.destination.leaf_label())))
+        assert op.witness_rule_id == RULE_REDESIGNATE_CHAPTER
+    assert renumbers == [("13", "12"), ("15", "13"), ("17", "14"), ("18", "15")]
+
+
+def test_chapter_level_redesignate_renumber_list_mismatch_stays_residual():
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s1">Title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="redesignate">redesignating</amendingAction> '
+        'chapters 13, 15, and 17 as chapters 12, 13, 14, and 15, '
+        'respectively;</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_328_chapter_redesignate_list_lowers():
+    # Canonical witness: PL 114-328 §1241(a)(1), title-10 chapter migration.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 328)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(blob, proof_title="10")
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s1241/a/1")
+    )
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    renumbers: list[tuple[str, str]] = []
+    for op in ops:
+        assert op.destination is not None
+        renumbers.append((str(op.target.leaf_label()), str(op.destination.leaf_label())))
+    assert renumbers == [("13", "12"), ("15", "13"), ("17", "14"), ("18", "15")]
+
+
 def test_subchapter_level_redesignate_renumber_lowers_at_chapter_scope():
     # 'redesignating subchapter II as subchapter III' — the chapter target is
     # the typed parent proof for the child addresses. Source witness: PL

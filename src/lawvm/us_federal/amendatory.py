@@ -6701,6 +6701,19 @@ _REDESIGNATE_SECTION_RENUMBER_RE = re.compile(
 # numeral (with possible trailing letter for chapters-designated-as-letter
 # subchapters), no parens. Source witness: PL 108-375 §1074.
 _CHAPTER_LABEL_NUM = r"\d{1,4}[A-Za-z]?"
+# Plural chapter redesignations carry a source-order list and an explicit
+# ``respectively`` marker. Keep the list bounded; a malformed or unbounded
+# chapter sequence stays on the typed residual lane instead of becoming an
+# accidental cross-title sweep.
+_REDESIGNATE_CHAPTER_LIST_RENUMBER_RE = re.compile(
+    rf"redesignating\s+chapters?\s+"
+    rf"(?P<from_list>{_CHAPTER_LABEL_NUM}(?:\s*(?:,\s*and\s+|,\s*|\s+and\s+){_CHAPTER_LABEL_NUM}){{1,8}})"
+    rf"\s+as\s+chapters?\s+"
+    rf"(?P<to_list>{_CHAPTER_LABEL_NUM}(?:\s*(?:,\s*and\s+|,\s*|\s+and\s+){_CHAPTER_LABEL_NUM}){{1,8}})"
+    r"\s*,?\s*respectively"
+    + _STRUCTURAL_ACTION_TRAIL,
+    re.IGNORECASE,
+)
 _REDESIGNATE_CHAPTER_RENUMBER_RE = re.compile(
     rf"redesignating\s+chapters?\s+(?P<from_label>{_CHAPTER_LABEL_NUM})"
     rf"\s+as\s+chapters?\s+(?P<to_label>{_CHAPTER_LABEL_NUM})"
@@ -9001,25 +9014,46 @@ def _redesignate_section_renumber(
 
 def _redesignate_chapter_renumber(
     raw_text: str, target: LegalAddress
-) -> tuple[LegalAddress, LegalAddress] | None:
-    """Parse ``redesignating chapter N as chapter M`` (single renumber).
+) -> tuple[tuple[LegalAddress, LegalAddress], ...] | None:
+    """Parse singular or bounded paired chapter redesignations.
 
     Chapter labels are bare numerals with optional trailing letter (``106A``).
-    Source/destination addresses are emitted at title-level because chapters
-    hang directly off the title root. Source witness: PL 108-375 §1074.
+    A plural list is admitted only with equal, unique source/destination lists
+    and the explicit ``respectively`` marker; source order is the enacted
+    mapping. Addresses are emitted at title-level because chapters hang directly
+    off the title root. Source witnesses: PL 108-375 §1074 (single) and
+    PL 114-328 §1241(a)(1) (paired list).
     """
-    m = _REDESIGNATE_CHAPTER_RENUMBER_RE.search(_strip_redesignate_modifiers(raw_text))
-    if m is None:
-        return None
+    normalized = _strip_redesignate_modifiers(raw_text)
+    list_match = _REDESIGNATE_CHAPTER_LIST_RENUMBER_RE.search(normalized)
+    if list_match is not None:
+        from_labels = tuple(
+            re.findall(_CHAPTER_LABEL_NUM, list_match.group("from_list"))
+        )
+        to_labels = tuple(re.findall(_CHAPTER_LABEL_NUM, list_match.group("to_list")))
+        if (
+            len(from_labels) < 2
+            or len(from_labels) != len(to_labels)
+            or len({label.casefold() for label in from_labels}) != len(from_labels)
+            or len({label.casefold() for label in to_labels}) != len(to_labels)
+        ):
+            return None
+    else:
+        single_match = _REDESIGNATE_CHAPTER_RENUMBER_RE.search(normalized)
+        if single_match is None:
+            return None
+        from_labels = (single_match.group("from_label"),)
+        to_labels = (single_match.group("to_label"),)
     title_segments = tuple(p for p in target.path if p[0] == "title")
     if len(title_segments) != 1:
         return None
     title_path = title_segments[0]
-    from_label = m.group("from_label")
-    to_label = m.group("to_label")
-    return (
-        LegalAddress(path=(title_path, ("chapter", from_label))),
-        LegalAddress(path=(title_path, ("chapter", to_label))),
+    return tuple(
+        (
+            LegalAddress(path=(title_path, ("chapter", from_label))),
+            LegalAddress(path=(title_path, ("chapter", to_label))),
+        )
+        for from_label, to_label in zip(from_labels, to_labels, strict=True)
     )
 
 
@@ -13108,19 +13142,28 @@ def _lower_instruction(
             )
             witness_rule_id = RULE_REDESIGNATE_SUBCHAPTER
         elif chapter_pair is not None:
-            # "redesignating chapter 107 as chapter 106A" — chapter-level single
-            # renumber at title scope.
-            from_addr, to_addr = chapter_pair
-            op = LegalOperation(
-                op_id=instruction_id,
-                sequence=sequence,
-                action=StructuralAction.RENUMBER,
-                target=from_addr,
-                destination=to_addr,
-                source=source,
-                witness_rule_id=RULE_REDESIGNATE_CHAPTER,
-                provenance_tags=("us_amendatory", f"target_resolution:{resolution_status}", *_metadata_provenance),
-            )
+            # "redesignating chapter 107 as chapter 106A" (single) and the
+            # bounded ``respectively`` list form both emit one title-scoped
+            # RENUMBER per source-order pair.
+            for idx, (from_addr, to_addr) in enumerate(chapter_pair):
+                node_op = LegalOperation(
+                    op_id=(
+                        instruction_id
+                        if len(chapter_pair) == 1
+                        else f"{instruction_id}#c{idx}"
+                    ),
+                    sequence=sequence,
+                    action=StructuralAction.RENUMBER,
+                    target=from_addr,
+                    destination=to_addr,
+                    source=source,
+                    witness_rule_id=RULE_REDESIGNATE_CHAPTER,
+                    provenance_tags=("us_amendatory", f"target_resolution:{resolution_status}", *_metadata_provenance),
+                )
+                if op is None:
+                    op = node_op
+                else:
+                    extra_ops.append(node_op)
             witness_rule_id = RULE_REDESIGNATE_CHAPTER
         elif such_pair is not None:
             # "redesignating such subsection as subsection (b)" — the source is
