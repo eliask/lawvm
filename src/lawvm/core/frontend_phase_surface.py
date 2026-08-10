@@ -36,6 +36,7 @@ _FRONTEND_PHASE_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
 FRONTEND_DIAGNOSTIC_DETAIL_RULE_ID = "frontend_phase_surface.diagnostic_detail_mapping"
 FRONTEND_PHASE_ROW_DETAIL_RULE_ID = "frontend_phase_surface.phase_row_detail_mapping"
 FRONTEND_SURFACE_DETAIL_RULE_ID = "frontend_phase_surface.surface_detail_mapping"
+FRONTEND_PHASE_STRING_SEQUENCE_RULE_ID = "frontend_phase_surface.string_sequence"
 
 
 @dataclass(frozen=True, slots=True)
@@ -763,9 +764,21 @@ def _required_string(field_name: str, value: Any) -> str:
 
 def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     if isinstance(values, str) or not isinstance(values, tuple):
-        raise TypeError(f"{field_name} must be a tuple of strings")
-    if not all(isinstance(value, str) for value in values):
-        raise TypeError(f"{field_name} must contain strings")
+        raise TypeError(
+            f"{field_name} must be a tuple of strings; "
+            f"rule_id={FRONTEND_PHASE_STRING_SEQUENCE_RULE_ID}"
+        )
+    for index, value in enumerate(values):
+        if not isinstance(value, str):
+            raise TypeError(
+                f"{field_name} must contain strings; invalid index={index}; "
+                f"rule_id={FRONTEND_PHASE_STRING_SEQUENCE_RULE_ID}"
+            )
+        if not value.strip():
+            raise ValueError(
+                f"{field_name}[{index}] must be non-blank; "
+                f"rule_id={FRONTEND_PHASE_STRING_SEQUENCE_RULE_ID}"
+            )
     return values
 
 
