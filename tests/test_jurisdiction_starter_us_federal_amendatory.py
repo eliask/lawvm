@@ -7252,6 +7252,56 @@ def test_cross_kind_alpha_to_digit_redesignate_range_lowers_to_renumber():
         assert op.destination.path[-1][0] == "paragraph"
 
 
+def test_cross_kind_alpha_to_roman_redesignate_range_lowers_to_renumber():
+    # A source-owned alphabet-to-Roman position mapping is deterministic when
+    # both endpoints and the equal span are explicit. Source witness: PL 114-74
+    # §824(c)(2)(A)(ii).
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t42/s1383/e/2">Paragraph (2) of subsection '
+        '(e) of section 1383 of title 42, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="redesignate">redesignating</amendingAction> '
+        'subparagraphs (A) through (C) as clauses (i) through (iii), respectively;'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.action == "redesignate"
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 3
+    renumbers = sorted(
+        (
+            str(op.target.leaf_label()),
+            str(op.destination.leaf_label() if op.destination else ""),
+        )
+        for op in ops
+    )
+    assert renumbers == [("A", "i"), ("B", "ii"), ("C", "iii")]
+    for op in ops:
+        assert op.witness_rule_id == RULE_REDESIGNATE_RANGE_CROSS_KIND
+        assert op.target.path[-1][0] == "subparagraph"
+        assert op.destination is not None
+        assert op.destination.path[-1][0] == "clause"
+
+
+def test_cross_kind_alpha_to_roman_range_refuses_mismatched_span():
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t42/s1383/e/2">Paragraph (2) of subsection '
+        '(e) of section 1383 of title 42, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="redesignate">redesignating</amendingAction> '
+        'subparagraphs (A) through (C) as clauses (i) through (iv), respectively;'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
+
+
 def test_cross_kind_alpha_to_digit_range_refuses_mismatched_span():
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
@@ -7506,6 +7556,47 @@ def test_real_pl114_95_alphabetical_redesignation_tail_lowers_pairs():
         "title:20/section:6315/subsection:c",
         "title:20/section:6315/subsection:b",
     ]
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_74_alpha_to_roman_redesignation_lowers():
+    # Archive witness: PL 114-74 §824(c)(2)(A)(ii) / 42 U.S.C. §1383(e)(2).
+    # The explicit A→i, B→ii, C→iii cross-kind mapping is source-authorized.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 74)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 114-74",
+        enacted="2015-11-02",
+        proof_title="42",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s824/c/2/A/ii")
+    )
+    assert instr.instruction_status == "accepted"
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 3
+    assert sorted(
+        (
+            str(op.target.leaf_label()),
+            str(op.destination.leaf_label() if op.destination else ""),
+        )
+        for op in ops
+    ) == [("A", "i"), ("B", "ii"), ("C", "iii")]
+    assert all(op.witness_rule_id == RULE_REDESIGNATE_RANGE_CROSS_KIND for op in ops)
 
 
 def test_singular_redesignation_with_bare_as_so_redesignated_lowers():

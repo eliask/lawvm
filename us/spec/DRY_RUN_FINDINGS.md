@@ -1051,6 +1051,18 @@ operation. An explicitly labelled paragraph range remains on the canonical
 cross-kind parser. Synthetic positive/negative tests, the archive-backed
 PL 114-113 witness, and the title-19 evidence pack pin the residual accounting.
 
+## F55 — alpha-to-Roman redesignation ranges lower typed migrations — RESOLVED
+
+PL 114-74 §824(c)(2)(A)(ii) says to redesignate subparagraphs `(A)` through
+`(C)` as clauses `(i)` through `(iii)`, respectively. The source-owned equal
+span makes the mapping deterministic: `A→i`, `B→ii`, and `C→iii`. The bounded
+range parser now admits this cross-kind alpha-to-canonical-Roman family only for
+clause/subclause destinations, emits one collision-safe high-end-first
+`RENUMBER` per member under `us_amend_redesignate_range_cross_kind`, and keeps
+non-equal spans as the existing typed redesignation residual. Synthetic
+positive/mismatch tests and the archive-backed PL 114-74 instruction pin the
+operation, witness rule, and strict boundary.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

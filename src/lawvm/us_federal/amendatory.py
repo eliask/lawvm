@@ -7561,6 +7561,10 @@ def _redesignate_range(raw_text: str, target: LegalAddress) -> tuple[tuple[Legal
       - cross-kind single-letter alpha → digit (e.g. subparagraphs ``(A) through
         (F)`` → paragraphs ``(1) through (6)``; the alphabet position maps back
         to its 1-based digit). Source witness: PL 116-283 §1806(b)(2)(C).
+      - cross-kind single-letter alpha → canonical Roman (e.g. subparagraphs
+        ``(A) through (C)`` → clauses ``(i) through (iii)``); the equal-span
+        alphabet/Roman positions supply the one-to-one mapping. Source witness:
+        PL 114-74 §824(c)(2)(A)(ii).
       - cross-kind digit → canonical Roman (e.g. paragraphs ``(1) through
         (4)`` → clauses ``(i) through (iv)``); the destination's bounded Roman
         sequence supplies the source-order mapping. Source witness:
@@ -7626,6 +7630,47 @@ def _redesignate_range(raw_text: str, target: LegalAddress) -> tuple[tuple[Legal
                     LegalAddress(path=(*target.path, (to_kind, to_label))),
                 )
         )
+        return tuple(pairs)
+
+    # Cross-kind single-letter alpha -> canonical Roman range: e.g.
+    # subparagraphs ``(A) through (C)`` as clauses ``(i) through (iii)``. The
+    # source-owned alphabet/roman positions provide the one-to-one mapping;
+    # no sentence or positional tree identity is inferred. Source witness:
+    # PL 114-74 §824(c)(2)(A)(ii).
+    to_lo_roman = _roman_to_int(to_lo)
+    to_hi_roman = _roman_to_int(to_hi)
+    if (
+        len(lo) == 1
+        and lo.isalpha()
+        and len(hi) == 1
+        and hi.isalpha()
+        and to_kind in {"clause", "subclause"}
+        and to_lo_roman is not None
+        and to_hi_roman is not None
+    ):
+        from_lo_pos = ord(lo.lower()) - ord("a") + 1
+        from_hi_pos = ord(hi.lower()) - ord("a") + 1
+        span = from_hi_pos - from_lo_pos
+        if span < 0 or (to_hi_roman - to_lo_roman) != span:
+            return None
+        preserve_case = lo.isupper()
+        for pos in range(from_hi_pos, from_lo_pos - 1, -1):
+            destination_value = to_lo_roman + (pos - from_lo_pos)
+            to_label = _int_to_roman(
+                destination_value,
+                upper=to_lo.isupper(),
+            )
+            if to_label is None:
+                return None
+            from_label = chr(ord("a") + pos - 1)
+            if preserve_case:
+                from_label = from_label.upper()
+            pairs.append(
+                (
+                    LegalAddress(path=(*target.path, (from_kind, from_label))),
+                    LegalAddress(path=(*target.path, (to_kind, to_label))),
+                )
+            )
         return tuple(pairs)
 
     # Cross-kind single-letter alpha -> digit range: e.g. subparagraphs
