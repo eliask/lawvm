@@ -15,6 +15,7 @@ def _report(
     report_kind: str = "test_report",
     schema: str = "lawvm.test_report.v1",
     truth_claim: str = "passive evidence only",
+    written_paths: tuple[str, ...] = (),
 ) -> EvidenceSurfaceReport:
     return EvidenceSurfaceReport(
         jurisdiction=jurisdiction,
@@ -26,6 +27,7 @@ def _report(
         candidate_effect_claims=False,
         dry_run_claims=False,
         agreement_claims=False,
+        written_paths=written_paths,
     )
 
 
@@ -57,3 +59,16 @@ def test_report_normalizes_identity_whitespace_without_mutating_claim_flags() ->
     assert report.schema == "lawvm.test_report.v1"
     assert report.truth_claim == "passive evidence only"
     assert report.replay_claims is False
+
+
+def test_report_rejects_untyped_written_paths_instead_of_stringifying() -> None:
+    with pytest.raises(TypeError, match="written_paths must be a list/tuple of strings"):
+        _report(written_paths=cast(Any, "report.json"))
+    with pytest.raises(TypeError, match=r"written_paths\[0\] must be a string"):
+        _report(written_paths=cast(Any, [42]))
+
+
+def test_report_normalizes_written_path_whitespace() -> None:
+    report = _report(written_paths=(" report.json ", "", "  "))
+
+    assert report.written_paths == ("report.json",)

@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import require_string_sequence
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,7 +72,11 @@ class EvidenceSurfaceReport:
         object.__setattr__(
             self,
             "written_paths",
-            tuple(str(item) for item in self.written_paths if str(item)),
+            require_string_sequence(
+                self.written_paths,
+                owner="EvidenceSurfaceReport",
+                field_name="written_paths",
+            ),
         )
 
     def to_dict(self) -> dict[str, Any]:
