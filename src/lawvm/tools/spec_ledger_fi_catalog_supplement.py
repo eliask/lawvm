@@ -396,25 +396,6 @@ _FI_RULE_SPECS_SUPPLEMENT: Dict[str, str] = {
         "A source-complete omitted chapter repeal is projected only when the chapter "
         "membership, child account, and exact repeal write are all proved."
     ),
-    "fi.timeline.mixed_scope_idempotent_child_projection.v1": (
-        "A mixed-scope timeline projection admits an exact child write already "
-        "accounted for by the enclosing source operation without duplicating or "
-        "widening the parent payload."
-    ),
-    "fi.timeline.root_reparent_heading_projection.v1": (
-        "A root reparenting operation projects a heading only when the source-owned "
-        "destination and exact heading write are proved; an empty or unrelated root "
-        "ancestor is refused as a semantic fallback."
-    ),
-    "fi.fi.difference_attribution.v1": (
-        "A FI-FI structural comparison assigns each divergence to a typed replay, "
-        "source-footing, temporal, representation, or oracle residual rather than "
-        "treating comparison text as replay authority."
-    ),
-    "fi.fi.source_footing_gap.v1": (
-        "A FI-FI divergence with insufficient source or operation evidence remains a "
-        "typed source-footing gap and cannot authorize an unproved replay mutation."
-    ),
     "fi.insertion_malformed_section_luku_chapter": (
         "The adjacent malformed '§ luku' serialization is an owned historical spelling "
         "of a chapter insertion, not an ordinary section insertion."

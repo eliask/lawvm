@@ -183,10 +183,6 @@ _FI_RULE_ROLES: Dict[str, RuleRole] = {
     "fi_flat_body_insert_scope_from_bracketing_live_siblings": "P",
     "fi_flat_body_insert_scope_from_base_family_continuation": "P",
     "fi_flat_body_replace_scope_from_live_section_gap": "P",
-    "fi.timeline.mixed_scope_idempotent_child_projection.v1": "P",
-    "fi.timeline.root_reparent_heading_projection.v1": "P",
-    "fi.fi.difference_attribution.v1": "P",
-    "fi.fi.source_footing_gap.v1": "P",
 }
 
 
@@ -334,20 +330,4 @@ _FI_RULE_FALSIFIERS: Dict[str, str] = {
     "fi_flat_body_insert_scope_from_bracketing_live_siblings": "An oracle triple where the chapter inferred from bracketing siblings differs from the consolidated placement of the inserted section.",
     "fi_flat_body_insert_scope_from_base_family_continuation": "An oracle triple where the label-family chapter inherited by the lettered-suffix insert differs from the consolidated placement.",
     "fi_flat_body_replace_scope_from_live_section_gap": "An oracle triple where the gap-inferred chapter differs from the consolidated placement of the replaced section.",
-    "fi.timeline.mixed_scope_idempotent_child_projection.v1": (
-        "A corpus witness where the enclosing-source projection either drops a distinct "
-        "child write or duplicates/widens an already-accounted child."
-    ),
-    "fi.timeline.root_reparent_heading_projection.v1": (
-        "A corpus witness where the exact source-owned heading destination is proved "
-        "but this rule refuses it, or where it emits a heading after an unrelated root reparent."
-    ),
-    "fi.fi.difference_attribution.v1": (
-        "A corpus comparison witness whose typed replay/source/temporal/representation/oracle "
-        "cause is contradicted by the exact first-transition evidence."
-    ),
-    "fi.fi.source_footing_gap.v1": (
-        "A corpus witness that supplies exact source/operation/receipt evidence for a mutation "
-        "while this rule still leaves it as a source-footing residual."
-    ),
 }
