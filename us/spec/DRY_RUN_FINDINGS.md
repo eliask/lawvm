@@ -725,10 +725,11 @@ wording but left the typed ``inserting`` form as
 `us_amendatory_add_at_end_missing_payload`.
 
 The source-family recognizer now admits either typed verb only for a known
-punctuation word and an explicit `TEXT_END` append. A compound tail remains a
-typed missing-payload residual, so accepting the punctuation prefix cannot drop
-the rest of the instruction. Synthetic positive/compound witnesses and the
-archive-backed §1731 instruction pin the boundary.
+punctuation word and an explicit `TEXT_END` append, refining a source-named
+subsection/paragraph endpoint when present. A compound tail remains a typed
+missing-payload residual, so accepting the punctuation prefix cannot drop the
+rest of the instruction. Synthetic positive/compound witnesses and the
+archive-backed §1731 and §2811 instructions pin the boundary.
 
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,

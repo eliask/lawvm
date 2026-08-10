@@ -2632,6 +2632,28 @@ _ADD_AT_END_PUNCT_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.add_at_end_punctuation",
 )
+# The punctuation word may name a typed child endpoint after the terminal
+# boundary (``adding a period at the end of subsection (b)(2)``). This routes
+# the endpoint into the existing typed sub-unit anchor resolver; it does not
+# itself authorize a replay mutation.
+_ADD_AT_END_PUNCT_SUBUNIT_RE = compile_classifier_regex(
+    r"\b(?:adding|inserting)[ \t]+(?:a[ \t]|an[ \t])?"
+    r"(?P<punct>period|semicolon|comma|colon)[ \t]+at[ \t]+the[ \t]+end[ \t]+of\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.add_at_end_punctuation_subunit",
+)
+# Typed endpoint companion for the scope resolver. The source's punctuation
+# word is required to carry an article here so this recognizer cannot broaden
+# ordinary ``adding at the end of subsection`` structural inserts.
+_ADD_AT_END_PUNCT_SUBUNIT_SCOPE_RE = compile_classifier_regex(
+    r"\b(?:adding|inserting)\s+(?:a|an)\s+"
+    r"(?:period|semicolon|comma|colon)\s+at\s+the\s+end\s+(?:of\s+the\s+|of\s+)"
+    r"(?P<kind>subsection|paragraph|subparagraph|clause|subclause)\s+"
+    r"\((?P<label>[0-9A-Za-z]{1,16})\)"
+    r"(?P<more>(?>(?:\s*\([0-9A-Za-z]{1,16}\))){0,8})",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.add_at_end_punctuation_subunit_scope",
+)
 
 
 # Same shape as ``_LEADING_SUBUNIT_ANCHOR_RE`` but not anchored to the start of
@@ -2950,6 +2972,9 @@ def _refine_with_subunit_scope_anchor(
     add_at_end_match = _ADD_AT_END_SUBUNIT_ANCHOR_RE.search(raw_text)
     if add_at_end_match is not None:
         return _apply_subunit_anchor_match(address, add_at_end_match)
+    punctuation_scope_match = _ADD_AT_END_PUNCT_SUBUNIT_SCOPE_RE.search(raw_text)
+    if punctuation_scope_match is not None:
+        return _apply_subunit_anchor_match(address, punctuation_scope_match)
     refined = _refine_with_leading_subunit_anchor(address, raw_text)
     if refined != address:
         return refined
@@ -2981,10 +3006,6 @@ def _apply_subunit_anchor_match(
     """Apply a parsed ``in <kind> (label)[(Y)...]`` anchor to ``address``."""
     head_kind = match.group("kind").lower()
     head_label = match.group("label")
-    # If the inherited address already terminates at this exact node, the anchor
-    # is a restatement, not a descent. Skip it so the edit targets the right node.
-    if address.path and address.path[-1] == (head_kind, head_label):
-        return address
     segments: list[tuple[str, str]] = [(head_kind, head_label)]
     # Any further parenthesised tokens ("(a)(1)(A)") descend BELOW the prose verb's
     # level: thread the frontier from the named kind so they type by position.
@@ -2992,6 +3013,13 @@ def _apply_subunit_anchor_match(
     if more:
         head_level = _USC_LEVELS.index(head_kind) if head_kind in _USC_LEVELS else 0
         segments.extend(_type_usc_segment_chain(more, start_frontier=head_level))
+    # If target resolution already applied this exact nested chain, the source
+    # anchor is a restatement rather than a second descent.  This matters for
+    # endpoint phrases such as ``at the end of subsection (b)(2)``: the resolver
+    # and the lowering branch both inspect the same typed witness, and must not
+    # manufacture ``.../subsection:b/paragraph:2/subsection:b/paragraph:2``.
+    if len(address.path) >= len(segments) and tuple(address.path[-len(segments) :]) == tuple(segments):
+        return address
     refined = LegalAddress(path=(*address.path, *segments))
 
     # Handle positional tail anchor: "in the matter following subparagraph (B)".
@@ -3068,6 +3096,9 @@ def _direct_singular_subunit_anchor(
     add_at_end_match = _ADD_AT_END_SUBUNIT_ANCHOR_RE.search(raw_text)
     if add_at_end_match is not None:
         return _apply_subunit_anchor_match(address, add_at_end_match), True
+    punctuation_scope_match = _ADD_AT_END_PUNCT_SUBUNIT_SCOPE_RE.search(raw_text)
+    if punctuation_scope_match is not None:
+        return _apply_subunit_anchor_match(address, punctuation_scope_match), True
     leading_match = _LEADING_SUBUNIT_ANCHOR_RE.match(raw_text)
     leading_tail = (
         raw_text[leading_match.end() :].lstrip().casefold()
@@ -8570,6 +8601,8 @@ def _lower_instruction(
         or _parse_explicit_subunit_scope(scope_text) is not None
         or _ADD_AT_END_SUBUNIT_ANCHOR_RE.search(target_scope_text) is not None
         or _ADD_AT_END_SUBUNIT_ANCHOR_RE.search(scope_text) is not None
+        or _ADD_AT_END_PUNCT_SUBUNIT_SCOPE_RE.search(target_scope_text) is not None
+        or _ADD_AT_END_PUNCT_SUBUNIT_SCOPE_RE.search(scope_text) is not None
         or _has_direct_singular_subunit_anchor(raw_scope_prefix)
         else ()
     )
@@ -11268,7 +11301,37 @@ def _lower_instruction(
             # action prefix so a quoted payload that merely mentions "adding a
             # period at the end" cannot manufacture replay authority.
             add_action_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0]
-            punctuation_match = _ADD_AT_END_PUNCT_RE.search(add_action_prefix)
+            punctuation_endpoint_match = _ADD_AT_END_PUNCT_SUBUNIT_RE.search(
+                add_action_prefix
+            )
+            punctuation_scope_match = (
+                _ADD_AT_END_PUNCT_SUBUNIT_SCOPE_RE.search(add_action_prefix)
+                if punctuation_endpoint_match is not None
+                else None
+            )
+            punctuation_match = (
+                punctuation_endpoint_match
+                or _ADD_AT_END_PUNCT_RE.search(add_action_prefix)
+            )
+            if punctuation_endpoint_match is not None:
+                # The endpoint phrase is a typed child scope, not a reason to
+                # append at the inherited section root.  The resolver normally
+                # has already refined this address; applying the same witness a
+                # second time is idempotent because _apply_subunit_anchor_match
+                # recognizes an identical nested suffix.  If a different child
+                # was already resolved, refuse the punctuation candidate rather
+                # than appending a same-level sibling path.
+                scoped_address = (
+                    _apply_subunit_anchor_match(address, punctuation_scope_match)
+                    if punctuation_scope_match is not None
+                    else address
+                )
+                if punctuation_scope_match is not None and (
+                    address.leaf_kind() == "section" or scoped_address == address
+                ):
+                    address = scoped_address
+                else:
+                    punctuation_match = None
             if punctuation_match is not None:
                 # The terminal punctuation phrase owns one append only.  A
                 # lexical tail such as ``and inserting ...`` is a separate
@@ -11277,7 +11340,13 @@ def _lower_instruction(
                 # drop that tail (§1.8 / §1.11).  Final sentence punctuation is
                 # presentation, not a second operation, so it is the only
                 # suffix admitted here.
-                punctuation_tail = add_action_prefix[punctuation_match.end() :].strip()
+                punctuation_tail_start = (
+                    punctuation_scope_match.end()
+                    if punctuation_endpoint_match is not None
+                    and punctuation_scope_match is not None
+                    else punctuation_match.end()
+                )
+                punctuation_tail = add_action_prefix[punctuation_tail_start:].strip()
                 if punctuation_tail not in {"", ".", ",", ";"}:
                     punctuation_match = None
             if punctuation_match is not None:

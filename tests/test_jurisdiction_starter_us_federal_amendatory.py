@@ -5732,6 +5732,55 @@ def test_insert_at_end_punctuation_word_compound_tail_stays_held_out():
     assert instr.finding.rule_id == ADD_AT_END_MISSING_PAYLOAD_FINDING_RULE_ID
 
 
+def test_insert_at_end_punctuation_word_refines_typed_child_endpoint():
+    # The same punctuation family may scope the append to a child endpoint:
+    # ``adding a period at the end of subsection (b)(2)`` (PL 116-283 §2811(d)(1),
+    # 10 U.S.C. §2891a). The endpoint is source-owned and must not widen to the
+    # enclosing section.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s2891a">Section 2891a of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="add">adding</amendingAction> a period at the end '
+        'of subsection (b)(2).</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.action == "add_at_end"
+    assert instr.witness_rule_id == RULE_ADD_AT_END_PUNCT
+    assert instr.finding is None
+    op = instr.operation
+    assert op is not None
+    assert op.target == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2891a"),
+            ("subsection", "b"),
+            ("paragraph", "2"),
+        )
+    )
+    patch = op.text_patch
+    assert patch is not None
+    assert patch.kind is TextPatchKindEnum.APPEND
+    assert patch.selector.match_text == "TEXT_END"
+    assert patch.replacement == "."
+
+
+def test_insert_at_end_punctuation_word_malformed_child_endpoint_stays_held_out():
+    # NEGATIVE: a malformed child suffix cannot be partially parsed into a
+    # subsection root append. The typed source lane remains visible as a finding.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s2891a">Section 2891a of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="add">adding</amendingAction> a period at the end '
+        'of subsection (b)(2.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == ADD_AT_END_MISSING_PAYLOAD_FINDING_RULE_ID
+
+
 @pytest.mark.skipif(
     not _canonical_archive_available(),
     reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
@@ -5774,6 +5823,48 @@ def test_real_pl116_92_s1731_unquoted_terminal_punctuation_lowers():
     assert patch.kind is TextPatchKindEnum.APPEND
     assert patch.selector.match_text == "TEXT_END"
     assert patch.replacement == ";"
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_283_s2811_child_terminal_punctuation_lowers():
+    # Real-corpus witness: PL 116-283 §2811(d)(1) / 10 U.S.C. §2891a.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 283)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-283",
+        enacted="2021-01-01",
+        proof_title="10",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s2811/d/1")
+    )
+    assert instr.action == "add_at_end"
+    assert instr.witness_rule_id == RULE_ADD_AT_END_PUNCT
+    assert instr.finding is None
+    assert instr.target_address == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2891a"),
+            ("subsection", "b"),
+            ("paragraph", "2"),
+        )
+    )
+    patch = _patch(instr)
+    assert patch.kind is TextPatchKindEnum.APPEND
+    assert patch.selector.match_text == "TEXT_END"
+    assert patch.replacement == "."
 
 
 def test_typed_add_at_end_prefix_wins_over_operative_words_in_payload():

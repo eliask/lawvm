@@ -360,9 +360,10 @@ _US_RULE_SPECS: Dict[str, str] = {
     ),
     "us_amend_add_at_end_punctuation": (
         "An 'adding/inserting a period/semicolon/comma/colon at the end' instruction "
-        "lowers to a typed TEXT_END append on the resolved target node; unsupported "
-        "punctuation words and compound tails remain a missing-payload residual "
-        "rather than an empty or guessed append."
+        "lowers to a typed TEXT_END append on the resolved target node, including a "
+        "source-named subsection/paragraph endpoint; unsupported punctuation words "
+        "and compound tails remain a missing-payload residual rather than an empty "
+        "or guessed append."
     ),
     "us_amend_add_at_end_new_sections": (
         "An 'add at the end the following' instruction whose payload opens with one "
