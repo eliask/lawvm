@@ -98,6 +98,7 @@ from lawvm.us_federal.amendatory import (
     RULE_REDESIGNATE_ORDINAL_DROPPED,
     RULE_REDESIGNATE_MULTI_KIND_PAIRS,
     RULE_REDESIGNATE_COMPOUND_HELD_OUT,
+    RULE_REDESIGNATE_ORDERING_HELD_OUT,
     RULE_REDESIGNATE_TABLE,
     RULE_REDESIGNATE_SECTION,
     RULE_REDESIGNATE_CHAPTER,
@@ -7403,6 +7404,105 @@ def test_ordinal_prefixed_redesignation_lowers_and_emits_ordinal_dropped_finding
     assert instr.finding.rule_id == RULE_REDESIGNATE_ORDINAL_DROPPED
     # The op carries the ordinal-dropped witness in its provenance_tags too.
     assert RULE_REDESIGNATE_ORDINAL_DROPPED in instr.operation.provenance_tags
+
+
+def test_redesignate_alphabetical_order_tail_lowers_pairs_and_keeps_finding():
+    # PL 114-95 §1009(2): the labels are executable, while the enacted tail asks
+    # OLRC to reorder the renamed siblings. The current LegalOperation waist has
+    # no sibling-slot carrier, so lower only the two proved RENUMBER pairs and
+    # preserve the ordering directive as a strict-rejectable finding.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t20/s6315">Section 6315 of title 20, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'subsections (b) and (c) as subsections (c) and (b), respectively, and '
+        'moving those redesignated subsections so as to appear in alphabetical '
+        'order;</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="20").instructions[0]
+    assert instr.instruction_status == "accepted"
+    assert instr.witness_rule_id == RULE_REDESIGNATE_PAIRS
+    assert instr.finding is not None
+    assert instr.finding.rule_id == RULE_REDESIGNATE_ORDERING_HELD_OUT
+    assert "alphabetical order" in instr.finding.raw_text
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 2
+    assert [str(op.target.leaf_label()) for op in ops if op is not None] == ["b", "c"]
+    assert [
+        str(op.destination.leaf_label())
+        for op in ops
+        if op is not None and op.destination is not None
+    ] == ["c", "b"]
+    assert all(
+        op is not None
+        and op.witness_rule_id == RULE_REDESIGNATE_PAIRS
+        and RULE_REDESIGNATE_ORDERING_HELD_OUT in op.provenance_tags
+        for op in ops
+    )
+
+
+def test_redesignate_semantic_move_tail_does_not_trigger_ordering_cleanup():
+    # NEGATIVE: a named move to a destination is not the bounded presentation
+    # ordering tail. Do not strip it to make the pair parser succeed.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t20/s6315">Section 6315 of title 20, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'subsections (b) and (c) as subsections (c) and (b), respectively, and '
+        'moving subsection (b) to the end;</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="20").instructions[0]
+    assert instr.instruction_status == "unsupported"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
+    assert instr.finding.rule_id != RULE_REDESIGNATE_ORDERING_HELD_OUT
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_95_alphabetical_redesignation_tail_lowers_pairs():
+    # Archive witness: PL 114-95 §1009(2) / 20 U.S.C. §6315. The source-owned
+    # label migration is executable; the explicit alphabetical sibling ordering
+    # remains a typed finding until the core operation waist grows a slot carrier.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 95)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 114-95",
+        enacted="2015-12-10",
+        proof_title="20",
+    )
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s1009/2")
+    )
+    assert instr.instruction_status == "accepted"
+    assert instr.witness_rule_id == RULE_REDESIGNATE_PAIRS
+    assert instr.finding is not None
+    assert instr.finding.rule_id == RULE_REDESIGNATE_ORDERING_HELD_OUT
+    ops = (instr.operation, *instr.extra_operations)
+    assert [str(op.target) for op in ops if op is not None] == [
+        "title:20/section:6315/subsection:b",
+        "title:20/section:6315/subsection:c",
+    ]
+    assert [
+        str(op.destination)
+        for op in ops
+        if op is not None and op.destination is not None
+    ] == [
+        "title:20/section:6315/subsection:c",
+        "title:20/section:6315/subsection:b",
+    ]
 
 
 def test_singular_redesignation_with_bare_as_so_redesignated_lowers():

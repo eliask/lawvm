@@ -994,6 +994,21 @@ dry-run boundary pin both sections: they are claimed (no `missing_source` rows),
 while any remaining text differences stay on the existing oracle-projection
 ledger.
 
+## F51 — alphabetical sibling-order tails keep label migrations typed — RESOLVED
+
+PL 114-95 §1009(2) redesignates subsections `(b)` and `(c)` of 20 U.S.C. §6315
+as `(c)` and `(b)`, respectively, then says to move those redesignated
+subsections so they appear in alphabetical order. The canonical paired-list
+parser now strips only this exact, bounded ordering tail while it lowers the
+two source-owned `RENUMBER` operations. Because the current
+`LegalOperation` waist has no sibling-slot/order carrier, the ordering request
+is preserved as the strict-rejectable
+`us_amend_redesignate_ordering_held_out` finding and provenance tag; it is not
+silently treated as a completed move. A nearby semantic `moving subsection (b)`
+shape remains the existing unrecognized redesignation residual. Synthetic
+positive/negative and archive-backed PL 114-95 tests pin the target and
+destination pairs and the residual accounting.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

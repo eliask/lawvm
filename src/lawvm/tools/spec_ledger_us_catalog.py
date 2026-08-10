@@ -509,6 +509,13 @@ _US_RULE_SPECS: Dict[str, str] = {
         "transferring/striking/amending) is held out as a typed residual so the "
         "unsupported lane does not silently disappear (§1.8)."
     ),
+    "us_amend_redesignate_ordering_held_out": (
+        "A redesignation may append 'moving those/the redesignated <units> so as "
+        "to appear in alphabetical order'. The typed label pairs lower as "
+        "RENUMBER operations, while the sibling-ordering tail remains a named "
+        "strict-rejectable residual because the LegalOperation waist has no "
+        "sibling-slot carrier."
+    ),
     "us_amend_redesignate_table": (
         "A 'redesignating the sections as described in the table' instruction emits "
         "one RENUMBER per (before, after) section-number row extracted from a sibling "
@@ -1743,6 +1750,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_redesignate_multi_kind_pairs": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_ordinal_dropped": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_compound_held_out": US_CONFIDENCE_HEURISTIC,
+    "us_amend_redesignate_ordering_held_out": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_structural_unit": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_structural_unit_ordinal_dropped": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_structural_unit_list": US_CONFIDENCE_HEURISTIC,

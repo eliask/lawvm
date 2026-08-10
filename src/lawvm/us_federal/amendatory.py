@@ -277,6 +277,13 @@ RULE_REDESIGNATE_RANGE_CROSS_KIND = "us_amend_redesignate_range_cross_kind"
 # rest is held out as a typed finding so the held-out portion stays visible
 # (§1.8 — no unsupported lane disappears).
 RULE_REDESIGNATE_COMPOUND_HELD_OUT = "us_amend_redesignate_compound_held_out"
+# A redesignation may append an explicit sibling-ordering directive (for
+# example, ``and moving those redesignated subsections so as to appear in
+# alphabetical order``).  The typed RENUMBER parser owns the label migration,
+# but LegalOperation has no sibling-slot/order carrier, so the ordering tail is
+# held out as a named, strict-rejectable finding instead of being silently
+# discarded. Source witness: PL 114-95 §1009(2).
+RULE_REDESIGNATE_ORDERING_HELD_OUT = "us_amend_redesignate_ordering_held_out"
 # A narrow source-owned compound whose vacated label is immediately reinserted
 # as a new sibling (redesignating subsection (b) as subsection (c) and
 # inserting after subsection (a) the following new subsection (b)).  The
@@ -7833,6 +7840,20 @@ _REDESIGNATE_CONFORMING_MARGINS_PAREN_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.redesignate_conforming_margins_parenthetical",
 )
+# A relabel may carry an explicit sibling-ordering tail rather than a margin
+# directive: ``and moving those redesignated subsections so as to appear in
+# alphabetical order``.  This is only a surface router into the typed
+# redesignation parser; the lowerer emits a finding because the current
+# LegalOperation waist cannot encode a sibling slot/order. Keep the noun and
+# ordering phrase bounded so a semantic ``moving subsection (b)`` clause is not
+# swallowed as presentation cleanup.
+_REDESIGNATE_ORDERING_SUFFIX_RE = compile_classifier_regex(
+    r",?\s+and\s+moving\s+(?:those|the)\s+redesignated\s+"
+    r"(?:subsections?|paragraphs?|subparagraphs?|clauses?|subclauses?|items?)\s+"
+    r"so\s+as\s+to\s+appear\s+in\s+alphabetical\s+order\s*(?:[.;]|$)",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_ordering_suffix",
+)
 
 
 def _strip_indenting_suffix(raw_text: str) -> str:
@@ -7844,13 +7865,19 @@ def _strip_indenting_suffix(raw_text: str) -> str:
       - ``and conforming the margins accordingly`` (including its parenthesized
         ``(and conforming the margins accordingly)`` variant)
       - terminal ``and moving/realigning <named units> N ems ...`` layout tails
+      - the bounded sibling-ordering tail ``and moving those/the redesignated
+        <units> so as to appear in alphabetical order``
 
-    These are formatting directives that change the OLRC rendering, not the
-    statutory labels. Stripping lets the redesignate recognizers match the
-    ``respectively`` tail without the formatting clause interfering with
+    The layout tails change OLRC rendering rather than statutory labels.
+    Stripping them lets the redesignate recognizers match the ``respectively``
+    tail without a presentation clause interfering with
     ``_STRUCTURAL_ACTION_TRAIL``. The moving/realigning recognizer is deliberately
     restricted to a terminal pronoun-led unit group; semantic ``realigning
-    paragraph (2) ... and inserting ...`` clauses remain untouched.
+    paragraph (2) ... and inserting ...`` clauses remain untouched. The
+    alphabetical-order tail is structurally different: it is stripped only to
+    expose the label pairs, and the dispatch preserves it as
+    ``RULE_REDESIGNATE_ORDERING_HELD_OUT`` rather than treating the move as
+    complete.
     """
     t = re.sub(r",?\s+and\s+indenting[^;,]*(?:;|\.|$)", "", raw_text)
     # "and adjusting the margins accordingly" — formatting directive in the same
@@ -7868,6 +7895,12 @@ def _strip_indenting_suffix(raw_text: str) -> str:
     t = _REDESIGNATE_LAYOUT_SUFFIX_LINEAGE_RE.sub("", t)
     t = _REDESIGNATE_LAYOUT_SUFFIX_PAREN_BY_RE.sub("", t)
     t = _REDESIGNATE_LAYOUT_SUFFIX_RE.sub("", t)
+    # The ordering directive is not a margin-only cleanup, but removing its
+    # terminal prose here lets the canonical label parser lower the independently
+    # proved RENUMBER pairs. The dispatch records RULE_REDESIGNATE_ORDERING_HELD_OUT
+    # on every resulting op and emits the source-pathology finding, so the
+    # unsupported sibling-slot mutation remains owned and strict-rejectable.
+    t = _REDESIGNATE_ORDERING_SUFFIX_RE.sub("", t)
     return t
 
 
@@ -12416,6 +12449,9 @@ def _lower_instruction(
         #    The held-out portion becomes RULE_REDESIGNATE_COMPOUND_HELD_OUT
         #    so it doesn't silently disappear (§1.8).
         ordinal_present = _ORDINAL_TIEBREAKER_DETECT_RE.search(raw_text) is not None
+        ordering_suffix_present = (
+            _REDESIGNATE_ORDERING_SUFFIX_RE.search(raw_text) is not None
+        )
         compound_insert = _redesignate_insert_compound(
             raw_text,
             payload_node=payload_node,
@@ -13062,6 +13098,8 @@ def _lower_instruction(
                 extra_prov.append(RULE_REDESIGNATE_ORDINAL_DROPPED)
             if compound_cut:
                 extra_prov.append(RULE_REDESIGNATE_COMPOUND_HELD_OUT)
+            if ordering_suffix_present:
+                extra_prov.append(RULE_REDESIGNATE_ORDERING_HELD_OUT)
             if compound_insert is not None:
                 extra_prov.append(RULE_REDESIGNATE_INSERT_COMPOUND)
             if insert_redesignate_compound is not None:
@@ -13103,6 +13141,15 @@ def _lower_instruction(
                         "the secondary action clause (insert/transferring/striking/"
                         "amending) is held out as a typed residual (§1.8).",
                     )
+                elif ordering_suffix_present:
+                    finding = _finding(
+                        RULE_REDESIGNATE_ORDERING_HELD_OUT,
+                        "redesignation label pairs were lowered, but the source's "
+                        "explicit sibling-ordering tail ('moving those/the "
+                        "redesignated units so as to appear in alphabetical order') "
+                        "has no LegalOperation sibling-slot carrier and is held out "
+                        "as a strict-rejectable residual",
+                    )
                 elif ordinal_present:
                     finding = _finding(
                         RULE_REDESIGNATE_ORDINAL_DROPPED,
@@ -13114,7 +13161,7 @@ def _lower_instruction(
                         "the live-tree pick is non-deterministic from prose alone "
                         "(§1.1).",
                     )
-        elif ordinal_present or compound_cut:
+        elif ordinal_present or compound_cut or ordering_suffix_present:
             # A prefix was stripped but no recognizer matched — the strip did
             # not enable lowering. Preserve the strip-aware diagnostic so the
             # family is identifiable rather than the generic UNRECOGNIZED form.
@@ -13132,6 +13179,13 @@ def _lower_instruction(
                     "redesignation prefixed by an ordinal tiebreaker ('the "
                     "second/third ...') that the recognizers still could not "
                     "match after stripping; held out as a typed residual.",
+                )
+            else:
+                finding = _finding(
+                    RULE_REDESIGNATE_ORDERING_HELD_OUT,
+                    "source carries an explicit sibling-ordering tail, but no "
+                    "typed redesignation pair was proven; the ordering directive "
+                    "remains a strict-rejectable residual",
                 )
     else:
         finding = _finding(
