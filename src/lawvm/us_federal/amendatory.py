@@ -6473,9 +6473,11 @@ def _strip_redesignate_modifiers(raw_text: str) -> str:
     """Strip contextual annotations that interfere with redesignate regex matching.
 
     Strips:
-      1. ``as added by X`` / ``as redesignated by Y`` / ``as so redesignated by Z``
-         parentheticals — provenance annotations naming the source Act that
-         added/redesignated the unit; not redesignation operands. E.g.
+      1. ``as added by X`` / ``as amended by X`` / ``as redesignated by Y`` /
+         ``as so redesignated by Z``
+         parentheticals — provenance annotations naming the source Act or
+         amendment that added/amended/redesignated the unit; not redesignation
+         operands. E.g.
          "redesignating paragraph (8), as added by section 221(a) of BIPA (114
          Stat. 2763A-486), as paragraph (9)".
       2. ``and indenting [the margins] appropriately`` / ``and adjusting the margins
@@ -6497,11 +6499,15 @@ def _strip_redesignate_modifiers(raw_text: str) -> str:
     the destination/destination-as operand regex requires ``) as`` not ``), as``.
     """
     t = _strip_indenting_suffix(raw_text)
-    # Provenance: "as added by X" / "as redesignated by Y" / "as so redesignated
-    # by Z". Consume the trailing comma+whitespace too so the from-label close-
-    # paren directly abuts the following ``as Y`` operand.
+    # Provenance: "as added by X" / "as amended by X" / "as redesignated by Y"
+    # / "as so redesignated by Z". Consume the trailing comma+whitespace too so
+    # the from-label close-paren (or bare section label) directly abuts the
+    # following ``as Y`` operand.  The amendment reference is lineage evidence,
+    # not a second redesignation operand; keeping it in the raw source witness
+    # preserves the clause while allowing the typed destination parser to own the
+    # actual from/to labels.
     t = re.sub(
-        r",\s*as\s+(?:so\s+)?(?:added|redesignated)\s+by[^,;]*,?\s*",
+        r",\s*as\s+(?:so\s+)?(?:added|amended|redesignated)\s+by[^,;]*,?\s*",
         " ",
         t,
     )

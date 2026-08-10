@@ -9346,6 +9346,88 @@ def test_section_level_redesignate_renumber_lowers_single_pair():
     assert op.destination == LegalAddress(path=(("title", "31"), ("section", "312")))
 
 
+def test_section_redesignate_strips_amended_by_lineage_annotation():
+    # PL 108-136 §1073(3) carries the source-section lineage marker between the
+    # old and new labels: ``section 1063a, as amended by paragraph (2), as
+    # section 1064``.  The marker is provenance, not a second operand; the typed
+    # section redesignation parser must preserve the operation and its source
+    # witness while ignoring only that comma-bounded annotation.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s1063a">Section 1063a of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'section <amendingAction type="redesignate">1063a</amendingAction>, as amended '
+        'by paragraph (2), as section '
+        '<amendingAction type="redesignate">1064</amendingAction>; and'
+        "</content></section>"
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instr = report.instructions[0]
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.operation.witness_rule_id == RULE_REDESIGNATE_SECTION
+    assert instr.operation.target == LegalAddress(
+        path=(("title", "10"), ("section", "1063a"))
+    )
+    assert instr.operation.destination == LegalAddress(
+        path=(("title", "10"), ("section", "1064"))
+    )
+
+
+def test_section_redesignate_unknown_modifier_remains_unlowered():
+    # Negative guard: an unrecognised connector is not silently stripped to make
+    # a section renumber succeed.  The existing typed residual remains visible.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s1063a">Section 1063a of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'section <amendingAction type="redesignate">1063a</amendingAction> with '
+        'paragraph (2) as section '
+        '<amendingAction type="redesignate">1064</amendingAction>; and'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl108_136_section_redesignate_with_lineage_annotation_lowers():
+    # Real-corpus witness: PL 108-136 §1073(3) / #instr353.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 108, 136)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 108-136",
+        enacted="2003-11-24",
+        proof_title="10",
+    )
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("#instr353")
+    )
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.operation.witness_rule_id == RULE_REDESIGNATE_SECTION
+    assert instr.operation.target == LegalAddress(
+        path=(("title", "10"), ("section", "1063a"))
+    )
+    assert instr.operation.destination == LegalAddress(
+        path=(("title", "10"), ("section", "1064"))
+    )
+
+
 def test_section_level_redesignate_renumber_strips_usc_citation():
     # 'redesignating section 514 (42 U.S.C. 13264) as section 515' — the
     # parenthetical U.S.C. cite is a provenance annotation, NOT an operand.

@@ -452,19 +452,34 @@ Pinned by `test_source_witnessed_enacted_date_expansion_is_oracle_projection` an
 the real Title 50 §3368 regression
 `test_real_title50_3368_enacted_date_is_oracle_projection`.
 
+## F13 — section redesignation lineage annotation — RESOLVED (lowering)
+
+PL 108-136 §1073(3) says to redesignate section 1063a, **as amended by
+paragraph (2)**, as section 1064. The intervening clause is a source-lineage
+annotation: it identifies the state of the old section, but it is not a second
+redesignation operand. The section-renumber recognizer now strips only this
+comma-bounded `as amended by …` annotation before admitting the typed
+`title:10/section:1063a → title:10/section:1064` `RENUMBER` operation. The raw
+instruction and `OperationSource` remain the evidence witness; an unknown
+connector still emits `us_amendatory_unrecognized_redesignate_shape` rather than
+being normalized by guesswork.
+
+Pinned by the synthetic positive/negative tests and the real
+`PL 108-136#instr353` regression. On the current PL 108-136 lowering, the
+unrecognized-redesignation residual count falls by one while all other residuals
+remain accounted for.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
    remaining gap is multiply-amended sections with a still-un-lowered SIBLING op.
-   PL 116-54 (SBRA) leaves 32 of its conforming-amendment instructions un-lowered
-   (the nested "in section X— (A) by striking … (B) by inserting …" form and several
-   "amend to read" sub-section redesignations). Every oracle-changed section
-   dominated by those un-lowered ops (§103, §347, §364, §101, §1325, the §11xx
-   subchapter-V block) cannot reach a full text agreement until the ops exist. The
-   F6/F7/F8/F9 levers are correct and in place; the next AGREEMENT-yielding work is
-   the punctuation strike_insert + non-quotedText strike forms in `amendatory.py`'s
-   `_classify_action` / strike branch. The dry-run sub-section materialization (F8/F9b)
-   is ready to consume those ops once lowered.
+   The current PL 116-54 (SBRA) scan leaves one typed residual: a clerical
+   table-of-subchapters insertion whose actual §1181–§1194 section block already
+   lowers separately. It must remain outside legal state because LawVM has no
+   editorial table node. Across the corpus, the next agreement-yielding work is
+   still the punctuation `strike_insert` + non-quotedText strike forms in
+   `amendatory.py`'s `_classify_action` / strike branch. The dry-run sub-section
+   materialization (F8/F9b) is ready to consume those ops once lowered.
 1. **Editorial-faithfulness + sub-section levers (F6/F7/F8) — DONE.** F7 prunes
    govinfo marginal sidenotes + page stamps from the materialized payload
    (faithfulness fix); F6 folds curly/straight quote shapes in the comparison
