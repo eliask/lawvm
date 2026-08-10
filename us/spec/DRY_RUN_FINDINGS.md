@@ -1119,6 +1119,23 @@ separately, then emits the existing source-order `RENUMBER` pair (`x→xi`,
 strict-rejectable redesignation residual. Synthetic positive/negative and the
 archive-backed PL 114-10 witness pin the mapping and mutation boundary.
 
+## F60 — nested parenthetical section lineage stays outside the operand list — RESOLVED
+
+PL 114-22 §105(c)(1)(A) / 31 U.S.C. §9703 publishes `redesignating section
+9703 (as added by section 638(b)(1) of the Treasury, Postal Service, and
+General Government Appropriations Act, 1993 (Public Law 102–393; 106 Stat.
+1779)) as section 9705`. The lineage note contains nested parentheses and is
+between the bare source and destination section labels, so the existing
+comma-bounded modifier pass could not expose the typed section pair.
+
+The redesignation normalizer now balances only a parenthetical whose contents
+start with the bounded `as added/amended/redesignated by` lineage family and
+whose close is followed by the explicit `as` destination connector. Nested
+citations are removed as provenance, while unrelated parentheticals remain
+residual. The existing section-level `RENUMBER` waist then emits
+`title:31/section:9703 → title:31/section:9705`. Synthetic positive/negative
+and archive-backed PL 114-22 witnesses pin the scope and mutation boundary.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

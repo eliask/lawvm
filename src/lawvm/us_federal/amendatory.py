@@ -8141,6 +8141,67 @@ def _strip_ordinal_tiebreaker(raw_text: str) -> tuple[str, bool]:
     return stripped, stripped != raw_text
 
 
+def _strip_parenthetical_redesignate_lineage(raw_text: str) -> str:
+    """Remove a balanced ``(as added/amended/redesignated by …)`` qualifier.
+
+    Some OLRC section renumberings put the lineage note immediately after the
+    bare source section label, without the comma-bounded form handled by the
+    ordinary modifier pass.  The note can contain nested citations such as
+    ``section 638(b)(1)`` and a Public-Law parenthetical, so a flat regex would
+    either stop early or widen into the destination clause.  This scanner owns
+    only a parenthetical whose balanced close is followed by the typed ``as``
+    destination connector; all other parentheticals remain untouched.
+    """
+    text = raw_text
+    cursor = 0
+    markers = (
+        "as added by",
+        "as amended by",
+        "as redesignated by",
+        "as so amended by",
+        "as so redesignated by",
+    )
+    while True:
+        folded = text.casefold()
+        open_at = folded.find("(", cursor)
+        if open_at < 0:
+            return text
+        inside = folded[open_at + 1 :].lstrip()
+        if not any(
+            inside.startswith(marker)
+            and len(inside) > len(marker)
+            and inside[len(marker)].isspace()
+            for marker in markers
+        ):
+            cursor = open_at + 1
+            continue
+        depth = 0
+        close_at: int | None = None
+        for index in range(open_at, len(text)):
+            char = text[index]
+            if char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+                if depth == 0:
+                    close_at = index
+                    break
+        if close_at is None:
+            return text
+        connector_at = close_at + 1
+        while connector_at < len(text) and text[connector_at].isspace():
+            connector_at += 1
+        if connector_at < len(text) and text[connector_at] == ",":
+            connector_at += 1
+            while connector_at < len(text) and text[connector_at].isspace():
+                connector_at += 1
+        if not folded[connector_at:].startswith("as "):
+            cursor = open_at + 1
+            continue
+        text = text[:open_at] + " " + text[connector_at:]
+        cursor = open_at + 1
+
+
 def _strip_redesignate_modifiers(raw_text: str) -> str:
     """Strip contextual annotations that interfere with redesignate regex matching.
 
@@ -8170,7 +8231,8 @@ def _strip_redesignate_modifiers(raw_text: str) -> str:
     comma/whitespace so the from-label ``)`` directly abuts the ``as Y`` clause:
     the destination/destination-as operand regex requires ``) as`` not ``), as``.
     """
-    t = _strip_indenting_suffix(raw_text)
+    t = _strip_parenthetical_redesignate_lineage(raw_text)
+    t = _strip_indenting_suffix(t)
     # Provenance: "as added by X" / "as amended by X" / "as redesignated by Y"
     # / "as so redesignated by Z". Consume the trailing comma+whitespace too so
     # the from-label close-paren (or bare section label) directly abuts the

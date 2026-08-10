@@ -14151,6 +14151,46 @@ def test_section_redesignate_strips_amended_by_lineage_annotation():
     )
 
 
+def test_section_redesignate_strips_nested_parenthetical_added_by_lineage():
+    # PL 114-22 §105(c)(1)(A) places a nested Public-Law citation inside an
+    # ``(as added by ...)`` qualifier between the bare source and destination
+    # section labels. The balanced lineage scanner removes only that note.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t31/s9703">Section 9703 of title 31, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'section 9703 (as added by section 638(b)(1) of the Treasury, Postal '
+        'Service, and General Government Appropriations Act, 1993 (Public Law '
+        '102–393; 106 Stat. 1779)) as section 9705; and</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="31").instructions[0]
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.operation.witness_rule_id == RULE_REDESIGNATE_SECTION
+    assert instr.operation.target == LegalAddress(
+        path=(("title", "31"), ("section", "9703"))
+    )
+    assert instr.operation.destination == LegalAddress(
+        path=(("title", "31"), ("section", "9705"))
+    )
+
+
+def test_section_redesignate_unknown_parenthetical_lineage_stays_residual():
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t31/s9703">Section 9703 of title 31, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'section 9703 (as described by section 638(b)(1)) as section 9705; and'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="31").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
+
+
 def test_section_redesignate_unknown_modifier_remains_unlowered():
     # Negative guard: an unrecognised connector is not silently stripped to make
     # a section renumber succeed.  The existing typed residual remains visible.
@@ -14201,6 +14241,42 @@ def test_real_pl108_136_section_redesignate_with_lineage_annotation_lowers():
     )
     assert instr.operation.destination == LegalAddress(
         path=(("title", "10"), ("section", "1064"))
+    )
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_22_nested_parenthetical_section_redesignate_lowers():
+    # Canonical witness: PL 114-22 §105(c)(1)(A), 31 U.S.C. §9703→§9705.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 22)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 114-22",
+        enacted="2015-05-29",
+        proof_title="31",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s105/c/1/A")
+    )
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.operation.witness_rule_id == RULE_REDESIGNATE_SECTION
+    assert instr.operation.target == LegalAddress(
+        path=(("title", "31"), ("section", "9703"))
+    )
+    assert instr.operation.destination == LegalAddress(
+        path=(("title", "31"), ("section", "9705"))
     )
 
 
