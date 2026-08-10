@@ -20,6 +20,7 @@ from lawvm.core.projection_rows import (
     require_mapping_string,
     require_string_key_mapping,
     require_string_sequence,
+    require_string_tuple,
 )
 from lawvm.core.quirks_disposition import (
     QuirksDisposition,
@@ -763,23 +764,11 @@ def _required_string(field_name: str, value: Any) -> str:
 
 
 def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
-    if isinstance(values, str) or not isinstance(values, tuple):
-        raise TypeError(
-            f"{field_name} must be a tuple of strings; "
-            f"rule_id={FRONTEND_PHASE_STRING_SEQUENCE_RULE_ID}"
-        )
-    for index, value in enumerate(values):
-        if not isinstance(value, str):
-            raise TypeError(
-                f"{field_name} must contain strings; invalid index={index}; "
-                f"rule_id={FRONTEND_PHASE_STRING_SEQUENCE_RULE_ID}"
-            )
-        if not value.strip():
-            raise ValueError(
-                f"{field_name}[{index}] must be non-blank; "
-                f"rule_id={FRONTEND_PHASE_STRING_SEQUENCE_RULE_ID}"
-            )
-    return values
+    return require_string_tuple(
+        values,
+        subject=field_name,
+        rule_id=FRONTEND_PHASE_STRING_SEQUENCE_RULE_ID,
+    )
 
 
 def _plain_jsonable(value: Any) -> Any:
