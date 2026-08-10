@@ -18,6 +18,10 @@ from lawvm.core.typed_carrier_protocols import (
 from lawvm.core.projection_rows import require_mapping_string
 
 
+ADJUDICATION_DETAIL_RULE_ID = "adjudication_evidence.typed_detail_mapping"
+_MISSING_DETAIL = object()
+
+
 def text_or_none(value: Any) -> str | None:
     if value is None:
         return None
@@ -105,7 +109,7 @@ def _adjudication_input(
         # runtime guard; the cast is the ty-only narrowing hint.
         mapping_view = _mapping_view(adjudication)
         raw_kind = _mapping_text(mapping_view, "kind")
-        raw_detail = mapping_view.get("detail")
+        raw_detail = mapping_view.get("detail", _MISSING_DETAIL)
         raw_op_id = _mapping_text(mapping_view, "op_id")
         raw_source_statute = _mapping_text(mapping_view, "source_statute")
         raw_message = _mapping_text(mapping_view, "message")
@@ -113,7 +117,7 @@ def _adjudication_input(
         raw_phase = _mapping_text(mapping_view, "phase")
     else:
         raw_kind = getattr(adjudication, "kind", None)
-        raw_detail = getattr(adjudication, "detail", None)
+        raw_detail = getattr(adjudication, "detail", _MISSING_DETAIL)
         raw_op_id = getattr(adjudication, "op_id", None)
         raw_source_statute = getattr(adjudication, "source_statute", None)
         raw_message = getattr(adjudication, "message", None)
@@ -205,9 +209,20 @@ def adjudication_kind_counts(adjudications: Iterable[Any]) -> dict[str, int]:
 
 
 def _mapping_or_empty(value: Any) -> Mapping[str, Any]:
-    if isinstance(value, Mapping):
-        return value
-    return {}
+    if value is _MISSING_DETAIL:
+        return {}
+    if not isinstance(value, Mapping):
+        raise TypeError(
+            "AdjudicationEvidence.detail must be a mapping; "
+            f"rule_id={ADJUDICATION_DETAIL_RULE_ID}"
+        )
+    non_string_keys = tuple(key for key in value if not isinstance(key, str))
+    if non_string_keys:
+        raise TypeError(
+            "AdjudicationEvidence.detail keys must be strings; "
+            f"rule_id={ADJUDICATION_DETAIL_RULE_ID}"
+        )
+    return value
 
 
 def _resolve_disposition(
@@ -275,7 +290,7 @@ def adjudication_record_diagnostic_detail(record: Mapping[str, Any]) -> dict[str
     """
 
     kind = _mapping_text(record, "kind") or "compile_adjudication"
-    detail = _mapping_or_empty(record.get("detail"))
+    detail = _mapping_or_empty(record.get("detail", _MISSING_DETAIL))
     blocking = _require_blocking(record, record.get("blocking"), kind=kind)
     phase = _require_phase(record.get("phase"), kind=kind)
     return _build_diagnostic_detail(

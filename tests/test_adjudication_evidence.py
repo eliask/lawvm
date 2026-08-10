@@ -195,6 +195,29 @@ def test_adjudication_record_diagnostic_detail_preserves_nonblocking_detail() ->
     assert validate_diagnostic_detail(detail) == ()
 
 
+def test_adjudication_mapping_rejects_malformed_detail_envelopes() -> None:
+    base = {
+        "kind": "text_duplication_warning",
+        "blocking": False,
+        "phase": "replay_fold",
+    }
+
+    with pytest.raises(TypeError, match=r"adjudication_evidence\.typed_detail_mapping"):
+        adjudication_record_diagnostic_detail({**base, "detail": None})
+    with pytest.raises(TypeError, match=r"adjudication_evidence\.typed_detail_mapping"):
+        adjudication_record_diagnostic_detail(
+            cast(Any, {**base, "detail": ["not-a-mapping"]})
+        )
+    with pytest.raises(TypeError, match=r"adjudication_evidence\.typed_detail_mapping"):
+        adjudication_record_diagnostic_detail(
+            cast(Any, {**base, "detail": {1: "malformed witness"}})
+        )
+
+    # Missing detail is the explicit optional absence and remains a valid
+    # record with the normal diagnostic defaults.
+    assert adjudication_record_diagnostic_detail(base)["strict_disposition"] == "record"
+
+
 def test_adjudication_record_requires_top_level_blocking() -> None:
     with pytest.raises(TypeError, match="typed bool 'blocking'"):
         adjudication_record_diagnostic_detail(
