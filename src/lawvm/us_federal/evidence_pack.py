@@ -5,7 +5,8 @@ It is a faithful PROJECTION of what the dry-run kernel
 (:func:`lawvm.us_federal.dry_run.build_us_dry_run_from_archive`) already emits for a
 window: each per-section agreement/residual row, plus the boundary-level gaps
 (``missing_source`` oracle-changed-but-not-claimed sections, ``sunset_reversion``
-temporal reclassifications) and the typed refusals, become one shared
+temporal reclassifications, and bounded oracle-editorial note findings) and the
+typed refusals, become one shared
 report-query-compatible evidence row.
 
 The point is auditability: the bench currently reports ``lawvm_wrong`` /
@@ -30,8 +31,9 @@ The exported rows are :class:`lawvm.core.evidence_contracts.CorpusOperationEvide
 (per-section agreements and materialized residuals) and
 :class:`lawvm.core.evidence_contracts.CorpusFindingEvidenceRow` (the boundary
 ``missing_source`` gap, the ``sunset_reversion`` temporal reclassification, ordinary
-lowering findings, same-moment adjudications, and typed refusals — rows that have no
-single materialized op text). Every finding's ``rule_id`` is an existing cataloged
+lowering findings, oracle-editorial note findings, same-moment adjudications, and
+typed refusals — rows that have no single materialized op text). Every finding's
+``rule_id`` is an existing cataloged
 ``us_…`` witness rule;
 this module introduces no new rule ids.
 """
@@ -58,6 +60,7 @@ from lawvm.us_federal.amendatory import USAmendatoryFinding
 from lawvm.us_federal.dry_run import (
     DISPOSITION_MISSING_SOURCE,
     US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID,
+    USDryRunOracleEditorialFinding,
     USDryRunReport,
     USDryRunRefusal,
     USDryRunSectionRow,
@@ -301,6 +304,46 @@ def _lowering_finding(
     )
 
 
+def _oracle_editorial_finding(
+    report: USDryRunReport, finding: USDryRunOracleEditorialFinding
+) -> CorpusFindingEvidenceRow:
+    """Project one bounded oracle-note witness into the evidence pack.
+
+    The section row already carries the comparison disposition, but this typed
+    finding owns the source-side explanation and operation binding. Keep both
+    lanes visible; this adds no section claim and never repairs materialized text
+    to the oracle.
+    """
+    window = _window_dict(report)
+    section_key = finding.section_key
+    finding_key = section_key or finding.rule_id
+    return CorpusFindingEvidenceRow(
+        finding_id=(
+            f"us-dry-run:{window['key']}:{finding_key}:oracle_editorial:"
+            f"{finding.rule_id}"
+        ),
+        frontend_id=_FRONTEND_ID,
+        family=finding.family,
+        rule_id=finding.rule_id,
+        phase=_OWNER_PHASE,
+        message="oracle editorial note explains a probable-intent substitution",
+        source_artifact_id=section_key or window["key"],
+        source_unit_id=section_key or window["key"],
+        blocking=False,
+        strict_disposition=_STRICT_WARN,
+        quirks_disposition=_QUIRKS_RECORD,
+        evidence={
+            "window": window,
+            "section_key": section_key,
+            "operation_ids": list(finding.operation_ids),
+            "note_head": finding.note_head,
+            "note_text": finding.note_text,
+            "rule_id": finding.rule_id,
+            "detail": finding.to_jsonable(),
+        },
+    )
+
+
 def _same_moment_finding(
     report: USDryRunReport, finding: CompileAdjudication
 ) -> CorpusFindingEvidenceRow:
@@ -386,6 +429,8 @@ class USEvidencePackReport:
                 rows.append(_refusal_finding(report, refusal))
             for finding in report.lowering_findings:
                 rows.append(_lowering_finding(report, finding))
+            for finding in report.oracle_editorial_findings:
+                rows.append(_oracle_editorial_finding(report, finding))
             for finding in report.same_moment_findings:
                 rows.append(_same_moment_finding(report, finding))
         return tuple(rows)

@@ -25,6 +25,7 @@ from lawvm.us_federal.dry_run import (
     DISPOSITION_MISSING_SOURCE,
     US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID,
     US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID,
+    USDryRunOracleEditorialFinding,
     USDryRunReport,
     build_us_dry_run,
 )
@@ -221,6 +222,34 @@ def test_ordinary_lowering_finding_is_a_typed_evidence_row() -> None:
     assert row["source_unit_id"] == "i1"
     assert row["evidence"]["target_phrase"] == finding.target_phrase
     assert row["evidence"]["raw_text"] == finding.raw_text
+    assert validate_corpus_finding_evidence_row(row) == ()
+    assert pack.summary()["total_evidence_rows"] == 3
+
+
+def test_oracle_editorial_note_finding_is_a_typed_evidence_row() -> None:
+    """Bounded OLRC note witnesses remain queryable without an oracle repair."""
+    finding = USDryRunOracleEditorialFinding(
+        section_key="99:10",
+        operation_ids=("op-1",),
+        note_head="Probable intent of Congress",
+        note_text="The note says the amendment likely intended a substitution.",
+    )
+    report = replace(_build_report(), oracle_editorial_findings=(finding,))
+    pack = build_single_window_evidence_pack(report)
+
+    rows = [
+        row.to_dict()
+        for row in pack.filtered_evidence_rows(rule_id=finding.rule_id)
+    ]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["family"] == "oracle_editorial_projection"
+    assert row["source_artifact_id"] == "99:10"
+    assert row["source_unit_id"] == "99:10"
+    assert list(row["evidence"]["operation_ids"]) == ["op-1"]
+    assert row["evidence"]["note_head"] == finding.note_head
+    assert row["evidence"]["note_text"] == finding.note_text
+    assert row["evidence"]["detail"]["section_key"] == "99:10"
     assert validate_corpus_finding_evidence_row(row) == ()
     assert pack.summary()["total_evidence_rows"] == 3
 
