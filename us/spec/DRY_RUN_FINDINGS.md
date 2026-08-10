@@ -814,6 +814,16 @@ RENUMBER parser owns the labels while a later semantic connector remains
 untouched. Synthetic, negative, and canonical archive witnesses pin the
 four-member lowering and the no-swallow boundary.
 
+## F37 — bare subchapter redesignations lower at chapter scope — RESOLVED (coverage)
+
+PL 116-283 §8215(c)(1) says “by redesignating subchapter II as subchapter III”
+under Chapter 25 of title 14. The lowering path now recognizes this bare-label
+family and emits a typed chapter-scoped `RENUMBER` from
+`title:14/chapter:25/subchapter:II` to `.../subchapter:III`. A section- or
+title-scoped target does not supply the required parent proof and remains the
+strict-rejectable unrecognized-redesignation residual. Synthetic positive and
+negative witnesses plus the canonical archive witness pin the boundary.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

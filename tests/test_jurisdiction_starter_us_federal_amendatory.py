@@ -98,6 +98,7 @@ from lawvm.us_federal.amendatory import (
     RULE_REDESIGNATE_TABLE,
     RULE_REDESIGNATE_SECTION,
     RULE_REDESIGNATE_CHAPTER,
+    RULE_REDESIGNATE_SUBCHAPTER,
     RULE_REDESIGNATE_SUCH,
     RULE_RECONSTITUTED_TARGET_LABEL,
     RULE_STRIKE_INSERT,
@@ -10431,6 +10432,38 @@ def test_real_pl116_283_subchapter_insert_lowers_to_typed_residual():
     assert instr.finding.rule_id == SUBCHAPTER_INSERT_FINDING_RULE_ID
 
 
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_283_bare_subchapter_redesignation_lowers():
+    # Canonical witness: PL 116-283 §8215(c)(1), which renumbers subchapter II
+    # to III under chapter 25 of title 14. The neighboring §8215(c)(2) fixture
+    # remains a separate, editorial subchapter-insert residual.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 283)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(blob, proof_title="14")
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s8215/c/1")
+    )
+    assert instr.instruction_status == "accepted"
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.witness_rule_id == RULE_REDESIGNATE_SUBCHAPTER
+    assert instr.operation.target == LegalAddress(
+        path=(("title", "14"), ("chapter", "25"), ("subchapter", "II"))
+    )
+    assert instr.operation.destination == LegalAddress(
+        path=(("title", "14"), ("chapter", "25"), ("subchapter", "III"))
+    )
+
+
 def test_real_pl116_283_subpart_insert_lowers_to_typed_residual():
     report = lower_plaw_amendatory(
         _read("PLAW-116publ283-s1841a1B.xml"), proof_title="10"
@@ -12465,6 +12498,53 @@ def test_chapter_level_redesignate_renumber_lowers_single_pair():
     assert op.witness_rule_id == RULE_REDESIGNATE_CHAPTER
     assert op.target == LegalAddress(path=(("title", "10"), ("chapter", "107")))
     assert op.destination == LegalAddress(path=(("title", "10"), ("chapter", "106A")))
+
+
+def test_subchapter_level_redesignate_renumber_lowers_at_chapter_scope():
+    # 'redesignating subchapter II as subchapter III' — the chapter target is
+    # the typed parent proof for the child addresses. Source witness: PL
+    # 116-283 §8215(c)(1).
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t14/c25">Chapter 25 of title 14, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="redesignate">redesignating</amendingAction> subchapter '
+        '<amendingAction type="redesignate">II</amendingAction> as subchapter '
+        '<amendingAction type="redesignate">III</amendingAction>; and'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="14").instructions[0]
+    assert instr.instruction_status == "accepted"
+    assert instr.finding is None
+    assert instr.operation is not None
+    op = instr.operation
+    assert op.witness_rule_id == RULE_REDESIGNATE_SUBCHAPTER
+    assert op.target == LegalAddress(
+        path=(("title", "14"), ("chapter", "25"), ("subchapter", "II"))
+    )
+    assert op.destination == LegalAddress(
+        path=(("title", "14"), ("chapter", "25"), ("subchapter", "III"))
+    )
+
+
+def test_subchapter_redesignate_does_not_append_below_section():
+    # A subchapter label with only a section target has no typed parent proof;
+    # keep the instruction as a strict-rejectable residual instead of inventing
+    # a section/subchapter child path.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t14/s101">Section 101 of title 14, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="redesignate">redesignating</amendingAction> subchapter '
+        '<amendingAction type="redesignate">II</amendingAction> as subchapter '
+        '<amendingAction type="redesignate">III</amendingAction>;'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.instruction_status == "unsupported"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
 
 
 def test_such_subsection_redesignate_uses_target_as_source():

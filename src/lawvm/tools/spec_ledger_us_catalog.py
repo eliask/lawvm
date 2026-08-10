@@ -499,6 +499,10 @@ _US_RULE_SPECS: Dict[str, str] = {
         "A 'redesignating chapter N as chapter M' instruction emits a chapter-level "
         "RENUMBER."
     ),
+    "us_amend_redesignate_subchapter": (
+        "A 'redesignating subchapter N as subchapter M' instruction emits a "
+        "chapter-scoped RENUMBER; a non-chapter target remains unresolved."
+    ),
     "us_amend_redesignate_such": (
         "A 'redesignating such section as section N' instruction emits a RENUMBER "
         "where the source is named by reference ('such') rather than explicit label."
@@ -1644,6 +1648,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_redesignate_range_roman": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_section": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_chapter": US_CONFIDENCE_HEURISTIC,
+    "us_amend_redesignate_subchapter": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_such": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_chapter_analysis_strike": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_section_number_strike": US_CONFIDENCE_HEURISTIC,

@@ -326,6 +326,11 @@ RULE_REDESIGNATE_SUCH = "us_amend_redesignate_such"
 # Source witness: PL 108-375 §1074 "(1) by redesignating chapter 107 as chapter
 # 106A; and". Bare numerals, parent is the title.
 RULE_REDESIGNATE_CHAPTER = "us_amend_redesignate_chapter"
+# 'redesignating subchapter II as subchapter III' — a subchapter-level renumber.
+# The source target must resolve to the containing chapter; a bare subchapter
+# label is not enough authority to append a child below an arbitrary section or
+# title. Source witness: PL 116-283 §8215(c)(1).
+RULE_REDESIGNATE_SUBCHAPTER = "us_amend_redesignate_subchapter"
 RULE_INSERT_NODE_AFTER = "us_amend_insert_node_after_unit"
 # ``inserting at the end of clause (iii) the following new sentence`` is a
 # typed child append. Keep it distinct from the generic add-at-end family so
@@ -6410,6 +6415,17 @@ _REDESIGNATE_CHAPTER_RENUMBER_RE = re.compile(
     + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE,
 )
+# "redesignating subchapter II as subchapter III" — a chapter-scoped
+# subchapter renumber. Labels are bounded alphanumeric tokens (Roman numerals
+# in the source witness, but some USC titles use lettered subchapter labels).
+# The helper below owns the chapter-scope proof before constructing addresses.
+_SUBCHAPTER_LABEL = r"[0-9A-Za-z]{1,20}"
+_REDESIGNATE_SUBCHAPTER_RENUMBER_RE = compile_classifier_regex(
+    rf"redesignating\s+subchapters?\s+(?P<from_label>{_SUBCHAPTER_LABEL})"
+    rf"\s+as\s+subchapters?\s+(?P<to_label>{_SUBCHAPTER_LABEL})",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_subchapter_renumber",
+)
 # "redesignating such subsection as subsection (b)" — the source unit is named
 # by ``such <kind>`` (the just-discussed unit in the preceding clause), so the
 # from-address is the resolved target itself. The destination label may be
@@ -8134,6 +8150,47 @@ def _redesignate_chapter_renumber(
     return (
         LegalAddress(path=(title_path, ("chapter", from_label))),
         LegalAddress(path=(title_path, ("chapter", to_label))),
+    )
+
+
+def _redesignate_subchapter_renumber(
+    raw_text: str, target: LegalAddress
+) -> tuple[LegalAddress, LegalAddress] | None:
+    """Parse ``redesignating subchapter N as subchapter M``.
+
+    Unlike chapter renumbering, the source unit is a child of the resolved
+    chapter. Requiring ``target.leaf_kind() == "chapter"`` is the typed scope
+    proof: it prevents a surface label from being appended beneath a section or
+    title when the source did not identify its containing chapter. Source
+    witness: PL 116-283 §8215(c)(1).
+    """
+    normalized = _strip_redesignate_modifiers(raw_text)
+    m = _REDESIGNATE_SUBCHAPTER_RENUMBER_RE.search(normalized)
+    if m is None or target.leaf_kind() != "chapter":
+        return None
+    # Keep the classifier body safety-simple and own the bounded structural
+    # terminator here. A semantic tail such as ``and inserting ...`` therefore
+    # cannot be admitted merely because its prefix matched the labels.
+    tail = " ".join(normalized[m.end() :].split())
+    if tail not in {
+        "",
+        ".",
+        ",",
+        ";",
+        "and",
+        ". and",
+        ", and",
+        "; and",
+        ",and",
+        ";and",
+        ".and",
+    }:
+        return None
+    if not target.path:
+        return None
+    return (
+        LegalAddress(path=(*target.path, ("subchapter", m.group("from_label")))),
+        LegalAddress(path=(*target.path, ("subchapter", m.group("to_label")))),
     )
 
 
@@ -11779,6 +11836,16 @@ def _lower_instruction(
             if (parent_context_shape or pair is not None or section_pairs is not None)
             else _redesignate_chapter_renumber(redesignate_text, address)
         )
+        subchapter_pair = (
+            None
+            if (
+                parent_context_shape
+                or pair is not None
+                or section_pairs is not None
+                or chapter_pair is not None
+            )
+            else _redesignate_subchapter_renumber(redesignate_text, address)
+        )
         such_pair = (
             None
             if (
@@ -11786,6 +11853,7 @@ def _lower_instruction(
                 or pair is not None
                 or section_pairs is not None
                 or chapter_pair is not None
+                or subchapter_pair is not None
             )
             else _redesignate_such_renumber(redesignate_text, address)
         )
@@ -11796,6 +11864,7 @@ def _lower_instruction(
                 or pair is not None
                 or section_pairs is not None
                 or chapter_pair is not None
+                or subchapter_pair is not None
                 or such_pair is not None
             )
             else _redesignate_range(redesignate_text, address)
@@ -11807,6 +11876,7 @@ def _lower_instruction(
                 or pair is not None
                 or section_pairs is not None
                 or chapter_pair is not None
+                or subchapter_pair is not None
                 or such_pair is not None
                 or range_pairs is not None
             )
@@ -11819,6 +11889,7 @@ def _lower_instruction(
                 or pair is not None
                 or section_pairs is not None
                 or chapter_pair is not None
+                or subchapter_pair is not None
                 or such_pair is not None
                 or range_pairs is not None
                 or pair_list is not None
@@ -11841,6 +11912,7 @@ def _lower_instruction(
                 pair is not None
                 or section_pairs is not None
                 or chapter_pair is not None
+                or subchapter_pair is not None
                 or such_pair is not None
                 or range_pairs is not None
                 or pair_list is not None
@@ -11856,6 +11928,7 @@ def _lower_instruction(
             pair is None
             and section_pairs is None
             and chapter_pair is None
+            and subchapter_pair is None
             and such_pair is None
             and range_pairs is None
             and pair_list is None
@@ -11997,6 +12070,22 @@ def _lower_instruction(
                 else:
                     extra_ops.append(node_op)
             witness_rule_id = RULE_REDESIGNATE_SECTION
+        elif subchapter_pair is not None:
+            # "redesignating subchapter II as subchapter III" — the source
+            # target is the containing chapter, so the child addresses are
+            # constructed only after that chapter-scoped proof succeeds.
+            from_addr, to_addr = subchapter_pair
+            op = LegalOperation(
+                op_id=instruction_id,
+                sequence=sequence,
+                action=StructuralAction.RENUMBER,
+                target=from_addr,
+                destination=to_addr,
+                source=source,
+                witness_rule_id=RULE_REDESIGNATE_SUBCHAPTER,
+                provenance_tags=("us_amendatory", f"target_resolution:{resolution_status}", *_metadata_provenance),
+            )
+            witness_rule_id = RULE_REDESIGNATE_SUBCHAPTER
         elif chapter_pair is not None:
             # "redesignating chapter 107 as chapter 106A" — chapter-level single
             # renumber at title scope.
