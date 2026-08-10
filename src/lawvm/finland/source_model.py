@@ -804,6 +804,10 @@ class AmendmentSourceModel:
     # indexes and compiler projections read this separate body tree.
     payload_tree: etree._Element | None = None
     payload_source_bytes: bytes | None = None
+    # The payload language is explicit evidence at the paired-expression
+    # seam.  It is not inferred from a lane name and is never used to alter
+    # Finnish effect semantics.
+    payload_language: LanguageTag | None = None
     payload_source_digest: DigestWitness | None = None
     payload_pre_correction_digest: DigestWitness | None = None
     _expression_row_anchor_alias_cache: dict[
@@ -832,6 +836,10 @@ class AmendmentSourceModel:
             self.payload_source_digest = content_digest_witness(
                 self.payload_source_bytes
             )
+        if self.payload_tree is not None and self.payload_language is None:
+            raise ValueError("payload_tree requires an explicit payload_language")
+        if self.payload_tree is None and self.payload_language is not None:
+            raise ValueError("payload_language requires a payload_tree")
     _observed_body_inventory: tuple[ObservedBodyUnit, ...] | None = field(
         default=None,
         init=False,
@@ -955,6 +963,7 @@ class AmendmentSourceModel:
         metadata_seed: SourceMetadataSeed | None = None,
         payload_tree: etree._Element | None = None,
         payload_source_bytes: bytes | None = None,
+        payload_language: LanguageTag | None = None,
         payload_pre_correction_bytes: bytes | None = None,
     ) -> "AmendmentSourceModel":
         """Build a source model and bind intrinsic content digests.
@@ -989,6 +998,7 @@ class AmendmentSourceModel:
             metadata_seed=metadata_seed,
             payload_tree=payload_tree,
             payload_source_bytes=payload_source_bytes,
+            payload_language=payload_language,
             payload_pre_correction_digest=payload_pre_correction_digest,
         )
 
@@ -1580,11 +1590,15 @@ class AmendmentSourceModel:
     def _payload_expression_ref(self) -> LegalExpressionRef:
         if not self.source_ref.strip():
             raise ValueError(
-                "FI–SV payload binding requires source_ref to identify the expression"
+                "payload binding requires source_ref to identify the expression"
+            )
+        if self.payload_language is None:
+            raise ValueError(
+                "payload binding requires the explicit payload expression language"
             )
         return LegalExpressionRef(
             work=finland_sid_to_work_ref(self.source_ref),
-            language=LanguageTag(value="sv"),
+            language=self.payload_language,
         )
 
     @staticmethod
@@ -1755,10 +1769,17 @@ class AmendmentSourceModel:
         from lawvm.finland.metadata import get_johtolause_from_tree
 
         payload_johto = get_johtolause_from_tree(self._payload_muutos_tree).strip()
-        parse_result: SwedishSourceReferenceParse = parse_swedish_source_references(
-            payload_johto
-        )
-        references = parse_result.references
+        payload_expression_ref = self._payload_expression_ref()
+        # The coordinate grammar is language-owned.  Swedish has the one
+        # bounded recognizer currently available; another payload language
+        # may still prove an exact same-address inventory unit, but it cannot
+        # silently borrow Swedish source-coordinate semantics.
+        parse_result: SwedishSourceReferenceParse | None = None
+        if payload_expression_ref.language.value == "sv":
+            parse_result = parse_swedish_source_references(payload_johto)
+            references = parse_result.references
+        else:
+            references = ()
         candidates = self._payload_binding_candidates(references)
         requested_body = self.lookup_body_unit(
             key.unit_kind,
@@ -1803,36 +1824,51 @@ class AmendmentSourceModel:
             return binding
 
         if not references:
-            # A Swedish formula may use a construction outside this narrow
+            # A payload formula may use a construction outside its registered
             # binding recognizer.  That does not invalidate an independently
             # exact source coordinate: when the paired payload inventory has a
             # unique unit at the FI target, consume that identity binding and
             # retain the parser residual as proof metadata.  Cross-coordinate
             # aliases still require the recognizer and FI target proof below.
             if requested_body.lookup_status == "unique" and requested_body.unique_unit is not None:
+                proof_refs = ["payload_inventory_exact"]
+                residual = ""
+                if parse_result is not None:
+                    proof_refs.append("sv_source_reference_parser_residual")
+                    residual = f"source_snippet={parse_result.residual_text!r}"
+                else:
+                    proof_refs.append("payload_language_reference_parser_unavailable")
+                    residual = (
+                        "no coordinate recognizer is registered for payload language "
+                        f"{payload_expression_ref.language.value!r}; "
+                        "exact inventory identity remains the only admitted proof"
+                    )
                 binding = make_binding(
                     status=PayloadRealizationBindingStatus.PROVED,
                     relation=PayloadRealizationRelation.IDENTICAL_ADDRESS,
                     source_address=legal_target,
                     source_unit_id=requested_body.unique_unit.unit_id,
                     digest=self._payload_subtree_digest(requested_body.unique_unit.unit_id),
-                    proof_refs=(
-                        "payload_inventory_exact",
-                        "sv_source_reference_parser_residual",
-                    ),
-                    residual=f"source_snippet={parse_result.residual_text!r}",
+                    proof_refs=tuple(proof_refs),
+                    residual=residual,
                 )
             else:
+                residual = (
+                    "Swedish operative formula yielded no typed source coordinate; "
+                    f"source_snippet={parse_result.residual_text!r}"
+                    if parse_result is not None
+                    else (
+                        "payload language has no registered source-coordinate "
+                        "recognizer and exact payload inventory lookup did not resolve"
+                    )
+                )
                 binding = make_binding(
                     status=PayloadRealizationBindingStatus.UNRESOLVED,
                     relation=PayloadRealizationRelation.AMBIGUOUS,
                     source_address=legal_target,
                     source_unit_id="<unresolved-source-unit>",
                     digest=None,
-                    residual=(
-                        "Swedish operative formula yielded no typed source coordinate; "
-                        f"source_snippet={parse_result.residual_text!r}"
-                    ),
+                    residual=residual,
                 )
             self._payload_binding_cache[key] = binding
             return binding

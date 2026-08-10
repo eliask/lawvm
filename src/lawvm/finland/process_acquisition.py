@@ -9,6 +9,7 @@ from typing import Callable, Sequence
 import lxml.etree as etree
 
 from lawvm.core.compile_result import StrictProfile
+from lawvm.core.expression_account import LanguageTag
 from lawvm.core.phase_result import Finding
 from lawvm.core.promotion_chain_carriers.hashing import content_address
 from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
@@ -425,6 +426,11 @@ class ProcessAcquisitionContext:
             metadata_seed=self.selection_metadata,
             payload_tree=payload_tree,
             payload_source_bytes=payload_source_bytes,
+            payload_language=LanguageTag(
+                value=self.expression_source_pair.payload_language.value
+            )
+            if self.expression_source_pair is not None
+            else None,
             payload_pre_correction_bytes=payload_pre_correction_bytes,
         )
         source_witness_projection = project_fi_source_witness(

@@ -9,7 +9,7 @@ from farchive import Farchive
 from lxml import etree
 import pytest
 
-from lawvm.core.expression_account import LegalExpressionRef
+from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.observation_registry import get_finding_spec
 from lawvm.finland.expression_lane import (
@@ -103,6 +103,36 @@ def test_finlex_source_coordinate_lexer_is_language_neutral() -> None:
     assert tokens[1].end == 8
 
 
+def test_payload_binding_uses_open_payload_language_for_exact_inventory_identity() -> None:
+    """Shared FI structure must not force a non-Swedish payload into SV."""
+
+    fi = """
+    <akomaNtoso><act><preamble><p>muutetaan 1 § seuraavasti:</p></preamble>
+      <body><section><num>1 §</num><content><p>finsk</p></content></section></body>
+    </act></akomaNtoso>
+    """.encode("utf-8")
+    payload = """
+    <akomaNtoso><act><preamble><formula name="enactingClause"><p>amend section 1 as follows:</p></formula></preamble><body>
+      <section><num>1 §</num><content><p>payload</p></content></section>
+    </body></act></akomaNtoso>
+    """.encode("utf-8")
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi),
+        source_ref="2099/1",
+        source_bytes=fi,
+        payload_tree=etree.fromstring(payload),
+        payload_source_bytes=payload,
+        payload_language=LanguageTag(value="en"),
+    )
+
+    binding = model.payload_realization_binding("section", "1")
+
+    assert binding.binding_status is PayloadRealizationBindingStatus.PROVED
+    assert binding.payload_expression_ref.expression.language.value == "en"
+    assert "payload_language_reference_parser_unavailable" in binding.proof_refs
+    assert binding.replay_authorized is False
+
+
 def test_swedish_source_reference_parser_expands_ranges_and_coordinate_lists() -> None:
     parsed = parse_swedish_source_references(
         "ändras 1–7 § samt fogas nya kapitelrubriker före 1, 3 och 6 §"
@@ -156,6 +186,7 @@ def test_fi_target_and_sv_payload_coordinate_are_separate_typed_carriers() -> No
         source_bytes=fi,
         payload_tree=lane.normalized_payload_tree(sv),
         payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
     )
 
     binding = model.payload_realization_binding("section", "3")
@@ -204,6 +235,7 @@ def test_partial_sv_johtolause_uses_exact_fi_target_body_inventory() -> None:
         source_bytes=fi,
         payload_tree=lane.normalized_payload_tree(sv),
         payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
     )
 
     binding = model.payload_realization_binding("section", "46")
@@ -257,6 +289,7 @@ def test_chapter_scoped_payload_reconciles_unscoped_fi_clause_leaf() -> None:
         source_bytes=fi,
         payload_tree=lane.normalized_payload_tree(sv),
         payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
     )
 
     binding = model.payload_realization_binding(
@@ -297,6 +330,7 @@ def test_chapter_scoped_payload_does_not_cross_reconcile_explicit_fi_scope() -> 
         source_bytes=fi,
         payload_tree=lane.normalized_payload_tree(sv),
         payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
     )
 
     binding = model.payload_realization_binding(
@@ -333,6 +367,7 @@ def test_payload_binding_rejects_two_distinct_swedish_source_units() -> None:
         source_bytes=fi,
         payload_tree=lane.normalized_payload_tree(sv),
         payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
     )
 
     binding = model.payload_realization_binding("section", "3")
@@ -364,6 +399,7 @@ def test_payload_binding_rejects_mismatched_fi_clause_target() -> None:
         source_bytes=fi,
         payload_tree=lane.normalized_payload_tree(sv),
         payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
     )
 
     binding = model.payload_realization_binding("section", "3")
@@ -386,6 +422,7 @@ def test_payload_binding_conflicting_chapter_carrier_is_typed_not_a_crash() -> N
         source_bytes=fi,
         payload_tree=lane.normalized_payload_tree(sv),
         payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
     )
 
     binding = model.payload_realization_binding(
@@ -417,6 +454,7 @@ def test_real_1971_525_binds_fi_section_three_to_sv_section_eight() -> None:
             source_bytes=fi,
             payload_tree=lane.normalized_payload_tree(sv),
             payload_source_bytes=sv,
+            payload_language=LanguageTag(value="sv"),
         )
         binding = model.payload_realization_binding("section", "3")
         assert binding.binding_status is PayloadRealizationBindingStatus.PROVED
@@ -447,6 +485,7 @@ def test_real_2018_936_binds_swedish_range_payloads_to_all_fi_sections() -> None
             source_bytes=pair.operation_bytes,
             payload_tree=lane.normalized_payload_tree(pair.payload_bytes),
             payload_source_bytes=pair.payload_bytes,
+            payload_language=LanguageTag(value="sv"),
         )
 
         bindings = tuple(
@@ -490,6 +529,7 @@ def test_real_2014_502_reconciles_historical_chapter_wrappers() -> None:
             source_bytes=pair.operation_bytes,
             payload_tree=lane.normalized_payload_tree(pair.payload_bytes),
             payload_source_bytes=pair.payload_bytes,
+            payload_language=LanguageTag(value="sv"),
         )
         bindings = tuple(
             model.payload_realization_binding("section", label, target_chapter="5")
@@ -727,6 +767,7 @@ def test_source_model_reuses_fi_structure_with_sv_payload_body() -> None:
         source_bytes=fi,
         payload_tree=lane.normalized_payload_tree(sv),
         payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
     )
 
     assert "FI johtolause" in model.preamble_text()
@@ -762,6 +803,7 @@ def test_source_model_pairs_translated_table_rows_by_unique_shared_tail() -> Non
         source_bytes=fi,
         payload_tree=lane.normalized_payload_tree(sv),
         payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
     )
 
     aliases = model.lookup_expression_row_anchor_aliases("section", "1")
