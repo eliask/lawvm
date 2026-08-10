@@ -5173,10 +5173,9 @@ def _parse_structural_end_tail_strike_insert(
 
 # "redesignating paragraphs (3) through (7) as paragraphs (4) through (8)" — a
 # contiguous range relabel. The two endpoints define the shift; each member is
-# relabelled by the same offset (the USC labels in a numeric range are
-# consecutive). Only the digit-numbered (paragraph) range is materializable as a
-# pure relabel without knowing the alphabet sequence, so we keep both endpoints
-# and let the dry-run relabel the members it can enumerate.
+# relabelled by the same offset. The lowerer enumerates only bounded, source-
+# witnessed label families (numeric, single-letter alpha, and canonical Roman),
+# preserving a residual for other forms rather than guessing a sequence.
 _REDESIGNATE_RANGE_RE = re.compile(
     rf"redesignating\s+(?P<from_kind>{_KIND_WORDS})s?\s+"
     r"\((?P<from_lo>[0-9A-Za-z]+)\)\s+through\s+\((?P<from_hi>[0-9A-Za-z]+)\)\s+as\s+"
@@ -6148,11 +6147,14 @@ def _redesignate_range(raw_text: str, target: LegalAddress) -> tuple[tuple[Legal
       - cross-kind single-letter alpha → digit (e.g. subparagraphs ``(A) through
         (F)`` → paragraphs ``(1) through (6)``; the alphabet position maps back
         to its 1-based digit). Source witness: PL 116-283 §1806(b)(2)(C).
+      - cross-kind digit → canonical Roman (e.g. paragraphs ``(1) through
+        (4)`` → clauses ``(i) through (iv)``); the destination's bounded Roman
+        sequence supplies the source-order mapping. Source witness:
+        PL 116-260 §9001(B).
 
-    Multi-char roman-numeral ranges (``(i) through (iv)``) and other non-
-    contiguous or non-single-letter forms are left as ``None`` so a more
-    specific finding can be emitted rather than guessed — the handler cannot
-    enumerate roman numerals from arithmetic alone.
+    Non-canonical or out-of-range Roman labels, mismatched spans, and other
+    non-contiguous forms are left as ``None`` so a more specific finding can be
+    emitted rather than guessed.
 
     The USC segment kind is taken from the prose verb (``subsections``,
     ``paragraphs``, etc.) — the enacted text is authoritative, so a
@@ -6247,6 +6249,35 @@ def _redesignate_range(raw_text: str, target: LegalAddress) -> tuple[tuple[Legal
                     LegalAddress(
                         path=(*target.path, (to_kind, str(to_label_int)))
                     ),
+                )
+            )
+        return tuple(pairs)
+
+    # Cross-kind digit → canonical Roman range: e.g. paragraphs (1) through (4)
+    # as clauses (i) through (iv). The destination endpoints provide a bounded,
+    # source-owned Roman sequence; no arithmetic is inferred from an unbounded
+    # Roman token. Source witness: PL 116-260 §9001(B).
+    to_lo_roman = _roman_to_int(to_lo)
+    to_hi_roman = _roman_to_int(to_hi)
+    if (
+        lo.isdigit()
+        and hi.isdigit()
+        and to_kind in {"clause", "subclause"}
+        and to_lo_roman is not None
+        and to_hi_roman is not None
+    ):
+        span = int(hi) - int(lo)
+        if span < 0 or (to_hi_roman - to_lo_roman) != span:
+            return None
+        for n in range(int(hi), int(lo) - 1, -1):
+            destination_value = to_lo_roman + (n - int(lo))
+            to_label = _int_to_roman(destination_value, upper=to_lo.isupper())
+            if to_label is None:
+                return None
+            pairs.append(
+                (
+                    LegalAddress(path=(*target.path, (from_kind, str(n)))),
+                    LegalAddress(path=(*target.path, (to_kind, to_label))),
                 )
             )
         return tuple(pairs)

@@ -519,6 +519,23 @@ Pinned by the synthetic positive/negative descriptor tests and the real
 `PL 116-260` regression. The source lineage remains in the instruction witness;
 only the typed source label and destination authorize the migration.
 
+## F17 — numeric-to-Roman redesignation range — RESOLVED (lowering)
+
+PL 116-260 §9001(B) redesignates paragraphs `(1)` through `(4)` of 42 U.S.C.
+§16391(c) as clauses `(i)` through `(iv)`, respectively, followed by the
+formatting tail `and indenting appropriately`. The bounded Roman enumerator
+already owned Roman-source ranges, but the cross-kind numeric-source path did
+not admit a canonical Roman destination and emitted
+`us_amendatory_unrecognized_redesignate_shape`. Lowering now proves both Roman
+endpoints are canonical and bounded, checks the source/destination spans match,
+and emits high-end-first typed `RENUMBER` operations tagged as a cross-kind
+range. Non-canonical, mismatched, or non-clause Roman destinations remain
+residuals.
+
+Pinned by synthetic positive/negative tests and the archive-gated PL 116-260
+regression. The formatting directive remains in the source witness and does
+not become a legal-state operation.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

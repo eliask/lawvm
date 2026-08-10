@@ -6474,6 +6474,62 @@ def test_real_pl116_260_singular_operand_descriptor_redesignation_lowers():
     assert RULE_REDESIGNATE_OPERAND_DESCRIPTOR in instr.operation.provenance_tags
 
 
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_260_digit_to_roman_redesignation_range_lowers():
+    # Real residual witness: PL 116-260 §9001(B) maps paragraphs (1)-(4) of
+    # 42 U.S.C. §16391(c) to clauses (i)-(iv), with a trailing formatting tail.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 260)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-260",
+        enacted="2020-12-27",
+        proof_title="42",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if str(item.target_address) == "title:42/section:16391/subsection:c"
+        and item.action == "redesignate"
+    )
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.witness_rule_id == RULE_REDESIGNATE_RANGE_CROSS_KIND
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 4
+    assert [
+        (str(op.target), str(op.destination))
+        for op in ops
+    ] == [
+        (
+            "title:42/section:16391/subsection:c/paragraph:4",
+            "title:42/section:16391/subsection:c/clause:iv",
+        ),
+        (
+            "title:42/section:16391/subsection:c/paragraph:3",
+            "title:42/section:16391/subsection:c/clause:iii",
+        ),
+        (
+            "title:42/section:16391/subsection:c/paragraph:2",
+            "title:42/section:16391/subsection:c/clause:ii",
+        ),
+        (
+            "title:42/section:16391/subsection:c/paragraph:1",
+            "title:42/section:16391/subsection:c/clause:i",
+        ),
+    ]
+    assert all(op.witness_rule_id == RULE_REDESIGNATE_RANGE_CROSS_KIND for op in ops)
+
+
 def test_real_pl116_283_excerpt_lowers_singular_redesignation_with_lineage_marker():
     # Exact USLM excerpt from PL 116-283 §1716(a)(1)(D).  The surrounding
     # paragraph was already redesignated by §1716(a)(1)(A); this later
@@ -9555,6 +9611,63 @@ def test_roman_numeral_range_lowers_cross_kind_to_alpha():
     ]
     for op in ops:
         assert op.witness_rule_id == RULE_REDESIGNATE_RANGE_ROMAN
+
+
+def test_digit_to_roman_redesignate_range_lowers_cross_kind():
+    # Real-corpus shape: PL 116-260 §9001(B) redesignates paragraphs (1)-(4)
+    # as clauses (i)-(iv), respectively, and carries a formatting tail. The
+    # destination kind and bounded Roman endpoints provide the exact mapping;
+    # the formatting directive remains source witness, not legal state.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t42/s16391/c">Section 16391(c) of title 42, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'paragraphs (1) through (4) as clauses (i) through (iv), respectively, and '
+        'indenting appropriately; and</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.witness_rule_id == RULE_REDESIGNATE_RANGE_CROSS_KIND
+    ops = (instr.operation, *instr.extra_operations)
+    assert [
+        (str(op.target), str(op.destination))
+        for op in ops
+    ] == [
+        (
+            "title:42/section:16391/subsection:c/paragraph:4",
+            "title:42/section:16391/subsection:c/clause:iv",
+        ),
+        (
+            "title:42/section:16391/subsection:c/paragraph:3",
+            "title:42/section:16391/subsection:c/clause:iii",
+        ),
+        (
+            "title:42/section:16391/subsection:c/paragraph:2",
+            "title:42/section:16391/subsection:c/clause:ii",
+        ),
+        (
+            "title:42/section:16391/subsection:c/paragraph:1",
+            "title:42/section:16391/subsection:c/clause:i",
+        ),
+    ]
+    assert all(op.witness_rule_id == RULE_REDESIGNATE_RANGE_CROSS_KIND for op in ops)
+
+
+def test_digit_to_roman_redesignate_range_refuses_mismatched_span():
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t42/s16391/c">Section 16391(c) of title 42, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'paragraphs (1) through (4) as clauses (i) through (v), respectively.'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
 
 
 def test_section_level_redesignate_renumber_lowers_single_pair():
