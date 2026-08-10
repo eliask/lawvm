@@ -77,6 +77,9 @@ class BuildConsumptionError(RuntimeError):
     """Invalid build-consumption graph state.  Raised, never a silent miss."""
 
 
+BUILD_RECORD_JSON_SHAPE_RULE_ID = "core.build_consumption.build_record_json.shape"
+
+
 # ---------------------------------------------------------------------------
 # BuildRef — typed build identity
 # ---------------------------------------------------------------------------
@@ -145,6 +148,54 @@ class BuildRecord:
     consumed_subject_count: int
     consumed_subject_root: str
 
+    def __post_init__(self) -> None:
+        _record_nonempty_string("build_id", self.build_id)
+        build_kind = _record_nonempty_string("build_kind", self.build_kind)
+        if build_kind not in _BUILD_KINDS:
+            raise BuildConsumptionError(
+                f"BuildRecord.build_kind must be one of {sorted(_BUILD_KINDS)!r}; "
+                f"got {self.build_kind!r} (rule={BUILD_RECORD_JSON_SHAPE_RULE_ID})"
+            )
+        _record_nonempty_string("schema", self.schema)
+        if not isinstance(self.artifact_ref, ArtifactRef):
+            raise BuildConsumptionError(
+                "BuildRecord.artifact_ref must be an ArtifactRef "
+                f"(rule={BUILD_RECORD_JSON_SHAPE_RULE_ID})"
+            )
+        if type(self.consumption_instrumented) is not bool:
+            raise BuildConsumptionError(
+                "BuildRecord.consumption_instrumented must be an exact bool "
+                f"(rule={BUILD_RECORD_JSON_SHAPE_RULE_ID})"
+            )
+        if type(self.consumed_subject_count) is not int or self.consumed_subject_count < 0:
+            raise BuildConsumptionError(
+                "BuildRecord.consumed_subject_count must be an exact non-negative int "
+                f"(rule={BUILD_RECORD_JSON_SHAPE_RULE_ID})"
+            )
+        root = _record_nonempty_string("consumed_subject_root", self.consumed_subject_root)
+        if not root.startswith("sha256:"):
+            raise BuildConsumptionError(
+                "BuildRecord.consumed_subject_root must use the 'sha256:' prefix "
+                f"(rule={BUILD_RECORD_JSON_SHAPE_RULE_ID})"
+            )
+        expected_build_id = (
+            f"{self.build_kind}:{self.schema}:{self.artifact_ref.content_hash}"
+        )
+        if self.build_id != expected_build_id:
+            raise BuildConsumptionError(
+                "BuildRecord.build_id does not match its build kind, schema, and "
+                f"artifact content hash (rule={BUILD_RECORD_JSON_SHAPE_RULE_ID})"
+            )
+
+
+def _record_nonempty_string(field_name: str, value: object) -> str:
+    if type(value) is not str or not value:
+        raise BuildConsumptionError(
+            f"BuildRecord.{field_name} must be an exact non-empty string "
+            f"(rule={BUILD_RECORD_JSON_SHAPE_RULE_ID})"
+        )
+    return value
+
 
 def consumed_subject_root(subject_ids: Sequence[str]) -> str:
     """Deterministic root over the consumed-subject id set (sorted, deduped)."""
@@ -169,19 +220,50 @@ def build_record_to_dict(record: BuildRecord) -> dict[str, Any]:
 
 
 def build_record_from_dict(d: Mapping[str, Any]) -> BuildRecord:
-    ref_d = d["artifact_ref"]
+    if not isinstance(d, Mapping):
+        raise BuildConsumptionError(
+            "BuildRecord JSON must be a mapping "
+            f"(rule={BUILD_RECORD_JSON_SHAPE_RULE_ID})"
+        )
+    try:
+        ref_d = d["artifact_ref"]
+        build_id = d["build_id"]
+        build_kind = d["build_kind"]
+        schema = d["schema"]
+        consumption_instrumented = d["consumption_instrumented"]
+        consumed_subject_count = d["consumed_subject_count"]
+        consumed_subject_root = d["consumed_subject_root"]
+    except KeyError as exc:
+        raise BuildConsumptionError(
+            f"BuildRecord JSON is missing required field {exc.args[0]!r} "
+            f"(rule={BUILD_RECORD_JSON_SHAPE_RULE_ID})"
+        ) from exc
+    if not isinstance(ref_d, Mapping):
+        raise BuildConsumptionError(
+            "BuildRecord.artifact_ref JSON must be a mapping "
+            f"(rule={BUILD_RECORD_JSON_SHAPE_RULE_ID})"
+        )
+    try:
+        artifact_type = ref_d["artifact_type"]
+        artifact_id = ref_d["artifact_id"]
+        artifact_content_hash = ref_d["content_hash"]
+    except KeyError as exc:
+        raise BuildConsumptionError(
+            f"BuildRecord.artifact_ref JSON is missing required field {exc.args[0]!r} "
+            f"(rule={BUILD_RECORD_JSON_SHAPE_RULE_ID})"
+        ) from exc
     return BuildRecord(
-        build_id=d["build_id"],
-        build_kind=d["build_kind"],
-        schema=d["schema"],
+        build_id=build_id,
+        build_kind=build_kind,
+        schema=schema,
         artifact_ref=ArtifactRef(
-            artifact_type=ref_d["artifact_type"],
-            artifact_id=ref_d["artifact_id"],
-            content_hash=ref_d["content_hash"],
+            artifact_type=artifact_type,
+            artifact_id=artifact_id,
+            content_hash=artifact_content_hash,
         ),
-        consumption_instrumented=bool(d["consumption_instrumented"]),
-        consumed_subject_count=int(d["consumed_subject_count"]),
-        consumed_subject_root=d["consumed_subject_root"],
+        consumption_instrumented=consumption_instrumented,
+        consumed_subject_count=consumed_subject_count,
+        consumed_subject_root=consumed_subject_root,
     )
 
 

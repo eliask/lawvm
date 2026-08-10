@@ -30,7 +30,9 @@ from lawvm.core.build_consumption import (
     BuildRecord,
     build_consumption_status,
     build_node_for_record,
+    build_record_from_dict,
     build_record_content_hash,
+    build_record_to_dict,
     consumed_subject_root,
     consumption_edge,
     persist_taintable_build_artifact,
@@ -194,6 +196,56 @@ def test_build_ref_mint_rejects_unprefixed_hash_and_bad_kind() -> None:
     with pytest.raises(BuildConsumptionError):
         BuildRef.mint(build_kind=bad_kind, schema="s",
                       content_hash=ref.content_hash, artifact_ref=ref)
+
+
+def test_build_record_deserializer_rejects_scalar_accounting_fields() -> None:
+    artifact = _artifact_ref("record-shape")
+    ref = BuildRef.mint(
+        build_kind="export",
+        schema="lawvm.test_export.v0",
+        content_hash=artifact.content_hash,
+        artifact_ref=artifact,
+    )
+    record = BuildRecord(
+        build_id=ref.build_id,
+        build_kind=ref.build_kind,
+        schema=ref.schema,
+        artifact_ref=ref.artifact_ref,
+        consumption_instrumented=False,
+        consumed_subject_count=0,
+        consumed_subject_root=consumed_subject_root(()),
+    )
+    encoded = build_record_to_dict(record)
+
+    bad_instrumented = dict(encoded, consumption_instrumented="false")
+    with pytest.raises(BuildConsumptionError, match="consumption_instrumented"):
+        build_record_from_dict(bad_instrumented)
+
+    bad_count = dict(encoded, consumed_subject_count="0")
+    with pytest.raises(BuildConsumptionError, match="consumed_subject_count"):
+        build_record_from_dict(bad_count)
+
+
+def test_build_record_deserializer_rejects_scalar_artifact_ref() -> None:
+    artifact = _artifact_ref("record-ref-shape")
+    ref = BuildRef.mint(
+        build_kind="export",
+        schema="lawvm.test_export.v0",
+        content_hash=artifact.content_hash,
+        artifact_ref=artifact,
+    )
+    record = BuildRecord(
+        build_id=ref.build_id,
+        build_kind=ref.build_kind,
+        schema=ref.schema,
+        artifact_ref=ref.artifact_ref,
+        consumption_instrumented=False,
+        consumed_subject_count=0,
+        consumed_subject_root=consumed_subject_root(()),
+    )
+    encoded = build_record_to_dict(record)
+    with pytest.raises(BuildConsumptionError, match="artifact_ref"):
+        build_record_from_dict(dict(encoded, artifact_ref="not-a-mapping"))
 
 
 def test_consumption_edge_refuses_build_id_mismatch() -> None:

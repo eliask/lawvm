@@ -197,25 +197,43 @@ def deserialize_defacsimile_ledger(data: bytes) -> "DeFacsimileLedger":
         DeFacsimileClaim,
         DeFacsimileLedger,
         DeFacsimileOp,
+        _json_int_sequence,
+        _json_mapping,
+        _json_sequence,
+        _json_string_sequence,
     )
     from lawvm.ingest.simulacrum import SpanRef
 
     payload = json.loads(data.decode("utf-8"))
 
     def _ref(d: Dict[str, Any]) -> SpanRef:
-        return SpanRef(page_num=int(d["page_num"]), node_path=tuple(d["node_path"]))
+        return SpanRef(
+            page_num=d["page_num"],
+            node_path=_json_int_sequence(d, "node_path", required=True),
+        )
 
     claims = tuple(
         DeFacsimileClaim(
             op=DeFacsimileOp(c["op"]),
-            targets=tuple(_ref(t) for t in c["targets"]),
+            targets=tuple(
+                _ref(_json_mapping(t, field_name="claims[].targets[]"))
+                for t in _json_sequence(c, "targets", required=True)
+            ),
             tier=AssuranceTier(c["tier"]),
-            corroborating_producers=tuple(c["corroborating_producers"]),
-            absorbed=tuple(_ref(a) for a in c.get("absorbed", ())),
+            corroborating_producers=_json_string_sequence(
+                c, "corroborating_producers", required=True
+            ),
+            absorbed=tuple(
+                _ref(_json_mapping(a, field_name="claims[].absorbed[]"))
+                for a in _json_sequence(c, "absorbed")
+            ),
             method=c.get("method", "model_adjudicated"),
             rationale=c.get("rationale", ""),
         )
-        for c in payload.get("claims", ())
+        for c in (
+            _json_mapping(item, field_name="claims[]")
+            for item in _json_sequence(payload, "claims")
+        )
     )
     return DeFacsimileLedger(claims=claims)
 

@@ -7,8 +7,11 @@ no network.
 """
 from __future__ import annotations
 
+import json
 import tempfile
 from pathlib import Path
+
+import pytest
 
 from lawvm.core.source_document.ir import AssuranceTier
 from lawvm.ingest.defacsimile import (
@@ -58,6 +61,17 @@ def test_ledger_serialize_roundtrip_byte_stable() -> None:
     assert back.claims[0].op is DeFacsimileOp.DROP_FURNITURE
     assert back.claims[1].absorbed == (SpanRef(2, (0, 0)),)
     assert back.claims[1].tier is AssuranceTier.MULTI_WITNESS_ADJUDICATED
+
+
+def test_ledger_deserializer_rejects_scalar_producer_sequence() -> None:
+    payload = json.loads(serialize_defacsimile_ledger(_ledger()).decode("utf-8"))
+    payload["claims"][0]["corroborating_producers"] = "producer"
+
+    with pytest.raises(
+        TypeError,
+        match=r"ingest\.defacsimile_json\.sequence_shape",
+    ):
+        deserialize_defacsimile_ledger(json.dumps(payload).encode("utf-8"))
 
 
 def test_put_get_ledger_roundtrip_via_store() -> None:
