@@ -7,6 +7,7 @@ import pytest
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, ProvisionTimeline
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.timeline import materialize_pit_ex
 from lawvm.core.timeline_results import (
     MaterializationLineageDecision,
     MaterializationLineagePlan,
@@ -32,6 +33,33 @@ def _statute() -> IRStatute:
 def test_timeline_issue_rejects_unknown_kind() -> None:
     with pytest.raises(ValueError, match="kind"):
         TimelineIssue(kind=cast(Any, "python_order_won"), message="unowned selection")
+
+
+def test_timeline_issue_normalizes_witness_iterables() -> None:
+    issue = TimelineIssue(
+        kind="missing_replace_target",
+        message="target missing",
+        witness_event_ids=cast(Any, ["evt-2", "evt-1"]),
+        witness_source_statutes=cast(Any, ["2024/2", "2024/1", "2024/1"]),
+        witness_execution_dates=cast(Any, ["2024-02-01", "2024-01-01", "2024-01-01"]),
+    )
+
+    assert issue.witness_event_ids == ("evt-1", "evt-2")
+    assert issue.witness_source_statutes == ("2024/1", "2024/2")
+    assert issue.witness_execution_dates == ("2024-01-01", "2024-02-01")
+
+
+@pytest.mark.parametrize(
+    "field_name",
+    ("witness_event_ids", "witness_source_statutes", "witness_execution_dates"),
+)
+def test_timeline_issue_rejects_scalar_witness_strings(field_name: str) -> None:
+    with pytest.raises(TypeError, match="iterable of strings"):
+        TimelineIssue(
+            kind="missing_replace_target",
+            message="target missing",
+            **cast(Any, {field_name: "evt-1"}),
+        )
 
 
 def test_materialization_coverage_normalizes_required_dimensions() -> None:
@@ -72,6 +100,23 @@ def test_materialization_result_rejects_materialized_with_blocking_issue() -> No
 def test_materialization_result_rejects_missing_scope_without_dimensions() -> None:
     with pytest.raises(ValueError, match="required_dimensions"):
         MaterializationResult(materialization_status="degraded_missing_scope", statute=_statute())
+
+
+@pytest.mark.parametrize(
+    ("as_of", "query_type", "match"),
+    [
+        ("not-a-date", "governing", "as_of must be an exact YYYY-MM-DD date"),
+        ("2024-01-01", "unknown", "query_type must be one of"),
+    ],
+)
+def test_empty_materialization_validates_query_boundary(
+    as_of: str,
+    query_type: str,
+    match: str,
+) -> None:
+    """An empty timeline still emits a governed PIT certificate."""
+    with pytest.raises(ValueError, match=match):
+        materialize_pit_ex({}, as_of, query_type=cast(Any, query_type))
 
 
 def test_materialization_result_rejects_certificate_count_drift() -> None:

@@ -101,10 +101,13 @@ def _explicit_chunk_scope_confidence_for_target(
 def _sub_ref_lowers_to_clause_node(sub_ref: SurfaceSubRef) -> bool:
     """Return false for named sub-provisions without a concrete address carrier."""
     return not (
-        sub_ref.special
-        and sub_ref.facet is None
-        and not sub_ref.momentti
-        and not sub_ref.item
+        sub_ref.dotted_coordinate is not None
+        or (
+            sub_ref.special
+            and sub_ref.facet is None
+            and not sub_ref.momentti
+            and not sub_ref.item
+        )
     )
 
 

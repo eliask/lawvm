@@ -42,6 +42,7 @@ from lawvm.finland.source_language import (
     TargetVersionLanguage,
 )
 from lawvm.finland.source_verb import SourceVerb
+from lawvm.finland.johtolause.dotted_coordinate import DottedProvisionCoordinate
 
 
 # ---------------------------------------------------------------------------
@@ -234,6 +235,10 @@ class SurfaceSubRef:
     subitem: str = ""  # alakohta identifier, encoded with item for legacy replay
     facet: Optional[FacetKind] = None  # FacetKind.HEADING, INTRO, or NONE
     special: str = ""  # Legacy: "otsikko", "johd" for backward compatibility
+    # A dotted source coordinate (for example ``3.3.2. kohta``).  It is kept
+    # separate from ``special`` so source-aware elaboration can prove its
+    # structural meaning without treating arbitrary prose as an address.
+    dotted_coordinate: DottedProvisionCoordinate | None = None
 
 
 # ---------------------------------------------------------------------------

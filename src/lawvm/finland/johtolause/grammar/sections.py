@@ -724,6 +724,7 @@ def _parse_renumber_backref_continuation(scan: _Scan) -> Optional[list[SubRef]]:
                     item=subs[i].item,
                     subitem=subs[i].subitem,
                     facet=trailing_facet,
+                    dotted_coordinate=subs[i].dotted_coordinate,
                 )
     return subs
 
@@ -781,6 +782,7 @@ def _to_surface_sub_refs(subs: list[SubRef]) -> tuple[SurfaceSubRef, ...]:
                 subitem=sr.subitem,
                 facet=sr.facet,
                 special=special,
+                dotted_coordinate=sr.dotted_coordinate,
             )
         )
     return tuple(out)
@@ -912,6 +914,7 @@ def _emit_suffix(parsed: ParsedSection, chapter: str, part: str) -> list[Surface
             subitem=sr.subitem,
             facet=sr.facet,
             special=sr.special,
+            dotted_coordinate=sr.dotted_coordinate,
         )
         for sr in parsed.subs
     ]
@@ -926,6 +929,7 @@ def _emit_suffix(parsed: ParsedSection, chapter: str, part: str) -> list[Surface
                     item=subs[i].item,
                     subitem=subs[i].subitem,
                     facet=trailing_facet,
+                    dotted_coordinate=subs[i].dotted_coordinate,
                 )
 
     # Trailing sub-ref scoping: leading whole-section split.
@@ -949,6 +953,7 @@ def _emit_suffix(parsed: ParsedSection, chapter: str, part: str) -> list[Surface
                 subitem=sr.subitem,
                 facet=sr.facet,
                 special=sr.special,
+                dotted_coordinate=sr.dotted_coordinate,
             )
     # Default bare items to momentti=1.
     subs = [
@@ -958,6 +963,7 @@ def _emit_suffix(parsed: ParsedSection, chapter: str, part: str) -> list[Surface
             subitem=sr.subitem,
             facet=sr.facet,
             special=sr.special,
+            dotted_coordinate=sr.dotted_coordinate,
         )
         for sr in subs
         for m in [sr.momentti]
