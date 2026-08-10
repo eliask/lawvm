@@ -80,6 +80,9 @@ from lawvm.finland.source_pathology import (
     FI_RENUMBER_DESTINATION_PAYLOAD_ABSENT_SOURCE_RULE_ID,
     build_timeline_export_authority_unresolved_pathology,
 )
+from lawvm.finland.source_normalization_kinds import (
+    INTRO_LIST_TAIL_MOMENT_SPLIT_RULE_ATTR,
+)
 from lawvm.finland.sparse_omission_recovery_projection import (
     sparse_omission_item_merge_projection_failure_reason,
 )
@@ -3421,11 +3424,19 @@ def emit_landed_recovery_timeline_ops(
                 and not (
                     receipt.recovery_rule_ids
                     == (FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,)
-                    and _typed_part_container_rebind_prefix(
-                        evidence,
-                        receipt,
+                    and (
+                        (part_rebind_prefix := _typed_part_container_rebind_prefix(
+                            evidence,
+                            receipt,
+                        ))
+                        == target_path
+                        or (
+                            rop.targets_whole_unit("section")
+                            and evidence.exact_target_state is not None
+                            and evidence.exact_target_state.path
+                            == part_rebind_prefix
+                        )
                     )
-                    == target_path
                 )
             ):
                 reason = "landed_recovery_rule_not_projectable"
@@ -3592,6 +3603,79 @@ def emit_landed_recovery_timeline_ops(
                     )
                     path_states = (exact_source_state,)
                     target_path = exact_source_state.path
+        if (
+            reason is None
+            and receipt is not None
+            and receipt.recovery_rule_ids
+            == (FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,)
+            and rop.resolved_action_type != "REPEAL"
+            and rop.targets_subsection_only()
+            and len(path_states) == 1
+            and path_states[0] is not None
+        ):
+            # The recovery proves only an enclosing FI part wrapper; it does
+            # not alter the legal target or payload.  Resolve the granular
+            # payload from the canonical typed source carrier exactly as the
+            # no-wrapper export lane does, then require byte-identical landed
+            # state before granting timeline authority.
+            exact_source_state = path_states[0]
+            exact_source_payload = _canonical_exact_subsection_payload(
+                rop,
+                exact_source_state.path,
+            )
+            if exact_source_payload is None:
+                reason = (
+                    "landed_recovery_part_rebind_exact_subsection_"
+                    "source_payload_missing"
+                )
+            elif exact_source_state.after_node != exact_source_payload:
+                reason = (
+                    "landed_recovery_part_rebind_exact_subsection_"
+                    "payload_mismatch"
+                )
+        if (
+            reason is None
+            and receipt is not None
+            and receipt.recovery_rule_ids
+            == (FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,)
+            and rop.resolved_action_type != "REPEAL"
+            and rop.targets_whole_unit("section")
+            and len(path_states) > 1
+        ):
+            # A complete section replace may be applied as several exact leaf
+            # writes after the enclosing part is resolved.  The write receipt
+            # and audit above still account every leaf.  Export one section
+            # row only when apply also captured the exact containing state and
+            # it is byte-identical to the parser-owned section payload.
+            exact_source_state = evidence.exact_target_state
+            exact_source_payload = (
+                rop.op.lo.payload if rop.op.lo is not None else None
+            )
+            part_rebind_prefix = _typed_part_container_rebind_prefix(
+                evidence,
+                receipt,
+            )
+            if (
+                exact_source_state is None
+                or exact_source_state.path != part_rebind_prefix
+                or exact_source_state.after_node is None
+            ):
+                reason = (
+                    "landed_recovery_part_rebind_exact_section_state_missing"
+                )
+            elif exact_source_payload is None:
+                reason = (
+                    "landed_recovery_part_rebind_exact_section_"
+                    "source_payload_missing"
+                )
+            elif exact_source_state.after_node != exact_source_payload:
+                reason = (
+                    "landed_recovery_part_rebind_exact_section_"
+                    "payload_mismatch"
+                )
+            else:
+                path_states = (exact_source_state,)
+                target_path = exact_source_state.path
         is_repeal = rop.resolved_action_type == "REPEAL"
         event_landed_unscoped_section_insert = (
             receipt is not None
@@ -8162,10 +8246,95 @@ def _complete_payload_marker_delta_is_proved(
             if key not in _COMPLETE_PAYLOAD_PROJECTION_ATTRS
         },
     )
-    return (
-        canonical_without_markers == landed_without_markers
-        and not _has_unproved_semantic_projection_attrs(
+    if canonical_without_markers != landed_without_markers:
+        return False
+    proved_attrs = (
+        frozenset({"lawvm_source_normalization_rule"})
+        if _intro_list_tail_moment_split_attrs_are_proved(
+            rop,
             landed_without_markers,
+        )
+        else frozenset()
+    )
+    return not _has_unproved_semantic_projection_attrs(
+        landed_without_markers,
+        proved_attrs=proved_attrs,
+    )
+
+
+def _intro_list_tail_moment_split_attrs_are_proved(
+    rop: ResolvedOp,
+    canonical_payload: IRNode,
+) -> bool:
+    """Prove the source-normalizer's intro/list tail split marker.
+
+    The marker is not authority by itself.  Timeline export admits it only on
+    the exact parser-owned whole-section payload and only when the marked
+    nodes form the structural suffix produced by
+    ``_split_intro_list_tail_moment_subsections``: at least two consecutive
+    peer momentit after an intro plus numbered-kohta subsection.
+    """
+
+    template = rop.op.lo
+    source_payload = rop.muutos_ir
+    if (
+        template is None
+        or template.parse_witness is None
+        or rop.resolved_action_type not in {"INSERT", "REPLACE"}
+        or not rop.targets_whole_unit("section")
+        or canonical_payload.kind is not IRNodeKind.SECTION
+        or source_payload != canonical_payload
+    ):
+        return False
+
+    marked: list[IRNode] = []
+    subsections = [
+        child
+        for child in canonical_payload.children
+        if child.kind is IRNodeKind.SUBSECTION
+    ]
+    pending = [canonical_payload]
+    while pending:
+        node = pending.pop()
+        pending.extend(reversed(node.children))
+        marker = node.attrs.get("lawvm_source_normalization_rule")
+        if marker is None:
+            continue
+        if (
+            marker != INTRO_LIST_TAIL_MOMENT_SPLIT_RULE_ATTR
+            or node.kind is not IRNodeKind.SUBSECTION
+            or node not in subsections
+        ):
+            return False
+        marked.append(node)
+    if len(marked) < 2:
+        return False
+
+    first_index = subsections.index(marked[0])
+    if first_index == 0 or subsections[first_index:] != marked:
+        return False
+    labels = [
+        int(node.label)
+        for node in subsections[first_index - 1 :]
+        if node.label is not None and node.label.isdigit()
+    ]
+    if len(labels) != len(marked) + 1 or labels != list(
+        range(labels[0], labels[0] + len(labels))
+    ):
+        return False
+
+    owner = subsections[first_index - 1]
+    paragraphs = [
+        child
+        for child in owner.children
+        if child.kind is IRNodeKind.PARAGRAPH
+    ]
+    return (
+        any(child.kind is IRNodeKind.INTRO for child in owner.children)
+        and bool(paragraphs)
+        and all(
+            paragraph.label == str(index)
+            for index, paragraph in enumerate(paragraphs, start=1)
         )
     )
 
