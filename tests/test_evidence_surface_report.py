@@ -70,9 +70,16 @@ def test_report_rejects_untyped_written_paths_instead_of_stringifying() -> None:
 
 
 def test_report_normalizes_written_path_whitespace() -> None:
-    report = _report(written_paths=(" report.json ", "", "  "))
+    report = _report(written_paths=(" report.json ",))
 
     assert report.written_paths == ("report.json",)
+
+
+def test_report_rejects_blank_written_paths() -> None:
+    with pytest.raises(ValueError, match=r"written_paths\[0\] must be a non-empty string"):
+        _report(written_paths=("",))
+    with pytest.raises(ValueError, match=r"written_paths\[0\] must be a non-empty string"):
+        _report(written_paths=("  ",))
 
 
 def test_report_rejects_nonstring_keys_at_mapping_boundaries() -> None:

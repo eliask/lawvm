@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, cast
 
 import pytest
@@ -41,7 +42,7 @@ def test_authorization_rejects_untyped_status_and_safe_default() -> None:
 def test_authorization_rejects_untyped_proof_sequences_and_items() -> None:
     with pytest.raises(TypeError, match="required_proofs.*tuple"):
         _authorization(required_proofs=cast(Any, "proof"))
-    with pytest.raises(TypeError, match="required_proofs.*strings"):
+    with pytest.raises(TypeError, match=r"required_proofs\[0\] must be a string"):
         _authorization(required_proofs=cast(Any, (1,)))
 
 
@@ -57,8 +58,8 @@ def test_authorization_keeps_valid_non_granting_metadata_typed() -> None:
     (
         ("validator_status", 1, "validator_status must be a string"),
         ("safe_default", 1, "safe_default is required"),
-        ("required_proofs", [1], "required_proofs must contain strings"),
-        ("forbidden_shortcuts", [object()], "forbidden_shortcuts must contain strings"),
+            ("required_proofs", [1], "required_proofs[0] must be a string"),
+            ("forbidden_shortcuts", [object()], "forbidden_shortcuts[0] must be a string"),
     ),
 )
 def test_authorization_mapping_boundary_rejects_untyped_optional_fields(
@@ -70,8 +71,8 @@ def test_authorization_mapping_boundary_rejects_untyped_optional_fields(
     row[field_name] = field_value
 
     issues = validate_execution_authorization(row)
-    assert diagnostic in issues
-    with pytest.raises(ValueError, match=diagnostic):
+    assert any(diagnostic in issue for issue in issues)
+    with pytest.raises(ValueError, match=re.escape(diagnostic)):
         execution_authorization_evidence_report(row, jurisdiction="fi")
 
 
