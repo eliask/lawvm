@@ -93,6 +93,7 @@ from lawvm.us_federal.amendatory import (
     SENTENCE_STRIKE_FINDING_RULE_ID,
     UNDESIGNATED_PARAGRAPH_OCCURRENCE_PROVENANCE,
     US_EACH_PLACE_STRIKE_EXCEPTION_DIMENSION,
+    USAmendatoryFinding,
     USAmendatoryReport,
     extract_cross_act_effective_date_references,
     extract_public_law_title_effective_date,
@@ -2701,6 +2702,10 @@ class USDryRunReport:
     oracle_changed_sections: tuple[str, ...]
     claimed_sections: tuple[str, ...]
     boundary_proof: MutationBoundaryProof
+    # Every lowering-stage amendatory finding remains visible even when it does
+    # not belong to one of the dry-run's specialized comparison lanes below.
+    # This is evidence only; an ordinary finding never grants replay authority.
+    lowering_findings: tuple[USAmendatoryFinding, ...] = ()
     # F2: temporal sunset reclassification of otherwise-missing_source sections
     # and source-proven claimed temporary overlays.
     # ``sunset_reversions`` maps a section_key ("11:109") to its temporal witness;
@@ -3161,6 +3166,10 @@ class USDryRunReport:
             "residual_row_disposition_counts": _counts(r.disposition for r in residual),
             "section_partition": partition.to_jsonable(),
             "refusal_rule_counts": _counts(r.rule_id for r in self.refusals),
+            "lowering_finding_count": len(self.lowering_findings),
+            "lowering_finding_rule_counts": _counts(
+                finding.rule_id for finding in self.lowering_findings
+            ),
             "sunset_reversion_count": len(self.sunset_reversions),
             "sunset_reversion_sections": [
                 f"{self.title}:{c.section}" for c in self.sunset_reversions
@@ -3205,6 +3214,9 @@ class USDryRunReport:
             return payload
         payload["rows"] = [row.to_jsonable() for row in self.rows]
         payload["refusals"] = [refusal.to_jsonable() for refusal in self.refusals]
+        payload["lowering_findings"] = [
+            finding.to_jsonable() for finding in self.lowering_findings
+        ]
         payload["mutation_boundary_proof"] = self.boundary_proof.to_dict()
         payload["agreement_surface"] = self.agreement_surface()
         payload["sunset_reversions"] = [c.to_jsonable() for c in self.sunset_reversions]
@@ -3265,6 +3277,7 @@ class USDryRunConservedAccount:
     refused_ops: tuple[USDryRunRefusal, ...]
     agreement_surface_residuals: tuple[Mapping[str, Any], ...]
     effect_execution_authorization: bool
+    lowering_findings: tuple[USAmendatoryFinding, ...] = ()
 
     @property
     def row_count(self) -> int:
@@ -3277,6 +3290,10 @@ class USDryRunConservedAccount:
     @property
     def residual_count(self) -> int:
         return len(self.agreement_surface_residuals)
+
+    @property
+    def lowering_finding_count(self) -> int:
+        return len(self.lowering_findings)
 
     @property
     def has_accounting_surface(self) -> bool:
@@ -3294,6 +3311,7 @@ def build_us_dry_run_conserved_account(report: USDryRunReport) -> USDryRunConser
         refused_ops=report.refusals,
         agreement_surface_residuals=residuals,
         effect_execution_authorization=report.effect_execution_authorization,
+        lowering_findings=report.lowering_findings,
     )
 
 
@@ -7324,6 +7342,7 @@ def build_us_dry_run(
     lowering_sentence_strike_sections: set[str] = set()
     lowering_sentence_surgery_rule_by_section: dict[str, str] = {}
     lowered_reports: list[tuple[str, str, bytes, USAmendatoryReport]] = []
+    lowering_findings: list[USAmendatoryFinding] = []
     for statute_id, blob in plaw_blobs.items():
         if cross_act_effective_dates is None:
             # Keep the minimal monkeypatch/test adapter contract used by older
@@ -7347,6 +7366,11 @@ def build_us_dry_run(
             )
         report_enacted = report.enacted or statute_id
         lowered_reports.append((report_enacted, statute_id, blob, report))
+        # Minimal test/adaptor reports may expose only ``operations()`` and
+        # ``instructions``; a real USAmendatoryReport always owns this typed
+        # tuple.  Preserve every ordinary finding at the dry-run waist rather
+        # than retaining only the specialized families interpreted below.
+        lowering_findings.extend(getattr(report, "findings", ()) or ())
         # F3 (lowering-time deferral): a whole-section "amended to read as follows"
         # whose FUTURE-EFFECTIVE language is owned by the temporal layer is WITHHELD
         # at lowering time as a ``deferred_amend_to_read`` finding — it never becomes
@@ -8582,6 +8606,7 @@ def build_us_dry_run(
         oracle_changed_sections=oracle_changed,
         claimed_sections=claimed_tuple,
         boundary_proof=boundary,
+        lowering_findings=tuple(lowering_findings),
         sunset_reversions=sunset_reversions,
         sunset_findings=sunset_findings,
         target_recoveries=tuple(target_recoveries),

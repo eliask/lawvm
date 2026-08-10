@@ -7366,6 +7366,70 @@ def test_container_each_place_with_no_matching_before_section_is_refused(
     assert report.to_jsonable()["summary"]["sections_refused"] == 1
 
 
+def test_build_us_dry_run_preserves_ordinary_lowering_findings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ordinary lowerer findings survive the dry-run report and account waist."""
+    from lawvm.us_federal.amendatory import (
+        USAmendatoryFinding,
+        USAmendatoryReport,
+        USAmendmentInstruction,
+        USInstructionStatus,
+    )
+
+    finding = USAmendatoryFinding(
+        rule_id="us_amendatory_unlowered",
+        message="synthetic unsupported source form",
+        statute_id="PL 99-905",
+        instruction_id="i1",
+        target_phrase="Section 10 of title 99, United States Code",
+        raw_text="Section 10 is amended by an unsupported source form.",
+    )
+    instruction = USAmendmentInstruction(
+        instruction_id="i1",
+        instruction_status=USInstructionStatus.UNSUPPORTED,
+        witness_rule_id=finding.rule_id,
+        target_phrase=finding.target_phrase,
+        target_address=LegalAddress(path=(("title", "99"), ("section", "10"))),
+        finding=finding,
+        raw_text=finding.raw_text,
+    )
+    lowered = USAmendatoryReport(
+        statute_id="PL 99-905",
+        enacted="2024-01-01",
+        title_targets=("title 99",),
+        instructions=(instruction,),
+        findings=(finding,),
+    )
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *_args, **_kwargs: lowered,
+    )
+
+    report = build_us_dry_run(
+        before_htm=BEFORE_HTM,
+        after_htm=BEFORE_HTM,
+        plaw_blobs={"PL 99-905": b"<lawDoc/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+
+    assert report.lowering_findings == (finding,)
+    assert report.summary()["lowering_finding_count"] == 1
+    assert report.summary()["lowering_finding_rule_counts"] == {
+        "us_amendatory_unlowered": 1
+    }
+    payload = report.to_jsonable()
+    assert payload["lowering_findings"] == [finding.to_jsonable()]
+    compact = report.to_jsonable(summary_only=True)
+    assert compact["summary"]["lowering_finding_count"] == 1
+
+    account = build_us_dry_run_conserved_account(report)
+    assert account.lowering_findings == (finding,)
+    assert account.lowering_finding_count == 1
+
+
 def test_oracle_retained_same_window_title_strike_is_oracle_suspect(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
