@@ -290,6 +290,14 @@ US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID = (
 US_DRY_RUN_RESIDUAL_ORACLE_CITATION_SUFFIX_RULE_ID = (
     "us_dry_run_residual_oracle_citation_suffix_cleanup"
 )
+# A whole-subsection payload can carry its enacted ``(a) Heading.—`` catchline,
+# while the section-text oracle starts at the first typed paragraph body.  This
+# projection is admitted only from a typed subsection child + paragraph boundary
+# and a complete comparison proof; the heading remains in source-faithful
+# materialization.
+US_DRY_RUN_RESIDUAL_ORACLE_SUBSECTION_HEADING_RULE_ID = (
+    "us_dry_run_residual_oracle_subsection_heading_projection"
+)
 # Explicit source text patches can change unique phrases while the after-edition
 # retains the exact before text (for example, 10 U.S.C. §1410's ``paragraph
 # (3)`` -> ``paragraph (3) or (4)`` correction).  This comparison projection is
@@ -1179,6 +1187,76 @@ def _has_oracle_citation_suffix_cleanup(
     if not projected_any or projected == materialized:
         return False
     return _norm_editorial(projected) == _norm_editorial(oracle_text)
+
+
+def _has_oracle_subsection_heading_projection(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle_text: str,
+    operations: Sequence[LegalOperation],
+) -> bool:
+    """Prove that a typed subsection catchline is outside the oracle body.
+
+    The payload must carry exactly one subsection child matching the operation's
+    target and at least one typed paragraph child.  The first paragraph's source
+    text is the body boundary; it must be unique in the materialized text, absent
+    from the before edition, and preceded only by the matching typed subsection
+    prefix.  Removing that prefix is a comparison projection, never a replay
+    rewrite.
+    """
+    if not before_text or not materialized or not oracle_text:
+        return False
+    for operation in operations:
+        if (
+            operation.action is not StructuralAction.REPLACE
+            or operation.source is None
+            or operation.payload is None
+            or operation.target.leaf_kind() != "subsection"
+        ):
+            continue
+        target_label = _normalized_label_key(operation.target.leaf_label())
+        subsection_children = tuple(
+            child
+            for child in operation.payload.children
+            if child.kind is IRNodeKind.SUBSECTION
+            and child.label
+            and _normalized_label_key(child.label) == target_label
+        )
+        if len(subsection_children) != 1:
+            continue
+        subsection = subsection_children[0]
+        paragraphs = tuple(
+            child
+            for child in subsection.children
+            if child.kind is IRNodeKind.PARAGRAPH and child.text
+        )
+        if not paragraphs:
+            continue
+        body = paragraphs[0].text
+        body_start = subsection.text.find(body)
+        if len(body) < 40 or body_start <= 0:
+            continue
+        source_prefix = subsection.text[:body_start]
+        if body in before_text:
+            continue
+        hits: list[int] = []
+        search_start = 0
+        while True:
+            hit = materialized.find(body, search_start)
+            if hit < 0:
+                break
+            hits.append(hit)
+            search_start = hit + 1
+        if len(hits) != 1:
+            continue
+        body_position = hits[0]
+        if _norm_editorial(materialized[:body_position]) != _norm_editorial(source_prefix):
+            continue
+        projected = materialized[body_position:]
+        if _norm_editorial(projected) == _norm_editorial(oracle_text):
+            return True
+    return False
 
 
 def _has_oracle_retained_source_text_patch(
@@ -8393,6 +8471,33 @@ def build_us_dry_run(
                     section_key=section_key,
                     row_status=USDryRunRowStatus.RESIDUAL,
                     rule_id=US_DRY_RUN_RESIDUAL_ORACLE_CITATION_SUFFIX_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif _has_oracle_subsection_heading_projection(
+            before_text=before_text,
+            materialized=materialized,
+            oracle_text=oracle_text,
+            operations=operations,
+        ):
+            # The typed subsection payload owns its ``(a) Heading.—`` prefix,
+            # but the section-text oracle begins at the first typed paragraph.
+            # Preserve the source-faithful heading and classify only this exact
+            # oracle projection.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_ORACLE_SUBSECTION_HEADING_RULE_ID,
                     disposition=DISPOSITION_ORACLE_SUSPECT,
                     match_text=row_match,
                     replacement=row_replacement,
