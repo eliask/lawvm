@@ -13,6 +13,7 @@ from typing import Any, Literal, Mapping
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.frozen_values import FrozenDict, freeze_mapping
+from lawvm.core.projection_rows import require_string_key_mapping
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 
@@ -35,6 +36,7 @@ TEMPORAL_CERTIFIED_UNTRIGGERED: TemporalResolutionStatus = "certified_untriggere
 TEMPORAL_UNRESOLVED_CONTINGENT: TemporalResolutionStatus = "unresolved_contingent"
 TEMPORAL_UNKNOWN_EFFECTIVE_DATE: TemporalResolutionStatus = "unknown_effective_date"
 TEMPORAL_FUTURE_EFFECTIVE_DATE: TemporalResolutionStatus = "future_effective_date"
+TEMPORAL_RESOLUTION_DETAIL_RULE_ID = "temporal_resolution.detail_mapping"
 
 _VALID_TEMPORAL_RESOLUTION_STATUSES = frozenset(
     {
@@ -135,7 +137,7 @@ class TemporalResolutionEvidence:
         object.__setattr__(
             self,
             "detail",
-            _frozen_temporal_resolution_detail("TemporalResolutionEvidence.detail", self.detail),
+            _frozen_temporal_resolution_detail(self.detail),
         )
         if self.temporal_evidence_status in {
             TEMPORAL_FIXED_DATE,
@@ -187,10 +189,14 @@ def _reject_temporal_overrides(values: Mapping[str, Any]) -> None:
         raise ValueError(f"TemporalResolutionEvidence.detail must not override temporal keys: {joined}")
 
 
-def _frozen_temporal_resolution_detail(source: str, values: Mapping[str, Any]) -> FrozenDict:
-    if not isinstance(values, Mapping):
-        raise ValueError(f"{source} must be a mapping")
-    return freeze_mapping(values)
+def _frozen_temporal_resolution_detail(values: object) -> FrozenDict:
+    detail = require_string_key_mapping(
+        values,
+        owner="TemporalResolutionEvidence",
+        field_name="detail",
+        rule_id=TEMPORAL_RESOLUTION_DETAIL_RULE_ID,
+    )
+    return freeze_mapping(detail)
 
 
 def _require_non_empty_string(field_name: str, value: Any) -> None:

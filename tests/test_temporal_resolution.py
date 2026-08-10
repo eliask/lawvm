@@ -166,13 +166,24 @@ def test_temporal_resolution_evidence_freezes_detail_payload() -> None:
 
 
 def test_temporal_resolution_evidence_rejects_malformed_detail() -> None:
-    with pytest.raises(ValueError, match="detail must be a mapping"):
+    with pytest.raises(TypeError, match="detail must be a mapping"):
         TemporalResolutionEvidence(
             rule_id="test_temporal_bad",
             phase="temporal",
             reason="bad detail",
             temporal_evidence_status=TEMPORAL_CERTIFIED_UNTRIGGERED,
             detail=cast(Any, []),
+        )
+
+
+def test_temporal_resolution_evidence_rejects_non_string_detail_keys() -> None:
+    with pytest.raises(TypeError, match="detail keys must be strings"):
+        TemporalResolutionEvidence(
+            rule_id="test_temporal_bad",
+            phase="temporal",
+            reason="bad detail key",
+            temporal_evidence_status=TEMPORAL_CERTIFIED_UNTRIGGERED,
+            detail=cast(Any, {1: "coverage://2026-04-07"}),
         )
 
 
