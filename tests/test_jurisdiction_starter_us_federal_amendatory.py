@@ -119,6 +119,7 @@ from lawvm.us_federal.amendatory import (
     RULE_STRIKE_UNIT_EXPLICIT_PARENT_CONTEXT,
     RULE_STRIKE_INSERT_UNIT_RANGE,
     RULE_STRIKE_INSERT_UNIT_LIST,
+    RULE_STRIKE_INSERT_UNIT_LIST_PARTIAL_PAYLOAD,
     RULE_STRIKE_UNIT_RANGE,
     RULE_STRIKE_UNIT_RANGE_THOUGH,
     STRIKE_INSERT_UNIT_RANGE_PAYLOAD_FINDING_RULE_ID,
@@ -3760,6 +3761,115 @@ def test_structural_strike_insert_list_without_new_keyword_preserves_siblings():
         "title:23/section:133/subsection:d",
     ]
     assert {op.group_id for op in ops} == {f"us_compound_{instr.instruction_id}"}
+
+
+def test_structural_strike_insert_list_partial_payload_repeals_unreplaced_members():
+    # PL 116-92 §581(a)(3)(A) strikes paragraphs (1)–(4) but supplies a typed
+    # replacement only for paragraph (1).  The remaining named paragraphs are
+    # intentionally repealed; they are not an incomplete payload to be guessed
+    # into replacements or silently retained as siblings.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s1126/d">Subsection (d) of section 1126 '
+        'of title 10, United States Code</ref>, <amendingAction type="amend">is '
+        'amended</amendingAction> by <amendingAction type="delete">striking</amendingAction> '
+        'paragraphs (1), (2), (3), and (4) and '
+        '<amendingAction type="insert">inserting</amendingAction> the following new '
+        'paragraph (1):<quotedContent><paragraph><num value="1">“(1) </num>'
+        '<content>The next of kin is determined under this subsection.</content>'
+        '</paragraph></quotedContent>.</content></section>'
+    )
+    instr = lower_plaw_amendatory(
+        _synthetic_plaw(body), proof_title="10"
+    ).instructions[0]
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_UNIT_LIST_PARTIAL_PAYLOAD
+    ops = [op for op in (instr.operation, *instr.extra_operations) if op is not None]
+    assert [op.action for op in ops] == [
+        StructuralAction.REPLACE,
+        StructuralAction.REPEAL,
+        StructuralAction.REPEAL,
+        StructuralAction.REPEAL,
+    ]
+    assert [op.target.leaf_label() for op in ops] == ["1", "2", "3", "4"]
+    assert all(
+        op.witness_rule_id == RULE_STRIKE_INSERT_UNIT_LIST_PARTIAL_PAYLOAD
+        and op.group_id == f"us_compound_{instr.instruction_id}"
+        for op in ops
+    )
+    assert ops[0].payload is not None
+    assert "next of kin" in ops[0].payload.text
+
+
+def test_structural_strike_insert_list_extra_partial_payload_label_stays_held_out():
+    # NEGATIVE: a typed payload label outside the struck list is not a license
+    # to invent a new sibling placement.  The conservative full-list residual
+    # remains visible instead of mixing a partial replacement with an INSERT.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s1126/d">Subsection (d) of section 1126 '
+        'of title 10, United States Code</ref>, <amendingAction type="amend">is '
+        'amended</amendingAction> by <amendingAction type="delete">striking</amendingAction> '
+        'paragraphs (1), (2), (3), and (4) and '
+        '<amendingAction type="insert">inserting</amendingAction> the following new '
+        'paragraphs:<quotedContent><paragraph><num value="1">“(1) </num>'
+        '<content>new one.</content></paragraph><paragraph><num value="5">“(5) </num>'
+        '<content>unowned new sibling.</content></paragraph></quotedContent>.</content></section>'
+    )
+    instr = lower_plaw_amendatory(
+        _synthetic_plaw(body), proof_title="10"
+    ).instructions[0]
+    assert instr.operation is None
+    assert instr.extra_operations == ()
+    assert instr.finding is not None
+    assert instr.finding.rule_id == STRIKE_INSERT_UNIT_LIST_PAYLOAD_FINDING_RULE_ID
+    assert instr.witness_rule_id == STRIKE_INSERT_UNIT_LIST_PAYLOAD_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_92_s581_partial_structural_list_payload_lowers():
+    # Real-corpus witness: PL 116-92 §581(a)(3)(A) / 10 U.S.C. §1126(d).
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 92)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-92",
+        enacted="2019-12-20",
+        proof_title="10",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s581/a/3/A")
+    )
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_UNIT_LIST_PARTIAL_PAYLOAD
+    ops = [op for op in (instr.operation, *instr.extra_operations) if op is not None]
+    assert [op.action for op in ops] == [
+        StructuralAction.REPLACE,
+        StructuralAction.REPEAL,
+        StructuralAction.REPEAL,
+        StructuralAction.REPEAL,
+    ]
+    assert [str(op.target) for op in ops] == [
+        "title:10/section:1126/subsection:d/paragraph:1",
+        "title:10/section:1126/subsection:d/paragraph:2",
+        "title:10/section:1126/subsection:d/paragraph:3",
+        "title:10/section:1126/subsection:d/paragraph:4",
+    ]
+    assert ops[0].payload is not None
+    assert "next of kin" in ops[0].payload.text
 
 
 def test_structural_strike_insert_list_flattened_payload_stays_held_out():

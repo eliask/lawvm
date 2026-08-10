@@ -650,6 +650,23 @@ structural words, malformed quotes, and compound tails remain strict-rejectable
 residuals. Synthetic positive/negative replay tests and the archive-backed
 §1740 witness pin the family.
 
+## F25 — partial structural-list replacement with explicit repeals — RESOLVED (lowering)
+
+PL 116-92 §581(a)(3)(A) / 10 U.S.C. §1126(d) strikes paragraphs (1) through
+(4) but supplies a typed replacement payload only for new paragraph (1). The
+remaining struck paragraphs are intentionally removed; requiring one payload
+member per struck label left the instruction as
+`us_amendatory_strike_insert_structural_unit_list_payload_unresolved`.
+
+The lowerer now admits this narrower source shape only when the typed
+`quotedContent` labels are a source-ordered, non-empty subset of the struck
+labels and contain no new sibling. Each payload-labelled member becomes a
+`REPLACE`; each other explicitly struck member becomes a `REPEAL`. The members
+share the existing atomic compound group, so replay cannot retain a struck
+sibling or apply only part of the compound. Extra/out-of-order labels and
+flattened payloads remain the existing strict-rejectable residual. Synthetic
+positive/negative tests and the archive-backed §581 witness pin the boundary.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

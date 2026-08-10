@@ -154,6 +154,14 @@ RULE_STRIKE_INSERT_UNIT_LIST = "us_amend_strike_insert_structural_unit_list"
 STRIKE_INSERT_UNIT_LIST_PAYLOAD_FINDING_RULE_ID = (
     "us_amendatory_strike_insert_structural_unit_list_payload_unresolved"
 )
+# A source may strike a structural list and provide a replacement payload only
+# for the first (or another explicitly named) member, while the remaining
+# struck siblings are intentionally repealed.  This is distinct from the full
+# list replacement family: the typed payload labels must be a source-ordered
+# subset of the struck labels, with no new sibling payloads smuggled in.
+RULE_STRIKE_INSERT_UNIT_LIST_PARTIAL_PAYLOAD = (
+    "us_amend_strike_insert_structural_unit_list_partial_payload"
+)
 # A bounded historical-tolerance lane for the published ``though`` typo in a
 # contiguous range connector (e.g. ``paragraphs (2) though (5)``). The typed
 # REPEAL candidates remain visible, but the finding makes the normalization
@@ -8948,7 +8956,79 @@ def _lower_instruction(
                         for label in payload_labels[len(struck_labels) :]
                     )
                 )
-                if not payload_proof:
+                struck_set = set(struck_labels)
+                partial_payload_proof = (
+                    payload_members is not None
+                    and 0 < len(payload_labels) < len(struck_labels)
+                    and all(label in struck_set for label in payload_labels)
+                    and tuple(
+                        label for label in struck_labels if label in set(payload_labels)
+                    )
+                    == payload_labels
+                )
+                if partial_payload_proof:
+                    # Some enactments deliberately replace only the first
+                    # member of a struck list and repeal the remaining named
+                    # siblings (PL 116-92 §581(a)(3)(A): strike paragraphs
+                    # (1)–(4), insert a new paragraph (1), then redesignate
+                    # the old (5)–(8)).  The typed payload owns the replacement
+                    # member; the strike list independently owns the REPEALs.
+                    # Emit one atomic group so replay cannot apply the
+                    # replacement while silently retaining a struck sibling.
+                    assert payload_members is not None
+                    payload_by_label: dict[str, IRNode] = {
+                        (member.label or "").casefold(): member
+                        for member in payload_members
+                    }
+                    member_ops: list[LegalOperation] = []
+                    for index, label in enumerate(struck_labels):
+                        member_target = LegalAddress(
+                            path=(*address.path, (strike_insert_list.kind, label))
+                        )
+                        payload = payload_by_label.get(label.casefold())
+                        if payload is None:
+                            member_ops.append(
+                                _make_op(
+                                    StructuralAction.REPEAL,
+                                    rule_id=RULE_STRIKE_INSERT_UNIT_LIST_PARTIAL_PAYLOAD,
+                                    operation_id=f"{instruction_id}#p{index}",
+                                    target=member_target,
+                                    extra_provenance_tags=(
+                                        RULE_COMPOUND_GROUP_ATOMIC,
+                                        RULE_STRIKE_INSERT_UNIT_LIST_PARTIAL_PAYLOAD,
+                                    ),
+                                )
+                            )
+                        else:
+                            member_ops.append(
+                                _make_op(
+                                    StructuralAction.REPLACE,
+                                    rule_id=RULE_STRIKE_INSERT_UNIT_LIST_PARTIAL_PAYLOAD,
+                                    operation_id=f"{instruction_id}#r{index}",
+                                    payload=payload,
+                                    target=member_target,
+                                    extra_provenance_tags=(
+                                        RULE_COMPOUND_GROUP_ATOMIC,
+                                        RULE_STRIKE_INSERT_UNIT_LIST_PARTIAL_PAYLOAD,
+                                    ),
+                                )
+                            )
+                    lowered_group = _lower_atomic_group(
+                        instruction_id,
+                        accepted_members=tuple(member_ops),
+                    )
+                    if lowered_group is None:
+                        finding = _finding(
+                            STRIKE_INSERT_UNIT_LIST_PAYLOAD_FINDING_RULE_ID,
+                            "partial strike-and-insert structural list could not be "
+                            "adjudicated as one atomic replacement/repeal group",
+                        )
+                    else:
+                        op = lowered_group[0]
+                        extra_ops.extend(lowered_group[1:])
+                        address = strike_insert_list.targets[0]
+                        witness_rule_id = RULE_STRIKE_INSERT_UNIT_LIST_PARTIAL_PAYLOAD
+                elif not payload_proof:
                     finding = _finding(
                         STRIKE_INSERT_UNIT_LIST_PAYLOAD_FINDING_RULE_ID,
                         "strike-and-insert structural list requires a typed "
@@ -8959,8 +9039,7 @@ def _lower_instruction(
                     )
                 else:
                     assert payload_members is not None
-                    member_ops: list[LegalOperation] = []
-                    struck_set = set(struck_labels)
+                    member_ops = []
                     for index, (label, payload) in enumerate(
                         zip(payload_labels, payload_members, strict=True)
                     ):

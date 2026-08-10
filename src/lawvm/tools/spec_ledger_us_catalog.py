@@ -263,6 +263,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "quoted replacement on a resolved USC section/subunit; compound or "
         "mismatched forms remain typed residuals."
     ),
+    "us_amend_strike_insert_structural_unit_list_partial_payload": (
+        "A strike-and-insert structural list may carry a typed payload for only "
+        "a source-ordered subset of the struck labels; those members become "
+        "REPLACEs and the remaining named siblings become REPEALs in one atomic "
+        "group, while extra or out-of-order payload labels remain residuals."
+    ),
     "us_amend_insert_before_anchor": (
         "An 'insert <new> before <anchor>' instruction places the new text immediately "
         "before the quoted anchor text in the target section."
@@ -1566,6 +1572,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_quoted_at_end": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_unquoted_anchor": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_structural_unit_list_partial_payload": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_before_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_punct_after_quoted": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_structural_unit_list": US_CONFIDENCE_HEURISTIC,
