@@ -27,11 +27,11 @@ waist (`FRONTEND_MATURITY_BY_WAIST.md`).
 
 ## 2. Review checkpoint and operating constraints
 
-- Review base: active `lawvm.uk` checkpoint `4dd4db4ac` (the recovered
+- Review base: active `lawvm.uk` checkpoint `8dcaf2e48` (the recovered
   `live/57e` snapshot work, warm-index closure, invariant-root guard,
   insertion-anchor root closure, bounded cross-heading lowering wave, and
-  definition-child overlap lowering wave are committed; this ledger records
-  the remaining residual frontier).
+  definition-child overlap and mixed heading/body insertion lowering waves are
+  committed; this ledger records the remaining residual frontier).
 - Parallel review began: 2026-08-05; the final seam review ran against the
   current filesystem state on 2026-08-08.
 - Review lanes: frontend/lowering coverage; replay/invariants; temporal/corpus/e2e.
@@ -196,6 +196,7 @@ reproduction assigns one of these states:
 | UK-TOT-061 | high | closed | legal-state → evidence / mutation-event identity | Whole-Act fan-out mutation events projected changed paths from a coarse forest diff, so a schedule replacement could be labeled under the body root and duplicate body/schedule occurrences had no event-level ordinal witness. The typed `MutationEventCoordinate` carrier now preserves each replaced path's compartment root and all proven sparse ordinal ancestors; rooted event paths use those coordinates instead of guessing from the diff or rendered labels. | Closed by duplicate body/schedule and nested duplicate production-event witnesses (11 physical-snapshot tests), malformed-coordinate validation (18 mutation-event tests), replay/adjudication + schedule compiler set (1,840 passed), targeted Ruff/Ty, and commit `40bf48653`. |
 | UK-TOT-062 | high | closed | source → legal-state / cross-heading insert lowering | Four source-owned `ukpga/2020/17` inserts used the existing-heading wording `in the italic heading before ...`, and one used `before section ..., insert as an italic heading, ...`; the recognizers previously left these typed cross-heading candidates as blocking residuals. The bounded inline context and structural insert productions now admit only those explicit heading carriers, while body-target mismatches and unquoted heading nouns remain rejected. | Closed by synthetic positive/negative fragment and replay witnesses, four real `ukpga/2020/17` production rows, the focused heading-facet set (20 passed), full UK shard (5,493 passed, 16 skipped), source-first replay bench (`ops=700`, `blocking_lowering=12`, effect-accounting PASS, guard-liveness PASS), targeted Ruff/Ty, and commit `8268245dd`. |
 | UK-TOT-063 | high | closed | source → legal-state / definition-child overlap lowering | A real `ukpga/2020/17` definition-child omission said to omit paragraph (c) “and the ‘or’ before it”. The generic omission fragment carried no owner for that connector, leaving the source-owned overlap residual and risking deletion of the wrong child's punctuation. The typed source-definition elaborator now emits a bounded preceding-child connector selector; replay admits only a unique metadata-owned sibling with the same definition term, records the named recovery observation, and then applies the child repeal. | Closed by the compact parser witness, source-context compiler witness, wrong-term negative, enacted `ukpga/2020/17` compile → replay witness (two typed text patches, child c removed, child b connector conserved), focused overlap set (12 passed), full UK shard (5,498 passed, 16 skipped), source-first bench (`ops=702`, `blocking_lowering=11`, effect-accounting PASS, guard-liveness PASS), targeted Ruff/Ty, and commit `4dd4db4ac`. |
+| UK-TOT-064 | high | closed | source → legal-state / mixed heading-body insertion lowering | Three real `ukpga/2020/17` rows named a heading phrase inside the target provision, including two schedule subparagraph inserts and one `in the heading and in subsection (1)` insert. The cross-heading prefilter previously promoted these target-local quoted anchors to a heading facet or rejected the body-target mismatch. The bounded parser production now carries one typed insertion fragment; lowering emits the body patch and, for the mixed section row, a parent heading-facet patch with the compartment/ordinal-preserving address prefix. | Closed by parser, synthetic compile, real schedule compile/replay, and target-local negative witnesses; focused parser/catalog/schedule gates (287 + 5 + 1,445 passed), full UK shard (5,503 passed, 16 skipped), source-first bench (`ops=706`, `effect_rows=2,718`, `blocking_lowering=8`, effect-accounting PASS, guard-liveness PASS), targeted Ruff/Ty, and commit `8dcaf2e48`. |
 
 ## 7. Completed cohesive checkpoints
 
@@ -274,6 +275,7 @@ reproduction assigns one of these states:
 | `369c39d97` | Completes the recovered insertion-anchor root wave's runtime import closure for the canonical rooted target identity helper; no semantic fallback or raw display rendering is introduced. | Anchor-root production regression passes after the import fix; targeted Ruff clean. |
 | `8268245dd` | Lowers the bounded UK cross-heading insert variants used by `ukpga/2020/17`: existing-heading text patches with an italic-heading context and new headings inserted before a named section with an explicit italic-heading or source-dash production. | Synthetic and four real source-row witnesses; heading-facet set: 20 passed; full UK shard: 5,493 passed, 16 skipped; source-first bench: 700 ops, 12 blocking lowering residuals with effect-accounting and guard-liveness PASS; targeted Ruff/Ty clean. |
 | `4dd4db4ac` | Lowers the source-owned definition-child overlap form `omit paragraph (c) (and the “or” before it)` into two typed text patches: a preceding-child connector rewrite and the scoped child repeal. Replay validates the shared definition term/adjacency before mutating and records the recovery observation. | Compact parser/context and wrong-term negative witnesses; enacted `ukpga/2020/17` compile → replay witness; focused overlap set: 12 passed; full UK shard: 5,498 passed, 16 skipped; source-first bench: 702 ops, 11 blocking lowering residuals with effect-accounting and guard-liveness PASS; targeted Ruff/Ty clean. |
+| `8dcaf2e48` | Lowers target-local mixed heading/body insertion forms without cross-heading hijacking: one typed insertion fragment drives the addressed body, and an explicit mixed section row gets a parent heading-facet patch with root/ordinal preservation. | Parser/catalog/schedule gates: 287 + 5 + 1,445 passed; full UK shard: 5,503 passed, 16 skipped; source-first bench: 706 ops, 8 blocking lowering residuals, 2,718 effect rows, effect-accounting and guard-liveness PASS; targeted Ruff/Ty clean. |
 
 
 ## 8. Verification and comparison register
@@ -362,6 +364,14 @@ baselines around them. Relevant passing evidence at the base checkpoint:
   guard-liveness both PASS, and the enacted replay witness confirms child c is
   removed while child b retains the source-owned comma. All heavy commands ran
   under the 8 GB `systemd-run` cap; committed as `4dd4db4ac`.
+- The mixed heading/body insertion recognizer now keeps target-local quoted
+  heading anchors out of the cross-heading facet lane and splits the real
+  section-260 row into a subsection patch plus a parent heading patch. The
+  focused parser/catalog/schedule gates are green (287 + 5 + 1,445), the
+  serial full UK shard is 5,503 passed and 16 skipped, and the source-first
+  bench records 706 operations with 8 blocking lowering rows. Effect
+  accounting and guard-liveness both PASS; all heavy commands ran under the
+  8 GB `systemd-run` cap; committed as `8dcaf2e48`.
 - Proposed-law branch import and graph/impact projection now preserve explicit
   compartment roots and duplicate-label ordinal selectors. The branch target
   uses the existing ordinal-aware identity token, so two typed duplicate
