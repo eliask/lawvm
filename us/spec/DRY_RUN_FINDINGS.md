@@ -1209,6 +1209,23 @@ position is not representable in this address waist, the existing
 candidate. A sentence-ordinal near miss stays residual. Synthetic positive/
 negative and archive-backed PL 114-42 witnesses pin the target and uncertainty.
 
+## F66 — typed `amended as follows` subsection replacements stay bounded — RESOLVED
+
+PL 114-329 §315(a) says `Section 7033(a) ... is amended as follows` and carries
+one typed `quotedContent` subsection `(a)`. The action classifier previously
+recognized only `to read as follows`, so this source remained a generic
+`us_amendatory_unrecognized_form` residual even though both the cited target and
+the replacement node were explicit.
+
+The lowering seam now admits this distinct source family only when the unit has
+the sole typed `amend` action, the unquoted chapeau contains `amended as follows`,
+and `quotedContent` exposes exactly one structural child whose kind and label
+match the resolved target leaf. It reuses the typed whole-node `REPLACE` path
+under the witness `us_amend_as_follows`; a missing, multi-child, or mismatched
+payload remains residual rather than widening the target. Synthetic positive /
+mismatch-negative and archive-backed PL 114-329 witnesses pin the mutation
+boundary and preserve strict rejection for unproved shapes.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

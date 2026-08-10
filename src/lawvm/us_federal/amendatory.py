@@ -109,6 +109,12 @@ RULE_INSERT_BEFORE_QUOTED_CONTENT = "us_amend_insert_before_quoted_content"
 RULE_ADD_AT_END = "us_amend_add_at_end"
 RULE_ADD_AT_END_NEW_SECTIONS = "us_amend_add_at_end_new_sections"
 RULE_AMEND_TO_READ = "us_amend_to_read"
+# A narrow whole-node replacement form whose source chapeau says
+# ``is amended as follows`` (without ``to read``) and whose typed
+# ``quotedContent`` exposes exactly one structural child matching the resolved
+# target.  The structural child is the proof; the surface phrase only routes
+# into this recognizer.  Source witness: PL 114-329 §315(a).
+RULE_AMEND_AS_FOLLOWS = "us_amend_as_follows"
 # A Public Law amend-to-read payload may carry the Statutes-at-Large catchline
 # (``SEC. 15. ...``) immediately before the opening quote of the enacted USC
 # body.  The source chapeau's ``Section 15 of such Act`` witness proves that
@@ -3918,6 +3924,44 @@ def _quoted_content_node(elem: ET.Element) -> IRNode | None:
     return None
 
 
+def _structural_amend_as_follows_witness(
+    *,
+    actions: list[str],
+    raw_text: str,
+    address: LegalAddress,
+    payload_node: IRNode | None,
+) -> bool:
+    """Prove the narrow ``amended as follows`` whole-node replacement shape.
+
+    ``as follows`` is used for both whole-node replacements and multi-step
+    amendatory lists.  Only the former is executable at this waist.  Require
+    all three source-owned witnesses before routing the unit into the existing
+    replacement branch:
+
+    * the unit carries only the typed ``amend`` action;
+    * the unquoted chapeau contains ``amended as follows``; and
+    * ``quotedContent`` exposes exactly one direct structural child whose kind
+      and label match the resolved target leaf.
+
+    A surface match without that structural agreement remains the generic
+    residual; no raw payload scan or live-tree lookup may widen the target.
+    """
+    if set(actions) != {"amend"} or payload_node is None:
+        return False
+    action_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0]
+    if _AMENDED_AS_FOLLOWS_RE.search(action_prefix) is None:
+        return False
+    if len(payload_node.children) != 1 or not address.path:
+        return False
+    child = payload_node.children[0]
+    if child.label is None:
+        return False
+    return (
+        child.kind.value.casefold() == address.leaf_kind().casefold()
+        and child.label.casefold() == address.leaf_label().casefold()
+    )
+
+
 def _project_statutes_at_large_amend_to_read_payload(
     payload_node: IRNode,
     *,
@@ -5305,6 +5349,15 @@ _AMENDED_TO_READ_RE = compile_classifier_regex(
     r"\bamended[ ]+to[ ]+read\b",
     re.IGNORECASE,
     classifier_id="us.amendatory.amended_to_read_source_catchline",
+)
+# ``is amended as follows`` is a distinct source grammar from ``to read as
+# follows``.  This prefilter never authorizes a replacement: the lowerer admits
+# it only after the typed quotedContent child and resolved target agree exactly
+# (see ``_structural_amend_as_follows_witness`` below).
+_AMENDED_AS_FOLLOWS_RE = compile_classifier_regex(
+    r"\bamended[ ]+as[ ]+follows\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.amended_as_follows",
 )
 # A heading-only ``amended by inserting`` clause carries a section target for
 # placement, but its insertion subject is the heading surface rather than the
@@ -9745,6 +9798,18 @@ def _lower_instruction(
         else ()
     )
     family = _classify_action(actions, raw_text)
+    # ``is amended as follows`` is not the same classifier family as the
+    # established ``to read as follows`` chapeau.  Route it only when the
+    # typed payload/target recognizer proves a single matching structural child;
+    # otherwise keep the generic residual (a list or an untyped payload cannot
+    # authorize a whole-node REPLACE).
+    if family == "unknown" and address is not None and _structural_amend_as_follows_witness(
+        actions=actions,
+        raw_text=raw_text,
+        address=address,
+        payload_node=payload_node,
+    ):
+        family = "amend_as_follows"
 
     def _finding(rule_id: str, message: str) -> USAmendatoryFinding:
         return USAmendatoryFinding(
@@ -9796,6 +9861,8 @@ def _lower_instruction(
             parse_witness=ParseWitness(rule_id=unresolved_rule),
             raw_text=raw_text,
         )
+
+    assert address is not None
 
     # Off-proof-title targets are resolvable but out of this surface's scope; record
     # them as needs_review rather than emit a candidate into the wrong corpus. The
@@ -12730,7 +12797,12 @@ def _lower_instruction(
                     ADD_AT_END_MISSING_PAYLOAD_FINDING_RULE_ID,
                     "add-at-end without a quoted payload",
                 )
-    elif family == "amend_to_read":
+    elif family in {"amend_to_read", "amend_as_follows"}:
+        replacement_rule_id = (
+            RULE_AMEND_AS_FOLLOWS
+            if family == "amend_as_follows"
+            else RULE_AMEND_TO_READ
+        )
         # Future-effective amend-to-read: prefer the TYPED temporal path (the op
         # lowers normally; ``source.effective`` / PENDING_CONDITION make the
         # dry-run temporal guard defer it) over a lowering-time finding. The
@@ -12786,7 +12858,7 @@ def _lower_instruction(
                 )
             op = _make_op(
                 StructuralAction.REPLACE,
-                rule_id=RULE_AMEND_TO_READ,
+                rule_id=replacement_rule_id,
                 payload=payload_node,
                 extra_provenance_tags=(
                     *(
@@ -12801,7 +12873,7 @@ def _lower_instruction(
                     ),
                 ),
             )
-            witness_rule_id = RULE_AMEND_TO_READ
+            witness_rule_id = replacement_rule_id
         else:
             finding = _finding(
                 AMEND_TO_READ_MISSING_PAYLOAD_FINDING_RULE_ID,

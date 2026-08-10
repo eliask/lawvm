@@ -49,6 +49,7 @@ from lawvm.us_federal.amendatory import (
     RULE_ADD_AT_END,
     RULE_ADD_AT_END_PUNCT,
     RULE_ADD_AT_END_NEW_SECTIONS,
+    RULE_AMEND_AS_FOLLOWS,
     RULE_AMEND_TO_READ_SOURCE_CATCHLINE,
     RULE_ACT_SECTION_REFERENCE_MAPPING,
     RULE_CROSS_ACT_EFFECTIVE_DATE_RESOLVED,
@@ -2577,6 +2578,90 @@ def test_amend_to_read_without_sunset_language_lowers_immediately():
     instr = report.instructions[0]
     assert instr.operation is not None
     assert instr.operation.action is StructuralAction.REPLACE
+
+
+def test_amend_as_follows_single_matching_payload_lowers_to_replace():
+    # ``is amended as follows`` is a whole-node replacement when the source
+    # carries one typed quotedContent child matching the resolved subsection.
+    # The payload/target agreement, rather than the surface phrase alone, is the
+    # execution witness (source family: PL 114-329 §315(a)).
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t42/s1862o–12/a">Section 7033(a) of the America COMPETES Act</ref> '
+        '<amendingAction type="amend">is amended</amendingAction> as follows:'
+        '<quotedContent><subsection><num value="a">“(a) </num>'
+        '<heading>In General.—</heading><content>The Director shall award grants.”'
+        '</content></subsection></quotedContent>.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.action == "amend_as_follows"
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.target_address == LegalAddress(
+        path=(
+            ("title", "42"),
+            ("section", "1862o–12"),
+            ("subsection", "a"),
+        )
+    )
+    assert instr.operation is not None
+    assert instr.operation.action is StructuralAction.REPLACE
+    assert instr.operation.witness_rule_id == RULE_AMEND_AS_FOLLOWS
+    assert instr.finding is None
+
+
+def test_amend_as_follows_mismatched_payload_stays_unrecognized():
+    # NEGATIVE: a typed payload for a different subsection cannot authorize a
+    # replacement of the cited target.  The source remains a visible generic
+    # residual instead of widening/rekeying the operation to the payload label.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t42/s1862o–12/a">Section 7033(a) of the America COMPETES Act</ref> '
+        '<amendingAction type="amend">is amended</amendingAction> as follows:'
+        '<quotedContent><subsection><num value="b">“(b) </num>'
+        '<heading>Wrong target.—</heading><content>The Director shall award grants.”'
+        '</content></subsection></quotedContent>.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.action == "unknown"
+    assert instr.operation is None
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert instr.finding is not None
+    assert instr.finding.rule_id == UNRECOGNIZED_AMENDATORY_FORM_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_329_s315_as_follows_subsection_replacement_lowers():
+    # Canonical witness: PL 114-329 §315(a) uses ``is amended as follows`` and
+    # supplies one quotedContent subsection whose label matches 42 U.S.C.
+    # §1862o–12(a).  The replacement must remain bounded to that subsection.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 329)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(blob, proof_title="42")
+    instr = next(item for item in report.instructions if item.instruction_id.endswith("/s315/a"))
+    assert instr.action == "amend_as_follows"
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.operation is not None
+    assert instr.operation.action is StructuralAction.REPLACE
+    assert instr.operation.target == LegalAddress(
+        path=(
+            ("title", "42"),
+            ("section", "1862o–12"),
+            ("subsection", "a"),
+        )
+    )
+    assert instr.operation.witness_rule_id == RULE_AMEND_AS_FOLLOWS
+    assert instr.finding is None
 
 
 def test_amend_to_read_action_wins_over_redesignate_word_in_payload():
