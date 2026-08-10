@@ -210,15 +210,32 @@ def _sparse_overlay_child_map(content: IRNode) -> _SparseOverlayChildSelection:
     return _SparseOverlayChildSelection(unique=unique, ambiguous=ambiguous)
 
 
-def _sparse_overlay_unlabeled_by_kind(content: IRNode) -> dict[str, IRNode]:
-    replacements: dict[str, IRNode] = {}
+@dataclass(frozen=True, slots=True)
+class _SparseOverlayUnlabeledSelection:
+    """Classify sparse unlabeled children without collapsing same-kind candidates."""
+
+    unique: dict[str, IRNode]
+    ambiguous: dict[str, tuple[IRNode, ...]]
+
+
+def _sparse_overlay_unlabeled_by_kind(
+    content: IRNode,
+) -> _SparseOverlayUnlabeledSelection:
+    candidates: dict[str, list[IRNode]] = {}
     for child in content.children:
         if child.label is not None or is_strip_node(child):
             continue
         kind = _kind_str(child.kind)
-        if kind not in replacements:
-            replacements[kind] = child
-    return replacements
+        candidates.setdefault(kind, []).append(child)
+
+    unique: dict[str, IRNode] = {}
+    ambiguous: dict[str, tuple[IRNode, ...]] = {}
+    for kind, children in candidates.items():
+        if len(children) == 1:
+            unique[kind] = children[0]
+        else:
+            ambiguous[kind] = tuple(children)
+    return _SparseOverlayUnlabeledSelection(unique=unique, ambiguous=ambiguous)
 
 
 def _mark_sparse_preserved_tail(node: IRNode) -> IRNode:
@@ -274,7 +291,24 @@ def _merge_sparse_overlay_over_base(
             emit_warnings=emit_warnings,
             record_issue=record_issue,
         )
-    unlabeled_overrides = _sparse_overlay_unlabeled_by_kind(sparse_content)
+    unlabeled_selection = _sparse_overlay_unlabeled_by_kind(sparse_content)
+    unlabeled_overrides = unlabeled_selection.unique
+    for kind, candidates in sorted(unlabeled_selection.ambiguous.items()):
+        witnesses = "; ".join(
+            repr(irnode_to_text(candidate).strip()[:320]) for candidate in candidates
+        )
+        child_address = _child_address(parent_address, (kind, ""))
+        record_issue(
+            issue_sink,
+            kind="duplicate_sparse_overlay_unlabeled_child_ambiguous",
+            message=(
+                "sparse overlay duplicate unlabeled child was rejected under "
+                f"{parent_address}: {kind} has {len(candidates)} candidates; "
+                f"witnesses={witnesses}"
+            ),
+            address=child_address,
+            emit_warnings=emit_warnings,
+        )
     active_direct_child_overrides = {
         address.path[-1]: content
         for address, content in (
@@ -374,6 +408,10 @@ def _merge_sparse_overlay_over_base(
             continue
 
         kind = _kind_str(child.kind)
+        if kind in unlabeled_selection.ambiguous:
+            # The rejection and all source witnesses were recorded above; do
+            # not let the first/last candidate acquire replay authority.
+            continue
         if kind not in seen_unlabeled:
             children.append(normalize_base_node(child))
             seen_unlabeled.add(kind)

@@ -107,3 +107,100 @@ def test_unique_sparse_child_still_overrides_and_preserves_omitted_tail() -> Non
     assert not any(
         issue.kind == "duplicate_sparse_overlay_child_ambiguous" for issue in issues
     )
+
+
+def test_duplicate_sparse_unlabeled_child_is_rejected_and_base_is_preserved() -> None:
+    base = IRStatute(
+        statute_id="test/sparse-overlay-unlabeled-ambiguity",
+        title="Sparse unlabeled overlay ambiguity",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(
+                        IRNode(kind=IRNodeKind.INTRO, text="base intro"),
+                    ),
+                ),
+            ),
+        ),
+    )
+    section = LegalAddress(path=(("section", "1"),))
+    sparse = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        attrs={"lawvm_materialization_policy": SPARSE_PARENT_OVERLAY_POLICY},
+        children=(
+            IRNode(kind=IRNodeKind.INTRO, text="candidate intro one"),
+            IRNode(kind=IRNodeKind.INTRO, text="candidate intro two"),
+        ),
+    )
+    issues: list[TimelineIssue] = []
+
+    body = materialize_body(
+        {section: sparse},
+        {},
+        base,
+        issue_sink=issues,
+        emit_warnings=False,
+        record_issue=_record_issue,
+    )
+
+    materialized = body.children[0]
+    assert [(child.label, child.text) for child in materialized.children] == [
+        (None, "base intro"),
+    ]
+    ambiguity = [
+        issue
+        for issue in issues
+        if issue.kind == "duplicate_sparse_overlay_unlabeled_child_ambiguous"
+    ]
+    assert len(ambiguity) == 1
+    assert ambiguity[0].address == LegalAddress(
+        path=(("section", "1"), ("intro", ""))
+    )
+    assert "candidate intro one" in ambiguity[0].message
+    assert "candidate intro two" in ambiguity[0].message
+
+
+def test_unique_sparse_unlabeled_child_still_overrides() -> None:
+    base = IRStatute(
+        statute_id="test/sparse-overlay-unlabeled-unique",
+        title="Sparse unlabeled overlay unique",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(IRNode(kind=IRNodeKind.INTRO, text="base intro"),),
+                ),
+            ),
+        ),
+    )
+    section = LegalAddress(path=(("section", "1"),))
+    sparse = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        attrs={"lawvm_materialization_policy": SPARSE_PARENT_OVERLAY_POLICY},
+        children=(IRNode(kind=IRNodeKind.INTRO, text="new intro"),),
+    )
+    issues: list[TimelineIssue] = []
+
+    body = materialize_body(
+        {section: sparse},
+        {},
+        base,
+        issue_sink=issues,
+        emit_warnings=False,
+        record_issue=_record_issue,
+    )
+
+    assert [(child.label, child.text) for child in body.children[0].children] == [
+        (None, "new intro"),
+    ]
+    assert not any(
+        issue.kind == "duplicate_sparse_overlay_unlabeled_child_ambiguous"
+        for issue in issues
+    )
