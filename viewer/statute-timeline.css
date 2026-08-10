@@ -183,82 +183,9 @@ select {
 .family-boundary { padding: 0 0.32rem; font-size: 0.73rem; }
 .family-boundary.accepted { color: #8c5b14; }
 .family-boundary.unproven { color: #a5a5a0; }
-.family-axis { position: relative; flex: 1 0 18rem; height: 1.35rem; min-width: 18rem; }
-.family-axis-line { position: absolute; left: 0; right: 0; top: 52%; height: 2px; background: #cfd8e2; }
-.family-axis-tick {
-  appearance: none; -webkit-appearance: none; box-sizing: border-box;
-  position: absolute; top: 33%; width: 2px; min-width: 0; height: 42%; padding: 0; border: 0;
-  background: var(--accent); opacity: 0.48; transform: translateX(-1px); cursor: pointer;
-}
-.family-axis-tick:hover { opacity: 1; width: 4px; transform: translateX(-2px); }
-.family-axis-tick:disabled { background: #a5a5a0; cursor: not-allowed; }
-.family-axis-major {
-  position: absolute; top: 0; bottom: 0; width: 3px; background: #b7791f;
-  transform: translateX(-1.5px); z-index: 2;
-}
-.family-axis-major-button {
-  appearance: none; -webkit-appearance: none; box-sizing: border-box;
-  margin: 0; padding: 0; border: 0; border-radius: 0; cursor: pointer;
-  background: #b7791f; color: #704a12;
-}
-.family-axis-major-button i {
-  position: absolute; top: -0.18rem; left: -0.28rem;
-  font: 700 0.68rem/1 var(--mono); font-style: normal;
-}
-.family-axis-major-button:hover { background: #8c5b14; }
-.family-axis-major-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.family-axis-major i { position: absolute; top: -0.3rem; left: -0.25rem; color: #8c5b14; font-size: 0.65rem; font-style: normal; }
-.family-axis-cursor {
-  position: absolute; top: 12%; bottom: 8%; width: 3px; background: var(--red);
-  transform: translateX(-1.5px); border-radius: 2px; z-index: 3;
-}
 .family-residual, .family-row-residual {
   color: #855c16; background: #fff8e7; border-left: 3px solid #d5a23c;
   padding: 0.26rem 0.48rem; font-size: 0.72rem;
-}
-
-/* Regime-history lanes: a shared chronological coordinate with one compact
-   track per independently identified work.  Transition bands are narrow
-   vertical witnesses, never large bars that can cover the scrubber. */
-.regime-history {
-  --regime-label-width: clamp(9rem, 25vw, 15rem);
-  position: relative; margin-top: 0.42rem; padding: 0.4rem 0.45rem 0.3rem;
-  border: 1px solid #d5dce5; border-radius: 7px; background: #f7f9fb;
-  overflow: hidden;
-}
-.regime-history-head { display: flex; align-items: baseline; gap: 0.6rem; margin-bottom: 0.25rem; }
-.regime-history-head strong { flex: 0 0 auto; color: var(--muted); font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.045em; }
-.regime-history-head span { min-width: 0; color: var(--muted); font-size: 0.68rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.regime-lanes { display: grid; gap: 0.18rem; }
-.regime-lane { display: grid; grid-template-columns: var(--regime-label-width) minmax(0, 1fr); align-items: center; gap: 0.45rem; min-height: 1.35rem; }
-.regime-lane-label {
-  display: flex; align-items: baseline; gap: 0.35rem; min-width: 0; padding: 0.2rem 0.4rem;
-  border: 1px solid var(--border); border-radius: 5px; background: #fff; color: var(--accent);
-  cursor: pointer; text-align: left; font: 650 0.7rem/1.15 var(--mono);
-}
-.regime-lane-label span { flex: 0 0 auto; }
-.regime-lane-label small { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font: 500 0.62rem/1.2 var(--sans); white-space: nowrap; }
-.regime-lane.current .regime-lane-label { background: var(--accent); border-color: var(--accent); color: #fff; }
-.regime-lane.current .regime-lane-label small { color: #dce8f4; }
-.regime-lane-track { position: relative; height: 1.05rem; min-width: 0; border-bottom: 2px solid #cfd8e2; }
-.regime-lane-bar { position: absolute; bottom: -2px; height: 4px; min-width: 2px; border-radius: 3px; background: #9ab5cf; }
-.regime-lane.current .regime-lane-bar { background: var(--accent); }
-.regime-lane-tick {
-  appearance: none; -webkit-appearance: none; position: absolute; bottom: -0.12rem; width: 2px; height: 0.8rem;
-  padding: 0; margin: 0; border: 0; border-radius: 1px; transform: translateX(-1px); background: #6688a6; opacity: 0.68; cursor: pointer;
-}
-.regime-lane-tick:hover, .regime-lane-tick:focus-visible { width: 3px; transform: translateX(-1.5px); opacity: 1; }
-.regime-transition-bands { position: absolute; left: calc(0.45rem + var(--regime-label-width) + 0.45rem); right: 0.45rem; top: 1.95rem; bottom: 0.3rem; pointer-events: none; }
-.regime-transition-band {
-  appearance: none; -webkit-appearance: none; position: absolute; top: 0; bottom: 0; width: 10px; padding: 0; margin: 0;
-  border: 0; border-left: 2px solid #b7791f; border-right: 2px solid #b7791f; background: rgba(255, 246, 220, 0.45);
-  transform: translateX(-5px); pointer-events: auto; cursor: pointer;
-}
-.regime-transition-band span { position: absolute; top: -0.12rem; left: 1px; width: 5px; height: 5px; background: #b7791f; transform: rotate(45deg); }
-.regime-transition-band:hover, .regime-transition-band:focus-visible { background: rgba(255, 235, 177, 0.8); outline: 2px solid var(--accent); outline-offset: 1px; }
-@media (max-width: 760px) {
-  .regime-history { --regime-label-width: clamp(7.5rem, 28vw, 10rem); }
-  .regime-history-head span { display: none; }
 }
 
 /* Scrubber row + real time axis */

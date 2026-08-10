@@ -1010,15 +1010,19 @@ document.addEventListener('keydown', (e) => {
       if (activeFamilyGraph) {
         const points = selectableFamilyGraphPoints();
         if (!points.length) return;
+        const transitionTarget = selectedFamilyTransitionId
+          ? familyTransitionArrowTarget(delta)
+          : null;
         const currentIndex = points.findIndex(p => p.point_id === activeFamilyPointId);
         const current = currentIndex < 0 ? (delta > 0 ? -1 : points.length) : currentIndex;
-        const next = Math.max(0, Math.min(points.length - 1, current + delta));
-        if (next !== currentIndex) {
+        const next = transitionTarget ? points.indexOf(transitionTarget)
+          : Math.max(0, Math.min(points.length - 1, current + delta));
+        if (transitionTarget || next !== currentIndex) {
           e.preventDefault();
-          const nextPoint = points[next];
+          const nextPoint = transitionTarget || points[next];
           activateFamilyGraphPoint(
             nextPoint,
-            selectedFamilyTransitionId && nextPoint.boundary_id === selectedFamilyTransitionId
+            selectedFamilyTransitionId
               ? { skipTransition: true } : undefined,
           );
         }
@@ -1036,14 +1040,15 @@ window.addEventListener('scroll', () => { if (_hcEl && !_hcEl.hidden) hideHoverc
 
 function timelineArrowShortcutAllowed(e) {
   if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return false;
-  if (!['law', 'expression-compare'].includes(mode) || !changeDates.length) return false;
+  if (!['law', 'expression-compare', 'transition'].includes(mode)) return false;
+  if (activeFamilyGraph ? !familyGraphTimelinePoints.length : !changeDates.length) return false;
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return false;
   const target = e.target;
   if (!target || !target.closest) return true;
   // Axis ticks and legislative-transition markers are real keyboard controls. Keep
   // arrow navigation active while one of them has focus; ordinary buttons
   // retain their native behaviour.
-  if (target.closest('.timeaxis, .family-axis')) return true;
+  if (target.closest('.timeaxis')) return true;
   return !target.closest(
     'input, textarea, select, button, a, summary, [contenteditable="true"], [contenteditable=""]'
   );
@@ -3707,11 +3712,15 @@ function renderShell() {
     }
     const points = selectableFamilyGraphPoints();
     if (!points.length) return;
+    const transitionTarget = selectedFamilyTransitionId
+      ? familyTransitionArrowTarget(delta)
+      : null;
     const currentIndex = points.findIndex(p => p.point_id === activeFamilyPointId);
     const current = currentIndex < 0 ? (delta > 0 ? -1 : points.length) : currentIndex;
-    const nextPoint = points[Math.max(0, Math.min(points.length - 1, current + delta))];
+    const nextPoint = transitionTarget
+      || points[Math.max(0, Math.min(points.length - 1, current + delta))];
     activateFamilyGraphPoint(nextPoint,
-      nextPoint && nextPoint.boundary_id === selectedFamilyTransitionId
+      selectedFamilyTransitionId
         ? { skipTransition: true } : undefined);
   };
   document.getElementById('prev-date').addEventListener('click', () => stepDate(-1));
@@ -3762,7 +3771,7 @@ function familyModeButtonsHtml() {
 }
 
 function familyRailHtml() {
-  if (activeFamilyGraph) return familyRegimeLanesHtml();
+  if (activeFamilyGraph) return familySegmentRailHtml();
   if (!currentFamily || currentFamily.segments.length < 2) return '';
   const accepted = acceptedFamilyBoundaries(currentFamily);
   let html = `<div class="family-rail" id="family-rail">`
@@ -3793,7 +3802,7 @@ function familyRailHtml() {
       + `${segment.effective_from ? `<small>${escHtml(segment.effective_from)}</small>` : ''}`
       + `</button>`;
   });
-  html += `</div>${familyCombinedAxisHtml()}</div>`;
+  html += `</div></div>`;
   if (currentFamily.diagnostics.length) {
     html += `<div class="family-residual">${escHtml(tr('familyDescriptorResidual'))}: `
       + `${escHtml(currentFamily.diagnostics.join(', '))}</div>`;
@@ -3801,75 +3810,69 @@ function familyRailHtml() {
   return html;
 }
 
-// The compact axis remains useful for scrubbing, but a successor graph needs
-// a visual ontology that does not make one Act look like an amendment of
-// another.  Render one lane per independently verified work and a fixed-width
-// transition band between them.  This is navigation/projection only; each
-// lane still hydrates and verifies its own namespaced state.
-function familyRegimeLanesHtml() {
+// The scrubber is the single chronological axis.  Keep this rail to compact
+// work labels and witnessed boundary diamonds only; a second family-wide axis
+// duplicated the scrubber and made the transition state look like a separate
+// timeline rather than a navigation seam.
+function familySegmentRailHtml() {
+  if (!currentFamily || !familyGraphTimelinePoints.length) return '';
   const points = familyGraphTimelinePoints.slice().sort((a, b) => a.axis_ordinal - b.axis_ordinal);
-  if (!points.length || !currentFamily) return '';
-  const positions = familyPointAxisPercentages(points);
-  const x = point => Math.max(0, Math.min(100, Number(positions.get(point.point_id) || 0)));
-  let html = `<section class="regime-history" id="family-rail" aria-label="${escAttr(tr('familyContinuousAxis'))}">`
-    + `<header class="regime-history-head"><strong>${escHtml(tr('familyContinuousAxis'))}</strong>`
-    + `<span>${escHtml(tr('familyComparisonNote'))}</span></header><div class="regime-lanes">`;
-  for (const segment of currentFamily.segments) {
+  let html = `<div class="family-rail family-graph-rail" id="family-rail">`
+    + `<span class="family-rail-label">${escHtml(tr('familyMajorVersions'))}</span>`
+    + `<div class="family-segments" role="list">`;
+  currentFamily.segments.forEach((segment, index) => {
     const segmentPoints = points.filter(point => point.segment_id === segment.segment_id);
-    if (!segmentPoints.length) continue;
-    const first = segmentPoints[0], last = segmentPoints[segmentPoints.length - 1];
+    if (!segmentPoints.length) return;
+    const first = segmentPoints.find(point => !['major', 'boundary'].includes(point.kind)) || segmentPoints[0];
+    const segmentId = canonicalManifestStatuteId(segment.statute_id) || segment.statute_id;
+    const current = segmentId === currentStatuteId;
+    const incoming = index > 0
+      ? acceptedFamilyBoundaries(currentFamily).find(boundary =>
+        (canonicalManifestStatuteId(boundary.successor_id) || boundary.successor_id) === segmentId)
+      : null;
+    if (index > 0) {
+      const markerTitle = incoming
+        ? tr('familyMajorBoundaryTip', incoming.effective_from, incoming.witness_id)
+        : tr('familyRelationshipUnproven');
+      html += `<span class="family-boundary${incoming ? ' accepted' : ' unproven'}"`
+        + ` title="${escAttr(markerTitle)}" aria-label="${escAttr(markerTitle)}">`
+        + `${incoming ? '◆' : '◇'}</span>`;
+    }
     const entry = manifestEntryForId(segment.statute_id);
-    const firstSelectable = segmentPoints.find(point => !['major', 'boundary'].includes(point.kind)) || first;
-    const current = segment.statute_id === currentStatuteId;
     const title = segment.title || (entry && entry.title) || segment.statute_id;
-    html += `<div class="regime-lane${current ? ' current' : ''}">`
-      + `<button type="button" class="regime-lane-label" data-family-statute="${escAttr(segment.statute_id)}"`
-      + ` data-family-point="${escAttr(firstSelectable.point_id || '')}" title="${escAttr(title)}">`
-      + `<span>${escHtml(segment.statute_id)}</span><small>${escHtml(title)}</small></button>`
-      + `<div class="regime-lane-track"><span class="regime-lane-bar" style="left:${x(first)}%;right:${Math.max(0, 100 - x(last))}%"></span>`;
-    for (const point of segmentPoints) {
-      if (point.boundary_id) continue;
-      const volume = Number(point.volume && (point.volume.units || point.volume.transitions)) || 0;
-      html += `<button type="button" class="regime-lane-tick" data-family-statute="${escAttr(segment.statute_id)}"`
-        + ` data-family-point="${escAttr(point.point_id)}" style="left:${x(point)}%"`
-        + ` title="${escAttr(`${segment.statute_id} — ${familyPointLabel(point)} (${volume})`)}"></button>`;
-    }
-    html += `</div></div>`;
-  }
-  html += `</div><div class="regime-transition-bands">`;
-  for (const boundary of acceptedFamilyBoundaries(currentFamily)) {
-    const point = points.find(candidate => candidate.boundary_id === boundary.boundary_id);
-    if (!point) continue;
-    const tip = tr('familyMajorBoundaryTip', boundary.effective_from, boundary.witness_id);
-    html += `<button type="button" class="regime-transition-band" data-family-statute="${escAttr(point.statute_id)}"`
-      + ` data-family-point="${escAttr(point.point_id)}" style="left:${x(point)}%"`
-      + ` title="${escAttr(tip)}" aria-label="${escAttr(tip)}"><span></span></button>`;
-  }
-  html += `</div></section>`;
-  return html;
-}
-
-function familyTimelinePoints() {
-  if (!currentFamily) return [];
-  if (activeFamilyGraph && currentFamily === activeFamilyGraph) {
-    return familyGraphTimelinePoints.slice().sort((a, b) => a.axis_ordinal - b.axis_ordinal);
-  }
-  const points = [];
-  for (const segment of currentFamily.segments) {
-    for (const date of segment.change_dates || []) {
-      points.push({ date, statute_id: segment.statute_id, kind: 'change' });
-    }
-  }
-  for (const boundary of acceptedFamilyBoundaries(currentFamily)) {
-    points.push({ date: boundary.effective_from, statute_id: boundary.successor_id, kind: 'major' });
-  }
-  return points.filter(p => Number.isFinite(Date.parse(p.date)));
+    html += `<button type="button" class="family-segment family-graph-segment${current ? ' current' : ''}"`
+      + ` data-family-statute="${escAttr(segment.statute_id)}"`
+      + ` data-family-point="${escAttr(first.point_id || '')}" role="listitem"`
+      + ` aria-current="${current ? 'true' : 'false'}"${entry ? '' : ' disabled'}`
+      + ` title="${escAttr(title)}"><span>${escHtml(segment.statute_id)}</span>`
+      + `<small>${escHtml(title)}</small></button>`;
+  });
+  return html + '</div></div>';
 }
 
 function selectableFamilyGraphPoints() {
   return activeFamilyGraph
     ? familyGraphTimelinePoints.filter(p => !['major', 'boundary'].includes(p.kind))
     : [];
+}
+
+function familyTransitionArrowTarget(delta) {
+  if (!activeFamilyGraph || !selectedFamilyTransitionId) return null;
+  const all = familyGraphTimelinePoints.slice().sort((a, b) => a.axis_ordinal - b.axis_ordinal);
+  const boundaryPoint = all.find(point => point.boundary_id === selectedFamilyTransitionId);
+  if (!boundaryPoint) return null;
+  const points = selectableFamilyGraphPoints();
+  if (delta > 0) {
+    // Right from a dossier opens the successor's boundary/origin point.  The
+    // caller supplies skipTransition so this is a real state, not another
+    // visit to the dossier.
+    return points.find(point => point.point_id === boundaryPoint.point_id)
+      || points.find(point => point.axis_ordinal > boundaryPoint.axis_ordinal)
+      || null;
+  }
+  // Left returns to the last selectable predecessor state.  Never choose a
+  // same-boundary successor checkpoint: the dossier is the seam between acts.
+  return points.filter(point => point.axis_ordinal < boundaryPoint.axis_ordinal).pop() || null;
 }
 
 // An undated baseline is a real, selectable state but it is not safe to
@@ -3988,6 +3991,15 @@ function showFamilyTransition(boundaryId, point) {
   if (!boundary) throw manifestDiagnostic('family_graph_transition_missing', boundaryId);
   selectedFamilyTransitionId = boundaryId;
   familyOriginPoint = null;
+  if (point && point.boundary_id === boundaryId) {
+    activeFamilyPointId = point.point_id;
+    const selDateEl = document.getElementById('sel-date');
+    if (selDateEl) selDateEl.textContent = familyPointLabel(point);
+    const validity = document.getElementById('validity');
+    if (validity) validity.textContent = tr('familyTransitionSelected');
+    const meta = document.getElementById('date-meta');
+    if (meta) meta.textContent = `${boundary.predecessor_id} → ${boundary.successor_id}`;
+  }
   setMode('transition');
 }
 
@@ -4047,6 +4059,11 @@ async function activateFamilyGraphPoint(point, options) {
     showFamilyTransition(point.boundary_id, point);
     return;
   }
+  // A dossier is a navigation stop, not a second legal-state mode.  When the
+  // user opens either side with arrows, the normal law controls and renderer
+  // must come back before hydration (especially when the segment is already
+  // open in the shared family database).
+  if (mode === 'transition' && options && options.skipTransition) setMode('law', true);
   selectedFamilyTransitionId = null;
   const permalink = {
     statute: targetId, mode: mode === 'expression-compare' ? 'expression-compare' : 'law', familyPoint: point.point_id,
@@ -4065,41 +4082,6 @@ async function activateFamilyGraphPoint(point, options) {
   const idx = changeDates.indexOf(point.local_checkpoint_date || point.date);
   if (idx < 0) throw manifestDiagnostic('family_graph_point_checkpoint_missing', point.point_id);
   await selectDate(idx);
-}
-
-function familyCombinedAxisHtml() {
-  const points = familyTimelinePoints();
-  if (!points.length) return '';
-  const stamps = points.map(point => Date.parse(point.date)).filter(Number.isFinite);
-  const t0 = stamps.length ? Math.min(...stamps) : 0;
-  const rawT1 = stamps.length ? Math.max(...stamps) : 1;
-  const t1 = rawT1 > t0 ? rawT1 : t0 + 1;
-  const positions = familyPointAxisPercentages(points.map((point, idx) => ({
-    ...point, point_id: point.point_id || `legacy-${idx}`, axis_ordinal: point.axis_ordinal ?? idx,
-  })));
-  const left = (point, idx) => positions.get(point.point_id || `legacy-${idx}`) || 0;
-  let html = `<div class="family-axis" data-family-t0="${t0}" data-family-t1="${t1}"`
-    + ` aria-label="${escAttr(tr('familyContinuousAxis'))}"><div class="family-axis-line"></div>`;
-  for (const [idx, point] of points.entries()) {
-    const isMajor = Boolean(point.boundary_id) || ['major', 'boundary'].includes(point.kind);
-    const available = Boolean(manifestEntryForId(point.statute_id));
-    const localDate = point.local_checkpoint_date || point.date;
-    if (isMajor) {
-      html += `<button type="button" class="family-axis-major family-axis-major-button" style="left:${left(point, idx)}%"`
-        + ` data-family-statute="${escAttr(point.statute_id)}" data-family-point="${escAttr(point.point_id || '')}"`
-        + ` title="${escAttr(tr('familyMajorBoundaryTip', point.date, point.statute_id))}"><i>◆</i></button>`;
-      continue;
-    }
-    html += `<button type="button" class="family-axis-tick" style="left:${left(point, idx)}%"`
-      + ` data-family-statute="${escAttr(point.statute_id)}"`
-      + `${localDate ? ` data-family-date="${escAttr(localDate)}"` : ''}`
-      + `${point.point_id ? ` data-family-point="${escAttr(point.point_id)}"` : ''}`
-      + ` data-family-kind="${escAttr(point.kind)}"`
-      + `${available ? '' : ' disabled'}`
-      + ` title="${escAttr(`${point.statute_id} — ${point.date}`)}"></button>`;
-  }
-  html += `<span class="family-axis-cursor" id="family-axis-cursor"></span></div>`;
-  return html;
 }
 
 function wireFamilyRail() {
@@ -4121,7 +4103,7 @@ function wireFamilyRail() {
         // A lane label is an explicit state choice.  A transition-band point
         // is not: it must stop on the witnessed dossier before the successor
         // origin can be opened, just like the main time axis and arrow keys.
-        const explicitState = btn.classList.contains('regime-lane-label');
+        const explicitState = btn.classList.contains('family-graph-segment');
         const alreadySelectedTransition = point.boundary_id
           && point.boundary_id === selectedFamilyTransitionId;
         await activateFamilyGraphPoint(point, (explicitState || alreadySelectedTransition)
@@ -4335,15 +4317,6 @@ function updateAxisCursor() {
   if (curDateIdx < 0) return;
   const { t0, t1 } = axisRange();
   cur.style.left = `${((Date.parse(changeDates[curDateIdx]) - t0) / (t1 - t0)) * 100}%`;
-  const familyCursor = document.getElementById('family-axis-cursor');
-  const familyAxis = familyCursor && familyCursor.closest('.family-axis');
-  if (familyCursor && familyAxis) {
-    const ft0 = Number(familyAxis.dataset.familyT0), ft1 = Number(familyAxis.dataset.familyT1);
-    const stamp = Date.parse(changeDates[curDateIdx]);
-    if (Number.isFinite(ft0) && Number.isFinite(ft1) && ft1 > ft0 && Number.isFinite(stamp)) {
-      familyCursor.style.left = `${Math.max(0, Math.min(100, ((stamp - ft0) / (ft1 - ft0)) * 100))}%`;
-    }
-  }
 }
 
 function wireTimeAxis() {
@@ -4444,7 +4417,7 @@ function setMode(m, skipRender) {
   }
   const scrubber = document.getElementById('scrubber');
   const hint = document.getElementById('mode-hint');
-  scrubber.style.display = (m === 'law' || m === 'expression-compare') ? '' : 'none';
+  scrubber.style.display = (m === 'law' || m === 'expression-compare' || m === 'transition') ? '' : 'none';
   const hints = {
     law: 'hintLaw', amendments: 'hintAmendments', search: 'hintSearch', compare: 'hintCompare',
     'expression-compare': 'hintExpressionCompare',
@@ -4662,13 +4635,6 @@ async function selectFamilyOrigin(point, opts) {
     : familyPointLabel(point);
   const meta = document.getElementById('date-meta');
   if (meta) meta.textContent = `${tr('topUnits', curLive.size)} · ${tr('familyOriginAllAdded', changedAddrs.size)}`;
-  const familyCursor = document.getElementById('family-axis-cursor');
-  const familyAxis = familyCursor && familyCursor.closest('.family-axis');
-  if (familyCursor && familyAxis && point.date) {
-    const familyPoints = familyTimelinePoints();
-    const positions = familyPointAxisPercentages(familyPoints);
-    if (positions.has(point.point_id)) familyCursor.style.left = `${positions.get(point.point_id)}%`;
-  }
   updateFocusChangesToggle();
   if (mode === 'law') renderLaw({ preserveScroll: true });
   else if (mode === 'expression-compare') renderExpressionCompare();

@@ -262,7 +262,8 @@ with sync_playwright() as p:
       return {
         normalized: family.segments.length === 2 && family.boundaries[0].relation_status === 'accepted',
         transitionRail: rail.includes('family-boundary accepted'),
-        combinedAxis: rail.includes('family-axis-tick') && rail.includes('family-axis-major'),
+        noDuplicateFamilyAxis: !rail.includes('family-axis')
+          && rail.includes('family-segment'),
         transitionAxis: axis.includes('ta-major'),
         explicitModes: familyModes.includes('data-mode="transition"')
           && familyModes.includes('data-mode="correspondence"'),
@@ -279,7 +280,7 @@ with sync_playwright() as p:
     }""")
     check("family artifact normalizes explicit successor boundary", family_probe["normalized"], str(family_probe))
     check("family rail marks accepted legislative transition", family_probe["transitionRail"], str(family_probe))
-    check("family rail has one continuous cross-segment axis", family_probe["combinedAxis"], str(family_probe))
+    check("family rail does not duplicate the main timeline", family_probe["noDuplicateFamilyAxis"], str(family_probe))
     check("time axis distinguishes legislative transition", family_probe["transitionAxis"], str(family_probe))
     check("family transition and correspondence are explicit modes", family_probe["explicitModes"], str(family_probe))
     check("candidate text comparison stays outside tracked diff markup", family_probe["neutralCandidateDiff"], str(family_probe))
@@ -299,8 +300,9 @@ with sync_playwright() as p:
     family_page.on("pageerror", lambda e: errors.append(str(e)))
     family_page.goto(f"{BASE}?manifest=family-smoke-manifest.json")
     family_page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
-    check("family sidecar renders continuous axis",
-          family_page.locator(".family-axis .family-axis-major").count() == 1)
+    check("family sidecar keeps one main timeline",
+          family_page.locator(".family-axis").count() == 0
+          and family_page.locator(".family-boundary.accepted").count() == 1)
     family_page.locator(".family-segment[data-family-statute='423/2003']").click()
     family_page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
     selected_family_statute = family_page.input_value("#statute-select")
@@ -317,10 +319,11 @@ with sync_playwright() as p:
           page.locator("#statute-select").input_value() == "592/1991")
     family_db_probe = page.evaluate(
         "(() => { window.__familyDbSmoke = db; return {points: familyGraphTimelinePoints.length}; })()")
-    check("family graph uses one normal timeline with explicit work lanes",
+    check("family graph uses one normal timeline with compact work labels",
           page.locator("#timeaxis .ta-major").count() == 1
-          and page.locator("#family-rail.regime-history").count() == 1
-          and page.locator("#family-rail .regime-lane").count() >= 2)
+          and page.locator("#family-rail.family-graph-rail").count() == 1
+          and page.locator("#family-rail .family-segment").count() >= 2
+          and page.locator("#family-rail .family-axis").count() == 0)
     check("family graph exposes all global points",
           family_db_probe["points"] > len(page.evaluate("changeDates")), str(family_db_probe))
     scrubber_row_probe = page.evaluate("""() => {
@@ -410,6 +413,24 @@ with sync_playwright() as p:
           page.locator(".family-transition-dossier").count() == 1
           and page.locator(".mode-btn[data-mode='transition'].active").count() == 1
           and page.evaluate("selectedFamilyTransitionId === 'boundary:592/1991->859/2018:2018-12-15'"))
+    check("transition dossier keeps the normal scrubber visible",
+          page.locator("#scrubber").evaluate("el => getComputedStyle(el).display") != "none")
+    page.keyboard.press("ArrowRight")
+    page.wait_for_timeout(700)
+    check("right arrow leaves transition at successor origin",
+          page.locator(".family-transition-dossier").count() == 0
+          and page.locator(".mode-btn[data-mode='law'].active").count() == 1
+          and page.locator("#statute-select").input_value() == "859/2018"
+          and page.evaluate("Boolean(familyOriginPoint && familyOriginPoint.boundary_id)"))
+    page.keyboard.press("ArrowLeft")
+    page.wait_for_timeout(700)
+    check("left arrow leaves successor origin at predecessor state",
+          page.locator("#statute-select").input_value() == "592/1991"
+          and page.locator(".mode-btn[data-mode='law'].active").count() == 1)
+    page.keyboard.press("ArrowRight")
+    page.wait_for_timeout(700)
+    check("arrow sequence can revisit the transition dossier",
+          page.locator(".family-transition-dossier").count() == 1)
     page.click("#family-transition-open")
     page.wait_for_timeout(700)
     check("the explicit transition action opens the successor origin",

@@ -202,20 +202,19 @@ the manifest with a named diagnostic; array order never selects an owner.
 
 ### Statute families and legislative transitions
 
-The viewer can place independently certified acts on one explicit
-**regime-history view**. This is navigation and comparison metadata, not a
-merged replay: switching a lane opens that act's own transition state and keeps
-its checkpoint verification separate. Each work has its own compact lane and
-amendment ticks; a narrow amber transition band means “a separately enacted
-successor act begins.” Clicking the band first opens its witnessed transition
-dossier, and opening the successor origin is a separate action. The shared date
-axis is chronological navigation only; the detailed scrubber remains the
-selected work's independently verified timeline.
+The viewer places independently certified acts on one main chronological
+scrubber. A compact work rail labels the segments, while a narrow amber marker
+means “a separately enacted successor act begins.” This is navigation and
+comparison metadata, not a merged replay: switching a segment opens that act's
+own transition state and keeps its checkpoint verification separate. Clicking
+the marker first opens its witnessed transition dossier, and opening the
+successor origin is a separate action.
 
 The same boundary stop is used by the keyboard and Previous/Next controls: the
-first step lands on the transition dossier, and the next step (or the explicit
-button) opens the successor's origin state. This keeps a replacement event
-distinct from an ordinary amendment checkpoint.
+first step lands on the transition dossier, the next step opens the successor's
+origin state, and the reverse step returns to the predecessor's last state.
+The dossier leaves the normal scrubber visible, so it cannot become a dead-end
+view.
 
 Generate the family sidecar only from reviewed successor edges:
 
