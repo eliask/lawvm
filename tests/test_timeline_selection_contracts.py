@@ -215,6 +215,43 @@ def test_version_selection_result_rejects_selected_without_version() -> None:
         VersionSelectionResult(selection_status="selected")
 
 
+def test_version_selection_result_rejects_scope_dimensions_on_selected_result() -> None:
+    with pytest.raises(ValueError, match="require ambiguous_missing_scope"):
+        VersionSelectionResult(
+            selection_status="selected",
+            version=_version(),
+            required_dimensions=("territory",),
+        )
+
+
+@pytest.mark.parametrize("selection_status", ("absent", "ambiguous_equal_rank"))
+def test_version_selection_result_rejects_scope_dimensions_outside_missing_scope(
+    selection_status: str,
+) -> None:
+    kwargs: dict[str, Any] = {
+        "selection_status": selection_status,
+        "required_dimensions": ("territory",),
+    }
+    with pytest.raises(ValueError, match="require ambiguous_missing_scope"):
+        VersionSelectionResult(**cast(Any, kwargs))
+
+
+def test_version_selection_result_rejects_certificate_scope_drift() -> None:
+    with pytest.raises(ValueError, match="certificate required_dimensions"):
+        VersionSelectionResult(
+            selection_status="ambiguous_missing_scope",
+            required_dimensions=("territory",),
+            certificate=VersionSelectionCoverage(
+                address=_address(),
+                as_of="2024-06-01",
+                query_type="governing",
+                selected_rail="ambiguous_missing_scope",
+                candidate_count=1,
+                required_dimensions=("region",),
+            ),
+        )
+
+
 def test_version_selection_result_rejects_certificate_version_drift() -> None:
     version = _version(effective="2024-01-01")
     cert = VersionSelectionCoverage(

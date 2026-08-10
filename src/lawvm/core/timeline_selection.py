@@ -227,6 +227,11 @@ class VersionSelectionResult:
             raise ValueError(
                 "VersionSelectionResult.required_dimensions must contain non-empty strings"
             )
+        if self.selection_status != "ambiguous_missing_scope" and self.required_dimensions:
+            raise ValueError(
+                "VersionSelectionResult required_dimensions require "
+                "ambiguous_missing_scope"
+            )
         if self.certificate is not None and not isinstance(
             self.certificate, VersionSelectionCoverage
         ):
@@ -277,6 +282,13 @@ class VersionSelectionResult:
         if self.certificate is not None and self.certificate.selected_rail != self.selection_status:
             raise ValueError(
                 "VersionSelectionResult non-selected certificate rail must match result status"
+            )
+        if (
+            self.certificate is not None
+            and self.certificate.required_dimensions != self.required_dimensions
+        ):
+            raise ValueError(
+                "VersionSelectionResult certificate required_dimensions must match result"
             )
 
     @property
