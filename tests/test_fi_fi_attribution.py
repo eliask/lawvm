@@ -38,13 +38,13 @@ from lawvm.finland.fi_fi_attribution import (
     merge_fi_fi_ledgers,
     partition_fi_fi_statute_ids,
 )
-from lawvm.core.ir import LegalAddress, LegalOperation
-from lawvm.core.provenance import OperationSource
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
+from lawvm.core.provenance import OperationSource, SourceAnchor
 from lawvm.core.timeline_results import TombstoneRecord
 from lawvm.core.ir import TextPatchSpec, TextSelector
 from lawvm.core.semantic_types import TextPatchKindEnum
 from lawvm.core.table_model import RowKey, TableBody, TableCell, TableRow
-from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.fi_fi_dossiers import build_first_divergence_dossiers
 from lawvm.finland.fi_fi_closure import evaluate_fi_fi_closure
@@ -869,6 +869,97 @@ def test_table_selector_proof_closes_only_selector_residual() -> None:
     assert "typed_table_selector" not in attached.missing_proofs
     assert "table_row_or_cell_match" in attached.missing_proofs
     assert any(attached.witness_id in event.table_projection_witness_ids for event in events)
+
+
+def _typed_table_replay_evidence(*, source_anchor: bool = True, duplicate: bool = False) -> FiFiReplayEvidence:
+    target = LegalAddress(path=(("section", "2"), ("subsection", "1")))
+    anchor = (
+        SourceAnchor(
+            source_artifact_id="synthetic-table-source",
+            byte_offset=0,
+            byte_len=1,
+            quote_hash="sha256:" + "0" * 64,
+        )
+        if source_anchor
+        else None
+    )
+    operations = tuple(
+        LegalOperation(
+            op_id=f"table-op-{index}",
+            sequence=index,
+            action=StructuralAction.REPLACE,
+            target=target,
+            payload=IRNode(kind=IRNodeKind.TABLE),
+            source=OperationSource(statute_id="2006/395", source_anchor=anchor),
+        )
+        for index in ((1, 2) if duplicate else (1,))
+    )
+    receipts = tuple(
+        WriteReceipt(
+            op_id=operation.op_id,
+            helper="synthetic-table",
+            action="replace",
+            bound_target_path=target.path,
+            landed_primary_path=target.path,
+        )
+        for operation in operations
+    )
+    evidence = build_fi_fi_replay_evidence(operations, receipts)
+    return replace(
+        evidence,
+        operation_occurrences=tuple(
+            replace(
+                occurrence,
+                source_manifestation_id="sha256:table-source",
+            )
+            for occurrence in evidence.operation_occurrences
+        ),
+    )
+
+
+def test_typed_table_payload_produces_d8_selector_proof_on_unique_applied_join() -> None:
+    left, right = _table_fixture(counterpart_suffix=" (changed)")
+    evidence = _typed_table_replay_evidence()
+    assert evidence.operation_occurrences[0].typed_table_payload is True
+
+    statute, _events = attribute_fi_fi_comparisons(
+        "synthetic/table-typed-payload",
+        {"section:2": _comparison(left, right, key="section:2")},
+        coordinate=FiFiStateCoordinate(
+            mode="official_consolidation", selector_mode="bench_comparable"
+        ),
+        replay_evidence=evidence,
+    )
+
+    witness = next(
+        item for item in statute.table_projection_witnesses if item.table_side == "replay"
+    )
+    assert witness.selector_proof_ids
+    assert "typed_table_selector" not in witness.missing_proofs
+    assert "table_row_or_cell_match" in witness.missing_proofs
+
+
+def test_typed_table_selector_join_stays_unproved_without_anchor_or_unique_operation() -> None:
+    left, right = _table_fixture(counterpart_suffix=" (changed)")
+    for evidence in (
+        _typed_table_replay_evidence(source_anchor=False),
+        _typed_table_replay_evidence(duplicate=True),
+    ):
+        statute, _events = attribute_fi_fi_comparisons(
+            "synthetic/table-typed-payload-negative",
+            {"section:2": _comparison(left, right, key="section:2")},
+            coordinate=FiFiStateCoordinate(
+                mode="official_consolidation", selector_mode="bench_comparable"
+            ),
+            replay_evidence=evidence,
+        )
+        witness = next(
+            item
+            for item in statute.table_projection_witnesses
+            if item.table_side == "replay"
+        )
+        assert witness.selector_proof_ids == ()
+        assert "typed_table_selector" in witness.missing_proofs
 
 
 def test_table_projection_can_include_anchor_subsection_and_following_rows() -> None:

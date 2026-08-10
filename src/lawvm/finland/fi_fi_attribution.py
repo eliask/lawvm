@@ -41,9 +41,10 @@ from lawvm.core.ctsf import (
 from lawvm.core.agreement_residual import AgreementResidualFamily
 from lawvm.core.ctsf_residual_report import CTSFResidualReport, residual_set_report
 from lawvm.core.ctsf_state_index import StateIndex, StateIndexResidual
-from lawvm.core.ir import LegalOperation
+from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.regex_safety import compile_classifier_regex
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.table_model import TableBody, TableRow
 from lawvm.core.timeline_results import TombstoneRecord
 from lawvm.core.timeline_selection import VersionSelectionAmbiguityError
@@ -721,6 +722,7 @@ class FiFiOperationOccurrence:
     text_patch_replacement: str = ""
     expected_apply_count: int = 0
     source_anchor_present: bool = False
+    typed_table_payload: bool = False
 
     def __post_init__(self) -> None:
         if not self.operation_occurrence_id or not self.operation_id:
@@ -779,6 +781,8 @@ class FiFiOperationOccurrence:
             raise ValueError("FI-FI text-patch occurrence selector/count is invalid")
         if type(self.source_anchor_present) is not bool:
             raise TypeError("FI-FI occurrence source_anchor_present must be bool")
+        if type(self.typed_table_payload) is not bool:
+            raise TypeError("FI-FI occurrence typed_table_payload must be bool")
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -815,6 +819,7 @@ class FiFiOperationOccurrence:
             "text_patch_replacement": self.text_patch_replacement,
             "expected_apply_count": self.expected_apply_count,
             "source_anchor_present": self.source_anchor_present,
+            "typed_table_payload": self.typed_table_payload,
         }
 
 
@@ -2424,6 +2429,39 @@ def _canonical_join_path(
     )
 
 
+def _typed_table_payload_present(payload: IRNode | None) -> bool:
+    """Return whether a canonical operation payload owns a table node.
+
+    This is deliberately restricted to the typed IR payload.  It is an
+    evidence-side fact used by the D8 selector join; it never scans source,
+    rendered, or oracle text and therefore cannot acquire replay authority.
+    """
+
+    if payload is None:
+        return False
+    if payload.kind is IRNodeKind.TABLE:
+        return True
+    return any(_typed_table_payload_present(child) for child in payload.children)
+
+
+def _semantic_structural_path(
+    semantic_path: tuple[str, ...],
+) -> tuple[tuple[str, str], ...] | None:
+    """Parse a semantic witness path into the typed structural join shape."""
+
+    structural: list[tuple[str, str]] = []
+    for token in semantic_path:
+        kind, separator, label = token.partition(":")
+        if not separator or not kind or not label:
+            if token in {"heading", "intro", "wrapUp", "wording"}:
+                continue
+            return None
+        if kind in {"heading", "intro", "wrapUp", "wording"}:
+            continue
+        structural.append((kind, label))
+    return tuple(structural) if structural else None
+
+
 def _operation_covers_event_path(
     operation_path: tuple[tuple[str, str], ...],
     event_path: tuple[tuple[str, str], ...],
@@ -2677,6 +2715,7 @@ def build_fi_fi_replay_evidence(
         source_anchor_present = bool(
             operation.source is not None and operation.source.source_anchor is not None
         )
+        typed_table_payload = _typed_table_payload_present(operation.payload)
         occurrences.append(
             FiFiOperationOccurrence(
                 operation_occurrence_id=_stable_operation_occurrence_id(
@@ -2707,6 +2746,7 @@ def build_fi_fi_replay_evidence(
                 text_patch_replacement=text_patch_replacement,
                 expected_apply_count=expected_apply_count,
                 source_anchor_present=source_anchor_present,
+                typed_table_payload=typed_table_payload,
             )
         )
     migrations = tuple(migration_events)
@@ -3558,6 +3598,58 @@ def _table_witnesses_for_event(
     return tuple(witness for witness in witnesses if witness.applies_to(event_path))
 
 
+def _derive_table_selector_proofs(
+    witnesses: tuple[FiFiTableProjectionWitness, ...],
+    replay_evidence: FiFiReplayEvidence | None,
+) -> tuple[FiFiTableSelectorProof, ...]:
+    """Promote uniquely joined typed table payloads into D8 selector proofs.
+
+    The join is intentionally narrow: only a replay-side witness with a
+    non-empty row selector can be owned by exactly one *applied*,
+    source-anchored operation whose canonical payload contains a table and
+    whose typed target covers the witness path.  Missing anchors, source
+    manifestations, payload ownership, or uniqueness leave the residual in
+    place.  No comparison text or oracle rendering participates in this
+    promotion.
+    """
+
+    if replay_evidence is None:
+        return ()
+    derived: list[FiFiTableSelectorProof] = []
+    for witness in witnesses:
+        if witness.table_side != "replay" or not witness.row_selector_keys:
+            continue
+        structural_path = _semantic_structural_path(witness.semantic_path)
+        if structural_path is None:
+            continue
+        matches = tuple(
+            occurrence
+            for occurrence in replay_evidence.operation_occurrences
+            if occurrence.terminal_status == "applied"
+            and occurrence.typed_table_payload
+            and occurrence.source_manifestation_id
+            and occurrence.source_anchor_present
+            and any(
+                _operation_covers_event_path(path, structural_path)
+                for path in occurrence.target_paths
+            )
+        )
+        if len(matches) != 1:
+            continue
+        occurrence = matches[0]
+        derived.append(
+            FiFiTableSelectorProof(
+                rule_id=FI_TABLE_SELECTOR_RULE_ID,
+                table_witness_id=witness.witness_id,
+                selector_kind="row",
+                selector_keys=witness.row_selector_keys,
+                source_manifestation_id=occurrence.source_manifestation_id,
+                source_anchor_present=True,
+            )
+        )
+    return tuple(derived)
+
+
 def _attach_table_selector_proofs(
     witnesses: tuple[FiFiTableProjectionWitness, ...],
     proofs: tuple[FiFiTableSelectorProof, ...],
@@ -4021,10 +4113,22 @@ def attribute_fi_fi_comparisons(
         for comparison in comparisons.values()
         for witness in _table_projection_witnesses(comparison, statute_id=statute_id)
     )
-    if replay_evidence is not None and replay_evidence.table_selector_proofs:
+    derived_table_selector_proofs = _derive_table_selector_proofs(
+        table_projection_witnesses,
+        replay_evidence,
+    )
+    table_selector_proofs = (
+        tuple(replay_evidence.table_selector_proofs)
+        if replay_evidence is not None
+        else ()
+    )
+    table_selector_proofs = tuple(
+        dict.fromkeys((*table_selector_proofs, *derived_table_selector_proofs))
+    )
+    if table_selector_proofs:
         table_projection_witnesses = _attach_table_selector_proofs(
             table_projection_witnesses,
-            replay_evidence.table_selector_proofs,
+            table_selector_proofs,
         )
     if replay_evidence is not None and replay_evidence.table_row_cell_match_proofs:
         table_projection_witnesses = _attach_table_row_cell_match_proofs(
