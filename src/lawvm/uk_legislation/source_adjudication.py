@@ -657,6 +657,7 @@ UK_REPLAY_NONBLOCKING_OBSERVATION_KINDS = frozenset(
         "uk_replay_definition_child_structural_sibling_insert_applied",
         "uk_replay_definition_child_structural_substitution_applied",
         "uk_replay_definition_child_tail_after_anchor_to_end_text_rewrite_applied",
+        "uk_replay_definition_child_structured_post_child_tail_rewrite_applied",
         "uk_replay_definition_entry_orphan_separator_normalized",
         "uk_replay_definition_entry_qualifier_phrase_normalized",
         "uk_replay_definition_entry_text_rewrite_applied",
