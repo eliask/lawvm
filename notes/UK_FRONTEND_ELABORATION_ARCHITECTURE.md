@@ -3281,3 +3281,20 @@ passed) are green; the full UK shard is 5,542 passed, 16 skipped, and 4 expected
 xpasses; and the source-first canary is status OK (723 operations, 2,718 effect
 rows, 96 boundary observations, 329 replay-bug adjudications, 98.4% score,
 effect-accounting PASS, and guard-liveness PASS).
+
+### v256 direct schedule p1group targets carry their exact carrier boundary (2026-08-10)
+
+Some enacted schedules place a source-named paragraph below one direct
+unlabelled ``p1group`` wrapper (``schedule → p1group → paragraph``). The typed
+target resolver already selects the exact paragraph or descendant; the replay
+boundary lane now admits only the wrapper-stripped physical prefix that matches
+the source target, for ordinary writes and insertion parents. It does not walk
+or ordinal-select wrappers, and nested or ambiguous carriers remain on their
+existing residual lanes. A text-target and an insert-parent production witness,
+plus the ambiguous-wrapper negative, are covered by the focused replay/action
+set (1,898 passed). The full UK shard is 5,615 passed, 3 skipped, and 4 expected
+xpasses; the source-first canary is status OK (722 operations, 2,718 effect rows,
+84 boundary observations, 317 replay-bug adjudications, 98.4% score,
+effect-accounting and guard-liveness PASS). The explicit source-closure gate is
+still correctly refusing this archive row because its stored oracle hash is
+stale; the canary metrics above were run without that extra hash gate.
