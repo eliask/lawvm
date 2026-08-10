@@ -6579,13 +6579,15 @@ _STRIKE_UNIT_LIST_RE = re.compile(
     rf"by\s+striking\s+(?P<kind>{_KIND_WORDS})s\s+(?P<labels>{_LABEL_LIST})" + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE | re.UNICODE,
 )
-# ``by striking clauses (i) and (ii) of paragraph (1)(B)`` — a multi-unit
-# structural strike whose child list is scoped by one explicit parent chain.
-# The parent kind is deliberately singular and the chain is bounded: plural
-# parents / cross-products and trailing descriptive parentheticals stay
-# residual rather than being assigned to one guessed container.
+# ``by striking paragraph (4) of subsection (a)`` / ``by striking clauses (i)
+# and (ii) of paragraph (1)(B)`` — a structural strike whose child operand(s)
+# are scoped by one explicit parent chain. The child noun must agree with the
+# operand cardinality (singular for one child, plural for a list). The parent
+# kind is deliberately singular and the chain is bounded: plural parents /
+# cross-products and trailing descriptive parentheticals stay residual rather
+# than being assigned to one guessed container.
 _STRIKE_UNIT_EXPLICIT_PARENT_HEAD_RE = compile_classifier_regex(
-    rf"by\s+striking\s+(?P<child_kind>{_KIND_WORDS})s\s+",
+    rf"by\s+striking\s+(?P<child_kind>{_KIND_WORDS})(?P<child_plural>s?)\s+",
     re.IGNORECASE | re.UNICODE,
     classifier_id="us.amendatory.strike_structural_explicit_parent_head",
 )
@@ -6801,18 +6803,20 @@ def _strip_strike_ordinal_tiebreaker(raw_text: str) -> tuple[str, bool]:
 def _strike_structural_unit_list_with_explicit_parent(
     raw_text: str, target: LegalAddress
 ) -> tuple[LegalAddress, ...] | None:
-    """Parse a child strike list carrying one explicit parent chain.
+    """Parse one or more child strikes carrying one explicit parent chain.
 
-    The source form is ``striking clauses (i) and (ii) of paragraph (1)(B)``.
-    A section-level target is refined to ``paragraph (1)/subparagraph (B)``
-    before the child REPEAL addresses are emitted.  The parent kind and every
-    nested label are taken from the prose; no live-tree search or label-form
-    guess is used.  The parser refuses plural parents, conflicting target
-    scope, non-descending chains, and descriptive tails.
+    The source forms are ``striking paragraph (4) of subsection (a)`` and
+    ``striking clauses (i) and (ii) of paragraph (1)(B)``. A section-level
+    target is refined to the explicit parent chain before the child REPEAL
+    addresses are emitted. The parent kind and every nested label are taken
+    from the prose; no live-tree search or label-form guess is used. The parser
+    refuses plural parents, child-noun/cardinality mismatches, conflicting
+    target scope, non-descending chains, and descriptive tails.
 
-    Source witness: PL 116-283 §8101(4), ``striking clauses (i) and (ii) of
-    paragraph (1)(B)``.  This is a structural sibling list, not a text phrase
-    deletion, so each member receives its own typed REPEAL operation.
+    Source witnesses: PL 116-94 §212(a)(3)(I)(i), ``striking paragraph (4) of
+    subsection (a)``; and PL 116-283 §8101(4), ``striking clauses (i) and (ii)
+    of paragraph (1)(B)``. These are structural child strikes, not text phrase
+    deletions, so each named member receives its own typed REPEAL operation.
     """
     if _FUTURE_EFFECTIVE_RE.search(raw_text):
         return None
@@ -6823,9 +6827,15 @@ def _strike_structural_unit_list_with_explicit_parent(
     if of_match is None:
         return None
     child_labels = _redesignate_label_list(
-        raw_text[head.end() : of_match.start()].strip()
+        raw_text[head.end() : of_match.start()].strip(), minimum_count=1
     )
     if child_labels is None:
+        return None
+    child_plural = head.group("child_plural") == "s"
+    if child_plural != (len(child_labels) >= 2):
+        # Keep the source grammar typed: a singular noun cannot silently widen
+        # to a list, and a plural noun with one operand is not treated as the
+        # singular explicit-parent family.
         return None
 
     parent_kind = of_match.group("parent_kind").lower()
@@ -7708,16 +7718,20 @@ def _explicit_redesignate_context(
     )
 
 
-def _redesignate_label_list(raw_text: str) -> tuple[str, ...] | None:
+def _redesignate_label_list(
+    raw_text: str, *, minimum_count: int = 2
+) -> tuple[str, ...] | None:
     """Parse a comma/``and``-separated parenthesised label list.
 
-    The existing redesignation regexes own their legacy list grammar.  This
-    small scanner is used by the paired-parent recognizer so its three list
-    spans can be validated independently without introducing a second
-    backtracking-heavy full-sentence regex.
+    The existing redesignation regexes own their legacy list grammar. This
+    small scanner is used by the paired-parent recognizer so its list spans can
+    be validated independently without introducing a second backtracking-heavy
+    full-sentence regex. Callers normally require at least two labels; the
+    explicit-parent strike lane passes ``minimum_count=1`` because enacted
+    singular forms carry the same parent-chain proof.
     """
     matches = tuple(_SEGMENT_RE.finditer(raw_text))
-    if len(matches) < 2 or raw_text[: matches[0].start()].strip():
+    if len(matches) < minimum_count or raw_text[: matches[0].start()].strip():
         return None
     for previous, current in zip(matches, matches[1:], strict=False):
         separator = raw_text[previous.end() : current.start()].strip().casefold()

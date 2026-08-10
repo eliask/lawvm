@@ -4203,6 +4203,45 @@ def test_structural_strike_list_with_explicit_parent_chain_lowers_children():
     )
 
 
+def test_structural_strike_singular_explicit_parent_chain_lowers_child():
+    # The singular ``of subsection (a)`` scope is part of the legal target;
+    # applying paragraph (4) directly under the section would cross the
+    # mutation boundary. This is the same typed parent-chain family as the
+    # sibling-list form above, with one source-owned child.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t2/s288">Section 288 of title 2, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> paragraph (4) '
+        'of subsection (a);</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="2")
+    instr = report.instructions[0]
+    expected = "title:2/section:288/subsection:a/paragraph:4"
+    assert instr.witness_rule_id == RULE_STRIKE_UNIT_EXPLICIT_PARENT_CONTEXT
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert str(instr.operation.target) == expected
+    assert instr.operation.action is StructuralAction.REPEAL
+    assert RULE_STRIKE_UNIT_EXPLICIT_PARENT_CONTEXT in instr.operation.provenance_tags
+
+
+def test_structural_strike_singular_explicit_parent_scope_conflict_stays_unlowered():
+    # A same-level target with a different explicit parent is a scope conflict,
+    # not permission to append subsection (a) or search another sibling.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t14/s4902/b">Section 4902(b) of title 14, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> paragraph (4) '
+        'of subsection (a);</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="14").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID
+
+
 def test_structural_strike_plural_parent_scope_stays_unlowered():
     # A plural parent list has no pairwise/cross-product authority in this
     # family. It must not be silently attached to the first parent.
@@ -4233,6 +4272,47 @@ def test_real_pl116_283_excerpt_lowers_explicit_parent_strike_list():
         "title:14/section:4902/paragraph:1/subparagraph:B/clause:i",
         "title:14/section:4902/paragraph:1/subparagraph:B/clause:ii",
     ]
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_94_s212_singular_explicit_parent_strike_lowers():
+    # Canonical witness: PL 116-94 §212(a)(3)(I)(i) says ``by striking paragraph
+    # (4) of subsection (a); and``. The source target is inherited from the
+    # preceding sibling, while the operative parent phrase proves the child
+    # path under 2 U.S.C. §288.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 94)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-94",
+        enacted="2019-12-20",
+        proof_title="2",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s212/a/3/I/i")
+    )
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_STRIKE_UNIT_EXPLICIT_PARENT_CONTEXT
+    assert instr.operation is not None
+    assert instr.operation.target == LegalAddress(
+        path=(
+            ("title", "2"),
+            ("section", "288"),
+            ("subsection", "a"),
+            ("paragraph", "4"),
+        )
+    )
 
 
 def test_compound_strike_and_redesignate_lowers_ordered_strike_and_renumber_ops():

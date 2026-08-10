@@ -870,6 +870,20 @@ matter stay on their existing typed holdout lanes.
 Synthetic positive/negative witnesses and the archive-backed PL 116-92 clause
 pin the six explicit child targets.
 
+## F42 — singular explicit-parent structural strikes lower at the named child — RESOLVED (coverage)
+
+PL 116-94 §212(a)(3)(I)(i) says `by striking paragraph (4) of subsection (a);`.
+The existing explicit-parent structural-strike parser now admits the singular
+child form only when the child noun/cardinality agrees, refines the inherited
+section target with the source-owned subsection parent, and emits a typed
+`REPEAL` at `title:2/section:288/subsection:a/paragraph:4`. Plural parents,
+singular/plural mismatches, conflicting same-level target scope, and descriptive
+tails remain the strict-rejectable `us_amendatory_strike_no_quoted_anchor`
+residual rather than widening to a guessed sibling.
+
+Synthetic positive/negative witnesses and the canonical PL 116-94 archive
+witness pin the child path and the mutation boundary.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
