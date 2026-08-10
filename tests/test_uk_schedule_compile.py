@@ -67746,6 +67746,147 @@ def test_compile_schedule_list_entry_replace_handles_entry_that_begins_anchor() 
     assert observations[0]["source_anchor_form"] == "entry_that_begins"
 
 
+def test_compile_schedule_entry_child_paragraph_omission_is_typed() -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P3 xmlns="{_LEG_NS}">
+          <Text>a in the entry that begins “Police area,”, omit paragraph (b); and</Text>
+        </P3>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_schedule_entry_child_paragraph_omission",
+        effect_type="words omitted",
+        applied=True,
+        requires_applied=True,
+        modified="2013-04-01",
+        affected_uri="/id/ukpga/1978/30/schedule/1",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="1978",
+        affected_number="30",
+        affected_provisions="Sch. 1",
+        affecting_uri="/id/uksi/2013/602",
+        affecting_class="UnitedKingdomStatutoryInstrument",
+        affecting_year="2013",
+        affecting_number="602",
+        affecting_provisions="Sch. 2 para. 15(2)(a)",
+        affecting_title="Test Order",
+        in_force_dates=[{"date": "2013-04-01", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, object]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert len(ops) == 1
+    op = ops[0]
+    assert op.action is StructuralAction.TEXT_PATCH
+    assert op.target == LegalAddress(path=(("schedule", "1"),), root="supplements")
+    assert op.text_patch is not None
+    assert op.text_patch.kind is TextPatchKindEnum.DELETE
+    assert op.text_patch.selector.match_text == (
+        "TEXT_SCHEDULE_ENTRY_CHILD_PARAGRAPH\x1fPolice area,\x1fb"
+    )
+    assert op.text_patch.replacement is None
+    assert (
+        "text_rewrite_rule:uk_effect_schedule_entry_child_paragraph_omission_text_patch"
+        in op.provenance_tags
+    )
+    assert not lowering_records
+
+
+def test_replay_schedule_entry_child_paragraph_omission_rewrites_unique_entry() -> None:
+    op = LegalOperation(
+        op_id="uk_test_schedule_entry_child_paragraph_omission_replay",
+        sequence=0,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("schedule", "1"),), root="supplements"),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.DELETE,
+            selector=TextSelector(
+                match_text="TEXT_SCHEDULE_ENTRY_CHILD_PARAGRAPH\x1fPolice area,\x1fb"
+            ),
+        ),
+    )
+    entry_text = (
+        '" Police area ", " police authority " and other expressions relating to the police have the meaning or effect described—\n\n'
+        "in relation to England and Wales, by section 62 of the Police Act 1964;\n\n"
+        "in relation to Scotland, by sections 50 and 51(4) of the Police (Scotland) Act 1967."
+    )
+    base = IRStatute(
+        statute_id="ukpga/1978/30",
+        title="Interpretation Act 1978",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="SCHEDULE 1",
+                children=(
+                    IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text=entry_text),
+                    IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text="Police authority; preserved"),
+                ),
+            ),
+        ),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(base, [op], adjudications_out=adjudications)
+
+    rewritten = replayed.supplements[0].children[0].text or ""
+    assert "in relation to England and Wales" in rewritten
+    assert "in relation to Scotland" not in rewritten
+    assert replayed.supplements[0].children[1].text == "Police authority; preserved"
+    assert any(
+        row.kind == "uk_replay_schedule_entry_child_paragraph_omission_applied"
+        and row.detail.get("blocking") is False
+        for row in adjudications
+    )
+
+
+def test_replay_schedule_entry_child_paragraph_omission_blocks_duplicate_entries() -> None:
+    op = LegalOperation(
+        op_id="uk_test_schedule_entry_child_paragraph_omission_ambiguous",
+        sequence=0,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("schedule", "1"),), root="supplements"),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.DELETE,
+            selector=TextSelector(
+                match_text="TEXT_SCHEDULE_ENTRY_CHILD_PARAGRAPH\x1fPolice area,\x1fb"
+            ),
+        ),
+    )
+    entry_text = "Police area\n\nEngland\n\nScotland"
+    base = IRStatute(
+        statute_id="ukpga/1978/30",
+        title="Interpretation Act 1978",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="SCHEDULE 1",
+                children=(
+                    IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text=entry_text),
+                    IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text=entry_text),
+                ),
+            ),
+        ),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(base, [op], adjudications_out=adjudications)
+
+    assert [child.text for child in replayed.supplements[0].children] == [entry_text, entry_text]
+    # The broad schedule shape guard may reject this synthetic duplicate
+    # before the typed selector walk; either way the duplicate must remain
+    # untouched and the production path must emit a blocking finding.
+    assert any(row.detail.get("blocking") is True for row in adjudications)
+
+
 @pytest.mark.skipif(
     not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
     reason="UK farchive is not available",
