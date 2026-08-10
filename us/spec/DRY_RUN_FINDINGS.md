@@ -898,6 +898,20 @@ unchanged.
 Synthetic positive/negative witnesses and the canonical PL 116-94 archive
 witness pin all five child paths.
 
+## F44 — reject unscoped `such` redesignations — RESOLVED (invariant)
+
+PL 116-283 §1846(e)(1)(A) says `Subsection (c) of section 2302d of title 10
+is transferred ... and amended—(A) by redesignating such subsection as
+subsection (b); and`. The sibling's inherited target resolves only to
+`title:10/section:2302d`; it does not prove that the source leaf is a
+subsection. The `such <kind>` lowerer now requires an exact source-leaf kind
+match before constructing the destination. A parent-only mismatch therefore
+stays the typed `us_amendatory_unrecognized_redesignate_shape` residual instead
+of emitting the invalid sectionless `title:10/subsection:b` address. Exact
+source-leaf forms such as PL 110-289 §1651 `(E) by redesignating such
+subsection as subsection (b)` remain lowerable. Synthetic and archive-backed
+negative witnesses pin both the residual and the absence of a destination.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

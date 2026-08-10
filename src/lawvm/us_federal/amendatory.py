@@ -8541,9 +8541,13 @@ def _redesignate_such_renumber(
 
     The source unit is named by ``such <kind>`` — a back-reference to the
     just-discussed unit in the preceding clause. The from-address is the
-    resolved ``target`` itself. The destination replaces the target's leaf
-    kind/label. Source witness: PL 110-289 §1651 "(E) by redesignating such
-    subsection as subsection (b);".
+    resolved ``target`` itself, but only when its leaf kind proves the named
+    source kind. A parent-only target cannot authorize a child relabel: using
+    it as the source would manufacture a destination such as
+    ``title:10/subsection:b`` and silently drop the section scope. Source
+    witnesses: PL 110-289 §1651 ``(E) by redesignating such subsection as
+    subsection (b);`` (accepted exact-leaf form), and PL 116-283 §1846(e)(1)(A)
+    (parent-only target held out).
     """
     m = _REDESIGNATE_SUCH_RENUMBER_RE.search(_strip_redesignate_modifiers(raw_text))
     if m is None:
@@ -8553,6 +8557,9 @@ def _redesignate_such_renumber(
     if not dst_label:
         return None
     if not target.path:
+        return None
+    src_kind = m.group("src_kind").lower()
+    if target.leaf_kind() != src_kind:
         return None
     # Source is the resolved target's leaf; we replace the leaf kind/label with
     # the new (dst_kind, dst_label). Keeping the parent path means an

@@ -511,7 +511,10 @@ _US_RULE_SPECS: Dict[str, str] = {
     ),
     "us_amend_redesignate_such": (
         "A 'redesignating such section as section N' instruction emits a RENUMBER "
-        "where the source is named by reference ('such') rather than explicit label."
+        "where the source is named by reference ('such') rather than explicit label; "
+        "the resolved target must already be that exact source leaf, otherwise the "
+        "parent-only scope remains a typed residual rather than manufacturing a child "
+        "address."
     ),
     "us_amendatory_chapter_analysis_strike": (
         "A 'striking the item relating to section N' in the chapter table of sections "
