@@ -103,6 +103,8 @@ from lawvm.core.proof_surfaces import (
 )
 from lawvm.core.provenance_graph import ArtifactRef
 from lawvm.core.source_acquisition import (
+    SOURCE_ACQUISITION_STRING_RULE_ID,
+    SOURCE_ACQUISITION_STRING_SEQUENCE_RULE_ID,
     SourceAcquisitionAssertion,
     SourceAcquisitionAttestation,
     SourceBundleAdmission,
@@ -1111,6 +1113,35 @@ def test_source_acquisition_contracts_reject_untyped_detail_keys() -> None:
             jurisdiction="fi",
             admitted_source_lanes=("official_xml",),
             detail=cast(Any, {1: "malformed witness"}),
+        )
+
+
+def test_source_acquisition_contracts_reject_untyped_or_blank_identifiers() -> None:
+    with pytest.raises(TypeError, match=SOURCE_ACQUISITION_STRING_RULE_ID):
+        SourceAcquisitionAssertion(
+            assertion_id=cast(Any, 17),
+            jurisdiction="fi",
+            artifact_id="2024/1",
+            source_lane="official_xml",
+            assertion_kind="source_artifact_available",
+            acquisition_status="observed",
+        )
+
+    with pytest.raises(ValueError, match=SOURCE_ACQUISITION_STRING_SEQUENCE_RULE_ID):
+        SourceBundlePolicy(
+            policy_id="fi.source_bundle.v1",
+            jurisdiction="fi",
+            admitted_source_lanes=("official_xml", "   "),
+        )
+
+    with pytest.raises(TypeError, match=SOURCE_ACQUISITION_STRING_SEQUENCE_RULE_ID):
+        SourceBundleAdmission(
+            assertion_id="assertion-sequence",
+            admitted=False,
+            admission_status="source_lane_blocked",
+            policy_id="fi.source_bundle.v1",
+            source_lane="official_xml",
+            blocking_attestation_ids=cast(Any, (17,)),
         )
 
 
