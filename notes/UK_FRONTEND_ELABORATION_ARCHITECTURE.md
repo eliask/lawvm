@@ -3298,3 +3298,21 @@ xpasses; the source-first canary is status OK (722 operations, 2,718 effect rows
 effect-accounting and guard-liveness PASS). The explicit source-closure gate is
 still correctly refusing this archive row because its stored oracle hash is
 stale; the canary metrics above were run without that extra hash gate.
+
+### v257 schedule/part p1group writes carry their storage-parent boundary (2026-08-10)
+
+Some enacted schedules place source-named paragraphs below a transparent
+``schedule → part →`` anonymous ``p1group`` carrier. The typed resolver already
+selects the exact paragraph or the exact insertion parent, but copy-on-write can
+report the enacted ``part`` node as the changed storage path. The replay boundary
+lane now admits this shape only through the typed
+``uk_schedule_part_p1group_wrapper_path_matches_target`` proof: the transparent
+wrappers are stripped only after the source target/anchor suffix matches, and the
+rooted schedule/part prefix is then declared as the named physical storage
+parent. Named wrappers, mismatched suffixes, and other roots remain on the
+conservative residual lanes. Repeal and anchored-insert production witnesses
+plus wrong-wrapper/suffix negatives are covered by 1,901 focused tests; the full
+UK shard is 5,618 passed, 3 skipped, and 4 expected xpasses. The single-statute
+source-first ``ukpga/2020/17`` canary remains 98.4% replay (722 operations,
+2,718 effect rows, 48 boundary observations, 281 replay-bug adjudications), with
+effect-accounting and guard-liveness PASS; committed as ``b77e799fc``.
