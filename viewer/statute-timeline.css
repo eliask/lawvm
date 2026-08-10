@@ -360,8 +360,9 @@ select {
 
 /* FI/SV expression comparison.  The two scroll containers are intentionally
    independent so a reader can inspect either text at its own pace; the
-   viewer then aligns the same address anchor in the other pane on scroll.
-   Colours describe text observations only, never legal insert/delete state. */
+   viewer then aligns each structural address anchor in the other pane on
+   scroll.  Text stays neutral: language differences are observations, not
+   legal insert/delete state or word-level correspondence claims. */
 .expression-compare-wrap { padding: 0.9rem 1rem; }
 .expression-compare-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap; }
 .expression-compare-head h2 { margin: 0; font-size: 1.05rem; }
@@ -389,9 +390,6 @@ select {
 .expression-item-only { background: #fffaf0; }
 .expression-item-absent { opacity: 0.55; }
 .expression-empty-text, .expression-absent { color: var(--muted); font: italic 0.78rem var(--font); }
-.expression-diff-before, .expression-diff-after { border-radius: 2px; padding: 0 1px; }
-.expression-diff-before { background: #fff0d9; color: #654b1d; }
-.expression-diff-after { background: #e4eff9; color: #274c6b; }
 .expression-pair-verify { padding: 0.18rem 0.42rem; border: 1px solid var(--border); border-radius: 999px; font: 700 0.65rem/1.35 var(--mono); white-space: nowrap; }
 .expression-pair-verify-ok { background: var(--ins-bg); border-color: #bfe6cd; color: var(--green); }
 .expression-pair-verify-fail { background: var(--del-bg); border-color: #f0c5bf; color: var(--red); }

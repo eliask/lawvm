@@ -4916,24 +4916,14 @@ function renderLaw(opts) {
   if (anchor) restoreScrollAnchor(anchor);
 }
 
-function expressionSideDiffHtml(text, otherText, side) {
+function expressionSideDiffHtml(text) {
   const own = String(text || '');
-  const other = String(otherText || '');
   if (!own) return `<span class="expression-empty-text">${escHtml(tr('expressionCompareNoText'))}</span>`;
-  if (!other || own === other) return escHtml(own);
-  const ops = computeWordOps(side === 'left' ? own : other, side === 'left' ? other : own);
-  if (!ops) return escHtml(own);
-  const wanted = side === 'left' ? -1 : 1;
-  return ops.map(([op, chunk]) => {
-    const value = escHtml(chunk);
-    if (op === wanted) {
-      return `<span class="expression-diff-${side === 'left' ? 'before' : 'after'}">${value}</span>`;
-    }
-    // The opposite side's additions/deletions have no counterpart in this
-    // pane.  They are intentionally omitted rather than rendered as a legal
-    // insertion/removal marker; the row remains a text observation.
-    return op === 0 ? value : '';
-  }).join('');
+  // Keep both language panes as readable, neutral source expressions.  A
+  // word-level diff would imply a legal correspondence that this projection
+  // does not establish, and is especially noisy when the languages differ
+  // throughout the provision.
+  return escHtml(own);
 }
 
 function expressionRowsHtml(rows, allAddresses, side) {
@@ -4951,7 +4941,7 @@ function expressionRowsHtml(rows, allAddresses, side) {
       + `${label && label !== prettyAddr(address) ? `<span>${escHtml(label)}</span>` : ''}`
       + `${heading ? `<strong>${escHtml(heading)}</strong>` : ''}</header>`
       + `<div class="expression-item-text">${row
-        ? expressionSideDiffHtml(ownText, otherText, side)
+        ? expressionSideDiffHtml(ownText)
         : `<span class="expression-absent">${escHtml(tr('expressionCompareAbsent'))}</span>`}</div>`
       + `</article>`;
   }).join('');
@@ -5063,23 +5053,47 @@ function wireExpressionCompareScroll(root) {
   if (panes.length !== 2) return;
   let syncing = false;
   const rowsFor = pane => [...pane.querySelectorAll('.expression-compare-item')];
+  const rowMapFor = pane => new Map(rowsFor(pane).map(row => [row.dataset.syncKey, row]));
+  const rowMaps = new Map(panes.map(pane => [pane, rowMapFor(pane)]));
+  const contentTop = pane => {
+    const paneRect = pane.getBoundingClientRect();
+    const head = pane.querySelector('.expression-pane-head');
+    return paneRect.top + (head ? head.getBoundingClientRect().height : 0);
+  };
   const rowAtTop = pane => {
-    const top = pane.getBoundingClientRect().top + 18;
+    const top = contentTop(pane) + 1;
     return rowsFor(pane).find(row => row.getBoundingClientRect().bottom > top) || null;
   };
   const counterpart = (pane, key) => {
     const other = panes.find(candidate => candidate !== pane);
     if (!other) return null;
-    return rowsFor(other).find(row => row.dataset.syncKey === key) || null;
+    const map = rowMaps.get(other);
+    if (!map) return null;
+    const exact = map.get(key);
+    if (exact) return exact;
+    // A future/partial export may omit a structural unit on one side.  Keep
+    // the cursor useful by falling back through its address ancestors rather
+    // than aligning to an unrelated provision.
+    const parts = String(key || '').split('/');
+    for (let i = parts.length - 1; i > 0; i -= 1) {
+      const ancestor = map.get(parts.slice(0, i).join('/'));
+      if (ancestor) return ancestor;
+    }
+    return null;
+  };
+  const setSyncing = (callback) => {
+    syncing = true;
+    callback();
+    requestAnimationFrame(() => { syncing = false; });
   };
   const align = (pane, row) => {
     const target = counterpart(pane, row.dataset.syncKey);
     if (!target) return;
     const other = panes.find(candidate => candidate !== pane);
     if (!other) return;
-    const otherRect = other.getBoundingClientRect();
-    const targetRect = target.getBoundingClientRect();
-    other.scrollTop += targetRect.top - otherRect.top - 18;
+    const sourceOffset = row.getBoundingClientRect().top - contentTop(pane);
+    const targetOffset = target.getBoundingClientRect().top - contentTop(other);
+    setSyncing(() => { other.scrollTop += targetOffset - sourceOffset; });
   };
   for (const pane of panes) {
     pane.addEventListener('scroll', () => {
@@ -5090,17 +5104,13 @@ function wireExpressionCompareScroll(root) {
       if (!target) return;
       const other = panes.find(candidate => candidate !== pane);
       if (!other) return;
-      const sourceRect = row.getBoundingClientRect();
-      const sourcePaneRect = pane.getBoundingClientRect();
-      const otherRect = other.getBoundingClientRect();
-      const targetRect = target.getBoundingClientRect();
-      syncing = true;
-      const sourceOffset = sourceRect.top - sourcePaneRect.top;
-      other.scrollTop += targetRect.top - otherRect.top - sourceOffset;
-      requestAnimationFrame(() => { syncing = false; });
+      const sourceOffset = row.getBoundingClientRect().top - contentTop(pane);
+      const targetOffset = target.getBoundingClientRect().top - contentTop(other);
+      setSyncing(() => { other.scrollTop += targetOffset - sourceOffset; });
     }, { passive: true });
     for (const row of rowsFor(pane)) {
       row.addEventListener('click', () => align(pane, row));
+      row.addEventListener('focusin', () => align(pane, row));
     }
   }
 }

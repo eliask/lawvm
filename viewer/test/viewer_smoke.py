@@ -195,8 +195,33 @@ with sync_playwright() as p:
               page.locator(".expression-pane").count() == 2
               and page.locator(".expression-compare-item").count() > 0)
         check("FI/SV comparison labels text as an observation",
-              "text observation" in page.locator(".expression-compare-note").inner_text().lower()
-              or "tekstihavainto" in page.locator(".expression-compare-note").inner_text().lower())
+              any(marker in page.locator(".expression-compare-note").inner_text().lower()
+                  for marker in ("text observation", "tekstihavainto", "neutraal", "neutral")))
+        expression_probe = page.evaluate(
+            """() => {
+              const panes = [...document.querySelectorAll('.expression-pane')];
+              const rows = panes.map(pane => [...pane.querySelectorAll('.expression-compare-item')]);
+              const candidate = rows[0].find(row => row.dataset.syncKey
+                && rows[1].some(other => other.dataset.syncKey === row.dataset.syncKey));
+              const highlighted = document.querySelectorAll(
+                '.expression-diff-before, .expression-diff-after').length;
+              if (!candidate) return {highlighted, aligned: false};
+              candidate.click();
+              const target = rows[1].find(row => row.dataset.syncKey === candidate.dataset.syncKey);
+              const contentTop = pane => {
+                const head = pane.querySelector('.expression-pane-head');
+                return pane.getBoundingClientRect().top + (head ? head.getBoundingClientRect().height : 0);
+              };
+              const leftOffset = candidate.getBoundingClientRect().top - contentTop(panes[0]);
+              const rightOffset = target.getBoundingClientRect().top - contentTop(panes[1]);
+              return {highlighted, aligned: Math.abs(leftOffset - rightOffset) <= 2,
+                key: candidate.dataset.syncKey};
+            }"""
+        )
+        check("FI/SV comparison keeps text panes neutral",
+              expression_probe["highlighted"] == 0, str(expression_probe))
+        check("FI/SV comparison aligns structural subelement starts",
+              expression_probe["aligned"], str(expression_probe))
         page.click(".mode-btn[data-mode='law']")
         page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
 
