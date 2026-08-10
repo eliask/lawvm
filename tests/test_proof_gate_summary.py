@@ -195,6 +195,28 @@ def test_proof_gate_summary_buckets_frontiers_without_replay_authority() -> None
     assert "recovery_authorization_closure" in summary["does_not_claim"]
 
 
+@pytest.mark.parametrize(
+    ("failed_gates", "diagnostic"),
+    (
+        ("failed_ops_present", "failed_gates.*list/tuple"),
+        ([1], r"failed_gates\[0\].*string"),
+        ([""], r"failed_gates\[0\].*non-empty"),
+        ({"failed_ops_present"}, "failed_gates.*list/tuple"),
+    ),
+)
+def test_proof_gate_summary_rejects_untyped_failed_gate_inputs(
+    failed_gates: Any,
+    diagnostic: str,
+) -> None:
+    with pytest.raises((TypeError, ValueError), match=diagnostic):
+        proof_gate_summary_from_surfaces(
+            schema="lawvm.test.proof_gate_summary.v1",
+            scope="unit-test",
+            closed=False,
+            failed_gates=failed_gates,
+        )
+
+
 def test_proof_gate_summary_requires_replay_authorization_disclaimer() -> None:
     with pytest.raises(ValueError, match="replay_authorization"):
         ProofGateSummary(
