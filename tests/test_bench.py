@@ -589,6 +589,80 @@ def test_sv_bench_oracle_tree_reuses_finland_structural_labels(monkeypatch) -> N
     assert num.text == "1 luku"
 
 
+def test_structural_projection_forwards_explicit_language(monkeypatch) -> None:
+    """Every structural bench helper must keep the expression lane explicit."""
+    from lawvm.tools import structural_review as sr
+
+    calls: list[dict[str, object]] = []
+
+    def fake_compute(*args: object, **kwargs: object):
+        calls.append(dict(kwargs))
+        return {}, False
+
+    monkeypatch.setattr(sr, "compute_statute_section_diffs", fake_compute)
+
+    assert bench._structural_sim("2000/1", object(), lang="sv")[0] == 1.0
+    assert bench.bench_penalized_section_keys("2000/1", object(), lang="sv") == (
+        set(),
+        False,
+    )
+    assert bench._structural_sim_at_selector(
+        "2000/1",
+        oracle_selector=object(),
+        as_of="2026-01-01",
+        lang="sv",
+    )[0] == 1.0
+
+    assert len(calls) == 3
+    assert all(call["lang"] == "sv" for call in calls)
+
+
+def test_structural_projection_rejects_unknown_language() -> None:
+    with pytest.raises(ValueError, match="unsupported Finland bench structural language"):
+        bench._structural_sim("2000/1", object(), lang="swe")
+
+
+def test_saved_run_diagnosis_forwards_language(monkeypatch, capsys) -> None:
+    """SV saved-run diagnosis must not fall back to Finnish structural bytes."""
+    from lawvm.tools import structural_review as sr
+
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(bench, "_load_run_by_label", lambda _label: [("2000/1", 0.5)])
+    monkeypatch.setattr(bench, "_bench_tail_proof_summary", lambda _sid: {})
+
+    def fake_compute(*args: object, **kwargs: object):
+        captured.update(kwargs)
+        return {}, False
+
+    monkeypatch.setattr(sr, "compute_statute_section_diffs", fake_compute)
+
+    bench._diagnose_run("sv-run", 1, None, lang="sv")
+
+    assert captured["lang"] == "sv"
+    capsys.readouterr()
+
+
+def test_show_diagnosis_uses_saved_run_language(monkeypatch) -> None:
+    seen: dict[str, object] = {}
+    monkeypatch.setattr(bench, "_load_run_language", lambda _label: "sv")
+
+    def fake_diagnose(*args: object, **kwargs: object) -> None:
+        seen.update(kwargs)
+
+    monkeypatch.setattr(bench, "_diagnose_run", fake_diagnose)
+    bench.main(
+        argparse.Namespace(
+            show="sv-run",
+            diagnose=True,
+            top=1,
+            filter_decade=None,
+            lang="fi",
+        )
+    )
+
+    assert seen["lang"] == "sv"
+
+
 def test_fi_bench_oracle_tree_keeps_finnish_tree_identity(monkeypatch) -> None:
     root = etree.fromstring(b"<body><section><num>1 sec</num></section></body>")
     monkeypatch.setattr(bench, "get_ground_truth_tree", lambda *args, **kwargs: root)

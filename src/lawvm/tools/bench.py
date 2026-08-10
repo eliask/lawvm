@@ -2086,7 +2086,28 @@ def _semantic_section_score(
     )
 
 
-def bench_penalized_section_keys(sid: str, master: Any) -> tuple[set[str], bool]:
+def _structural_review_language(lang: str) -> str:
+    """Map the bench's expression tag to structural-review's language waist.
+
+    The bench uses ``fi``/``sv`` for its expression lane, while the older
+    structural-review API names the Finnish expression ``fin``.  Keep that
+    spelling adaptation at this projection seam; callers must still pass the
+    language explicitly so a Swedish diagnostic cannot silently compare
+    against the Finnish oracle.
+    """
+    if lang in {"fi", "fin"}:
+        return "fin"
+    if lang == "sv":
+        return "sv"
+    raise ValueError(f"unsupported Finland bench structural language {lang!r}")
+
+
+def bench_penalized_section_keys(
+    sid: str,
+    master: Any,
+    *,
+    lang: str = "fi",
+) -> tuple[set[str], bool]:
     """Return ``(penalized_keys, oracle_absent)`` for a statute.
 
     ``penalized_keys`` is the exact set of section keys the bench's
@@ -2113,6 +2134,7 @@ def bench_penalized_section_keys(sid: str, master: Any) -> tuple[set[str], bool]
         oracle_selector_mode="bench_comparable",
         replay_master=master,
         support_mode="diff_only",
+        lang=_structural_review_language(lang),
     )
     if oracle_absent:
         return set(), True
@@ -2133,7 +2155,12 @@ def bench_penalized_section_keys(sid: str, master: Any) -> tuple[set[str], bool]
     return penalized, False
 
 
-def _structural_sim(sid: str, master: Any) -> tuple[float, Counter[str]]:
+def _structural_sim(
+    sid: str,
+    master: Any,
+    *,
+    lang: str = "fi",
+) -> tuple[float, Counter[str]]:
     """Structural section score — consistent with ``structural-review --dump``.
 
     Returns ``(sim, event_counts)`` where:
@@ -2160,6 +2187,7 @@ def _structural_sim(sid: str, master: Any) -> tuple[float, Counter[str]]:
         oracle_selector_mode="bench_comparable",
         replay_master=master,
         support_mode="diff_only",
+        lang=_structural_review_language(lang),
     )
     if oracle_absent:
         return -1.0, Counter()
@@ -2227,6 +2255,7 @@ def _structural_sim_at_selector(
     oracle_selector: Any,
     as_of: str,
     corpus: Any = None,
+    lang: str = "fi",
 ) -> tuple[float, int, int, Counter[str]]:
     """Structural score of ``legal_pit`` replay@as_of vs one EXPLICIT oracle.
 
@@ -2249,6 +2278,7 @@ def _structural_sim_at_selector(
         oracle_selector=oracle_selector,
         as_of=as_of,
         support_mode="diff_only",
+        lang=_structural_review_language(lang),
     )
     if oracle_absent:
         return -1.0, 0, 0, Counter()
@@ -3472,6 +3502,7 @@ def _write_bench_evidence_surface(
     label: str,
     timestamp: str,
     mode: str,
+    lang: str = "fi",
     corpus_path: str,
     stats: Dict[str, Any],
     results: List[Tuple[int, str, float, str, float]],
@@ -3498,6 +3529,7 @@ def _write_bench_evidence_surface(
             "label": label,
             "timestamp": timestamp,
             "mode": mode,
+            "language": lang,
             "corpus_path": corpus_path,
             "run_path": str(run_path),
             "history_path": str(_history_path()),
@@ -3575,6 +3607,24 @@ def _load_run_selection_as_of(label: str) -> Optional[str]:
         return None
     value = data.get("selection_as_of")
     if isinstance(value, str) and value:
+        return value
+    return None
+
+
+def _load_run_language(label: str) -> Optional[str]:
+    """Load the expression language recorded for a saved benchmark run."""
+    run_path = _run_path_by_label(label)
+    if run_path is None:
+        return None
+    evidence_path = run_path.with_suffix(".evidence.json")
+    if not evidence_path.exists():
+        return None
+    try:
+        data = json.loads(evidence_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    value = data.get("language")
+    if isinstance(value, str) and value in {"fi", "sv"}:
         return value
     return None
 
@@ -4311,7 +4361,13 @@ def _classify_section_pair(r_el, o_el, o_text: str) -> str:
     return "CONTENT_DRIFT"
 
 
-def _diagnose_run(label: str, top: int, filter_decade: Optional[str]) -> None:
+def _diagnose_run(
+    label: str,
+    top: int,
+    filter_decade: Optional[str],
+    *,
+    lang: str = "fi",
+) -> None:
     """Async: diagnose failure modes for worst performers in a saved bench run.
 
     Uses structural section diffs (same computation as bench score) to classify
@@ -4345,6 +4401,7 @@ def _diagnose_run(label: str, top: int, filter_decade: Optional[str]) -> None:
             sections, oracle_absent = compute_statute_section_diffs(
                 sid,
                 oracle_selector_mode="bench_comparable",
+                lang=_structural_review_language(lang),
             )
         except (NameError, TypeError, AttributeError):
             raise
@@ -5117,7 +5174,21 @@ def main(args) -> None:
     # --show LABEL: show past run's worst without re-running
     if show_label:
         if diagnose:
-            _diagnose_run(show_label, top, filter_decade)
+            # A saved run carries its expression lane in the evidence surface.
+            # Prefer that persisted, typed run metadata for the diagnostic
+            # projection when the caller did not select a non-default lane;
+            # otherwise an SV run would silently be re-diagnosed against the FI
+            # oracle.
+            diagnostic_lang = lang
+            persisted_lang = _load_run_language(show_label)
+            if diagnostic_lang == "fi" and persisted_lang is not None:
+                diagnostic_lang = persisted_lang
+            _diagnose_run(
+                show_label,
+                top,
+                filter_decade,
+                lang=diagnostic_lang,
+            )
         else:
             _show_run(show_label, top, by_decade=by_decade, filter_decade=filter_decade)
         return
@@ -5412,6 +5483,7 @@ def main(args) -> None:
             label=label,
             timestamp=timestamp,
             mode=bench_mode,
+            lang=lang,
             corpus_path=corpus_path,
             stats=stats,
             results=results,

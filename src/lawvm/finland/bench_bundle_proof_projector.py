@@ -60,6 +60,7 @@ def finland_bench_run_evidence_surface(
         filters={
             "label": str(payload.get("label") or ""),
             "mode": str(payload.get("mode") or ""),
+            "language": str(payload.get("language") or "fi"),
             "corpus_path": str(payload.get("corpus_path") or ""),
         },
         filtered_summary=summary,
