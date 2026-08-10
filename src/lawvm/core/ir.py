@@ -1,12 +1,14 @@
 """Core IR carriers for legal replay and JSON-safe projections."""
 
 from __future__ import annotations
-from typing_extensions import override
 
+import datetime as dt
+import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, FrozenSet, List, Literal, Mapping, Optional, Sequence, Tuple
 
 from typing import TYPE_CHECKING
+from typing_extensions import override
 
 from lawvm.core.frozen_values import FrozenDict, _freeze_value, _jsonable_value
 from lawvm.core.provenance import OperationSource
@@ -22,6 +24,55 @@ if TYPE_CHECKING:
     # class (the ``provenance.MigrationEvent`` precedent for the same cycle).
     from lawvm.core.execution_authorization import ExecutionAuthorization
     from lawvm.core.parse_witness import ParseWitness
+
+
+PROVISION_VERSION_DATE_RULE_ID = "core.provision_version.date_shape_v1"
+_PROVISION_VERSION_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_BASE_DATE_SENTINEL = "0000-00-00"
+
+
+def _validate_provision_version_date(
+    value: str,
+    *,
+    field: str,
+    required: bool = False,
+    allow_base_sentinel: bool = False,
+) -> None:
+    """Validate one temporal carrier before it can enter legal state.
+
+    ``ProvisionVersion`` dates are compared lexically by the timeline
+    selectors, so accepting a malformed non-empty string would silently turn
+    source-pathology into temporal authority.  The base timeline uses the
+    explicit ``0000-00-00`` sentinel for a pre-commencement state; it remains
+    accepted only on the fields that can represent that state, never as an
+    expiry bound.
+    """
+    if type(value) is not str:
+        raise TypeError(
+            f"{PROVISION_VERSION_DATE_RULE_ID}: ProvisionVersion.{field} "
+            f"must be a string, got {type(value).__name__}"
+        )
+    if not value:
+        if required:
+            raise ValueError(
+                f"{PROVISION_VERSION_DATE_RULE_ID}: ProvisionVersion.{field} "
+                "must be a non-empty YYYY-MM-DD date"
+            )
+        return
+    if allow_base_sentinel and value == _BASE_DATE_SENTINEL:
+        return
+    if not _PROVISION_VERSION_DATE_RE.fullmatch(value):
+        raise ValueError(
+            f"{PROVISION_VERSION_DATE_RULE_ID}: ProvisionVersion.{field} "
+            "must be an exact YYYY-MM-DD date"
+        )
+    try:
+        dt.date.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError(
+            f"{PROVISION_VERSION_DATE_RULE_ID}: ProvisionVersion.{field} "
+            "must be a real calendar date"
+        ) from exc
 
 
 @dataclass(frozen=True, slots=True)
@@ -627,8 +678,18 @@ class ProvisionVersion:
     content_hash: str = ""
 
     def __post_init__(self) -> None:
-        if not self.effective:
-            raise ValueError("ProvisionVersion requires non-empty effective date")
+        _validate_provision_version_date(
+            self.effective,
+            field="effective",
+            required=True,
+            allow_base_sentinel=True,
+        )
+        _validate_provision_version_date(
+            self.enacted,
+            field="enacted",
+            allow_base_sentinel=True,
+        )
+        _validate_provision_version_date(self.expires, field="expires")
         if self.variant_kind not in {"permanent", "temporary"}:
             raise ValueError("ProvisionVersion.variant_kind must be one of 'permanent' or 'temporary'")
         if self.expires and self.effective > self.expires:
