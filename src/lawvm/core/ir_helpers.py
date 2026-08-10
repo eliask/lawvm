@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import functools
 import hashlib
+import re
 from collections import OrderedDict
 from contextlib import contextmanager
 import contextvars
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import wraps
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Callable, Iterator, Optional, ParamSpec, TypeVar, cast
@@ -255,6 +257,26 @@ def is_zombie(node: "IRNode", pit_date: Optional[str] = None) -> bool:
 
 
 IR_RESTRICTION_DATE_SHAPE_RULE_ID = "core.ir.restriction_date.shape"
+IR_RESTRICTION_DATE_VALUE_RULE_ID = "core.ir.restriction_date.value"
+IR_RESTRICTION_DATE_RANGE_RULE_ID = "core.ir.restriction_date.range"
+_IR_RESTRICTION_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _validate_restriction_date(value: str, *, field_name: str) -> str:
+    """Require one real, exact ISO calendar date at the IR restriction waist."""
+    if not _IR_RESTRICTION_ISO_DATE_RE.fullmatch(value):
+        raise ValueError(
+            f"IRNode {field_name} must be an exact YYYY-MM-DD date; "
+            f"got {value!r}; rule_id={IR_RESTRICTION_DATE_VALUE_RULE_ID}"
+        )
+    try:
+        dt.date.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError(
+            f"IRNode {field_name} must be a real calendar date; "
+            f"got {value!r}; rule_id={IR_RESTRICTION_DATE_VALUE_RULE_ID}"
+        ) from exc
+    return value
 
 
 def _restriction_date(node: "IRNode", field_name: str) -> str:
@@ -267,7 +289,36 @@ def _restriction_date(node: "IRNode", field_name: str) -> str:
             f"IRNode {field_name} must be a string when present; "
             f"got {type(value).__name__}; rule_id={IR_RESTRICTION_DATE_SHAPE_RULE_ID}"
         )
-    return value
+    if not value:
+        return ""
+    return _validate_restriction_date(value, field_name=field_name)
+
+
+def _materialize_irnode_as_of_validated(
+    node: "IRNode", as_of: str
+) -> Optional["IRNode"]:
+    """Recursive restriction filter after the public argument checks."""
+    start = _restriction_date(node, "RestrictStartDate")
+    end = _restriction_date(node, "RestrictEndDate")
+    if start and end and end < start:
+        raise ValueError(
+            "IRNode RestrictEndDate precedes RestrictStartDate; "
+            f"start={start!r}, end={end!r}; rule_id={IR_RESTRICTION_DATE_RANGE_RULE_ID}"
+        )
+    if node.kind is not IRNodeKind.BODY:
+        if start and as_of < start:
+            return None
+        if end and as_of >= end:
+            return None
+    children = tuple(
+        materialized_child
+        for child in node.children
+        if (
+            materialized_child := _materialize_irnode_as_of_validated(child, as_of)
+        )
+        is not None
+    )
+    return replace(node, children=children)
 
 
 def materialize_irnode_as_of(node: "IRNode", as_of: str) -> Optional["IRNode"]:
@@ -288,31 +339,14 @@ def materialize_irnode_as_of(node: "IRNode", as_of: str) -> Optional["IRNode"]:
             "IR restriction materialization as_of must be a string; "
             f"got {type(as_of).__name__}; rule_id={IR_RESTRICTION_DATE_SHAPE_RULE_ID}"
         )
+    _validate_restriction_date(as_of, field_name="as_of")
     if not isinstance(node, IRNode):
         raise TypeError(
             "IR restriction materialization node must be an IRNode; "
             f"got {type(node).__name__}; rule_id={IR_RESTRICTION_DATE_SHAPE_RULE_ID}"
         )
 
-    start = _restriction_date(node, "RestrictStartDate")
-    end = _restriction_date(node, "RestrictEndDate")
-    if node.kind is not IRNodeKind.BODY:
-        if start and as_of < start:
-            return None
-        if end and as_of >= end:
-            return None
-    children = tuple(
-        materialized_child
-        for child in node.children
-        if (materialized_child := materialize_irnode_as_of(child, as_of)) is not None
-    )
-    return IRNode(
-        kind=node.kind,
-        label=node.label,
-        text=node.text,
-        attrs=dict(node.attrs),
-        children=children,
-    )
+    return _materialize_irnode_as_of_validated(node, as_of)
 
 
 def materialize_ir_statute_as_of(statute: "IRStatute", as_of: str) -> "IRStatute":
