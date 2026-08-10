@@ -70,6 +70,26 @@ def test_expression_lane_binds_exact_sources_and_preserves_digests() -> None:
     assert b"finsk text" not in projected
 
 
+def test_expression_lane_pair_seam_is_payload_language_explicit() -> None:
+    """The shared FI lane does not hard-code Swedish into its carrier."""
+
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.FI,
+    )
+    pair = lane.source_pair_from_bytes(
+        "2099/2",
+        operation_bytes=_FI_XML,
+        payload_bytes=_FI_XML.replace(b"Finnish", b"Finnish payload"),
+    )
+
+    assert pair.operation_language is FinlandExpressionLanguage.FI
+    assert pair.payload_language is FinlandExpressionLanguage.FI
+    assert pair.rule_id == "fi.expression_lane.fi_johtolause_payload_body.v1"
+    assert lane.normalized_payload_tree(pair.payload_bytes).find(".//{*}p").text == (
+        "finsk text"
+    )
+
+
 def test_swedish_source_reference_parser_is_typed_and_coordinate_only() -> None:
     parsed = parse_swedish_source_references(
         "ändras 8 § 8 punkten lagen (360/68) som följer:"

@@ -1013,7 +1013,7 @@ class AmendmentSourceModel:
         return self.payload_tree if self.payload_tree is not None else self.muutos_tree
 
     def compiler_tree(self) -> etree._Element:
-        """Return the read-only FI-johto/SV-body compiler projection.
+        """Return the read-only FI-johto/payload compiler projection.
 
         The operation tree remains the source/metadata witness.  Only the body
         subtree is projected from ``payload_tree``; all downstream compilation
@@ -1025,7 +1025,22 @@ class AmendmentSourceModel:
 
         # The lane's structural projection is intentionally pure and returns a
         # fresh tree, so callers cannot mutate either parsed source witness.
-        lane = FinlandExpressionLane.fi_johtolause_sv_body()
+        from lawvm.finland.language import FinlandExpressionLanguage
+
+        try:
+            payload_language = FinlandExpressionLanguage(
+                self.payload_language.value
+                if self.payload_language is not None
+                else ""
+            )
+        except ValueError as exc:
+            raise ValueError(
+                "FI payload compiler projection requires a registered Finlex "
+                f"payload language, got {self.payload_language!r}"
+            ) from exc
+        lane = FinlandExpressionLane.fi_johtolause_payload_body(
+            payload_language=payload_language,
+        )
         operation_bytes = self.source_xml_bytes()
         payload_bytes = (
             self.payload_source_bytes
@@ -1385,7 +1400,7 @@ class AmendmentSourceModel:
         """Build the explicit FI legal target used by a payload lookup.
 
         This is only a typed coordinate adapter.  It does not resolve a live
-        node and it never becomes the Swedish source selector.
+        node and it never becomes the payload source selector.
         """
 
         path: list[tuple[str, str]] = []
@@ -1474,7 +1489,7 @@ class AmendmentSourceModel:
 
         Payload inventory is indexed by a concrete body container (part,
         chapter, or section).  Descendant targets remain evidence on the FI
-        effect, but they must not be flattened into a guessed Swedish child
+        effect, but they must not be flattened into a guessed payload child
         address at this seam.
         """
 
@@ -1529,7 +1544,7 @@ class AmendmentSourceModel:
         operation group from its body wrapper even though the FI clause parser
         owns only the section leaf (``27 §``).  When exactly one unscoped FI
         leaf has that label, the body scope may be reconciled here as evidence;
-        no Swedish coordinate or live-text search participates in the proof.
+        no payload coordinate or live-text search participates in the proof.
         """
 
         fi_targets = self._fi_effect_targets()
@@ -1598,7 +1613,7 @@ class AmendmentSourceModel:
             # enclosing context only for descendants (section/subsection
             # effects); chapter/part containers carry no self-enclosing
             # coordinate.  This is a source-binding evidence fix only — the
-            # FI target and the Swedish source unit remain independently typed.
+            # FI target and the payload source unit remain independently typed.
             binding_chapter = chapter if kind != "chapter" else None
             binding_part = part if kind != "part" else None
             binding = self.payload_realization_binding(
@@ -1634,7 +1649,7 @@ class AmendmentSourceModel:
 
     @staticmethod
     def _reference_base_address(reference: SwedishSourceReference) -> LegalAddress:
-        """Trim a Swedish descendant reference to its body inventory unit."""
+        """Trim a payload descendant reference to its body inventory unit."""
 
         path = reference.address.path
         last_container = max(
@@ -1646,7 +1661,7 @@ class AmendmentSourceModel:
             default=-1,
         )
         if last_container < 0:
-            raise ValueError("Swedish source reference has no body container")
+            raise ValueError("payload source reference has no body container")
         return LegalAddress(path=path[: last_container + 1])
 
     def _payload_binding_candidates(
@@ -1701,13 +1716,13 @@ class AmendmentSourceModel:
         target_chapter: Optional[str] = None,
         target_part: Optional[str] = None,
     ) -> PayloadRealizationBinding:
-        """Prove the Swedish payload selector for one FI-derived target.
+        """Prove the payload selector for one FI-derived target.
 
-        Exact same-address payloads are admitted directly.  A paired Swedish
-        body may therefore prove an exact FI target even when the Swedish
+        Exact same-address payloads are admitted directly.  A paired payload
+        body may therefore prove an exact FI target even when its source
         johtolause names only a partial source-coordinate subset.  A
         non-identical source coordinate is admitted only when the FI ClauseAST
-        contains the requested target and the Swedish recognizer yields one
+        contains the requested target and the registered payload recognizer yields one
         unique source unit.  No candidate is broadened by text similarity or
         list order.
         """
@@ -1736,7 +1751,7 @@ class AmendmentSourceModel:
         except ValueError as exc:
             # Carrier validation is a typed source residual, not a benchmark
             # crash.  Keep the canonical focus as the evidence subject while
-            # refusing to select any Swedish payload from the contradictory
+            # refusing to select any payload from the contradictory
             # enclosing coordinate.
             focus_kind = key.unit_kind
             focus_label = (
@@ -1885,7 +1900,7 @@ class AmendmentSourceModel:
                 )
             else:
                 residual = (
-                    "Swedish operative formula yielded no typed source coordinate; "
+                    "payload operative formula yielded no typed source coordinate; "
                     f"source_snippet={parse_result.residual_text!r}"
                     if parse_result is not None
                     else (
@@ -1930,16 +1945,16 @@ class AmendmentSourceModel:
                 digest=None,
                 residual=(
                     f"FI ClauseAST has no target containing {legal_target}; "
-                    "a Swedish source coordinate cannot retarget the effect"
+                    "a payload source coordinate cannot retarget the effect"
                 ),
             )
             self._payload_binding_cache[key] = binding
             return binding
         else:
-            # Finnish ClauseAST owns the effect target.  Historical Swedish
+            # Finnish ClauseAST owns the effect target.  Historical payload
             # johtolausees often enumerate only a subset of the amended body
             # (for example a few introductory references), while the paired
-            # Swedish body carries a unique payload at every FI target.  When
+            # payload body carries a unique payload at every FI target.  When
             # the exact target is independently present in that typed body
             # inventory, consume it directly instead of treating the partial
             # source-reference list as an alias/ambiguity.  This is a strict
@@ -1981,7 +1996,7 @@ class AmendmentSourceModel:
                     source_unit_id="<ambiguous-source-unit>",
                     digest=None,
                     residual=(
-                        "one or more Swedish source references did not resolve to "
+                        "one or more payload source references did not resolve to "
                         "a unique payload unit"
                     ),
                 )
@@ -2005,9 +2020,9 @@ class AmendmentSourceModel:
                 ),
                 digest=None,
                 residual=(
-                    "no Swedish source unit matched the typed coordinate"
+                    "no payload source unit matched the typed coordinate"
                     if not selected
-                    else "more than one Swedish source unit matched the typed coordinate"
+                    else "more than one payload source unit matched the typed coordinate"
                 ),
             )
             self._payload_binding_cache[key] = binding
@@ -2072,7 +2087,7 @@ class AmendmentSourceModel:
         )
         if self.payload_tree is not None:
             # The paired lane never uses the Finnish effect coordinate as a
-            # Swedish lookup key directly.  First prove a source selector,
+            # payload lookup key directly.  First prove a source selector,
             # then consume that selector at this boundary.
             if key not in self._payload_ir_cache:
                 binding = self.payload_realization_binding(

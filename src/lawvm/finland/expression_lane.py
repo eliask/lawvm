@@ -40,7 +40,17 @@ from lawvm.finland.language import FinlandExpressionLanguage, finland_sid_to_wor
 from lawvm.finland.metadata import get_johtolause_from_tree
 
 
+# The source pairing seam is Finnish-johtolause + one exact parallel Finlex
+# expression.  Swedish is the currently supported production lane, but the
+# carrier must not bake that language into the shared pair abstraction.
+FI_JOHTO_PAYLOAD_BODY_RULE_ID = "fi.expression_lane.fi_johtolause_payload_body.v1"
+# Stable identifier retained for existing FI–SV dossiers and callers.  The
+# convenience constructor below continues to emit this historical rule ID.
 FI_JOHTO_SV_BODY_RULE_ID = "fi.expression_lane.fi_johtolause_sv_body.v1"
+# Deliberately Swedish-local: this is a surface grammar production for the
+# Swedish cross-heading marker, not the shared coordinate lexer below the
+# payload recognizer.  Other payload languages must register their own marker
+# grammar instead of inheriting Swedish wording.
 _SWEDISH_PART_MARKER_RE = compile_classifier_regex(
     r"\s*(?P<label>(?:\d+|[IVXLCDM]+))\s+avdelning(?:en)?\.?\s*",
     flags=re.IGNORECASE,
@@ -346,10 +356,18 @@ class FinlandExpressionSourcePair:
             raise ValueError("expression source pair requires a statute id")
         if self.operation_language is not FinlandExpressionLanguage.FI:
             raise ValueError("FI johtolause lane requires Finnish operations")
-        if self.payload_language is not FinlandExpressionLanguage.SV:
-            raise ValueError("FI-SV lane requires Swedish body payloads")
-        if self.rule_id != FI_JOHTO_SV_BODY_RULE_ID:
+        if type(self.payload_language) is not FinlandExpressionLanguage:
+            raise ValueError("FI johtolause lane requires a known Finlex payload language")
+        if self.rule_id not in {
+            FI_JOHTO_PAYLOAD_BODY_RULE_ID,
+            FI_JOHTO_SV_BODY_RULE_ID,
+        }:
             raise ValueError("unregistered expression lane rule")
+        if (
+            self.rule_id == FI_JOHTO_SV_BODY_RULE_ID
+            and self.payload_language is not FinlandExpressionLanguage.SV
+        ):
+            raise ValueError("the historical FI-SV rule requires Swedish payloads")
         if self.operation_digest != _digest(self.operation_bytes):
             raise ValueError("operation source digest does not bind operation bytes")
         if self.payload_digest != _digest(self.payload_bytes):
@@ -440,6 +458,33 @@ class FinlandExpressionLane:
         return cls(
             operation_language=FinlandExpressionLanguage.FI,
             payload_language=FinlandExpressionLanguage.SV,
+            rule_id=FI_JOHTO_SV_BODY_RULE_ID,
+        )
+
+    @classmethod
+    def fi_johtolause_payload_body(
+        cls,
+        *,
+        payload_language: FinlandExpressionLanguage,
+    ) -> "FinlandExpressionLane":
+        """Pair FI operations with one exact Finlex payload expression.
+
+        The language is explicit because the source/evidence seam is shared
+        across Finland expression lanes.  The archive currently exposes FI
+        and SV; callers must choose one rather than silently falling back to
+        Swedish or Finnish.  ``fi_johtolause_sv_body`` remains the named
+        compatibility constructor for the production FI–SV bench.
+        """
+
+        if type(payload_language) is not FinlandExpressionLanguage:
+            raise TypeError(
+                "payload_language must be FinlandExpressionLanguage; "
+                f"got {type(payload_language).__name__}"
+            )
+        return cls(
+            operation_language=FinlandExpressionLanguage.FI,
+            payload_language=payload_language,
+            rule_id=FI_JOHTO_PAYLOAD_BODY_RULE_ID,
         )
 
     def expression_ref(
@@ -550,14 +595,18 @@ class FinlandExpressionLane:
         return etree.tostring(merged, encoding="utf-8")
 
     def normalized_payload_tree(self, payload_bytes: bytes) -> etree._Element:
-        """Parse SV XML and normalize structural labels for FI code paths.
+        """Parse the payload XML and normalize language-local structure.
 
-        This changes only structural ``num``/cross-heading syntax (``Kap.`` /
-        ``avdelning`` → the canonical Finnish structural spelling).  Operative
-        Swedish prose is preserved byte-for-byte inside the body payload.
+        For Swedish this changes only structural ``num``/cross-heading syntax
+        (``Kap.`` / ``avdelning`` → the canonical Finnish structural
+        spelling).  Operative payload prose is preserved byte-for-byte.  The
+        Finnish payload lane is already in the canonical structural spelling
+        and is therefore parsed without Swedish marker rewriting.
         """
 
         root = _parse_expression_tree(payload_bytes, role="payload")
+        if self.payload_language is not FinlandExpressionLanguage.SV:
+            return root
         for element in root.iter():
             local = _local_name(element)
             if local in {"chapter", "part"}:
@@ -634,6 +683,7 @@ def _first_child(element: etree._Element, local_name: str) -> etree._Element | N
 
 
 __all__ = [
+    "FI_JOHTO_PAYLOAD_BODY_RULE_ID",
     "FI_JOHTO_SV_BODY_RULE_ID",
     "ExpressionLaneSourceMalformed",
     "ExpressionLaneSourceMissing",

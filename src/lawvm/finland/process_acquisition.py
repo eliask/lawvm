@@ -411,9 +411,10 @@ class ProcessAcquisitionContext:
                 payload_pre_correction_bytes
             )
             payload_source_bytes = payload_correction_application.source_bytes
-            payload_tree = FinlandExpressionLane.fi_johtolause_sv_body().normalized_payload_tree(
-                payload_source_bytes
+            payload_lane = FinlandExpressionLane.fi_johtolause_payload_body(
+                payload_language=self.expression_source_pair.payload_language,
             )
+            payload_tree = payload_lane.normalized_payload_tree(payload_source_bytes)
             expression_citation_witness = self.expression_source_pair.citation_witness(
                 operation_bytes=xml_bytes,
                 payload_bytes=payload_source_bytes,
@@ -530,7 +531,7 @@ class ProcessAcquisitionContext:
         self,
         source_model: AmendmentSourceModel,
     ) -> None:
-        """Account for the FI-johto/SV-body seam without granting authority."""
+        """Account for the FI-johto/payload seam without granting authority."""
         pair = self.expression_source_pair
         if pair is None:
             return
@@ -558,8 +559,8 @@ class ProcessAcquisitionContext:
                 "ordinary frontend compiler/apply pipeline."
                 if pair_kind == "SOURCE.EXPRESSION_PAIR_BOUND"
                 else "Paired expressions disagree on typed section coverage; "
-                "the Swedish payload is retained as evidence but is not a "
-                "proved realization of the Finnish operation source."
+                "the payload expression is retained as evidence but is not a "
+                "proved realization of the operation source."
             ),
             source_statute=self.amendment_id,
             detail=detail,
