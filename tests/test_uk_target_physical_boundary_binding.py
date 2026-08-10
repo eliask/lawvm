@@ -274,6 +274,21 @@ def _schedule_heading_statute() -> IRStatute:
     )
 
 
+def _schedule_root_heading_statute() -> IRStatute:
+    return IRStatute(
+        statute_id="uksi/2000/6-root-heading",
+        title="Test Regulations",
+        body=IRNode(kind=IRNodeKind.BODY),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="SCHEDULE 1",
+                text="Old heading",
+            ),
+        ),
+    )
+
+
 def _heading_patch_op(target: LegalAddress) -> LegalOperation:
     return LegalOperation(
         op_id="uk-target-physical-heading",
@@ -584,6 +599,36 @@ def test_schedule_part_heading_facet_declares_rooted_carrier_boundary(monkeypatc
     binding = [row for row in adjudications if row.kind == _BINDING_KIND]
     assert len(binding) == 1
     assert binding[0].detail["physical_target_path"] == "schedule:1/part:PART I"
+    assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+
+
+def test_schedule_root_heading_facet_declares_exact_schedule_carrier_boundary(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
+    adjudications = []
+
+    result = replay_uk_ops(
+        _schedule_root_heading_statute(),
+        [
+            _heading_patch_op(
+                LegalAddress(
+                    path=(("schedule", "1"),),
+                    root="supplements",
+                    special=FacetKind.HEADING,
+                )
+            )
+        ],
+        adjudications_out=adjudications,
+    )
+
+    assert result.supplements[0].text == "New heading"
+    binding = [row for row in adjudications if row.kind == _BINDING_KIND]
+    assert len(binding) == 1
+    assert binding[0].detail["physical_target_path"] == "schedule:SCHEDULE 1"
+    assert binding[0].detail["source_shape"] == (
+        "explicit_heading_facet_physical_schedule_root"
+    )
     assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
 
 

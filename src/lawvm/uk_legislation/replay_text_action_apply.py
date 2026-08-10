@@ -41,6 +41,7 @@ from lawvm.uk_legislation.replay_target_diagnostics import (
 from lawvm.uk_legislation.replay_target_lookup import (
     UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
 )
+from lawvm.uk_legislation.target_anchors import uk_match_kind_label
 from lawvm.uk_legislation.replay_target_gaps import (
     uk_table_target_shape_gap,
 )
@@ -1489,7 +1490,22 @@ class UKReplayTextActionApplyMixin:
                         and len(heading_carrier_path) > 1
                         and str(heading_carrier_path[1][0]).casefold() == "part"
                     )
-                    if physical_root_kind == "part" or schedule_part_wrapper:
+                    schedule_root_heading = (
+                        physical_root_kind == "schedule"
+                        and len(heading_carrier_path) == 1
+                        and bool(target.path)
+                        and str(target.path[-1][0]).casefold() == "schedule"
+                        and uk_match_kind_label(
+                            heading_carrier,
+                            "schedule",
+                            str(target.path[-1][1]),
+                        )
+                    )
+                    if (
+                        physical_root_kind == "part"
+                        or schedule_part_wrapper
+                        or schedule_root_heading
+                    ):
                         nominal_path = tuple(
                             (str(kind), str(label)) for kind, label in target.path
                         )
@@ -1513,7 +1529,11 @@ class UKReplayTextActionApplyMixin:
                                         target,
                                         family="target_resolution_recovery",
                                         recovery_target=str(target),
-                                        source_shape="explicit_heading_facet_physical_wrapper",
+                                        source_shape=(
+                                            "explicit_heading_facet_physical_schedule_root"
+                                            if schedule_root_heading
+                                            else "explicit_heading_facet_physical_wrapper"
+                                        ),
                                         physical_target_path="/".join(
                                             f"{kind}:{label}"
                                             for kind, label in heading_carrier_path
