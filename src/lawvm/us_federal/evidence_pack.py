@@ -1,12 +1,12 @@
-"""U.S. federal dry-run evidence-pack export — one auditable row per residual.
+"""U.S. federal dry-run evidence-pack export — one auditable row per residual or observation.
 
 This module does not re-run lowering, recompute dispositions, or repair residuals.
 It is a faithful PROJECTION of what the dry-run kernel
 (:func:`lawvm.us_federal.dry_run.build_us_dry_run_from_archive`) already emits for a
 window: each per-section agreement/residual row, plus the boundary-level gaps
 (``missing_source`` oracle-changed-but-not-claimed sections, ``sunset_reversion``
-temporal reclassifications, and bounded oracle-editorial note findings) and the
-typed refusals, become one shared
+temporal reclassifications, bounded oracle-editorial note findings, and typed
+non-authoritative observations) and the typed refusals, become one shared
 report-query-compatible evidence row.
 
 The point is auditability: the bench currently reports ``lawvm_wrong`` /
@@ -31,8 +31,9 @@ The exported rows are :class:`lawvm.core.evidence_contracts.CorpusOperationEvide
 (per-section agreements and materialized residuals) and
 :class:`lawvm.core.evidence_contracts.CorpusFindingEvidenceRow` (the boundary
 ``missing_source`` gap, the ``sunset_reversion`` temporal reclassification, ordinary
-lowering findings, heading projections, duplicate-label witnesses,
-oracle-editorial note findings, same-moment adjudications, and
+lowering findings, typed recovery/migration observations, heading projections,
+duplicate-label witnesses, oracle-editorial note findings, same-moment
+adjudications, and
 typed refusals — rows that have no single materialized op text). Every finding's
 ``rule_id`` is an existing cataloged
 ``us_…`` witness rule;
@@ -46,7 +47,7 @@ import json
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Protocol
 
 from lawvm.core.evidence_contracts import (
     CorpusFindingEvidenceRow,
@@ -83,6 +84,16 @@ _STRICT_WARN = "warn"
 _QUIRKS_RECORD = QuirksDisposition.RECORD_RESIDUAL_WITHOUT_REPAIRING_TO_ORACLE
 
 
+class _USDryRunObservation(Protocol):
+    """Common typed surface for non-authoritative dry-run observations."""
+
+    op_id: str
+    family: str
+    rule_id: str
+
+    def to_jsonable(self) -> dict[str, Any]: ...
+
+
 def _window_dict(report: USDryRunReport) -> dict[str, Any]:
     return {
         "title": report.title,
@@ -96,6 +107,46 @@ def _address_tuple(section_key: str) -> list[list[str]]:
     """The pinned USC ``[[title, T], [section, S]]`` address for a section key."""
     title, _, section = section_key.partition(":")
     return [["title", title], ["section", section]]
+
+
+def _observation_finding(
+    report: USDryRunReport,
+    observation: _USDryRunObservation,
+    *,
+    source_unit_id: str,
+    message: str,
+) -> CorpusFindingEvidenceRow:
+    """Project one typed, non-authoritative dry-run observation.
+
+    Observation rows are deliberately findings on the evidence plane: they keep
+    a recovery or migration witness queryable without turning it into replay
+    authority or adding a section-level comparison claim.
+    """
+    window = _window_dict(report)
+    detail = observation.to_jsonable()
+    finding_id = (
+        f"us-dry-run:{window['key']}:{observation.family}:{source_unit_id}:"
+        f"{observation.op_id}:{observation.rule_id}"
+    )
+    return CorpusFindingEvidenceRow(
+        finding_id=finding_id,
+        frontend_id=_FRONTEND_ID,
+        family=observation.family,
+        rule_id=observation.rule_id,
+        phase=_OWNER_PHASE,
+        message=message,
+        source_artifact_id=observation.op_id,
+        source_unit_id=source_unit_id,
+        blocking=False,
+        strict_disposition=_STRICT_WARN,
+        quirks_disposition=_QUIRKS_RECORD,
+        evidence={
+            "window": window,
+            "op_id": observation.op_id,
+            "source_unit_id": source_unit_id,
+            "detail": detail,
+        },
+    )
 
 
 def _section_row_status(row: USDryRunSectionRow) -> CorpusRowStatus:
@@ -486,9 +537,9 @@ class USEvidencePackReport:
     """Evidence-pack projection of one or more dry-run windows.
 
     ``window_reports`` are the underlying :class:`USDryRunReport` objects (one per
-    bench window). The pack flattens their per-section rows, boundary gaps, and
-    refusals into one report-query-compatible row stream. It makes no replay claim
-    and recomputes nothing.
+    bench window). The pack flattens their per-section rows, boundary gaps,
+    findings, refusals, and typed observations into one report-query-compatible
+    row stream. It makes no replay claim and recomputes nothing.
     """
 
     window_reports: tuple[USDryRunReport, ...]
@@ -515,6 +566,62 @@ class USEvidencePackReport:
                 rows.append(_refusal_finding(report, refusal))
             for finding in report.lowering_findings:
                 rows.append(_lowering_finding(report, finding))
+            for observation in report.target_recoveries:
+                rows.append(
+                    _observation_finding(
+                        report,
+                        observation,
+                        source_unit_id=observation.target_address,
+                        message="target-resolution recovery witness",
+                    )
+                )
+            for observation in report.migration_observations:
+                rows.append(
+                    _observation_finding(
+                        report,
+                        observation,
+                        source_unit_id=(
+                            f"{observation.from_address}->{observation.to_address}"
+                        ),
+                        message="migration crosswalk observation",
+                    )
+                )
+            for observation in report.text_anchor_recoveries:
+                rows.append(
+                    _observation_finding(
+                        report,
+                        observation,
+                        source_unit_id=observation.target_address,
+                        message="text-anchor recovery witness",
+                    )
+                )
+            for observation in report.idempotent_text_insertions:
+                rows.append(
+                    _observation_finding(
+                        report,
+                        observation,
+                        source_unit_id=observation.target_address,
+                        message="idempotent text-insertion observation",
+                    )
+                )
+            for observation in report.insert_after_tail_observations:
+                rows.append(
+                    _observation_finding(
+                        report,
+                        observation,
+                        source_unit_id=observation.target_address,
+                        message="insert-after unlabeled-tail observation",
+                    )
+                )
+            for observation in report.structural_projections:
+                rows.append(
+                    _observation_finding(
+                        report,
+                        observation,
+                        source_unit_id=observation.target_address,
+                        message="structural projection observation",
+                    )
+                )
             for projection in report.heading_projections:
                 rows.append(_heading_projection_finding(report, projection))
             for witness in report.duplicate_section_witnesses:
@@ -573,7 +680,7 @@ class USEvidencePackReport:
         payload: dict[str, Any] = {
             "jurisdiction": "us_federal",
             "report_kind": "dry_run_evidence_pack",
-            "truth_claim": "dry_run_residual_evidence_rows_only_not_actual_replay",
+            "truth_claim": "dry_run_evidence_rows_only_not_actual_replay",
             "replay_claims": False,
             "summary": self.summary(),
             "filters": _jsonable_filters(

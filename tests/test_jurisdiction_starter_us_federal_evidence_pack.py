@@ -27,8 +27,14 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID,
     USDryRunDuplicateSectionWitness,
     USDryRunHeadingProjection,
+    USDryRunIdempotentTextInsertObservation,
+    USDryRunInsertAfterUnlabeledTailObservation,
+    USDryRunMigrationObservation,
     USDryRunOracleEditorialFinding,
     USDryRunReport,
+    USDryRunStructuralProjection,
+    USDryRunTargetRecovery,
+    USDryRunTextAnchorRecovery,
     build_us_dry_run,
 )
 from lawvm.us_federal.amendatory import USAmendatoryFinding
@@ -310,6 +316,85 @@ def test_duplicate_section_witness_is_a_typed_evidence_row() -> None:
     assert row["evidence"]["detail"]["edition_year"] == "2024"
     assert validate_corpus_finding_evidence_row(row) == ()
     assert pack.summary()["total_evidence_rows"] == 3
+
+
+def test_typed_dry_run_observations_are_evidence_rows() -> None:
+    """Recovery and migration witnesses stay queryable without replay authority."""
+    target = USDryRunTargetRecovery(
+        op_id="recover-1",
+        target_address="title:99/section:10/subsection:a",
+        target_segments=(("subsection", "a"),),
+        resolved_node_segments=(("subsection", "a"),),
+    )
+    migration = USDryRunMigrationObservation(
+        op_id="move-1",
+        from_address="title:99/section:10/subsection:a",
+        to_address="title:99/section:10/subsection:b",
+        state="pending",
+        rule_id="us_dry_run_renumber_occupied_destination_pending_crosswalk",
+    )
+    anchor = USDryRunTextAnchorRecovery(
+        op_id="anchor-1",
+        target_address="title:99/section:10",
+        original_match_text="an article",
+        recovered_match_text="a article",
+        reason_code="article_variant_a_the_unique",
+    )
+    idempotent = USDryRunIdempotentTextInsertObservation(
+        op_id="insert-1",
+        target_address="title:99/section:10",
+        anchor_text="before",
+        inserted_text="already present",
+        direction="after",
+    )
+    tail = USDryRunInsertAfterUnlabeledTailObservation(
+        op_id="tail-1",
+        target_address="title:99/section:10",
+        anchor_address="title:99/section:10/subsection:a",
+        inserted_text="new text",
+        preserved_tail="flush text",
+    )
+    structural = USDryRunStructuralProjection(
+        op_id="projection-1",
+        target_address="title:99/section:10/subsection:a",
+        preserved_prefix="(a) Intro.—",
+        payload_marker="Intro.—",
+    )
+    report = replace(
+        _build_report(),
+        target_recoveries=(target,),
+        migration_observations=(migration,),
+        text_anchor_recoveries=(anchor,),
+        idempotent_text_insertions=(idempotent,),
+        insert_after_tail_observations=(tail,),
+        structural_projections=(structural,),
+    )
+    pack = build_single_window_evidence_pack(report)
+
+    expected = {
+        target.family: target,
+        migration.family: migration,
+        anchor.family: anchor,
+        idempotent.family: idempotent,
+        tail.family: tail,
+        structural.family: structural,
+    }
+    rows = [
+        row.to_dict()
+        for row in pack.filtered_evidence_rows(row_kind="finding")
+        if row.to_dict().get("family") in expected
+    ]
+    assert {row["family"] for row in rows} == set(expected)
+    assert len(rows) == len(expected)
+    for row in rows:
+        observation = expected[row["family"]]
+        assert row["source_artifact_id"] == observation.op_id
+        detail = row["evidence"]["detail"]
+        assert detail["op_id"] == observation.op_id
+        assert detail["family"] == observation.family
+        assert detail["rule_id"] == observation.rule_id
+        assert validate_corpus_finding_evidence_row(row) == ()
+    assert pack.summary()["total_evidence_rows"] == 8
 
 
 def test_same_moment_adjudication_is_a_blocking_evidence_row() -> None:
