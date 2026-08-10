@@ -20,6 +20,9 @@ if TYPE_CHECKING:
     from lawvm.core.ir import IRNode
 
 
+SOURCE_DOCUMENT_LOWERING_KIND_RULE_ID = "ingest.lowering.source_document_kind"
+
+
 def source_document_to_ir_node(root: SourceDocumentNode) -> "IRNode":
     """Lower a (possibly vision-augmented) SourceDocumentIR into LawVM IRNode.
 
@@ -36,6 +39,8 @@ def source_document_to_ir_node(root: SourceDocumentNode) -> "IRNode":
     kind_map = {
         SourceDocumentNodeKind.WORK_ROOT: IRNodeKind.HCONTAINER,
         SourceDocumentNodeKind.BODY: IRNodeKind.HCONTAINER,
+        SourceDocumentNodeKind.PART: IRNodeKind.PART,
+        SourceDocumentNodeKind.CHAPTER: IRNodeKind.CHAPTER,
         SourceDocumentNodeKind.SECTION: IRNodeKind.SECTION,
         SourceDocumentNodeKind.SUBSECTION: IRNodeKind.SUBSECTION,
         SourceDocumentNodeKind.PARAGRAPH: IRNodeKind.P,
@@ -53,12 +58,21 @@ def source_document_to_ir_node(root: SourceDocumentNode) -> "IRNode":
         # freeform.reason + literal) in attrs — mirrors the IMAGE_REGION precedent.
         SourceDocumentNodeKind.MATH_REGION: IRNodeKind.BLOCK,
         SourceDocumentNodeKind.VERBATIM_REGION: IRNodeKind.BLOCK,
+        # An unresolved source-document region is still a block-shaped residual;
+        # preserving that shape keeps it visible without authorizing legal text.
+        SourceDocumentNodeKind.RESIDUAL_REGION: IRNodeKind.BLOCK,
         SourceDocumentNodeKind.PROPOSAL_SECTION: IRNodeKind.HCONTAINER,
         SourceDocumentNodeKind.BILL_TEXT: IRNodeKind.HCONTAINER,
     }
 
     def _to_ir(n: SourceDocumentNode) -> IRNode:
-        ir_kind = kind_map.get(n.kind, IRNodeKind.P)
+        try:
+            ir_kind = kind_map[n.kind]
+        except KeyError as exc:
+            raise ValueError(
+                f"no governed IR lowering for source-document kind {n.kind!r}; "
+                f"rule_id={SOURCE_DOCUMENT_LOWERING_KIND_RULE_ID}"
+            ) from exc
         attrs: dict[str, str] = dict(n.attrs)
         attrs["assurance_tier"] = str(n.assurance_tier)
         if n.anchor and n.anchor.locator:
