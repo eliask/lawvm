@@ -80,6 +80,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_REFUSED_TARGET_NOT_TITLE_RULE_ID,
     US_DRY_RUN_REFUSED_TEXT_TARGET_NODE_ABSENT_RULE_ID,
     US_DRY_RUN_REFUSED_DEFERRED_OP_NOT_YET_EFFECTIVE_RULE_ID,
+    US_DRY_RUN_REFUSED_EACH_PLACE_NO_APPLICABLE_SECTION_RULE_ID,
     US_DRY_RUN_DEFERRED_OP_INFLATED_AS_MISSING_SOURCE_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID,
@@ -7279,6 +7280,90 @@ def test_title_each_place_strike_reaches_same_window_inserted_section(
     assert "section 252 for reissued patents" in row.materialized_text
     assert "of this title" not in row.materialized_text
     assert "title-strike-of-this-title@s12" in row.op_id
+    assert not any(
+        refusal.rule_id == US_DRY_RUN_REFUSED_EACH_PLACE_NO_APPLICABLE_SECTION_RULE_ID
+        for refusal in report.refusals
+    )
+
+
+def test_container_each_place_with_no_matching_before_section_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An owned empty fan-out stays visible instead of silently vanishing.
+
+    The operation is deliberately well-formed (bare-title scope, typed
+    all-occurrence predicate, and an explicit ``each place`` source witness),
+    but its quoted anchor is absent from every before-edition section.  The
+    full dry-run path must retain a typed refusal; treating the empty ``sections``
+    tuple as a successful no-op would violate replay conservation (§1.8).
+    """
+    operation = LegalOperation(
+        op_id="PL 116-903/no-matching-anchor",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "11"),)),
+        source=OperationSource(
+            statute_id="PL 116-903",
+            enacted="2024-01-01",
+            raw_text=(
+                'Title 11, United States Code, is amended by striking '
+                '"term absent everywhere" each place that term appears.'
+            ),
+        ),
+        applicability=(
+            ScopePredicate(
+                dimension=US_EACH_PLACE_STRIKE_EXCEPTION_DIMENSION,
+                includes=frozenset(),
+            ),
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.DELETE,
+            selector=TextSelector(match_text="term absent everywhere", occurrence=-1),
+        ),
+    )
+
+    class _Report:
+        enacted = "2024-01-01"
+        findings = ()
+        title_targets = ("title 11",)
+
+        @staticmethod
+        def operations() -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *_args, **_kwargs: _Report(),
+    )
+
+    before = _title11_before_with_section_10()
+    report = build_us_dry_run(
+        before_htm=before,
+        after_htm=before,
+        plaw_blobs={"PL 116-903": b"<lawDoc/>"},
+        title=11,
+        before_year="2023",
+        after_year="2024",
+    )
+
+    refusals = [
+        refusal
+        for refusal in report.refusals
+        if refusal.rule_id == US_DRY_RUN_REFUSED_EACH_PLACE_NO_APPLICABLE_SECTION_RULE_ID
+    ]
+    assert len(refusals) == 1
+    refusal = refusals[0]
+    assert refusal.op_id == operation.op_id
+    assert refusal.target_address == "title:11"
+    assert refusal.detail == {
+        "match_text": "term absent everywhere",
+        "considered_sections": ["10"],
+        "exempted_sections": [],
+        "resolution": "no_applicable_container_section",
+    }
+    assert report.rows == ()
+    assert report.claimed_sections == ()
+    assert report.to_jsonable()["summary"]["sections_refused"] == 1
 
 
 def test_oracle_retained_same_window_title_strike_is_oracle_suspect(

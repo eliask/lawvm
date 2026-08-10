@@ -429,6 +429,14 @@ US_DRY_RUN_REFUSED_CONFLICTING_WHOLE_SECTION_INSERTS_RULE_ID = (
 US_DRY_RUN_REFUSED_EACH_PLACE_EXCEPTIONS_UNUSABLE_RULE_ID = (
     "us_dry_run_refused_each_place_strike_exceptions_unusable"
 )
+# An owned container-scope each-place patch whose before-edition container has no
+# applicable section carrying the quoted anchor (including the case where every
+# candidate section is explicitly exempted).  Treating this as a successful
+# empty fan-out would silently drop the operation from the dry-run account; the
+# typed refusal keeps the source claim visible without inventing a target.
+US_DRY_RUN_REFUSED_EACH_PLACE_NO_APPLICABLE_SECTION_RULE_ID = (
+    "us_dry_run_refused_each_place_no_applicable_section"
+)
 
 # Residual dispositions (AGENTS.md §0/§9). The oracle is a witness; a residual
 # carries which side the gap is on, never a silent repair-to-oracle.
@@ -2054,6 +2062,8 @@ class _ContainerScopeFanout:
     """A container-scope each-place patch resolved to its per-section fan-out."""
 
     sections: tuple[str, ...]
+    considered_sections: tuple[str, ...] = ()
+    exempted_sections: tuple[str, ...] = ()
     poisoned: bool = False
 
 
@@ -2127,17 +2137,25 @@ def _container_scope_fanout(
     }
     match_text = patch.selector.match_text
     sections: list[str] = []
+    considered_sections: list[str] = []
+    exempted_sections: list[str] = []
     for source_section in before_doc.sections:
         if chapter and source_section.chapter != chapter:
             continue
-        if source_section.section in whole_section_exempt:
-            continue
         if source_section.repealed:
+            continue
+        considered_sections.append(source_section.section)
+        if source_section.section in whole_section_exempt:
+            exempted_sections.append(source_section.section)
             continue
         if not _token_in_text(source_section.statutory_text, match_text):
             continue
         sections.append(source_section.section)
-    return _ContainerScopeFanout(sections=tuple(sections))
+    return _ContainerScopeFanout(
+        sections=tuple(sections),
+        considered_sections=tuple(considered_sections),
+        exempted_sections=tuple(exempted_sections),
+    )
 
 
 def _section_target_number(address: LegalAddress) -> str | None:
@@ -7482,6 +7500,8 @@ def build_us_dry_run(
     }
 
     container_fanout_ops: list[LegalOperation] = []
+    container_fanout_witnesses: dict[str, _ContainerScopeFanout] = {}
+    container_fanout_matched_op_ids: set[str] = set()
     for operation in ordered_result.ops:
         # Temporal guard: skip instructions that are not yet in force, or that
         # have already expired, relative to the after-edition snapshot. Both
@@ -7579,7 +7599,9 @@ def build_us_dry_run(
                     )
                     continue
                 container_fanout_ops.append(operation)
+                container_fanout_witnesses[operation.op_id] = fanout
                 for fan_section in fanout.sections:
+                    container_fanout_matched_op_ids.add(operation.op_id)
                     fanned = _dc_replace(
                         operation,
                         op_id=f"{operation.op_id}@s{fan_section}",
@@ -7692,6 +7714,7 @@ def build_us_dry_run(
                 continue
             if not _token_in_text(source_section.statutory_text, match_text):
                 continue
+            container_fanout_matched_op_ids.add(operation.op_id)
             fanned = _dc_replace(
                 operation,
                 op_id=f"{operation.op_id}@s{section}",
@@ -7703,6 +7726,35 @@ def build_us_dry_run(
                 ),
             )
             section_ops.setdefault(section, []).append(fanned)
+
+    # An owned container fan-out may have no before-edition match because its
+    # anchor appears only in a later same-window INSERT (handled above) or
+    # nowhere in the window.  After the inserted-section pass has had its chance,
+    # retain the latter as a typed refusal instead of silently dropping it.
+    for operation in container_fanout_ops:
+        if operation.op_id in container_fanout_matched_op_ids:
+            continue
+        fanout = container_fanout_witnesses[operation.op_id]
+        patch = operation.text_patch
+        match_text = patch.selector.match_text if patch is not None else ""
+        refusals.append(
+            USDryRunRefusal(
+                op_id=operation.op_id,
+                rule_id=US_DRY_RUN_REFUSED_EACH_PLACE_NO_APPLICABLE_SECTION_RULE_ID,
+                message=(
+                    "container-scope each-place strike has no applicable "
+                    "before-edition or same-window inserted section carrying its "
+                    "quoted anchor; refusing rather than dropping the operation"
+                ),
+                target_address=str(operation.target),
+                detail={
+                    "match_text": match_text,
+                    "considered_sections": list(fanout.considered_sections),
+                    "exempted_sections": list(fanout.exempted_sections),
+                    "resolution": "no_applicable_container_section",
+                },
+            )
+        )
 
     # Phase 1b: Refuse ops on sections still absent from the before edition and not
     # created by a window-level INSERT.

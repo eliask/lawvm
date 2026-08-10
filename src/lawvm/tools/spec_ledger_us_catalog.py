@@ -1167,6 +1167,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "and first-instance carve-outs), so the op (or its per-section application) "
         "is refused as typed — never a wrong strike (#220)."
     ),
+    "us_dry_run_refused_each_place_no_applicable_section": (
+        "Refusal: an owned container-scope each-place text patch has no applicable "
+        "before-edition section carrying its quoted anchor (or every candidate is "
+        "explicitly exempted). The operation remains visible with the considered "
+        "and exempted section witness instead of disappearing as an empty fan-out."
+    ),
     "us_each_place_strike_exception": (
         "ScopePredicate dimension carried on a whole-title each-place strike op "
         "(#220): the parsed AIA-sec-20(j)(2)-shape exception entries "
