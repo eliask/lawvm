@@ -6570,6 +6570,72 @@ def test_cited_scope_cache_is_lru_bounded(monkeypatch: pytest.MonkeyPatch) -> No
         monkeypatch.setattr(frontend_compile, "_CITED_SCOPE_CACHE_MAX", old_cap)
 
 
+def test_cited_scope_direct_parse_witness_skips_recursive_compiler(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Explicit typed section scopes do not need a second replay compiler."""
+    from lawvm.finland import frontend_compile
+
+    legal_op = LegalOperation(
+        op_id="insert-1",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(
+            path=(
+                ("part", "1"),
+                ("chapter", "2"),
+                ("section", "9"),
+            )
+        ),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="9", children=()),
+        source=OperationSource(statute_id="2018/575", effective="2018-01-01"),
+    )
+    parse_result = cast(
+        ClauseParseResult,
+        SimpleNamespace(
+            parse_error=None,
+            used_legacy_fallback=False,
+            residuals=(),
+        ),
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "extract_johtolause_legal_ops_from_parse_result",
+        lambda _result: (legal_op,),
+    )
+    assert frontend_compile._direct_cited_section_scopes_from_parse_result(
+        parse_result
+    ) == {"9": ("1", "2")}
+
+    class _Corpus:
+        def read_source(self, _statute_id: str) -> bytes:
+            return b"<body><section><num>9</num></section></body>"
+
+    monkeypatch.setattr(frontend_compile, "get_corpus", lambda: _Corpus())
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cached_cited_parse_result",
+        lambda *_args, **_kwargs: parse_result,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "normalize_and_compile_ops",
+        lambda *_args, **_kwargs: pytest.fail(
+            "explicit cited scope must not recurse through the full compiler"
+        ),
+    )
+    frontend_compile._cited_scope_cache.clear()
+    try:
+        assert frontend_compile._compiled_cited_section_scopes(
+            cited_id="2018/575",
+            amendment_id="1993/1501",
+            parent_id="1968/360",
+            master=ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=())),
+        ) == {"9": ("1", "2")}
+    finally:
+        frontend_compile._cited_scope_cache.clear()
+
+
 def test_cited_scope_preflight_requires_typed_scope_or_body_witness(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

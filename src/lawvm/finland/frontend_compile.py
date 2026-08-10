@@ -2305,6 +2305,59 @@ def _cited_scope_preflight_has_candidate(
     )
 
 
+def _direct_cited_section_scopes_from_parse_result(
+    parse_result: "ClauseParseResult",
+) -> dict[str, tuple[str | None, str | None]] | None:
+    """Project an unambiguous explicit section scope without recursive replay.
+
+    A cited amendment whose typed ClauseAST consists solely of explicitly
+    chapter/part-scoped section operations already owns the exact scope fact
+    needed by the parent selector.  Re-running the whole FI compiler for that
+    fact only repeats source-model enrichment and cited-version recursion.  The
+    fast path is deliberately narrow: parse errors, fallback/residual parses,
+    non-section operations, missing scope, and conflicting duplicate labels all
+    return ``None`` so the ordinary compiler remains the authority.
+    """
+
+    if (
+        parse_result.parse_error is not None
+        or parse_result.used_legacy_fallback
+        or parse_result.residuals
+    ):
+        return None
+    legal_ops = extract_johtolause_legal_ops_from_parse_result(parse_result)
+    if not legal_ops:
+        return None
+    converted: list[AmendmentOp] = []
+    for index, legal_op in enumerate(legal_ops):
+        converted.extend(AmendmentOp.from_lo(legal_op, index))
+    if not converted or any(
+        op.target_cols.target_unit_kind != "section"
+        or not op.target_cols.target_section
+        or not (op.target_cols.target_chapter or op.target_cols.target_part)
+        for op in converted
+    ):
+        return None
+    section_scopes: dict[str, tuple[str | None, str | None]] = {}
+    for op in converted:
+        section_norm = _norm_num_token(op.target_cols.target_section or "")
+        if not section_norm:
+            return None
+        scope = (
+            _norm_num_token(op.target_cols.target_part)
+            if op.target_cols.target_part
+            else None,
+            _norm_num_token(op.target_cols.target_chapter)
+            if op.target_cols.target_chapter
+            else None,
+        )
+        previous = section_scopes.get(section_norm)
+        if previous is not None and previous != scope:
+            return None
+        section_scopes[section_norm] = scope
+    return section_scopes or None
+
+
 def _compiled_cited_section_scopes(
     *,
     cited_id: str,
@@ -2345,8 +2398,6 @@ def _compiled_cited_section_scopes(
         _store_cited_scope_cache(cache_key, {})
         return {}
 
-    cited_tree = etree.fromstring(xml_bytes)
-    cited_title = _tree_title(cited_tree)
     cited_johto = _normalize_fi_parse_text(get_johtolause(xml_bytes))
     cited_parse_result = _cached_cited_parse_result(
         cited_id,
@@ -2354,6 +2405,14 @@ def _compiled_cited_section_scopes(
         cited_johto,
         parse_totality_policy,
     )
+    direct_scopes = _direct_cited_section_scopes_from_parse_result(cited_parse_result)
+    if direct_scopes is not None:
+        _store_cited_scope_cache(cache_key, direct_scopes)
+        if topology_cache is not None and topology_key is not None:
+            topology_cache.put(topology_key, direct_scopes)
+        return direct_scopes
+    cited_tree = etree.fromstring(xml_bytes)
+    cited_title = _tree_title(cited_tree)
     if not _cited_scope_preflight_has_candidate(
         cited_parse_result=cited_parse_result,
         cited_johto=cited_johto,
