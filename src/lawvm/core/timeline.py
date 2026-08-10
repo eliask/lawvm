@@ -2551,6 +2551,16 @@ def materialize_pit_ex(
             migration_events = ()
         else:
             migration_events = lineage_plan.migration_events
+    # Validate the query boundary even when the timeline universe is empty.
+    # The previous guard lived inside ``if timelines:``, allowing an empty
+    # materialization to mint a certificate for an invalid date or query rail.
+    # Empty input is still a typed PIT decision and must obey the same temporal
+    # contract as a populated universe.
+    _validate_selection_query(
+        as_of=as_of,
+        query_type=query_type,
+        expires_as_of=expires_as_of,
+    )
     expiry_horizon = expires_as_of or as_of
 
     def _projects_as_absent_under_detached_horizon(version: ProvisionVersion) -> bool:
@@ -2623,12 +2633,6 @@ def materialize_pit_ex(
     # ever issued (the active-version selector returns None, so no repeal
     # placeholder reaches ``collect_tombstones``). Witness: 2002/1290 ch4/§9.
     inactive_temporary_tombstone_version_by_address: Dict[LegalAddress, ProvisionVersion] = {}
-    if timelines:
-        _validate_selection_query(
-            as_of=as_of,
-            query_type=query_type,
-            expires_as_of=expires_as_of,
-        )
     for address, tl in timelines.items():
         selection = _select_active_version_ex_prevalidated(
             tl,

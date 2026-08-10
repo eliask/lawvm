@@ -7,6 +7,7 @@ import pytest
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, ProvisionTimeline
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.timeline import materialize_pit_ex
 from lawvm.core.timeline_results import (
     MaterializationLineageDecision,
     MaterializationLineagePlan,
@@ -72,6 +73,23 @@ def test_materialization_result_rejects_materialized_with_blocking_issue() -> No
 def test_materialization_result_rejects_missing_scope_without_dimensions() -> None:
     with pytest.raises(ValueError, match="required_dimensions"):
         MaterializationResult(materialization_status="degraded_missing_scope", statute=_statute())
+
+
+@pytest.mark.parametrize(
+    ("as_of", "query_type", "match"),
+    [
+        ("not-a-date", "governing", "as_of must be an exact YYYY-MM-DD date"),
+        ("2024-01-01", "unknown", "query_type must be one of"),
+    ],
+)
+def test_empty_materialization_validates_query_boundary(
+    as_of: str,
+    query_type: str,
+    match: str,
+) -> None:
+    """An empty timeline still emits a governed PIT certificate."""
+    with pytest.raises(ValueError, match=match):
+        materialize_pit_ex({}, as_of, query_type=cast(Any, query_type))
 
 
 def test_materialization_result_rejects_certificate_count_drift() -> None:
