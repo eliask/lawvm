@@ -3060,6 +3060,61 @@ def test_mutation_boundary_proof_rejects_untyped_required_identity() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("field_name", "field_value", "error_type", "message"),
+    (
+        (
+            "result_codes",
+            (17,),
+            TypeError,
+            r"MutationBoundaryProof\.result_codes\[0\] must be a string; "
+            r"rule_id=mutation_boundary_proof\.string_sequence",
+        ),
+        (
+            "forbidden_shortcuts",
+            ("",),
+            ValueError,
+            r"MutationBoundaryProof\.forbidden_shortcuts\[0\] must be a "
+            r"non-empty string; rule_id=mutation_boundary_proof\.string_sequence",
+        ),
+    ),
+)
+def test_mutation_boundary_proof_rejects_untyped_or_dropped_sequence_entries(
+    field_name: str,
+    field_value: tuple[object, ...],
+    error_type: type[Exception],
+    message: str,
+) -> None:
+    """Malformed proof labels stay visible at the typed proof boundary.
+
+    A non-string entry cannot be stringified into a new rule id, and an empty
+    entry cannot disappear from the accounting tuple.  Both would otherwise
+    alter the proof's evidence without a finding.
+    """
+
+    with pytest.raises(error_type, match=message):
+        MutationBoundaryProof(
+            proof_id="proof-sequence",
+            jurisdiction="fi",
+            materialization_surface="finland_strict_report",
+            operation_id="op-sequence",
+            owner_phase="replay_apply",
+            rule_id="mutation_boundary_path_set_proved",
+            boundary_proof_status="proved",
+            result_codes=(
+                cast(tuple[str, ...], field_value)
+                if field_name == "result_codes"
+                else ()
+            ),
+            forbidden_shortcuts=(
+                cast(tuple[str, ...], field_value)
+                if field_name == "forbidden_shortcuts"
+                else ("shortcut",)
+            ),
+            safe_default="preserve_report_as_passive_boundary_evidence_not_replay_authorization",
+        )
+
+
 def test_mutation_boundary_report_projects_to_proof_surface_rows() -> None:
     report = mutation_boundary_evidence_report(
         MutationBoundaryProof(

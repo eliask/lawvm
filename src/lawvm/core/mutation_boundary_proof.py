@@ -66,6 +66,9 @@ TRANSITION_BOUNDARY_MATERIALIZATION_SURFACE = "lawvm.core.ir.IRNode"
 TRANSITION_BOUNDARY_OWNER_PHASE = "transition_account_preflight"
 TRANSITION_BOUNDARY_SAFE_DEFAULT = "block"
 MUTATION_BOUNDARY_DETAIL_RULE_ID = "mutation_boundary_proof.typed_detail_mapping"
+MUTATION_BOUNDARY_PROOF_STRING_SEQUENCE_RULE_ID = (
+    "mutation_boundary_proof.string_sequence"
+)
 
 _VALID_STATUSES = frozenset(MutationBoundaryProofStatus.__args__)
 _UNRESOLVED_RESULT_CODES = frozenset(
@@ -1017,8 +1020,22 @@ def _validated_tree_paths(field_name: str, paths: Any) -> TreePaths:
 
 def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     if isinstance(values, str) or not isinstance(values, tuple):
-        raise ValueError(f"{field_name} must be a tuple")
-    return tuple(str(value) for value in values if str(value))
+        raise TypeError(
+            f"{field_name} must be a tuple of strings; "
+            f"rule_id={MUTATION_BOUNDARY_PROOF_STRING_SEQUENCE_RULE_ID}"
+        )
+    for index, value in enumerate(values):
+        if not isinstance(value, str):
+            raise TypeError(
+                f"{field_name}[{index}] must be a string; "
+                f"rule_id={MUTATION_BOUNDARY_PROOF_STRING_SEQUENCE_RULE_ID}"
+            )
+        if not value.strip():
+            raise ValueError(
+                f"{field_name}[{index}] must be a non-empty string; "
+                f"rule_id={MUTATION_BOUNDARY_PROOF_STRING_SEQUENCE_RULE_ID}"
+            )
+    return values
 
 
 def _path_strings(paths: TreePaths) -> list[str]:
