@@ -3175,7 +3175,13 @@ class USDryRunReport:
                 f"{self.title}:{c.section}" for c in self.sunset_reversions
             ],
             "sunset_finding_count": len(self.sunset_findings),
+            "sunset_finding_rule_counts": _counts(
+                finding.rule_id for finding in self.sunset_findings
+            ),
             "same_moment_finding_count": len(self.same_moment_findings),
+            "same_moment_finding_kind_counts": _counts(
+                finding.kind for finding in self.same_moment_findings
+            ),
             "target_recovery_count": len(self.target_recoveries),
             "migration_observation_count": len(self.migration_observations),
             "text_anchor_recovery_count": len(self.text_anchor_recoveries),

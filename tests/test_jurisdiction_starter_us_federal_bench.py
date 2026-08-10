@@ -183,6 +183,67 @@ def test_bench_projects_lowering_findings_into_window_and_aggregate(monkeypatch:
     }
 
 
+def test_bench_projects_temporal_and_ordering_findings_into_window_and_aggregate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Non-section temporal/order findings remain visible in bench projections."""
+    from lawvm.replay_adjudication import CompileAdjudication
+    from lawvm.us_federal.sunset import US_SUNSET_AMBIGUOUS_RULE_ID, SunsetFinding
+    from lawvm.us_federal.us_ordering import US_SAME_MOMENT_CONFLICT_KIND
+
+    baseline = evaluate_window(_synthetic_archive(), _synthetic_window())
+    assert baseline.report is not None
+    sunset = SunsetFinding(
+        title=99,
+        section="40",
+        rule_id=US_SUNSET_AMBIGUOUS_RULE_ID,
+        reason="temporal note does not prove reversion",
+        note_text="This temporary provision may cease to have effect.",
+    )
+    same_moment = CompileAdjudication(
+        kind=US_SAME_MOMENT_CONFLICT_KIND,
+        message="same-moment payload conflict",
+        source_statute="",
+        blocking=True,
+        phase="apply",
+        detail={"rule_id": US_SAME_MOMENT_CONFLICT_KIND},
+    )
+    lowered = replace(
+        baseline.report,
+        sunset_findings=(sunset,),
+        same_moment_findings=(same_moment,),
+    )
+    monkeypatch.setattr(
+        "lawvm.us_federal.bench.build_us_dry_run_from_archive",
+        lambda *_args, **_kwargs: lowered,
+    )
+
+    report = run_bench(_synthetic_archive(), [_synthetic_window()], corpus_path="fixture")
+    result = report.results[0]
+    assert result.sunset_finding_count == 1
+    assert result.sunset_finding_rule_counts == ((US_SUNSET_AMBIGUOUS_RULE_ID, 1),)
+    assert result.same_moment_finding_count == 1
+    assert result.same_moment_finding_kind_counts == ((US_SAME_MOMENT_CONFLICT_KIND, 1),)
+    window_json = result.to_jsonable()
+    assert window_json["sunset_finding_count"] == 1
+    assert window_json["sunset_finding_rule_counts"] == {
+        US_SUNSET_AMBIGUOUS_RULE_ID: 1
+    }
+    assert window_json["same_moment_finding_count"] == 1
+    assert window_json["same_moment_finding_kind_counts"] == {
+        US_SAME_MOMENT_CONFLICT_KIND: 1
+    }
+    aggregate = report.aggregate()
+    assert aggregate["sunset_finding_count"] == 1
+    assert aggregate["sunset_finding_rule_counts"] == {
+        US_SUNSET_AMBIGUOUS_RULE_ID: 1
+    }
+    assert aggregate["same_moment_finding_count"] == 1
+    assert aggregate["same_moment_finding_kind_counts"] == {
+        US_SAME_MOMENT_CONFLICT_KIND: 1
+    }
+
+
 def test_empty_witness_delta_is_a_typed_skip_not_a_zero_evaluation() -> None:
     # Same edition on both sides => the after edition credits no NEW public law.
     archive = _FakeArchive(
