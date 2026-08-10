@@ -773,7 +773,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_source_unit_coverage.py",
         "test_source_witness.py",
         "test_proof_surface_metadata.py",
-        "test_evidence_support.py",
         # Shared projection-row boundary validators; keep this contract in the
         # evidence/projection lane with the other typed projection carriers.
         "test_projection_rows.py",
@@ -1126,8 +1125,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_target_selector_consistency.py",
         "test_target_selector_facades.py",
         "test_w6_target_column_census.py",
-        "test_resolver_binding_contract.py",
-        "test_verification_contracts_typed_detail.py",
         "test_unicode_folds.py",
         "test_fi_unit_registry.py",
     ),
@@ -1272,7 +1269,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_export_emitters_compile_metadata.py",
         "test_build_index_db_compile_metadata.py",
         "test_payload_realization.py",
-        "test_projection_rows.py",
     ),
     "core_materialization_invariants": (
         "test_fi_materialization_invariants.py",
