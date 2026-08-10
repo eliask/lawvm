@@ -1445,6 +1445,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "A scanned public law produced no effect candidates against the title under "
         "study (it does not amend that title)."
     ),
+    "us_effect_scan_source_unavailable": (
+        "The archive enumerated a public-law locator but could not provide its source "
+        "bytes; the candidate scan records a typed acquisition residual instead of "
+        "silently dropping that law."
+    ),
     # --- Bench window typed skips -----------------------------------------------------
     "us_bench_window_edition_not_in_archive": (
         "A bench window marked include=true whose before/after USC editions are absent "

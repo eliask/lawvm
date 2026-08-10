@@ -193,6 +193,8 @@ def _canonical_archive_available() -> bool:
 
 
 from lawvm.us_federal.effect_candidates import (
+    SOURCE_UNAVAILABLE_RULE_ID,
+    USCandidateSourceStatus,
     USLawCandidateRow,
     USTitleEffectCandidateReport,
     scan_title_effect_candidates,
@@ -2982,6 +2984,7 @@ def test_candidate_operation_json_preserves_source_anchor() -> None:
     )
 
     projected = us_amendatory._operation_jsonable(operation)
+    assert projected is not None
     assert projected["source_anchor"] == source_anchor.as_jsonable()
 
 
@@ -3107,6 +3110,49 @@ def test_scan_records_findings_for_unlowered_instructions(tmp_path):
     assert "PL 114-89" not in labels
     # The unlowered-finding family id is stable and present in the amendatory module.
     assert UNLOWERED_FINDING_RULE_ID == "us_amendatory_unlowered"
+
+
+def test_scan_preserves_unavailable_source_receipt() -> None:
+    """An enumerated but unreadable law is a typed residual, not a silent skip."""
+
+    class _PartialArchive:
+        def locators(self, pattern: str = "%") -> list[str]:
+            del pattern
+            return [plaw_locator(116, 51), plaw_locator(116, 52)]
+
+        def get(self, locator: str) -> bytes | None:
+            if locator == plaw_locator(116, 51):
+                return None
+            return _read("PLAW-116publ52.xml")
+
+    report = scan_title_effect_candidates(
+        _PartialArchive(), title="11", congress_window=(116,)
+    )
+
+    coverage = report.coverage()
+    assert coverage["laws_scanned"] == 2
+    assert coverage["laws_source_unavailable"] == 1
+    assert coverage["source_status_counts"] == {"loaded": 1, "unavailable": 1}
+    assert coverage["source_findings_total"] == 1
+    assert coverage["source_finding_rule_counts"] == {
+        SOURCE_UNAVAILABLE_RULE_ID: 1
+    }
+    assert len(report.operations()) == 1
+
+    source_finding = report.source_findings()[0]
+    assert source_finding.rule_id == SOURCE_UNAVAILABLE_RULE_ID
+    assert source_finding.public_law == "Public Law 116-51"
+    assert source_finding.locator == plaw_locator(116, 51)
+
+    payload = report.to_jsonable()
+    assert payload["source_findings"] == [source_finding.to_jsonable()]
+    missing_row = next(
+        row for row in payload["scanned_laws"] if row["public_law"] == "Public Law 116-51"
+    )
+    assert missing_row["source_status"] == USCandidateSourceStatus.UNAVAILABLE
+    assert missing_row["source_finding"]["rule_id"] == SOURCE_UNAVAILABLE_RULE_ID
+    compact = report.to_jsonable(include_rows=False)
+    assert compact["source_findings"] == payload["source_findings"]
 
 
 # ---------------------------------------------------------------------------
