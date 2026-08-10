@@ -18,6 +18,7 @@ from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import (
     require_mapping_rows,
     require_string_key_mapping,
+    require_string_tuple,
 )
 
 
@@ -525,24 +526,11 @@ def _optional_string(
 
 
 def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
-    if isinstance(values, str) or not isinstance(values, tuple):
-        raise TypeError(
-            f"ProofSurfaceRow.{field_name} must be a tuple of strings; "
-            f"rule_id={PROOF_SURFACE_REFERENCE_SEQUENCE_RULE_ID}"
-        )
-    for index, value in enumerate(values):
-        if not isinstance(value, str):
-            raise TypeError(
-                f"ProofSurfaceRow.{field_name} must contain strings; "
-                f"invalid index={index}; "
-                f"rule_id={PROOF_SURFACE_REFERENCE_SEQUENCE_RULE_ID}"
-            )
-        if not value.strip():
-            raise ValueError(
-                f"ProofSurfaceRow.{field_name}[{index}] must be non-blank; "
-                f"rule_id={PROOF_SURFACE_REFERENCE_SEQUENCE_RULE_ID}"
-            )
-    return values
+    return require_string_tuple(
+        values,
+        subject=f"ProofSurfaceRow.{field_name}",
+        rule_id=PROOF_SURFACE_REFERENCE_SEQUENCE_RULE_ID,
+    )
 
 
 def _plain_jsonable(value: Any) -> Any:

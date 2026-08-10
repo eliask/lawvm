@@ -20,6 +20,39 @@ _RowT = TypeVar("_RowT")
 # must not be silently coerced from arbitrary Python objects.
 PROJECTION_ROW_SHAPE_RULE_ID = "projection_rows.row_shape"
 PROJECTION_ROW_STRING_SEQUENCE_RULE_ID = "projection_rows.string_sequence"
+PROJECTION_ROW_STRING_TUPLE_RULE_ID = "projection_rows.string_tuple"
+
+
+def require_string_tuple(
+    value: object,
+    *,
+    subject: str,
+    rule_id: str = PROJECTION_ROW_STRING_TUPLE_RULE_ID,
+) -> tuple[str, ...]:
+    """Validate an exact native tuple of non-blank string identifiers.
+
+    Mapping/projection inputs use :func:`require_string_sequence`; native
+    frozen carriers use this stricter waist so a mutable list or blank entry
+    cannot cross the boundary as an apparently valid identifier sequence.
+    Values are preserved verbatim (including intentional surrounding text);
+    this helper only owns container and element shape.
+    """
+
+    if isinstance(value, str) or not isinstance(value, tuple):
+        raise TypeError(
+            f"{subject} must be a tuple of strings; rule_id={rule_id}"
+        )
+    for index, item in enumerate(value):
+        if not isinstance(item, str):
+            raise TypeError(
+                f"{subject} must contain strings; invalid index={index}; "
+                f"rule_id={rule_id}"
+            )
+        if not item.strip():
+            raise ValueError(
+                f"{subject}[{index}] must be non-blank; rule_id={rule_id}"
+            )
+    return cast(tuple[str, ...], value)
 
 
 def require_mapping_string(

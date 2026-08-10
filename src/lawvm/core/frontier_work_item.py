@@ -11,6 +11,7 @@ from lawvm.core.phase_replay_gate import PhaseLocalReplayGate
 from lawvm.core.projection_rows import (
     require_mapping_string,
     require_string_sequence,
+    require_string_tuple,
     require_typed_rows,
 )
 from lawvm.core.typed_carrier_protocols import (
@@ -941,12 +942,11 @@ def _optional_string(field_name: str, value: Any) -> str:
 
 
 def _string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
-    if isinstance(value, str) or not isinstance(value, tuple):
-        raise TypeError(
-            f"FrontierWorkItem.{field_name} must be a tuple of strings; "
-            f"rule_id={FRONTIER_WORK_ITEM_STRING_SEQUENCE_RULE_ID}"
-        )
-    return _validated_string_tuple(field_name, value)
+    return require_string_tuple(
+        value,
+        subject=f"FrontierWorkItem.{field_name}",
+        rule_id=FRONTIER_WORK_ITEM_STRING_SEQUENCE_RULE_ID,
+    )
 
 
 def _mapping_string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
@@ -956,25 +956,11 @@ def _mapping_string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
             f"FrontierWorkItem.{field_name} must be a sequence; "
             f"rule_id={FRONTIER_WORK_ITEM_STRING_SEQUENCE_RULE_ID}"
         )
-    return _validated_string_tuple(field_name, value)
-
-
-def _validated_string_tuple(
-    field_name: str,
-    values: list[Any] | tuple[Any, ...],
-) -> tuple[str, ...]:
-    for index, item in enumerate(values):
-        if not isinstance(item, str):
-            raise TypeError(
-                f"FrontierWorkItem.{field_name} must contain strings; "
-                f"invalid index={index}; rule_id={FRONTIER_WORK_ITEM_STRING_SEQUENCE_RULE_ID}"
-            )
-        if not item.strip():
-            raise ValueError(
-                f"FrontierWorkItem.{field_name}[{index}] must be non-blank; "
-                f"rule_id={FRONTIER_WORK_ITEM_STRING_SEQUENCE_RULE_ID}"
-            )
-    return tuple(values)
+    return require_string_tuple(
+        tuple(value),
+        subject=f"FrontierWorkItem.{field_name}",
+        rule_id=FRONTIER_WORK_ITEM_STRING_SEQUENCE_RULE_ID,
+    )
 
 
 def _string_sequence_issues(field_name: str, value: Any) -> tuple[str, ...]:
