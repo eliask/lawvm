@@ -19,6 +19,7 @@ from lawvm.finland.fi_fi_attribution import (
     FI_FIRST_DIVERGENT_TRANSITION_RULE_ID,
     FI_IDEMPOTENT_REPEAT_RULE_ID,
     FI_PARAMETER_SOURCE_JOIN_RULE_ID,
+    FI_RECEIPT_SOURCE_ANCHOR_JOIN_RULE_ID,
     FI_REPEAL_TOMBSTONE_RULE_ID,
     FI_SOURCE_FURNITURE_RULE_ID,
     FiFiTableProjectionWitness,
@@ -173,6 +174,77 @@ def test_event_join_records_unique_typed_operation_receipt_without_promoting_bug
     assert "operation_receipt_join" not in events[0].missing_proofs
     assert "first_divergent_transition" in events[0].missing_proofs
     assert events[0].cause is FiFiCause.SOURCE_FOOTING_GAP
+
+
+def test_receipt_source_anchor_join_recovers_normalized_operation_identity() -> None:
+    target = LegalAddress(path=(("section", "2"),))
+    anchor = SourceAnchor(
+        source_artifact_id="2006/395",
+        byte_offset=10,
+        byte_len=4,
+        quote_hash="sha256:" + "1" * 64,
+    )
+    operation = LegalOperation(
+        op_id="landed_exact_timeline_op_0",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=target,
+        source=OperationSource(statute_id="2006/395", source_anchor=anchor),
+    )
+    receipt = WriteReceipt(
+        op_id="op_0",
+        helper="synthetic",
+        action="replace",
+        bound_target_path=target.path,
+        landed_primary_path=target.path,
+        source_anchor=anchor,
+    )
+
+    evidence = build_fi_fi_replay_evidence((operation,), (receipt,))
+
+    occurrence = evidence.operation_occurrences[0]
+    assert occurrence.terminal_status == "applied"
+    assert occurrence.receipt_rule_ids == (FI_RECEIPT_SOURCE_ANCHOR_JOIN_RULE_ID,)
+    assert occurrence.source_anchor_present is True
+
+
+def test_receipt_source_anchor_join_refuses_repeated_target_candidates() -> None:
+    target = LegalAddress(path=(("section", "2"),))
+    anchor = SourceAnchor(
+        source_artifact_id="2006/395",
+        byte_offset=10,
+        byte_len=4,
+        quote_hash="sha256:" + "2" * 64,
+    )
+    operations = tuple(
+        LegalOperation(
+            op_id=f"landed_exact_timeline_op_{index}",
+            sequence=index,
+            action=StructuralAction.REPLACE,
+            target=target,
+            source=OperationSource(statute_id="2006/395", source_anchor=anchor),
+        )
+        for index in (0, 1)
+    )
+    receipt = WriteReceipt(
+        op_id="op_0",
+        helper="synthetic",
+        action="replace",
+        bound_target_path=target.path,
+        landed_primary_path=target.path,
+        source_anchor=anchor,
+    )
+
+    evidence = build_fi_fi_replay_evidence(operations, (receipt,))
+
+    assert all(
+        occurrence.terminal_status == "compiled_unlanded"
+        for occurrence in evidence.operation_occurrences
+    )
+    assert all(
+        FI_RECEIPT_SOURCE_ANCHOR_JOIN_RULE_ID not in occurrence.receipt_rule_ids
+        for occurrence in evidence.operation_occurrences
+    )
 
 
 def test_d5_repeal_witness_requires_receipt_tombstone_and_repeat_proof() -> None:

@@ -38,7 +38,7 @@ _FINLEX_SOURCE_TOKEN_RE = compile_classifier_regex(
     rf"(?P<range>[{_FINLEX_RANGE_CLASS}])|"
     r"(?P<word>[^\W\d_]+)|(?P<slash>/)|(?P<punct>[.,:;()])",
     flags=re.IGNORECASE | re.UNICODE,
-    classifier_id="fi.source_coordinate_lexer.tokenizer",
+    classifier_id="finlex.source_coordinate_lexer.tokenizer",
 )
 
 

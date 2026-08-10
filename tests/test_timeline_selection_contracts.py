@@ -30,6 +30,7 @@ from lawvm.core.temporal import (
 from lawvm.core.timeline import compile_timelines_ex, materialize_pit_ex
 from lawvm.core.timeline_results import TimelineIssue, timeline_issue_to_finding
 from lawvm.core.timeline_selection import (
+    VERSION_SELECTION_COVERAGE_RULE_ID,
     VersionSelectionCoverage,
     VersionSelectionCandidateState,
     VersionSelectionConflict,
@@ -96,6 +97,44 @@ def test_version_selection_coverage_rejects_invalid_rail() -> None:
             as_of="2024-06-01",
             query_type="governing",
             selected_rail=cast(Any, "list_order"),
+        )
+
+
+@pytest.mark.parametrize("as_of", ["not-a-date", "2024-2-1", "2024-02-30"])
+def test_version_selection_coverage_rejects_invalid_query_date(as_of: str) -> None:
+    with pytest.raises(ValueError, match=VERSION_SELECTION_COVERAGE_RULE_ID):
+        VersionSelectionCoverage(
+            address=_address(),
+            as_of=as_of,
+            query_type="governing",
+        )
+
+
+def test_version_selection_coverage_rejects_unknown_query_type() -> None:
+    with pytest.raises(ValueError, match=VERSION_SELECTION_COVERAGE_RULE_ID):
+        VersionSelectionCoverage(
+            address=_address(),
+            as_of="2024-06-01",
+            query_type="unknown",
+        )
+
+
+@pytest.mark.parametrize(
+    ("selected_effective", "selected_enacted"),
+    [("2024-2-1", "2023-12-01"), ("2024-01-01", "2023-02-30")],
+)
+def test_version_selection_coverage_rejects_invalid_selected_dates(
+    selected_effective: str, selected_enacted: str
+) -> None:
+    with pytest.raises(ValueError, match=VERSION_SELECTION_COVERAGE_RULE_ID):
+        VersionSelectionCoverage(
+            address=_address(),
+            as_of="2024-06-01",
+            query_type="governing",
+            selected_rail="background",
+            candidate_count=1,
+            selected_effective=selected_effective,
+            selected_enacted=selected_enacted,
         )
 
 

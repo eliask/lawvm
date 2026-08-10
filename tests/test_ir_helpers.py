@@ -254,3 +254,29 @@ def test_core_restriction_materializer_rejects_untyped_dates() -> None:
     with pytest.raises(TypeError, match="as_of.*string") as exc_info:
         materialize_irnode_as_of(IRNode(kind=IRNodeKind.SECTION), cast(Any, 20260415))
     assert IR_RESTRICTION_DATE_SHAPE_RULE_ID in str(exc_info.value)
+
+
+def test_core_restriction_materializer_rejects_malformed_dates_and_reversed_bounds() -> None:
+    for malformed in ("not-a-date", "2026-2-1", "2026-02-30"):
+        node = IRNode(
+            kind=IRNodeKind.SECTION,
+            attrs={"RestrictStartDate": malformed},
+        )
+        with pytest.raises(ValueError, match="YYYY-MM-DD|real calendar date") as exc_info:
+            materialize_irnode_as_of(node, "2026-04-15")
+        assert "core.ir.restriction_date.value" in str(exc_info.value)
+
+    with pytest.raises(ValueError, match="YYYY-MM-DD|real calendar date") as exc_info:
+        materialize_irnode_as_of(IRNode(kind=IRNodeKind.SECTION), "2026-02-30")
+    assert "core.ir.restriction_date.value" in str(exc_info.value)
+
+    reversed_bounds = IRNode(
+        kind=IRNodeKind.SECTION,
+        attrs={
+            "RestrictStartDate": "2027-01-01",
+            "RestrictEndDate": "2026-12-31",
+        },
+    )
+    with pytest.raises(ValueError, match="precedes RestrictStartDate") as exc_info:
+        materialize_irnode_as_of(reversed_bounds, "2026-06-01")
+    assert "core.ir.restriction_date.range" in str(exc_info.value)

@@ -8,6 +8,7 @@ import pytest
 from lawvm.core.effect_lifecycle import EffectRef, SourceInstrumentRef
 from lawvm.core.ir import IRNode
 from lawvm.core.ir import OperationSource
+from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.tree_ops import check_invariants
@@ -209,6 +210,57 @@ def test_prepare_replay_plan_carries_base_source_body_patch_ids(monkeypatch) -> 
     )
 
     assert plan.base_source_correction_op_ids == ("body_patch/1989/354/0",)
+
+
+def test_prepare_replay_plan_keeps_paired_base_sources_separate(monkeypatch) -> None:
+    """The production SV plan must not call the hybrid XML compatibility adapter."""
+
+    fi = b"""
+    <akomaNtoso><act><meta><docNumber>1/2099</docNumber>
+      <docTitle>FI metadata</docTitle>
+    </meta><body><section><num>1</num><content><p>finsk base</p></content></section></body></act></akomaNtoso>
+    """
+    sv = b"""
+    <akomaNtoso><act><body><section><num>1</num>
+      <content><p>svensk base</p></content></section></body></act></akomaNtoso>
+    """
+
+    class ExpressionCorpus:
+        def read_source(self, _sid: str) -> bytes:
+            return fi
+
+        def read_source_expression(self, ref):
+            return sv if ref.language.value == "sv" else fi
+
+        def load_spine_base_ir(self, _sid, _base_ir, _xml_bytes):
+            return None
+
+    monkeypatch.setattr(
+        FinlandExpressionLane,
+        "compose_document_bytes",
+        lambda *_args, **_kwargs: pytest.fail(
+            "replay planning must not use the hybrid compatibility projection"
+        ),
+    )
+    plan = prepare_replay_plan(
+        "2099/1",
+        mode="legal_pit",
+        strict_profile=None,
+        corpus=cast(CorpusStore, ExpressionCorpus()),
+        stop_before="",
+        label_postprocessor=lambda _kind, label: label,
+        expression_lane=FinlandExpressionLane.fi_johtolause_sv_body(),
+        get_replay_profile=lambda _mode: SimpleNamespace(normalize_replay_text=False),
+        resolve_applicable_amendment_records=lambda _sid, _mode, corpus=None, residuals_out=None, apply_source_corrections=True: ([], None, ""),
+        get_consolidated_oracle_suspect=lambda *_args, **_kwargs: None,
+        extract_inline_corrections=lambda xml_bytes, _sid: ([], xml_bytes),
+    )
+
+    assert plan.ctx.base_xml_bytes == fi
+    assert plan.ctx.base_body_xml_bytes is not None
+    assert b"svensk base" in plan.ctx.base_body_xml_bytes
+    assert "svensk base" in irnode_to_text(plan.ctx.base_ir)
+    assert "finsk base" not in irnode_to_text(plan.ctx.base_ir)
 
 
 def test_prepare_replay_plan_can_exclude_non_loadbearing_attachment_projection(

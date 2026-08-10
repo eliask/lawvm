@@ -6504,6 +6504,17 @@ def normalize_and_compile_ops(
         amendment_id=amendment_id,
         muutos_tree=muutos_tree,
     )
+    # A paired expression has two source planes: the FI operation/metadata
+    # witness above and the exact payload-language body carried by
+    # ``source_model``.  Body-only recovery may inspect the latter for
+    # source-owned structure, but it must never receive a synthetic hybrid
+    # document.  All legal effects and operation metadata remain anchored to
+    # ``muutos_tree``/``johto``.
+    payload_body_tree = (
+        source_model.payload_tree
+        if source_model is not None and source_model.payload_tree is not None
+        else muutos_tree
+    )
     frontend_findings_out: List[Finding] = []
 
     def extend_target_version_findings(
@@ -6879,7 +6890,7 @@ def normalize_and_compile_ops(
     ops, historical_kohta_findings = _normalize_historical_top_level_kohta_subsection_ops(
         ops,
         johto=johto,
-        muutos_tree=muutos_tree,
+        muutos_tree=payload_body_tree,
         master=master,
         amendment_id=amendment_id,
     )
@@ -7147,7 +7158,7 @@ def normalize_and_compile_ops(
                 enriched_fallback_ops,
                 amendment_id=amendment_id,
                 johto=johto,
-                muutos_tree=muutos_tree,
+                muutos_tree=payload_body_tree,
             )
             frontend_findings_out.extend(additive_admission.findings)
             for op in additive_admission.partition.accepted_items:
@@ -7169,7 +7180,9 @@ def normalize_and_compile_ops(
             )
         )
     if not ops:
-        body_replace_ops = _extract_root_replace_ops_from_body_fallback(johto, muutos_tree)
+        body_replace_ops = _extract_root_replace_ops_from_body_fallback(
+            johto, payload_body_tree
+        )
         if body_replace_ops:
             if _allows_fallback:
                 logger.debug(
@@ -7220,7 +7233,9 @@ def normalize_and_compile_ops(
                     )
                 )
     if not ops:
-        ef_replace_ops = _extract_enacting_formula_body_replace_ops_fallback(johto, muutos_tree, master)
+        ef_replace_ops = _extract_enacting_formula_body_replace_ops_fallback(
+            johto, payload_body_tree, master
+        )
         if ef_replace_ops:
             if _allows_fallback:
                 logger.debug(
@@ -7281,7 +7296,9 @@ def normalize_and_compile_ops(
                 )
 
     if not ops:
-        ceremonial_body_ops = _extract_ceremonial_body_only_ops_fallback(johto, source_title, muutos_tree, master)
+        ceremonial_body_ops = _extract_ceremonial_body_only_ops_fallback(
+            johto, source_title, payload_body_tree, master
+        )
         if ceremonial_body_ops:
             if _allows_fallback:
                 logger.debug(
@@ -7329,7 +7346,7 @@ def normalize_and_compile_ops(
         act_wide_body_replace_ops = _extract_act_wide_body_section_replace_ops_fallback(
             johto,
             source_title,
-            muutos_tree,
+            payload_body_tree,
             master,
         )
         if act_wide_body_replace_ops:
@@ -7423,12 +7440,14 @@ def normalize_and_compile_ops(
                 )
 
     if not ops:
-        ef_insert_ops = _extract_enacting_formula_body_insert_ops_fallback(johto, muutos_tree, master)
+        ef_insert_ops = _extract_enacting_formula_body_insert_ops_fallback(
+            johto, payload_body_tree, master
+        )
         if ef_insert_ops:
             frontend_findings_out.extend(
                 _enacting_formula_body_insert_unowned_section_findings(
                     johto,
-                    muutos_tree,
+                    payload_body_tree,
                     master,
                     accepted_ops=ef_insert_ops,
                     amendment_id=amendment_id,

@@ -1546,6 +1546,39 @@ def test_enrich_bench_finding_counts_splits_timeline_by_tier() -> None:
     assert counts["timeline_variant:duplicate_permanent_version_row"] == 1
 
 
+def test_enrich_bench_finding_counts_surfaces_sv_terminal_coverage() -> None:
+    from lawvm.finland.effect_terminal_account import FiSvEffectTerminalCoverage
+
+    coverage = FiSvEffectTerminalCoverage(
+        expected_occurrence_count=2,
+        terminal_row_count=1,
+        source_occurrence_count=2,
+        rejected_occurrence_count=0,
+        orphan_audit_count=1,
+        rejected_terminal_count=0,
+        orphan_terminal_count=1,
+        closed_status_count=1,
+        duplicate_source_keys=(),
+        duplicate_terminal_keys=(),
+        missing_source_keys=(),
+        complete=False,
+    )
+    master = SimpleNamespace(
+        findings=(),
+        source_adjudication=SimpleNamespace(
+            oracle_suspect="",
+            commensurability=SimpleNamespace(language="sv"),
+        ),
+        products=SimpleNamespace(fi_sv_effect_terminal_coverage=coverage),
+    )
+
+    counts = bench_diagnostic_tiers.enrich_bench_finding_counts(master)
+
+    assert counts["fi_sv_terminal_coverage:incomplete"] == 1
+    assert counts["fi_sv_terminal_coverage_gap:orphan_audit_count"] == 1
+    assert counts["fi_sv_terminal_coverage_gap:orphan_terminal_count"] == 1
+
+
 def test_merge_bench_structural_diagnostics_counts_event_families() -> None:
     counts = bench._merge_bench_structural_diagnostics(
         Counter({"coverage_degraded": 1}),

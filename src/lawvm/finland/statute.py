@@ -144,13 +144,20 @@ class StatuteContext:
         should mutate this.  Replay code should rebuild a new tree when it
         needs to branch, not copy this baseline defensively.
     base_xml_bytes : bytes
-        Raw source XML bytes.  Used by functions that still need lxml for
-        amendment-body inspection against the base statute structure.
+        Source XML bytes for the operation/metadata identity of the base
+        statute.  In a paired expression lane this is the FI operation
+        expression; it is deliberately not a merged FI/SV document.
+    base_body_xml_bytes : bytes | None
+        XML bytes for the body expression that owns ``base_ir``.  The native
+        FI lane stores the same bytes as ``base_xml_bytes``.  A paired
+        expression lane stores the normalized payload expression here while
+        retaining the operation expression in ``base_xml_bytes``.
     """
     id: str
     title: str
     base_ir: IRNode
     base_xml_bytes: bytes
+    base_body_xml_bytes: bytes | None = None
     base_observations: tuple["ElaborationObservation", ...] = field(default_factory=tuple)
     source_normalization_facts: tuple["SourceNormalizationFact", ...] = field(default_factory=tuple)
     issue_date: str = ""
@@ -187,20 +194,67 @@ class StatuteContext:
             If None, labels are used as-is.
         """
         tree = etree.fromstring(xml_bytes)
+        return cls._from_source_trees(
+            metadata_tree=tree,
+            body_tree=tree,
+            metadata_xml_bytes=xml_bytes,
+            body_xml_bytes=xml_bytes,
+            label_postprocessor=label_postprocessor,
+        )
+
+    @classmethod
+    def from_xml_with_body_source(
+        cls,
+        metadata_xml_bytes: bytes,
+        body_xml_bytes: bytes,
+        label_postprocessor=None,
+    ) -> "StatuteContext":
+        """Build a context from separate metadata and operative body sources.
+
+        This is the explicit source waist for paired Finlex expressions.  The
+        metadata/identity source and the body source are parsed independently;
+        no synthetic document is allowed to become the semantic owner merely
+        because callers want one XML value.  ``base_xml_bytes`` remains the
+        metadata source for identity/attachment consumers, while
+        ``base_body_xml_bytes`` is the source used by body-only XML fallbacks.
+        """
+
+        metadata_tree = etree.fromstring(metadata_xml_bytes)
+        body_tree = etree.fromstring(body_xml_bytes)
+        return cls._from_source_trees(
+            metadata_tree=metadata_tree,
+            body_tree=body_tree,
+            metadata_xml_bytes=metadata_xml_bytes,
+            body_xml_bytes=body_xml_bytes,
+            label_postprocessor=label_postprocessor,
+        )
+
+    @classmethod
+    def _from_source_trees(
+        cls,
+        *,
+        metadata_tree: etree._Element,
+        body_tree: etree._Element,
+        metadata_xml_bytes: bytes,
+        body_xml_bytes: bytes,
+        label_postprocessor=None,
+    ) -> "StatuteContext":
+        """Construct the immutable context from already-separated sources."""
+
         # Extract id
-        num_el = tree.find(".//{*}docNumber")
+        num_el = metadata_tree.find(".//{*}docNumber")
         sid = num_el.text.strip() if num_el is not None else "0/0"
         # Extract title
-        title_el = tree.find(".//{*}docTitle")
+        title_el = metadata_tree.find(".//{*}docTitle")
         title = (
             etree.tostring(title_el, method="text", encoding="unicode").strip()
             if title_el is not None
             else "Unknown"
         )
         # Build base IR: raw parse then explicit source normalization phase.
-        body_el = tree.find(".//{*}body")
+        body_el = body_tree.find(".//{*}body")
         if body_el is None:
-            body_el = tree
+            body_el = body_tree
         # Thread an ingest sink through the production parse so the XML→IR
         # boundary's silent drops/guesses (dropped childless unknown elements,
         # positional-label assignment, structural-repair re-parenting/merges)
@@ -229,11 +283,22 @@ class StatuteContext:
             id=sid,
             title=title,
             base_ir=base_ir,
-            base_xml_bytes=xml_bytes,
+            base_xml_bytes=metadata_xml_bytes,
+            base_body_xml_bytes=body_xml_bytes,
             base_observations=base_observations,
             source_normalization_facts=tuple(norm_facts),
-            issue_date=_base_issue_date_iso(tree),
+            issue_date=_base_issue_date_iso(metadata_tree),
             ingest_metadata=ingest_metadata,
+        )
+
+    @property
+    def operative_body_xml_bytes(self) -> bytes:
+        """Return the XML source that owns ``base_ir`` and body fallbacks."""
+
+        return (
+            self.base_body_xml_bytes
+            if self.base_body_xml_bytes is not None
+            else self.base_xml_bytes
         )
 
 
@@ -710,7 +775,8 @@ class ReplayResult:
     Fields
     ------
     ctx : StatuteContext
-        Frozen context (id, title, base_ir, base_xml_bytes).
+        Frozen context (id, title, base IR, and the separate metadata/body
+        source bytes).
     products : ReplayProducts
         Typed replay/materialization artifacts bundle.
     findings : tuple[Finding, ...]
@@ -797,17 +863,19 @@ class ReplayResult:
 
     @property
     def tree(self):
-        """Lazy lxml parse of base_xml_bytes.
+        """Lazy lxml parse of the source that owns the base body.
 
-        The returned tree reflects the *original* base XML, not the amended
-        state.  Only used by dump.py as a last-resort fallback when IRNode
-        search fails.  Parses once and caches the result.
+        The returned tree reflects the *original body source*, not the amended
+        state.  In a paired expression lane this is the payload expression,
+        while metadata/identity remain on ``ctx.base_xml_bytes``.  Only used
+        by dump.py as a last-resort fallback when IRNode search fails.  Parses
+        once and caches the result.
         """
         # Use object.__getattribute__ to avoid triggering dataclass machinery
         try:
             return object.__getattribute__(self, '_tree_cache')
         except AttributeError:
-            tree = etree.fromstring(self.ctx.base_xml_bytes)
+            tree = etree.fromstring(self.ctx.operative_body_xml_bytes)
             object.__setattr__(self, '_tree_cache', tree)
             return tree
 
