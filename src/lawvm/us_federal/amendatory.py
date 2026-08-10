@@ -7925,6 +7925,37 @@ _REDESIGNATE_LAYOUT_SUFFIX_BY_LINEAGE_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.redesignate_layout_suffix_by_lineage",
 )
+# Some enacted variants name the margin explicitly before the pronoun-led unit
+# group (``and realigning the margin of each such subparagraph two ems to the
+# left``). This is still a presentation-only tail, but keep it as a separate
+# exact classifier so the ordinary semantic ``realigning paragraph (2)`` form
+# cannot be swallowed by an optional branch. Source witness: PL 114-328
+# §1246(d)(1)(B)(i).
+_REDESIGNATE_LAYOUT_SUFFIX_EACH_MARGIN_RE = compile_classifier_regex(
+    r",?\x20and\x20realigning\x20the\x20(?:left\x20)?margin\x20of\x20each\x20such\x20"
+    r"(?:subsections?|paragraphs?|subparagraphs?|clauses?|subclauses?|items?)\x20"
+    r"(?:(?:one|two|three|four|five|six|seven|eight|nine|ten|\d{1,2})\x20"
+    r"ems?\x20(?:to|from)\x20the\x20(?:left|right)(?:\x20margin)?|"
+    r"flush\x20to\x20the\x20left\x20margin)\s*(?:[.;]|$)",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_layout_suffix_each_margin",
+)
+# A sibling variant carries the same presentation directive with a lineage
+# marker between the named unit and the offset (``the left margin of such
+# paragraphs, as so redesignated, two ems to the left``). Keep this exact form
+# separate from the ``each such`` classifier. Source witness: PL 114-328
+# §952(c)(4)(B)(ii).
+_REDESIGNATE_LAYOUT_SUFFIX_MARGIN_LINEAGE_RE = compile_classifier_regex(
+    r",?\x20and\x20realigning\x20the\x20(?:left|right)\x20margin\x20of\x20"
+    r"(?:such|those|the)\x20"
+    r"(?:subsections?|paragraphs?|subparagraphs?|clauses?|subclauses?|items?)"
+    r",\x20as\x20so\x20redesignated,\x20"
+    r"(?:(?:one|two|three|four|five|six|seven|eight|nine|ten|\d{1,2})\x20"
+    r"ems?\x20(?:to|from)\x20the\x20(?:left|right)(?:\x20margin)?|"
+    r"flush\x20to\x20the\x20left\x20margin)\s*(?:[.;]|$)",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_layout_suffix_margin_lineage",
+)
 # PL 114-94 §1120(a)(1)(A) wraps the same presentation-only direction in a
 # parenthetical and inserts ``by`` before the moved-unit noun: ``(and by moving
 # the subclauses 2 ems to the right)``. Keep this transport variant separate
@@ -7952,6 +7983,15 @@ _REDESIGNATE_CONFORMING_MARGINS_PAREN_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.redesignate_conforming_margins_parenthetical",
 )
+# ``and realigning the margins accordingly`` is the same presentation-only
+# directive as ``adjusting``/``conforming`` the margins. Keep the terminal
+# boundary strict so a later semantic connector remains visible. Source
+# witness: PL 114-255 §8001(b)(1).
+_REDESIGNATE_REALIGNING_MARGINS_SUFFIX_RE = compile_classifier_regex(
+    r",?\s+and\s+realigning\s+the\s+margins?\s+accordingly\s*(?:;|\.|$)",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_realigning_margins_suffix",
+)
 # A relabel may carry an explicit sibling-ordering tail rather than a margin
 # directive: ``and moving those redesignated subsections so as to appear in
 # alphabetical order``.  This is only a surface router into the typed
@@ -7976,6 +8016,7 @@ def _strip_indenting_suffix(raw_text: str) -> str:
       - ``and adjusting the margins accordingly``
       - ``and conforming the margins accordingly`` (including its parenthesized
         ``(and conforming the margins accordingly)`` variant)
+      - ``and realigning the margins accordingly``
       - terminal ``and [by] moving/realigning <named units> N ems ...`` layout tails
       - the bounded sibling-ordering tail ``and moving those/the redesignated
         <units> so as to appear in alphabetical order``
@@ -8006,9 +8047,12 @@ def _strip_indenting_suffix(raw_text: str) -> str:
     # swallowed by a broad text-tail cleanup (§1.0 / §1.11).
     t = _REDESIGNATE_LAYOUT_SUFFIX_LINEAGE_RE.sub("", t)
     t = _REDESIGNATE_LAYOUT_SUFFIX_BY_LINEAGE_RE.sub("", t)
+    t = _REDESIGNATE_LAYOUT_SUFFIX_EACH_MARGIN_RE.sub("", t)
+    t = _REDESIGNATE_LAYOUT_SUFFIX_MARGIN_LINEAGE_RE.sub("", t)
     t = _REDESIGNATE_LAYOUT_SUFFIX_PAREN_BY_RE.sub("", t)
     t = _REDESIGNATE_LAYOUT_SUFFIX_BY_RE.sub("", t)
     t = _REDESIGNATE_LAYOUT_SUFFIX_RE.sub("", t)
+    t = _REDESIGNATE_REALIGNING_MARGINS_SUFFIX_RE.sub("", t)
     # The ordering directive is not a margin-only cleanup, but removing its
     # terminal prose here lets the canonical label parser lower the independently
     # proved RENUMBER pairs. The dispatch records RULE_REDESIGNATE_ORDERING_HELD_OUT

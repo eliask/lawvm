@@ -1063,6 +1063,22 @@ non-equal spans as the existing typed redesignation residual. Synthetic
 positive/mismatch tests and the archive-backed PL 114-74 instruction pin the
 operation, witness rule, and strict boundary.
 
+## F56 — realigning-margin tails stay presentation-only — RESOLVED
+
+Four instructions expose the same already-understood range family with an
+OLRC layout suffix: PL 114-255 §8001(b)(1) and (b)(2) end `and realigning the
+margins accordingly`; PL 114-328 §952(c)(4)(B)(ii) says `and realigning the left margin
+of such paragraphs, as so redesignated, two ems to the left`; and §1246(d)(1)(B)(i)
+says `and realigning the margin of each such subparagraph two ems to the left`.
+Neither clause
+changes a label or authorizes a move; the named range parser owns only the
+explicit redesignations. The bounded layout normalizer now strips these exact
+terminal presentation forms (with a strict semantic-unit boundary), allowing
+the typed cross-kind `RENUMBER`s to lower while leaving a specifically named
+semantic `realigning paragraph (2)` tail untouched. Synthetic positive/negative
+and archive-backed PL 114-255/PL 114-328 witnesses pin all three surface
+variants across four instructions.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

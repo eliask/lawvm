@@ -8410,6 +8410,10 @@ def test_redesignate_range_with_conforming_margins_suffix_lowers_normally():
         "and moving such paragraphs, as so redesignated, 2 ems to the left.",
         "and by moving such subparagraphs, as so redesignated, 2 ems to the right;",
         "(and by moving the subclauses 2 ems to the right);",
+        "and realigning the margins accordingly;",
+        "and realigning the margin of each such subparagraph two ems to the left;",
+        "and realigning the left margin of such paragraphs, as so redesignated, "
+        "two ems to the left;",
     ),
 )
 def test_redesignate_terminal_layout_tail_lowers_normally(layout_tail: str):
@@ -8456,6 +8460,17 @@ def test_redesignate_layout_normalizer_does_not_swallow_semantic_move_tail():
     assert us_amendatory._strip_indenting_suffix(conforming_raw) == conforming_raw
 
 
+def test_redesignate_layout_normalizer_keeps_realigning_margin_semantic_tail_visible():
+    # The presentation-only normalizer owns a bare margins directive, not a
+    # specifically named unit. A semantic move must remain intact for its own
+    # parser/finding lane.
+    semantic = (
+        "by redesignating paragraphs (1) through (4) as subparagraphs (A) through "
+        "(D), respectively, and realigning paragraph (2) 2 ems to the right"
+    )
+    assert us_amendatory._strip_indenting_suffix(semantic) == semantic
+
+
 @pytest.mark.skipif(
     not _canonical_archive_available(),
     reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
@@ -8481,6 +8496,70 @@ def test_real_pl116_92_conforming_margins_redesignations_lower():
         assert instr.operation is not None
         assert instr.witness_rule_id != us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
         assert instr.finding is None or instr.finding.rule_id != us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_328_realigning_margin_redesignations_lower():
+    # Canonical witnesses: PL 114-328 §§952(c)(4)(B)(ii) and
+    # 1246(d)(1)(B)(i).
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 328)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(blob, proof_title="10")
+    matches = [
+        item
+        for item in report.instructions
+        if "realigning" in item.raw_text
+        and (
+            "left margin of such paragraphs" in item.raw_text
+            or "margin of each such subparagraph" in item.raw_text
+        )
+    ]
+    assert len(matches) == 2
+    for instr in matches:
+        assert instr.operation is not None
+        assert instr.finding is None
+        expected_rule = (
+            RULE_REDESIGNATE_RANGE_CROSS_KIND
+            if "left margin of such paragraphs" in instr.raw_text
+            else us_amendatory.RULE_REDESIGNATE_RANGE_ROMAN
+        )
+        assert instr.witness_rule_id == expected_rule
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_255_realigning_margins_redesignation_lower():
+    # Canonical witnesses: PL 114-255 §8001(b)(1) and (b)(2).
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 255)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(blob, proof_title="42")
+    matches = [
+        item
+        for item in report.instructions
+        if "realigning the margins accordingly" in item.raw_text
+    ]
+    assert len(matches) == 2
+    for instr in matches:
+        assert instr.operation is not None
+        assert instr.finding is None
+        assert instr.witness_rule_id == RULE_REDESIGNATE_RANGE_CROSS_KIND
 
 
 @pytest.mark.skipif(
