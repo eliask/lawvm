@@ -2400,11 +2400,6 @@ def merge_fi_fi_ledgers(
     return merged
 
 
-def _event_value(event: SemanticDiffEvent, field: str) -> str:
-    value = getattr(event, field, "")
-    return str(value) if value is not None else ""
-
-
 def _event_path(event: SemanticDiffEvent) -> tuple[str, ...]:
     path = event.semantic_path
     if isinstance(path, SemanticPath):
@@ -3188,9 +3183,7 @@ def _parameter_witness(
 ) -> FiFiParameterUpdateWitness | None:
     """Build the D7 salience/source-join account as a non-authorizing lint."""
 
-    flags = _surface_salience_flags(
-        _event_value(event, "left_text"), _event_value(event, "right_text")
-    )
+    flags = _surface_salience_flags(event.left_text, event.right_text)
     if not flags or event.kind not in {
         "wording_text_changed",
         "heading_text_changed",
@@ -3287,14 +3280,14 @@ def _event_id(statute_id: str, section_key: str, event: SemanticDiffEvent) -> st
         "rule_id": FI_FI_ATTRIBUTION_RULE_ID,
         "statute_id": statute_id,
         "section_key": section_key,
-        "kind": _event_value(event, "kind"),
+        "kind": event.kind,
         "path": list(_event_path(event)),
-        "match_basis": _event_value(event, "match_basis"),
-        "unit_kind": _event_value(event, "unit_kind"),
-        "unit_label": _event_value(event, "unit_label"),
-        "facet_kind": _event_value(event, "facet_kind"),
-        "left_text": _event_value(event, "left_text"),
-        "right_text": _event_value(event, "right_text"),
+        "match_basis": event.match_basis,
+        "unit_kind": event.unit_kind,
+        "unit_label": event.unit_label,
+        "facet_kind": event.facet_kind,
+        "left_text": event.left_text,
+        "right_text": event.right_text,
     }
     digest = hashlib.sha256(
         json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
@@ -3842,11 +3835,11 @@ def _source_furniture_witness(
     suffix whose removal produces the exact oracle-side wording.
     """
 
-    event_kind = _event_value(event, "kind")
+    event_kind = event.kind
     if event_kind not in {"unit_missing_right", "wording_text_changed"}:
         return None
-    left_text = _event_value(event, "left_text")
-    right_text = _event_value(event, "right_text")
+    left_text = event.left_text
+    right_text = event.right_text
     stripped_left = strip_promulgation_closure_tail(left_text)
     if stripped_left == left_text:
         return None
@@ -3860,9 +3853,9 @@ def _source_furniture_witness(
     parent, node = _semantic_child_for_path(comparison.replay, path)
     if parent is None or node is None:
         return None
-    if node.kind != _event_value(event, "unit_kind"):
+    if node.kind != event.unit_kind:
         return None
-    if node.label != _event_value(event, "unit_label"):
+    if node.label != event.unit_label:
         return None
     addressable_children = tuple(
         child
@@ -3894,7 +3887,7 @@ def _event_ctsf_equality_witness(
     structural events and genuine wording changes remain unresolved.
     """
 
-    event_kind = _event_value(event, "kind")
+    event_kind = event.kind
     if event_kind not in {
         "wording_text_changed",
         "heading_text_changed",
@@ -3939,7 +3932,7 @@ def _source_text_quality_witness(
     chooses a replay operation.
     """
 
-    event_kind = _event_value(event, "kind")
+    event_kind = event.kind
     if event_kind not in {
         "wording_text_changed",
         "heading_text_changed",
@@ -3947,8 +3940,8 @@ def _source_text_quality_witness(
         "wrapup_text_changed",
     }:
         return None
-    left_text = _event_value(event, "left_text")
-    right_text = _event_value(event, "right_text")
+    left_text = event.left_text
+    right_text = event.right_text
     if min(len(left_text), len(right_text)) < 80:
         return None
     if tuple(character for character in left_text if character.isdigit()) != tuple(
@@ -4003,10 +3996,10 @@ def _alignment_ordinal_witness(
 ) -> FiFiAlignmentOrdinalWitness | None:
     """Own ordinal-fallback pairings as bounded, unresolved evidence."""
 
-    if _event_value(event, "match_basis") != "ordinal_fallback":
+    if event.match_basis != "ordinal_fallback":
         return None
-    left_text = _event_value(event, "left_text")
-    right_text = _event_value(event, "right_text")
+    left_text = event.left_text
+    right_text = event.right_text
     left_alphanumeric = "".join(character.casefold() for character in left_text if character.isalnum())
     right_alphanumeric = "".join(character.casefold() for character in right_text if character.isalnum())
     left_digits = "".join(character for character in left_text if character.isdigit())
@@ -4029,7 +4022,7 @@ def _alignment_ordinal_witness(
     return FiFiAlignmentOrdinalWitness(
         rule_id=FI_ALIGNMENT_ORDINAL_RULE_ID,
         semantic_path=_event_path(event),
-        event_kind=_event_value(event, "kind"),
+        event_kind=event.kind,
         match_basis="ordinal_fallback",
         change_profile=profile,
         left_text_digest="sha256:" + hashlib.sha256(left_text.encode("utf-8")).hexdigest(),
@@ -4182,11 +4175,11 @@ def _evidence_reason(
         is not OracleCommensurabilityStatus.EXACT_COMMENSURATE
     ):
         return FiFiEvidenceReason.TEMPORAL_CHECKPOINT_NONCOMMENSURATE
-    if _event_value(event, "oracle_diagnosis"):
+    if event.oracle_diagnosis:
         return FiFiEvidenceReason.ORACLE_DIAGNOSIS_UNPROMOTED
-    if _event_value(event, "match_basis") == "ordinal_fallback":
+    if event.match_basis == "ordinal_fallback":
         return FiFiEvidenceReason.ALIGNMENT_ORDINAL_UNPROVED
-    if _event_value(event, "kind") in {
+    if event.kind in {
         "unit_missing_left",
         "unit_missing_right",
         "facet_added",
@@ -4194,7 +4187,7 @@ def _evidence_reason(
         "empty_oracle_shell",
     }:
         return FiFiEvidenceReason.STRUCTURAL_OCCUPANCY_UNJOINED
-    if _event_value(event, "kind") in {
+    if event.kind in {
         "wording_text_changed",
         "heading_text_changed",
         "intro_text_changed",
@@ -4424,13 +4417,13 @@ def attribute_fi_fi_comparisons(
                     event_id=fingerprint,
                     statute_id=statute_id,
                     section_key=section_key,
-                    event_kind=_event_value(event, "kind") or "unknown",
-                    oracle_diagnosis=_event_value(event, "oracle_diagnosis"),
+                    event_kind=event.kind or "unknown",
+                    oracle_diagnosis=event.oracle_diagnosis,
                     semantic_path=_event_path(event),
-                    match_basis=_event_value(event, "match_basis"),
-                    unit_kind=_event_value(event, "unit_kind"),
-                    unit_label=_event_value(event, "unit_label"),
-                    facet_kind=_event_value(event, "facet_kind"),
+                    match_basis=event.match_basis,
+                    unit_kind=event.unit_kind,
+                    unit_label=event.unit_label,
+                    facet_kind=event.facet_kind,
                     left_text=left_text,
                     right_text=right_text,
                     raw_edit_mass=event_account.raw_edit_mass,
