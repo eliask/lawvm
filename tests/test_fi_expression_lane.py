@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from farchive import Farchive
@@ -12,6 +12,8 @@ import pytest
 from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.observation_registry import get_finding_spec
+from lawvm.core.phase_result import PhaseResult
+from lawvm.core.source_witness import DigestWitness
 from lawvm.finland.expression_lane import (
     ExpressionLaneSourceMalformed,
     ExpressionLaneSourceMissing,
@@ -29,8 +31,10 @@ from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.source_coordinate_lexer import lex_finlex_source_coordinates
+from lawvm.finland.statute import StatuteContext
 from lawvm.finland.structural_source import (
     normalize_finlex_part_cross_heading_text,
+    parse_finlex_part_cross_heading_text,
 )
 from lawvm.finland.swedish_source_reference import parse_swedish_source_references
 from lawvm.finland.transparent_store import TransparentCorpusStore
@@ -71,6 +75,37 @@ def test_expression_lane_binds_exact_sources_and_preserves_digests() -> None:
     assert b'FRBRname value="Finnish"' in projected
     assert b"svensk text" in projected
     assert b"finsk text" not in projected
+
+
+def test_paired_base_context_keeps_metadata_and_body_sources_separate() -> None:
+    """The SV body owns base IR without manufacturing a hybrid source XML."""
+
+    fi = b"""
+    <akomaNtoso><act><meta>
+      <identification><FRBRname value="FI metadata"/>
+        <FRBRdate name="dateIssued" date="2015-02-03"/>
+      </identification>
+      <docNumber>359/2015</docNumber><docTitle>FI title</docTitle>
+    </meta><body><section><num>1</num><content><p>finsk text</p></content></section></body></act></akomaNtoso>
+    """
+    sv = b"""
+    <akomaNtoso><act><body>
+      <section><num>1</num><content><p>svensk text</p></content></section>
+    </body></act></akomaNtoso>
+    """
+
+    ctx = StatuteContext.from_xml_with_body_source(
+        metadata_xml_bytes=fi,
+        body_xml_bytes=sv,
+    )
+
+    assert ctx.base_xml_bytes == fi
+    assert ctx.base_body_xml_bytes == sv
+    assert ctx.operative_body_xml_bytes == sv
+    assert ctx.id == "359/2015"
+    assert ctx.issue_date == "2015-02-03"
+    assert "svensk text" in irnode_to_text(ctx.base_ir)
+    assert "finsk text" not in irnode_to_text(ctx.base_ir)
 
 
 def test_expression_lane_pair_seam_is_payload_language_explicit() -> None:
@@ -229,6 +264,58 @@ def test_fi_target_and_sv_payload_coordinate_are_separate_typed_carriers() -> No
     unrelated = model.payload_realization_binding("section", "4")
     assert unrelated.binding_status is PayloadRealizationBindingStatus.CONTRADICTION
     assert model.lookup_payload_ir("section", "4").payload_ir is None
+
+
+def test_payload_lookup_revalidates_binding_unit_and_digest_before_consumption() -> None:
+    """A serialized proved binding cannot smuggle a different payload unit."""
+
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    fi = """
+    <akomaNtoso><act><preamble><formula><p>muutetaan 3 § näin:</p></formula></preamble>
+      <body><section><num>3 §</num><content><p>finsk</p></content></section></body>
+    </act></akomaNtoso>
+    """.encode("utf-8")
+    sv = """
+    <akomaNtoso><act><preamble><formula name="enactingClause"><p>
+      ändras 8 § lagen (360/68) som följer:
+    </p></formula></preamble><body>
+      <section><num>8 §</num><content><p>svensk payload</p></content></section>
+    </body></act></akomaNtoso>
+    """.encode("utf-8")
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi),
+        source_ref="1971/525",
+        source_bytes=fi,
+        payload_tree=lane.normalized_payload_tree(sv),
+        payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
+    )
+    binding = model.payload_realization_binding("section", "3")
+    assert binding.binding_status is PayloadRealizationBindingStatus.PROVED
+
+    wrong_unit = replace(binding, payload_source_unit_id="section:999")
+    rejected_unit = model.lookup_payload_ir_for_binding(wrong_unit)
+    assert rejected_unit.lookup_status == "missing"
+    assert rejected_unit.payload_ir is None
+    assert rejected_unit.payload_binding is not None
+    assert (
+        rejected_unit.payload_binding.binding_status
+        is PayloadRealizationBindingStatus.UNRESOLVED
+    )
+    assert "source unit id" in rejected_unit.payload_binding.blocking_residual
+
+    wrong_digest = replace(
+        binding,
+        payload_subtree_digest=DigestWitness(
+            digest_algorithm="sha256",
+            digest="0" * 64,
+        ),
+    )
+    rejected_digest = model.lookup_payload_ir_for_binding(wrong_digest)
+    assert rejected_digest.lookup_status == "missing"
+    assert rejected_digest.payload_ir is None
+    assert rejected_digest.payload_binding is not None
+    assert "digest" in rejected_digest.payload_binding.blocking_residual
 
 
 def test_partial_sv_johtolause_uses_exact_fi_target_body_inventory() -> None:
@@ -740,6 +827,22 @@ def test_finlex_part_marker_normalizer_is_language_shared_and_title_safe() -> No
     assert normalize_finlex_part_cross_heading_text("Avdelningen för sjöfart") is None
 
 
+def test_finlex_part_marker_parser_is_shared_with_apply_scaffolds() -> None:
+    parsed = parse_finlex_part_cross_heading_text("II avdelningen Nya regler")
+
+    assert parsed is not None
+    assert parsed.label == "2"
+    assert parsed.source_label == "II"
+    assert parsed.marker == "avdelningen"
+    assert parsed.title == "Nya regler"
+    assert parsed.marker_only is False
+
+    marker_only = parse_finlex_part_cross_heading_text("III osasto.")
+    assert marker_only is not None
+    assert marker_only.label == "3"
+    assert marker_only.marker_only is True
+
+
 def test_expression_lane_preserves_sv_payload_subtree_shape() -> None:
     """FI metadata is joined to the complete SV subtree, never ordinal-fitted."""
 
@@ -811,6 +914,67 @@ def test_source_model_reuses_fi_structure_with_sv_payload_body() -> None:
     assert b"FI johtolause" in projected
     assert b"svensk payload" in projected
     assert b"finsk payload" not in projected
+
+
+def test_source_model_enrichment_does_not_consume_hybrid_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The production enrichment seam keeps the FI operation tree canonical."""
+
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    fi = b"<akomaNtoso><act><body><section><num>1</num></section></body></act></akomaNtoso>"
+    sv = b"<akomaNtoso><act><body><section><num>1</num><content><p>sv</p></content></section></body></act></akomaNtoso>"
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi),
+        source_ref="2099/1",
+        source_bytes=fi,
+        payload_tree=lane.normalized_payload_tree(sv),
+        payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
+    )
+    captured: dict[str, object] = {}
+
+    def reject_compatibility_projection(_self: AmendmentSourceModel) -> etree._Element:
+        pytest.fail("production enrichment must not call compiler_tree()")
+
+    monkeypatch.setattr(
+        AmendmentSourceModel,
+        "compiler_tree",
+        reject_compatibility_projection,
+    )
+
+    def capture_tree(*args: object, **_kwargs: object) -> list[object]:
+        captured["tree"] = args[2]
+        return []
+
+    model.enrich_ops_from_amendment_tree(
+        enrich_ops=capture_tree,
+        ops=[],
+        amendment_id="2099/1",
+    )
+
+    assert captured["tree"] is model.muutos_tree
+
+    def capture_compile(*, muutos_tree: etree._Element, **_kwargs: object) -> PhaseResult:
+        captured["compile_tree"] = muutos_tree
+        return PhaseResult(output=[])
+
+    model.normalize_and_compile_ops(
+        compile_ops=capture_compile,
+        johto="",
+        master=None,  # type: ignore[arg-type]
+        base_ir=None,
+        amendment_id="2099/1",
+        source_title="",
+        used_preamble_body_fallback=False,
+        parent_id="",
+        strict_profile=None,
+        parse_result=None,
+        regex_recognition_coverage_out=None,
+        amendment_metadata=None,
+    )
+
+    assert captured["compile_tree"] is model.muutos_tree
 
 
 def test_chapter_container_binding_does_not_repeat_its_own_context() -> None:

@@ -213,7 +213,7 @@ def test_linebreak_hyphenation_is_source_presentation_only() -> None:
             },
         ),
     )
-    assert rows[0].cause is SvDifferenceCause.SV_SOURCE_OCR_OR_TRANSCRIPTION
+    assert rows[0].cause is SvDifferenceCause.SV_SEGMENTATION_ONLY
     assert rows[0].cnf_edit_mass == 0
 
 
@@ -373,7 +373,7 @@ def test_mixed_source_witnesses_follow_event_family() -> None:
     )
 
     assert structural[0].cause is SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
-    assert wording[0].cause is SvDifferenceCause.SV_SOURCE_OCR_OR_TRANSCRIPTION
+    assert wording[0].cause is SvDifferenceCause.UNCLASSIFIED
 
 
 def test_unresolved_scope_pathology_classifies_target_gap() -> None:

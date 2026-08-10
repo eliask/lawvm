@@ -377,7 +377,16 @@ def _cause_from_source_pathology(
         if not has_eid_divergence:
             return None
     if has_eid_divergence:
-        return SvDifferenceCause.SV_SOURCE_OCR_OR_TRANSCRIPTION
+        # ``LABEL_EID_DIVERGENCE`` proves an identity/presentation mismatch in
+        # the source projection.  It does not prove that a wording difference
+        # is OCR or transcription damage; that requires an exact correction
+        # witness on the source/corrigendum lane.  Keep structural events typed
+        # while leaving wording events unresolved rather than overclaiming.
+        if event_kind.startswith("unit_missing"):
+            return SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
+        if event_kind in {"canonical_label_changed", "visible_label_changed"}:
+            return SvDifferenceCause.SV_ADDRESS_PRESENTATION
+        return None
     if has_shape:
         return SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
     if any("UNRESOLVED_DESCENDANT_SCOPE_CUE" in code for code in upper_codes):
@@ -465,7 +474,12 @@ def _classify_event(
             return SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
     if kind in {"heading_text_changed", "intro_text_changed", "wording_text_changed"}:
         if account.ctsf_equal:
-            return SvDifferenceCause.SV_SOURCE_OCR_OR_TRANSCRIPTION
+            # Shared CTSF equality is a constructive comparison fact: after
+            # grammar normalization the two text witnesses are equal.  It is
+            # not a keeper/corrigendum lineage witness and therefore cannot be
+            # called OCR.  Preserve it as a comparison-only segmentation/text
+            # presentation residual.
+            return SvDifferenceCause.SV_SEGMENTATION_ONLY
         diagnosis = event.oracle_diagnosis.casefold()
         if "replay_gap" in diagnosis:
             return SvDifferenceCause.FI_SHARED_CORE_GAP

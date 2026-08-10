@@ -226,7 +226,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         }
 
     base_chapter_expiries = _base_chapter_expiries_from_base(
-        plan.ctx.base_xml_bytes,
+        plan.ctx.operative_body_xml_bytes,
         request.replay_print,
     )
     request.signals.temporal_events.extend(

@@ -47,6 +47,7 @@ _VERSION_SELECTION_RAILS = frozenset(
 _QUERY_TYPES = frozenset({"governing", "in_force"})
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _BASE_SENTINEL_DATE = "0000-00-00"
+VERSION_SELECTION_COVERAGE_RULE_ID = "core.version_selection_coverage.carrier_shape_v1"
 _MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_ATTR = (
     "lawvm_materialize_as_absent_under_detached_horizon"
 )
@@ -80,6 +81,24 @@ def _validate_selection_query(
     _validate_query_type(query_type)
 
 
+def _validate_coverage_query(*, as_of: str, query_type: str) -> None:
+    try:
+        _validate_selection_query(as_of=as_of, query_type=query_type)
+    except ValueError as exc:
+        raise ValueError(
+            f"{VERSION_SELECTION_COVERAGE_RULE_ID}: invalid selection query: {exc}"
+        ) from exc
+
+
+def _validate_coverage_date(value: str, *, field: str) -> None:
+    if not value:
+        return
+    try:
+        _validate_query_date(value, field=field)
+    except ValueError as exc:
+        raise ValueError(f"{VERSION_SELECTION_COVERAGE_RULE_ID}: {exc}") from exc
+
+
 @dataclass(frozen=True, slots=True)
 class VersionSelectionCoverage:
     """Positive certificate explaining one version-selection decision."""
@@ -101,6 +120,7 @@ class VersionSelectionCoverage:
             raise ValueError("VersionSelectionCoverage.as_of must be a non-empty string")
         if not isinstance(self.query_type, str) or not self.query_type:
             raise ValueError("VersionSelectionCoverage.query_type must be a non-empty string")
+        _validate_coverage_query(as_of=self.as_of, query_type=self.query_type)
         if self.territory is not None and not isinstance(self.territory, str):
             raise TypeError("VersionSelectionCoverage.territory must be a string or None")
         if self.selected_rail not in _VERSION_SELECTION_RAILS:
@@ -116,6 +136,8 @@ class VersionSelectionCoverage:
             raise TypeError("VersionSelectionCoverage.selected_effective must be a string")
         if not isinstance(self.selected_enacted, str):
             raise TypeError("VersionSelectionCoverage.selected_enacted must be a string")
+        _validate_coverage_date(self.selected_effective, field="selected_effective")
+        _validate_coverage_date(self.selected_enacted, field="selected_enacted")
         if isinstance(self.required_dimensions, str):
             raise TypeError(
                 "VersionSelectionCoverage.required_dimensions must be an iterable of strings, "
