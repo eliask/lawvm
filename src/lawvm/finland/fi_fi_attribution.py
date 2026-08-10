@@ -81,6 +81,7 @@ FI_PARAMETER_SOURCE_JOIN_RULE_ID = "fi.fi.parameter_source_join.v1"
 FI_FIRST_DIVERGENT_TRANSITION_RULE_ID = "fi.fi.first_divergent_transition.v1"
 FI_IDEMPOTENT_REPEAT_RULE_ID = "fi.fi.idempotent_repeat.v1"
 FI_TEXT_PATCH_MATCH_RULE_ID = "fi.fi.text_patch_match.v1"
+FI_SOURCE_TEXT_QUALITY_RULE_ID = "fi.fi.source_text_quality_candidate.v1"
 # ``WriteReceipt`` permits the explicit root path ``()`` when an immutable
 # tree replacement is the only observable footprint (for example a relabel
 # whose sibling identity keys are ambiguous).  It is still a typed footprint,
@@ -104,6 +105,25 @@ _MODALITY_SALIENCE_RE = compile_classifier_regex(
     r"\b(?:saa|on oikeus|tulee|on velvollinen|voidaan|on noudatettava)\b",
     flags=re.IGNORECASE,
     classifier_id="fi.fi.salience.modality_prefilter",
+)
+_SOURCE_TEXT_TOKEN_RE = compile_classifier_regex(
+    r"\b[^\W\d_][\w]*\b",
+    classifier_id="fi.fi.source_text_quality.token_prefilter",
+)
+_SOURCE_TEXT_PROTECTED_TOKENS = frozenset(
+    {
+        "ainoastaan",
+        "eikä",
+        "ei",
+        "ilman",
+        "kielletty",
+        "kielletään",
+        "on",
+        "saa",
+        "tulee",
+        "vain",
+        "voidaan",
+    }
 )
 
 
@@ -135,6 +155,7 @@ class FiFiEvidenceReason(StrEnum):
     SOURCE_FURNITURE_CANDIDATE = "source_furniture_candidate"
     TABLE_PROJECTION_CANDIDATE = "table_projection_candidate"
     EVENT_CTSF_EQUAL = "event_ctsf_equal"
+    SOURCE_TEXT_QUALITY_CANDIDATE = "source_text_quality_candidate"
     TEMPORAL_CHECKPOINT_NONCOMMENSURATE = "temporal_checkpoint_noncommensurate"
     ALIGNMENT_ORDINAL_UNPROVED = "alignment_ordinal_unproved"
     STRUCTURAL_OCCUPANCY_UNJOINED = "structural_occupancy_unjoined"
@@ -1004,6 +1025,76 @@ class FiFiEventCTSFEqualityWitness:
 
 
 @dataclass(frozen=True, slots=True)
+class FiFiSourceTextQualityWitness:
+    """Conservative source-quality candidate for one long one-edit wording span.
+
+    A single alphabetic substitution in a long, digit-preserving span is useful
+    triage evidence for OCR/transcription/keeper review, but it is not proof that
+    either side is authoritative.  The witness therefore carries digests and the
+    changed token, keeps the source-unit/correction joins explicitly open, and
+    never changes a comparison cause or supplies a replay operation.
+    """
+
+    rule_id: str
+    semantic_path: tuple[str, ...]
+    event_kind: str
+    candidate_kind: Literal["single_alphabetic_substitution"]
+    left_text_digest: str
+    right_text_digest: str
+    changed_left_token: str
+    changed_right_token: str
+    source_manifestation_id: str = ""
+    missing_proofs: tuple[str, ...] = (
+        "source_unit_join",
+        "keeper_or_corrigendum_witness",
+    )
+    safe_default: str = "preserve_residual_without_replay_mutation"
+
+    def __post_init__(self) -> None:
+        if self.rule_id != FI_SOURCE_TEXT_QUALITY_RULE_ID:
+            raise ValueError("unexpected FI source-text-quality witness rule")
+        if not self.semantic_path or any(
+            type(part) is not str or not part.strip() for part in self.semantic_path
+        ):
+            raise ValueError("source-text-quality witness requires a semantic path")
+        if not self.event_kind.strip():
+            raise ValueError("source-text-quality witness requires an event kind")
+        if self.candidate_kind != "single_alphabetic_substitution":
+            raise ValueError("unsupported FI source-text-quality candidate kind")
+        for field_name in (
+            "left_text_digest",
+            "right_text_digest",
+            "changed_left_token",
+            "changed_right_token",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"source-text-quality {field_name} is required")
+        if self.source_manifestation_id and not self.source_manifestation_id.strip():
+            raise ValueError("source-text-quality manifestation id cannot be whitespace")
+        if not self.missing_proofs or any(
+            type(item) is not str or not item.strip() for item in self.missing_proofs
+        ):
+            raise ValueError("source-text-quality witness must preserve missing proofs")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rule_id": self.rule_id,
+            "semantic_path": list(self.semantic_path),
+            "event_kind": self.event_kind,
+            "candidate_kind": self.candidate_kind,
+            "left_text_digest": self.left_text_digest,
+            "right_text_digest": self.right_text_digest,
+            "changed_left_token": self.changed_left_token,
+            "changed_right_token": self.changed_right_token,
+            "source_manifestation_id": self.source_manifestation_id,
+            "missing_proofs": list(self.missing_proofs),
+            "safe_default": self.safe_default,
+            "replay_authorized": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class FiFiTableProjectionWitness:
     """Comparison-only witness for one typed table versus a flat list run.
 
@@ -1242,6 +1333,7 @@ class FiFiEventRow:
     evidence_reason: FiFiEvidenceReason = FiFiEvidenceReason.TYPED_EVENT_CAUSE_UNJOINED
     source_furniture_witness: FiFiSourceFurnitureWitness | None = None
     event_ctsf_witness: FiFiEventCTSFEqualityWitness | None = None
+    source_text_quality_witness: FiFiSourceTextQualityWitness | None = None
     table_projection_witness_ids: tuple[str, ...] = ()
     repeal_witness: FiFiRepealWitness | None = None
     idempotent_repeat_proof: FiFiIdempotentRepeatProof | None = None
@@ -1290,6 +1382,15 @@ class FiFiEventRow:
             and not isinstance(self.event_ctsf_witness, FiFiEventCTSFEqualityWitness)
         ):
             raise TypeError("event_ctsf_witness must be FiFiEventCTSFEqualityWitness")
+        if (
+            self.source_text_quality_witness is not None
+            and not isinstance(
+                self.source_text_quality_witness, FiFiSourceTextQualityWitness
+            )
+        ):
+            raise TypeError(
+                "source_text_quality_witness must be FiFiSourceTextQualityWitness"
+            )
         if not all(isinstance(item, str) and item for item in self.table_projection_witness_ids):
             raise TypeError("table_projection_witness_ids must contain non-empty strings")
         for field_name, expected_type in (
@@ -1377,6 +1478,11 @@ class FiFiEventRow:
             "event_ctsf_witness": (
                 self.event_ctsf_witness.to_dict()
                 if self.event_ctsf_witness is not None
+                else None
+            ),
+            "source_text_quality_witness": (
+                self.source_text_quality_witness.to_dict()
+                if self.source_text_quality_witness is not None
                 else None
             ),
             "table_projection_witness_ids": list(self.table_projection_witness_ids),
@@ -3065,6 +3171,78 @@ def _event_ctsf_equality_witness(
     )
 
 
+def _source_text_quality_witness(
+    event: SemanticDiffEvent,
+    *,
+    source_manifestation_id: str = "",
+) -> FiFiSourceTextQualityWitness | None:
+    """Recognize a narrow source-quality candidate without classifying it.
+
+    The candidate is deliberately stricter than a character-distance hint:
+    both spans must be long, preserve their digit sequence, have the same word
+    population/order except for one alphabetic token, and that token must differ
+    by exactly one character.  Legal cue words are excluded because a one-word
+    negation/modality change is legally salient even when its edit mass is tiny.
+    This helper consumes the typed event only; it never scans source bytes or
+    chooses a replay operation.
+    """
+
+    event_kind = _event_value(event, "kind")
+    if event_kind not in {
+        "wording_text_changed",
+        "heading_text_changed",
+        "intro_text_changed",
+        "wrapup_text_changed",
+    }:
+        return None
+    left_text = _event_value(event, "left_text")
+    right_text = _event_value(event, "right_text")
+    if min(len(left_text), len(right_text)) < 80:
+        return None
+    if tuple(character for character in left_text if character.isdigit()) != tuple(
+        character for character in right_text if character.isdigit()
+    ):
+        return None
+    left_tokens = _SOURCE_TEXT_TOKEN_RE.findall(left_text)
+    right_tokens = _SOURCE_TEXT_TOKEN_RE.findall(right_text)
+    if len(left_tokens) != len(right_tokens):
+        return None
+    differing = [
+        (left_token, right_token)
+        for left_token, right_token in zip(left_tokens, right_tokens, strict=True)
+        if left_token != right_token
+    ]
+    if len(differing) != 1:
+        return None
+    left_token, right_token = differing[0]
+    if (
+        len(left_token) < 4
+        or len(left_token) != len(right_token)
+        or left_token.casefold() in _SOURCE_TEXT_PROTECTED_TOKENS
+        or right_token.casefold() in _SOURCE_TEXT_PROTECTED_TOKENS
+    ):
+        return None
+    if (
+        sum(
+            left_char != right_char
+            for left_char, right_char in zip(left_token, right_token, strict=True)
+        )
+        != 1
+    ):
+        return None
+    return FiFiSourceTextQualityWitness(
+        rule_id=FI_SOURCE_TEXT_QUALITY_RULE_ID,
+        semantic_path=_event_path(event),
+        event_kind=event_kind,
+        candidate_kind="single_alphabetic_substitution",
+        left_text_digest="sha256:" + hashlib.sha256(left_text.encode("utf-8")).hexdigest(),
+        right_text_digest="sha256:" + hashlib.sha256(right_text.encode("utf-8")).hexdigest(),
+        changed_left_token=left_token,
+        changed_right_token=right_token,
+        source_manifestation_id=source_manifestation_id,
+    )
+
+
 def _coordinate(
     *,
     mode: str,
@@ -3164,6 +3342,7 @@ def _evidence_reason(
     report: CTSFResidualReport,
     source_furniture_witness: FiFiSourceFurnitureWitness | None = None,
     event_ctsf_witness: FiFiEventCTSFEqualityWitness | None = None,
+    source_text_quality_witness: FiFiSourceTextQualityWitness | None = None,
     table_projection_witnesses: tuple[FiFiTableProjectionWitness, ...] = (),
     commensurability: OracleCommensurability | None = None,
 ) -> FiFiEvidenceReason:
@@ -3177,6 +3356,8 @@ def _evidence_reason(
         return FiFiEvidenceReason.TABLE_PROJECTION_CANDIDATE
     if event_ctsf_witness is not None:
         return FiFiEvidenceReason.EVENT_CTSF_EQUAL
+    if source_text_quality_witness is not None:
+        return FiFiEvidenceReason.SOURCE_TEXT_QUALITY_CANDIDATE
     if comparison.exact_text_relayout:
         return FiFiEvidenceReason.EXACT_TEXT_RELAYOUT
     if comparison.seg_displacement_match:
@@ -3379,6 +3560,14 @@ def attribute_fi_fi_comparisons(
                 table_projection_witnesses=event_table_witnesses,
                 commensurability=commensurability,
             )
+            source_text_quality_witness = (
+                _source_text_quality_witness(
+                    event,
+                    source_manifestation_id=replay_manifestation_id,
+                )
+                if cause is FiFiCause.SOURCE_FOOTING_GAP and commensurable
+                else None
+            )
             events.append(
                 FiFiEventRow(
                     event_id=fingerprint,
@@ -3416,11 +3605,13 @@ def attribute_fi_fi_comparisons(
                         report=report,
                         source_furniture_witness=source_furniture_witness,
                         event_ctsf_witness=event_ctsf_witness,
+                        source_text_quality_witness=source_text_quality_witness,
                         table_projection_witnesses=event_table_witnesses,
                         commensurability=commensurability,
                     ),
                     source_furniture_witness=source_furniture_witness,
                     event_ctsf_witness=event_ctsf_witness,
+                    source_text_quality_witness=source_text_quality_witness,
                     table_projection_witness_ids=tuple(
                         witness.witness_id for witness in event_table_witnesses
                     ),
@@ -3932,6 +4123,7 @@ __all__ = [
     "FI_REPEAL_TOMBSTONE_RULE_ID",
     "FI_TEXT_PATCH_MATCH_RULE_ID",
     "FI_SOURCE_FOOTING_GAP_RULE_ID",
+    "FI_SOURCE_TEXT_QUALITY_RULE_ID",
     "FI_SOURCE_FURNITURE_RULE_ID",
     "FI_TABLE_PROJECTION_RULE_ID",
     "FI_TABLE_ANCHOR_INTRO_ELISION_RULE_ID",
@@ -3954,6 +4146,7 @@ __all__ = [
     "FiFiTextPatchMatchProof",
     "FiFiShardManifest",
     "FiFiSourceFurnitureWitness",
+    "FiFiSourceTextQualityWitness",
     "FiFiTableProjectionWitness",
     "FiFiTableSelectorProof",
     "FiFiStateCoordinate",
