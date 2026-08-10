@@ -14,7 +14,10 @@ from typing import Any, Iterable, Mapping
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.frozen_values import freeze_mapping
-from lawvm.core.projection_rows import require_typed_sequence
+from lawvm.core.projection_rows import (
+    require_string_key_mapping,
+    require_typed_sequence,
+)
 from lawvm.core.source_witness import SourceWitness
 from lawvm.core.quirks_disposition import QuirksDisposition
 
@@ -30,6 +33,10 @@ _SOURCE_BUNDLE_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "source_lane_admission_as_source_text_correction",
     "source_acquisition_attestation_as_semantic_compilation",
 )
+SOURCE_ACQUISITION_ASSERTION_DETAIL_RULE_ID = "source_acquisition.assertion_detail_mapping"
+SOURCE_ACQUISITION_ATTESTATION_DETAIL_RULE_ID = "source_acquisition.attestation_detail_mapping"
+SOURCE_BUNDLE_ADMISSION_DETAIL_RULE_ID = "source_acquisition.admission_detail_mapping"
+SOURCE_BUNDLE_POLICY_DETAIL_RULE_ID = "source_acquisition.policy_detail_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,9 +61,13 @@ class SourceAcquisitionAssertion:
         object.__setattr__(self, "acquisition_status", _required_string("acquisition_status", self.acquisition_status))
         if self.witness is not None and not isinstance(self.witness, SourceWitness):
             raise ValueError("SourceAcquisitionAssertion.witness must be a SourceWitness")
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("SourceAcquisitionAssertion.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="SourceAcquisitionAssertion",
+            field_name="detail",
+            rule_id=SOURCE_ACQUISITION_ASSERTION_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     def to_dict(self) -> dict[str, Any]:
         payload = {
@@ -93,9 +104,13 @@ class SourceAcquisitionAttestation:
         object.__setattr__(self, "attestation_status", _required_string("attestation_status", self.attestation_status))
         if self.witness is not None and not isinstance(self.witness, SourceWitness):
             raise ValueError("SourceAcquisitionAttestation.witness must be a SourceWitness")
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("SourceAcquisitionAttestation.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="SourceAcquisitionAttestation",
+            field_name="detail",
+            rule_id=SOURCE_ACQUISITION_ATTESTATION_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     def to_dict(self) -> dict[str, Any]:
         payload = {
@@ -136,9 +151,13 @@ class SourceBundleAdmission:
         object.__setattr__(self, "forbidden_shortcuts", _string_tuple(self.forbidden_shortcuts))
         if not self.safe_default:
             raise ValueError("SourceBundleAdmission.safe_default is required")
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("SourceBundleAdmission.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="SourceBundleAdmission",
+            field_name="detail",
+            rule_id=SOURCE_BUNDLE_ADMISSION_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -213,9 +232,13 @@ class SourceBundlePolicy:
             raise ValueError("SourceBundlePolicy.admitted_source_lanes is required")
         if not self.safe_default:
             raise ValueError("SourceBundlePolicy.safe_default is required")
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("SourceBundlePolicy.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="SourceBundlePolicy",
+            field_name="detail",
+            rule_id=SOURCE_BUNDLE_POLICY_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     def evaluate(
         self,

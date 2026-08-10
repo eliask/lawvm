@@ -103,6 +103,7 @@ from lawvm.core.provenance_graph import ArtifactRef
 from lawvm.core.source_acquisition import (
     SourceAcquisitionAssertion,
     SourceAcquisitionAttestation,
+    SourceBundleAdmission,
     SourceBundlePolicy,
     source_bundle_evidence_report,
 )
@@ -1062,6 +1063,47 @@ def test_source_bundle_policy_admission_does_not_authorize_replay() -> None:
         "source_bundle_admission_as_replay_authorization"
         in authorization["forbidden_shortcuts"]
     )
+
+
+def test_source_acquisition_contracts_reject_untyped_detail_keys() -> None:
+    with pytest.raises(TypeError, match=r"source_acquisition\.assertion_detail_mapping"):
+        SourceAcquisitionAssertion(
+            assertion_id="assertion-detail",
+            jurisdiction="fi",
+            artifact_id="2024/1",
+            source_lane="official_xml",
+            assertion_kind="source_artifact_available",
+            acquisition_status="observed",
+            detail=cast(Any, {1: "malformed witness"}),
+        )
+
+    with pytest.raises(TypeError, match=r"source_acquisition\.attestation_detail_mapping"):
+        SourceAcquisitionAttestation(
+            attestation_id="attestation-detail",
+            assertion_id="assertion-detail",
+            attestation_kind="artifact_digest_verified",
+            producer_id="lawvm-test",
+            attestation_status="verified",
+            detail=cast(Any, {1: "malformed witness"}),
+        )
+
+    with pytest.raises(TypeError, match=r"source_acquisition\.admission_detail_mapping"):
+        SourceBundleAdmission(
+            assertion_id="assertion-detail",
+            admitted=False,
+            admission_status="source_lane_blocked",
+            policy_id="fi.source_bundle.v1",
+            source_lane="official_xml",
+            detail=cast(Any, {1: "malformed witness"}),
+        )
+
+    with pytest.raises(TypeError, match=r"source_acquisition\.policy_detail_mapping"):
+        SourceBundlePolicy(
+            policy_id="fi.source_bundle.v1",
+            jurisdiction="fi",
+            admitted_source_lanes=("official_xml",),
+            detail=cast(Any, {1: "malformed witness"}),
+        )
 
 
 def test_source_bundle_policy_blocks_missing_attestations() -> None:
