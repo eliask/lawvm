@@ -383,8 +383,10 @@ RULE_STRIKE_PUNCT_AFTER_QUOTED = "us_amend_strike_punct_after_quoted"
 # replaces it with ``X.`` (or the corresponding punctuation pair).
 RULE_STRIKE_PUNCT_WORD_ANCHOR = "us_amend_strike_punct_word_anchor"
 # An open-ended tail strike combined with an insertion: "striking 'X' and all that
-# follows and inserting 'Y'".  The quoted match text is only the anchor; the
-# materializer must delete from the anchor to the end of the target node.
+# follows and inserting 'Y'".  In the ordinary order the quoted match text is
+# the start of the deletion; the inverted source order ("striking all that
+# follows 'X' and inserting 'Y'") carries X into the replacement because the
+# words "all that follows" exclude the anchor itself.
 RULE_STRIKE_INSERT_TAIL = "us_amend_strike_insert_tail"
 # A BOUNDED tail strike: "striking 'OLD' and all that follows through 'END' and
 # inserting 'NEW'". The first quoted text is the LEFT anchor; the second quoted
@@ -5236,6 +5238,60 @@ _TAIL_STRIKE_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.tail_strike_re",
 )
+# Inverted drafting order: ``striking all that follows "OLD" and inserting
+# "NEW"``.  This is the same open-ended tail operation as ``_TAIL_STRIKE_RE``;
+# only the source-language order of the tail marker and its anchor changes.
+# Keep the classifier narrow and let the typed operand parser below prove that
+# the captures are exactly the extracted <quotedText> operands before replay
+# authority is emitted.  Source witness: PL 112-10 §2255 (42 U.S.C. 11319).
+_INVERTED_TAIL_STRIKE_RE = compile_classifier_regex(
+    r"striking\s+all\s+that\s+follows\s+[\"“”']"
+    r"(?P<old>[^\"“”']{0,500})[\"“”']\s+"
+    r"and\s+inserting\s+[\"“”']"
+    r"(?P<new>[^\"“”']{0,500})[\"“”']",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.inverted_tail_strike_re",
+)
+# Pure inverted tail strike: ``striking all that follows "OLD"``.  It shares
+# the open-ended-tail residual with the ordinary-order pure form and must be
+# fenced off before the generic quoted-anchor DELETE path.
+_INVERTED_TAIL_STRIKE_ANCHOR_RE = compile_classifier_regex(
+    r"striking\s+all\s+that\s+follows\s+[\"“”']"
+    r"(?P<old>[^\"“”']{0,500})[\"“”']",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.inverted_tail_strike_anchor_re",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _InvertedTailStrikeInsert:
+    """Typed operands for the inverted open-ended tail strike-insert form."""
+
+    old: str
+    new: str
+
+
+def _parse_inverted_tail_strike_insert(
+    match: re.Match[str] | None,
+    quoted: list[str],
+) -> _InvertedTailStrikeInsert | None:
+    """Admit inverted tail operands only after source extraction proves them.
+
+    The regex is a surface prefilter.  The extracted <quotedText> sequence is
+    the semantic owner, so both captured operands must match it exactly; a
+    mismatch remains on the caller's typed residual path instead of allowing
+    raw prose to smuggle a selector or replacement into replay.
+    """
+    if match is None or len(quoted) != 2:
+        return None
+    captured = tuple(
+        _collapse_inner_ws(match.group(name) or "") for name in ("old", "new")
+    )
+    if captured != tuple(quoted):
+        return None
+    return _InvertedTailStrikeInsert(old=captured[0], new=captured[1])
+
+
 # Bounded tail strike: deletes from anchor through a second anchor.
 #
 # Routed through ``compile_classifier_regex`` (Wave 5 migration, regex review M4)
@@ -8267,6 +8323,9 @@ def _lower_instruction(
     # full ladder path (they genuinely need the located node). This trades nothing:
     # the precise quoted string is the strike's real, unambiguous anchor.
     _text_strike_target = _section_scoped(address) if _has_roman_ambiguous_subsection_head(address) else None
+    inverted_tail_match = _INVERTED_TAIL_STRIKE_RE.search(raw_text)
+    inverted_tail_anchor_match = _INVERTED_TAIL_STRIKE_ANCHOR_RE.search(raw_text)
+    inverted_tail = _parse_inverted_tail_strike_insert(inverted_tail_match, quoted)
 
     if _HEADING_INSERT_RE.search(raw_text) is not None:
         # ``the heading of such section is amended by inserting ...`` edits the
@@ -8704,7 +8763,10 @@ def _lower_instruction(
                     "sub-unit(s) ('striking <unit> and inserting the following … <unit>') "
                     "but carries no plain-text payload block; held out as a residual",
                 )
-        elif _TAIL_STRIKE_RE.search(raw_text) is not None:
+        elif (
+            _TAIL_STRIKE_RE.search(raw_text) is not None
+            or inverted_tail_match is not None
+        ):
             # "striking 'X' and all that follows ... [through 'Y'] and inserting 'Z'":
             # the quoted anchor is only the start of the deletion; the materializer
             # must remove from the anchor EITHER to the end of the target node
@@ -8822,6 +8884,35 @@ def _lower_instruction(
                         ),
                     )
                     witness_rule_id = RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD
+                elif through_match is None and inverted_tail is not None:
+                    old, new = inverted_tail.old, inverted_tail.new
+                    op = _make_op(
+                        StructuralAction.TEXT_PATCH,
+                        rule_id=RULE_STRIKE_INSERT_TAIL,
+                        text_patch=TextPatchSpec(
+                            kind=TextPatchKindEnum.REPLACE,
+                            selector=_text_selector(old),
+                            # In the inverted source order, ``all that
+                            # follows OLD`` excludes OLD itself.  The tail
+                            # materializer consumes the selector through the
+                            # node end, so carry OLD into the typed replacement
+                            # to preserve the source-owned anchor.
+                            replacement=_join_insert_after(old, new),
+                        ),
+                        target=_text_strike_target,
+                        extra_provenance_tags=_selector_provenance(
+                            (RULE_STRIKE_INSERT_TAIL,)
+                        ),
+                    )
+                    witness_rule_id = RULE_STRIKE_INSERT_TAIL
+                elif through_match is None and inverted_tail_match is not None:
+                    finding = _finding(
+                        TAIL_STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID,
+                        "inverted open-ended tail strike-insert matched the surface "
+                        "grammar but its captures did not match the extracted "
+                        "<quotedText> operands; held out rather than applying a "
+                        "generic phrase swap",
+                    )
                 elif through_match is None and len(quoted) >= 2:
                     old, new = quoted[0], quoted[1]
                     op = _make_op(
@@ -9411,7 +9502,10 @@ def _lower_instruction(
                 ),
             )
             witness_rule_id = RULE_STRIKE_INSERT_THROUGH_TAIL
-        elif _TAIL_STRIKE_RE.search(raw_text):
+        elif (
+            _TAIL_STRIKE_RE.search(raw_text)
+            or inverted_tail_anchor_match is not None
+        ):
             finding = _finding(
                 TAIL_STRIKE_FINDING_RULE_ID,
                 "open-ended tail strike ('... and all that follows') not section-representable",

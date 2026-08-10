@@ -10386,6 +10386,68 @@ def test_tail_strike_emits_typed_not_section_representable_finding():
     assert instr.finding.rule_id == TAIL_STRIKE_FINDING_RULE_ID
 
 
+def test_inverted_tail_strike_insert_lowers_and_replays_to_node_end():
+    # PL 112-10 §2255 (42 U.S.C. 11319) uses the inverse drafting order:
+    # ``striking all that follows "on" and inserting "October 1, 2015"``.
+    # The source-owned operands must still lower to the open-ended tail rule;
+    # replacing only ``on`` would retain the stale date after the amendment.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t42/s11319">Section 11319 of title 42, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> all that follows '
+        '“<quotedText>on</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>October 1, 2015.</quotedText>”.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42")
+    )
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_TAIL
+    patch = _patch(instr)
+    assert patch.selector.match_text == "on"
+    assert patch.replacement == "on October 1, 2015."
+    assert RULE_STRIKE_INSERT_TAIL in instr.operation.provenance_tags
+
+    section = synthetic_usc_section(
+        title=42,
+        section="11319",
+        text="The requirements shall terminate on October 1, 2010.",
+    )
+    outcome = _materialize_one(
+        instr.operation,
+        section.statutory_text,
+        before_section=section,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert materialized == "The requirements shall terminate on October 1, 2015."
+
+
+def test_inverted_pure_tail_strike_stays_typed_residual():
+    # The inverse order also occurs without an insertion.  It is still an
+    # open-ended tail deletion, not a generic delete of the quoted anchor.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t42/s11319">Section 11319 of title 42, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> all that follows '
+        '“<quotedText>on</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(
+        _synthetic_plaw(body), proof_title="42"
+    ).instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == TAIL_STRIKE_FINDING_RULE_ID
+
+
 def test_through_tail_strike_lowers_to_bounded_text_repeal():
     # "striking 'OLD' and all that follows through 'END'" — the bounded through-
     # tail strike deletes [OLD..END] inclusive (right-side text after END

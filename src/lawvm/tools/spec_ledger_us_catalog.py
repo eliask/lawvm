@@ -139,7 +139,9 @@ _US_RULE_SPECS: Dict[str, str] = {
     "us_amend_strike_insert_tail": (
         "An open-ended 'striking <anchor> and all that follows and inserting <text>' "
         "instruction deletes from the anchor through the end of the target node and "
-        "inserts the supplied replacement text."
+        "inserts the supplied replacement text.  The inverted wording "
+        "'striking all that follows <anchor> and inserting <text>' preserves the "
+        "source-owned anchor and replaces only its tail."
     ),
     "us_amend_strike_insert_through_tail": (
         "A bounded 'striking <anchor> and all that follows through <end> [and inserting "

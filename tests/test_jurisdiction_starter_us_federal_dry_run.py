@@ -3660,6 +3660,69 @@ def _usc_editions_present(years: tuple[int, ...], title: int) -> bool:
 
 
 @pytest.mark.skipif(
+    not _usc_editions_present((2010, 2012), 42),
+    reason="canonical USC 2010/2012 Title 42 editions not present in the archive",
+)
+def test_real_title42_11319_inverted_tail_strike_insert_replays() -> None:
+    """PL 112-10 §2255 must cut the stale tail after ``on``.
+
+    The instruction's inverted order (``striking all that follows "on" and
+    inserting ...``) previously fell through to an ordinary phrase swap,
+    leaving the old date in the materialized section.  This archive-backed
+    production-path assertion pins the source instruction and the final
+    section row, not just the synthetic parser witness.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=42, before_year=2010, after_year=2012
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=42,
+            before_year=2010,
+            after_year=2012,
+            plaw_locators=locators,
+        )
+        pl11210 = read_plaw(archive, 112, 10)
+    finally:
+        archive.close()
+
+    assert pl11210 is not None
+    lowered = lower_plaw_amendatory(
+        pl11210,
+        statute_id="PL 112-10",
+        enacted="2011-03-02",
+        proof_title="42",
+    )
+    instruction = next(
+        item
+        for item in lowered.instructions
+        if item.instruction_id == "PL 112-10#instr69"
+    )
+    assert instruction.operation is not None
+    assert instruction.witness_rule_id == RULE_STRIKE_INSERT_TAIL
+    assert instruction.operation.text_patch is not None
+    assert instruction.operation.text_patch.selector.match_text == "on"
+    assert instruction.operation.text_patch.replacement == "on October 1, 2013."
+
+    row = next(item for item in report.rows if item.section_key == "42:11319")
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_LAWVM_WRONG
+    assert row.materialized_text == (
+        "The Council shall cease to exist, and the requirements of this subchapter "
+        "shall terminate, on October 1, 2013."
+    )
+    assert "October 1, 2010" not in row.materialized_text
+    assert "October 1, 2015" in row.oracle_text
+
+
+@pytest.mark.skipif(
     not _usc_editions_present((2016, 2018), 11),
     reason="canonical USC 2016/2018 Title 11 editions not present in the archive",
 )

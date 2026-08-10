@@ -1495,6 +1495,28 @@ class TestAdversarialTimingUSAmendatoryFamily:
             f"regressed back to .*?"
         )
 
+    def test_inverted_tail_strike_recognizers_adversarial_are_fast(self) -> None:
+        from lawvm.us_federal.amendatory import (
+            _INVERTED_TAIL_STRIKE_ANCHOR_RE,
+            _INVERTED_TAIL_STRIKE_RE,
+        )
+
+        # Worst case for both inverted-order classifiers: the opening quote is
+        # followed by a long unterminated operand, so neither the close quote nor
+        # the ``and inserting`` suffix can be proven. Each bounded capture must
+        # reject in a tight, source-independent time budget.
+        text = 'striking all that follows "' + "x" * 5000
+        t0 = time.perf_counter()
+        matches = list(_INVERTED_TAIL_STRIKE_RE.finditer(text))
+        matches += list(_INVERTED_TAIL_STRIKE_ANCHOR_RE.finditer(text))
+        elapsed_ms = (time.perf_counter() - t0) * 1000
+        assert matches == []
+        assert elapsed_ms < _CEILING_MS, (
+            f"US inverted tail-strike classifiers adversarial: {elapsed_ms:.1f} ms "
+            f"(ceiling {_CEILING_MS} ms); bounded inverted operands may have "
+            f"regressed back to .*?"
+        )
+
     def test_title_only_prose_re_adversarial_is_fast(self) -> None:
         from lawvm.us_federal.amendatory import _TITLE_ONLY_PROSE_RE
 
