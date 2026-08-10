@@ -135,17 +135,22 @@ def require_string_sequence(
     *,
     owner: str,
     field_name: str,
+    allow_none: bool = True,
 ) -> tuple[str, ...]:
     """Return a validated string sequence from a projection/transport field.
 
     ``None`` is the explicit absent-value representation used by optional
-    projection fields.  Once a field is present, its container and every row
-    must retain their typed shape; stringification would turn malformed evidence
-    into a plausible-looking tag and silently erase the failure.
+    projection fields.  Set ``allow_none=False`` for native typed carriers
+    whose declared tuple field has no ``None`` representation. Once a field is
+    present, its container and every row must retain their typed shape;
+    stringification would turn malformed evidence into a plausible-looking tag
+    and silently erase the failure.
     """
 
     subject = f"{owner}.{field_name}"
     if value is None:
+        if not allow_none:
+            raise TypeError(f"{subject} must be a list/tuple of strings")
         return ()
     if isinstance(value, str) or not isinstance(value, (list, tuple)):
         raise TypeError(f"{subject} must be a list/tuple of strings")

@@ -4399,6 +4399,38 @@ def test_evidence_contracts_freeze_detail_lanes() -> None:
     assert finding_row.evidence["path"] == ("a", "b")
 
 
+def test_evidence_contracts_reject_untyped_sequence_values() -> None:
+    with pytest.raises(TypeError, match=r"EvidenceSummary\.tiers\[0\] must be a string"):
+        EvidenceSummary(
+            jurisdiction="fi",
+            base_id="1991/1707",
+            tiers=cast(Any, [42]),
+        )
+    with pytest.raises(TypeError, match="EvidenceSummary.claim_kinds must be a list/tuple of strings"):
+        EvidenceSummary(
+            jurisdiction="fi",
+            base_id="1991/1707",
+            claim_kinds=cast(Any, "oracle_ready"),
+        )
+    with pytest.raises(TypeError, match=r"CorpusOperationEvidenceRow\.finding_ids\[0\] must be a string"):
+        CorpusOperationEvidenceRow(
+            row_id="row-1",
+            frontend_id="starter",
+            source_artifact_id="act.xml",
+            finding_ids=cast(Any, [42]),
+        )
+    with pytest.raises(TypeError, match="CorpusFindingEvidenceRow.related_row_ids must be a list/tuple of strings"):
+        CorpusFindingEvidenceRow(
+            finding_id="row-1:finding",
+            frontend_id="starter",
+            family="unsupported",
+            rule_id="starter.rule",
+            phase="parse",
+            message="recorded",
+            related_row_ids=cast(Any, "row-1"),
+        )
+
+
 def test_corpus_operation_evidence_validation_rejects_unexplained_non_claim() -> None:
     issues = validate_corpus_operation_evidence_row({
         "row_id": "row-1",

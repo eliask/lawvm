@@ -19,6 +19,7 @@ from typing import Any, Mapping
 
 from lawvm.core.diagnostic_records import validate_blocking_disposition
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import require_string_sequence
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 
@@ -58,7 +59,16 @@ class EvidenceSummary:
             ("trigger_sources", self.trigger_sources),
             ("artifact_families", self.artifact_families),
         ):
-            object.__setattr__(self, field_name, tuple(str(value) for value in values))
+            object.__setattr__(
+                self,
+                field_name,
+                require_string_sequence(
+                    values,
+                    owner="EvidenceSummary",
+                    field_name=field_name,
+                    allow_none=False,
+                ),
+            )
         if not isinstance(self.detail, Mapping):
             raise ValueError("EvidenceSummary.detail must be a mapping")
         object.__setattr__(self, "detail", freeze_mapping(self.detail))
@@ -110,7 +120,16 @@ class CorpusOperationEvidenceRow:
             raise ValueError("CorpusOperationEvidenceRow.evidence_status must be a CorpusRowStatus")
         if not isinstance(self.detail, Mapping):
             raise ValueError("CorpusOperationEvidenceRow.detail must be a mapping")
-        object.__setattr__(self, "finding_ids", tuple(str(value) for value in self.finding_ids))
+        object.__setattr__(
+            self,
+            "finding_ids",
+            require_string_sequence(
+                self.finding_ids,
+                owner="CorpusOperationEvidenceRow",
+                field_name="finding_ids",
+                allow_none=False,
+            ),
+        )
         object.__setattr__(self, "detail", freeze_mapping(self.detail))
         _raise_if_issues(
             validate_corpus_operation_evidence_row(self.to_dict()),
@@ -148,7 +167,12 @@ class CorpusFindingEvidenceRow:
         object.__setattr__(
             self,
             "related_row_ids",
-            tuple(str(value) for value in self.related_row_ids),
+            require_string_sequence(
+                self.related_row_ids,
+                owner="CorpusFindingEvidenceRow",
+                field_name="related_row_ids",
+                allow_none=False,
+            ),
         )
         object.__setattr__(self, "evidence", freeze_mapping(self.evidence))
         _raise_if_issues(
