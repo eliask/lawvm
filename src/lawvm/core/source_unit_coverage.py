@@ -11,6 +11,7 @@ from lawvm.core.projection_rows import (
     require_mapping_string,
     require_string_key_mapping,
     require_string_sequence,
+    require_string_tuple,
     require_typed_rows,
 )
 
@@ -44,6 +45,7 @@ _SOURCE_UNIT_COVERAGE_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "lineage_witness_as_source_unit_exhaustiveness_proof",
 )
 SOURCE_UNIT_DETAIL_RULE_ID = "source_unit_coverage.typed_detail_mapping"
+SOURCE_UNIT_STRING_TUPLE_RULE_ID = "source_unit_coverage.string_tuple"
 
 
 @dataclass(frozen=True, slots=True)
@@ -316,11 +318,11 @@ def _optional_string(field_name: str, value: Any) -> str:
 
 
 def _string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
-    if isinstance(value, str) or not isinstance(value, tuple):
-        raise TypeError(f"SourceUnitCoverage.{field_name} must be a tuple of strings")
-    if not all(isinstance(item, str) for item in value):
-        raise TypeError(f"SourceUnitCoverage.{field_name} must contain strings")
-    return value
+    return require_string_tuple(
+        value,
+        subject=f"SourceUnitCoverage.{field_name}",
+        rule_id=SOURCE_UNIT_STRING_TUPLE_RULE_ID,
+    )
 
 
 def _counts(values: tuple[str, ...] | Any) -> dict[str, int]:

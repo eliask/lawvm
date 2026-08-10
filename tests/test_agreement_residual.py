@@ -60,6 +60,11 @@ def test_agreement_residual_rejects_untyped_direct_metadata() -> None:
         replace(residual, detail=cast(Any, {1: "malformed witness"}))
 
 
+def test_agreement_residual_rejects_blank_native_sequence_entries() -> None:
+    with pytest.raises(ValueError, match=r"agreement_residual\.string_tuple"):
+        replace(_residual(), missing_proofs=("  ",))
+
+
 def test_agreement_surface_rejects_untyped_direct_metadata() -> None:
     surface = _surface()
 

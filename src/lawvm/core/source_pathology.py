@@ -13,6 +13,7 @@ from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import (
     require_mapping_string,
     require_string_key_mapping,
+    require_string_tuple,
     require_typed_rows,
 )
 
@@ -24,6 +25,7 @@ _SOURCE_PATHOLOGY_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "source_pathology_as_target_widening",
 )
 SOURCE_PATHOLOGY_DETAIL_RULE_ID = "source_pathology.typed_detail_mapping"
+SOURCE_PATHOLOGY_STRING_SEQUENCE_RULE_ID = "source_pathology.string_sequence"
 
 
 @dataclass(frozen=True, slots=True)
@@ -351,13 +353,11 @@ def _optional_string(field_name: str, value: Any) -> str:
 
 
 def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
-    if isinstance(values, str) or not isinstance(values, tuple):
-        raise TypeError(f"{field_name} must be a tuple of strings")
-    if not all(isinstance(item, str) for item in values):
-        raise TypeError(f"{field_name} must contain strings")
-    if not all(values):
-        raise ValueError(f"{field_name} must contain non-empty strings")
-    return values
+    return require_string_tuple(
+        values,
+        subject=field_name,
+        rule_id=SOURCE_PATHOLOGY_STRING_SEQUENCE_RULE_ID,
+    )
 
 
 def _counts(values: Any) -> dict[str, int]:

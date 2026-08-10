@@ -54,6 +54,11 @@ def test_source_unit_coverage_rejects_untyped_sequences() -> None:
         _coverage(required_proofs=cast(Any, (1,)))
 
 
+def test_source_unit_coverage_rejects_blank_native_sequence_entries() -> None:
+    with pytest.raises(ValueError, match=r"source_unit_coverage\.string_tuple"):
+        _coverage(refs=("  ",))
+
+
 def test_source_unit_coverage_rejects_non_string_detail_keys() -> None:
     coverage = _coverage()
 
