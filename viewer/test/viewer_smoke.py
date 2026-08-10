@@ -172,6 +172,18 @@ with sync_playwright() as p:
           page.locator("#statute-select").input_value().endswith("~sv"))
     page.click("#expression-toggle button[data-lang='fi']")
     page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    expression_mode = page.locator(".mode-btn[data-mode='expression-compare']")
+    if expression_mode.count():
+        expression_mode.click()
+        page.wait_for_selector(".expression-compare-wrap", timeout=30000)
+        check("FI/SV comparison opens two synchronized panes",
+              page.locator(".expression-pane").count() == 2
+              and page.locator(".expression-compare-item").count() > 0)
+        check("FI/SV comparison labels text as an observation",
+              "text observation" in page.locator(".expression-compare-note").inner_text().lower()
+              or "tekstihavainto" in page.locator(".expression-compare-note").inner_text().lower())
+        page.click(".mode-btn[data-mode='law']")
+        page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
 
     # The optional family lane is projection-only. Drive its production
     # normalizer and renderers with a synthetic witnessed boundary: accepted

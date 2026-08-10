@@ -427,6 +427,46 @@ select {
 .family-diff-before { background: #fff0d9; color: #654b1d; }
 .family-diff-after { background: #e4eff9; color: #274c6b; }
 
+/* FI/SV expression comparison.  The two scroll containers are intentionally
+   independent so a reader can inspect either text at its own pace; the
+   viewer then aligns the same address anchor in the other pane on scroll.
+   Colours describe text observations only, never legal insert/delete state. */
+.expression-compare-wrap { padding: 0.9rem 1rem; }
+.expression-compare-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap; }
+.expression-compare-head h2 { margin: 0; font-size: 1.05rem; }
+.expression-compare-head p { margin: 0.15rem 0 0; color: var(--muted); font-size: 0.76rem; }
+.expression-compare-note, .expression-compare-footnote { margin: 0.55rem 0; color: var(--muted); font-size: 0.76rem; max-width: 92ch; }
+.expression-compare-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; align-items: stretch; }
+.expression-pane { min-width: 0; max-height: min(72vh, 54rem); overflow: auto; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: 7px; background: #fff; scroll-padding-top: 2.4rem; }
+.expression-pane:focus { outline: 2px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 1px; }
+.expression-pane-head { position: sticky; top: 0; z-index: 2; display: grid; grid-template-columns: auto auto; gap: 0.05rem 0.55rem; align-items: baseline; padding: 0.48rem 0.6rem; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--card-bg) 94%, var(--accent)); }
+.expression-pane-head strong { font-size: 0.78rem; }
+.expression-pane-head span { font: 0.68rem var(--mono); color: var(--accent); }
+.expression-pane-head small { grid-column: 1 / -1; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.expression-pane-rows { padding: 0 0.55rem 0.65rem; }
+.expression-compare-item { padding: 0.48rem 0.1rem 0.58rem; border-bottom: 1px solid #ecece5; scroll-margin-top: 2.4rem; cursor: default; }
+.expression-compare-item:last-child { border-bottom: 0; }
+.expression-compare-item:hover { background: #fafcfE; }
+.expression-item-head { display: flex; align-items: baseline; gap: 0.4rem; flex-wrap: wrap; margin-bottom: 0.24rem; }
+.expression-item-head code { color: var(--accent); font: 700 0.67rem var(--mono); }
+.expression-item-head span { color: var(--muted); font-size: 0.68rem; }
+.expression-item-head strong { font-size: 0.74rem; font-weight: 650; }
+.expression-item-text { font: 0.88rem/1.58 var(--font-text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.expression-item-only { background: #fffaf0; }
+.expression-item-absent { opacity: 0.55; }
+.expression-empty-text, .expression-absent { color: var(--muted); font: italic 0.78rem var(--font); }
+.expression-diff-before, .expression-diff-after { border-radius: 2px; padding: 0 1px; }
+.expression-diff-before { background: #fff0d9; color: #654b1d; }
+.expression-diff-after { background: #e4eff9; color: #274c6b; }
+.expression-pair-verify { padding: 0.18rem 0.42rem; border: 1px solid var(--border); border-radius: 999px; font: 700 0.65rem/1.35 var(--mono); white-space: nowrap; }
+.expression-pair-verify-ok { background: var(--ins-bg); border-color: #bfe6cd; color: var(--green); }
+.expression-pair-verify-fail { background: var(--del-bg); border-color: #f0c5bf; color: var(--red); }
+.expression-pair-verify-pending { background: #f4f4ef; color: var(--muted); }
+@media (max-width: 760px) {
+  .expression-compare-grid { grid-template-columns: 1fr; }
+  .expression-pane { max-height: 48vh; }
+}
+
 /* Verification badge */
 .verify-badge { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.78rem; font-weight: 600; padding: 0.28rem 0.6rem; border-radius: 6px; }
 .verify-ok { background: var(--ins-bg); color: var(--green); border: 1px solid #bfe6cd; }

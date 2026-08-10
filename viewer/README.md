@@ -407,6 +407,13 @@ entries; the requested/export/reuse accounting therefore stays disjoint.
 When both FI and SV entries are present for a work (or for the same family
 segment), the **Source text** control beside the separate interface-language
 control switches expressions without treating them as one legal identity.
+The **FI/SV comparison** mode is the complementary inspection view: it keeps
+the selected expression's verified legal state on the left, folds the paired
+export independently on the nearest available local checkpoint, and renders
+the two texts in synchronized scroll panes. Address anchors are used when
+available and ordinal position is only a visual fallback; neutral word
+highlighting is a text observation, never a cross-language mutation or
+provision-identity claim. The paired checkpoint hash is checked separately.
 The checked-in sample has one fully witnessed FI successor-chain container
 (`592/1991 → 859/2018`). Its independently exported SV segment DBs remain
 available for expression switching, but are not forced into that container:
