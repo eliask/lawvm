@@ -73,3 +73,23 @@ def test_authorization_mapping_boundary_rejects_untyped_optional_fields(
     assert diagnostic in issues
     with pytest.raises(ValueError, match=diagnostic):
         execution_authorization_evidence_report(row, jurisdiction="fi")
+
+
+def test_authorization_mapping_boundary_rejects_present_null_detail() -> None:
+    row = _authorization().to_dict()
+    row["detail"] = None
+
+    with pytest.raises(
+        ValueError,
+        match=r"execution_authorization\.typed_detail_mapping",
+    ):
+        execution_authorization_evidence_report(row, jurisdiction="fi")
+
+
+def test_authorization_mapping_boundary_keeps_missing_detail_empty() -> None:
+    row = _authorization().to_dict()
+    row.pop("detail")
+
+    report = execution_authorization_evidence_report(row, jurisdiction="fi")
+
+    assert report.to_dict()["rows"][0]["detail"] == {}

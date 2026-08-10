@@ -927,6 +927,28 @@ def test_execution_authorization_report_validates_mapping_rows() -> None:
         )
 
 
+def test_execution_authorization_report_rejects_present_null_detail() -> None:
+    with pytest.raises(
+        ValueError,
+        match=r"execution_authorization\.typed_detail_mapping",
+    ):
+        execution_authorization_evidence_report(
+            {
+                "executable": False,
+                "effect_execution_authorization": False,
+                "authorization_status": "blocked",
+                "authorization_rule_id": "bad_detail",
+                "owner_phase": "typed_elaboration",
+                "strict_disposition": "block",
+                "quirks_disposition": "record",
+                "required_proofs": ("phase_local_replay_authorization",),
+                "safe_default": "block",
+                "detail": None,
+            },
+            jurisdiction="fi",
+        )
+
+
 def test_execution_authorization_report_rejects_malformed_row_collections() -> None:
     authorization = ExecutionAuthorization(
         executable=False,

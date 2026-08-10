@@ -26,6 +26,7 @@ _EXECUTION_AUTHORIZATION_REPORT_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "authorization_report_as_mutation_boundary_proof",
     "evidence_policy_result_as_replay_authority_without_phase_gate",
 )
+EXECUTION_AUTHORIZATION_DETAIL_RULE_ID = "execution_authorization.typed_detail_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,7 +100,10 @@ class ExecutionAuthorization:
             _string_tuple("forbidden_shortcuts", self.forbidden_shortcuts),
         )
         if not isinstance(self.detail, Mapping):
-            raise ValueError("ExecutionAuthorization.detail must be a mapping")
+            raise ValueError(
+                "ExecutionAuthorization.detail must be a mapping; "
+                f"rule_id={EXECUTION_AUTHORIZATION_DETAIL_RULE_ID}"
+            )
         try:
             canonical_json_bytes(cast(JsonValue, self.detail))
         except CanonicalJsonError as exc:
@@ -169,8 +173,16 @@ def validate_execution_authorization(row: Mapping[str, Any]) -> tuple[str, ...]:
     if not isinstance(safe_default, str) or not safe_default:
         issues.append("safe_default is required")
     detail = row.get("detail", {})
-    if detail is not None and not isinstance(detail, Mapping):
-        issues.append("detail must be a mapping when present")
+    if "detail" in row and detail is None:
+        issues.append(
+            "detail must be a mapping when present; "
+            f"rule_id={EXECUTION_AUTHORIZATION_DETAIL_RULE_ID}"
+        )
+    elif not isinstance(detail, Mapping):
+        issues.append(
+            "detail must be a mapping when present; "
+            f"rule_id={EXECUTION_AUTHORIZATION_DETAIL_RULE_ID}"
+        )
     elif isinstance(detail, Mapping):
         try:
             canonical_json_bytes(cast(JsonValue, detail))
@@ -431,8 +443,13 @@ def _authorization_mapping(value: ExecutionAuthorization | Mapping[str, Any]) ->
 
 
 def _authorization_report_row(row: Mapping[str, Any], *, index: int) -> dict[str, Any]:
-    detail_value = row.get("detail")
-    detail: Mapping[str, Any] = detail_value if isinstance(detail_value, Mapping) else {}
+    detail_value = row.get("detail", {})
+    if not isinstance(detail_value, Mapping):
+        raise ValueError(
+            "ExecutionAuthorization.detail must be a mapping; "
+            f"rule_id={EXECUTION_AUTHORIZATION_DETAIL_RULE_ID}"
+        )
+    detail: Mapping[str, Any] = detail_value
     subject_id = _authorization_subject_id(row, detail=detail, index=index)
     row_id = str(row.get("row_id") or "") or _authorization_row_id(
         row,
