@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from typing import Any, cast
+
 import pytest
 
 from lawvm.core.diagnostic_records import (
     BLOCKING_STRICT_DISPOSITIONS,
     DIAGNOSTIC_DETAIL_ENVELOPE_KEYS,
+    DIAGNOSTIC_DETAIL_REQUIRED_STRING_RULE_ID,
     diagnostic_detail,
     validate_blocking_disposition,
     validate_diagnostic_detail,
@@ -54,6 +57,27 @@ def test_diagnostic_detail_requires_rule_id_and_phase() -> None:
         diagnostic_detail(rule_id="", phase="replay", blocking=True)
     with pytest.raises(ValueError, match="phase"):
         diagnostic_detail(rule_id="rule", phase="", blocking=True)
+
+
+def test_diagnostic_detail_rejects_whitespace_or_untyped_required_fields() -> None:
+    with pytest.raises(ValueError, match=DIAGNOSTIC_DETAIL_REQUIRED_STRING_RULE_ID):
+        diagnostic_detail(rule_id=" \t", phase="replay", blocking=False)
+    with pytest.raises(ValueError, match=DIAGNOSTIC_DETAIL_REQUIRED_STRING_RULE_ID):
+        diagnostic_detail(rule_id=cast(Any, 42), phase="replay", blocking=False)
+    with pytest.raises(ValueError, match=DIAGNOSTIC_DETAIL_REQUIRED_STRING_RULE_ID):
+        diagnostic_detail(rule_id="rule", phase="replay", blocking=False, strict_disposition=" \n")
+
+    issues = validate_diagnostic_detail(
+        {
+            "rule_id": " \t",
+            "phase": "replay",
+            "blocking": False,
+            "strict_disposition": "record",
+            "quirks_disposition": "record",
+        }
+    )
+    assert "rule_id is required" in issues
+    assert any(DIAGNOSTIC_DETAIL_REQUIRED_STRING_RULE_ID in issue for issue in issues)
 
 
 def test_diagnostic_detail_rejects_local_detail_envelope_overrides() -> None:
