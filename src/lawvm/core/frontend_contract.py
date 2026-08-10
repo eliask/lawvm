@@ -9,11 +9,15 @@ diagnostics.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Mapping, cast
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
-from lawvm.core.projection_rows import require_typed_rows
+from lawvm.core.projection_rows import (
+    require_mapping_string,
+    require_string_sequence,
+    require_typed_rows,
+)
 
 
 _FRONTEND_CAPABILITY_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
@@ -539,29 +543,88 @@ def _frontend_capability_row(data: Mapping[str, Any]) -> dict[str, Any]:
 def _frontend_capability_mapping(capability: FrontendCapability | Mapping[str, Any]) -> dict[str, Any]:
     if isinstance(capability, FrontendCapability):
         return capability.to_dict()
+    if not isinstance(capability, Mapping):
+        raise TypeError("FrontendCapability must be a FrontendCapability or mapping")
     return FrontendCapability(
-        frontend_id=str(capability.get("frontend_id") or ""),
-        jurisdiction=str(capability.get("jurisdiction") or ""),
-        scope=str(capability.get("scope") or ""),
-        capability_status=str(capability.get("capability_status") or ""),
-        capability_schema=str(capability.get("capability_schema") or "lawvm.frontend_capability.v1"),
-        has_token_tape=bool(capability.get("has_token_tape")),
-        has_annotation_overlay=bool(capability.get("has_annotation_overlay")),
-        has_surface_clause=bool(capability.get("has_surface_clause")),
-        has_enriched_surface=bool(capability.get("has_enriched_surface")),
-        has_resolved_surface=bool(capability.get("has_resolved_surface")),
-        has_clause_ast=bool(capability.get("has_clause_ast")),
-        has_payload_surface=bool(capability.get("has_payload_surface")),
-        has_payload_elaboration=bool(capability.get("has_payload_elaboration")),
-        has_canonical_effects=bool(capability.get("has_canonical_effects")),
-        has_replay_apply=bool(capability.get("has_replay_apply")),
-        has_materialization=bool(capability.get("has_materialization")),
-        has_agreement_surface=bool(capability.get("has_agreement_surface")),
-        compatibility_outputs=tuple(str(item) for item in _sequence(capability.get("compatibility_outputs"))),
-        phase_names=tuple(str(item) for item in _sequence(capability.get("phase_names"))),
-        caveats=tuple(str(item) for item in _sequence(capability.get("caveats"))),
-        detail=dict(capability.get("detail") or {}) if isinstance(capability.get("detail"), Mapping) else {},
+        frontend_id=require_mapping_string(
+            capability.get("frontend_id"),
+            owner="FrontendCapability",
+            field_name="frontend_id",
+            required=True,
+        ),
+        jurisdiction=require_mapping_string(
+            capability.get("jurisdiction"),
+            owner="FrontendCapability",
+            field_name="jurisdiction",
+            required=True,
+        ),
+        scope=require_mapping_string(
+            capability.get("scope"),
+            owner="FrontendCapability",
+            field_name="scope",
+            required=True,
+        ),
+        capability_status=require_mapping_string(
+            capability.get("capability_status"),
+            owner="FrontendCapability",
+            field_name="capability_status",
+            required=True,
+        ),
+        capability_schema=(
+            require_mapping_string(
+                capability.get("capability_schema"),
+                owner="FrontendCapability",
+                field_name="capability_schema",
+                required=False,
+            )
+            or "lawvm.frontend_capability.v1"
+        ),
+        has_token_tape=_mapping_bool(capability, "has_token_tape"),
+        has_annotation_overlay=_mapping_bool(capability, "has_annotation_overlay"),
+        has_surface_clause=_mapping_bool(capability, "has_surface_clause"),
+        has_enriched_surface=_mapping_bool(capability, "has_enriched_surface"),
+        has_resolved_surface=_mapping_bool(capability, "has_resolved_surface"),
+        has_clause_ast=_mapping_bool(capability, "has_clause_ast"),
+        has_payload_surface=_mapping_bool(capability, "has_payload_surface"),
+        has_payload_elaboration=_mapping_bool(capability, "has_payload_elaboration"),
+        has_canonical_effects=_mapping_bool(capability, "has_canonical_effects"),
+        has_replay_apply=_mapping_bool(capability, "has_replay_apply"),
+        has_materialization=_mapping_bool(capability, "has_materialization"),
+        has_agreement_surface=_mapping_bool(capability, "has_agreement_surface"),
+        compatibility_outputs=require_string_sequence(
+            capability.get("compatibility_outputs"),
+            owner="FrontendCapability",
+            field_name="compatibility_outputs",
+        ),
+        phase_names=require_string_sequence(
+            capability.get("phase_names"),
+            owner="FrontendCapability",
+            field_name="phase_names",
+        ),
+        caveats=require_string_sequence(
+            capability.get("caveats"),
+            owner="FrontendCapability",
+            field_name="caveats",
+        ),
+        detail=_mapping_detail(capability.get("detail")),
     ).to_dict()
+
+
+def _mapping_bool(capability: Mapping[str, Any], field_name: str) -> bool:
+    value = capability.get(field_name)
+    if value is None:
+        return False
+    if not isinstance(value, bool):
+        raise TypeError(f"FrontendCapability.{field_name} must be boolean")
+    return value
+
+
+def _mapping_detail(value: object) -> dict[str, Any]:
+    if value is None:
+        return {}
+    if not isinstance(value, Mapping):
+        raise TypeError("FrontendCapability.detail must be a mapping")
+    return dict(cast(Mapping[str, Any], value))
 
 
 def _required_string(field_name: str, value: Any) -> str:

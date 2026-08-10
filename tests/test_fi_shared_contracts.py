@@ -1287,6 +1287,26 @@ def test_frontend_contract_carriers_reject_untyped_direct_metadata() -> None:
         replace(result, consumed_count=cast(Any, True))
 
 
+def test_frontend_contract_mapping_adapter_rejects_untyped_metadata() -> None:
+    base = {
+        "frontend_id": "fi.demo",
+        "jurisdiction": "fi",
+        "scope": "clause_compiler_spine",
+        "capability_status": "reference_clause_compiler",
+    }
+
+    with pytest.raises(TypeError, match="FrontendCapability.frontend_id.*string"):
+        frontend_capability_evidence_report({**base, "frontend_id": 1})
+    with pytest.raises(TypeError, match="FrontendCapability.has_clause_ast.*boolean"):
+        frontend_capability_evidence_report({**base, "has_clause_ast": "yes"})
+    with pytest.raises(TypeError, match="FrontendCapability.phase_names.*list/tuple of strings"):
+        frontend_capability_evidence_report({**base, "phase_names": "surface_parse"})
+    with pytest.raises(TypeError, match=r"FrontendCapability\.compatibility_outputs\[0\].*string"):
+        frontend_capability_evidence_report({**base, "compatibility_outputs": [42]})
+    with pytest.raises(TypeError, match="FrontendCapability.detail.*mapping"):
+        frontend_capability_evidence_report({**base, "detail": []})
+
+
 def test_frontend_capability_matrix_projects_multiple_declarations() -> None:
     finland = FrontendCapability(
         frontend_id="fi.clause",
