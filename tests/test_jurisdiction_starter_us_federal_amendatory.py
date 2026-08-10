@@ -6163,6 +6163,36 @@ def test_alphabetic_redesignate_range_lowers_to_renumber_high_end_first():
     assert to_labels == ["l", "k", "j"]
 
 
+def test_redesignate_range_accepts_comma_before_destination():
+    # PL 116-92 §3506(d)(2)(B) inserts a comma between the source range and
+    # ``as``; punctuation does not change the contiguous range proof.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t46/s53704/c/4">Paragraph (4) of subsection (c) of '
+        'section 53704 of title 46, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="redesignate">redesignating</amendingAction> subparagraphs '
+        '<amendingAction type="redesignate">(B) through (K)</amendingAction>, as '
+        'subparagraphs <amendingAction type="redesignate">(A) through (J)</amendingAction>, '
+        'respectively.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="46").instructions[0]
+    assert instr.instruction_status == "accepted"
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 10
+    assert [str(op.target.leaf_label()) for op in ops] == list("kjihgfedcb")
+    destination_labels: list[str] = []
+    for op in ops:
+        destination = op.destination
+        assert destination is not None
+        destination_labels.append(str(destination.leaf_label()))
+    assert destination_labels == list("jihgfedcba")
+    assert all(op.witness_rule_id == RULE_REDESIGNATE_RANGE for op in ops)
+
+
 def test_cross_kind_digit_to_alpha_redesignate_range_lowers_to_renumber():
     # Cross-kind range mapping digit labels to single-letter alpha labels (the
     # digit maps to its alphabet position — 1->A, 2->B, ... ). The range regex
@@ -7261,6 +7291,33 @@ def test_real_pl116_92_conforming_margins_redesignations_lower():
         assert instr.operation is not None
         assert instr.witness_rule_id != us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
         assert instr.finding is None or instr.finding.rule_id != us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_92_s3506_comma_range_redesignation_lowers():
+    # Canonical witness: PL 116-92 §3506(d)(2)(B). The comma before ``as`` is
+    # presentation punctuation; the source still proves one contiguous range.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 92)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(blob, proof_title="46")
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s3506/d/2/B")
+    )
+    assert instr.instruction_status == "accepted"
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 10
+    assert all(op.witness_rule_id == RULE_REDESIGNATE_RANGE for op in ops)
 
 
 def test_real_pl116_283_excerpt_lowers_redesignate_with_moving_tail():

@@ -824,6 +824,15 @@ title-scoped target does not supply the required parent proof and remains the
 strict-rejectable unrecognized-redesignation residual. Synthetic positive and
 negative witnesses plus the canonical archive witness pin the boundary.
 
+## F38 — comma-separated contiguous redesignation ranges lower — RESOLVED (coverage)
+
+PL 116-92 §3506(d)(2)(B) writes “redesignating subparagraphs (B) through (K),
+as subparagraphs (A) through (J), respectively.” The existing contiguous-range
+parser now admits the bounded comma before `as`; the typed range proof and
+high-end-first replay order are unchanged. A non-title target remains subject
+to the normal proof-title scope finding. Synthetic and canonical archive
+witnesses pin the ten source/destination pairs.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

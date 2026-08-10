@@ -6144,7 +6144,7 @@ def _parse_structural_end_tail_strike_insert(
 # preserving a residual for other forms rather than guessing a sequence.
 _REDESIGNATE_RANGE_RE = re.compile(
     rf"redesignating\s+(?P<from_kind>{_KIND_WORDS})s?\s+"
-    r"\((?P<from_lo>[0-9A-Za-z]+)\)\s+through\s+\((?P<from_hi>[0-9A-Za-z]+)\)\s+as\s+"
+    r"\((?P<from_lo>[0-9A-Za-z]+)\)\s+through\s+\((?P<from_hi>[0-9A-Za-z]+)\)\s*,?\s+as\s+"
     rf"(?P<to_kind>{_KIND_WORDS})s?\s+"
     r"\((?P<to_lo>[0-9A-Za-z]+)\)\s+through\s+\((?P<to_hi>[0-9A-Za-z]+)\)"
     # Some enacted lists omit the comma before ``respectively``. The word is
