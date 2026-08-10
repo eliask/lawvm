@@ -163,6 +163,12 @@ as `statute-timeline-manifest-uk.json`:
 # open http://localhost:8000/statute-timeline.html?manifest=statute-timeline-manifest-uk.json
 ```
 
+The WYSIWYG interface language can be fixed in a shareable URL with
+`?ui_lang=fi`, `?ui_lang=sv`, or `?ui_lang=en` (regional spellings such as
+`fi-FI` and `fi-SE` are normalized). This changes only the viewer chrome and
+structural labels; it does not select or translate the statute expression.
+The URL value takes precedence over the remembered language-toggle preference.
+
 The same viewer can discover every served transition graph from the LawVM HTTP
 API instead of maintaining a duplicate statute manifest. Point `?api=` at an
 API started with a transition-export directory:
@@ -475,7 +481,9 @@ family row is a navigation/projection surface, not a cross-language identity
 claim. Other sample SV exports remain standalone bilingual counterparts. When
 an amendment's Swedish source XML is absent, the corresponding graph carries a
 `source_gaps` row and the viewer leaves that date explicitly unavailable; it
-never substitutes Finnish source.
+never substitutes Finnish source. The timeline badge is a localized
+`source gap`/`källucka`/`lähdeaukko` label; source IDs and diagnostic codes are
+available in its accessible tooltip rather than being shown as raw primary UI.
 With `?api=https://…`, the read-only API catalog
 supplies family entries and `/v1/regimes/{id}` supplies segment metadata before
 the artifact is downloaded.

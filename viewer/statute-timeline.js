@@ -180,8 +180,26 @@ const JURIS = {
 let T = STR.en;          // active UI strings
 let J = JURIS.generic;   // active jurisdiction profile
 let uiLang = 'en';       // effective UI language (override > statute default)
-let uiLangOverride = null;
-try { uiLangOverride = localStorage.getItem('lawvm-viewer-lang') || null; } catch (e) { /* storage unavailable */ }
+function queryUiLanguageOverride() {
+  try {
+    const raw = new URLSearchParams(location.search).get('ui_lang');
+    const normalized = String(raw || '').trim().toLowerCase().split(/[-_]/u)[0];
+    return STR[normalized] ? normalized : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// ``ui_lang`` is deliberately separate from the source-expression selector:
+// it changes only the WYSIWYG chrome (labels, controls, structural vocabulary),
+// never the language of the statute text.  A URL value wins over the persisted
+// toggle so shared links are reproducible; the local preference remains the
+// fallback for ordinary visits.
+const uiLangQueryOverride = queryUiLanguageOverride();
+let uiLangOverride = uiLangQueryOverride;
+if (!uiLangOverride) {
+  try { uiLangOverride = localStorage.getItem('lawvm-viewer-lang') || null; } catch (e) { /* storage unavailable */ }
+}
 
 function tr(key, ...args) {
   const v = T[key];
@@ -4622,6 +4640,27 @@ function familyPointValidityInterval(point) {
   return { start: point.date, end: exclusiveEnd ? previousIsoDate(exclusiveEnd) : null };
 }
 
+const CHECKPOINT_GAP_DIAGNOSTIC = 'viewer.expression_work_clock_checkpoint_gap.v1';
+
+function sourceGapDetails(rows, date) {
+  const items = Array.isArray(rows) ? rows : [];
+  const checkpointGap = items.some(row => String(row.code || '').trim() === CHECKPOINT_GAP_DIAGNOSTIC);
+  const detail = checkpointGap
+    ? tr('sourceGapCheckpointTip', date)
+    : tr('sourceGapTip');
+  const sourceIds = [...new Set(items
+    .map(row => String(row.source_id || '').trim())
+    .filter(Boolean))];
+  const diagnostics = [...new Set(items
+    .map(row => String(row.code || '').trim())
+    .filter(Boolean))];
+  return [
+    detail,
+    sourceIds.length ? tr('sourceGapSources', sourceIds.join(', ')) : '',
+    diagnostics.length ? tr('sourceGapDiagnostic', diagnostics.join(', ')) : '',
+  ].filter(Boolean).join(' ');
+}
+
 function previousIsoDate(value) {
   const parsed = new Date(`${String(value)}T00:00:00Z`);
   if (!Number.isFinite(parsed.getTime())) return value;
@@ -4691,9 +4730,9 @@ async function selectDate(idx, opts) {
     : expected && got === expected && failures.length === 0 ? 'ok' : 'fail';
   if (slot) {
     if (sourceGapRows.length) {
-      const labels = sourceGapRows.map(row => row.source_id || row.code).filter(Boolean).join(', ');
-      slot.innerHTML = `<span class="verify-badge verify-unavailable" title="${escAttr(tr('sourceGapTip'))}">`
-        + `${escHtml(tr('sourceGap', labels || date))}</span>`;
+      const detail = sourceGapDetails(sourceGapRows, date);
+      slot.innerHTML = `<span class="verify-badge verify-unavailable" title="${escAttr(detail)}" aria-label="${escAttr(detail)}">`
+        + `${escHtml(tr('sourceGap'))}</span>`;
     } else if (expected && got === expected && failures.length === 0) {
       slot.innerHTML = verifyBadgeHtml(got);
     } else {
