@@ -1074,9 +1074,10 @@ def test_qwen_local_check_server_reachable_findings_out_sink_receives_finding(
 # The SE site is the accessible migration: ``fetch_se_official_artifacts`` is
 # the production caller of ``se_pdf_bytes_to_text`` and gains a
 # ``findings_out`` parameter that the inner swallow at grafter.py:1097 inherits.
-# Sites 1, 2, 4, 5 (qwen_local / amendment_index / spec_ledger_adapter /
-# new_zealand dry_run) hit the 5+-signature-widening STOP-and-report
-# threshold documented inline (structural gap, sanctioned log_emitter fallback).
+# Sites 1, 2, 4 (qwen_local / amendment_index / spec_ledger_adapter) still hit
+# the 5+-signature-widening STOP-and-report threshold documented inline. The NZ
+# dry-run archive boundary is now threaded through its report builders; its
+# production-path fire-drill lives in ``test_new_zealand_dry_run_insert.py``.
 # ---------------------------------------------------------------------------
 
 
