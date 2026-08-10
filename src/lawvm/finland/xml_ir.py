@@ -9,7 +9,7 @@ rows so replay can target them deterministically.
 from __future__ import annotations
 
 import re
-from typing import Dict, List, Optional, cast
+from typing import Dict, List, Optional
 
 import lxml.etree as etree
 
@@ -23,14 +23,17 @@ from lawvm.xml_ingest import (
     INGEST_DROPPED_CHILD,
     INGEST_POSITIONAL_LABEL,
     INGEST_UNKNOWN_TAG,
+    _UNKNOWN_TAG_CONTENT_RULE,
     _IngestSink,
     _POSITIONAL_LABEL_KINDS,
     _STRUCTURAL_TAGS,
     _TEXT_LEAF_TAGS,
     _absorb_orphaned_subsections_into_preceding_section,
+    _collapse_direct_text,
     _collapse_text,
     _merge_split_numbered_paragraph_continuations,
     _node_label,
+    _unknown_tag_content_node,
     _paragraph_has_num,
     _rehome_orphaned_letter_paragraphs,
     _tag,
@@ -471,9 +474,27 @@ def fi_xml_to_ir_node(
         return special
 
     tag_str = _tag(el)
-    tag = _kind_for_tag(tag_str)
+    tag, root_unknown_tag = _kind_for_tag_or_diagnostic(tag_str)
     label = _node_label(el, tag_str, label_postprocessor)
     attrs = {k.split("}")[-1]: v for k, v in el.attrib.items()}
+    if root_unknown_tag is not None:
+        # Keep unknown roots typed as neutral content rather than smuggling the
+        # raw XML tag through ``IRNode.kind``. Defer the kind substitution
+        # until the final constructor so known descendants still parse as
+        # ordinary structural IR children.
+        if sink is not None:
+            sink.emit(
+                INGEST_UNKNOWN_TAG,
+                "source_pathology",
+                tag=tag_str,
+                message=root_unknown_tag.message,
+                snippet=_collapse_text(el)[:400],
+            )
+        attrs = {
+            **attrs,
+            "lawvm_source_unknown_tag": tag_str,
+            "lawvm_source_normalization_rule": _UNKNOWN_TAG_CONTENT_RULE,
+        }
     structural_path = _structural_path
     if tag_str in {"part", "chapter", "section", "subsection"} and label:
         structural_path = structural_path + (
@@ -569,7 +590,7 @@ def fi_xml_to_ir_node(
     children: List[IRNode] = []
     for child in el:
         child_tag = _tag(child)
-        child_kind, unknown_tag = _kind_for_tag_or_diagnostic(child_tag)
+        child_kind, child_unknown_tag = _kind_for_tag_or_diagnostic(child_tag)
         if child_kind == IRNodeKind.TABLE:
             children.append(_xml_table_to_ir(child))
             if sink is not None:
@@ -587,8 +608,19 @@ def fi_xml_to_ir_node(
                 sink.coverage.record_owned()
         else:
             text = _collapse_text(child)
+            if child_unknown_tag is not None and sink is not None:
+                sink.emit(
+                    INGEST_UNKNOWN_TAG,
+                    "source_pathology",
+                    tag=child_tag,
+                    message=child_unknown_tag.message,
+                    snippet=text[:400],
+                )
             if text:
-                children.append(IRNode(kind=cast(IRNodeKind, child_kind or child_tag), text=text))
+                if child_kind is None:
+                    children.append(_unknown_tag_content_node(child_tag, text))
+                else:
+                    children.append(IRNode(kind=child_kind, text=text))
                 if sink is not None:
                     sink.coverage.record_owned()
             elif sink is not None:
@@ -598,13 +630,6 @@ def fi_xml_to_ir_node(
                 # source unit (and the unknown tag, if mapping is missing) so the
                 # coverage account stops silently understating the source.
                 sink.coverage.record_dropped()
-                if unknown_tag is not None:
-                    sink.emit(
-                        INGEST_UNKNOWN_TAG,
-                        "source_pathology",
-                        tag=child_tag,
-                        message=unknown_tag.message,
-                    )
                 sink.emit(
                     INGEST_DROPPED_CHILD,
                     "source_pathology",
@@ -658,9 +683,17 @@ def fi_xml_to_ir_node(
             children = apply_subsection_post_rules_c(children)
 
     node = IRNode(
-        kind=cast(IRNodeKind, tag or tag_str),
+        kind=tag if tag is not None else IRNodeKind.CONTENT,
         label=label,
-        text="" if tag in _STRUCTURAL_TAGS else _collapse_text(el),
+        text=(
+            ""
+            if tag in _STRUCTURAL_TAGS
+            else (
+                _collapse_direct_text(el)
+                if root_unknown_tag is not None and children
+                else _collapse_text(el)
+            )
+        ),
         attrs=attrs,
         children=tuple(children),
     )

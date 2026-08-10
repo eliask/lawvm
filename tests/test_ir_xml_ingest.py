@@ -326,6 +326,54 @@ def test_dropped_unknown_childless_element_is_witnessed() -> None:
     assert coverage["total"] == coverage["owned"] + coverage["benign"] + coverage["dropped"]
 
 
+def test_nonempty_unknown_child_is_typed_content_and_witnessed() -> None:
+    """Unknown text must stay owned without leaking a raw kind string.
+
+    The old fallback used the source tag itself as ``IRNode.kind``. Enum-based
+    consumers then silently failed to count this text, even though ingest had
+    marked the child as owned. The named CONTENT recovery keeps the text and
+    its source-tag witness visible while the unknown-tag observation remains
+    available for strict/review handling.
+    """
+    statute = xml_body_to_ir(
+        etree.fromstring(
+            """
+            <act xmlns="urn:test">
+              <docNumber>3/2026</docNumber>
+              <docTitle>Unknown Text Act</docTitle>
+              <body>
+                <section>
+                  <num>1 §</num>
+                  <mysteryTag>Operative fallback text.</mysteryTag>
+                </section>
+              </body>
+            </act>
+            """
+        )
+    )
+
+    section = statute.body.children[0]
+    recovered = next(
+        child
+        for child in section.children
+        if child.attrs.get("lawvm_source_unknown_tag") == "mysteryTag"
+    )
+    assert recovered.kind is IRNodeKind.CONTENT
+    assert recovered.text == "Operative fallback text."
+    assert recovered.attrs["lawvm_source_unknown_tag"] == "mysteryTag"
+    assert recovered.attrs["lawvm_source_normalization_rule"] == (
+        "xml_ingest_unknown_tag_content_preservation_v1"
+    )
+
+    unknown = next(o for o in _observations(statute) if o["kind"] == INGEST_UNKNOWN_TAG)
+    assert unknown["tag"] == "mysteryTag"
+    assert unknown["snippet"] == "Operative fallback text."
+    # The public coverage projection is intentionally emitted only when a
+    # source unit was dropped; an owned unknown tag therefore does not dirty a
+    # clean statute with a redundant account.
+    assert "xml_ingest_coverage" not in statute.metadata
+
+
 def test_unknown_tag_emits_distinct_named_diagnostic() -> None:
     """kind_for_tag returns None silently; the diagnostic twin returns a
     distinct named carrier carrying the offending tag and the fix message.
