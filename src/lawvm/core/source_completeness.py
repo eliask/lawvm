@@ -13,7 +13,10 @@ from typing import Any, Mapping
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.frozen_values import freeze_mapping
-from lawvm.core.projection_rows import require_typed_sequence
+from lawvm.core.projection_rows import (
+    require_string_key_mapping,
+    require_typed_sequence,
+)
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 
@@ -40,6 +43,7 @@ SOURCE_COMPLETENESS_PENDING_FAMILIES = frozenset({
 })
 SOURCE_COMPLETENESS_COUNT_RULE_ID = "source_completeness.typed_count_mapping"
 SOURCE_COMPLETENESS_STATUTE_ID_RULE_ID = "source_completeness.typed_statute_id_mapping"
+SOURCE_COMPLETENESS_DETAIL_RULE_ID = "source_completeness.typed_detail_mapping"
 _SOURCE_COMPLETENESS_COUNT_FIELDS = (
     "chain_length",
     "source_available",
@@ -127,9 +131,13 @@ class SourceCompletenessStatus:
             "safe_default",
             _required_string("safe_default", self.safe_default),
         )
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("SourceCompletenessStatus.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="SourceCompletenessStatus",
+            field_name="detail",
+            rule_id=SOURCE_COMPLETENESS_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     @property
     def missing_sources(self) -> int:
@@ -226,6 +234,12 @@ def source_completeness_status_from_mapping(
             "SourceCompletenessStatus.source_completeness must be a mapping; "
             f"rule_id={SOURCE_COMPLETENESS_COUNT_RULE_ID}"
         )
+    source_completeness = require_string_key_mapping(
+        source_completeness,
+        owner="SourceCompletenessStatus",
+        field_name="source_completeness",
+        rule_id=SOURCE_COMPLETENESS_COUNT_RULE_ID,
+    )
     if not source_completeness:
         return None
     missing_fields = tuple(
