@@ -92,6 +92,13 @@ RULE_INSERT_BEFORE_QUOTED_CONTENT = "us_amend_insert_before_quoted_content"
 RULE_ADD_AT_END = "us_amend_add_at_end"
 RULE_ADD_AT_END_NEW_SECTIONS = "us_amend_add_at_end_new_sections"
 RULE_AMEND_TO_READ = "us_amend_to_read"
+# A Public Law amend-to-read payload may carry the Statutes-at-Large catchline
+# (``SEC. 15. ...``) immediately before the opening quote of the enacted USC
+# body.  The source chapeau's ``Section 15 of such Act`` witness proves that
+# this catchline identifies the slip-law section, not text in the codified body;
+# project it off the payload before the legal-operation waist and retain the
+# proof as a named, strict-rejectable finding/provenance tag.
+RULE_AMEND_TO_READ_SOURCE_CATCHLINE = "us_amend_to_read_source_catchline_projection"
 RULE_REPEAL = "us_amend_repeal"
 # A bare "by striking section N" may lower to a whole-section REPEAL only
 # when the title is supplied by a typed source scope and the resolved target
@@ -3655,6 +3662,75 @@ def _quoted_content_node(elem: ET.Element) -> IRNode | None:
     return None
 
 
+def _project_statutes_at_large_amend_to_read_payload(
+    payload_node: IRNode,
+    *,
+    source_unit: ET.Element | None,
+) -> tuple[IRNode, bool]:
+    """Project a matching slip-law catchline off an amend-to-read payload.
+
+    Govinfo sometimes serializes a Public Law replacement as ``SEC. 15.``
+    followed immediately by the opening quote of the body.  The first token is
+    the Statutes-at-Large catchline; it is not part of the ``50 U.S.C.`` section
+    text that the operation replaces.  Admit this projection only when two
+    source-owned witnesses agree:
+
+    * the operative chapeau says ``Section N of such Act ... amended to read``;
+    * the typed ``quotedContent`` payload begins ``SEC. N. ...`` and exposes an
+      opening quote for the body.
+
+    The chapeau is read from the source unit with quoted operands excluded, so a
+    phrase copied inside the replacement body cannot become semantic authority.
+    A mismatch, malformed catchline, or absent typed source unit leaves the
+    immutable payload untouched and returns ``False``.
+    """
+    payload_text = payload_node.text or ""
+    payload_match = _STATUTES_AT_LARGE_CATCHLINE_RE.match(payload_text)
+    if payload_match is None:
+        return payload_node, False
+
+    if source_unit is None:
+        return payload_node, False
+    source_chapeau = _shallow_text(
+        source_unit,
+        exclude=_amendatory_unit_children(source_unit),
+    )
+    source_match = next(
+        (
+            candidate
+            for candidate in _AMEND_TO_READ_ACT_SECTION_RE.finditer(source_chapeau)
+            if _AMENDED_TO_READ_RE.search(
+                source_chapeau[candidate.end() : candidate.end() + 180]
+            )
+            is not None
+        ),
+        None,
+    )
+    if source_match is None:
+        return payload_node, False
+    if source_match.group("num").casefold() != payload_match.group("num").casefold():
+        return payload_node, False
+
+    payload_tail = payload_text[payload_match.end() :]
+    marker_offsets = [
+        offset
+        for marker in ('“', '"')
+        if (offset := payload_tail.find(marker)) >= 0
+    ]
+    if not marker_offsets:
+        return payload_node, False
+    body_offset = min(marker_offsets)
+    if body_offset > 240 or any(
+        marker in payload_tail[:body_offset] for marker in ('“', '”', '"')
+    ):
+        return payload_node, False
+    body_start = payload_match.end() + body_offset
+    normalized_text = payload_text[body_start:]
+    if not normalized_text:
+        return payload_node, False
+    return _dc_replace(payload_node, text=normalized_text), True
+
+
 def _quoted_content_structural_members(
     source_unit: ET.Element | None,
     *,
@@ -4839,6 +4915,27 @@ _HEADING_AMEND_TO_READ_RE = compile_classifier_regex(
     r"\bheading\s+(?:of|for)\b.{0,160}?\bamended\s+to\s+read\b",
     re.IGNORECASE,
     classifier_id="us.amendatory.heading_amend_to_read",
+)
+# Source-stage witness for a Statutes-at-Large amend-to-read catchline.  This is
+# a bounded recognizer/prefilter only: the lowering seam below also requires the
+# typed quotedContent payload to begin with the same ``SEC. N.`` number before it
+# projects anything.  In particular, the regex never authorizes a replay op or
+# strips a catchline from an unrelated body string (§1.11).
+_AMEND_TO_READ_ACT_SECTION_RE = compile_classifier_regex(
+    r"\bsection[ ]+(?P<num>[0-9A-Za-z‐‑–-]{1,32})[ ]+of[ ]+"
+    r"(?:such|the)[ ]+act\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.amend_to_read_source_catchline",
+)
+_STATUTES_AT_LARGE_CATCHLINE_RE = compile_classifier_regex(
+    r"^\s*SEC\.[ ]*(?P<num>[0-9A-Za-z‐‑–-]{1,32})\.[ ]*",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.statutes_at_large_catchline",
+)
+_AMENDED_TO_READ_RE = compile_classifier_regex(
+    r"\bamended[ ]+to[ ]+read\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.amended_to_read_source_catchline",
 )
 # A heading-only ``amended by inserting`` clause carries a section target for
 # placement, but its insertion subject is the heading surface rather than the
@@ -10670,6 +10767,19 @@ def _lower_instruction(
                 "held out rather than replacing the enclosing section",
             )
         elif payload_node is not None:
+            payload_node, projected_source_catchline = (
+                _project_statutes_at_large_amend_to_read_payload(
+                    payload_node,
+                    source_unit=source_unit,
+                )
+            )
+            if projected_source_catchline and finding is None:
+                finding = _finding(
+                    RULE_AMEND_TO_READ_SOURCE_CATCHLINE,
+                    "projected the matching Statutes-at-Large SEC. catchline "
+                    "off the amend-to-read payload; the source chapeau and "
+                    "typed payload both identify the same Section N",
+                )
             normalized_payload_text, reconstituted = _reconstitute_target_label(
                 payload_node.text, address
             )
@@ -10684,7 +10794,18 @@ def _lower_instruction(
                 StructuralAction.REPLACE,
                 rule_id=RULE_AMEND_TO_READ,
                 payload=payload_node,
-                extra_provenance_tags=(RULE_RECONSTITUTED_TARGET_LABEL,) if reconstituted else (),
+                extra_provenance_tags=(
+                    *(
+                        (RULE_AMEND_TO_READ_SOURCE_CATCHLINE,)
+                        if projected_source_catchline
+                        else ()
+                    ),
+                    *(
+                        (RULE_RECONSTITUTED_TARGET_LABEL,)
+                        if reconstituted
+                        else ()
+                    ),
+                ),
             )
             witness_rule_id = RULE_AMEND_TO_READ
         else:

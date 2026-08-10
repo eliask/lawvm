@@ -49,6 +49,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_END_PUNCT,
     RULE_INSERT_NODE_AFTER,
     RULE_ADD_AT_END,
+    RULE_AMEND_TO_READ_SOURCE_CATCHLINE,
     RULE_EXPLICIT_SUBUNIT_SCOPE,
     RULE_EXPLICIT_TEXT_OCCURRENCE,
     RULE_RELATIVE_SIBLING_TITLE_SCOPE,
@@ -3806,6 +3807,50 @@ def test_real_title50_98g_compound_tail_preserves_later_paragraphs() -> None:
     assert not any(
         "/us/pl/118/31/dA/tXIV/stB/s1411/e/2/B/" in refusal.op_id
         for refusal in report.refusals
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2022, 2023), 50),
+    reason="canonical USC 2022/2023 Title 50 editions not present in the archive",
+)
+def test_real_title50_98h6_projects_slip_law_catchline_before_replay() -> None:
+    """PL 118-31 §1411(e)(1) keeps ``SEC. 15.`` out of the USC body payload.
+
+    The source chapeau names Section 15 of the National Strategic and Critical
+    Materials Stock Piling Act, while the typed target is 50 U.S.C. §98h–6.  The
+    Statutes-at-Large catchline is therefore source metadata; this end-to-end
+    assertion drives the archive → lowerer → replay path and guards against a
+    late dry-run text rescan reintroducing it.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=50, before_year=2022, after_year=2023
+        )
+        assert locators is not None
+        assert locators == {"PL 118-31": "us://plaw/118/publ31.xml"}
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=50,
+            before_year=2022,
+            after_year=2023,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["50:98h–6"]
+    assert "/us/pl/118/31/dA/tXIV/stB/s1411/e/1" == row.op_id
+    assert "SEC. 15. DEVELOPMENT" not in row.materialized_text
+    assert "(a) Duties.—" in row.materialized_text
+    assert any(
+        finding.rule_id == RULE_AMEND_TO_READ_SOURCE_CATCHLINE
+        for finding in report.lowering_findings
     )
 
 

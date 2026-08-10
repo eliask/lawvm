@@ -45,6 +45,7 @@ from lawvm.us_federal.amendatory import (
     RULE_ADD_AT_END,
     RULE_ADD_AT_END_PUNCT,
     RULE_ADD_AT_END_NEW_SECTIONS,
+    RULE_AMEND_TO_READ_SOURCE_CATCHLINE,
     RULE_CROSS_ACT_EFFECTIVE_DATE_RESOLVED,
     RULE_EXPLICIT_SUBUNIT_SCOPE,
     RULE_EXPLICIT_TEXT_OCCURRENCE,
@@ -2485,6 +2486,53 @@ def test_amend_to_read_without_sunset_language_lowers_immediately():
     instr = report.instructions[0]
     assert instr.operation is not None
     assert instr.operation.action is StructuralAction.REPLACE
+
+
+def test_amend_to_read_projects_matching_statutes_at_large_catchline():
+    # Public Law USLM may carry ``SEC. 15.`` (the slip-law catchline) before the
+    # opening quote of the body that replaces ``Section 15 of such Act``.  The
+    # source chapeau + typed payload number are the proof for this projection;
+    # the catchline must not cross the legal-operation waist as USC body text.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>Section 15 of such Act ("
+        '<ref href="/us/usc/t50/s98h-6">50 U.S.C. 98h–6</ref>) '
+        '<amendingAction type="amend">is amended</amendingAction> to read as follows:'
+        '<quotedContent>SEC. 15. DEVELOPMENT AND CONSERVATION OF RELIABLE '
+        'SOURCES.“(a) Duties.—The Manager shall act.”</quotedContent>.</content>'
+        "</section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="50").instructions[0]
+    assert instr.instruction_status == "accepted"
+    assert instr.operation is not None
+    assert instr.operation.action is StructuralAction.REPLACE
+    assert instr.operation.payload is not None
+    assert instr.operation.payload.text.startswith("“(a) Duties.—")
+    assert "SEC. 15. DEVELOPMENT" not in instr.operation.payload.text
+    assert instr.finding is not None
+    assert instr.finding.rule_id == RULE_AMEND_TO_READ_SOURCE_CATCHLINE
+    assert RULE_AMEND_TO_READ_SOURCE_CATCHLINE in instr.operation.provenance_tags
+
+
+def test_amend_to_read_catchline_projection_requires_matching_source_section():
+    # Negative witness: a ``SEC. 15.`` payload is retained when the operative
+    # chapeau names Section 16.  A payload-only surface match cannot authorize
+    # a projection or silently rewrite the candidate operation.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>Section 16 of such Act ("
+        '<ref href="/us/usc/t50/s98h-6">50 U.S.C. 98h–6</ref>) '
+        '<amendingAction type="amend">is amended</amendingAction> to read as follows:'
+        '<quotedContent>SEC. 15. DEVELOPMENT AND CONSERVATION OF RELIABLE '
+        'SOURCES.“(a) Duties.—The Manager shall act.”</quotedContent>.</content>'
+        "</section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="50").instructions[0]
+    assert instr.operation is not None
+    assert instr.operation.payload is not None
+    assert instr.operation.payload.text.startswith("SEC. 15. DEVELOPMENT")
+    assert instr.finding is None
+    assert RULE_AMEND_TO_READ_SOURCE_CATCHLINE not in instr.operation.provenance_tags
 
 
 def test_cross_act_effective_date_requires_and_records_a_cited_title_witness():
