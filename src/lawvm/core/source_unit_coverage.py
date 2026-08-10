@@ -9,6 +9,7 @@ from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import (
     require_mapping_string,
+    require_string_key_mapping,
     require_string_sequence,
     require_typed_rows,
 )
@@ -112,7 +113,18 @@ class SourceUnitCoverage:
         )
         if not self.forbidden_shortcuts:
             raise ValueError("SourceUnitCoverage.forbidden_shortcuts is required")
-        object.__setattr__(self, "detail", freeze_mapping(_mapping_or_empty(self.detail)))
+        object.__setattr__(
+            self,
+            "detail",
+            freeze_mapping(
+                require_string_key_mapping(
+                    self.detail,
+                    owner="SourceUnitCoverage",
+                    field_name="detail",
+                    rule_id=SOURCE_UNIT_DETAIL_RULE_ID,
+                )
+            ),
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -267,7 +279,12 @@ def _source_unit_coverage_mapping(
             owner="SourceUnitCoverage",
             field_name="forbidden_shortcuts",
         ),
-        detail=_mapping_or_empty(value.get("detail")),
+        detail=require_string_key_mapping(
+            value["detail"] if "detail" in value else {},
+            owner="SourceUnitCoverage",
+            field_name="detail",
+            rule_id=SOURCE_UNIT_DETAIL_RULE_ID,
+        ),
     ).to_dict()
 
 
@@ -303,20 +320,6 @@ def _string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
         raise TypeError(f"SourceUnitCoverage.{field_name} must be a tuple of strings")
     if not all(isinstance(item, str) for item in value):
         raise TypeError(f"SourceUnitCoverage.{field_name} must contain strings")
-    return value
-
-
-def _mapping_or_empty(value: Any) -> Mapping[str, Any]:
-    if value is None:
-        return {}
-    if not isinstance(value, Mapping):
-        raise ValueError("SourceUnitCoverage.detail must be a mapping")
-    non_string_keys = tuple(key for key in value if not isinstance(key, str))
-    if non_string_keys:
-        raise TypeError(
-            "SourceUnitCoverage.detail keys must be strings; "
-            f"rule_id={SOURCE_UNIT_DETAIL_RULE_ID}"
-        )
     return value
 
 

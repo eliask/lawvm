@@ -42,6 +42,30 @@ def require_mapping_string(
     return text
 
 
+def require_string_key_mapping(
+    value: object,
+    *,
+    owner: str,
+    field_name: str,
+    rule_id: str,
+) -> Mapping[str, Any]:
+    """Validate a mapping whose keys cross a typed projection boundary.
+
+    Mapping values remain opaque evidence; only the key type is owned here.
+    Callers must represent an omitted optional field as ``{}`` before calling
+    this helper.  An explicit ``None`` or another malformed value therefore
+    remains rejectable instead of being silently treated as absent.
+    """
+
+    subject = f"{owner}.{field_name}"
+    if not isinstance(value, Mapping):
+        raise TypeError(f"{subject} must be a mapping; rule_id={rule_id}")
+    non_string_keys = tuple(key for key in value if not isinstance(key, str))
+    if non_string_keys:
+        raise TypeError(f"{subject} keys must be strings; rule_id={rule_id}")
+    return cast(Mapping[str, Any], value)
+
+
 def require_mapping_rows(
     value: object,
     *,
