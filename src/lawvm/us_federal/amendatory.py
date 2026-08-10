@@ -101,6 +101,11 @@ RULE_INSERT_BEFORE_UNQUOTED_ITEM_ANCHOR = "us_amend_insert_before_unquoted_item_
 # it separate from the before-form because the enacted join direction and
 # source witness differ.
 RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR = "us_amend_insert_after_unquoted_item_anchor"
+# The pure statutory-list strike form (``striking the item relating to X``)
+# carries the old item as an unquoted source description.  Its parser proves a
+# terminal item boundary and lowers only the exact item text plus punctuation;
+# it never treats a bare ``item`` word or an editorial table row as a node.
+RULE_STRIKE_UNQUOTED_ITEM_ANCHOR = "us_amend_strike_unquoted_item_anchor"
 # In ``item relating to the X`` drafting, ``the`` is the relational determiner,
 # not part of the codified list-item text.  Keep its removal explicit and
 # provenance-bearing so a text patch cannot silently inherit the surface span.
@@ -810,6 +815,13 @@ CROSS_ACT_EFFECTIVE_DATE_RESOLUTION_FINDING_RULE_ID = (
 # applicability conditions pending.
 APPLICABILITY_AT_ENACTMENT_RULE_ID = (
     "us_amendatory_applicability_at_enactment"
+)
+# A non-amendatory sibling may state that the enclosing paragraph has no force
+# or effect until a future confirmation.  This is a typed temporal scope, not a
+# guessed effective date; affected operations remain pending and carry the
+# source condition as provenance/finding evidence.
+CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID = (
+    "us_amendatory_conditional_no_force_or_effect_scope"
 )
 
 
@@ -2048,6 +2060,15 @@ _SECTION_EFFECTIVE_SCOPE_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.section_effective_scope_re",
 )
+# A paragraph-level conditional note can defer otherwise ordinary amendatory
+# leaves without using the ``Effective Date`` heading vocabulary.  The phrase
+# is admitted only as a structural scope witness; the operation remains pending
+# until a later temporal phase proves commencement.
+_NO_FORCE_EFFECT_SCOPE_RE = compile_classifier_regex(
+    r"\bthis\s+paragraph\s+shall\s+have\s+no\s+force\s+or\s+effect\s+until\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.no_force_or_effect_scope",
+)
 
 # USLM tags that wrap statutory text being inserted/amended by an amendatory
 # instruction.  A ``<subsection>`` inside one of these is the new law's text,
@@ -2113,7 +2134,8 @@ def _collect_sibling_effective_scopes(
             continue
         shallow = _shallow_text(sibling, exclude=_amendatory_unit_children(sibling))
         lowered = shallow.lower()
-        if "effective date" not in lowered:
+        no_force_match = _NO_FORCE_EFFECT_SCOPE_RE.search(shallow)
+        if "effective date" not in lowered and no_force_match is None:
             continue
         # ``Effective Date`` can be an applicability heading rather than a
         # delayed commencement rule.  When the typed source says the section's
@@ -2125,6 +2147,19 @@ def _collect_sibling_effective_scopes(
         # Only consider units that themselves contain no amendingAction — true
         # temporal/meta paragraphs like "(f)(1) Effective date".
         if any(_localname(a.tag) == "amendingAction" for a in sibling.iter()):
+            continue
+        if no_force_match is not None:
+            scope_ancestor = _ancestor_of_kind(sibling, "paragraph", xml_parent_of)
+            if scope_ancestor is None:
+                continue
+            for leaf, _ in list(parent_of.items()):
+                if leaf in scopes:
+                    continue
+                if (
+                    _ancestor_of_kind(leaf, "paragraph", xml_parent_of)
+                    is scope_ancestor
+                ):
+                    scopes[leaf] = shallow
             continue
         range_match = _SIBLING_SCOPE_RANGE_RE.search(shallow)
         if range_match is not None:
@@ -4042,7 +4077,7 @@ def _structural_amend_as_follows_witness(
     """
     if set(actions) != {"amend"} or payload_node is None:
         return False
-    action_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0]
+    action_prefix = re.split(r'["“‘]', raw_text, maxsplit=1)[0]
     if _AMENDED_AS_FOLLOWS_RE.search(action_prefix) is None:
         return False
     if len(payload_node.children) != 1 or not address.path:
@@ -5954,6 +5989,14 @@ _INSERT_AFTER_UNQUOTED_ITEM_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.insert_after_unquoted_item",
 )
+# A pure item strike routes through the exact action-family prefix. The typed
+# parser below owns the terminal-boundary and operand checks; the classifier
+# deliberately carries no capture that could masquerade as replay authority.
+_STRIKE_UNQUOTED_ITEM_RE = compile_classifier_regex(
+    r"\bstriking[ \t]+(?:the[ \t]+item|item)[ \t]+relating[ \t]+to\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.strike_unquoted_item",
+)
 _INSERT_AFTER_QUOTED_ITEM_RE = compile_classifier_regex(
     r"\binserting[ \t]+after[ \t]+(?:the[ \t])?item[ \t]+relating[ \t]+to[ \t]+"
     r"[\"“](?P<anchor>[^\"”]{1,400})[\"”][ \t]+the[ \t]+following[ \t]+"
@@ -5990,6 +6033,15 @@ class _UnquotedItemInsertAfter:
 
 
 @dataclass(frozen=True, slots=True)
+class _UnquotedItemStrike:
+    """Typed operands for a pure unquoted statutory-list item strike."""
+
+    anchor: str
+    terminal: str
+    normalization_rule_id: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class _QuotedItemInsertAfter:
     """Typed operands for a quoted statutory-list item anchor and payload."""
 
@@ -6020,6 +6072,39 @@ def _normalize_item_relation_anchor(anchor: str) -> tuple[str, str]:
         if normalized:
             return normalized, RULE_ITEM_RELATING_DETERMINER_NORMALIZED
     return collapsed, ""
+
+
+def _parse_strike_unquoted_item(
+    raw_text: str,
+    target: LegalAddress,
+    quoted: list[str],
+    payload_node: IRNode | None,
+) -> _UnquotedItemStrike | None:
+    """Admit one terminal-bounded unquoted statutory-list item strike."""
+    action_prefix = re.split(r'["“‘]', raw_text, maxsplit=1)[0]
+    match = _STRIKE_UNQUOTED_ITEM_RE.search(action_prefix)
+    if (
+        match is None
+        or quoted
+        or payload_node is not None
+        or not target.path
+        or target.leaf_kind() not in {"section", *_USC_LEVELS}
+    ):
+        return None
+    remainder = action_prefix[match.end() :].strip()
+    if not remainder or remainder[-1] not in {".", ",", ";"}:
+        return None
+    anchor, normalization_rule_id = _normalize_item_relation_anchor(
+        remainder[:-1].rstrip()
+    )
+    terminal = remainder[-1]
+    if not anchor or terminal not in {".", ",", ";"}:
+        return None
+    return _UnquotedItemStrike(
+        anchor=anchor,
+        terminal=terminal,
+        normalization_rule_id=normalization_rule_id,
+    )
 
 
 def _parse_insert_after_unquoted_anchor(
@@ -10296,6 +10381,9 @@ def _lower_instruction(
     # effective date was found on the leaf itself.
     applicability_scope_applied = applicability_scope is not None and not effective_text
     effective_scope_text = raw_text if applicability_scope_applied else effective_text or raw_text
+    has_conditional_no_force_scope = (
+        _NO_FORCE_EFFECT_SCOPE_RE.search(effective_scope_text) is not None
+    )
     effective = _parse_effective_date(
         effective_scope_text,
         enacted,
@@ -10322,6 +10410,7 @@ def _lower_instruction(
         PENDING_CONDITION_STATUS
         if (
             effective_text
+            or has_conditional_no_force_scope
             or has_cross_act_effective_condition
             or has_local_effective_date_reference
         )
@@ -10549,6 +10638,8 @@ def _lower_instruction(
             provenance.append(RULE_CROSS_ACT_EFFECTIVE_DATE_RESOLVED)
         if applicability_scope_applied:
             provenance.append(APPLICABILITY_AT_ENACTMENT_RULE_ID)
+        if has_conditional_no_force_scope:
+            provenance.append(CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID)
         if relative_plural_target:
             provenance.append(RULE_RELATIVE_PLURAL_SECTION_TARGET)
         return LegalOperation(
@@ -10662,7 +10753,7 @@ def _lower_instruction(
         and _terminal_punctuation_strike_match(raw_text) is not None
         and _FUTURE_EFFECTIVE_RE.search(raw_text) is None
         and _IN_HEADING_STRIKE_RE.search(
-            re.split(r'["“]', raw_text, maxsplit=1)[0]
+            re.split(r'["“‘]', raw_text, maxsplit=1)[0]
         )
         is None
         and _HEADING_STRIKE_RE.search(
@@ -12198,6 +12289,51 @@ def _lower_instruction(
             "strike names a positional word span without a typed old literal; "
             "held out rather than guessing a rendered-text selector",
         )
+    elif (
+        family == "strike"
+        and _STRIKE_UNQUOTED_ITEM_RE.search(
+            re.split(r'["“‘]', raw_text, maxsplit=1)[0]
+        )
+        is not None
+        and _CHAPTER_ANALYSIS_STRIKE_RE.search(raw_text) is None
+        and _CHAPTER_ANALYSIS_ORDINAL_STRIKE_RE.search(raw_text) is None
+        and _FUTURE_EFFECTIVE_RE.search(raw_text) is None
+    ):
+        unquoted_item_strike = _parse_strike_unquoted_item(
+            raw_text,
+            address,
+            quoted,
+            payload_node,
+        )
+        if unquoted_item_strike is None:
+            finding = _finding(
+                STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID,
+                "unquoted statutory-list item strike matched the bounded source "
+                "form but its typed target, terminal boundary, or operand channel "
+                "was not proven; held out rather than granting raw-text authority",
+            )
+        else:
+            anchor = unquoted_item_strike.anchor + unquoted_item_strike.terminal
+            op = _make_op(
+                StructuralAction.TEXT_PATCH,
+                rule_id=RULE_STRIKE_UNQUOTED_ITEM_ANCHOR,
+                text_patch=TextPatchSpec(
+                    kind=TextPatchKindEnum.DELETE,
+                    selector=_text_selector(anchor),
+                ),
+                target=_text_strike_target,
+                extra_provenance_tags=_selector_provenance(
+                    (
+                        RULE_STRIKE_UNQUOTED_ITEM_ANCHOR,
+                        *(
+                            (unquoted_item_strike.normalization_rule_id,)
+                            if unquoted_item_strike.normalization_rule_id
+                            else ()
+                        ),
+                    )
+                ),
+            )
+            witness_rule_id = RULE_STRIKE_UNQUOTED_ITEM_ANCHOR
     elif family == "strike":
         # Tail / through-tail strikes name a quoted anchor but DELETE MORE than that
         # exact literal (everything after, or a bounded span). The BOUNDED "through"
@@ -14956,6 +15092,14 @@ def _lower_instruction(
                 "the sibling Effective Date clause governs case applicability at "
                 "enactment; it does not defer the amendatory text's in-force status; "
                 f"witness={applicability_scope.source_text[:400]!r}",
+            )
+        elif has_conditional_no_force_scope and finding is None:
+            finding = _finding(
+                CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID,
+                "the enclosing paragraph carries a typed no-force-or-effect "
+                "condition; amendatory text remains pending until the source's "
+                "future confirmation condition is resolved; "
+                f"witness={effective_scope_text[:400]!r}",
             )
         elif inherited_via_prior_sibling and finding is None:
             finding = _finding(

@@ -298,6 +298,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "exact typed quotedContent replacement on a resolved USC section/subunit; "
         "compound or mismatched forms remain typed residuals."
     ),
+    "us_amend_strike_unquoted_item_anchor": (
+        "A pure 'strike the item relating to <description>' instruction admits "
+        "one terminal-bounded source-captured list-item anchor on a resolved USC "
+        "section/subunit and deletes only that item text plus its punctuation; "
+        "compound, quoted, and editorial-table forms remain typed residuals."
+    ),
     "us_amend_item_relating_determiner_normalized": (
         "The drafting determiner in 'item relating to the X' is not part of the "
         "codified statutory-list description; unquoted item patches strip only "
@@ -1051,6 +1057,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "amendatory operations remain commenced at enactment and carry an "
         "auditable observation."
     ),
+    "us_amendatory_conditional_no_force_or_effect_scope": (
+        "A sibling paragraph note saying this paragraph has no force or effect "
+        "until a future confirmation is a typed pending-condition scope for its "
+        "amendatory children; the condition is carried as provenance/finding "
+        "evidence and never converted into an invented effective date."
+    ),
     "us_amendatory_insert_after_missing_operands": (
         "An 'inserting after <anchor>' instruction matched the insert_after family but "
         "the operand extractor could not surface both the inserted text and the anchor "
@@ -1785,6 +1797,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_insert_after_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_unquoted_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_before_unquoted_item_anchor": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_unquoted_item_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_item_relating_determiner_normalized": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_structural_unit_list_partial_payload": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_structural_unit_range_partial_payload": US_CONFIDENCE_HEURISTIC,
@@ -1845,6 +1858,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_insert_node_after_such": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_node_after_consisting": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_unquoted_item_anchor": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_conditional_no_force_or_effect_scope": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_quoted_item_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_quoted_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_end_punctuation_prefix": US_CONFIDENCE_HEURISTIC,
