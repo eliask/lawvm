@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from lawvm.finland.amendment_selection import AmendmentSourcePathology
 from lawvm.finland.source_adjudication import (
+    assess_oracle_checkpoint,
     build_oracle_checkpoint_proof,
     classify_oracle_commensurability,
 )
@@ -265,3 +266,49 @@ def test_checkpoint_proof_rejects_nominal_head_not_at_lineage_boundary() -> None
     )
     assert proof is not None
     assert proof.coverage is OracleCheckpointCoverage.INCOMPLETE
+
+
+def test_checkpoint_proof_does_not_coerce_untyped_lineage_fields() -> None:
+    fields = _checkpoint_fields()
+    malformed = list(_valid_lineage())
+    malformed[0] = {**malformed[0], "statute_id": 2015}
+    proof = build_oracle_checkpoint_proof(
+        **fields,
+        lineage=tuple(malformed),
+        selection_residuals=(),
+    )
+
+    assert proof is not None
+    assert proof.coverage is OracleCheckpointCoverage.INCOMPLETE
+
+
+def test_checkpoint_assessment_uses_one_shared_identity_snapshot() -> None:
+    fields = _checkpoint_fields()
+    assessment = assess_oracle_checkpoint(
+        **fields,
+        lineage=_valid_lineage(),
+        selection_residuals=(),
+    )
+
+    assert assessment.proof is not None
+    assert assessment.commensurability.checkpoint_proof is assessment.proof
+    assert (
+        assessment.commensurability.status
+        is OracleCommensurabilityStatus.EXACT_COMMENSURATE
+    )
+
+
+def test_checkpoint_assessment_rejects_non_text_identity_before_proof() -> None:
+    fields = _checkpoint_fields()
+    fields["effect_event_id"] = 2024  # type: ignore[assignment]
+
+    try:
+        assess_oracle_checkpoint(
+            **fields,
+            lineage=_valid_lineage(),
+            selection_residuals=(),
+        )
+    except TypeError as exc:
+        assert "effect_event_id" in str(exc)
+    else:
+        raise AssertionError("non-text checkpoint identity was silently coerced")
