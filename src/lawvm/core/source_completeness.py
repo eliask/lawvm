@@ -39,6 +39,7 @@ SOURCE_COMPLETENESS_PENDING_FAMILIES = frozenset({
     "pending_future_effect_after_cutoff",
 })
 SOURCE_COMPLETENESS_COUNT_RULE_ID = "source_completeness.typed_count_mapping"
+SOURCE_COMPLETENESS_STATUTE_ID_RULE_ID = "source_completeness.typed_statute_id_mapping"
 _SOURCE_COMPLETENESS_COUNT_FIELDS = (
     "chain_length",
     "source_available",
@@ -248,9 +249,14 @@ def source_completeness_status_from_mapping(
     )
     if chain_length == 0 and source_available == 0 and dates_available == 0:
         return None
+    statute_id = _mapping_optional_string(
+        "statute_id",
+        payload.get("statute_id", ""),
+        rule_id=SOURCE_COMPLETENESS_STATUTE_ID_RULE_ID,
+    )
     return SourceCompletenessStatus(
         jurisdiction=jurisdiction,
-        statute_id=str(payload.get("statute_id") or ""),
+        statute_id=statute_id,
         chain_length=chain_length,
         source_available=source_available,
         dates_available=dates_available,
@@ -328,6 +334,22 @@ def _required_string(field_name: str, value: Any) -> str:
 def _optional_string(field_name: str, value: Any) -> str:
     if not isinstance(value, str):
         raise TypeError(f"SourceCompletenessStatus.{field_name} must be a string")
+    return value
+
+
+def _mapping_optional_string(field_name: str, value: Any, *, rule_id: str) -> str:
+    """Require an optional string field at a report-mapping boundary.
+
+    Missing fields are represented by the caller as the typed empty-string
+    default.  A present null or scalar must not be stringified into a subject
+    identity.
+    """
+
+    if not isinstance(value, str):
+        raise ValueError(
+            f"SourceCompletenessStatus.{field_name} must be a string; "
+            f"got {type(value).__name__}; rule_id={rule_id}"
+        )
     return value
 
 

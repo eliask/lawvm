@@ -7,6 +7,7 @@ from typing import Any, cast
 import pytest
 
 from lawvm.core.source_completeness import SourceCompletenessStatus
+from lawvm.core.source_completeness import source_completeness_status_from_mapping
 
 
 def _status(
@@ -50,3 +51,38 @@ def test_source_completeness_keeps_optional_statute_id_typed() -> None:
     assert status.statute_id == ""
     assert status.row_id == "fi:unknown:source-completeness"
     assert status.forbidden_shortcuts == ("as_replay_authorization",)
+
+
+def test_source_completeness_mapping_rejects_untyped_statute_id() -> None:
+    for value in (1, None, True):
+        with pytest.raises(
+            ValueError,
+            match=r"source_completeness\.typed_statute_id_mapping",
+        ):
+            source_completeness_status_from_mapping(
+                {
+                    "statute_id": value,
+                    "source_completeness": {
+                        "chain_length": 1,
+                        "source_available": 1,
+                        "dates_available": 1,
+                    },
+                },
+                jurisdiction="fi",
+            )
+
+
+def test_source_completeness_mapping_keeps_missing_statute_id_empty() -> None:
+    status = source_completeness_status_from_mapping(
+        {
+            "source_completeness": {
+                "chain_length": 1,
+                "source_available": 1,
+                "dates_available": 1,
+            },
+        },
+        jurisdiction="fi",
+    )
+
+    assert status is not None
+    assert status.statute_id == ""

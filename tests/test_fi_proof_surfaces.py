@@ -1971,6 +1971,23 @@ def test_source_completeness_status_row_does_not_hide_malformed_counts() -> None
         )
 
 
+def test_source_completeness_status_row_does_not_stringify_statute_id() -> None:
+    with pytest.raises(
+        ValueError,
+        match=r"source_completeness\.typed_statute_id_mapping",
+    ):
+        source_completeness_status_row(
+            {
+                "statute_id": 20011234,
+                "source_completeness": {
+                    "chain_length": 1,
+                    "source_available": 1,
+                    "dates_available": 1,
+                },
+            }
+        )
+
+
 def test_finland_strict_report_ownership_closure_can_close_declared_slice() -> None:
     candidate_set_kinds = (
         "fi_strict_report_visible_operation_rows",
