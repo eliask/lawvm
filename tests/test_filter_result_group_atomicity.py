@@ -265,6 +265,25 @@ def test_empty_string_group_id_is_ungrouped() -> None:
     _assert_conserved(before, after)
 
 
+def test_group_id_callback_rejects_non_string_carrier() -> None:
+    """A malformed group key must fail at the typed filter seam.
+
+    Stringifying an integer (or another accidental scalar) would silently
+    create a legal grouping that the source operation never declared.
+    """
+
+    rejected = _Op("rejected")
+    before = FilterResult(
+        rejected_items=(RejectedItem(item=rejected, reason="no write", reason_code="x"),)
+    )
+
+    def malformed_group_id(_: _Op) -> Optional[str]:
+        return cast(Any, 17)
+
+    with pytest.raises(TypeError, match="group_id_of must return str or None"):
+        enforce_group_atomicity(before, malformed_group_id)
+
+
 def test_only_the_failing_group_flips() -> None:
     """A rejected member of one group does not disturb a healthy sibling group."""
 
