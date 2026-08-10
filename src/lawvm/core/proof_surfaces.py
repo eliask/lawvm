@@ -171,10 +171,14 @@ def proof_surface_from_evidence_report(
 ) -> ProofSurface:
     """Build a queryable proof surface from an evidence report envelope."""
     data = report.to_dict() if isinstance(report, EvidenceSurfaceReport) else dict(report)
+    report_kind = _required_report_string(data, "report_kind")
+    jurisdiction = _required_report_string(data, "jurisdiction")
+    filters = _report_mapping(data, "filters")
+    summary = _report_mapping(data, "summary")
     rows = tuple(
         _proof_surface_row_from_mapping(
             row,
-            report_kind=str(data.get("report_kind") or "evidence_surface_report"),
+            report_kind=report_kind,
             index=index,
         )
         for index, row in enumerate(
@@ -189,14 +193,14 @@ def proof_surface_from_evidence_report(
     )
     return ProofSurface(
         surface_id=surface_id or _default_surface_id(data),
-        surface_kind=surface_kind or str(data.get("report_kind") or "evidence_surface_report"),
-        jurisdiction=str(data.get("jurisdiction") or ""),
+        surface_kind=surface_kind or report_kind,
+        jurisdiction=jurisdiction,
         source_bundle_hash=source_bundle_hash,
-        profile_id=profile_id or str(_mapping(data.get("filters")).get("profile") or ""),
+        profile_id=profile_id or str(filters.get("profile") or ""),
         graph_snapshot_hash=graph_snapshot_hash,
         generated_at=generated_at,
         claim_flags=_report_claim_flags(data),
-        summary=_mapping(data.get("summary")),
+        summary=summary,
         rows=rows,
     )
 
@@ -400,6 +404,23 @@ def _stable_row_id(report_kind: str, index: int, row: Mapping[str, Any]) -> str:
 
 def _mapping(value: Any) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
+
+
+def _required_report_string(data: Mapping[str, Any], field_name: str) -> str:
+    value = data.get(field_name)
+    if not isinstance(value, str):
+        raise TypeError(f"ProofSurface.report.{field_name} must be a string")
+    text = value.strip()
+    if not text:
+        raise ValueError(f"ProofSurface.report.{field_name} is required")
+    return text
+
+
+def _report_mapping(data: Mapping[str, Any], field_name: str) -> Mapping[str, Any]:
+    value = data.get(field_name, {})
+    if not isinstance(value, Mapping):
+        raise TypeError(f"ProofSurface.report.{field_name} must be a mapping")
+    return value
 
 
 def _report_claim_flags(data: Mapping[str, Any]) -> Mapping[str, bool]:

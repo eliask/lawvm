@@ -3516,6 +3516,51 @@ def test_proof_surface_from_evidence_report_preserves_report_rows_as_read_model(
     ]
 
 
+def test_proof_surface_mapping_boundary_keeps_typed_report_envelope() -> None:
+    surface = proof_surface_from_evidence_report(
+        {
+            "jurisdiction": "fi",
+            "report_kind": "mapping_demo",
+            "filters": {"profile": "strict"},
+            "summary": {"row_count": 0},
+            "rows": [],
+        }
+    )
+
+    data = surface.to_dict()
+    assert data["jurisdiction"] == "fi"
+    assert data["surface_kind"] == "mapping_demo"
+    assert data["profile_id"] == "strict"
+    assert data["summary"] == {"row_count": 0}
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value", "diagnostic"),
+    (
+        ("jurisdiction", 1, "jurisdiction must be a string"),
+        ("report_kind", None, "report_kind must be a string"),
+        ("filters", [], "filters must be a mapping"),
+        ("summary", "not-a-mapping", "summary must be a mapping"),
+    ),
+)
+def test_proof_surface_mapping_boundary_rejects_untyped_report_envelope(
+    field_name: str,
+    value: Any,
+    diagnostic: str,
+) -> None:
+    row: dict[str, Any] = {
+        "jurisdiction": "fi",
+        "report_kind": "mapping_demo",
+        "filters": {},
+        "summary": {},
+        "rows": [],
+    }
+    row[field_name] = value
+
+    with pytest.raises((TypeError, ValueError), match=diagnostic):
+        proof_surface_from_evidence_report(row)
+
+
 def test_proof_surface_extracts_refs_from_flat_source_witness_rows() -> None:
     report = EvidenceSurfaceReport(
         jurisdiction="fi",
