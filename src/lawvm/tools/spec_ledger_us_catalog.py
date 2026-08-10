@@ -570,11 +570,13 @@ _US_RULE_SPECS: Dict[str, str] = {
     ),
     "us_amendatory_designation_anchor_insert": (
         "Classifier id for recognizing 'inserting after the designation of <unit>' "
-        "shapes that target the OLRC editorial designation apparatus."
+        "or 'after the enumerator' shapes that target the OLRC editorial "
+        "designation apparatus."
     ),
     "us_amendatory_designation_anchor_insert_not_section_representable": (
-        "An 'inserting after the designation of <unit>' instruction targets the "
-        "OLRC structural designation; not representable as a section-text patch."
+        "An 'inserting after the designation of <unit>' or 'after the enumerator' "
+        "instruction targets the OLRC structural designation; not representable "
+        "as a section-text patch."
     ),
     "us_amendatory_sentence_anchor_insert_not_section_representable": (
         "An 'inserting after the first/second/last sentence' instruction names a "

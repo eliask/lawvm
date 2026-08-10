@@ -783,6 +783,16 @@ finding instead of the generic `us_amendatory_insert_after_missing_operands`
 bucket. Payload words such as “before the expiration” remain witness text only.
 Synthetic and canonical archive tests pin the held-out, no-operation boundary.
 
+## F34 — compact “after the enumerator” anchors stay typed residuals — RESOLVED (accounting)
+
+PL 116-94 §501(d)(1)(A) inserts a catchline “after the enumerator.” The
+enumerator is the structural label outside the running statutory body, so a
+section-text phrase selector would either miss the subject or mutate the wrong
+occurrence. The existing designation-anchor recognizer now accepts this compact
+source synonym and emits `us_amendatory_designation_anchor_insert_not_section_representable`
+instead of the generic missing-operands finding. Synthetic and canonical archive
+witnesses pin the no-operation, strict-rejectable boundary.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

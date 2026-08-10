@@ -11363,6 +11363,55 @@ def test_insert_quoted_after_designation_lowers_to_typed_finding():
     assert instr.finding.rule_id != INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
 
 
+def test_insert_quoted_after_enumerator_lowers_to_typed_designation_finding():
+    # ``after the enumerator`` is the compact source synonym for a structural
+    # designation anchor. It cannot be represented by a body-text selector.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t16/s669c">Section 669c of title 16, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>Apportionment of Revenues From Pistols, Revolvers, Bows, and Arrows.—'
+        '</quotedText>” after the enumerator;'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="16").instructions[0]
+    assert instr.instruction_status != "accepted"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == DESIGNATION_ANCHOR_INSERT_FINDING_RULE_ID
+    assert instr.finding.rule_id != INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_94_after_enumerator_stays_typed_designation_finding():
+    # Canonical witness: PL 116-94 §501(d)(1)(A) uses the compact enumerator
+    # wording, which must not become a section-body phrase patch.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 94)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(blob, proof_title="5")
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s501/d/1/A")
+    )
+    assert instr.instruction_status != "accepted"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == DESIGNATION_ANCHOR_INSERT_FINDING_RULE_ID
+    assert instr.finding.rule_id != INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
 def test_strike_insert_punctuation_word_lowers_to_text_replace():
     body = (
         '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'

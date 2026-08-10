@@ -5578,13 +5578,14 @@ def _undesignated_paragraph_occurrence(
     if ordinal in {"last", "final"}:
         return (-1, "Last", True)
     return (_ORDINAL_WORD_TO_INDEX[ordinal], "Auto", True)
-# "inserting '<X>' after the subsection/paragraph designation" — a structural
-# sub-unit *designator* anchor. The designator is the "(a)" / "(1)" label
-# OUTSIDE the running prose; LawVM's TEXT_REPLACE matches against body text
-# only. Held out as a typed finding.
+# "inserting '<X>' after the subsection/paragraph designation" (or the source's
+# shorter ``after the enumerator`` form) — a structural sub-unit *designator*
+# anchor. The designator is the "(a)" / "(1)" label OUTSIDE the running prose;
+# LawVM's TEXT_REPLACE matches against body text only. Held out as a typed
+# finding.
 _DESIGNATION_ANCHOR_INSERT_RE = compile_classifier_regex(
     r"\binserting\s+[\"\u201c][^\"\u201c\u201d]{0,400}[\"\u201d]\s+"
-    r"after\s+the\s+(?:subsection|paragraph|subparagraph|clause|subclause|item)\s+designation\b",
+    r"after\s+the\s+(?:(?:subsection|paragraph|subparagraph|clause|subclause|item)\s+designation|enumerator)\b",
     re.IGNORECASE,
     classifier_id="us_amendatory_designation_anchor_insert",
 )
