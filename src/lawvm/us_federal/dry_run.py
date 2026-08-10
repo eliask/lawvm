@@ -3278,6 +3278,8 @@ class USDryRunConservedAccount:
     agreement_surface_residuals: tuple[Mapping[str, Any], ...]
     effect_execution_authorization: bool
     lowering_findings: tuple[USAmendatoryFinding, ...] = ()
+    sunset_findings: tuple[SunsetFinding, ...] = ()
+    same_moment_findings: tuple[CompileAdjudication, ...] = ()
 
     @property
     def row_count(self) -> int:
@@ -3296,6 +3298,14 @@ class USDryRunConservedAccount:
         return len(self.lowering_findings)
 
     @property
+    def sunset_finding_count(self) -> int:
+        return len(self.sunset_findings)
+
+    @property
+    def same_moment_finding_count(self) -> int:
+        return len(self.same_moment_findings)
+
+    @property
     def has_accounting_surface(self) -> bool:
         return self.residual_count >= self.row_count
 
@@ -3312,6 +3322,8 @@ def build_us_dry_run_conserved_account(report: USDryRunReport) -> USDryRunConser
         agreement_surface_residuals=residuals,
         effect_execution_authorization=report.effect_execution_authorization,
         lowering_findings=report.lowering_findings,
+        sunset_findings=report.sunset_findings,
+        same_moment_findings=report.same_moment_findings,
     )
 
 

@@ -7430,6 +7430,45 @@ def test_build_us_dry_run_preserves_ordinary_lowering_findings(
     assert account.lowering_finding_count == 1
 
 
+def test_conserved_account_preserves_non_section_findings() -> None:
+    """The accounting waist retains temporal and ordering findings too."""
+    from lawvm.replay_adjudication import CompileAdjudication
+    from lawvm.us_federal.sunset import US_SUNSET_AMBIGUOUS_RULE_ID, SunsetFinding
+
+    same_moment = CompileAdjudication(
+        kind=US_SAME_MOMENT_CONFLICT_KIND,
+        message="same-moment payload conflict",
+        source_statute="",
+        blocking=True,
+        phase="apply",
+        detail={
+            "rule_id": US_SAME_MOMENT_CONFLICT_KIND,
+            "detail": {
+                "effective_date": "2024-01-01",
+                "affected_target": "title:99/section:10",
+            },
+        },
+    )
+    sunset = SunsetFinding(
+        title=99,
+        section="40",
+        rule_id=US_SUNSET_AMBIGUOUS_RULE_ID,
+        reason="temporal note does not prove reversion",
+        note_text="A temporary provision may cease to have effect.",
+    )
+    report = replace(
+        _build(),
+        sunset_findings=(sunset,),
+        same_moment_findings=(same_moment,),
+    )
+
+    account = build_us_dry_run_conserved_account(report)
+    assert account.sunset_findings == (sunset,)
+    assert account.sunset_finding_count == 1
+    assert account.same_moment_findings == (same_moment,)
+    assert account.same_moment_finding_count == 1
+
+
 def test_oracle_retained_same_window_title_strike_is_oracle_suspect(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
