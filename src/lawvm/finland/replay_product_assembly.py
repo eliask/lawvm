@@ -57,9 +57,8 @@ from lawvm.finland.replay_timeline_diagnostics import (
 )
 from lawvm.finland.replay_tree_normalize import hoist_trailing_wrapup_ir
 from lawvm.finland.source_adjudication import (
-    build_oracle_checkpoint_proof,
+    assess_oracle_checkpoint,
     build_source_adjudication,
-    classify_oracle_commensurability,
 )
 from lawvm.finland.post_process import _consolidate_kumottu_range
 from lawvm.finland.temporal_rewrites import _base_chapter_expiry_temporal_events
@@ -113,15 +112,21 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
     observed_manifestation_id = (
         oracle_inspection.locator or oracle_inspection.version_tag
     )
-    checkpoint_proof = build_oracle_checkpoint_proof(
+    effect_event_id = (
+        oracle_inspection.oracle_version_amendment_id
+        or plan.oracle_version_amendment_id
+        or ""
+    )
+    pairing_policy = (
+        plan.expression_lane.rule_id
+        if plan.expression_lane is not None
+        else "fi_native_expression"
+    )
+    checkpoint = assess_oracle_checkpoint(
         work_id=request.parent_id,
         language=expression_language,
         legal_as_of=plan.cutoff_date.isoformat() if plan.cutoff_date else "",
-        effect_event_id=(
-            oracle_inspection.oracle_version_amendment_id
-            or plan.oracle_version_amendment_id
-            or ""
-        ),
+        effect_event_id=effect_event_id,
         source_account_head=source_head,
         included_amendment_root=request.parent_id,
         observed_manifestation_id=observed_manifestation_id,
@@ -132,40 +137,12 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             if oracle_inspection.cutoff_date
             else ""
         ),
-        pairing_policy=(
-            plan.expression_lane.rule_id
-            if plan.expression_lane is not None
-            else "fi_native_expression"
-        ),
+        pairing_policy=pairing_policy,
+        oracle_suspect=plan.oracle_suspect or "",
         lineage=plan.amendment_records,
         selection_residuals=plan.amendment_selection_residuals,
     )
-    commensurability = classify_oracle_commensurability(
-        work_id=request.parent_id,
-        language=expression_language,
-        legal_as_of=plan.cutoff_date.isoformat() if plan.cutoff_date else "",
-        effect_event_id=(
-            oracle_inspection.oracle_version_amendment_id
-            or plan.oracle_version_amendment_id
-            or ""
-        ),
-        source_account_head=source_head,
-        included_amendment_root=request.parent_id,
-        observed_manifestation_id=observed_manifestation_id,
-        keeper_version_tag=oracle_inspection.version_tag,
-        keeper_date_consolidated=(
-            oracle_inspection.cutoff_date.isoformat()
-            if oracle_inspection.cutoff_date
-            else ""
-        ),
-        pairing_policy=(
-            plan.expression_lane.rule_id
-            if plan.expression_lane is not None
-            else "fi_native_expression"
-        ),
-        oracle_suspect=plan.oracle_suspect or "",
-        checkpoint_proof=checkpoint_proof,
-    )
+    commensurability = checkpoint.commensurability
     source_adjudication = build_source_adjudication(
         request.parent_id,
         request.mode,
