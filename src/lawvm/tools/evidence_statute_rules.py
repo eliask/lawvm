@@ -18,6 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional
 
+from lawvm.core.section_evidence_context import validate_section_bisect_rows
 from lawvm.tools._evidence_helpers import (
     _build_support_lookup_maps,
     _has_negligible_blame_drop_on_preexisting_residue,
@@ -315,8 +316,9 @@ def build_statute_context(
         elif diag in _REPLAY_BUG_DIAGNOSES:
             replay_seeds.append(seed)
 
-    # Build bisect index
-    bisect_index = _build_bisect_index(list(section_bisect or []))
+    # Build bisect index only from rows that crossed the shared typed waist.
+    normalized_section_bisect = validate_section_bisect_rows(section_bisect)
+    bisect_index = _build_bisect_index(normalized_section_bisect)
 
     # Derive typed section claim summaries (spec §4)
     selected_replay_divergence_sections: frozenset[str] = frozenset()

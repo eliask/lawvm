@@ -2968,6 +2968,78 @@ def test_build_evidence_bundle_auto_includes_bisect_for_replay_residue(monkeypat
     assert bundle["primary_proof_tier"] in ("UNRESOLVED", "PROVED_ORACLE_INCORRECT")
 
 
+def test_build_evidence_bundle_rejects_stringly_bisect_boolean(monkeypatch) -> None:
+    """The live bundle path rejects malformed bisect evidence before claims."""
+    monkeypatch.setattr(
+        "lawvm.tools.evidence._classify_statute",
+        lambda statute_id, mode="legal_pit", **_kw: ClassifyResult(
+            sid=statute_id,
+            title="Test",
+            mode=mode,
+            overall_score=0.9,
+            section_score=0.95,
+            section_results=[
+                {
+                    "section": "section:27",
+                    "diagnosis": "REPLAY_MISSING",
+                    "replay_text": "Replay",
+                    "oracle_text": "Oracle",
+                    "blame_source": "",
+                    "blame_title": "",
+                }
+            ],
+            source_pathologies=[],
+            contingent_effective_sources=[],
+        ),
+    )
+    monkeypatch.setattr(
+        "lawvm.tools.evidence.replay_xml",
+        lambda statute_id, mode="legal_pit", **_kw: SimpleNamespace(
+            source_adjudication=None,
+            materialized_state=SimpleNamespace(ir=None),
+        ),
+    )
+    monkeypatch.setattr(
+        "lawvm.tools.evidence.compile_fi_facade_from_replay",
+        lambda **_kw: SimpleNamespace(
+            projection_rows=lambda: (),
+            summary_projection=lambda: SimpleNamespace(strict_fail_reasons=()),
+            bundle=SimpleNamespace(structural_ops=()),
+            source_pathology_rows=lambda: (),
+            strict_profile_name="",
+            finding_ledger=(),
+        ),
+    )
+    monkeypatch.setattr(
+        "lawvm.tools.evidence._audit_html_one",
+        lambda statute_id: SimpleNamespace(
+            missing_from_xml=[],
+            extra_in_xml=[],
+            html_error="",
+            noncommensurable_reason="",
+        ),
+    )
+    monkeypatch.setattr("lawvm.tools.evidence.get_ground_truth_tree", lambda statute_id: object())
+    monkeypatch.setattr("lawvm.tools.evidence._corrigendum_support_for_amendments", lambda mids: [])
+    monkeypatch.setattr(
+        "lawvm.tools.evidence._section_bisect_support",
+        lambda statute_id, mode, section_results, **_kw: [
+            {
+                "section": "section:27",
+                "baseline_score": 0.91,
+                "preexisting_before_any_drop": "false",
+            }
+        ],
+    )
+
+    with pytest.raises(TypeError, match="preexisting_before_any_drop.*boolean"):
+        build_evidence_bundle(
+            "1991/827",
+            mode="legal_pit",
+            compile_metadata=_fixture_compile_metadata(),
+        )
+
+
 def test_build_evidence_bundle_summarizes_compiler_observations(monkeypatch) -> None:
     replay_meta: dict[str, object] = {
         "elaboration_observations": [

@@ -47,6 +47,150 @@ class CrossChapterReplayMatch(TypedDict, total=False):
     runner_up_replay_section_score: float
 
 
+# Stable owner for the raw bisect-report → evidence waist.  Bisect rows are
+# evidence, not replay authority, but their booleans and scores control proof
+# classification.  Rejecting malformed representations here prevents Python
+# truthiness or numeric coercion from silently changing a claim tier.
+SECTION_BISECT_SUPPORT_SHAPE_RULE_ID = "evidence.section_bisect_support.shape"
+
+_SECTION_BISECT_BOOLEAN_FIELDS = frozenset(
+    {
+        "preexisting_before_any_drop",
+        "bisect_available",
+        "blame_trace_available",
+        "blame_source_improved_or_equal",
+        "blame_body_has_section_payload",
+        "blame_only_repeal_without_payload",
+        "blame_payload_prefers_replay",
+        "blame_sparse_elaboration",
+        "first_drop_sparse_elaboration",
+    }
+)
+_SECTION_BISECT_SCORE_FIELDS = frozenset(
+    {
+        "baseline_score",
+        "blame_before_score",
+        "blame_after_score",
+        "blame_payload_vs_replay_score",
+        "blame_payload_vs_oracle_score",
+    }
+)
+_SECTION_BISECT_COUNT_FIELDS = frozenset(
+    {
+        "blame_sparse_slot_binding_count",
+        "blame_sparse_leftover_count",
+        "first_drop_sparse_slot_binding_count",
+        "first_drop_sparse_leftover_count",
+    }
+)
+_SECTION_BISECT_STRING_FIELDS = frozenset(
+    {"section", "blame_source", "first_bad_source", "first_drop_source", "bisect_error"}
+)
+_SECTION_BISECT_STRING_LIST_FIELDS = frozenset(
+    {
+        "blame_compiled_actions_for_section",
+        "blame_elaboration_kinds",
+        "blame_sparse_slot_binding_labels",
+        "blame_apply_helpers_for_section",
+        "blame_apply_invariant_kinds",
+        "first_drop_elaboration_kinds",
+        "first_drop_sparse_slot_binding_labels",
+        "first_drop_apply_helpers_for_section",
+    }
+)
+_SECTION_BISECT_MAPPING_FIELDS = frozenset(
+    {"baseline_alternative_replay_match", "baseline_unmatched_oracle_subsections"}
+)
+
+
+def _section_bisect_shape_error(index: int, field_name: str, expected: str) -> TypeError:
+    return TypeError(
+        f"SectionEvidenceContext.section_bisect[{index}].{field_name} must be {expected}; "
+        f"rule_id={SECTION_BISECT_SUPPORT_SHAPE_RULE_ID}"
+    )
+
+
+def validate_section_bisect_rows(
+    rows: Sequence[Mapping[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    """Validate and copy section-bisect evidence rows at the raw-data waist.
+
+    Unknown fields are preserved for forward-compatible evidence projections,
+    while every currently semantic field is checked without coercion.  Missing
+    optional fields (and legacy ``null`` values) remain absent/unknown; they do
+    not become a truthy or numeric default.
+    """
+    if rows is None:
+        return []
+    if isinstance(rows, (str, bytes, bytearray)) or not isinstance(rows, Sequence):
+        raise TypeError(
+            "SectionEvidenceContext.section_bisect must be a sequence of mappings; "
+            f"rule_id={SECTION_BISECT_SUPPORT_SHAPE_RULE_ID}"
+        )
+
+    normalized: list[dict[str, Any]] = []
+    for index, raw_row in enumerate(rows):
+        if not isinstance(raw_row, Mapping):
+            raise TypeError(
+                f"SectionEvidenceContext.section_bisect[{index}] must be a mapping; "
+                f"rule_id={SECTION_BISECT_SUPPORT_SHAPE_RULE_ID}"
+            )
+        if any(not isinstance(key, str) for key in raw_row):
+            raise _section_bisect_shape_error(index, "keys", "string-keyed")
+        row = dict(raw_row)
+
+        for field_name in _SECTION_BISECT_BOOLEAN_FIELDS:
+            value = row.get(field_name)
+            if value is not None and type(value) is not bool:
+                raise _section_bisect_shape_error(index, field_name, "a boolean when present")
+
+        for field_name in _SECTION_BISECT_SCORE_FIELDS:
+            value = row.get(field_name)
+            if value is None:
+                continue
+            if isinstance(value, bool) or not isinstance(value, int | float):
+                raise _section_bisect_shape_error(index, field_name, "a finite number in [0, 1]")
+            score = float(value)
+            if not math.isfinite(score) or not 0.0 <= score <= 1.0:
+                raise _section_bisect_shape_error(index, field_name, "a finite number in [0, 1]")
+
+        for field_name in _SECTION_BISECT_COUNT_FIELDS:
+            value = row.get(field_name)
+            if value is None:
+                continue
+            if type(value) is not int or value < 0:
+                raise _section_bisect_shape_error(index, field_name, "a non-negative integer")
+
+        for field_name in _SECTION_BISECT_STRING_FIELDS:
+            value = row.get(field_name)
+            if value is not None and not isinstance(value, str):
+                raise _section_bisect_shape_error(index, field_name, "a string when present")
+
+        for field_name in _SECTION_BISECT_STRING_LIST_FIELDS:
+            value = row.get(field_name)
+            if value is None:
+                continue
+            if isinstance(value, (str, bytes, bytearray)) or not isinstance(value, Sequence):
+                raise _section_bisect_shape_error(index, field_name, "a sequence of strings")
+            if any(not isinstance(item, str) for item in value):
+                raise _section_bisect_shape_error(index, field_name, "a sequence of strings")
+
+        for field_name in _SECTION_BISECT_MAPPING_FIELDS:
+            value = row.get(field_name)
+            if value is not None and not isinstance(value, Mapping):
+                raise _section_bisect_shape_error(index, field_name, "a mapping when present")
+
+        worst_drops = row.get("worst_drops")
+        if worst_drops is not None:
+            if isinstance(worst_drops, (str, bytes, bytearray)) or not isinstance(worst_drops, Sequence):
+                raise _section_bisect_shape_error(index, "worst_drops", "a sequence of mappings")
+            if any(not isinstance(drop, Mapping) for drop in worst_drops):
+                raise _section_bisect_shape_error(index, "worst_drops", "a sequence of mappings")
+
+        normalized.append(row)
+    return normalized
+
+
 def _row_mapping(value: Any, *, field_name: str) -> Mapping[str, Any]:
     """Require a mapping at the raw report-to-context boundary.
 
@@ -193,7 +337,7 @@ class SectionEvidenceContext:
     @property
     def has_preexisting_residue_support(self) -> bool:
         """True when bisect says divergence predates all amendments."""
-        return bool(self.bisect_support.get("preexisting_before_any_drop"))
+        return self.bisect_support.get("preexisting_before_any_drop") is True
 
     @property
     def has_negligible_preexisting_drop_support(self) -> bool:
@@ -379,7 +523,7 @@ def build_section_contexts(
     """
     # Pre-build bisect lookup (same as _build_section_claims line 80-84)
     support_by_section: Dict[str, Dict] = {}
-    for raw_item in section_bisect or []:
+    for raw_item in validate_section_bisect_rows(section_bisect):
         item = _row_mapping(raw_item, field_name="section_bisect")
         section = _row_string(item, "section")
         if section:

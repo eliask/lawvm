@@ -3,14 +3,17 @@ from __future__ import annotations
 import pytest
 from typing import Any, cast
 
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.ir_helpers import kind_for_tag, is_zombie, kind_str
 from lawvm.core.ir_helpers import (
     IR_JSON_MAPPING_RULE_ID,
+    IR_RESTRICTION_DATE_SHAPE_RULE_ID,
     ir_statute_from_dict,
     irnode_content_hash,
     irnode_from_dict,
     irnode_to_text,
+    materialize_ir_statute_as_of,
+    materialize_irnode_as_of,
     structural_subtree_hash,
     structural_subtree_hash_cache_scope,
 )
@@ -192,3 +195,62 @@ def test_is_zombie_matches_irnode_method_semantics() -> None:
     assert is_zombie(node)
     assert not is_zombie(child)
     assert not is_zombie(parent)
+
+
+def test_core_restriction_materializer_filters_nested_nodes_and_supplements() -> None:
+    old = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="old",
+        attrs={"RestrictEndDate": "2026-04-15"},
+    )
+    current = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="current",
+        attrs={"RestrictStartDate": "2026-04-15"},
+        children=(
+            IRNode(
+                kind=IRNodeKind.CONTENT,
+                label="expired-child",
+                attrs={"RestrictEndDate": "2026-04-15"},
+                text="expired",
+            ),
+            IRNode(kind=IRNodeKind.CONTENT, label="live-child", text="live"),
+        ),
+    )
+    statute = IRStatute(
+        statute_id="test/1",
+        title="Test",
+        body=IRNode(kind=IRNodeKind.BODY, children=(old, current)),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.APPENDIX,
+                label="annex",
+                attrs={"RestrictStartDate": "2026-04-15"},
+            ),
+        ),
+    )
+
+    pre = materialize_ir_statute_as_of(statute, "2026-04-14")
+    post = materialize_ir_statute_as_of(statute, "2026-04-15")
+
+    assert [node.label for node in pre.body.children] == ["old"]
+    assert [node.label for node in post.body.children] == ["current"]
+    assert [node.label for node in post.body.children[0].children] == ["live-child"]
+    assert pre.supplements == ()
+    assert [node.label for node in post.supplements] == ["annex"]
+    assert pre.metadata["materialized_as_of"] == "2026-04-14"
+    assert statute.body.children[1].children[0].label == "expired-child"
+
+
+def test_core_restriction_materializer_rejects_untyped_dates() -> None:
+    malformed = IRNode(
+        kind=IRNodeKind.SECTION,
+        attrs={"RestrictStartDate": 20260415},
+    )
+    with pytest.raises(TypeError, match="RestrictStartDate.*string") as exc_info:
+        materialize_irnode_as_of(malformed, "2026-04-15")
+    assert IR_RESTRICTION_DATE_SHAPE_RULE_ID in str(exc_info.value)
+
+    with pytest.raises(TypeError, match="as_of.*string") as exc_info:
+        materialize_irnode_as_of(IRNode(kind=IRNodeKind.SECTION), cast(Any, 20260415))
+    assert IR_RESTRICTION_DATE_SHAPE_RULE_ID in str(exc_info.value)
