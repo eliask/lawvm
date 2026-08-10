@@ -379,6 +379,12 @@ RULE_INSERT_NODE_AFTER = "us_amend_insert_node_after_unit"
 # the qualifier and its typed sibling proof remain auditable.
 # Source witness: PL 114-42 §2(4), 42 U.S.C. §1395cc(a)(1)(X).
 RULE_INSERT_NODE_AFTER_SUCH = "us_amend_insert_node_after_such"
+# ``inserting after section N a new section M consisting of`` carries the
+# predecessor and created section labels in the chapeau, while the typed
+# quotedContent section child carries the enacted body.  Keep this distinct
+# from the ``the following`` node-insert lane so the construction's explicit
+# ``consisting of`` identity proof remains auditable.
+RULE_INSERT_NODE_AFTER_CONSISTING = "us_amend_insert_node_after_consisting"
 # A whole-title chapeau (``Title N, United States Code``) can own a typed
 # section-sibling insertion when the enacted clause names its predecessor
 # explicitly (``inserting after section M the following new section``).  The
@@ -6999,6 +7005,32 @@ _INSERT_NODE_AFTER_RE = re.compile(
     r"(?:the\s+following|(?=[\"“]))",
     re.IGNORECASE,
 )
+# ``inserting after section 713 a new section 714 consisting of`` is a bounded
+# section-sibling placement family.  The ordinary node-anchor regex owns the
+# ``the following`` spelling, but this chapeau uses the explicit created-section
+# label and a typed payload block instead.  The source permits bounded
+# parenthetical/comma qualifiers between the predecessor and created labels, so
+# the surface route is split into two safe prefilters.  These prefilters never
+# authorize the INSERT; the lowerer requires the ordered pair plus a
+# chapter/subchapter/part host and one matching typed section child.
+_INSERT_NODE_AFTER_CONSISTING_HEAD_RE = compile_classifier_regex(
+    r"\binserting[ \t]{1,20}(?P<where>after|before)[ \t]{1,20}section[ \t]{1,20}"
+    r"(?P<anchor>[0-9A-Za-z-‐‑‒–]{1,24})\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.insert_node_after_consisting_head",
+)
+_INSERT_NODE_AFTER_CONSISTING_TAIL_RE = compile_classifier_regex(
+    r"\ba[ \t]{1,20}new[ \t]{1,20}section[ \t]{1,20}"
+    r"(?P<new>[0-9A-Za-z-‐‑‒–]{1,24})[ \t]{1,20}"
+    r"consisting[ \t]{1,20}of\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.insert_node_after_consisting_tail",
+)
+_INSERT_NODE_AFTER_CONSISTING_SEPARATOR_RE = compile_classifier_regex(
+    r"(?:[ \t]{1,20}|[ \t]{0,4},[ \t]{0,4}[^,]{1,180},[ \t]{1,20})",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.insert_node_after_consisting_separator",
+)
 # ``inserting after such subparagraph (X) the following`` carries a source-owned
 # inherited anchor. The bounded prefilter keeps ``such`` visible; the lowerer
 # still requires an exact parent host and a typed payload child before emitting
@@ -12148,6 +12180,8 @@ def _lower_instruction(
         section_heading_anchor = _INSERT_AFTER_SECTION_HEADING_RE.search(raw_text)
         container_heading_anchor = _INSERT_AFTER_CONTAINER_HEADING_RE.search(raw_text)
         nested_anchor = _NESTED_SECTION_INSERT_RE.search(raw_text)
+        consisting_head = _INSERT_NODE_AFTER_CONSISTING_HEAD_RE.search(raw_text)
+        consisting_tail = _INSERT_NODE_AFTER_CONSISTING_TAIL_RE.search(raw_text)
         node_anchor = _INSERT_NODE_AFTER_RE.search(raw_text)
         such_node_anchor = _INSERT_NODE_AFTER_SUCH_RE.search(raw_text)
         node_before_prefix = _insert_node_before_prefix_match(
@@ -12158,7 +12192,73 @@ def _lower_instruction(
             re.split(r'["“]', raw_text, maxsplit=1)[0]
         )
         explicit_target_list = _parse_explicit_subunit_target_list(raw_text)
-        if insert_at_end_new_subunit is not None:
+        consisting_span_ok = (
+            consisting_head is not None
+            and consisting_tail is not None
+            and consisting_head.start() < consisting_tail.start()
+            and consisting_tail.start() - consisting_head.end() <= 600
+            and _INSERT_NODE_AFTER_CONSISTING_SEPARATOR_RE.fullmatch(
+                raw_text[consisting_head.end() : consisting_tail.start()]
+            )
+            is not None
+        )
+        if consisting_span_ok:
+            # ``inserting after section N a new section M consisting of`` names
+            # both sides of a section sibling splice in the source chapeau.  The
+            # host must already be a typed chapter/subchapter/part target, and
+            # the payload must expose exactly one matching section child; do not
+            # derive a host from a live tree or from the payload catchline alone.
+            assert consisting_head is not None
+            assert consisting_tail is not None
+            anchor_label = consisting_head.group("anchor") or ""
+            new_label = consisting_tail.group("new") or ""
+            payload_child = (
+                payload_node.children[0]
+                if payload_node is not None and len(payload_node.children) == 1
+                else None
+            )
+            payload_number = (
+                _new_section_number_from_payload(payload_node.text or "")
+                if payload_node is not None
+                else None
+            )
+            proof_ok = (
+                (consisting_head.group("where") or "").casefold() == "after"
+                and address.leaf_kind() in {"chapter", "subchapter", "part"}
+                and payload_node is not None
+                and payload_node.kind is IRNodeKind.CONTENT
+                and bool(payload_node.text)
+                and payload_child is not None
+                and payload_child.kind is IRNodeKind.SECTION
+                and payload_child.label is not None
+                and payload_child.label.casefold() == new_label.casefold()
+                and payload_number is not None
+                and payload_number.casefold() == new_label.casefold()
+                and anchor_label.casefold() != new_label.casefold()
+            )
+            if not proof_ok:
+                finding = _finding(
+                    INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
+                    "section-consisting insert requires an after-direction chapter, "
+                    "subchapter, or part host plus one typed section payload whose "
+                    "catchline matches the source-created label; held out",
+                )
+            else:
+                assert payload_node is not None
+                op = _make_op(
+                    StructuralAction.INSERT,
+                    rule_id=RULE_INSERT_NODE_AFTER_CONSISTING,
+                    payload=payload_node,
+                    anchor=LegalAddress(
+                        path=(*address.path, ("section", anchor_label))
+                    ),
+                    target=LegalAddress(
+                        path=(*address.path, ("section", new_label))
+                    ),
+                    extra_provenance_tags=(RULE_INSERT_NODE_AFTER_CONSISTING,),
+                )
+                witness_rule_id = RULE_INSERT_NODE_AFTER_CONSISTING
+        elif insert_at_end_new_subunit is not None:
             # ``inserting at the end the following new subparagraph`` names the
             # host but not an existing child anchor.  Admit only one typed
             # quotedContent child whose source kind is exactly the noun in the

@@ -72,6 +72,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_END_PUNCT,
     RULE_INSERT_NODE_AFTER,
     RULE_INSERT_NODE_AFTER_SUCH,
+    RULE_INSERT_NODE_AFTER_CONSISTING,
     RULE_TARGET_TITLE_SCOPE_INSERT_NODE_AFTER,
     RULE_INSERT_AT_END_SUBUNIT,
     RULE_INSERT_AT_END_NEW_SUBUNIT,
@@ -13499,6 +13500,145 @@ def test_insert_node_after_section_of_such_title_without_payload_stays_residual(
     assert instr.witness_rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
     assert instr.finding is not None
     assert instr.finding.rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+def test_insert_node_after_consisting_of_lowers_to_anchored_section_insert():
+    # ``after section 713 a new section 714 consisting of`` carries both
+    # sibling labels in the chapeau.  The typed section payload must agree with
+    # the created label before the operation crosses the legal-state waist.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/ch41">Chapter 41 of title 10, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="insert">inserting</amendingAction> after section 713 '
+        'a new section 714 consisting of—'
+        '<quotedContent><section><num value="714">“§ 714. Senior leaders</num>'
+        '<content>(a) Protection authority.</content></section></quotedContent>.</content>'
+        '</section>'
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(
+            _synthetic_plaw_with_title(
+                "To amend title 10, United States Code, and for other purposes.",
+                body,
+            ),
+            proof_title="10",
+        )
+    )
+    assert instr.action == "insert_after"
+    assert instr.witness_rule_id == RULE_INSERT_NODE_AFTER_CONSISTING
+    op = instr.operation
+    assert op is not None
+    assert op.action is StructuralAction.INSERT
+    assert op.anchor == LegalAddress(
+        path=(("title", "10"), ("chapter", "41"), ("section", "713"))
+    )
+    assert op.target == LegalAddress(
+        path=(("title", "10"), ("chapter", "41"), ("section", "714"))
+    )
+    assert op.payload is not None
+    assert op.payload.children[0].label == "714"
+    assert RULE_INSERT_NODE_AFTER_CONSISTING in op.provenance_tags
+
+
+def test_insert_node_after_consisting_of_requires_matching_payload_label():
+    # NEGATIVE / guard-liveness: the source-created label and typed payload
+    # catchline disagree, so the chapeau is retained as a residual rather than
+    # minting a section with an invented identity.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/ch41">Chapter 41 of title 10, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="insert">inserting</amendingAction> after section 713 '
+        'a new section 714 consisting of—'
+        '<quotedContent><section><num value="715">“§ 715. Wrong section</num>'
+        '<content>(a) Protection authority.</content></section></quotedContent>.</content>'
+        '</section>'
+    )
+    instr = lower_plaw_amendatory(
+        _synthetic_plaw_with_title(
+            "To amend title 10, United States Code, and for other purposes.",
+            body,
+        ),
+        proof_title="10",
+    ).instructions[0]
+    assert instr.action == "insert_after"
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert instr.operation is None
+    assert instr.witness_rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+    assert instr.finding is not None
+    assert instr.finding.rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+def test_insert_node_after_consisting_prefilter_does_not_cross_generic_payload():
+    # NEGATIVE / route guard: a normal ``the following`` section insert whose
+    # body merely mentions the words ``a new section ... consisting of`` stays
+    # with the ordinary node-insert family; the split prefilters may not reach
+    # through the generic payload and reclassify it.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/ch41">Chapter 41 of title 10, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="insert">inserting</amendingAction> after section 713 '
+        'the following new section:'
+        '<quotedContent><section><num value="714">“§ 714. Senior leaders</num>'
+        '<content>The heading describes a new section 715 consisting of a separate '
+        'example.</content></section></quotedContent>.</content>'
+        '</section>'
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(
+            _synthetic_plaw_with_title(
+                "To amend title 10, United States Code, and for other purposes.",
+                body,
+            ),
+            proof_title="10",
+        )
+    )
+    assert instr.witness_rule_id == RULE_INSERT_NODE_AFTER
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_328_consisting_of_section_inserts_lower():
+    # Canonical witnesses: PL 114-328 §§952(c)(1), 1241(k)(1), and 1251(a),
+    # which place new title-10 sections after explicit section siblings.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 328)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 114-328",
+        enacted="2016-12-23",
+        proof_title="10",
+    )
+    cases = (
+        ("/s952/c/1", "41", "713", "714"),
+        ("/s1241/k/1", "16", "349", "350"),
+        ("/s1251/a", "16", "385", "386"),
+    )
+    for suffix, chapter, anchor, new in cases:
+        instr = next(
+            item for item in report.instructions if item.instruction_id.endswith(suffix)
+        )
+        assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+        assert instr.finding is None
+        assert instr.witness_rule_id == RULE_INSERT_NODE_AFTER_CONSISTING
+        op = instr.operation
+        assert op is not None
+        assert op.anchor == LegalAddress(
+            path=(("title", "10"), ("chapter", chapter), ("section", anchor))
+        )
+        assert op.target == LegalAddress(
+            path=(("title", "10"), ("chapter", chapter), ("section", new))
+        )
 
 
 def test_insert_node_before_section_with_redesignated_paren_qualifier_lowers():

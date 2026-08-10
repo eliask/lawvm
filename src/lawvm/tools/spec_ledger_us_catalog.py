@@ -613,6 +613,13 @@ _US_RULE_SPECS: Dict[str, str] = {
         "only when one same-kind quotedContent child and its exact parent host "
         "prove the new label; unproved forms remain residual."
     ),
+    "us_amend_insert_node_after_consisting": (
+        "An 'inserting after section N a new section M consisting of' instruction "
+        "emits a section-sibling INSERT only when the resolved host is a typed "
+        "chapter/subchapter/part and one quotedContent section child has the "
+        "source-created label M; missing, mismatched, or non-after forms remain "
+        "the typed insert residual."
+    ),
     "us_amend_insert_end_punctuation_prefix": (
         "A source-order 'inserting at the end before the period/semicolon/comma "
         "the following' instruction emits a terminal TEXT_REPLACE only with one "
@@ -1792,6 +1799,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_insert_node_before_unit": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_node_before_prefix": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_node_after_such": US_CONFIDENCE_HEURISTIC,
+    "us_amend_insert_node_after_consisting": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_end_punctuation_prefix": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_end_punctuation_structural": US_CONFIDENCE_HEURISTIC,
     "us_amend_normalize_structural_quote_markers": US_CONFIDENCE_HEURISTIC,

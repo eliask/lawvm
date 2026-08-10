@@ -1331,6 +1331,23 @@ non-structural payload remains the existing strict-rejectable terminal residual.
 Synthetic positive/negative tests and archive-backed PL 114-113 / PL 114-198
 witnesses pin the typed payload proof and punctuation mutation boundary.
 
+## F73 — `consisting of` section inserts retain the sibling boundary — RESOLVED
+
+PL 114-328 §§952(c)(1), 1241(k)(1), and 1251(a) say `inserting after section
+N a new section M consisting of—`. The ordinary node-insert recognizer owns the
+`the following` spelling and therefore left these typed section payloads in the
+generic `us_amendatory_insert_after_missing_operands` residual.
+
+The lowerer now recognizes only this bounded `consisting of` chapeau. It admits
+an `INSERT` when the resolved target is an explicit chapter/subchapter/part
+host, the payload has exactly one typed section child, and both the child label
+and catchline prove the source-created section label. The operation carries the
+explicit predecessor and new sibling addresses under
+`us_amend_insert_node_after_consisting`; a mismatched direction, host, payload,
+or label remains the existing strict-rejectable residual. Synthetic
+positive/negative and archive-backed PL 114-328 witnesses pin the source-owned
+identity and mutation boundary.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
