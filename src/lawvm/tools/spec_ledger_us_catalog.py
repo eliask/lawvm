@@ -411,6 +411,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "A 'redesignating <X> through <Y> as <X'> through <Y'>' instruction emits one "
         "RENUMBER per member of the range, relabelling only each node's leading enumerator."
     ),
+    "us_amend_redesignate_range_through_typo": (
+        "A source-published redesignation range using the connector 'though' "
+        "instead of 'through' is admitted only through a named historical-tolerance "
+        "normalization; each bounded member emits a RENUMBER and the typo remains "
+        "a strict-rejectable finding."
+    ),
     "us_amend_redesignate_pairs": (
         "A 'redesignating <A>, <B>, and <C> as <X>, <Y>, and <Z>, respectively' "
         "instruction maps in source order and emits one RENUMBER per pair, relabelling "
@@ -1653,6 +1659,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_repeal": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_range": US_CONFIDENCE_HEURISTIC,
+    "us_amend_redesignate_range_through_typo": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_pairs": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_mixed_list": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_explicit_parent_context": US_CONFIDENCE_HEURISTIC,

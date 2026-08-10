@@ -216,6 +216,11 @@ RULE_STRIKE_COMPOUND_HELD_OUT = "us_amend_strike_compound_held_out"
 RULE_STRIKE_REDESIGNATE_COMPOUND = "us_amend_strike_redesignate_compound"
 RULE_STRIKE_UNIT_MIXED_RANGE_LIST = "us_amend_strike_structural_unit_mixed_range_list"
 RULE_REDESIGNATE_RANGE = "us_amend_redesignate_range"
+# A source-published ``though`` typo in a contiguous redesignation range is
+# admitted only through this named historical-tolerance lane. The operation
+# remains source-witnessed, while the finding preserves the pathology for strict
+# consumers. Source witness: PL 114-94 §24332(3).
+RULE_REDESIGNATE_RANGE_THOUGH = "us_amend_redesignate_range_through_typo"
 RULE_REDESIGNATE_PAIRS = "us_amend_redesignate_pairs"
 # ``redesignating paragraphs (3) through (5), (8), and (9) as paragraphs
 # (4) through (6), (11), and (12), respectively`` — a single source-order
@@ -6155,15 +6160,36 @@ def _parse_structural_end_tail_strike_insert(
 # preserving a residual for other forms rather than guessing a sequence.
 _REDESIGNATE_RANGE_RE = re.compile(
     rf"redesignating\s+(?P<from_kind>{_KIND_WORDS})s?\s+"
-    r"\((?P<from_lo>[0-9A-Za-z]+)\)\s+through\s+\((?P<from_hi>[0-9A-Za-z]+)\)\s*,?\s+as\s+"
+    r"\((?P<from_lo>[0-9A-Za-z]+)\)\s+(?P<from_connector>through|though)\s+\((?P<from_hi>[0-9A-Za-z]+)\)\s*,?\s+as\s+"
     rf"(?P<to_kind>{_KIND_WORDS})s?\s+"
-    r"\((?P<to_lo>[0-9A-Za-z]+)\)\s+through\s+\((?P<to_hi>[0-9A-Za-z]+)\)"
+    r"\((?P<to_lo>[0-9A-Za-z]+)\)\s+(?P<to_connector>through|though)\s+\((?P<to_hi>[0-9A-Za-z]+)\)"
     # Some enacted lists omit the comma before ``respectively``. The word is
     # still an explicit list-order marker; punctuation is not a semantic
     # operand, so accept either ``..., respectively`` or ``... respectively``.
     r"(?:,?\s*respectively)?" + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE,
 )
+_REDESIGNATE_RANGE_THOUGH_RE = compile_classifier_regex(
+    r"\([0-9A-Za-z]+\)\s+though\s+\([0-9A-Za-z]+\)",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_range_through_typo",
+)
+
+
+def _redesignate_range_has_through_typo(raw_text: str) -> bool:
+    """Return whether the canonical range parse captured ``though``.
+
+    The classifier above is only a cheap surface prefilter.  The canonical
+    range recognizer owns the connector fields, so this check never promotes a
+    free-standing ``though`` elsewhere in the amendment into a finding.
+    """
+    match = _REDESIGNATE_RANGE_RE.search(_strip_redesignate_modifiers(raw_text))
+    return match is not None and (
+        match.group("from_connector") == "though"
+        or match.group("to_connector") == "though"
+    )
+
+
 # "redesignating paragraphs (2) and (4) as paragraphs (4) and (5), respectively" —
 # a non-contiguous paired relabel.  Each from-label maps in source order to the
 # corresponding to-label (the enacted order is authoritative).  The source and
@@ -12551,7 +12577,13 @@ def _lower_instruction(
                     (p[0].path[-1][0], p[1].path[-1][0]) for p in range_pairs
                 )
             )
-            if has_roman:
+            range_typo = (
+                _REDESIGNATE_RANGE_THOUGH_RE.search(redesignate_text) is not None
+                and _redesignate_range_has_through_typo(redesignate_text)
+            )
+            if range_typo:
+                rule_id = RULE_REDESIGNATE_RANGE_THOUGH
+            elif has_roman:
                 rule_id = RULE_REDESIGNATE_RANGE_ROMAN
             elif cross_kind:
                 rule_id = RULE_REDESIGNATE_RANGE_CROSS_KIND
@@ -12573,6 +12605,13 @@ def _lower_instruction(
                 else:
                     extra_ops.append(node_op)
             witness_rule_id = rule_id
+            if range_typo and finding is None:
+                finding = _finding(
+                    RULE_REDESIGNATE_RANGE_THOUGH,
+                    "range connector used the published typo 'though' for 'through'; "
+                    "lowerable only through the named historical-tolerance rule "
+                    "and strict-rejectable",
+                )
         elif mixed_pairs is not None:
             # Mixed range/list operands such as ``(3) through (5), (8), and
             # (9)`` are already expanded and cardinality-checked by the typed

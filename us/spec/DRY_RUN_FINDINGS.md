@@ -926,6 +926,19 @@ or cardinality mismatch remains the strict-rejectable
 negative witnesses plus the canonical PL 116-261 clause pin the nine target and
 destination paths.
 
+## F46 — redesignation ranges preserve the published `though` typo — RESOLVED (historical tolerance)
+
+PL 114-94 §24332(3) / 49 U.S.C. §32304A publishes `subsections (b) through (e)
+as subsections (e) though (h), respectively`. The canonical redesignation range
+parser now admits this exact bounded connector typo through
+`us_amend_redesignate_range_through_typo`, emits one bounded `RENUMBER` per
+source member in collision-safe replay order, and carries a finding with the
+original raw witness so strict
+consumers can reject the historical normalization. Ordinary `through` ranges
+keep `us_amend_redesignate_range`; malformed or non-enumerable ranges remain
+unlowered. Synthetic positive/negative and archive-backed witnesses pin the
+four target/destination pairs.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

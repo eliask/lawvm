@@ -90,6 +90,7 @@ from lawvm.us_federal.amendatory import (
     RULE_REDESIGNATE_PAIRED_PARENT_CONTEXT,
     RULE_REDESIGNATE_EACH_PARENT_CONTEXT,
     RULE_REDESIGNATE_RANGE,
+    RULE_REDESIGNATE_RANGE_THOUGH,
     RULE_REDESIGNATE_RANGE_CROSS_KIND,
     RULE_REDESIGNATE_RANGE_ROMAN,
     RULE_REDESIGNATE_MIXED_LIST,
@@ -6441,6 +6442,50 @@ def test_redesignate_range_accepts_comma_before_destination():
     assert all(op.witness_rule_id == RULE_REDESIGNATE_RANGE for op in ops)
 
 
+def test_redesignate_range_historical_through_typo_is_typed_and_rejectable():
+    # Historical-tolerance witness: PL 114-94 §24332(3) publishes ``though``
+    # where the range connector is ``through``. Lower the bounded members but
+    # retain the source pathology as a strict-rejectable finding.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t23/s167">Section 167 of title 23, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'subsections <amendingAction type="redesignate">(b) though (e)</amendingAction> '
+        'as subsections <amendingAction type="redesignate">(e) through (h)</amendingAction>, '
+        'respectively; and</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="23").instructions[0]
+    assert instr.instruction_status == "accepted"
+    assert instr.operation is not None
+    assert instr.witness_rule_id == RULE_REDESIGNATE_RANGE_THOUGH
+    assert instr.finding is not None
+    assert instr.finding.rule_id == RULE_REDESIGNATE_RANGE_THOUGH
+    ops = (instr.operation, *instr.extra_operations)
+    assert [str(op.target.leaf_label()) for op in ops] == ["e", "d", "c", "b"]
+    assert [str(op.destination.leaf_label()) for op in ops if op.destination] == [
+        "h",
+        "g",
+        "f",
+        "e",
+    ]
+
+
+def test_redesignate_range_through_typo_rule_does_not_fire_on_through():
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t23/s167">Section 167 of title 23, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'subsections (b) through (e) as subsections (e) through (h), respectively;'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="23").instructions[0]
+    assert instr.instruction_status == "accepted"
+    assert instr.witness_rule_id == RULE_REDESIGNATE_RANGE
+    assert instr.finding is None
+
+
 def test_redesignate_mixed_range_and_list_lowers_in_source_order():
     # PL 116-94 §302(a)(3) mixes one contiguous source range with two explicit
     # labels and pairs it to the same expanded cardinality via ``respectively``.
@@ -6653,6 +6698,56 @@ def test_real_pl116_261_s3_repeated_kind_range_groups_lower():
     ] == [
         f"title:25/section:4302/paragraph:{n}"
         for n in (2, 3, 4, 5, 6, 7, 9, 10, 11)
+    ]
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_94_s24332_redesignate_through_typo_lowers():
+    # Canonical witness: PL 114-94 §24332(3) / 49 U.S.C. §32304A uses
+    # ``subsections (b) through (e) as subsections (e) though (h), respectively``.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 94)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 114-94",
+        enacted="2015-12-04",
+        proof_title="49",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s24332/3")
+    )
+    assert instr.instruction_status == "accepted"
+    assert instr.witness_rule_id == RULE_REDESIGNATE_RANGE_THOUGH
+    assert instr.finding is not None
+    assert instr.finding.rule_id == RULE_REDESIGNATE_RANGE_THOUGH
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 4
+    assert [str(op.target) for op in ops if op is not None] == [
+        "title:49/section:32304A/subsection:e",
+        "title:49/section:32304A/subsection:d",
+        "title:49/section:32304A/subsection:c",
+        "title:49/section:32304A/subsection:b",
+    ]
+    assert [
+        str(op.destination)
+        for op in ops
+        if op is not None and op.destination is not None
+    ] == [
+        "title:49/section:32304A/subsection:h",
+        "title:49/section:32304A/subsection:g",
+        "title:49/section:32304A/subsection:f",
+        "title:49/section:32304A/subsection:e",
     ]
 
 
