@@ -759,6 +759,19 @@ typed quoted-operand recognizer for genuine phrase anchors. Synthetic payload
 direction and canonical archive witnesses pin the action-family and residual
 conservation boundary; no host-section append is authorized.
 
+## F32 — terminal punctuation inserts with a leading “following” connector — RESOLVED (lowering)
+
+PL 116-94 §104(f)(2)(A)(ii) uses the source order
+`inserting the following before the period at the end: “…”`. The typed terminal
+punctuation parser already owned the same `TEXT_REPLACE` operation when the
+quoted operand preceded the connector, but this colon-delimited order fell into
+`us_amendatory_insert_after_missing_operands`. The recognizer now accepts the
+bounded leading `the following` and colon separator, while still requiring one
+quoted operand, a known terminal punctuation word, and a terminal-only suffix.
+The emitted replacement preserves the enacted operand (including its source
+period, yielding the witnessed `Board..` surface); synthetic and archive-backed
+witnesses pin the operation and target accounting.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

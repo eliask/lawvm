@@ -9475,6 +9475,64 @@ def test_insert_before_period_at_the_end_lowers_to_terminal_text_replace():
     assert patch.replacement == " and section 507(d)."
 
 
+def test_insert_following_before_period_at_the_end_lowers_to_terminal_text_replace():
+    # Form E: the source puts ``the following`` before the terminal-punctuation
+    # connector and the quoted operand after a colon.  This is the same typed
+    # ``TEXT_REPLACE`` family as the existing before/after-period forms.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t42/s1181/c/3">Paragraph 3 of section 1181 of title 42, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="insert">inserting</amendingAction> the following '
+        'before the period at the end: “<quotedText>to the extent necessary to preserve '
+        'the evenly staggered terms of the Board.</quotedText>”;'
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42")
+    )
+    assert instr.action == "insert_end_punct"
+    assert instr.witness_rule_id == RULE_INSERT_END_PUNCT
+    patch = _patch(instr)
+    assert patch.selector.match_text == "."
+    assert patch.selector.occurrence == -1
+    assert patch.replacement == (
+        "to the extent necessary to preserve the evenly staggered terms of the Board.."
+    )
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_94_following_before_period_lowers_to_terminal_text_replace():
+    # Canonical witness: PL 116-94 §104(f)(2)(A)(ii), the exact source form that
+    # uses ``inserting the following before the period at the end:``.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 94)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(blob, proof_title="5")
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s104/f/2/A/ii")
+    )
+    assert instr.action == "insert_end_punct"
+    assert instr.witness_rule_id == RULE_INSERT_END_PUNCT
+    assert instr.operation is not None
+    assert instr.operation.text_patch is not None
+    assert instr.operation.text_patch.selector.match_text == "."
+    replacement = instr.operation.text_patch.replacement
+    assert replacement is not None
+    assert replacement.endswith("Board..")
+
+
 def test_insert_after_comma_at_the_end_lowers_to_terminal_text_replace():
     body = (
         '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'

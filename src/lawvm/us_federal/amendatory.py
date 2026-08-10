@@ -4899,10 +4899,16 @@ _QUOTED_STRIKE_AT_END_RE = re.compile(
 # routed through ``compile_classifier_regex`` (AGENTS.md §2.4).
 _END_PUNCT_INSERT_RE = re.compile(
     r"inserting\s+"
+    # Some source units put ``the following`` before the punctuation anchor
+    # (``inserting the following before the period ...``) rather than after it.
+    # It is still the same typed terminal-punctuation construction; the quoted
+    # operand and terminal selector proof below remain mandatory.
+    r"(?:the[ \t]+following[ \t]+)?"
     r"(?:(?P<ins_pre>[\"“”'][^\"“”']{0,1500}[\"“”'])\s+)?"
     r"(?P<where>before|after)\s+the\s+(?P<punct>period|semicolon|comma)"
     r"(?:\s+at\s+the\s+end(?:\s+of\s+[^:;\"“”']{1,160})?)?"
-    r"(?:\s+(?:the\s+following:\s+)?(?P<ins_post>[\"“”'][^\"“”']{0,1500}[\"“”']))?"
+    r"(?:[ \t]{0,3}(?:the[ \t]+following:[ \t]*|:[ \t]*)?"
+    r"(?P<ins_post>[\"“”'][^\"“”']{0,1500}[\"“”']))?"
     + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE,
 )
