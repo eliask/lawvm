@@ -3405,3 +3405,22 @@ full UK shard is 5,633 passed, 3 skipped, and 4 expected xpasses, and the
 source-first ``ukpga/2020/17`` canary has 10 boundary observations and 243
 replay-bug adjudications at unchanged 98.4% replay. Effect-accounting,
 guard-liveness, and targeted Ruff/Ty pass; committed as ``0745b8e56``.
+
+### v263 schedule partition carriers declare their proven storage owners (2026-08-10)
+
+Schedule partitions can carry a logical paragraph heading on an anonymous
+``schedule/[part|crossheading]`` node, while an implicit first-subparagraph
+parent-text recovery writes the selected paragraph below that same wrapper.
+The typed ``uk_schedule_partition_heading_path_matches_target`` and
+``uk_schedule_partition_paragraph_path_matches_target`` proofs validate only
+the already-selected supplements-root carrier, matching schedule/paragraph
+labels, and the permitted partition-wrapper kinds. The heading lane declares
+the schedule prefix; the recovery lane declares the exact paragraph path;
+both retain the full physical path as evidence and never search or widen a
+sibling. Duplicate body/schedule EID replay is covered to keep explicit roots
+authoritative. Production-shaped witnesses, helper negatives, the focused
+27-test set, and the full UK shard (5,637 passed, 3 skipped, 4 expected
+xpasses) pass; the source-first ``ukpga/2020/17`` canary has 8 boundary
+observations and 241 replay-bug adjudications at unchanged 98.4% replay.
+Effect-accounting, guard-liveness, and targeted Ruff/Ty pass; committed as
+``670e704e1``.
