@@ -171,6 +171,7 @@ class _FIEffectTargetProof:
 
     status: Literal["exact", "scope_reconciled", "missing"]
     matched_targets: tuple[LegalAddress, ...] = ()
+    body_scope_reconciled: bool = False
 
     @property
     def proved(self) -> bool:
@@ -181,10 +182,13 @@ class _FIEffectTargetProof:
         if self.status == "exact":
             return ("fi_clause_ast_target",)
         if self.status == "scope_reconciled":
-            return (
+            refs = [
                 "fi_clause_ast_target",
                 "fi_clause_ast_target_scope_reconciled",
-            )
+            ]
+            if self.body_scope_reconciled:
+                refs.append("fi_operation_body_target_scope_reconciled")
+            return tuple(refs)
         return ()
 
 
@@ -846,6 +850,11 @@ class AmendmentSourceModel:
         if self.payload_tree is None and self.payload_language is not None:
             raise ValueError("payload_language requires a payload_tree")
     _observed_body_inventory: tuple[ObservedBodyUnit, ...] | None = field(
+        default=None,
+        init=False,
+        repr=False,
+    )
+    _operation_body_inventory: tuple[ObservedBodyUnit, ...] | None = field(
         default=None,
         init=False,
         repr=False,
@@ -1512,6 +1521,74 @@ class AmendmentSourceModel:
 
         return self._fi_effect_targets()
 
+    def _operation_body_units(self) -> tuple[ObservedBodyUnit, ...]:
+        """Return the operation-language body inventory, not the payload body.
+
+        In a paired expression the payload inventory is Swedish (or another
+        parallel language), while the FI body remains the structural source for
+        scope recovery.  Keeping this index separate prevents a raw ClauseAST
+        range scope from surviving after the canonical FI compiler has proved a
+        different body container.
+        """
+
+        if self._operation_body_inventory is None:
+            self._operation_body_inventory = tuple(
+                build_observed_body_inventory(self.muutos_tree)
+            )
+        return self._operation_body_inventory
+
+    @staticmethod
+    def _body_target_leaf(address: LegalAddress) -> tuple[str, str] | None:
+        """Return the innermost part/chapter/section leaf of an address."""
+
+        for kind, label in reversed(address.path):
+            if kind in {"part", "chapter", "section"}:
+                return kind, label
+        return None
+
+    @staticmethod
+    def _observed_body_unit_address(unit: ObservedBodyUnit) -> LegalAddress:
+        """Build one canonical address from an operation-body inventory unit."""
+
+        path: list[tuple[str, str]] = []
+        if unit.part_label:
+            path.append(("part", _norm_num_token(unit.part_label)))
+        if unit.chapter_label:
+            path.append(
+                (
+                    "chapter",
+                    canonical_structural_label(
+                        "chapter", _norm_num_token(unit.chapter_label)
+                    ),
+                )
+            )
+        path.append((unit.kind, _norm_num_token(unit.label)))
+        return LegalAddress(path=tuple(path))
+
+    def _unique_operation_body_target(
+        self,
+        legal_target: LegalAddress,
+    ) -> LegalAddress | None:
+        """Resolve one operation-body scope for a requested body leaf.
+
+        This is a source-structure lookup only.  It does not resolve a live
+        target and it does not authorize replay.  A duplicate FI body leaf
+        remains unresolved rather than being selected by order.
+        """
+
+        leaf = self._body_target_leaf(legal_target)
+        if leaf is None:
+            return None
+        kind, label = leaf
+        candidates = tuple(
+            unit
+            for unit in self._operation_body_units()
+            if unit.kind == kind and _norm_num_token(unit.label) == _norm_num_token(label)
+        )
+        if len(candidates) != 1:
+            return None
+        return self._observed_body_unit_address(candidates[0])
+
     @staticmethod
     def _unscoped_target_leaf(
         target: LegalAddress,
@@ -1570,6 +1647,30 @@ class AmendmentSourceModel:
                 status="scope_reconciled",
                 matched_targets=tuple(unscoped),
             )
+
+        # The canonical FI compiler owns body-container scope.  A range such
+        # as ``3 luvun ... 10―21 §`` can leave the raw ClauseAST carrying the
+        # opening chapter for every expanded leaf even though the Finnish
+        # operation body places later leaves under chapter 4 (and the paired
+        # Swedish body mirrors that structure).  When the operation-language
+        # body has exactly one unit for this leaf and its address equals the
+        # requested source scope, retain the FI target proof at that corrected
+        # scope.  This is still source evidence: the live target and replay op
+        # are untouched, and duplicate body leaves remain unresolved.
+        operation_body_target = self._unique_operation_body_target(legal_target)
+        if operation_body_target == legal_target:
+            raw_leaf_targets = {
+                self._effect_container_address(target)
+                for target in fi_targets
+                if self._body_target_leaf(target) == self._body_target_leaf(legal_target)
+            }
+            raw_leaf_targets.discard(None)
+            if len(raw_leaf_targets) == 1:
+                return _FIEffectTargetProof(
+                    status="scope_reconciled",
+                    matched_targets=(legal_target,),
+                    body_scope_reconciled=True,
+                )
         return _FIEffectTargetProof(status="missing")
 
     def payload_realization_bindings(
@@ -1704,6 +1805,82 @@ class AmendmentSourceModel:
                 )
             )
         return tuple(candidates)
+
+    @staticmethod
+    def _payload_reference_scope(
+        address: LegalAddress,
+    ) -> tuple[tuple[str, str], ...]:
+        """Return the explicit body scope enclosing one source unit.
+
+        A source reference such as ``16 §`` is intentionally unscoped, while
+        ``4 kap. 16 §`` carries an explicit Swedish chapter.  The distinction
+        matters at the FI→payload seam: an unscoped reference may be joined to
+        the FI ClauseAST target through a proved source-address alias, but an
+        explicit conflicting chapter must remain a contradiction.
+        """
+
+        body_indices = tuple(
+            index
+            for index, (kind, _label) in enumerate(address.path)
+            if kind in {"part", "chapter", "section"}
+        )
+        if not body_indices:
+            return ()
+        return tuple(address.path[index] for index in body_indices[:-1])
+
+    @staticmethod
+    def _payload_reference_matches_target(
+        source_address: LegalAddress,
+        legal_target: LegalAddress,
+    ) -> bool:
+        """Match one payload reference to an FI target without retargeting it.
+
+        The body-unit leaf (for example ``section:16``) is the cross-language
+        discriminator.  An unscoped source reference can realize an explicitly
+        FI-scoped target, but an explicitly scoped source reference may only
+        match the same enclosing part/chapter.  This keeps the source selector
+        distinct from the legal target and prevents a multi-target formula from
+        being reused as every target's payload.
+        """
+
+        source_body = tuple(
+            pair
+            for pair in source_address.path
+            if pair[0] in {"part", "chapter", "section"}
+        )
+        target_body = tuple(
+            pair
+            for pair in legal_target.path
+            if pair[0] in {"part", "chapter", "section"}
+        )
+        if not source_body or not target_body or source_body[-1] != target_body[-1]:
+            return False
+        source_scope = AmendmentSourceModel._payload_reference_scope(source_address)
+        target_scope = AmendmentSourceModel._payload_reference_scope(legal_target)
+        return not source_scope or source_scope == target_scope
+
+    @staticmethod
+    def _payload_reference_scope_conflicts(
+        source_address: LegalAddress,
+        legal_target: LegalAddress,
+    ) -> bool:
+        """Return whether a same-leaf source reference has a wrong scope."""
+
+        source_body = tuple(
+            pair
+            for pair in source_address.path
+            if pair[0] in {"part", "chapter", "section"}
+        )
+        target_body = tuple(
+            pair
+            for pair in legal_target.path
+            if pair[0] in {"part", "chapter", "section"}
+        )
+        if not source_body or not target_body or source_body[-1] != target_body[-1]:
+            return False
+        source_scope = AmendmentSourceModel._payload_reference_scope(source_address)
+        target_scope = AmendmentSourceModel._payload_reference_scope(legal_target)
+        return bool(source_scope and source_scope != target_scope)
 
     def _payload_subtree_digest(self, unit_id: str) -> DigestWitness | None:
         entry = self._source_payload_ir_index().observed_entries_by_unit_id.get(unit_id)
@@ -1986,25 +2163,86 @@ class AmendmentSourceModel:
                     )
                     self._payload_binding_cache[key] = binding
                     return binding
-            # With no exact source coordinate, every recognized reference is a
-            # candidate for this FI effect.  A missing/ambiguous inventory
-            # lookup remains a blocking binding residual; it may not be hidden
-            # by a different successfully resolved alias.
-            if len(candidates) < len(references):
+            # First restrict the source references to this FI body leaf.  A
+            # multi-target Swedish formula is one source expression, but each
+            # FI effect occurrence still needs its own exact source selector;
+            # using every candidate here made one unresolved section poison
+            # every other target in the same amendment.
+            matching_references = tuple(
+                reference
+                for reference in references
+                if self._payload_reference_matches_target(
+                    self._reference_base_address(reference),
+                    legal_target,
+                )
+            )
+            conflicting_references = tuple(
+                reference
+                for reference in references
+                if self._payload_reference_scope_conflicts(
+                    self._reference_base_address(reference),
+                    legal_target,
+                )
+            )
+            if conflicting_references:
                 binding = make_binding(
-                    status=PayloadRealizationBindingStatus.AMBIGUOUS,
+                    status=PayloadRealizationBindingStatus.CONTRADICTION,
+                    relation=PayloadRealizationRelation.AMBIGUOUS,
+                    source_address=legal_target,
+                    source_unit_id="<conflicting-source-unit>",
+                    digest=None,
+                    residual=(
+                        "payload source reference carries an explicit scope "
+                        "that conflicts with the FI target"
+                    ),
+                )
+                self._payload_binding_cache[key] = binding
+                return binding
+
+            matching_candidates = tuple(
+                candidate
+                for candidate in candidates
+                if self._payload_reference_matches_target(
+                    candidate.base_address,
+                    legal_target,
+                )
+            )
+            # A true source-address alias may have no matching leaf at all
+            # (the 1971/525 witness names Swedish section 8 for FI section 3),
+            # but it is safe only when every recognized source reference points
+            # to one unique payload unit.  Otherwise the selector is ambiguous.
+            if matching_references:
+                selected = matching_candidates
+                if len(selected) < len(matching_references):
+                    binding = make_binding(
+                        status=PayloadRealizationBindingStatus.AMBIGUOUS,
+                        relation=PayloadRealizationRelation.AMBIGUOUS,
+                        source_address=legal_target,
+                        source_unit_id="<ambiguous-source-unit>",
+                        digest=None,
+                        residual=(
+                            "one or more payload source references for the FI "
+                            "target did not resolve to a unique payload unit"
+                        ),
+                    )
+                    self._payload_binding_cache[key] = binding
+                    return binding
+            else:
+                selected = candidates
+
+            if not matching_references and len(selected) == 0:
+                binding = make_binding(
+                    status=PayloadRealizationBindingStatus.UNRESOLVED,
                     relation=PayloadRealizationRelation.AMBIGUOUS,
                     source_address=legal_target,
                     source_unit_id="<ambiguous-source-unit>",
                     digest=None,
                     residual=(
-                        "one or more payload source references did not resolve to "
-                        "a unique payload unit"
+                        "payload source references do not identify the FI target"
                     ),
                 )
                 self._payload_binding_cache[key] = binding
                 return binding
-            selected = candidates
             relation = PayloadRealizationRelation.SOURCE_ADDRESS_ALIAS
 
         distinct_units = {candidate.source_unit.unit_id for candidate in selected}
