@@ -2525,7 +2525,12 @@ function normalizeManifestEntries(rawEntries) {
               entryId, segment.work_id, expression.lang,
             );
           }
-          const childFamilyId = String(expression.statute_id || '').trim();
+          // ``statute_id`` is the virtual per-segment selector (for example
+          // ``859/2018~sv``); the SQLite container's identity is carried by
+          // the explicit family_artifact_key and must match meta.family_id.
+          const childFamilyId = String(
+            expression.family_artifact_key || expression.statute_id || ''
+          ).trim();
           const childSuffix = String(expression.segment_selector_suffix || '').trim();
           const childSelectorId = String(
             childSegment.statute_id || `${segment.work_id}${childSuffix}`
