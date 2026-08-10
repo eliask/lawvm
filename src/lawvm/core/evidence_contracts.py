@@ -29,6 +29,15 @@ from lawvm.core.quirks_disposition import QuirksDisposition
 EVIDENCE_SUMMARY_DETAIL_RULE_ID = "evidence_contracts.summary_detail_mapping"
 CORPUS_OPERATION_EVIDENCE_DETAIL_RULE_ID = "evidence_contracts.operation_detail_mapping"
 CORPUS_FINDING_EVIDENCE_EVIDENCE_RULE_ID = "evidence_contracts.finding_evidence_mapping"
+CORPUS_EVIDENCE_STRING_SEQUENCE_RULE_ID = "evidence_contracts.string_sequence"
+
+
+@dataclass(frozen=True, slots=True)
+class _StringSequenceValidation:
+    """Typed result for validating an evidence-row string sequence."""
+
+    values: tuple[str, ...]
+    issues: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,19 +238,23 @@ def validate_corpus_operation_evidence_row(row: Mapping[str, Any]) -> tuple[str,
         issues.append("evidence_status is required")
     elif status not in valid_statuses:
         issues.append(f"evidence_status has unsupported value: {status}")
-    finding_ids = row.get("finding_ids", ())
-    if finding_ids is None:
-        finding_ids = ()
-    if not isinstance(finding_ids, (list, tuple)):
-        issues.append("finding_ids must be a list or tuple")
-        finding_ids = ()
+    finding_validation = _validate_string_sequence(
+        row.get("finding_ids", ()),
+        field_name="finding_ids",
+    )
+    issues.extend(finding_validation.issues)
     detail = row.get("detail", {})
     if detail is None:
         detail = {}
     if not isinstance(detail, Mapping):
         issues.append("detail must be a mapping")
         detail = {}
-    if isinstance(status, str) and status in _NON_CLAIM_STATUSES and not finding_ids and not _has_reason_detail(detail):
+    if (
+        isinstance(status, str)
+        and status in _NON_CLAIM_STATUSES
+        and not finding_validation.values
+        and not _has_reason_detail(detail)
+    ):
         issues.append(f"{status} row must carry finding_ids or reason-bearing detail")
     issues.extend(validate_blocking_disposition(row, subject="row"))
     blocking = row.get("blocking", False)
@@ -264,9 +277,11 @@ def validate_corpus_finding_evidence_row(row: Mapping[str, Any]) -> tuple[str, .
     evidence = row.get("evidence", {})
     if evidence is not None and not isinstance(evidence, Mapping):
         issues.append("evidence must be a mapping")
-    related_row_ids = row.get("related_row_ids", ())
-    if related_row_ids is not None and not isinstance(related_row_ids, (list, tuple)):
-        issues.append("related_row_ids must be a list or tuple")
+    related_validation = _validate_string_sequence(
+        row.get("related_row_ids", ()),
+        field_name="related_row_ids",
+    )
+    issues.extend(related_validation.issues)
     issues.extend(validate_blocking_disposition(row, subject="finding"))
     return tuple(issues)
 
@@ -274,20 +289,29 @@ def validate_corpus_finding_evidence_row(row: Mapping[str, Any]) -> tuple[str, .
 def evidence_rule_ids(row: Mapping[str, Any]) -> set[str]:
     """Extract stable rule ids referenced by a shared evidence-row dict."""
 
-    values = {_scalar(row.get("rule_id"))}
-    finding_ids = row.get("finding_ids", ())
-    if isinstance(finding_ids, (list, tuple)):
-        values.update(str(value) for value in finding_ids)
+    values: set[str] = set()
+    rule_id = row.get("rule_id")
+    if isinstance(rule_id, str) and rule_id.strip():
+        values.add(rule_id.strip())
+    finding_ids = _validate_string_sequence(
+        row.get("finding_ids", ()),
+        field_name="finding_ids",
+    )
+    values.update(finding_ids.values)
     for evidence in _evidence_maps(row):
         for key in _RULE_DETAIL_KEYS:
             value = evidence.get(key)
-            if isinstance(value, str) and (key != "reason" or _looks_like_rule_id(value)):
-                values.add(value)
+            if isinstance(value, str):
+                text = value.strip()
+                if text and (key != "reason" or _looks_like_rule_id(text)):
+                    values.add(text)
         for key in _RULE_LIST_DETAIL_KEYS:
             value = evidence.get(key)
             if isinstance(value, (list, tuple)):
-                values.update(str(item) for item in value if str(item))
-    return {value for value in values if value}
+                values.update(
+                    _validate_string_sequence(value, field_name=f"detail.{key}").values
+                )
+    return values
 
 
 def evidence_row_kind(row: Mapping[str, Any]) -> str:
@@ -323,10 +347,37 @@ def _evidence_maps(row: Mapping[str, Any]) -> tuple[Mapping[str, Any], ...]:
     return tuple(value for key in ("detail", "evidence") if isinstance((value := row.get(key)), Mapping))
 
 
-def _scalar(value: Any) -> str:
+def _validate_string_sequence(value: Any, *, field_name: str) -> _StringSequenceValidation:
+    """Validate a present evidence-row sequence without coercion or dropping."""
+
     if value is None:
-        return ""
-    return str(value)
+        return _StringSequenceValidation(values=(), issues=())
+    if isinstance(value, str) or not isinstance(value, (list, tuple)):
+        return _StringSequenceValidation(
+            values=(),
+            issues=(
+                f"{field_name} must be a list or tuple; "
+                f"rule_id={CORPUS_EVIDENCE_STRING_SEQUENCE_RULE_ID}",
+            ),
+        )
+    values: list[str] = []
+    issues: list[str] = []
+    for index, item in enumerate(value):
+        if not isinstance(item, str):
+            issues.append(
+                f"{field_name}[{index}] must be a string; "
+                f"rule_id={CORPUS_EVIDENCE_STRING_SEQUENCE_RULE_ID}"
+            )
+            continue
+        text = item.strip()
+        if not text:
+            issues.append(
+                f"{field_name}[{index}] must be a non-empty string; "
+                f"rule_id={CORPUS_EVIDENCE_STRING_SEQUENCE_RULE_ID}"
+            )
+            continue
+        values.append(text)
+    return _StringSequenceValidation(values=tuple(values), issues=tuple(issues))
 
 
 _RULE_DETAIL_KEYS = (

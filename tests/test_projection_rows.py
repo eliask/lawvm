@@ -8,8 +8,10 @@ import pytest
 
 from lawvm.core.projection_rows import (
     PROJECTION_ROW_SHAPE_RULE_ID,
+    PROJECTION_ROW_STRING_SEQUENCE_RULE_ID,
     require_mapping_rows,
     require_string_key_mapping,
+    require_string_sequence,
     require_typed_rows,
 )
 
@@ -34,6 +36,39 @@ def test_require_string_key_mapping_rejects_malformed_shape_and_keys() -> None:
         require_string_key_mapping(cast(Any, None), **kwargs)
     with pytest.raises(TypeError, match="ProjectionTest.detail keys.*strings"):
         require_string_key_mapping(cast(Any, {1: "malformed"}), **kwargs)
+
+
+@pytest.mark.parametrize(
+    "value",
+    (
+        ("",),
+        ("  ",),
+    ),
+)
+def test_require_string_sequence_rejects_present_blank_entries(value: tuple[str, ...]) -> None:
+    with pytest.raises(
+        ValueError,
+        match=PROJECTION_ROW_STRING_SEQUENCE_RULE_ID,
+    ):
+        require_string_sequence(
+            value,
+            owner="ProjectionTest",
+            field_name="refs",
+            allow_none=False,
+        )
+
+
+def test_require_string_sequence_rejects_untyped_entries() -> None:
+    with pytest.raises(
+        TypeError,
+        match=PROJECTION_ROW_STRING_SEQUENCE_RULE_ID,
+    ):
+        require_string_sequence(
+            cast(Any, ("valid", 17)),
+            owner="ProjectionTest",
+            field_name="refs",
+            allow_none=False,
+        )
 
 
 def test_row_collection_validates_mapping_keys_at_the_shared_boundary() -> None:

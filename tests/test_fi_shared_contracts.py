@@ -17,6 +17,7 @@ from lawvm.core.candidate_set_coverage import (
     candidate_set_evidence_report,
 )
 from lawvm.core.evidence_contracts import (
+    CORPUS_EVIDENCE_STRING_SEQUENCE_RULE_ID,
     CorpusFindingEvidenceRow,
     CorpusOperationEvidenceRow,
     CorpusRowStatus,
@@ -87,6 +88,7 @@ from lawvm.core.proof_obligations import (
     PROOF_OBLIGATION_COMPLETE,
     ProofObligationCoverage,
 )
+from lawvm.core.projection_rows import PROJECTION_ROW_STRING_SEQUENCE_RULE_ID
 from lawvm.core.regex_recognition_coverage import (
     REGEX_RECOGNITION_FULLY_CLASSIFIED,
     REGEX_RECOGNITION_UNCLASSIFIED_GAP,
@@ -4888,6 +4890,52 @@ def test_evidence_contracts_reject_untyped_sequence_values() -> None:
         )
 
 
+def test_evidence_contracts_reject_present_blank_sequence_entries() -> None:
+    with pytest.raises(
+        ValueError,
+        match=PROJECTION_ROW_STRING_SEQUENCE_RULE_ID,
+    ):
+        CorpusOperationEvidenceRow(
+            row_id="row-blank-finding",
+            frontend_id="starter",
+            source_artifact_id="act.xml",
+            finding_ids=cast(Any, ("", "finding.valid")),
+        )
+
+    issues = validate_corpus_operation_evidence_row(
+        {
+            "row_id": "row-malformed-finding",
+            "frontend_id": "starter",
+            "source_artifact_id": "act.xml",
+            "evidence_status": "accepted",
+            "strict_disposition": "record",
+            "quirks_disposition": "record",
+            "finding_ids": (17, ""),
+        }
+    )
+    assert any(CORPUS_EVIDENCE_STRING_SEQUENCE_RULE_ID in issue for issue in issues)
+    assert any("finding_ids[0] must be a string" in issue for issue in issues)
+    assert any("finding_ids[1] must be a non-empty string" in issue for issue in issues)
+
+
+def test_evidence_rule_ids_never_stringifies_malformed_sequence_values() -> None:
+    row = {
+        "row_id": "row-malformed-rule-ids",
+        "frontend_id": "starter",
+        "source_artifact_id": "act.xml",
+        "evidence_status": "accepted",
+        "strict_disposition": "record",
+        "quirks_disposition": "record",
+        "rule_id": 17,
+        "finding_ids": (42, ""),
+        "detail": {
+            "declared_recovery_rule_ids": (False, "starter.valid_rule"),
+        },
+    }
+
+    assert evidence_rule_ids(row) == {"starter.valid_rule"}
+
+
 def test_evidence_contracts_reject_untyped_mapping_keys() -> None:
     with pytest.raises(TypeError, match=r"evidence_contracts\.summary_detail_mapping"):
         EvidenceSummary(
@@ -4993,7 +5041,7 @@ def test_corpus_finding_evidence_validation_rejects_bad_shapes() -> None:
     assert "finding_id is required" in issues
     assert "blocking must be a boolean" in issues
     assert "evidence must be a mapping" in issues
-    assert "related_row_ids must be a list or tuple" in issues
+    assert any("related_row_ids must be a list or tuple" in issue for issue in issues)
 
 
 def test_evidence_rule_ids_extracts_stable_detail_rule_ids() -> None:
