@@ -101,6 +101,8 @@ class SemanticEventAccount:
         for field_name, value in text_fields:
             if type(value) is not str:
                 raise TypeError(f"{field_name} must be text")
+        if not self.rule_id.strip():
+            raise ValueError("rule_id must be non-empty")
         if type(self.semantic_path) is not SemanticPath:
             raise TypeError("semantic_path must be SemanticPath")
         mass_fields = (
@@ -112,6 +114,45 @@ class SemanticEventAccount:
                 raise ValueError(f"{field_name} must be a non-negative integer")
         if type(self.ctsf_equal) is not bool:
             raise TypeError("ctsf_equal must be bool")
+        heading = self.event_kind.startswith("heading_") or self.facet_kind == "heading"
+        expected_left_ctsf_text = ctsf_normalize_event_text(
+            self.left_text,
+            heading=heading,
+            label=self.unit_label,
+        )
+        expected_right_ctsf_text = ctsf_normalize_event_text(
+            self.right_text,
+            heading=heading,
+            label=self.unit_label,
+        )
+        if self.left_ctsf_text != expected_left_ctsf_text:
+            raise ValueError(
+                "left_ctsf_text does not match the canonical CTSF witness"
+            )
+        if self.right_ctsf_text != expected_right_ctsf_text:
+            raise ValueError(
+                "right_ctsf_text does not match the canonical CTSF witness"
+            )
+        expected_raw_edit_mass = int(Indel.distance(self.left_text, self.right_text))
+        if self.raw_edit_mass != expected_raw_edit_mass:
+            raise ValueError(
+                "raw_edit_mass does not match the typed text witnesses: "
+                f"expected {expected_raw_edit_mass}, got {self.raw_edit_mass}"
+            )
+        expected_ctsf_edit_mass = int(
+            Indel.distance(self.left_ctsf_text, self.right_ctsf_text)
+        )
+        if self.ctsf_edit_mass != expected_ctsf_edit_mass:
+            raise ValueError(
+                "ctsf_edit_mass does not match the CTSF text witnesses: "
+                f"expected {expected_ctsf_edit_mass}, got {self.ctsf_edit_mass}"
+            )
+        expected_ctsf_equal = self.left_ctsf_text == self.right_ctsf_text
+        if self.ctsf_equal is not expected_ctsf_equal:
+            raise ValueError(
+                "ctsf_equal does not match the CTSF text witnesses: "
+                f"expected {expected_ctsf_equal}, got {self.ctsf_equal}"
+            )
         if self.replay_authorized is not False:
             raise ValueError("semantic event evidence can never authorize replay")
 
