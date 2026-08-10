@@ -180,23 +180,26 @@ const JURIS = {
 let T = STR.en;          // active UI strings
 let J = JURIS.generic;   // active jurisdiction profile
 let uiLang = 'en';       // effective UI language (override > statute default)
-function queryUiLanguageOverride() {
+function normalizeUiLanguage(raw) {
+  const normalized = String(raw || '').trim().toLowerCase().split(/[-_]/u)[0];
+  return STR[normalized] ? normalized : null;
+}
+
+function hashUiLanguageOverride() {
   try {
-    const raw = new URLSearchParams(location.search).get('ui_lang');
-    const normalized = String(raw || '').trim().toLowerCase().split(/[-_]/u)[0];
-    return STR[normalized] ? normalized : null;
+    return normalizeUiLanguage(new URLSearchParams(location.hash.slice(1)).get('ui_lang'));
   } catch (e) {
     return null;
   }
 }
 
-// ``ui_lang`` is deliberately separate from the source-expression selector:
-// it changes only the WYSIWYG chrome (labels, controls, structural vocabulary),
-// never the language of the statute text.  A URL value wins over the persisted
-// toggle so shared links are reproducible; the local preference remains the
-// fallback for ordinary visits.
-const uiLangQueryOverride = queryUiLanguageOverride();
-let uiLangOverride = uiLangQueryOverride;
+// ``ui_lang`` is deliberately a hash permalink field, separate from the
+// source-expression selector: it changes only the WYSIWYG chrome (labels,
+// controls, structural vocabulary), never the language of the statute text.
+// A hash value wins over the persisted toggle so shared links are reproducible;
+// the local preference remains the fallback for ordinary visits.
+const uiLangHashOverride = hashUiLanguageOverride();
+let uiLangOverride = uiLangHashOverride;
 if (!uiLangOverride) {
   try { uiLangOverride = localStorage.getItem('lawvm-viewer-lang') || null; } catch (e) { /* storage unavailable */ }
 }
@@ -250,6 +253,7 @@ const OVERLAY_LAYER_KINDS = [
 ];
 let enabledOverlayKinds = new Set(['reference']);
 let displayNodeByDateAddress = new Map();
+let displayRowsByAddress = new Map();
 let evidenceEvents = [];    // optional precomputed LawVM uncertainty rows
 let evidenceBySource = new Map();
 let evidenceByDate = new Map();
@@ -1757,15 +1761,33 @@ function evidenceListHtml(rows, title, opts) {
 
 function indexDisplayNodes(rows) {
   displayNodeByDateAddress = new Map();
+  displayRowsByAddress = new Map();
   for (const row of rows || []) {
     if (!row.date || !row.address) continue;
     displayNodeByDateAddress.set(`${row.date}\n${row.address}`, row);
+    const byDate = displayRowsByAddress.get(row.address) || [];
+    byDate.push(row);
+    displayRowsByAddress.set(row.address, byDate);
+  }
+  for (const byDate of displayRowsByAddress.values()) {
+    byDate.sort((a, b) => String(a.date).localeCompare(String(b.date)));
   }
 }
 
 function displayNodeFor(addr, date) {
   if (!addr || !date) return null;
-  return displayNodeByDateAddress.get(`${date}\n${addr}`) || null;
+  const exact = displayNodeByDateAddress.get(`${date}\n${addr}`);
+  if (exact) return exact;
+  // A shared bilingual work clock can expose a date for which this language
+  // has no certified checkpoint/display projection (for example SV
+  // 2026-06-26 in Ulkomaalaislaki). Keep structural headings readable by using
+  // the latest *earlier* display metadata only; the source-gap badge still
+  // makes clear that this is not a certified state for the selected date.
+  const byDate = displayRowsByAddress.get(addr) || [];
+  for (let i = byDate.length - 1; i >= 0; i -= 1) {
+    if (String(byDate[i].date) <= String(date)) return byDate[i];
+  }
+  return null;
 }
 
 function selectedDisplayDate() {
@@ -2105,10 +2127,11 @@ loadViewerManifest().then(parsed => {
   // en — before/while the first statute's DB loads. A manual toggle still wins
   // (uiLangOverride), and a manifest with no lang falls back to the en default.
   const def = (manifest && manifest.find(entry => entry.picker_visible !== false)) || {};
+  const initial = parseHash();
+  if (initial && initial.uiLang) uiLangOverride = initial.uiLang;
   applyLocale(def.lang || 'en', def.jurisdiction || 'generic');
   rebuildStatuteOptions();
   updateSourceExpressionToggle();
-  const initial = parseHash();
   const initialEntry = initial ? manifestEntryForId(initial.statute) : null;
   const wanted = initialEntry ? initialEntry.statute_id
     : (def.statute_id || null);
@@ -2262,8 +2285,10 @@ function switchSourceExpression(language) {
 }
 
 function applyLocale(statuteLang, juris) {
-  const lang = uiLangOverride || statuteLang || 'en';
-  uiLang = STR[lang] ? lang : 'en';
+  const lang = normalizeUiLanguage(uiLangOverride)
+    || normalizeUiLanguage(statuteLang)
+    || 'en';
+  uiLang = lang;
   T = STR[uiLang];
   J = JURIS[juris] || JURIS.generic;
   document.documentElement.lang = uiLang;
@@ -2293,12 +2318,20 @@ function applyLocale(statuteLang, juris) {
 // whole app in place (statute data is untouched — source text stays in its
 // source language).
 function setUiLang(lang) {
-  if (lang === uiLang) return;
-  uiLangOverride = lang;
-  try { localStorage.setItem('lawvm-viewer-lang', lang); } catch (e) { /* ignore */ }
-  applyLocale(metaInfo.lang || 'en', metaInfo.jurisdiction || 'generic');
-  rebuildStatuteOptions();
-  rerenderAll();
+  const normalized = normalizeUiLanguage(lang);
+  if (!normalized) return;
+  const changed = normalized !== uiLang;
+  uiLangOverride = normalized;
+  try { localStorage.setItem('lawvm-viewer-lang', normalized); } catch (e) { /* ignore */ }
+  if (changed) {
+    applyLocale(metaInfo.lang || 'en', metaInfo.jurisdiction || 'generic');
+    rebuildStatuteOptions();
+    rerenderAll();
+  }
+  // Even clicking the already-active language pins it into the hash, making
+  // the UI choice survive copied links instead of silently falling back to a
+  // manifest/statute default on the next visit.
+  updateHash();
 }
 
 function filteredManifestEntries(query) {
@@ -7976,6 +8009,7 @@ function updateHash() {
   const params = new URLSearchParams();
   params.set('s', currentStatuteId);
   params.set('m', mode);
+  if (uiLang) params.set('ui_lang', uiLang);
   if (mode === 'law') {
     if (activeFamilyGraph && activeFamilyPointId) params.set('fp', activeFamilyPointId);
     else params.set('d', changeDates[curDateIdx] || '');
@@ -8005,6 +8039,7 @@ function permalinkUrl(address) {
   const params = new URLSearchParams();
   params.set('s', currentStatuteId);
   params.set('m', 'law');
+  if (uiLang) params.set('ui_lang', uiLang);
   if (activeFamilyGraph && activeFamilyPointId) params.set('fp', activeFamilyPointId);
   else params.set('d', changeDates[curDateIdx] || '');
   if (address) params.set('a', address);
@@ -8028,6 +8063,7 @@ function parseHash() {
     d2: params.get('d2') || null,
     familyPoint: params.get('fp') || null,
     boundary: params.get('b') || null,
+    uiLang: normalizeUiLanguage(params.get('ui_lang')),
   };
 }
 
@@ -8035,6 +8071,12 @@ async function applyPermalink(pl, generation) {
   if (!isCurrentLoadRequest(generation)) return;
   suppressHashUpdate = true;
   try {
+    const permalinkUiLang = normalizeUiLanguage(pl && pl.uiLang);
+    if (permalinkUiLang && permalinkUiLang !== uiLangOverride) {
+      uiLangOverride = permalinkUiLang;
+      applyLocale(metaInfo.lang || 'en', metaInfo.jurisdiction || 'generic');
+      rebuildStatuteOptions();
+    }
     if (pl.mode === 'amendments') {
       if (pl.src) selectedSourceId = pl.src;   // else renderAmendments picks default
       setMode('amendments');

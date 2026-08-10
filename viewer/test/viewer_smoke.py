@@ -1017,6 +1017,22 @@ with sync_playwright() as p:
     page.click("#next-date")
     page.wait_for_timeout(400)
 
+    # UI language is a hash permalink field, not a query-string option.  Drive
+    # the production hashchange path and verify that it changes only the
+    # interface chrome.
+    page.evaluate(
+        """() => {
+          const params = new URLSearchParams(location.hash.slice(1));
+          params.set('ui_lang', 'en');
+          location.hash = params.toString();
+        }"""
+    )
+    page.wait_for_timeout(900)
+    check("hash ui_lang selects interface language",
+          page.locator("html").get_attribute("lang") == "en"
+          and page.locator("#lang-toggle button.active").get_attribute("data-lang") == "en",
+          page.url.split("#")[-1][:100])
+
     # Language toggle: EN, SV, back to FI — full re-render in place.
     page.click("#lang-toggle button[data-lang='en']")
     page.wait_for_timeout(900)

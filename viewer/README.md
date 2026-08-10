@@ -163,11 +163,12 @@ as `statute-timeline-manifest-uk.json`:
 # open http://localhost:8000/statute-timeline.html?manifest=statute-timeline-manifest-uk.json
 ```
 
-The WYSIWYG interface language can be fixed in a shareable URL with
-`?ui_lang=fi`, `?ui_lang=sv`, or `?ui_lang=en` (regional spellings such as
-`fi-FI` and `fi-SE` are normalized). This changes only the viewer chrome and
-structural labels; it does not select or translate the statute expression.
-The URL value takes precedence over the remembered language-toggle preference.
+The WYSIWYG interface language is a hash permalink field: append
+`&ui_lang=fi`, `&ui_lang=sv`, or `&ui_lang=en` to the viewer's existing `#…`
+state (regional spellings such as `fi-FI` and `fi-SE` are normalized). This
+changes only the viewer chrome and structural labels; it does not select or
+translate the statute expression. The hash value takes precedence over the
+remembered language-toggle preference.
 
 The same viewer can discover every served transition graph from the LawVM HTTP
 API instead of maintaining a duplicate statute manifest. Point `?api=` at an
