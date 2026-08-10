@@ -31,7 +31,7 @@
     "replay_bug",
     "unknown"
   ],
-  "total_residuals": 172,
+  "total_residuals": 171,
   "residuals": {
     "title11:2023->2024": {
       "temporal_mismatch": 2
@@ -46,7 +46,7 @@
     },
     "title23:2020->2022": {
       "cnf_unsupported": 7,
-      "oracle_editorial_pathology": 61,
+      "oracle_editorial_pathology": 60,
       "temporal_mismatch": 1
     },
     "title28:2014->2016": {
@@ -60,8 +60,8 @@
     },
     "title35:2010->2012": {
       "cnf_unsupported": 23,
-      "oracle_editorial_pathology": 5,
-      "temporal_mismatch": 41
+      "oracle_editorial_pathology": 6,
+      "temporal_mismatch": 40
     },
     "title35:2020->2022": {
       "oracle_editorial_pathology": 1
@@ -77,8 +77,8 @@
       "cnf_unsupported": 1
     },
     "title8:2016->2018": {
-      "cnf_unsupported": 3,
-      "oracle_editorial_pathology": 2,
+      "cnf_unsupported": 4,
+      "oracle_editorial_pathology": 1,
       "temporal_mismatch": 2
     }
   }
