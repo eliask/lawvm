@@ -3371,3 +3371,20 @@ physical-boundary set is 18 passed, and source-first ``ukpga/2020/17`` canary
 boundary observations fall from 27 to 19 with replay-bug adjudications from
 260 to 252 at unchanged 98.4% replay. Effect-accounting, guard-liveness, and
 targeted Ruff/Ty pass; committed as ``2b723c69b``.
+
+### v261 direct schedule paths normalize only presentation labels (2026-08-10)
+
+Some enacted schedules carry a rendered root such as ``SCHEDULE 26`` while
+the lowered legal address carries ``schedule:26``. The new
+``uk_schedule_direct_path_matches_target`` proof compares only the already
+selected direct schedule path (or selected insert parent), normalizes the
+labels with the existing UK cleaner, and requires the supplements root and
+exact non-root suffix. It does not search for a schedule or admit a different
+descendant. Insert-parent bindings cover direct paragraph/subparagraph/item
+writes; target-side bindings are deliberately limited to renumber operations,
+so existing repeal receipt/adjudication cardinality remains stable. Synthetic
+direct-child and wrong-shape witnesses, the schedule-list repeal regression,
+and the full UK shard (5,631 passed, 3 skipped, 4 expected xpasses) pass; the
+source-first ``ukpga/2020/17`` canary has 11 boundary observations and 244
+replay-bug adjudications at unchanged 98.4% replay. Effect-accounting,
+guard-liveness, and targeted Ruff/Ty pass; committed as ``01b4d6113``.
