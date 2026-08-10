@@ -93,12 +93,13 @@ def us_same_moment_effective_date(op: LegalOperation) -> str:
     (the shared detector excludes empty-date records — an honest gap, never a
     manufactured collision).
     """
-    if op.source is None:
+    source = op.source
+    if source is None:
         return ""
-    effective = str(getattr(op.source, "effective", "") or "")
+    effective = source.effective
     if effective:
         return effective
-    return str(getattr(op.source, "enacted", "") or "")
+    return source.enacted
 
 
 def us_ordering_profile() -> OrderingProfile:

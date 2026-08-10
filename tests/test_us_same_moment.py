@@ -162,6 +162,16 @@ def test_same_moment_effective_date_prefers_effective_then_enacted():
     assert us_same_moment_effective_date(future_eff) == "2025-07-01"
 
 
+def test_same_moment_effective_date_without_source_is_unresolved():
+    op = LegalOperation(
+        op_id="no-source",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=_addr("100"),
+    )
+    assert us_same_moment_effective_date(op) == ""
+
+
 # ── 2. Same-moment cross-act detection ───────────────────────────────────────
 
 
