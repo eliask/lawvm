@@ -47361,7 +47361,11 @@ def test_compile_subsection_table_entry_group_insert_preserves_source_table_rows
 
     assert len(ops) == 1
     assert ops[0].action is StructuralAction.INSERT
-    assert ops[0].target.path == (("section", "379"), ("subsection", "1"))
+    # A direct table payload owns the table carrier; the lowerer reduces the
+    # containing subsection to its section so replay can resolve the unique
+    # subsection-one table without routing through the local-list schedule
+    # helper.
+    assert ops[0].target.path == (("section", "379"),)
     assert ops[0].payload is not None
     assert ops[0].payload.kind is IRNodeKind.TABLE
     assert [row.children[0].text for row in ops[0].payload.children] == [
@@ -47371,21 +47375,124 @@ def test_compile_subsection_table_entry_group_insert_preserves_source_table_rows
     selector_tag = next(
         tag
         for tag in ops[0].provenance_tags
-        if tag.startswith(_NOTE_SCHEDULE_LIST_ENTRY_TABLE_ROWS_SELECTOR)
+        if tag.startswith(_NOTE_TABLE_ROW_INSERT_SELECTOR)
     )
-    selector = json.loads(selector_tag.removeprefix(_NOTE_SCHEDULE_LIST_ENTRY_TABLE_ROWS_SELECTOR))
-    assert selector["rule_id"] == "uk_effect_non_schedule_list_entry_insert"
+    selector = json.loads(selector_tag.removeprefix(_NOTE_TABLE_ROW_INSERT_SELECTOR))
+    assert selector["rule_id"] == "uk_effect_table_entry_row_insert"
+    assert selector["selector_mode"] == "entry_group_heading"
     assert selector["direction"] == "after"
-    assert selector["anchor_text"] == "the Psychoactive Substances Act 2016"
-    assert selector["target"] == "section:379/subsection:1"
-    assert selector["entry_carrier_family"] == "non_schedule_local_list"
-    assert ops[0].witness_rule_id == "uk_effect_schedule_list_entry_table_rows_lowered"
+    assert selector["relating_text"] == "Psychoactive Substances Act 2016"
+    assert selector["original_target"] == "section:379/subsection:1"
+    assert selector["source_names_table"] is True
+    assert ops[0].witness_rule_id == "uk_effect_table_entry_row_insert"
     assert any(
-        record["rule_id"] == "uk_effect_schedule_list_entry_table_rows_lowered"
-        and record["reason_code"] == "explicit_schedule_entry_insert_table_payload"
+        record["rule_id"] == "uk_effect_non_schedule_table_payload_deferred_to_table_row_lowering"
+        and record["reason_code"] == "non_schedule_table_payload_owned_by_table_row_lowering"
         and record["blocking"] is False
         for record in lowering_records
     )
+    assert any(
+        record["rule_id"] == "uk_effect_table_direct_payload_carrier"
+        and record["reason_code"] == "direct_tabular_payload_proves_table_carrier"
+        and record["blocking"] is False
+        for record in lowering_records
+    )
+
+
+@pytest.mark.skipif(
+    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    reason="UK farchive is not available",
+)
+def test_real_2020_17_body_table_entry_group_inserts_replay_after_explicit_anchors() -> None:
+    """The 2022/37 and 2023/15 rows use the body-table, not list, replay lane."""
+    from farchive import Farchive
+    from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
+    from lawvm.uk_legislation.enacted_base_loader import load_enacted_base
+    from lawvm.uk_legislation.source_context import evict_source_root_caches
+
+    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    enacted_url = "https://www.legislation.gov.uk/ukpga/2020/17/enacted/data.xml"
+    effect_ids = (
+        "key-5f45df1056e5ef3134181bdbc9184ebc",
+        "key-3cf288ecf0b6980a1e87ff9c8c4d30d9",
+    )
+    with Farchive(str(db_path), readonly=True) as archive:
+        effects = {
+            effect.effect_id: effect
+            for effect in load_effects_for_statute_from_archive("ukpga/2020/17", archive)
+        }
+        enacted_bytes = archive.get(enacted_url)
+        assert enacted_bytes is not None
+        base = load_enacted_base(
+            "ukpga/2020/17",
+            enacted_bytes,
+            archive,
+            source_path=enacted_url,
+        ).base_ir
+        adjudications: list[CompileAdjudication] = []
+        executor = UKReplayExecutor(base, adjudications_out=adjudications)
+        for effect_id in effect_ids:
+            effect = effects[effect_id]
+            extraction_cache: dict[str, UKAffectingSourceContext] = {}
+            enacted_extraction_cache: dict[str, UKAffectingSourceContext] = {}
+            selection = select_source_for_effect(
+                effect=effect,
+                archive=archive,
+                applicability_mode="effective_date_plus_feed_applied",
+                extraction_cache=extraction_cache,
+                enacted_extraction_cache=enacted_extraction_cache,
+                effect_diagnostics_out=[],
+            )
+            try:
+                lowering_records: list[dict[str, object]] = []
+                ops = compile_effect_to_ir_ops(
+                    effect,
+                    selection.extracted_el,
+                    source_root=selection.source_context.root,
+                    lowering_rejections_out=lowering_records,
+                    allow_payload_identity_synthesis=False,
+                )
+                assert len(ops) == 1
+                assert ops[0].target.path == (("section", "379"),)
+                assert any(
+                    tag.startswith(_NOTE_TABLE_ROW_INSERT_SELECTOR)
+                    for tag in ops[0].provenance_tags
+                )
+                assert not any(record.get("blocking") for record in lowering_records)
+                executor.apply_op(ops[0])
+            finally:
+                evict_source_root_caches(selection.source_context.root)
+
+        section = executor._find_node_by_target(LegalAddress(path=(("section", "379"),))).node
+        assert section is not None
+        stack = [section]
+        table: IRNode | None = None
+        while stack:
+            node = stack.pop()
+            if node.kind is IRNodeKind.TABLE:
+                table = node
+                break
+            stack.extend(reversed(node.children))
+        assert table is not None
+        rows = [tuple(cell.text for cell in row.children) for row in table.children]
+        elections_index = next(
+            index for index, row in enumerate(rows)
+            if row and row[0] == "Elections Act 2022"
+        )
+        public_order_index = next(
+            index for index, row in enumerate(rows)
+            if row and row[0] == "Public Order Act 2023"
+        )
+        assert rows[elections_index + 1][:2] == ("section 30", "disqualification order")
+        assert rows[public_order_index + 1][:2] == (
+            "section 20",
+            "serious disruption prevention order",
+        )
+        assert sum(
+            row.kind == "uk_effect_table_entry_row_insert"
+            and row.detail.get("blocking") is False
+            for row in adjudications
+        ) == 2
 
 
 def test_replay_table_entry_ordinal_column_row_insert_mutates_table_only() -> None:

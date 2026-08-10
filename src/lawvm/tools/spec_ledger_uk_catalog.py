@@ -442,6 +442,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A parent-scoped instruction whose payload is a whole schedule is inferred as a whole-schedule insert.",
     "uk_effect_non_schedule_list_entry_insert":
         "A non-schedule list entry instruction inserts the entry into the addressed body list.",
+    "uk_effect_non_schedule_table_payload_deferred_to_table_row_lowering":
+        "A non-schedule list-shaped instruction carrying an owned table payload is deferred to the canonical table-row lowerer instead of being replayed as a list entry.",
 
     # -- Schedule list-entry insert/repeal/replace ------------------------------
     "uk_effect_schedule_list_entry_insert":
@@ -1203,6 +1205,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A typed target that names an entry group permits relating-row resolution only after one descendant table and one matching row are proved.",
     "uk_effect_table_typed_target_table_carrier":
         "A typed table target carries table authority only when its named provision has one unique descendant table.",
+    "uk_effect_table_direct_payload_carrier":
+        "A direct source-owned tabular payload proves the containing provision's table carrier before broad source-parent wording can alter column geometry.",
 
     # -- Source-pinned manual-claim validation and replay ---------------------
     "uk_historical_source_chain_commencement_tax_year_start":
