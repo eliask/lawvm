@@ -842,6 +842,20 @@ last-period selector and quoted replacement remain unchanged. Synthetic and
 canonical archive witnesses pin the operation, while unrelated semantic tails
 remain outside this punctuation family.
 
+## F40 — mixed range/list redesignations lower by explicit cardinality — RESOLVED (coverage)
+
+PL 116-94 §§302(a)(3) and 1102(a)(1)(C) pair a source list that mixes
+contiguous ranges with individually named paragraphs to a destination list using
+`respectively`. The typed redesignation parser now expands only bounded numeric
+or single-letter ranges, requires unique labels and equal expanded cardinality,
+and emits one `RENUMBER` per source-order pair under
+`us_amend_redesignate_mixed_list`. Malformed counts, non-enumerable ranges, and
+duplicate labels remain the strict-rejectable
+`us_amendatory_unrecognized_redesignate_shape` residual.
+
+Synthetic positive/negative witnesses and the archive-backed PL 116-94 clauses
+pin the operation boundary and both target scopes.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

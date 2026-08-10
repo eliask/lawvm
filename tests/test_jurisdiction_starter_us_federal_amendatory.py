@@ -92,6 +92,7 @@ from lawvm.us_federal.amendatory import (
     RULE_REDESIGNATE_RANGE,
     RULE_REDESIGNATE_RANGE_CROSS_KIND,
     RULE_REDESIGNATE_RANGE_ROMAN,
+    RULE_REDESIGNATE_MIXED_LIST,
     RULE_REDESIGNATE_ORDINAL_DROPPED,
     RULE_REDESIGNATE_MULTI_KIND_PAIRS,
     RULE_REDESIGNATE_COMPOUND_HELD_OUT,
@@ -6191,6 +6192,116 @@ def test_redesignate_range_accepts_comma_before_destination():
         destination_labels.append(str(destination.leaf_label()))
     assert destination_labels == list("jihgfedcba")
     assert all(op.witness_rule_id == RULE_REDESIGNATE_RANGE for op in ops)
+
+
+def test_redesignate_mixed_range_and_list_lowers_in_source_order():
+    # PL 116-94 §302(a)(3) mixes one contiguous source range with two explicit
+    # labels and pairs it to the same expanded cardinality via ``respectively``.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t20/s5602">Section 5602 of title 20, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'paragraphs <amendingAction type="redesignate">(3) through (5)</amendingAction>, '
+        '(8), and (9) as paragraphs '
+        '<amendingAction type="redesignate">(4) through (6)</amendingAction>, '
+        '(11), and (12), respectively; and</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="20").instructions[0]
+    assert instr.instruction_status == "accepted"
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 5
+    assert [str(op.target.leaf_label()) for op in ops] == ["3", "4", "5", "8", "9"]
+    assert [str(op.destination.leaf_label()) for op in ops if op.destination is not None] == [
+        "4",
+        "5",
+        "6",
+        "11",
+        "12",
+    ]
+    assert all(op.witness_rule_id == RULE_REDESIGNATE_MIXED_LIST for op in ops)
+
+
+def test_redesignate_mixed_range_and_list_refuses_mismatched_cardinality():
+    # A source range/list with four members cannot be paired to a three-member
+    # destination range.  It must remain the strict-rejectable typed residual.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t20/s5602">Section 5602 of title 20, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'paragraphs (3) through (5), (8) as paragraphs (4) through (6), respectively;'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="20").instructions[0]
+    assert instr.instruction_status.value == "unsupported"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_94_mixed_redesignation_lists_lower():
+    # Real witnesses: PL 116-94 §§302(a)(3) and 1102(a)(1)(C).
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 94)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-94",
+        enacted="2019-12-20",
+        proof_title="20",
+    )
+    first = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s302/a/3")
+    )
+    assert first.finding is None
+    assert first.witness_rule_id == RULE_REDESIGNATE_MIXED_LIST
+    first_ops = (first.operation, *first.extra_operations)
+    assert [str(op.target.leaf_label()) for op in first_ops if op is not None] == [
+        "3",
+        "4",
+        "5",
+        "8",
+        "9",
+    ]
+
+    report_17 = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-94",
+        enacted="2019-12-20",
+        proof_title="17",
+    )
+    second = next(
+        item
+        for item in report_17.instructions
+        if item.instruction_id.endswith("/s1102/a/1/C")
+    )
+    assert second.finding is None
+    assert second.witness_rule_id == RULE_REDESIGNATE_MIXED_LIST
+    second_ops = (second.operation, *second.extra_operations)
+    assert [str(op.target.leaf_label()) for op in second_ops if op is not None] == [
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "11",
+        "12",
+        "14",
+    ]
 
 
 def test_cross_kind_digit_to_alpha_redesignate_range_lowers_to_renumber():

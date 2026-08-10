@@ -416,6 +416,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "instruction maps in source order and emits one RENUMBER per pair, relabelling "
         "only each node's leading enumerator."
     ),
+    "us_amend_redesignate_mixed_list": (
+        "A 'redesignating <range>, <label>, and <label> as <range>, <label>, and "
+        "<label>, respectively' instruction expands only bounded numeric or "
+        "single-letter ranges, requires equal unique cardinality, and emits one "
+        "source-order RENUMBER per explicit pair."
+    ),
     "us_amend_redesignate_explicit_parent_context": (
         "A redesignation whose operands explicitly name one singular parent "
         "(`of/in <kind> (label)`) extends the resolved enclosing target with that "
@@ -1638,6 +1644,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_redesignate": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_range": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_pairs": US_CONFIDENCE_HEURISTIC,
+    "us_amend_redesignate_mixed_list": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_explicit_parent_context": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_operand_descriptor": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_compound_chain": US_CONFIDENCE_HEURISTIC,

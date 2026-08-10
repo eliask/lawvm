@@ -216,6 +216,12 @@ RULE_STRIKE_COMPOUND_HELD_OUT = "us_amend_strike_compound_held_out"
 RULE_STRIKE_REDESIGNATE_COMPOUND = "us_amend_strike_redesignate_compound"
 RULE_REDESIGNATE_RANGE = "us_amend_redesignate_range"
 RULE_REDESIGNATE_PAIRS = "us_amend_redesignate_pairs"
+# ``redesignating paragraphs (3) through (5), (8), and (9) as paragraphs
+# (4) through (6), (11), and (12), respectively`` — a single source-order
+# mapping whose two operand lists mix contiguous ranges with explicit labels.
+# The typed parser expands only bounded numeric/single-letter ranges and refuses
+# mismatched or duplicate lists rather than widening a sibling scope.
+RULE_REDESIGNATE_MIXED_LIST = "us_amend_redesignate_mixed_list"
 # 'redesignating the sections as described in the table' — the section-to-section
 # mappings are NOT named in the enactment prose but in a sibling <xhtml:table>
 # element inside the parent subsection. One RENUMBER per table row's
@@ -6172,6 +6178,20 @@ _REDESIGNATE_PAIRS_RE = re.compile(
     r"(?:,?\s*respectively)?" + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE,
 )
+# Mixed range/list redesignation: a small surface router identifies the
+# redesignation head and the destination-kind marker.  Operand ownership is
+# deliberately left to the typed scanner below; a broad ``.*?`` classifier here
+# would trip the regex safety gate and would blur the parser's proof boundary.
+_REDESIGNATE_MIXED_LIST_HEAD_RE = compile_classifier_regex(
+    rf"redesignating\s+(?P<from_kind>{_KIND_WORDS})s?\s+",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_mixed_list_head",
+)
+_REDESIGNATE_MIXED_LIST_AS_RE = compile_classifier_regex(
+    rf"\s+as\s+(?P<to_kind>{_KIND_WORDS})s?\s+",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_mixed_list_destination",
+)
 # Single-unit redesignation: "redesignating subsection (a) as subsection (b)".
 # Pattern hoisted from the per-call ``re.search`` in ``_redesignate_destination`` per
 # AGENTS.md §2.4 (backtracking discipline: a per-op ``re.search`` with a *constant*
@@ -8046,6 +8066,121 @@ def _redesignate_compound_chain(
     if second_pairs is None or len(second_pairs) != len(first_pairs):
         return None
     return (*first_pairs, *second_pairs)
+
+
+def _redesignate_mixed_operand_labels(
+    operand_text: str,
+) -> tuple[tuple[str, ...], bool] | None:
+    """Expand one typed mixed label/range operand list.
+
+    The scanner accepts only parenthesised labels separated by ``,``/``and``
+    or one bounded ``through`` range.  It deliberately does not infer a
+    sequence from arbitrary prose: a range is delegated to the existing
+    numeric/single-letter enumerator, and every other token must be a label or
+    an explicit list separator.  The boolean reports whether this side used a
+    range so the caller can keep the ordinary pair/range recognizers distinct.
+    """
+    matches = tuple(_SEGMENT_RE.finditer(operand_text))
+    if not matches or operand_text[: matches[0].start()].strip():
+        return None
+    if operand_text[matches[-1].end() :].strip():
+        return None
+
+    list_separators = {",", ",and", ", and", "and"}
+    labels: list[str] = []
+    saw_range = False
+    index = 0
+    while index < len(matches):
+        current = matches[index].group(1)
+        if index + 1 == len(matches):
+            labels.append(current)
+            index += 1
+            continue
+        separator = " ".join(
+            operand_text[matches[index].end() : matches[index + 1].start()].split()
+        ).casefold()
+        if separator == "through":
+            expanded = _enumerate_structural_range_labels(
+                current, matches[index + 1].group(1)
+            )
+            if expanded is None:
+                return None
+            labels.extend(expanded)
+            saw_range = True
+            index += 2
+            if index < len(matches):
+                after_range = " ".join(
+                    operand_text[matches[index - 1].end() : matches[index].start()].split()
+                ).casefold()
+                if after_range not in list_separators:
+                    return None
+            continue
+        if separator not in list_separators:
+            return None
+        labels.append(current)
+        index += 1
+
+    if not labels or len({label.casefold() for label in labels}) != len(labels):
+        return None
+    return tuple(labels), saw_range
+
+
+def _redesignate_mixed_list(
+    raw_text: str, target: LegalAddress
+) -> tuple[tuple[LegalAddress, LegalAddress], ...] | None:
+    """Parse a mixed range/list redesignation with explicit source-order proof.
+
+    Source witness: PL 116-94 §§302(a)(3) and 1102(a)(1)(C).  Both clauses
+    spell out ``respectively`` and pair a mixed source list with a mixed or
+    contiguous destination list.  We admit the mapping only when both sides
+    contain fully parsed labels, at least one bounded range, unique members,
+    and equal expanded cardinality.  Any mismatch remains the typed
+    ``unrecognized_redesignate_shape`` residual.
+    """
+    normalized = _strip_redesignate_modifiers(raw_text)
+    head = _REDESIGNATE_MIXED_LIST_HEAD_RE.search(normalized)
+    if head is None:
+        return None
+    remainder = normalized[head.end() :]
+    destination = _REDESIGNATE_MIXED_LIST_AS_RE.search(remainder)
+    if destination is None:
+        return None
+    from_result = _redesignate_mixed_operand_labels(
+        remainder[: destination.start()].strip()
+    )
+    destination_tail = remainder[destination.end() :]
+    respectively_at = destination_tail.casefold().rfind("respectively")
+    if respectively_at < 0:
+        return None
+    to_result = _redesignate_mixed_operand_labels(
+        destination_tail[:respectively_at].rstrip(" ,")
+    )
+    tail = " ".join(destination_tail[respectively_at:].split()).casefold()
+    while True:
+        previous = tail
+        if tail.endswith(" and"):
+            tail = tail[:-4].rstrip()
+        while tail.endswith((".", ",", ";")):
+            tail = tail[:-1].rstrip()
+        if tail == previous:
+            break
+    if tail != "respectively":
+        return None
+    if from_result is None or to_result is None:
+        return None
+    from_labels, from_has_range = from_result
+    to_labels, to_has_range = to_result
+    if not (from_has_range or to_has_range) or len(from_labels) != len(to_labels):
+        return None
+    from_kind = head.group("from_kind").lower()
+    to_kind = destination.group("to_kind").lower()
+    return tuple(
+        (
+            LegalAddress(path=(*target.path, (from_kind, from_label))),
+            LegalAddress(path=(*target.path, (to_kind, to_label))),
+        )
+        for from_label, to_label in zip(from_labels, to_labels, strict=True)
+    )
 
 
 def _redesignate_pairs(raw_text: str, target: LegalAddress) -> tuple[tuple[LegalAddress, LegalAddress], ...] | None:
@@ -11873,6 +12008,19 @@ def _lower_instruction(
             )
             else _redesignate_range(redesignate_text, address)
         )
+        mixed_pairs = (
+            None
+            if (
+                parent_context_shape
+                or pair is not None
+                or section_pairs is not None
+                or chapter_pair is not None
+                or subchapter_pair is not None
+                or such_pair is not None
+                or range_pairs is not None
+            )
+            else _redesignate_mixed_list(redesignate_text, address)
+        )
         pair_list = (
             None
             if (
@@ -11883,6 +12031,7 @@ def _lower_instruction(
                 or subchapter_pair is not None
                 or such_pair is not None
                 or range_pairs is not None
+                or mixed_pairs is not None
             )
             else _redesignate_pairs(redesignate_text, address)
         )
@@ -11896,6 +12045,7 @@ def _lower_instruction(
                 or subchapter_pair is not None
                 or such_pair is not None
                 or range_pairs is not None
+                or mixed_pairs is not None
                 or pair_list is not None
             )
             else _redesignate_multi_kind_pairs(redesignate_text, address)
@@ -11919,6 +12069,7 @@ def _lower_instruction(
                 or subchapter_pair is not None
                 or such_pair is not None
                 or range_pairs is not None
+                or mixed_pairs is not None
                 or pair_list is not None
                 or multi_kind_pairs is not None
                 or paired_parent_pairs is not None
@@ -11935,6 +12086,7 @@ def _lower_instruction(
             and subchapter_pair is None
             and such_pair is None
             and range_pairs is None
+            and mixed_pairs is None
             and pair_list is None
             and multi_kind_pairs is None
             and paired_parent_pairs is None
@@ -11948,12 +12100,19 @@ def _lower_instruction(
                     explicit_context.normalized_text,
                     explicit_context.target,
                 )
+                contextual_mixed_pairs = _redesignate_mixed_list(
+                    explicit_context.normalized_text,
+                    explicit_context.target,
+                )
                 contextual_pair_list = _redesignate_pairs(
                     explicit_context.normalized_text,
                     explicit_context.target,
                 )
                 if contextual_range_pairs is not None:
                     range_pairs = contextual_range_pairs
+                    explicit_context_used = True
+                elif contextual_mixed_pairs is not None:
+                    mixed_pairs = contextual_mixed_pairs
                     explicit_context_used = True
                 elif contextual_pair_list is not None:
                     pair_list = contextual_pair_list
@@ -11965,12 +12124,18 @@ def _lower_instruction(
                         descriptor_text, address
                     )
                     descriptor_range_pairs = _redesignate_range(descriptor_text, address)
+                    descriptor_mixed_pairs = _redesignate_mixed_list(
+                        descriptor_text, address
+                    )
                     descriptor_pair_list = _redesignate_pairs(descriptor_text, address)
                     if descriptor_pair is not None:
                         pair = descriptor_pair
                         descriptor_used = True
                     elif descriptor_range_pairs is not None:
                         range_pairs = descriptor_range_pairs
+                        descriptor_used = True
+                    elif descriptor_mixed_pairs is not None:
+                        mixed_pairs = descriptor_mixed_pairs
                         descriptor_used = True
                     elif descriptor_pair_list is not None:
                         pair_list = descriptor_pair_list
@@ -12161,6 +12326,27 @@ def _lower_instruction(
                 else:
                     extra_ops.append(node_op)
             witness_rule_id = rule_id
+        elif mixed_pairs is not None:
+            # Mixed range/list operands such as ``(3) through (5), (8), and
+            # (9)`` are already expanded and cardinality-checked by the typed
+            # parser.  Preserve the enacted source order; the timeline layer
+            # owns same-wave collision handling for the resulting RENUMBER set.
+            for idx, (from_addr, to_addr) in enumerate(mixed_pairs):
+                node_op = LegalOperation(
+                    op_id=f"{instruction_id}#x{idx}",
+                    sequence=sequence,
+                    action=StructuralAction.RENUMBER,
+                    target=from_addr,
+                    destination=to_addr,
+                    source=source,
+                    witness_rule_id=RULE_REDESIGNATE_MIXED_LIST,
+                    provenance_tags=("us_amendatory", f"target_resolution:{resolution_status}", *_metadata_provenance),
+                )
+                if op is None:
+                    op = node_op
+                else:
+                    extra_ops.append(node_op)
+            witness_rule_id = RULE_REDESIGNATE_MIXED_LIST
         elif pair_list is not None:
             # "redesignating paragraphs (2) and (4) as paragraphs (4) and (5),
             # respectively" — one RENUMBER per pair in source order.
