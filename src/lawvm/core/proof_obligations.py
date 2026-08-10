@@ -35,6 +35,9 @@ _RESERVED_DETAIL_KEYS = frozenset(
         "next_promotion_requires",
     }
 )
+PROOF_OBLIGATION_STRING_RULE_ID = "proof_obligations.string_field"
+PROOF_OBLIGATION_SEQUENCE_RULE_ID = "proof_obligations.string_sequence"
+PROOF_OBLIGATION_COUNT_MAPPING_RULE_ID = "proof_obligations.count_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,7 +120,12 @@ class ProofObligationCoverage:
 
 
 def _required_string(field_name: str, value: Any) -> str:
-    text = str(value or "").strip()
+    if not isinstance(value, str):
+        raise TypeError(
+            f"ProofObligationCoverage.{field_name} must be a string; "
+            f"rule_id={PROOF_OBLIGATION_STRING_RULE_ID}"
+        )
+    text = value.strip()
     if not text:
         raise ValueError(f"ProofObligationCoverage.{field_name} is required")
     return text
@@ -125,24 +133,52 @@ def _required_string(field_name: str, value: Any) -> str:
 
 def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     if isinstance(values, str) or not isinstance(values, tuple):
-        raise ValueError(f"ProofObligationCoverage.{field_name} must be a tuple")
-    return tuple(str(value) for value in values if str(value))
+        raise TypeError(
+            f"ProofObligationCoverage.{field_name} must be a tuple of strings; "
+            f"rule_id={PROOF_OBLIGATION_SEQUENCE_RULE_ID}"
+        )
+    if not all(isinstance(value, str) for value in values):
+        raise TypeError(
+            f"ProofObligationCoverage.{field_name} must contain strings; "
+            f"rule_id={PROOF_OBLIGATION_SEQUENCE_RULE_ID}"
+        )
+    if any(not value.strip() for value in values):
+        raise ValueError(
+            f"ProofObligationCoverage.{field_name} must contain non-empty strings; "
+            f"rule_id={PROOF_OBLIGATION_SEQUENCE_RULE_ID}"
+        )
+    return values
 
 
 def _int_mapping(field_name: str, value: Any) -> Mapping[str, int]:
     if not isinstance(value, Mapping):
-        raise ValueError(f"ProofObligationCoverage.{field_name} must be a mapping")
+        raise TypeError(
+            f"ProofObligationCoverage.{field_name} must be a mapping; "
+            f"rule_id={PROOF_OBLIGATION_COUNT_MAPPING_RULE_ID}"
+        )
     normalized: dict[str, int] = {}
     for key, count in value.items():
+        if not isinstance(key, str):
+            raise TypeError(
+                f"ProofObligationCoverage.{field_name} keys must be strings; "
+                f"rule_id={PROOF_OBLIGATION_COUNT_MAPPING_RULE_ID}"
+            )
+        if not key.strip():
+            raise ValueError(
+                f"ProofObligationCoverage.{field_name} keys must be non-empty; "
+                f"rule_id={PROOF_OBLIGATION_COUNT_MAPPING_RULE_ID}"
+            )
         if not isinstance(count, int) or isinstance(count, bool):
             raise ValueError(
-                f"ProofObligationCoverage.{field_name} values must be integers"
+                f"ProofObligationCoverage.{field_name} values must be integers; "
+                f"rule_id={PROOF_OBLIGATION_COUNT_MAPPING_RULE_ID}"
             )
         if count < 0:
             raise ValueError(
-                f"ProofObligationCoverage.{field_name} values must be non-negative"
+                f"ProofObligationCoverage.{field_name} values must be non-negative; "
+                f"rule_id={PROOF_OBLIGATION_COUNT_MAPPING_RULE_ID}"
             )
-        normalized[str(key)] = count
+        normalized[key] = count
     return freeze_mapping(normalized)
 
 
