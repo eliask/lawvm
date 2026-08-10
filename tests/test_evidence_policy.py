@@ -14,6 +14,7 @@ from typing import Any, cast
 import pytest
 
 from lawvm.core.evidence_policy import (
+    EVIDENCE_POLICY_JSON_SHAPE_RULE_ID,
     EvidenceGraphPredicate,
     EvidencePolicyRegistry,
     IndependenceDimension,
@@ -200,6 +201,40 @@ def test_registry_from_dict_verifies_hash():
     d["registry_hash"] = "badhash"
     with pytest.raises(ValueError, match="hash mismatch"):
         registry_from_dict(d)
+
+
+@pytest.mark.parametrize("bad_predicates", [{}, "predicates", None])
+def test_registry_from_dict_rejects_malformed_predicates_shape(bad_predicates: object):
+    pred = EvidenceGraphPredicate(
+        predicate_id="test.p1", claim_kind="fi.v1.TEST", required=(exists("span_verified"),)
+    )
+    payload = registry_to_dict(EvidencePolicyRegistry.build("lawvm.test", "v0", (pred,)))
+    payload["predicates"] = bad_predicates
+
+    with pytest.raises((KeyError, TypeError), match=EVIDENCE_POLICY_JSON_SHAPE_RULE_ID):
+        registry_from_dict(payload)
+
+
+def test_registry_from_dict_rejects_malformed_policy_clause_sequences() -> None:
+    pred = EvidenceGraphPredicate(
+        predicate_id="test.p1", claim_kind="fi.v1.TEST", required=(exists("span_verified"),)
+    )
+    payload = registry_to_dict(EvidencePolicyRegistry.build("lawvm.test", "v0", (pred,)))
+    payload["predicates"][0]["required"] = "not-an-array"
+
+    with pytest.raises(TypeError, match=EVIDENCE_POLICY_JSON_SHAPE_RULE_ID):
+        registry_from_dict(payload)
+
+
+def test_registry_from_dict_rejects_scalar_expression_fields() -> None:
+    pred = EvidenceGraphPredicate(
+        predicate_id="test.p1", claim_kind="fi.v1.TEST", required=(exists("span_verified"),)
+    )
+    payload = registry_to_dict(EvidencePolicyRegistry.build("lawvm.test", "v0", (pred,)))
+    payload["predicates"][0]["required"][0]["args"] = []
+
+    with pytest.raises(TypeError, match=EVIDENCE_POLICY_JSON_SHAPE_RULE_ID):
+        registry_from_dict(payload)
 
 
 def test_registry_verify_hash_raises_on_tamper():
