@@ -28,14 +28,6 @@ from lawvm.semantic.model import (
 
 _KUMOTTU_EDITORIAL_TEXT_RE = re.compile(r"\bon\s+kumottu\b", re.IGNORECASE)
 _KUMOTTU_EDITORIAL_LAW_REF_RE = re.compile(r"\b[LAP]:ll[äa]\b", re.IGNORECASE)
-_SWEDISH_REPEAL_NOTICE_RE = re.compile(
-    r"^\s*"
-    r"(?:\d+(?:\s*[a-zåäö])?\s*§|"
-    r"\d+\s+(?:mom\.?|moment(?:et|en)?|punkt(?:en)?))"
-    r"\s+har\s+upphävts\b"
-    r"(?=.*\b(?:\d{1,2}\.\d{1,2}\.\d{4}/\d+|\d{4}:\d+)\b)",
-    re.IGNORECASE | re.DOTALL,
-)
 
 
 # ---------------------------------------------------------------------------
@@ -47,6 +39,13 @@ _SWEDISH_REPEAL_NOTICE_RE = re.compile(
 # ---------------------------------------------------------------------------
 
 _INLINE_REPEAL_STUB_DETECTORS: dict[str, Callable[[Any], dict[str, Any] | None]] = {}
+
+# Presentation-only editorial notices are also jurisdiction-owned.  Keeping
+# their text recognizers behind the same dispatch seam prevents a source
+# language's repeal wording from becoming a shared semantic rule.  The
+# detector only classifies the projected oracle node; it never authorizes a
+# replay operation.
+_ORACLE_EDITORIAL_TEXT_DETECTORS: dict[str, Callable[[str, str], bool]] = {}
 
 
 def register_inline_repeal_stub_detector(
@@ -73,6 +72,24 @@ def _detect_inline_repeal_stub(
     if fn is None:
         return None
     return fn(node)
+
+
+def register_oracle_editorial_text_detector(
+    jurisdiction: str, fn: Callable[[str, str], bool]
+) -> None:
+    """Register a jurisdiction-owned oracle editorial-text classifier.
+
+    ``fn(text, kind)`` returns true only for a presentation/editorial notice
+    that should be represented as an editorial node during oracle projection.
+    The result is observational: this hook cannot create or authorize legal
+    state.
+    """
+    _ORACLE_EDITORIAL_TEXT_DETECTORS[jurisdiction] = fn
+
+
+def _detect_oracle_editorial_text(text: str, kind: str, jurisdiction: str) -> bool:
+    detector = _ORACLE_EDITORIAL_TEXT_DETECTORS.get(jurisdiction)
+    return detector(text, kind) if detector is not None else False
 
 
 # ---------------------------------------------------------------------------
@@ -189,7 +206,9 @@ def _extract_kumottu_ordinal_range(text: str) -> list[int] | None:
     return [first]
 
 
-def _is_kumottu_editorial_node(text: str, kind: str) -> bool:
+def _is_kumottu_editorial_node(
+    text: str, kind: str, *, jurisdiction: str = "fi"
+) -> bool:
     if kind not in {"subsection", "section", "item"}:
         return False
     if not text:
@@ -205,7 +224,7 @@ def _is_kumottu_editorial_node(text: str, kind: str) -> bool:
     return bool(
         _KUMOTTU_EDITORIAL_TEXT_RE.search(stripped)
         and _KUMOTTU_EDITORIAL_LAW_REF_RE.search(stripped)
-    ) or bool(_SWEDISH_REPEAL_NOTICE_RE.match(stripped))
+    ) or _detect_oracle_editorial_text(stripped, kind, jurisdiction)
 
 
 def _oracle_child_tag(node: Any) -> str:
@@ -930,6 +949,7 @@ def semantic_structure_from_ir(node: Any) -> SemanticStructureNode | None:
 def semantic_structure_from_oracle(
     node: Any,
     *,
+    jurisdiction: str = "fi",
     _observations_out: list[dict[str, Any]] | None = None,
 ) -> SemanticStructureNode | None:
     """Project an oracle XML element to a ``SemanticStructureNode``.
@@ -937,7 +957,12 @@ def semantic_structure_from_oracle(
     Parameters
     ----------
     node:
-        An ``lxml.etree._Element`` representing a Finnish AKN structural element.
+        An ``lxml.etree._Element`` representing a jurisdiction's AKN structural
+        element.
+    jurisdiction:
+        Frontend key selecting the jurisdiction-owned inline-stub and editorial
+        text recognizers.  ``"fi"`` preserves the historical Finland default;
+        Swedish callers must pass ``"sv"`` explicitly.
     _observations_out:
         Optional mutable list.  When supplied, editorial observations emitted
         during projection are appended as dicts.  Callers that want to inspect
@@ -959,10 +984,8 @@ def semantic_structure_from_oracle(
     # registered detectors via _detect_inline_repeal_stub().
     #
     # Finland registers its detector in lawvm.finland.inline_repeal_stub at
-    # import time under the "fi" key.  The "fi" key is used here as the default
-    # because oracle projection currently runs exclusively against Finnish Finlex
-    # XML.  When other jurisdictions need stub stripping they register their own
-    # detector and the relevant call site passes their jurisdiction key.
+    # import time under the "fi" key.  Other frontends register their own
+    # detector and pass their jurisdiction key at the projection call site.
     #
     # TODO: cross-check against ProvisionTimeline is not feasible at projection
     # time (projection runs above the replay layer and has no direct access to
@@ -973,7 +996,7 @@ def semantic_structure_from_oracle(
     all_oracle_children = list(node)
     filtered_children: list[Any] = []
     for child in all_oracle_children:
-        obs = _detect_inline_repeal_stub(child, "fi")
+        obs = _detect_inline_repeal_stub(child, jurisdiction)
         if obs is not None:
             if _observations_out is not None:
                 _observations_out.append(obs)
@@ -1008,7 +1031,7 @@ def semantic_structure_from_oracle(
             if text:
                 raw_children.append(SemanticStructureNode(kind="wrapUp", text=text))
                 continue
-        child = semantic_structure_from_oracle(raw_child)
+        child = semantic_structure_from_oracle(raw_child, jurisdiction=jurisdiction)
         if child is None:
             continue
         # Count ALL siblings of each kind (labeled + unlabeled) so that the positional
@@ -1081,7 +1104,7 @@ def semantic_structure_from_oracle(
     facets = _with_wording_facet(facets, text, tables=oracle_table_bodies)
 
     label_basis: str = "explicit"
-    if _is_kumottu_editorial_node(text, kind) and not children:
+    if _is_kumottu_editorial_node(text, kind, jurisdiction=jurisdiction) and not children:
         label_basis = "editorial_repeal_notice"
     elif children and all(c.label_basis == "editorial_repeal_notice" for c in children):
         # Whole-chapter repeal: all children are editorial repeal notices.
