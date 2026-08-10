@@ -156,7 +156,13 @@ class USTitleEffectCandidateReport:
             "findings": [finding.to_jsonable() for finding in self.findings()],
         }
         if include_rows:
+            # ``laws`` is the historical title-targeting candidate subset.
+            # Keep it focused for consumers that lower/review candidate rows,
+            # but carry the complete scan receipt separately so the
+            # ``laws_scanned`` coverage count cannot hide non-target rows at
+            # the JSON waist.
             payload["laws"] = [r.to_jsonable() for r in self.rows if r.targets_title]
+            payload["scanned_laws"] = [r.to_jsonable() for r in self.rows]
         return payload
 def _law_targets_title(data: bytes, title: str) -> bool:
     """Witness-anchored detection that a law's amendatory text targets ``title``.

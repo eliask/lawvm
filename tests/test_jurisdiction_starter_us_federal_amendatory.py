@@ -2943,6 +2943,9 @@ def test_compound_candidate_accounting_survives_json_and_title_projection():
     title_json = title_report.to_jsonable()
     assert len(title_json["operations"]) == 3
     assert len(title_json["laws"][0]["instructions"][0]["extra_operations"]) == 2
+    assert [row["public_law"] for row in title_json["scanned_laws"]] == [
+        "Public Law 116-900"
+    ]
     assert title_json["findings"] == []
 
 
@@ -2970,6 +2973,45 @@ def test_title_candidate_json_preserves_unlowered_findings() -> None:
     assert payload["findings"]
     assert payload["findings"] == [finding.to_jsonable() for finding in report.findings]
     assert payload["laws"][0]["findings"] == payload["findings"]
+
+
+def test_title_candidate_json_preserves_non_target_scan_receipts() -> None:
+    """Coverage rows excluded from lowering remain visible in JSON evidence."""
+    targeting = USLawCandidateRow(
+        identity=PlawMemberIdentity(congress=116, number=900, kind="publ"),
+        targets_title=True,
+        report=lower_plaw_amendatory(_synthetic_plaw(
+            '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+            '<content><ref href="/us/usc/t11/s101">Section 101 of title 11, United '
+            'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+            'by adding subsection (z).</content></section>'
+        )),
+    )
+    non_target = USLawCandidateRow(
+        identity=PlawMemberIdentity(congress=117, number=177, kind="publ"),
+        targets_title=False,
+    )
+    report = USTitleEffectCandidateReport(
+        title="11",
+        rows=(targeting, non_target),
+    )
+
+    payload = report.to_jsonable()
+    assert len(payload["laws"]) == 1
+    assert payload["laws"][0]["public_law"] == "Public Law 116-900"
+    assert [row["public_law"] for row in payload["scanned_laws"]] == [
+        "Public Law 116-900",
+        "Public Law 117-177",
+    ]
+    excluded = payload["scanned_laws"][1]
+    assert excluded["targets_title"] is False
+    assert excluded["instructions"] == []
+    assert excluded["findings"] == []
+    assert payload["coverage"]["laws_scanned"] == len(payload["scanned_laws"])
+
+    compact = report.to_jsonable(include_rows=False)
+    assert "laws" not in compact
+    assert "scanned_laws" not in compact
 
 
 # ---------------------------------------------------------------------------
