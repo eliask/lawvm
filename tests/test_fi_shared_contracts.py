@@ -4384,6 +4384,43 @@ def test_replay_contracts_reject_untyped_scalar_metadata() -> None:
         )
 
 
+def test_replay_contracts_reject_untyped_detail_keys() -> None:
+    with pytest.raises(
+        TypeError,
+        match=r"replay_contracts\.amendment_step_detail_mapping",
+    ):
+        ReplayAmendmentStep(
+            source_id="source",
+            detail=cast(Any, {1: "malformed witness"}),
+        )
+    with pytest.raises(
+        TypeError,
+        match=r"replay_contracts\.amendment_step_detail_mapping",
+    ):
+        ReplayAmendmentStep(source_id="source", detail=cast(Any, None))
+
+    with pytest.raises(
+        TypeError,
+        match=r"replay_contracts\.summary_detail_mapping",
+    ):
+        ReplaySummary(
+            jurisdiction="no",
+            base_id="base",
+            as_of="2026-01-01",
+            detail=cast(Any, {1: "malformed witness"}),
+        )
+    with pytest.raises(
+        TypeError,
+        match=r"replay_contracts\.summary_detail_mapping",
+    ):
+        ReplaySummary(
+            jurisdiction="no",
+            base_id="base",
+            as_of="2026-01-01",
+            detail=cast(Any, None),
+        )
+
+
 def test_replay_checkpoint_requires_typed_ir_snapshot() -> None:
     root = IRNode(kind=IRNodeKind.BODY)
     checkpoint = ReplayCheckpoint(
