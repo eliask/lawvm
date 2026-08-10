@@ -125,6 +125,7 @@ def compile_group_typed(
             elaborated=elaborated,
             master=master,
             lookups=lookups,
+            source_descendant_scope_parse=request.source_descendant_scope_parse,
         ),
         LowerGroupSinks(compiled_ops_out=compiled_ops_out),
     )

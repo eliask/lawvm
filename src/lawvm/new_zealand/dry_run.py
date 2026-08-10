@@ -4877,13 +4877,14 @@ def _is_leading_part_segment(path_segment: str) -> bool:
     """
     if not path_segment:
         return False
-    # ``part:N`` (label-keyed) shape: split(':',1)[0] yields 'part'.
-    if path_segment.split(":", 1)[0] == "part":
-        return True
-    # ``part@DLM_xml_id`` (xml_id-keyed fallback) shape: starts with ``part@``.
-    # The unlabeled-fallback segment carries no ':' so the prior narrow predicate
-    # silently rejected it.
-    return path_segment.startswith("part@")
+    # ``part:N`` (label-keyed) and ``part@DLM_xml_id`` (identity-fallback) are
+    # the only accepted wrapper forms.  Prefix checks preserve the prior
+    # split-based predicate while avoiding a temporary string on every lookup.
+    return (
+        path_segment == "part"
+        or path_segment.startswith("part:")
+        or path_segment.startswith("part@")
+    )
 
 
 def _resolve_target_nodes(

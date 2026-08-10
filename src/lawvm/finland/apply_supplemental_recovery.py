@@ -73,6 +73,7 @@ from lawvm.finland.source_pathology import (
 )
 from lawvm.finland.standalone_targets import StandaloneSectionTarget
 from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.scoped_section_resolver import find_unique_part_path
 from lawvm.finland.statute import ReplayState, StatuteContext
 
 logger = logging.getLogger(__name__)
@@ -188,7 +189,11 @@ def _emit_chapter_scaffold_ops(
         part_label = chapter_ref.part_label
         chapter_label = chapter_ref.chapter_label
         if part_label:
-            part_path = state.find("part", part_label)
+            part_path = find_unique_part_path(
+                state.ir,
+                part_label,
+                provision_index=state.provision_index,
+            )
             part_node = _tops.resolve(state.ir, part_path) if part_path is not None else None
             local_ch_path = (
                 _tops.find(part_node, "chapter", chapter_label)

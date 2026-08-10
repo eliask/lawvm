@@ -8,18 +8,15 @@ does not decide replay semantics.
 from __future__ import annotations
 
 from dataclasses import asdict
-from typing import Any, Dict, Optional, cast
+from typing import Any, Dict, Optional
 
 from lawvm.core.compile_result import SourcePathology
-from lawvm.core.ir import IRNode
 from lawvm.core.mutation_accounting import MutationAccountingResult, MutationInvariantReport
 from lawvm.core.mutation_events import DeclaredMutationAllowance, MutationEvent
 from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.parse_witness import parse_witness_to_dict
 from lawvm.core.phase_result import Finding
-from lawvm.core.tree_ops import iter_tree_invariant_violations
-from lawvm.finland.replay_notices import replay_print as _replay_print
 
 
 def _replay_product_invariant_finding(
@@ -469,46 +466,6 @@ def materialized_attachments_wrapper_split_finding(
     )
 
 
-def _structural_dedup_applied_finding(
-    *,
-    phase: str,
-    source_statute: str,
-    duplicates: Optional[list[dict[str, str]]] = None,
-) -> Finding:
-    """Build the observation emitted when the global dedup backstop modifies a tree."""
-    return Finding(
-        kind="APPLY.GLOBAL_LABEL_DEDUP_APPLIED",
-        role="observation",
-        stage="apply",
-        blocking=False,
-        source_statute=source_statute,
-        detail={
-            "message": "Global same-kind+label dedup backstop modified the replay tree.",
-            "phase": phase,
-            "duplicates": list(duplicates or ()),
-        },
-    )
-
-
-def _pre_dedup_duplicate_details(tree: IRNode) -> list[dict[str, str]]:
-    """Extract duplicate-label details from a tree before the dedup backstop runs."""
-    details: list[dict[str, str]] = []
-    for violation in iter_tree_invariant_violations(
-        tree,
-        families={"duplicate_label"},
-    ):
-        if violation.child_kind is None or violation.label is None:
-            continue
-        details.append(
-            {
-                "path": violation.path_text,
-                "kind": violation.child_kind,
-                "label": violation.label,
-            }
-        )
-    return details
-
-
 def _strict_rejected_source_pathology_finding(
     pathology: SourcePathology,
     *,
@@ -565,39 +522,3 @@ def _base_observation_to_finding(obs_dict: Dict[str, object]) -> Optional[Findin
             **detail_dict,
         },
     )
-
-
-def _emit_structural_dedup_warning(
-    *,
-    phase: str,
-    before_ir: IRNode,
-    after_ir: IRNode,
-    source_statute: str,
-    replay_findings: list[Finding],
-    replay_meta_out: Optional[Dict[str, object]],
-) -> IRNode:
-    """Surface a warning whenever the global dedup backstop modifies the tree."""
-    if after_ir is before_ir:
-        return after_ir
-
-    duplicate_details = _pre_dedup_duplicate_details(before_ir)
-    _replay_print(
-        f"WARNING structural dedup: {phase} same-kind+label duplicates were removed"
-    )
-    if replay_meta_out is not None:
-        dedup_warnings = replay_meta_out.setdefault("structural_dedup_warnings", [])
-        warning_payload: dict[str, object] = {
-            "phase": phase,
-            "message": "Global same-kind+label dedup backstop modified the replay tree.",
-        }
-        if duplicate_details:
-            warning_payload["duplicates"] = duplicate_details
-        cast(list[dict[str, object]], dedup_warnings).append(warning_payload)
-    replay_findings.append(
-        _structural_dedup_applied_finding(
-            phase=phase,
-            source_statute=source_statute,
-            duplicates=duplicate_details,
-        )
-    )
-    return after_ir

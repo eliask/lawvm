@@ -109,6 +109,35 @@ def test_repeated_calls_are_stable_and_identical() -> None:
         assert a == b
 
 
+def test_family_scan_preserves_typed_violation_order_and_witnesses() -> None:
+    """The fused sibling bookkeeping must not hide a witness from any family.
+
+    Keep the expected typed fields here (rather than only counting rows) so a
+    future fast path cannot accidentally change the legal-invariant evidence
+    carried into replay adjudications.
+    """
+    violations = list(
+        iter_tree_invariant_violations(
+            _tree_with_all_violation_kinds(),
+            families=frozenset(_UK_REPLAY_FAMILIES),
+        )
+    )
+    assert [violation.kind for violation in violations] == [
+        "duplicate_label",
+        "sort_order",
+        "unexpected_child_kind",
+        "mixed_hierarchy_child",
+        "mixed_hierarchy_child",
+        "mixed_hierarchy_child",
+        "duplicate_label",
+    ]
+    assert violations[0].count == 2
+    assert (violations[1].previous_label, violations[1].next_label) == ("5", "3")
+    assert violations[2].parent_kind == "body"
+    assert (violations[3].child_kind, violations[3].label) == ("section", "5")
+    assert (violations[-1].path[-1], violations[-1].label) == (("num", "1"), "1")
+
+
 def test_empty_families_filter_emits_nothing() -> None:
     tree = _tree_with_all_violation_kinds()
     violations = list(iter_tree_invariant_violations(tree, families=frozenset()))

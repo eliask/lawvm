@@ -10,6 +10,7 @@ Imports vocabulary and regex patterns from lexicon.py.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from functools import lru_cache
 import re
 
@@ -53,7 +54,7 @@ def tokenize(text: str) -> list[Token]:
 
 
 def repair_transport_glued_section_suffix_conjunction(
-    tokens: list[Token],
+    tokens: Sequence[Token],
 ) -> tuple[list[Token], bool]:
     """Split exact ``N aja M §`` transport damage without shifting source spans.
 
@@ -63,8 +64,7 @@ def repair_transport_glued_section_suffix_conjunction(
     the original three-character ``aja`` token, and it fires only between two
     numeric labels immediately closed by a nominative section mark.
     """
-    repaired: list[Token] = []
-    changed = False
+    repaired: list[Token] | None = None
     index = 0
     while index < len(tokens):
         if index + 3 < len(tokens):
@@ -79,16 +79,23 @@ def repair_transport_glued_section_suffix_conjunction(
                 and glued.char_start >= 0
                 and glued.char_end == glued.char_start + 3
             ):
+                if repaired is None:
+                    repaired = list(tokens[:index])
                 split_tokens: list[Token] = []
                 _emit_token("a", split_tokens, glued.char_start)
                 _emit_token("ja", split_tokens, glued.char_start + 1)
                 repaired.extend((first, *split_tokens, second, section_mark))
-                changed = True
                 index += 4
                 continue
-        repaired.append(tokens[index])
+        if repaired is not None:
+            repaired.append(tokens[index])
         index += 1
-    return repaired, changed
+    # Preserve the public list-shaped result.  A no-op only materializes the
+    # copy required by the historical API; a changed tape copies its prefix
+    # once and appends the repaired suffix as it scans.
+    if repaired is None:
+        return list(tokens), False
+    return repaired, True
 
 
 def normalize_tokenizer_text(text: str) -> str:

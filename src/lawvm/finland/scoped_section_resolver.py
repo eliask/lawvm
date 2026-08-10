@@ -148,6 +148,51 @@ def find_scoped_section_path(
     return find_path("section", target_section, None, None)
 
 
+def find_unique_part_path(
+    ir: IRNode,
+    target_part: str,
+    *,
+    provision_index: ProvisionIndex | None = None,
+) -> Path | None:
+    """Resolve exactly one Finland part across Roman/Arabic label aliases.
+
+    The core label index deliberately has no jurisdiction-specific Roman-part
+    semantics. This frontend-local resolver compares every part candidate with
+    ``_norm_num_token`` and succeeds only for one canonical legal path; two
+    aliases remain ambiguous instead of acquiring first-match authority.
+    """
+    expected = _norm_num_token(target_part)
+    candidates: list[Path] = []
+    if provision_index is not None:
+        for (kind, _indexed_label), raw_paths in provision_index.items():
+            if kind != "part":
+                continue
+            for raw_path in raw_paths:
+                path = _tops._as_path(raw_path)
+                part_label = next(
+                    (label for step_kind, label in reversed(path) if step_kind == "part"),
+                    "",
+                )
+                if _norm_num_token(part_label) == expected:
+                    candidates.append(path)
+    else:
+        def walk(node: IRNode, path: Path) -> None:
+            for child in node.children:
+                child_path = path + ((_kind_name(child.kind), child.label or ""),)
+                if (
+                    _kind_name(child.kind) == "part"
+                    and child.label
+                    and _norm_num_token(child.label) == expected
+                ):
+                    candidates.append(child_path)
+                walk(child, child_path)
+
+        walk(ir, ())
+
+    unique = _unique_canonical_legal_paths(ir, candidates)
+    return unique[0] if len(unique) == 1 else None
+
+
 def find_scoped_section_insert_parent_path(
     ir: IRNode,
     *,

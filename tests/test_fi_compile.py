@@ -126,6 +126,31 @@ def compile_amendment_ops(*args: Any, **kwargs: Any) -> Any:
     return _real_compile_amendment_ops(*args, **kwargs)
 
 
+def test_compile_rejects_parse_result_bound_to_different_formula() -> None:
+    from lawvm.finland.johtolause.api import parse_clause
+
+    tree = etree.fromstring(
+        b'<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+        b'<act><body /></act></akomaNtoso>'
+    )
+    master = ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=()))
+    parse_result = parse_clause("Muutetaan 1 § seuraavasti:")
+
+    with pytest.raises(
+        ValueError,
+        match="FI_SOURCE_DESCENDANT_SCOPE_PARSE_SOURCE_MISMATCH",
+    ):
+        compile_amendment_ops(
+            master,
+            [],
+            tree,
+            "Muutetaan 2 § seuraavasti:",
+            "official_consolidation",
+            source_ref="2020/1",
+            parse_result=parse_result,
+        )
+
+
 def test_normalize_and_compile_ops_promotes_payload_fixed_term_section_to_temporary() -> None:
     xml = b"""<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
       <act name="amendment">

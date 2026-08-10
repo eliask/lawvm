@@ -49,6 +49,11 @@ if TYPE_CHECKING:
     from lawvm.finland.source_model import AmendmentSourceModel
     from lawvm.finland.statute import ReplayState
 
+from lawvm.core.filter_result import (
+    FilterResult,
+    RejectedItem,
+    assert_filter_result_conservation,
+)
 from lawvm.core.ir import (
     IRNode,
     LegalAddress,
@@ -183,11 +188,48 @@ FI_BODY_ROOT_REPLACE_FALLBACK_RULE_ID = "fi.body_root_replace_fallback"
 FI_ENACTING_FORMULA_BODY_REPLACE_FALLBACK_RULE_ID = "fi.enacting_formula_body_replace_fallback"
 FI_ENACTING_FORMULA_BODY_INSERT_FALLBACK_RULE_ID = "fi.enacting_formula_body_insert_fallback"
 FI_TITLE_FALLBACK_RULE_ID = "fi.title_fallback"
+FI_BODY_PART_SCOPE_FROM_SOURCE_BODY_RULE_ID = (
+    "fi_body_part_scope_from_source_body"
+)
+FI_ADDITIVE_FALLBACK_CANONICAL_TARGET_OWNED_REASON = (
+    "ELAB.ADDITIVE_FALLBACK_CANONICAL_TARGET_ALREADY_OWNED"
+)
 _PARENTHESIZED_LEADING_LABEL_RE = re.compile(r"^\s*\((\d+(?:\s*[a-z])?)\)")
 _POSTPOSED_KOHTA_LABELS_RE = re.compile(
     r"\bkohd(?:an|at|ien)\s+([0-9a-zA-Z\s,–—\-]+)",
     re.IGNORECASE,
 )
+
+
+@dataclass(frozen=True, slots=True)
+class _AdditiveFallbackTargetIdentity:
+    """Canonical syntax identity used only to partition fallback candidates."""
+
+    action: OpType
+    target_path: tuple[tuple[str, str], ...]
+    target_scope_status: str
+    target_special: FacetKind | None
+    destination_path: tuple[tuple[str, str], ...]
+    destination_special: FacetKind | None
+
+
+@dataclass(frozen=True, slots=True)
+class _AdditiveFallbackClaimIdentity:
+    """Scope-independent identity for detecting weaker duplicate proposals."""
+
+    action: OpType
+    relative_target_path: tuple[tuple[str, str], ...]
+    target_special: FacetKind | None
+    destination_path: tuple[tuple[str, str], ...]
+    destination_special: FacetKind | None
+
+
+@dataclass(frozen=True, slots=True)
+class _AdditiveFallbackAdmission:
+    """Conserved additive-fallback candidate partition and its receipts."""
+
+    partition: FilterResult[AmendmentOp]
+    findings: tuple[Finding, ...]
 
 # ---------------------------------------------------------------------------
 # _tree_title — tiny lxml helper, lives here because it was first introduced
@@ -343,6 +385,328 @@ def _single_payload_already_owned_fallback_insert_observation(
         },
         source_statute=amendment_id,
         blocking=False,
+    )
+
+
+def _fallback_identity_label(kind: str, label: str) -> str:
+    """Normalize one selector label without resolving an unspecified scope."""
+    if kind == "part":
+        return _normalize_source_part_num(label)
+    if kind == "section":
+        return _normalize_source_section_num(label)
+    return _norm_num_token(label)
+
+
+def _fallback_address_identity(
+    address: LegalAddress | None,
+) -> tuple[tuple[tuple[str, str], ...], FacetKind | None]:
+    if address is None:
+        return (), None
+    return (
+        tuple(
+            (kind, _fallback_identity_label(kind, label))
+            for kind, label in address.path
+        ),
+        address.special,
+    )
+
+
+def _additive_fallback_target_identity(
+    op: AmendmentOp,
+) -> _AdditiveFallbackTargetIdentity:
+    """Build a comparable identity while preserving unresolved scope status.
+
+    A part is intrinsically root-scoped, so the Finland legacy codec's
+    ``UNSPECIFIED`` versus redundant self-scope encoding is not semantic. Other
+    targets keep their exact scope status; this comparison therefore cannot
+    turn an unscoped fallback section into a scoped target.
+    """
+    selector = op.target_selector
+    if selector.major_kind == "part":
+        part_segment = next(
+            segment for segment in selector.relative_path if segment.kind == "part"
+        )
+        target_path = (
+            ("part", _fallback_identity_label("part", part_segment.label)),
+        )
+        scope_status = "intrinsic_part_root"
+    else:
+        target_path = tuple(
+            (segment.kind, _fallback_identity_label(segment.kind, segment.label))
+            for segment in (*selector.scope.path, *selector.relative_path)
+        )
+        scope_status = selector.scope.scope_status.value
+
+    destination = None
+    if op.lo is not None:
+        destination = op.lo.destination or op.lo.anchor
+    destination_path, destination_special = _fallback_address_identity(destination)
+    return _AdditiveFallbackTargetIdentity(
+        action=op.op_type,
+        target_path=target_path,
+        target_scope_status=scope_status,
+        target_special=selector.special,
+        destination_path=destination_path,
+        destination_special=destination_special,
+    )
+
+
+def _additive_fallback_claim_identity(
+    op: AmendmentOp,
+) -> _AdditiveFallbackClaimIdentity:
+    """Identify the claimed leaf while deliberately excluding enclosing scope."""
+    selector = op.target_selector
+    destination = None
+    if op.lo is not None:
+        destination = op.lo.destination or op.lo.anchor
+    destination_path, destination_special = _fallback_address_identity(destination)
+    return _AdditiveFallbackClaimIdentity(
+        action=op.op_type,
+        relative_target_path=tuple(
+            (segment.kind, _fallback_identity_label(segment.kind, segment.label))
+            for segment in selector.relative_path
+        ),
+        target_special=selector.special,
+        destination_path=destination_path,
+        destination_special=destination_special,
+    )
+
+
+def _additive_fallback_scope_is_weaker(
+    candidate: AmendmentOp,
+    owner: AmendmentOp,
+) -> bool:
+    candidate_selector = candidate.target_selector
+    owner_selector = owner.target_selector
+    if (
+        candidate_selector.scope.scope_status is ScopeStatus.UNSPECIFIED
+        and owner_selector.scope.scope_status is not ScopeStatus.UNSPECIFIED
+    ):
+        return True
+    candidate_witness = projection_scope_confidence(
+        scope_confidence=candidate.scope_confidence,
+        scope_provenance_tags=candidate.scope_provenance_tags,
+        resolved_chapter=candidate.target_cols.target_chapter,
+    )
+    owner_witness = projection_scope_confidence(
+        scope_confidence=owner.scope_confidence,
+        scope_provenance_tags=owner.scope_provenance_tags,
+        resolved_chapter=owner.target_cols.target_chapter,
+    )
+    return (
+        candidate_witness is not None
+        and owner_witness is not None
+        and candidate_witness.confidence is ScopeResolutionConfidence.INFERRED
+        and owner_witness.confidence
+        in {
+            ScopeResolutionConfidence.EXPLICIT,
+            ScopeResolutionConfidence.REWRITTEN,
+        }
+    )
+
+
+def _additive_fallback_rejection_finding(
+    candidate: AmendmentOp,
+    *,
+    amendment_id: str,
+    reason_code: str,
+    message: str,
+    johto: str,
+    retained_op: AmendmentOp | None = None,
+    detail: dict[str, object] | None = None,
+) -> Finding:
+    identity = _additive_fallback_target_identity(candidate)
+    return Finding(
+        kind="ELAB.REJECTED_OPERATION",
+        role="observation",
+        stage="frontend_compile",
+        detail={
+            **dict(detail or {}),
+            "message": message,
+            "reason_code": reason_code,
+            "candidate_op_id": candidate.op_id,
+            "retained_op_id": retained_op.op_id if retained_op is not None else "",
+            "description": candidate.description(),
+            "canonical_target_path": identity.target_path,
+            "canonical_scope_status": identity.target_scope_status,
+            "source_clause": _WHITESPACE_RE.sub(" ", johto or "").strip()[:400],
+        },
+        source_statute=amendment_id,
+        blocking=False,
+    )
+
+
+def _admit_additive_fallback_candidates(
+    existing_ops: list[AmendmentOp],
+    candidates: list[AmendmentOp],
+    *,
+    amendment_id: str,
+    johto: str,
+    muutos_tree: "etree._Element",
+) -> _AdditiveFallbackAdmission:
+    """Partition every additive fallback proposal before it gains authority."""
+    owners: dict[_AdditiveFallbackTargetIdentity, list[AmendmentOp]] = {}
+    for existing in existing_ops:
+        owners.setdefault(
+            _additive_fallback_target_identity(existing),
+            [],
+        ).append(existing)
+    owners_by_claim: dict[
+        _AdditiveFallbackClaimIdentity,
+        list[AmendmentOp],
+    ] = {}
+    for existing in existing_ops:
+        owners_by_claim.setdefault(
+            _additive_fallback_claim_identity(existing),
+            [],
+        ).append(existing)
+    accepted: list[AmendmentOp] = []
+    rejected: list[RejectedItem[AmendmentOp]] = []
+    findings: list[Finding] = []
+
+    def reject(
+        candidate: AmendmentOp,
+        *,
+        reason_code: str,
+        message: str,
+        retained_op: AmendmentOp | None = None,
+        detail: dict[str, object] | None = None,
+    ) -> None:
+        rejected.append(
+            RejectedItem(
+                item=candidate,
+                reason=message,
+                reason_code=reason_code,
+                blocking=False,
+            )
+        )
+        findings.append(
+            _additive_fallback_rejection_finding(
+                candidate,
+                amendment_id=amendment_id,
+                reason_code=reason_code,
+                message=message,
+                johto=johto,
+                retained_op=retained_op,
+                detail=detail,
+            )
+        )
+
+    for candidate in candidates:
+        identity = _additive_fallback_target_identity(candidate)
+        retained_owners = tuple(owners.get(identity, ()))
+        if retained_owners:
+            reject(
+                candidate,
+                reason_code=FI_ADDITIVE_FALLBACK_CANONICAL_TARGET_OWNED_REASON,
+                message=(
+                    "Additive fallback candidate was rejected because an "
+                    "existing typed operation already owns the same canonical "
+                    "action and target."
+                ),
+                retained_op=(
+                    retained_owners[0] if len(retained_owners) == 1 else None
+                ),
+                detail={
+                    "owner_op_ids": tuple(owner.op_id for owner in retained_owners),
+                },
+            )
+            continue
+
+        stronger_scope_owners = tuple(
+            owner
+            for owner in owners_by_claim.get(
+                _additive_fallback_claim_identity(candidate),
+                (),
+            )
+            if _additive_fallback_scope_is_weaker(candidate, owner)
+        )
+        if stronger_scope_owners:
+            reject(
+                candidate,
+                reason_code=(
+                    "ELAB.ADDITIVE_FALLBACK_WEAKER_SCOPE_ALREADY_OWNED"
+                ),
+                message=(
+                    "Weaker-scope additive fallback candidate was rejected "
+                    "because a typed operation already owns the same leaf "
+                    "under stronger scope evidence."
+                ),
+                retained_op=(
+                    stronger_scope_owners[0]
+                    if len(stronger_scope_owners) == 1
+                    else None
+                ),
+                detail={
+                    "owner_op_ids": tuple(
+                        owner.op_id for owner in stronger_scope_owners
+                    ),
+                    "owner_scope_statuses": tuple(
+                        owner.target_selector.scope.scope_status.value
+                        for owner in stronger_scope_owners
+                    ),
+                },
+            )
+            continue
+
+        guarded_rejection = _ambiguous_unscoped_additive_fallback_insert_observation(
+            existing_ops,
+            candidate,
+            amendment_id=amendment_id,
+        ) or _single_payload_already_owned_fallback_insert_observation(
+            existing_ops,
+            candidate,
+            amendment_id=amendment_id,
+            muutos_tree=muutos_tree,
+        )
+        if guarded_rejection is not None:
+            guarded_detail = dict(guarded_rejection.detail)
+            reason_code = str(guarded_detail.pop("reason_code"))
+            message = str(guarded_detail.pop("message"))
+            reject(
+                candidate,
+                reason_code=reason_code,
+                message=message,
+                detail=guarded_detail,
+            )
+            continue
+        if candidate.op_type != OpType.INSERT:
+            reject(
+                candidate,
+                reason_code="ELAB.ADDITIVE_FALLBACK_NON_INSERT_REJECTED",
+                message="Additive fallback admission accepts only INSERT candidates.",
+            )
+            continue
+        if candidate.target_cols.target_special is not None:
+            reject(
+                candidate,
+                reason_code="ELAB.ADDITIVE_FALLBACK_SPECIAL_TARGET_REJECTED",
+                message=(
+                    "Additive fallback admission rejects facet targets because "
+                    "the fallback does not prove facet ownership."
+                ),
+            )
+            continue
+        accepted.append(candidate)
+        owners.setdefault(identity, []).append(candidate)
+        owners_by_claim.setdefault(
+            _additive_fallback_claim_identity(candidate),
+            [],
+        ).append(candidate)
+
+    partition = FilterResult(
+        accepted_items=tuple(accepted),
+        rejected_items=tuple(rejected),
+    )
+    assert_filter_result_conservation(candidates, partition)
+    if len(findings) != len(rejected):
+        raise RuntimeError(
+            "FI_ADDITIVE_FALLBACK_REJECTION_RECEIPT_DRIFT: every rejected "
+            "candidate must emit exactly one finding"
+        )
+    return _AdditiveFallbackAdmission(
+        partition=partition,
+        findings=tuple(findings),
     )
 
 
@@ -1419,7 +1783,7 @@ class _FlatBodyScopeInferenceCache:
         tuple[str | None, str] | None,
     ]
     body_scope_entries: OrderedDict[
-        tuple[int, str],
+        tuple[int, str, str | None],
         tuple[str | None, str | None] | None,
     ] = field(default_factory=OrderedDict)
     max_entries: int = 512
@@ -3507,11 +3871,15 @@ def _body_scope_for_section_label(
     *,
     muutos_tree: "etree._Element",
     section_label: str,
+    target_chapter: str | None = None,
     source_model: "AmendmentSourceModel | None" = None,
 ) -> tuple[str | None, str | None] | None:
-    """Return the unique body-backed (part, chapter) scope for one section label."""
+    """Return the unique body scope consistent with the typed chapter selector."""
     if source_model is not None:
-        return source_model.body_section_wrapper_scope(section_label)
+        return source_model.body_section_wrapper_scope(
+            section_label,
+            target_chapter=target_chapter,
+        )
 
     # The raw-tree fallback is pure for the lifetime of one normalization
     # call, but it is intentionally not a process-lifetime cache: the key is
@@ -3522,7 +3890,10 @@ def _body_scope_for_section_label(
     # source-model path above remains the indexed owner when available.
     cache = _FLAT_BODY_SCOPE_INFERENCE_SCOPE.get()
     target_norm = _norm_num_token(section_label)
-    body_cache_key = (id(muutos_tree), target_norm)
+    target_chapter_norm = (
+        _norm_num_token(target_chapter) if target_chapter is not None else None
+    )
+    body_cache_key = (id(muutos_tree), target_norm, target_chapter_norm)
     if cache is not None and body_cache_key in cache.body_scope_entries:
         cache.body_scope_entries.move_to_end(body_cache_key)
         return cache.body_scope_entries[body_cache_key]
@@ -3565,7 +3936,17 @@ def _body_scope_for_section_label(
         sec_norm = _normalize_source_section_num(num_el.text)
         if sec_norm != target_norm:
             continue
-        scopes.add((_part_label_for_element(sec), _chapter_label_for_element(sec)))
+        part_label = _part_label_for_element(sec)
+        chapter_label = _chapter_label_for_element(sec)
+        if (
+            target_chapter_norm is not None
+            and (
+                chapter_label is None
+                or _norm_num_token(chapter_label) != target_chapter_norm
+            )
+        ):
+            continue
+        scopes.add((part_label, chapter_label))
     result = next(iter(scopes)) if len(scopes) == 1 else None
     if cache is not None:
         cache.body_scope_entries[body_cache_key] = result
@@ -3573,6 +3954,45 @@ def _body_scope_for_section_label(
         while len(cache.body_scope_entries) > cache.max_entries:
             cache.body_scope_entries.popitem(last=False)
     return result
+
+
+def _source_body_part_scope_completion(
+    *,
+    op: AmendmentOp,
+    muutos_tree: "etree._Element",
+    source_model: "AmendmentSourceModel | None" = None,
+) -> tuple[str, str] | None:
+    """Complete a missing part when source body and clause chapter agree.
+
+    This does not broaden a target: the operation already names the chapter,
+    and the typed source-body lookup must place that exact section in exactly
+    one part/chapter wrapper whose chapter is canonically equal. Ambiguous or
+    conflicting body placement remains unresolved.
+    """
+    if (
+        op.target_cols.target_unit_kind != "section"
+        or not op.target_cols.target_section
+        or not op.target_cols.target_chapter
+        or op.target_cols.target_part is not None
+    ):
+        return None
+    body_scope = _body_scope_for_section_label(
+        muutos_tree=muutos_tree,
+        section_label=op.target_cols.target_section,
+        target_chapter=op.target_cols.target_chapter,
+        source_model=source_model,
+    )
+    if body_scope is None:
+        return None
+    body_part, body_chapter = body_scope
+    if (
+        not body_part
+        or not body_chapter
+        or _norm_num_token(body_chapter)
+        != _norm_num_token(op.target_cols.target_chapter)
+    ):
+        return None
+    return body_part, body_chapter
 
 
 def _unborn_source_chapter_labels(
@@ -3999,7 +4419,16 @@ def _enrich_ops_from_amendment_tree(
             inferred_part = None
             inferred_chapter = None
             inferred_rule_id = "fi_body_chapter_scope_from_source_body"
-            if scoped_op.target_cols.target_chapter is None or (
+            completed_part_scope = _source_body_part_scope_completion(
+                op=scoped_op,
+                muutos_tree=muutos_tree,
+                source_model=source_model,
+            )
+            if completed_part_scope is not None:
+                inferred_part, inferred_chapter = completed_part_scope
+                inferred_rule_id = FI_BODY_PART_SCOPE_FROM_SOURCE_BODY_RULE_ID
+            if inferred_chapter is None and (
+                scoped_op.target_cols.target_chapter is None or (
                 scoped_op.op_type == OpType.INSERT
                 and scoped_op.target_cols.target_unit_kind == "section"
                 and scoped_op.target_cols.target_paragraph is None
@@ -4012,6 +4441,7 @@ def _enrich_ops_from_amendment_tree(
                     ScopeResolutionSource.EXPLICIT_CHUNK,
                     ScopeResolutionSource.LIVE_STEM_HOST,
                 }
+                )
             ):
                 reinstated_scope = _infer_flat_reinstated_section_scope_from_base(
                     op=scoped_op,
@@ -6277,47 +6707,15 @@ def normalize_and_compile_ops(
             )
             ops = enriched_fallback_ops
         elif _allows_additive_subsection_fallback and fallback_plain_insert_count > 0:
-            existing_keys = {
-                (
-                    op.op_type,
-                    op.target_cols.target_section,
-                    op.target_cols.target_paragraph,
-                    op.target_cols.target_item,
-                    op.target_cols.target_special,
-                )
-                for op in ops
-            }
-            for op in enriched_fallback_ops:
-                key = (
-                    op.op_type,
-                    op.target_cols.target_section,
-                    op.target_cols.target_paragraph,
-                    op.target_cols.target_item,
-                    op.target_cols.target_special,
-                )
-                if key in existing_keys:
-                    continue
-                ambiguous_unscoped_insert = _ambiguous_unscoped_additive_fallback_insert_observation(
-                    ops,
-                    op,
-                    amendment_id=amendment_id,
-                )
-                if ambiguous_unscoped_insert is not None:
-                    frontend_findings_out.append(ambiguous_unscoped_insert)
-                    continue
-                single_payload_already_owned = _single_payload_already_owned_fallback_insert_observation(
-                    ops,
-                    op,
-                    amendment_id=amendment_id,
-                    muutos_tree=muutos_tree,
-                )
-                if single_payload_already_owned is not None:
-                    frontend_findings_out.append(single_payload_already_owned)
-                    continue
-                if op.op_type != OpType.INSERT:
-                    continue
-                if op.target_cols.target_special is not None:
-                    continue
+            additive_admission = _admit_additive_fallback_candidates(
+                ops,
+                enriched_fallback_ops,
+                amendment_id=amendment_id,
+                johto=johto,
+                muutos_tree=muutos_tree,
+            )
+            frontend_findings_out.extend(additive_admission.findings)
+            for op in additive_admission.partition.accepted_items:
                 frontend_findings_out.extend(
                     _accepted_fallback_op_findings(
                         [op],
@@ -6328,7 +6726,6 @@ def normalize_and_compile_ops(
                     )
                 )
                 ops.append(op)
-                existing_keys.add(key)
     elif fallback_ops:
         frontend_findings_out.extend(
             _strict_rejected_op_findings(

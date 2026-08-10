@@ -706,6 +706,41 @@ def test_batched_separate_commencement_uses_typed_witness_index(monkeypatch) -> 
     assert rows[0].effective_date == dt.date(2021, 1, 1)
 
 
+def test_batched_separate_commencement_reuses_one_corpus_scan(monkeypatch) -> None:
+    source = _xml(
+        "<body><section><num>1 §</num><content>"
+        "Seuraavat lait tulevat voimaan 1 päivänä tammikuuta 2021: "
+        "laki testistä (947/2018)."
+        "</content></section></body>"
+    )
+
+    class ReusedCorpus:
+        scan_calls = 0
+
+        def iter_source_bytes_for_internal_scan(
+            self, *, min_year: int | None = None
+        ):
+            assert min_year == 2018
+            self.scan_calls += 1
+            yield "2020/1", source
+
+    corpus = ReusedCorpus()
+    metadata._clear_separate_commencement_target_cache()
+    monkeypatch.setattr("lawvm.finland.corpus.get_corpus", lambda: corpus)
+    try:
+        first = metadata.separate_commencement_law_witnesses_for_targets(
+            ("2018/947",)
+        )
+        second = metadata.separate_commencement_law_witnesses_for_targets(
+            ("2018/947",)
+        )
+    finally:
+        metadata._clear_separate_commencement_target_cache()
+
+    assert first == second
+    assert corpus.scan_calls == 1
+
+
 def test_batched_separate_commencement_routes_list_only_and_target_instrument_families(
     monkeypatch,
 ) -> None:
@@ -746,7 +781,14 @@ def test_batched_separate_commencement_routes_list_only_and_target_instrument_fa
     )
     try:
         resolved = metadata.separate_commencement_law_witnesses_for_targets(
-            ("2018/947", "2000/1184"),
+            (
+                "2018/947",
+                "2000/1184",
+                "2010/1",
+                "2011/2",
+                "2012/3",
+                "2013/4",
+            ),
             list_only_target_statute_ids=("2018/947",),
         )
     finally:

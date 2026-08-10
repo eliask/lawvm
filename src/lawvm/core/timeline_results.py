@@ -234,6 +234,8 @@ TimelineIssueKind = Literal[
     "excluded_authority_context",
     "ambiguous_missing_scope",
     "equal_rank_same_source_selection_conflict",
+    "cross_source_same_moment_selection_conflict",
+    "ambiguous_projection_collision",
     "empty_same_day_interval",
     "missing_operation_date",
     "missing_renumber_destination",
@@ -256,6 +258,7 @@ TimelineIssueKind = Literal[
     "missing_replace_target",
     "same_wave_migration_destination_bound",
     "same_wave_renumber_transit_lineage_selected",
+    "same_wave_renumber_vacated_destination_selected",
     "unsupported_facet_target",
     "unsupported_text_action",
     "duplicate_normalized_sibling_override",
@@ -413,6 +416,7 @@ class TimelineIssue:
             "same_moment_target_version_dependency_new_insert_independent",
             "same_wave_migration_destination_bound",
             "same_wave_renumber_transit_lineage_selected",
+            "same_wave_renumber_vacated_destination_selected",
         }:
             return False
         return True
@@ -459,6 +463,9 @@ def timeline_issue_to_finding(issue: TimelineIssue) -> Finding:
         role = OBSERVATION_ROLE
     elif issue.kind == "same_wave_renumber_transit_lineage_selected":
         kind = "TIME.SAME_WAVE_RENUMBER_TRANSIT_LINEAGE_SELECTED"
+        role = OBSERVATION_ROLE
+    elif issue.kind == "same_wave_renumber_vacated_destination_selected":
+        kind = "TIME.SAME_WAVE_RENUMBER_VACATED_DESTINATION_SELECTED"
         role = OBSERVATION_ROLE
     elif issue.kind == "renumber_source_bound_from_active_ancestor":
         kind = "TIME.RENUMBER_SOURCE_BOUND_FROM_ACTIVE_ANCESTOR"

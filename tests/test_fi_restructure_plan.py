@@ -930,6 +930,121 @@ class TestExecuteRelabel:
         num = next(child for child in sec.children if child.kind == IRNodeKind.NUM)
         assert num.text == "5a §"
 
+    def test_relabel_rejects_occupied_same_parent_destination_without_mutation(self) -> None:
+        """An individual relabel cannot create a same-label sibling collision."""
+        tree = IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="1",
+                    children=(
+                        IRNode(kind=IRNodeKind.SECTION, label="4", text="source"),
+                        IRNode(kind=IRNodeKind.SECTION, label="6", text="native destination"),
+                    ),
+                ),
+            ),
+        )
+        plan = _make_plan(
+            [
+                StructuralTransformOp(
+                    kind=TransformOpKind.RELABEL,
+                    target="chapter:1/section:4",
+                    destination="section:6",
+                ),
+            ]
+        )
+
+        new_tree, executed = execute_restructure_plan(plan, tree)
+
+        assert new_tree == tree
+        assert len(executed) == 1
+        assert not executed[0].success
+        assert executed[0].reason_code == "destination_occupied"
+        chapter = new_tree.children[0]
+        assert [child.label for child in chapter.children] == ["4", "6"]
+
+    def test_relabel_rejects_occupied_cross_parent_destination_before_source_removal(self) -> None:
+        """Cross-parent occupancy rejection preserves both source and destination."""
+        tree = IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="1",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="4", text="source"),),
+                ),
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="2",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="6", text="destination"),),
+                ),
+            ),
+        )
+        plan = _make_plan(
+            [
+                StructuralTransformOp(
+                    kind=TransformOpKind.RELABEL,
+                    target="chapter:1/section:4",
+                    destination="chapter:2/section:6",
+                ),
+            ]
+        )
+
+        new_tree, executed = execute_restructure_plan(plan, tree)
+
+        assert new_tree == tree
+        assert len(executed) == 1
+        assert not executed[0].success
+        assert executed[0].reason_code == "destination_occupied"
+        assert [child.label for child in new_tree.children[0].children] == ["4"]
+        assert [child.label for child in new_tree.children[1].children] == ["6"]
+
+    def test_relabel_orders_leaf_only_same_parent_chain_before_occupancy_checks(self) -> None:
+        """Leaf-only destinations inherit the source parent for chain ordering."""
+        tree = IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="1",
+                    children=tuple(
+                        IRNode(kind=IRNodeKind.SECTION, label=label, text=label)
+                        for label in ("1", "3", "5")
+                    ),
+                ),
+            ),
+        )
+        plan = _make_plan(
+            [
+                StructuralTransformOp(
+                    kind=TransformOpKind.RELABEL,
+                    target="chapter:1/section:1",
+                    destination="section:3",
+                ),
+                StructuralTransformOp(
+                    kind=TransformOpKind.RELABEL,
+                    target="chapter:1/section:3",
+                    destination="section:5",
+                ),
+                StructuralTransformOp(
+                    kind=TransformOpKind.RELABEL,
+                    target="chapter:1/section:5",
+                    destination="section:7",
+                ),
+            ]
+        )
+
+        new_tree, executed = execute_restructure_plan(plan, tree)
+
+        assert all(item.success for item in executed)
+        assert [item.op.target for item in executed] == [
+            "chapter:1/section:5",
+            "chapter:1/section:3",
+            "chapter:1/section:1",
+        ]
+        assert [child.label for child in new_tree.children[0].children] == ["3", "5", "7"]
+
     def test_relabel_section_allows_pre_partification_frame(self) -> None:
         """Part-scoped relabels may resolve against a root-chapter pre-frame."""
         tree = IRNode(
@@ -1294,10 +1409,12 @@ class TestExecuteRelabel:
         assert executed[0].success is True
         assert executed[1].success is False
         assert executed[1].reason_code == "source_consumed_by_prior_relabel"
-        assert executed[2].success is True
-        part_3 = next(child for child in new_tree.children if child.kind is IRNodeKind.PART and child.label == "3")
-        chapter = next(child for child in part_3.children if child.kind is IRNodeKind.CHAPTER and child.label == "1")
+        assert executed[2].success is False
+        assert executed[2].reason_code == "destination_occupied"
+        part_2a = next(child for child in new_tree.children if child.kind is IRNodeKind.PART and child.label == "2a")
+        chapter = next(child for child in part_2a.children if child.kind is IRNodeKind.CHAPTER and child.label == "1")
         assert [child.label for child in chapter.children if child.kind is IRNodeKind.SECTION] == ["139"]
+        assert [child.label for child in new_tree.children if child.kind is IRNodeKind.PART] == ["2a", "3"]
 
     def test_section_snapshot_uses_executed_relabel_payload_in_same_parent_chain(self) -> None:
         """Snapshot emission must not rediscover a same-wave destination label from the wrong source."""
@@ -1542,7 +1659,8 @@ class TestExecuteRelabel:
         new_tree, executed = execute_restructure_plan(plan, tree, effective_date="2019-04-01")
 
         assert len(executed) == 1
-        assert executed[0].success is True
+        assert executed[0].success is False
+        assert executed[0].reason_code == "destination_occupied"
         assert executed[0].witness_rule_id == (
             FI_RESTRUCTURE_RELABEL_STRUCTURAL_LABEL_ALIAS_LOOKUP_RULE_ID
         )
@@ -1550,10 +1668,9 @@ class TestExecuteRelabel:
             executed[0],
             source_statute="2019/371",
         )
-        assert finding is not None
-        assert finding.kind == "APPLY.RELABEL_STRUCTURAL_LABEL_ALIAS_LOOKUP"
+        assert finding is None
         part_labels = [child.label for child in new_tree.children if child.kind is IRNodeKind.PART]
-        assert part_labels == ["3", "3"]
+        assert part_labels == ["iia", "3"]
 
     def test_relabel_resolves_amendment_frame_target_via_migration_ledger(self) -> None:
         """Later-wave relabels may follow prior part migrations instead of failing."""

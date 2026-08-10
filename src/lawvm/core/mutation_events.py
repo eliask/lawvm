@@ -114,7 +114,7 @@ def validate_declared_mutation_allowance(allowance: DeclaredMutationAllowance) -
     issues: list[str] = []
     if not allowance.kind:
         issues.append("declared mutation allowance requires a non-empty kind")
-    if any(path for path in allowance.paths) and not str(allowance.rule_id or "").strip():
+    if allowance.paths and not str(allowance.rule_id or "").strip():
         issues.append("declared mutation allowance with paths requires a rule_id")
     for path in allowance.paths:
         issues.extend(validate_tree_path(path, field_name="declared mutation allowance path"))

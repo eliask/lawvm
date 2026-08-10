@@ -1765,49 +1765,6 @@ def _apply_subsection_replace(
                     _tops.replace_at(state.ir, sec_path, new_sec),
                 )
 
-        def _trim_earlier_sibling_duplicate_prefix(
-            section: IRNode,
-            replace_idx: int,
-            replacement_node: IRNode,
-        ) -> IRNode:
-            """Trim duplicated leading prose from preserved earlier siblings.
-
-            Some sparse whole-subsection replacements carry a repeated prefix
-            sentence in a later subsection.  If an earlier preserved sibling
-            still begins with that same sentence, trim the duplicated prefix
-            from the preserved sibling rather than keeping the same prose twice.
-            """
-            replacement_text = " ".join(irnode_to_text(replacement_node).split())
-            if not replacement_text:
-                return section
-
-            children = list(section.children)
-            subsection_positions = [
-                i for i, child in enumerate(children) if child.kind is IRNodeKind.SUBSECTION
-            ]
-            if replace_idx >= len(subsection_positions):
-                return section
-
-            for sibling_pos in subsection_positions[:replace_idx]:
-                sibling = children[sibling_pos]
-                if not sibling.children:
-                    continue
-                first_child = sibling.children[0]
-                if first_child.kind not in {IRNodeKind.CONTENT, IRNodeKind.INTRO} or not first_child.text:
-                    continue
-                trimmed = _strip_leading_text_prefix(first_child.text, replacement_text)
-                if trimmed is None:
-                    continue
-                trimmed_children = list(sibling.children)
-                # The duplicated prose is a carried lead-in, not a structural
-                # unit.  Drop the whole leading text node so the later explicit
-                # subsection owns that prose once, while the numbered material
-                # that follows remains intact.
-                trimmed_children.pop(0)
-                children[sibling_pos] = _tops._with_children(sibling, trimmed_children)
-                return _tops._with_children(section, children)
-            return section
-
         if not exact_idx_found and has_higher_live_numeric_label:
             if source_pathologies_out is not None:
                 source_pathologies_out.append(
@@ -2035,7 +1992,6 @@ def _apply_subsection_replace(
                     if strict_profile is not None:
                         return None
                     new_sec = _remove_subsection_and_rebase_following(new_sec, next_idx)
-            new_sec = _trim_earlier_sibling_duplicate_prefix(new_sec, n, replacement)
             if stale_fragment_idx is not None:
                 new_sec = _tops.remove_nth(new_sec, "subsection", stale_fragment_idx)
             logger.debug("  %s → momentti replace", ctx_label)

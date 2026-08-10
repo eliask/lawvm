@@ -1238,10 +1238,14 @@ def _apply_intent_section_level(
                             source_labels.get("part"),
                         )
                     )
-                if descendant_scoped_target:
-                    sec_path = migration_rebased_target_path
-                else:
-                    sec_path = None
+                # The migration ledger owns the continuing provision's exact
+                # live address.  Keep that binding for whole-section REPLACE as
+                # well as descendant operations; discarding it here made the
+                # whole-section lane treat the migrated section as absent and
+                # bootstrap a duplicate beside it.  Whole-section INSERT never
+                # reaches this branch because same_wave_migration_follow_is_allowed
+                # deliberately reserves the vacated source slot for the insert.
+                sec_path = migration_rebased_target_path
 
     whole_pathology_cursor = len(source_pathologies_out) if source_pathologies_out is not None else 0
     whole_result = None

@@ -21,7 +21,7 @@ from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.temporal import TemporalEvent
-from lawvm.core.timeline import compile_timelines, select_active_version
+from lawvm.core.timeline import compile_timelines, select_active_version_ex
 from lawvm.core.timeline_lineage import prefix_migration_event_signatures
 from lawvm.core.timeline_results import TimelineIssue
 
@@ -205,7 +205,8 @@ def _active_timeline_content(
         if cache is not None:
             cache[address] = None
         return None
-    version = select_active_version(timeline, as_of)
+    selection = select_active_version_ex(timeline, as_of)
+    version = selection.version
     if version is None or version.content is None:
         if cache is not None:
             cache[address] = None

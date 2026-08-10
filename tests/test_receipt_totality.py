@@ -34,10 +34,10 @@ normalization. It does not depend on any frontend's transient receipt count
 """
 from __future__ import annotations
 
+import lawvm.core.apply_seam as apply_seam_module
 from typing import Any, cast
 
 import pytest
-
 from lawvm.core import tree_ops
 from lawvm.core.apply_seam import (
     RECEIPT_TOTALITY_OBSERVED_FINDING_CODE,
@@ -58,6 +58,7 @@ from lawvm.core.phase_result import Finding
 from lawvm.core.receipt_totality import (
     RECEIPT_TOTALITY_REQUIRED_FINDING_CODE,
     ReceiptLedgerEntry,
+    ReceiptTotalityMode,
     check_receipt_totality,
 )
 from lawvm.core.semantic_types import IRNodeKind
@@ -109,6 +110,7 @@ def _profile(
     jurisdiction: str = "syn",
     *,
     emit_receipts: bool = True,
+    receipt_totality_mode: ReceiptTotalityMode = "block",
 ) -> ApplyProfile[IRNode]:
     """A representative ``boundary_mode="off"`` tree profile (the production shape)."""
     return ApplyProfile(
@@ -116,6 +118,7 @@ def _profile(
         materializer=_tree_materializer,
         boundary_mode="off",
         emit_receipts=emit_receipts,
+        receipt_totality_mode=receipt_totality_mode,
         emit_coverage=False,
     )
 
@@ -275,7 +278,10 @@ def test_receipt_totality_requires_boolean_expectation_flag() -> None:
 def test_seam_landed_write_with_receipt_is_quiet() -> None:
     """A receipt-emitting profile: the landed write carries one receipt → no witness."""
     op = _op("a", "1", StructuralAction.REPLACE)
-    profile = _profile(emit_receipts=True)
+    profile = _profile(
+        emit_receipts=True,
+        receipt_totality_mode="observe",
+    )
     applied: AppliedOp[IRNode] = apply_op(
         _body(), op, provenance=op.source, profile=profile, source_statute="act/2025"
     )
@@ -286,6 +292,41 @@ def test_seam_landed_write_with_receipt_is_quiet() -> None:
         for f in applied.observations
         if f.kind == RECEIPT_TOTALITY_OBSERVED_FINDING_CODE
     ]
+
+
+def test_seam_landed_write_missing_receipt_fires_observation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A profile that claims to emit receipts but whose synthesis yielded none.
+
+    The test perturbs only the receipt producer while driving a real structural
+    write through the production seam.  Object identity is not legal-state
+    reality: a fresh but structurally equal tree is correctly a no-op.
+    """
+    op = _op("noisediff", "1", StructuralAction.REPLACE)
+
+    monkeypatch.setattr(
+        apply_seam_module,
+        "_synthesize_receipt",
+        lambda *_args, **_kwargs: None,
+    )
+    profile = _profile(
+        emit_receipts=True,
+        receipt_totality_mode="observe",
+    )
+    applied: AppliedOp[IRNode] = apply_op(
+        _body(), op, provenance=op.source, profile=profile, source_statute="act/2025"
+    )
+    assert applied.applied
+    assert applied.write_receipt is None
+    obs = [
+        f
+        for f in applied.observations
+        if f.kind == RECEIPT_TOTALITY_OBSERVED_FINDING_CODE
+    ]
+    assert len(obs) == 1
+    assert obs[0].detail["arm"] == "missing_receipt"
+    assert obs[0].detail["op_id"] == "noisediff"
 
 
 def test_seam_content_identical_write_is_normalized_to_noop() -> None:
@@ -313,7 +354,7 @@ def test_seam_content_identical_write_is_normalized_to_noop() -> None:
         materializer=_identity_landing_materializer,
         boundary_mode="off",
         emit_receipts=True,
-        emit_coverage=False,
+        receipt_totality_mode="observe",
     )
     base = _body()
     applied: AppliedOp[IRNode] = apply_op(
@@ -344,10 +385,53 @@ def test_seam_non_emitting_profile_is_zero_delta() -> None:
     ]
 
 
+def test_seam_missing_receipt_blocks_and_rolls_back_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The production default rejects a landed write with no receipt."""
+    before = _body()
+    op = _op("missing-receipt-block", "1", StructuralAction.REPLACE)
+    monkeypatch.setattr(
+        apply_seam_module,
+        "_synthesize_receipt",
+        lambda *_args, **_kwargs: None,
+    )
+
+    applied: AppliedOp[IRNode] = apply_op(
+        before,
+        op,
+        provenance=op.source,
+        profile=_profile(emit_receipts=True),
+        source_statute="act/2025",
+    )
+
+    assert applied.new_state is before
+    assert applied.applied is False
+    assert applied.write_receipt is None
+    assert applied.coverage_delta.claims == ()
+    required = [
+        finding
+        for finding in applied.findings
+        if isinstance(finding, Finding)
+        and finding.kind == RECEIPT_TOTALITY_REQUIRED_FINDING_CODE
+    ]
+    assert len(required) == 1
+    assert required[0].blocking is True
+    assert required[0].detail["arm"] == "missing_receipt"
+    assert applied.invariant_account.receipt_totality_status == "violated"
+    assert applied.invariant_account.invariant_rejection_codes == (
+        "receipt_totality_violation",
+    )
+    assert applied.invariant_account.phase_local_admission_status == "not_evaluated"
+
+
 def test_seam_skipped_op_is_silent() -> None:
     """An op that lands no write: no receipt expected, no witness (either arm)."""
     op = _op("missing", "99", StructuralAction.REPLACE)  # label not in body
-    profile = _profile(emit_receipts=True)
+    profile = _profile(
+        emit_receipts=True,
+        receipt_totality_mode="observe",
+    )
     applied: AppliedOp[IRNode] = apply_op(
         _body(), op, provenance=op.source, profile=profile, source_statute="act/2025"
     )
@@ -362,34 +446,27 @@ def test_seam_skipped_op_is_silent() -> None:
 
 # ── The witness NEVER leaks into the production findings lane ──────────────────
 
-
-def test_content_identical_write_emits_no_receipt_witness() -> None:
-    """A normalized no-op emits no receipt witness on either output lane."""
+def test_observation_never_leaks_into_findings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The missing-receipt witness lives on ``observations``, never on ``findings``."""
     op = _op("noisediff", "1", StructuralAction.REPLACE)
 
-    def _identity_landing_materializer(
-        before: IRNode, _op: LegalOperation
-    ) -> MaterializeResult[IRNode]:
-        return MaterializeResult(
-            new_state=IRNode(kind=before.kind, label=before.label, children=before.children),
-            applied=True,
-        )
-
-    profile = ApplyProfile(
-        jurisdiction="syn",
-        materializer=_identity_landing_materializer,
-        boundary_mode="off",
+    monkeypatch.setattr(
+        apply_seam_module,
+        "_synthesize_receipt",
+        lambda *_args, **_kwargs: None,
+    )
+    profile = _profile(
         emit_receipts=True,
-        emit_coverage=False,
+        receipt_totality_mode="observe",
     )
-    base = _body()
     applied: AppliedOp[IRNode] = apply_op(
-        base, op, provenance=op.source, profile=profile, source_statute="act/2025"
+        _body(), op, provenance=op.source, profile=profile, source_statute="act/2025"
     )
-    assert not applied.applied
-    assert applied.new_state is base
+    assert applied.applied
     assert applied.write_receipt is None
-    assert not any(
+    assert any(
         f.kind == RECEIPT_TOTALITY_OBSERVED_FINDING_CODE for f in applied.observations
     )
     assert not any(

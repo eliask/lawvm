@@ -54,8 +54,14 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Generic, Literal, Optional, Protocol, TypeVar
+from typing import Generic, Literal, Optional, Protocol, TypeVar, cast
 
+from lawvm.core.char_span_metric import (
+    CharSpanBoundaryVerdict,
+    CharSpanRegionMetric,
+    CharSpanState,
+    char_span_boundary_holds,
+)
 from lawvm.core.coverage import CoverageClaim
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.ir import IRNode, IRStatute, LegalOperation, OperationSource
@@ -73,14 +79,20 @@ from lawvm.core.mutation_boundary import (
     TreePaths,
     diff_ir_paths_identity_pruned,
 )
-from lawvm.core.mutation_boundary_proof import audit_op_mutation_boundary
+from lawvm.core.mutation_boundary_proof import (
+    PerOpMutationBoundaryAudit,
+    audit_op_mutation_boundary,
+)
 from lawvm.core.mutation_events import (
     DeclaredMutationAllowance,
     validate_declared_mutation_allowance,
 )
 from lawvm.core.receipt_totality import (
     RECEIPT_TOTALITY_OBSERVED_FINDING_CODE,
+    RECEIPT_TOTALITY_REQUIRED_FINDING_CODE,
     ReceiptLedgerEntry,
+    ReceiptTotalityReport,
+    ReceiptTotalityMode,
     check_receipt_totality,
 )
 from lawvm.core.statute_tree_paths import (
@@ -111,6 +123,15 @@ __all__ = [
     "REPLAY_AUTHORIZATION_PROOF_OBSERVED_FINDING_CODE",
     "no_op_execution_authorization",
     "read_op_execution_authorization",
+    "PhaseLocalAdmissionMode",
+    "PhaseLocalAdmissionRequest",
+    "PhaseLocalAdmissionDecision",
+    "PhaseLocalAdmissionValidator",
+    "no_phase_local_admission",
+    "default_phase_local_admission",
+    "DEFAULT_PHASE_LOCAL_ADMISSION_RULE_ID",
+    "PHASE_LOCAL_ADMISSION_OBSERVED_FINDING_CODE",
+    "PHASE_LOCAL_ADMISSION_REQUIRED_FINDING_CODE",
     "OccupancyResolver",
     "OccupancyMode",
     "OCCUPANCY_TRANSITION_OBSERVED_FINDING_CODE",
@@ -120,9 +141,12 @@ __all__ = [
     "OpAcceptance",
     "ProvenanceResolver",
     "RECOVERED_OP_OBSERVED_FINDING_CODE",
+    "FAILED_OP_MUTATED_TREE_FINDING_CODE",
     "no_op_provenance",
     "RECEIPT_TOTALITY_OBSERVED_FINDING_CODE",
+    "RECEIPT_TOTALITY_REQUIRED_FINDING_CODE",
     "ApplyProfile",
+    "ApplyInvariantAccount",
     "AppliedOp",
     "apply_op",
 ]
@@ -132,10 +156,13 @@ RECOVERY_ALLOWANCE_REJECTED_FINDING_CODE = (
     "APPLY.RECOVERY_ALLOWANCE_REJECTED"
 )
 
-
-RecoveryAllowanceValidator = Callable[
-    [LegalOperation, DeclaredMutationAllowance], bool
-]
+# The materializer's ``applied`` bit is a legal-state outcome claim, not a
+# hint the seam may ignore.  If the independent state metric observes a write
+# while the materializer claims that the op was skipped, this is the shared
+# replay invariant's failed-op-mutation case.  Keep the vocabulary aligned with
+# the mutation-accounting/event surfaces so one witness remains recognizable
+# across every replay projection.
+FAILED_OP_MUTATED_TREE_FINDING_CODE = "REPLAY_FAILED_OP_MUTATED_TREE"
 
 
 # ── EV-05/FW-01/OV-01 universal ExecutionAuthorization OBSERVE gate ───────────
@@ -384,6 +411,151 @@ def no_op_provenance(_op: LegalOperation) -> Optional[OpAcceptance]:
 # only hands it to the materializer and the metric.
 State = TypeVar("State")
 
+ValidatorState = TypeVar("ValidatorState", contravariant=True)
+
+
+PhaseLocalAdmissionMode = Literal["off", "observe", "block"]
+
+PHASE_LOCAL_ADMISSION_OBSERVED_FINDING_CODE = (
+    "APPLY.PHASE_LOCAL_ADMISSION_OBSERVED"
+)
+PHASE_LOCAL_ADMISSION_REQUIRED_FINDING_CODE = (
+    "APPLY.PHASE_LOCAL_ADMISSION_REQUIRED"
+)
+DEFAULT_PHASE_LOCAL_ADMISSION_RULE_ID = (
+    "core.apply.phase_local_admission.exact_subject_state.v1"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class PhaseLocalAdmissionRequest(Generic[State]):
+    """Ephemeral exact-subject, exact-state request presented to a validator.
+
+    The seam creates this after the immutable candidate and mutation-boundary
+    proof exist. It is never serialized or carried by the operation. A validator
+    must return this exact request object in its decision, so a decision for one
+    op/state transition cannot become a portable capability for another.
+    """
+
+    op: LegalOperation
+    before_state: State
+    candidate_state: State
+    authorization_assessment: ExecutionAuthorization | None
+    mutation_boundary_status: Literal[
+        "not_applicable", "proved", "violated", "uncheckable"
+    ]
+    mutation_boundary_proof: PerOpMutationBoundaryAudit | CharSpanBoundaryVerdict | None
+
+
+@dataclass(frozen=True, slots=True)
+class PhaseLocalAdmissionDecision(Generic[State]):
+    """One validator's decision for exactly one active apply request."""
+
+    request: PhaseLocalAdmissionRequest[State]
+    admitted: bool
+    rule_id: str
+    reason_code: str
+    required_proofs: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.rule_id.strip():
+            raise ValueError("phase-local admission decision requires a rule_id")
+        if not self.reason_code.strip():
+            raise ValueError("phase-local admission decision requires a reason_code")
+        if not self.admitted and not self.required_proofs:
+            raise ValueError(
+                "rejected phase-local admission requires missing required_proofs"
+            )
+        if any(not proof.strip() for proof in self.required_proofs):
+            raise ValueError("phase-local admission required proofs must be non-empty")
+
+
+PhaseLocalAdmissionValidator = Callable[
+    [PhaseLocalAdmissionRequest[State]],
+    Optional[PhaseLocalAdmissionDecision[State]],
+]
+
+
+def no_phase_local_admission(
+    _request: PhaseLocalAdmissionRequest[State],
+) -> Optional[PhaseLocalAdmissionDecision[State]]:
+    """Honest compatibility default: no exact-state admission owner is wired."""
+    return None
+
+
+def default_phase_local_admission(
+    request: PhaseLocalAdmissionRequest[State],
+) -> Optional[PhaseLocalAdmissionDecision[State]]:
+    """Validate the core exact-subject/exact-state admission contract.
+
+    The validator is jurisdiction-neutral and deliberately narrow.  It does
+    not mint or interpret authority: the frontend supplies a non-granting
+    ``ExecutionAuthorization`` assessment, while the seam supplies the exact
+    operation, before/candidate state pair, and independently computed
+    mutation-boundary proof.  Admission requires all three typed witnesses:
+
+    * the candidate is a distinct state for an exact ``LegalOperation``;
+    * the authorization assessment is positive (evidence only, never a permit);
+    * the boundary proof is present and proves containment.
+
+    A failed condition is returned as a typed negative decision with each
+    missing proof named, so ``observe`` and ``block`` modes share one proof
+    obligation and cannot turn an unchecked condition into a pass.
+    """
+    required: list[str] = []
+    if type(request.op) is not LegalOperation:
+        required.append("typed_legal_operation")
+    if request.candidate_state is request.before_state:
+        required.append("candidate_state_distinct_from_before_state")
+    if not _is_positive_execution_assessment(request.authorization_assessment):
+        required.append("execution_authorization_assessment")
+    if request.mutation_boundary_status != "proved":
+        required.append("mutation_boundary_proof")
+    proof = request.mutation_boundary_proof
+    if isinstance(proof, PerOpMutationBoundaryAudit):
+        if not proof.within_boundary:
+            required.append("mutation_boundary_containment")
+    elif isinstance(proof, CharSpanBoundaryVerdict):
+        if not proof.within_boundary:
+            required.append("mutation_boundary_containment")
+    else:
+        required.append("mutation_boundary_proof")
+
+    if required:
+        return PhaseLocalAdmissionDecision(
+            request=request,
+            admitted=False,
+            rule_id=DEFAULT_PHASE_LOCAL_ADMISSION_RULE_ID,
+            reason_code="phase_local_admission_proofs_missing",
+            required_proofs=tuple(dict.fromkeys(required)),
+        )
+    return PhaseLocalAdmissionDecision(
+        request=request,
+        admitted=True,
+        rule_id=DEFAULT_PHASE_LOCAL_ADMISSION_RULE_ID,
+        reason_code="phase_local_admission_proofs_verified",
+        required_proofs=(
+            "typed_legal_operation",
+            "candidate_state_distinct_from_before_state",
+            "execution_authorization_assessment",
+            "mutation_boundary_proof",
+            "mutation_boundary_containment",
+        ),
+    )
+
+
+class RecoveryAllowanceValidator(Protocol[ValidatorState]):
+    """Exact-operation, exact-state checker for one proposed recovery allowance."""
+
+    def __call__(
+        self,
+        op: LegalOperation,
+        allowance: DeclaredMutationAllowance,
+        before_state: ValidatorState,
+        candidate_state: ValidatorState,
+        /,
+    ) -> bool: ...
+
 # A region named in some metric. ``frozenset[TreePath]`` for the IR-path metric;
 # ``tuple[int, int]`` for a future char-span metric. The kernel treats it
 # opaquely — only the metric interprets it.
@@ -490,15 +662,13 @@ class MaterializeResult(Generic[State]):
       mechanism to decide skip/rewrite/raise; ``None`` on the normal path
       (the frontend already handled its own recovery inline and reported it via
       ``findings``);
-    * ``declared_recovery_prefixes`` — concrete parent paths a recovery lane
-      INTENTIONALLY retargeted the write to (a missing-target REPLACE recovered
-      by INSERT at a resolved parent / body root), so the boundary audit reads
-      the landed write as an authorized within-boundary recovery rather than an
-      unexplained escape. Mirrors NO's per-op ``_no_declared_recovery_paths``.
-    * ``declared_recovery_rule_ids`` — the named rule(s) that own those
-      retargeted paths. A full ``IRStatute`` seam does not admit a path-only
-      widening; the boundary observer treats recovery paths without a rule id
-      as unexplained changes.
+    * ``declared_recovery_allowances`` — paired path/rule proposals for an
+      intentional recovery retarget. The profile's validator must accept each
+      proposal against this exact op and before/candidate state before any path
+      can widen the mutation boundary.
+    * ``declared_recovery_prefixes`` / ``declared_recovery_rule_ids`` — legacy
+      compatibility evidence. They never authorize boundary widening and cause
+      a typed rejected-declaration finding when used without paired allowances.
     """
 
     new_state: State
@@ -507,9 +677,8 @@ class MaterializeResult(Generic[State]):
     failure: Optional["ApplyFailure"] = None
     declared_recovery_prefixes: tuple[TreePath, ...] = ()
     declared_recovery_rule_ids: tuple[str, ...] = ()
-    #: Paired path→rule ownership carriers.  Full-statute metrics admit only
-    #: validated allowances through the profile's typed validator; the legacy
-    #: parallel tuples remain as evidence compatibility for single-root lanes.
+    #: Paired path→rule ownership carriers. Every metric admits only allowances
+    #: accepted by the profile's exact-operation, exact-state validator.
     declared_recovery_allowances: tuple[DeclaredMutationAllowance, ...] = ()
 
 
@@ -583,11 +752,11 @@ class RecoveryDecision(Generic[State]):
             )
         if self.action == "rewrite" and self.rewritten_op is None:
             raise ValueError(
-                "RecoveryDecision rewrite action requires rewritten_op"
+                "RecoveryDecision(action='rewrite') requires rewritten_op"
             )
         if self.action != "rewrite" and self.rewritten_op is not None:
             raise ValueError(
-                "RecoveryDecision rewritten_op is allowed only for rewrite action"
+                "RecoveryDecision.rewritten_op is valid only for action='rewrite'"
             )
 
 
@@ -681,7 +850,8 @@ class ApplyProfile(Generic[State]):
     * ``boundary_mode`` — the per-op mutation-boundary gate disposition:
       ``"off"`` (no audit — byte-identical to a frontend that never ran the
       probe), ``"observe"`` (run + emit non-blocking accounting findings), or
-      ``"block"`` (run + emit blocking violation findings). Maps NO's
+      ``"block"`` (run + emit blocking violation findings and reject the
+      candidate mutation, returning the exact pre-op state). Maps NO's
       ``LAWVM_NO_MUTATION_BOUNDARY_PER_OP`` env gate + its strict lanes onto a
       profile field (design §2.1 #3 "strictness = profile policy").
     * ``recover`` — the frontend recovery POLICY: maps an :class:`ApplyFailure`
@@ -691,6 +861,17 @@ class ApplyProfile(Generic[State]):
       :class:`~lawvm.core.write_receipt.WriteReceipt`. Default ``True`` (the
       seam makes the receipt the OUTPUT of the universal apply step, design
       §2.1 #5); a frontend that wants the cheaper fold sets it ``False``.
+    * ``receipt_totality_mode`` — whether a broken landed-write↔receipt
+      bijection is observed or blocks and rolls back the candidate. Defaults to
+      ``"block"`` for every receipt-emitting profile.
+    * ``phase_local_admission_validator`` — exact-operation, exact-state
+      validator invoked after the candidate and boundary proof exist. Its
+      decision is bound to the ephemeral request object and cannot be carried as
+      a portable permit.
+    * ``phase_local_admission_mode`` — ``off``/``observe``/``block`` disposition
+      for a missing, stale, or negative phase-local decision. Existing profiles
+      remain explicitly migratable; a profile may claim enforced admission only
+      in ``block`` mode.
     * ``emit_coverage`` — whether to synthesize the additive per-op
       :class:`CoverageDelta`. Default ``True``.
     * ``renumber_migration_rule_ids`` — the named migration rule that explains a
@@ -716,9 +897,10 @@ class ApplyProfile(Generic[State]):
     #: Typed owner for recovery allowances.  ``None`` means no recovery path is
     #: executable through this profile; a full-statute frontend must register
     #: its jurisdiction-local rule catalog and path association here.
-    recovery_allowance_validator: RecoveryAllowanceValidator | None = None
+    recovery_allowance_validator: RecoveryAllowanceValidator[State] | None = None
     recover: Callable[[ApplyFailure], RecoveryDecision[State]] = default_recover
     emit_receipts: bool = True
+    receipt_totality_mode: ReceiptTotalityMode = "block"
     emit_coverage: bool = True
     renumber_migration_rule_ids: tuple[str, ...] = ()
     receipt_helper_prefix: Optional[str] = None
@@ -731,6 +913,10 @@ class ApplyProfile(Generic[State]):
     #: :func:`no_op_execution_authorization` (no op carries a proof today — the
     #: honest ~100% firewall-hole default). Universal: all 6 profiles inherit it.
     authorization_resolver: AuthorizationResolver = no_op_execution_authorization
+    phase_local_admission_validator: PhaseLocalAdmissionValidator[State] = (
+        no_phase_local_admission
+    )
+    phase_local_admission_mode: PhaseLocalAdmissionMode = "off"
     #: LS-03 occupancy-transition OBSERVE gate resolver. Answers ``(op,
     #: before_state, after_state) -> OccupancyClass | None``: the CURRENT
     #: (before) occupancy of the slot the op targets, or ``None`` when the
@@ -750,7 +936,8 @@ class ApplyProfile(Generic[State]):
     #: LS-03 occupancy-transition gate disposition (B-enforcement increment 4).
     #: ``"observe"`` (default) routes an invalid (action, from-occupancy)
     #: transition to the non-blocking :attr:`AppliedOp.observations` lane (the
-    #: inc-3 observe code); ``"block"`` routes it to production
+    #: inc-3 observe code); ``"block"`` rejects the candidate mutation and
+    #: routes it to production
     #: :attr:`AppliedOp.findings` as the strict blocking
     #: ``APPLY.OCCUPANCY_TRANSITION_BLOCKED`` violation; ``"off"`` disables the
     #: gate. EE is the first frontend to set ``"block"`` — only after its corpus
@@ -774,12 +961,389 @@ class ApplyProfile(Generic[State]):
     provenance_resolver: ProvenanceResolver = no_op_provenance
 
 
+MaterializerClaimStatus = Literal["consistent", "contradicted"]
+RecoveryDisposition = Literal["not_invoked", "skipped", "rewritten"]
+RecoveryDeclarationStatus = Literal[
+    "not_applicable", "validated", "rejected"
+]
+MutationBoundaryAccountStatus = Literal[
+    "not_applicable", "proved", "violated", "uncheckable"
+]
+ReceiptTotalityAccountStatus = Literal["proved", "violated", "not_asserted"]
+AuthorizationAssessmentStatus = Literal[
+    "not_applicable", "positive_assessment", "missing_or_nonpositive_assessment"
+]
+PhaseLocalAdmissionStatus = Literal[
+    "not_applicable", "not_evaluated", "admitted", "rejected"
+]
+OccupancyAccountStatus = Literal[
+    "not_applicable", "not_evaluated", "not_modeled", "valid", "invalid"
+]
+ProvenanceAccountStatus = Literal[
+    "not_applicable", "not_modeled", "admitted", "not_admitted"
+]
+CoverageAccountStatus = Literal[
+    "not_applicable", "emitted", "not_asserted", "unidentifiable"
+]
+MutationBoundaryProof = PerOpMutationBoundaryAudit | CharSpanBoundaryVerdict
+
+
+def _is_positive_execution_assessment(
+    assessment: ExecutionAuthorization | None,
+) -> bool:
+    """Whether the non-granting assessment carries all positive report fields.
+
+    This predicate is deliberately named *assessment*, not authorization or
+    admission.  ``ExecutionAuthorization`` is an evidence/reporting carrier;
+    AGENTS.md §2.10 forbids treating it as a portable replay permit.  The actual
+    phase-local admission remains a separate field in
+    :class:`ApplyInvariantAccount`; a profile must explicitly wire its exact-state
+    validator and select ``phase_local_admission_mode="block"`` to enforce it.
+    """
+    return bool(
+        assessment is not None
+        and assessment.authorization_rule_id
+        and assessment.executable is True
+        and assessment.effect_execution_authorization is True
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ApplyInvariantAccount:
+    """Total typed invariant account for one canonical apply attempt.
+
+    Every :class:`AppliedOp` carries this account, including clean writes,
+    invariant-rejected candidates, and no-ops. ``candidate_write`` records what
+    the materializer attempted; ``landed_write`` records whether that candidate
+    survived every enforcing invariant gate and left the seam. Consequently, an
+    absent finding can no longer ambiguously mean either "proved" or "never
+    checked". Existing proof owners are embedded
+    verbatim: tree writes carry :class:`PerOpMutationBoundaryAudit`, char-span
+    writes carry :class:`CharSpanBoundaryVerdict`, and receipt accounting carries
+    :class:`ReceiptTotalityReport`.  This class does not create replay authority:
+    a positive ``ExecutionAuthorization`` assessment and phase-local admission
+    are intentionally separate fields.
+
+    ``uncheckable`` and ``not_evaluated`` are first-class outcomes, never folded
+    into success.  ``not_asserted`` means the profile explicitly disabled
+    receipts; it must not be confused with a proved landed-write↔receipt
+    bijection.
+    """
+
+    materializer_claimed_applied: bool
+    materializer_claim_status: MaterializerClaimStatus
+    candidate_write: bool
+    #: A failed materializer returned a changed candidate before the recovery
+    #: policy selected ``skip``.  This is not a landed candidate: it is a
+    #: separate attempted-write witness that must remain visible after rollback.
+    failed_candidate_write: bool
+    landed_write: bool
+    invariant_rejection_codes: tuple[str, ...]
+    recovery_disposition: RecoveryDisposition
+    recovery_reason_code: str
+    recovery_declaration_status: RecoveryDeclarationStatus
+    recovery_declaration_issues: tuple[str, ...]
+    mutation_boundary_status: MutationBoundaryAccountStatus
+    mutation_boundary_proof: MutationBoundaryProof | None
+    receipts_expected: bool
+    receipt_totality_status: ReceiptTotalityAccountStatus
+    receipt_totality_report: ReceiptTotalityReport
+    authorization_assessment_status: AuthorizationAssessmentStatus
+    authorization_assessment: ExecutionAuthorization | None
+    phase_local_admission_mode: PhaseLocalAdmissionMode
+    phase_local_admission_status: PhaseLocalAdmissionStatus
+    phase_local_admission_rule_id: str
+    phase_local_admission_reason_code: str
+    occupancy_status: OccupancyAccountStatus
+    current_occupancy: OccupancyClass | None
+    provenance_status: ProvenanceAccountStatus
+    provenance_acceptance: OpAcceptance | None
+    coverage_status: CoverageAccountStatus
+    coverage_delta: CoverageDelta
+
+    def __post_init__(self) -> None:
+        expected_claim_status = (
+            "consistent"
+            if self.materializer_claimed_applied == self.candidate_write
+            else "contradicted"
+        )
+        if self.materializer_claim_status != expected_claim_status:
+            raise ValueError(
+                "materializer_claim_status contradicts claimed/observed write state"
+            )
+        if self.landed_write and not self.candidate_write:
+            raise ValueError("a landed write requires a materialized candidate write")
+        if self.failed_candidate_write:
+            if self.recovery_disposition != "skipped":
+                raise ValueError(
+                    "a failed candidate write requires a skipped recovery disposition"
+                )
+            if self.candidate_write or self.landed_write:
+                raise ValueError(
+                    "a failed candidate write cannot be a live or landed candidate"
+                )
+            if "failed_materializer_mutation" not in self.invariant_rejection_codes:
+                raise ValueError(
+                    "a failed candidate write requires its rejection code"
+                )
+        elif "failed_materializer_mutation" in self.invariant_rejection_codes:
+            raise ValueError(
+                "failed-materializer rejection code requires a failed candidate write"
+            )
+        if self.candidate_write == self.landed_write:
+            if self.invariant_rejection_codes and not self.failed_candidate_write:
+                raise ValueError(
+                    "invariant rejection codes require a rejected candidate write"
+                )
+        elif not self.invariant_rejection_codes:
+            raise ValueError(
+                "a rejected candidate write requires invariant rejection codes"
+            )
+        if any(not code.strip() for code in self.invariant_rejection_codes):
+            raise ValueError("invariant rejection codes must be non-empty")
+
+        if self.recovery_disposition == "not_invoked":
+            if self.recovery_reason_code:
+                raise ValueError(
+                    "not-invoked recovery cannot carry a recovery reason code"
+                )
+        elif not self.recovery_reason_code:
+            raise ValueError("invoked recovery requires a reason code")
+        if self.recovery_declaration_status == "rejected":
+            if not self.recovery_declaration_issues:
+                raise ValueError("rejected recovery declarations require issues")
+        elif self.recovery_declaration_issues:
+            raise ValueError(
+                "only rejected recovery declarations may carry validation issues"
+            )
+
+        proof = self.mutation_boundary_proof
+        if self.mutation_boundary_status in {"not_applicable", "uncheckable"}:
+            if proof is not None:
+                raise ValueError(
+                    "non-evaluated mutation-boundary status cannot carry a proof"
+                )
+        else:
+            if proof is None:
+                raise ValueError("evaluated mutation boundary requires its typed proof")
+            within_boundary = proof.within_boundary
+            expected_boundary_status = "proved" if within_boundary else "violated"
+            if self.mutation_boundary_status != expected_boundary_status:
+                raise ValueError(
+                    "mutation_boundary_status contradicts the embedded proof"
+                )
+        if not self.candidate_write and self.mutation_boundary_status != "not_applicable":
+            raise ValueError("a no-candidate mutation boundary must be not_applicable")
+        if self.candidate_write and self.mutation_boundary_status == "not_applicable":
+            raise ValueError("a candidate write cannot skip mutation-boundary accounting")
+
+        report_violated = not self.receipt_totality_report.is_total
+        expected_receipt_status: ReceiptTotalityAccountStatus
+        if report_violated:
+            expected_receipt_status = "violated"
+        elif self.receipts_expected:
+            expected_receipt_status = "proved"
+        else:
+            expected_receipt_status = "not_asserted"
+        if self.receipt_totality_status != expected_receipt_status:
+            raise ValueError(
+                "receipt_totality_status contradicts the receipt report/profile"
+            )
+
+        if not self.candidate_write:
+            if self.authorization_assessment_status != "not_applicable":
+                raise ValueError("a no-candidate authorization assessment must be not_applicable")
+            if self.authorization_assessment is not None:
+                raise ValueError("a no-candidate result cannot carry an authorization assessment")
+            if self.phase_local_admission_status != "not_applicable":
+                raise ValueError("a no-candidate phase-local admission must be not_applicable")
+            if self.phase_local_admission_rule_id or self.phase_local_admission_reason_code:
+                raise ValueError("a no-candidate result cannot carry admission detail")
+        else:
+            expected_assessment_status: AuthorizationAssessmentStatus = (
+                "positive_assessment"
+                if _is_positive_execution_assessment(self.authorization_assessment)
+                else "missing_or_nonpositive_assessment"
+            )
+            if self.authorization_assessment_status != expected_assessment_status:
+                raise ValueError(
+                    "authorization_assessment_status contradicts its carrier"
+                )
+            if self.phase_local_admission_status == "not_applicable":
+                raise ValueError(
+                    "a candidate write requires phase-local admission accounting"
+                )
+            if self.phase_local_admission_status == "admitted":
+                if not self.phase_local_admission_rule_id:
+                    raise ValueError("admitted phase-local decision requires its rule id")
+            elif self.phase_local_admission_rule_id and self.phase_local_admission_status == "not_evaluated":
+                raise ValueError("an unevaluated admission cannot carry an admission rule")
+            if self.phase_local_admission_mode == "block":
+                if self.phase_local_admission_status != "admitted" and self.landed_write:
+                    raise ValueError("block mode cannot land an unadmitted candidate")
+                if (
+                    self.phase_local_admission_status != "admitted"
+                    and "phase_local_admission_required"
+                    not in self.invariant_rejection_codes
+                ):
+                    raise ValueError(
+                        "blocked phase-local admission requires its rejection code"
+                    )
+
+        occupancy_has_carrier = self.occupancy_status in {"valid", "invalid"}
+        if occupancy_has_carrier != (self.current_occupancy is not None):
+            raise ValueError(
+                "occupancy status/carrier mismatch in apply invariant account"
+            )
+        provenance_has_carrier = self.provenance_status in {
+            "admitted",
+            "not_admitted",
+        }
+        if provenance_has_carrier != (self.provenance_acceptance is not None):
+            raise ValueError(
+                "provenance status/carrier mismatch in apply invariant account"
+            )
+        if self.provenance_acceptance is not None:
+            expected_provenance = (
+                "admitted" if self.provenance_acceptance.admitted else "not_admitted"
+            )
+            if self.provenance_status != expected_provenance:
+                raise ValueError(
+                    "provenance_status contradicts the embedded acceptance verdict"
+                )
+
+        if not self.landed_write:
+            if self.coverage_status != "not_applicable":
+                raise ValueError("a no-op coverage status must be not_applicable")
+            if self.coverage_delta.claims:
+                raise ValueError("a no-op cannot carry coverage claims")
+        elif self.coverage_status == "emitted":
+            if not self.coverage_delta.claims:
+                raise ValueError("emitted coverage status requires at least one claim")
+        elif self.coverage_status in {"not_asserted", "unidentifiable"}:
+            if self.coverage_delta.claims:
+                raise ValueError(
+                    "non-emitting coverage status cannot carry coverage claims"
+                )
+        else:
+            raise ValueError("a landed write requires explicit coverage accounting")
+
+
+@dataclass(frozen=True, slots=True)
+class _PhaseLocalAdmissionEvaluation:
+    """Internal result of the exact-request admission seam."""
+
+    status: PhaseLocalAdmissionStatus
+    rule_id: str = ""
+    reason_code: str = ""
+    findings: tuple[Finding, ...] = ()
+
+
+def _evaluate_phase_local_admission(
+    op: LegalOperation,
+    before_state: State,
+    candidate_state: State,
+    *,
+    authorization_assessment: ExecutionAuthorization | None,
+    mutation_boundary_status: MutationBoundaryAccountStatus,
+    mutation_boundary_proof: MutationBoundaryProof | None,
+    profile: ApplyProfile[State],
+    source_statute: str,
+) -> _PhaseLocalAdmissionEvaluation:
+    """Run the profile's exact-subject/exact-state admission validator.
+
+    ``ExecutionAuthorization`` is deliberately only an input witness. The
+    validator receives a fresh request containing the exact op and immutable
+    before/candidate states, and its decision is accepted only when it points to
+    that same request object. A missing validator decision is typed as
+    ``not_evaluated`` instead of being mistaken for a positive assessment.
+    """
+    mode = profile.phase_local_admission_mode
+    if mode not in {"off", "observe", "block"}:
+        raise ValueError("phase-local admission mode must be off, observe, or block")
+    if mode == "off":
+        return _PhaseLocalAdmissionEvaluation(status="not_evaluated")
+
+    request = PhaseLocalAdmissionRequest(
+        op=op,
+        before_state=before_state,
+        candidate_state=candidate_state,
+        authorization_assessment=authorization_assessment,
+        mutation_boundary_status=mutation_boundary_status,
+        mutation_boundary_proof=mutation_boundary_proof,
+    )
+    decision = profile.phase_local_admission_validator(request)
+    rule_id = ""
+    if decision is None:
+        status: PhaseLocalAdmissionStatus = "not_evaluated"
+        reason_code = "phase_local_validator_returned_no_decision"
+        required_proofs = ("phase_local_exact_subject_exact_state_admission",)
+    elif decision.request is not request:
+        status = "rejected"
+        rule_id = decision.rule_id
+        reason_code = "phase_local_decision_not_bound_to_exact_request"
+        required_proofs = ("phase_local_exact_subject_exact_state_admission",)
+    elif decision.admitted:
+        return _PhaseLocalAdmissionEvaluation(
+            status="admitted",
+            rule_id=decision.rule_id,
+            reason_code=decision.reason_code,
+        )
+    else:
+        status = "rejected"
+        rule_id = decision.rule_id
+        reason_code = decision.reason_code
+        required_proofs = decision.required_proofs
+
+    kind = (
+        PHASE_LOCAL_ADMISSION_REQUIRED_FINDING_CODE
+        if mode == "block"
+        else PHASE_LOCAL_ADMISSION_OBSERVED_FINDING_CODE
+    )
+    finding = Finding(
+        kind=kind,
+        role="violation" if mode == "block" else "observation",
+        stage="apply",
+        blocking=mode == "block",
+        source_statute=source_statute,
+        detail={
+            "message": (
+                "A state-mutating op reached the universal apply seam without "
+                "an admitted exact-subject, exact-state phase-local decision. "
+                + (
+                    "The profile blocks the candidate before return."
+                    if mode == "block"
+                    else "This remains an explicit admission residual."
+                )
+            ),
+            "op_id": op.op_id or "",
+            "jurisdiction": profile.jurisdiction,
+            "rule_id": rule_id,
+            "reason_code": reason_code,
+            "required_proofs": required_proofs,
+            "mutation_boundary_status": mutation_boundary_status,
+            "authorization_assessment_status": (
+                "positive_assessment"
+                if _is_positive_execution_assessment(authorization_assessment)
+                else "missing_or_nonpositive_assessment"
+            ),
+            "owner": "apply_seam_phase_local_admission",
+        },
+    )
+    return _PhaseLocalAdmissionEvaluation(
+        status=status,
+        rule_id=rule_id,
+        reason_code=reason_code,
+        findings=(finding,),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class AppliedOp(Generic[State]):
     """The result of one :func:`apply_op` call (design §3.1).
 
-    * ``new_state`` — the post-op state (``is`` the input when the op was
-      skipped / a no-op).
+    * ``new_state`` — the admitted post-op state (``is`` the input when the op
+      was skipped, was a no-op, or its candidate mutation was invariant-rejected).
     * ``write_receipt`` — the per-op landed-write receipt, or ``None`` when the
       op landed no write or ``profile.emit_receipts`` is ``False``.
     * ``findings`` — the materializer's per-op findings PLUS any boundary-gate
@@ -787,18 +1351,11 @@ class AppliedOp(Generic[State]):
     * ``coverage_delta`` — the units this op claimed (additive; empty for a
       skip).
     * ``applied`` — whether the op landed a write.
-    * ``declared_recovery_prefixes`` — the concrete parent paths the
-      materializer's recovery lane INTENTIONALLY retargeted the write to (passed
-      through verbatim from :attr:`MaterializeResult.declared_recovery_prefixes`).
-      A frontend that runs its OWN per-op mutation-boundary probe in the fold
-      (``boundary_mode="off"``, the single-producer pattern NO/SE/EE use) reads
-      this to declare the authorized recovery retarget to that probe, so the
-      seam does not have to be the boundary-audit producer for the prefixes to
-      survive the materialize→audit handoff. ``()`` when the materializer
-      declared none (the common case).
-    * ``declared_recovery_rule_ids`` — the named recovery rule(s) carried with
-      those paths. The full-statute boundary audit will not trust recovery
-      paths without at least one non-empty rule id.
+    * ``declared_recovery_prefixes`` / ``declared_recovery_rule_ids`` — only the
+      path/rule associations admitted by the profile's exact-operation,
+      exact-state recovery validator. Legacy unpaired tuples remain visible on
+      :class:`MaterializeResult` only as rejected compatibility evidence; they
+      never widen the mutation boundary.
     """
 
     new_state: State
@@ -806,6 +1363,7 @@ class AppliedOp(Generic[State]):
     findings: tuple[object, ...]
     coverage_delta: CoverageDelta
     applied: bool
+    invariant_account: ApplyInvariantAccount
     declared_recovery_prefixes: tuple[TreePath, ...] = ()
     declared_recovery_rule_ids: tuple[str, ...] = ()
     declared_recovery_allowances: tuple[DeclaredMutationAllowance, ...] = ()
@@ -862,9 +1420,15 @@ def apply_op(
     place; the only mutation is the materializer's CoW. Deterministic: the
     output is a pure function of the inputs.
     """
+    if profile.phase_local_admission_mode not in {"off", "observe", "block"}:
+        raise ValueError("phase-local admission mode must be off, observe, or block")
     result = profile.materializer(base_state, typed_op)
     if not isinstance(result, MaterializeResult):
         raise TypeError("profile.materializer must return MaterializeResult")
+    recovery_disposition: RecoveryDisposition = "not_invoked"
+    recovery_reason_code = ""
+    failed_candidate_write = False
+    failed_candidate_region: object = ()
 
     # Recovery disposition (design §3.1 step 5). The materializer signals a
     # failure only when it wants the kernel's mechanism to decide; the common
@@ -874,23 +1438,27 @@ def apply_op(
         if not isinstance(result.failure, ApplyFailure):
             raise TypeError("MaterializeResult.failure must be ApplyFailure or None")
         failure = result.failure
+        recovery_reason_code = failure.reason_code
         decision = profile.recover(failure)
         if not isinstance(decision, RecoveryDecision):
             raise TypeError("profile.recover must return RecoveryDecision")
         if decision.action == "raise":
             raise ApplySeamRecoveryRaised(failure)
         if decision.action == "rewrite":
+            # One bounded re-materialization with the corrected op. A rewrite
+            # that itself fails is a second explicit failure, not a result that
+            # may silently flow into replay.  Fail loud; there is no recursive
+            # recovery or hidden third interpretation of the original op.
             rewritten_op = decision.rewritten_op
             if rewritten_op is None:
                 raise ValueError(
                     "RecoveryDecision rewrite action requires rewritten_op"
                 )
-            # One bounded re-materialization with the corrected op. A rewrite
-            # that itself fails is a contract violation (no infinite retry): a
-            # failed second result cannot cross the landed-write boundary.
             result = profile.materializer(base_state, rewritten_op)
             if not isinstance(result, MaterializeResult):
                 raise TypeError("profile.materializer must return MaterializeResult")
+            typed_op = rewritten_op
+            recovery_disposition = "rewritten"
             if result.failure is not None:
                 if not isinstance(result.failure, ApplyFailure):
                     raise TypeError(
@@ -899,128 +1467,261 @@ def apply_op(
                 raise ApplySeamRecoveryContractViolation(
                     result.failure,
                     action="rewrite",
-                    detail=(
-                        "rewritten materialization returned a second failure"
-                    ),
+                    detail="rewritten materialization returned a second failure",
                 )
-            typed_op = rewritten_op
         else:
-            # ``skip`` is only a legal disposition when the failed materializer
-            # preserved the exact pre-op legal state.  Without this check a
-            # partial write can be mistaken for a recoverable failure and land
-            # through the normal receipt/boundary path.
-            failed_region = profile.region_metric.observed_region(
-                base_state, result.new_state
+            # Measure a failed candidate before rollback.  A partial write is
+            # never admitted to legal state, but it remains a typed invariant
+            # witness instead of disappearing behind the recovery policy.
+            recovery_disposition = "skipped"
+            failed_candidate_region = profile.region_metric.observed_region(
+                base_state,
+                result.new_state,
             )
-            if not profile.region_metric.is_empty(failed_region):
-                raise ApplySeamRecoveryContractViolation(
-                    failure,
-                    action="skip",
-                    detail=(
-                        "skip disposition requires failed materialization to "
-                        "preserve base state"
-                    ),
-                )
-            # The materializer's skip finding remains the witness; the metric
-            # below also normalizes an equal-but-fresh state to ``base_state``.
+            failed_candidate_write = not profile.region_metric.is_empty(
+                failed_candidate_region
+            )
+            # Preserve the materializer's typed skip findings while normalizing
+            # both equal-but-fresh and changed candidates to exact input
+            # identity.  ``failed_candidate_write`` and the hard finding below
+            # keep a changed failed attempt auditable.
+            result = MaterializeResult(
+                new_state=base_state,
+                findings=result.findings,
+                applied=result.applied,
+            )
 
     new_state = result.new_state
+    materializer_claimed_applied = result.applied
     findings: list[object] = list(result.findings)
+    recovery_observations: list[Finding] = []
+    if failed_candidate_write:
+        findings.append(
+            Finding(
+                kind=FAILED_OP_MUTATED_TREE_FINDING_CODE,
+                role="violation",
+                stage="apply",
+                blocking=True,
+                source_statute=source_statute,
+                detail={
+                    "message": (
+                        "The materializer signalled failure after returning a "
+                        "changed candidate. The failed operation is rolled back "
+                        "before leaving the universal apply seam."
+                    ),
+                    "op_id": typed_op.op_id or "",
+                    "jurisdiction": profile.jurisdiction,
+                    "action": legacy_text_action_value(typed_op)
+                    if typed_op.action
+                    else "",
+                    "failure_reason_code": recovery_reason_code,
+                    "observed_region": failed_candidate_region,
+                    "owner": "apply_seam_failed_recovery_accounting",
+                },
+            )
+        )
 
     # Recovery ownership is a paired typed carrier, never two independently
-    # non-empty tuples.  A full-statute profile must validate each path/rule
-    # association against its registered frontend rule catalog before the
-    # boundary audit can admit it; malformed or unregistered declarations stay
-    # visible as a residual and are excluded from the allowed region.
-    admitted_recovery_prefixes = result.declared_recovery_prefixes
-    admitted_recovery_rule_ids = result.declared_recovery_rule_ids
+    # non-empty tuples. Every profile must validate each path/rule association
+    # against the exact operation and candidate state before the boundary audit
+    # can admit it; malformed, legacy, or unregistered declarations stay visible
+    # as residue and are excluded from the allowed region.
+    admitted_recovery_prefixes: tuple[TreePath, ...] = ()
+    admitted_recovery_rule_ids: tuple[str, ...] = ()
     recovery_allowances = result.declared_recovery_allowances
     recovery_allowance_issues: list[str] = []
-    if isinstance(profile.region_metric, _IRStatutePathMetric):
-        if recovery_allowances:
-            for allowance in recovery_allowances:
-                recovery_allowance_issues.extend(
-                    validate_declared_mutation_allowance(allowance)
+    if recovery_allowances:
+        for allowance in recovery_allowances:
+            allowance_issues = list(validate_declared_mutation_allowance(allowance))
+            if not allowance.paths:
+                allowance_issues.append(
+                    "apply recovery allowance requires at least one declared path"
                 )
-                if profile.recovery_allowance_validator is None:
-                    recovery_allowance_issues.append(
-                        "full-statute recovery allowance has no registered validator"
-                    )
-                elif not profile.recovery_allowance_validator(typed_op, allowance):
-                    recovery_allowance_issues.append(
-                        f"recovery allowance rule is not registered for this op: {allowance.rule_id}"
-                    )
-            if not recovery_allowance_issues:
-                admitted_recovery_prefixes = tuple(
-                    path
-                    for allowance in recovery_allowances
-                    if allowance.kind in {"recovery", "recovery_path"}
-                    for path in allowance.paths
+            if allowance.kind not in {"recovery", "recovery_path"}:
+                allowance_issues.append(
+                    f"apply recovery allowance has unsupported kind: {allowance.kind}"
                 )
-                admitted_recovery_rule_ids = tuple(
-                    dict.fromkeys(
-                        allowance.rule_id
-                        for allowance in recovery_allowances
-                        if allowance.kind in {"recovery", "recovery_path"}
-                        and allowance.rule_id
-                    )
+            if profile.recovery_allowance_validator is None:
+                allowance_issues.append(
+                    "recovery allowance has no registered profile validator"
                 )
-            else:
-                admitted_recovery_prefixes = ()
-                admitted_recovery_rule_ids = ()
-        elif result.declared_recovery_prefixes or result.declared_recovery_rule_ids:
-            recovery_allowance_issues.append(
-                "full-statute recovery declarations must use paired allowances"
+            elif not allowance_issues and not profile.recovery_allowance_validator(
+                typed_op,
+                allowance,
+                base_state,
+                new_state,
+            ):
+                allowance_issues.append(
+                    "recovery allowance rule/path is not valid for the exact "
+                    f"operation candidate: {allowance.rule_id}"
+                )
+            recovery_allowance_issues.extend(allowance_issues)
+        if not recovery_allowance_issues:
+            admitted_recovery_prefixes = tuple(
+                path for allowance in recovery_allowances for path in allowance.paths
             )
-            admitted_recovery_prefixes = ()
-            admitted_recovery_rule_ids = ()
-        if recovery_allowance_issues:
-            findings.append(
-                Finding(
-                    kind=RECOVERY_ALLOWANCE_REJECTED_FINDING_CODE,
-                    role="observation",
-                    stage="apply",
-                    blocking=False,
-                    source_statute=source_statute,
-                    detail={
-                        "op_id": typed_op.op_id or "",
-                        "issues": tuple(recovery_allowance_issues),
-                        "declared_recovery_rule_ids": tuple(
-                            result.declared_recovery_rule_ids
-                        ),
-                    },
-                )
+            admitted_recovery_rule_ids = tuple(
+                dict.fromkeys(allowance.rule_id for allowance in recovery_allowances)
             )
+    elif result.declared_recovery_prefixes or result.declared_recovery_rule_ids:
+        recovery_allowance_issues.append(
+            "recovery declarations must use paired DeclaredMutationAllowance records"
+        )
+    if recovery_allowance_issues:
+        admitted_recovery_prefixes = ()
+        admitted_recovery_rule_ids = ()
+        recovery_observations.append(
+            Finding(
+                kind=RECOVERY_ALLOWANCE_REJECTED_FINDING_CODE,
+                role="observation",
+                stage="apply",
+                blocking=False,
+                source_statute=source_statute,
+                detail={
+                    "op_id": typed_op.op_id or "",
+                    "issues": tuple(recovery_allowance_issues),
+                    "declared_recovery_rule_ids": tuple(
+                        result.declared_recovery_rule_ids
+                    ),
+                },
+            )
+        )
+    has_recovery_declaration = bool(
+        recovery_allowances
+        or result.declared_recovery_prefixes
+        or result.declared_recovery_rule_ids
+    )
+    recovery_declaration_status: RecoveryDeclarationStatus
+    if recovery_allowance_issues:
+        recovery_declaration_status = "rejected"
+    elif not has_recovery_declaration:
+        recovery_declaration_status = "not_applicable"
+    else:
+        recovery_declaration_status = "validated"
 
-    # Landed reality is owned by the profile's typed metric, not by a mutable
-    # boolean supplied by the materializer.  A contradictory ``applied=False``
-    # with a non-empty observed region must still be accounted as a write; an
-    # equal CoW result is normalized back to the exact input identity so the
-    # no-op carrier contract cannot leak a fresh state object.
-    observed_region = profile.region_metric.observed_region(base_state, new_state)
-    landed = not profile.region_metric.is_empty(observed_region)
-    if not landed:
+    # Candidate-write reality is owned by the profile's typed metric, not by a
+    # mutable boolean supplied by the materializer. The candidate remains
+    # distinct from the write that is ultimately admitted to the returned state:
+    # an enforcing invariant gate may reject the candidate and restore the exact
+    # input head without losing the attempted-write proof.
+    # The tree metrics expose a stable path tuple that is consumed by all
+    # three landed-write accounts below (candidate reality, boundary proof,
+    # and receipt synthesis).  Compute it once and retain that exact witness;
+    # re-diffing the same persistent trees in each consumer was redundant and
+    # made the accounting cost scale with the number of proof surfaces rather
+    # than with the touched region.  Custom metrics keep their original
+    # protocol path and are not coerced through this optimization.
+    observed_paths: TreePaths | None = None
+    if (
+        isinstance(profile.region_metric, _IRPathMetric)
+        and isinstance(base_state, IRNode)
+        and isinstance(new_state, IRNode)
+    ):
+        observed_paths = diff_ir_paths_identity_pruned(base_state, new_state)
+        observed_region = frozenset(observed_paths)
+    elif (
+        isinstance(profile.region_metric, _IRStatutePathMetric)
+        and type(base_state) is IRStatute
+        and type(new_state) is IRStatute
+    ):
+        statute_base = cast(IRStatute, base_state)
+        statute_new = cast(IRStatute, new_state)
+        observed_paths = diff_ir_statute_paths_identity_pruned(
+            statute_base,
+            statute_new,
+        )
+        observed_region = frozenset(observed_paths)
+    else:
+        observed_region = profile.region_metric.observed_region(base_state, new_state)
+    candidate_write = not profile.region_metric.is_empty(observed_region)
+    if not candidate_write:
+        # An equal CoW result is normalized back to the exact input identity so
+        # the no-op carrier contract cannot leak a fresh state object.
         new_state = base_state
+
+    # The state metric is the independent source of landed reality.  A
+    # materializer that reports ``applied=False`` while returning a changed
+    # candidate has described a failed/skipped op that still mutated legal
+    # state.  Never allow that contradiction to flow into replay: retain the
+    # attempted-write witness, emit the registered hard invariant finding, and
+    # let the common rejection/rollback path below restore the exact input
+    # state.  The positive-claim/no-diff contradiction remains a harmless typed
+    # no-op (there is no mutation to roll back) and is retained in the account
+    # for auditability.
+    materializer_claim_contradiction = (
+        candidate_write and not materializer_claimed_applied
+    )
+    if materializer_claim_contradiction:
+        findings.append(
+            Finding(
+                kind=FAILED_OP_MUTATED_TREE_FINDING_CODE,
+                role="violation",
+                stage="apply",
+                blocking=True,
+                source_statute=source_statute,
+                detail={
+                    "message": (
+                        "The materializer claimed that this operation did not "
+                        "apply, but the independent state metric observed a "
+                        "mutation. The failed operation is rolled back before "
+                        "leaving the universal apply seam."
+                    ),
+                    "op_id": typed_op.op_id or "",
+                    "jurisdiction": profile.jurisdiction,
+                    "action": legacy_text_action_value(typed_op)
+                    if typed_op.action
+                    else "",
+                    "observed_region": observed_region,
+                    "owner": "apply_seam_materializer_claim_accounting",
+                },
+            )
+        )
 
     write_receipt: Optional[WriteReceipt] = None
     coverage_delta = CoverageDelta()
-    observations: tuple[Finding, ...] = ()
+    observations: tuple[Finding, ...] = tuple(recovery_observations)
+    authorization_assessment: ExecutionAuthorization | None = None
+    authorization_assessment_status: AuthorizationAssessmentStatus = "not_applicable"
+    phase_local_admission_status: PhaseLocalAdmissionStatus = "not_applicable"
+    phase_local_admission_rule_id = ""
+    phase_local_admission_reason_code = ""
+    occupancy_status: OccupancyAccountStatus = "not_applicable"
+    current_occupancy: OccupancyClass | None = None
+    provenance_status: ProvenanceAccountStatus = "not_applicable"
+    provenance_acceptance: OpAcceptance | None = None
+    mutation_boundary_status: MutationBoundaryAccountStatus = "not_applicable"
+    mutation_boundary_proof: MutationBoundaryProof | None = None
 
-    if landed:
+    if candidate_write:
         # ── EV-05/FW-01/OV-01 ExecutionAuthorization OBSERVE gate (universal). ──
-        # A landed write is a state mutation; the firewall contract (§2.10) says
-        # it must carry an ExecutionAuthorization proof (rule_id + required
-        # proofs). The apply path never checked this before. We check it here for
+        # A candidate write would mutate state. Record the non-granting
+        # ExecutionAuthorization assessment here, while keeping actual
+        # phase-local admission separate as required by §2.10. We check it for
         # ALL 6 frontends, OBSERVE-first: a mutating op with no resolvable proof
         # emits a non-blocking observation to the SEPARATE ``observations`` lane,
         # never to ``findings`` — so the production findings multiset the byte-
         # identity gates assert on is unchanged. Non-blocking, additive evidence.
-        observations = _execution_authorization_observe(
-            typed_op, profile=profile, source_statute=source_statute
+        authorization_assessment = profile.authorization_resolver(typed_op)
+        authorization_assessment_status = (
+            "positive_assessment"
+            if _is_positive_execution_assessment(authorization_assessment)
+            else "missing_or_nonpositive_assessment"
+        )
+        # Keep the non-granting assessment separate from the exact-state admission
+        # validator below. A positive carrier alone never admits this candidate.
+        phase_local_admission_status = "not_evaluated"
+        observations = (
+            *observations,
+            *_execution_authorization_observe(
+                typed_op,
+                assessment=authorization_assessment,
+                profile=profile,
+                source_statute=source_statute,
+            ),
         )
 
         # ── LS-03 occupancy-transition gate (universal). ────────────────────
-        # A landed write is a slot occupancy transition; the occupancy table
+        # A candidate write is a prospective slot transition; the occupancy table
         # (``core/occupancy.VALID_TRANSITIONS``) names which (action,
         # from-occupancy) pairs are valid. The apply path never enforced this
         # outside FI (the audit-registry LS-03 guard-liveness hole). When a
@@ -1033,13 +1734,16 @@ def apply_op(
         # violation to production ``findings`` — the first ENFORCING seam gate.
         # Default-resolver profiles (all but EE today) model no occupancy → no-op
         # → 0-delta under any mode.
-        occupancy_findings = _occupancy_transition_check(
+        occupancy_evaluation = _occupancy_transition_check(
             typed_op,
             base_state,
             new_state,
             profile=profile,
             source_statute=source_statute,
         )
+        occupancy_status = occupancy_evaluation.status
+        current_occupancy = occupancy_evaluation.current
+        occupancy_findings = occupancy_evaluation.findings
         if profile.occupancy_mode == "block":
             findings.extend(occupancy_findings)
         elif profile.occupancy_mode == "observe":
@@ -1047,7 +1751,7 @@ def apply_op(
         # occupancy_mode == "off": gate disabled, nothing emitted.
 
         # ── AM-01 provenance-acceptance OBSERVE gate (universal). ───────────
-        # A landed write is a state mutation; the typed-acceptance closure
+        # A candidate write would mutate state; the typed-acceptance closure
         # (``mode_for``/``admits`` over the op's ``OpProvenance``) decides whether
         # a strict consumer may accept it given how it was derived. The apply path
         # never enforced this outside FI (FI-only + strict-only). When a profile
@@ -1058,31 +1762,32 @@ def apply_op(
         # non-blocking observation on the SEPARATE ``observations`` lane — never
         # to ``findings``. Default-resolver profiles (all 6 today) model no
         # provenance → no-op → 0-delta. Non-blocking, additive evidence.
+        provenance_acceptance = profile.provenance_resolver(typed_op)
+        provenance_status = (
+            "not_modeled"
+            if provenance_acceptance is None
+            else "admitted"
+            if provenance_acceptance.admitted
+            else "not_admitted"
+        )
         observations = (
             *observations,
             *_provenance_acceptance_observe(
-                typed_op, profile=profile, source_statute=source_statute
+                typed_op,
+                acceptance=provenance_acceptance,
+                profile=profile,
+                source_statute=source_statute,
             ),
         )
 
-    if landed:
-        if profile.emit_receipts:
-            write_receipt = _synthesize_receipt(
-                base_state,
-                new_state,
-                typed_op,
-                profile=profile,
-            )
-        if profile.emit_coverage:
-            coverage_delta = _coverage_delta_for_op(typed_op, profile=profile)
-
+    if candidate_write:
         # ── Per-op mutation-boundary gate (design §3.1 step 4; §3.4). ────────
         # The tree instantiation covers both a single ``IRNode`` root and the
         # full multi-root ``IRStatute`` forest.  The latter is projected through
         # the collision-free ``lawvm_root:<compartment>`` coordinate frame; no
         # body/supplement write can disappear merely because the other root was
         # threaded through the seam.
-        boundary_findings = _tree_mutation_boundary_findings(
+        boundary_evaluation = _evaluate_mutation_boundary(
             base_state,
             new_state,
             typed_op,
@@ -1091,7 +1796,11 @@ def apply_op(
             declared_recovery_prefixes=admitted_recovery_prefixes,
             declared_recovery_rule_ids=admitted_recovery_rule_ids,
             is_strict=(profile.boundary_mode == "block"),
+            observed_paths=observed_paths,
         )
+        mutation_boundary_status = boundary_evaluation.status
+        mutation_boundary_proof = boundary_evaluation.proof
+        boundary_findings = boundary_evaluation.findings
         if profile.boundary_mode != "off":
             findings.extend(boundary_findings)
         elif boundary_findings:
@@ -1114,7 +1823,75 @@ def apply_op(
             # recovery retarget reads as within-boundary, exactly as the probes do.
             observations = (*observations, *boundary_findings)
 
-    # ── B-enforcement increment 5: the receipt-totality CONTRACT (observe). ──
+    phase_local_admission_evaluation = _PhaseLocalAdmissionEvaluation(
+        status="not_applicable"
+    )
+    if candidate_write:
+        phase_local_admission_evaluation = _evaluate_phase_local_admission(
+            typed_op,
+            base_state,
+            new_state,
+            authorization_assessment=authorization_assessment,
+            mutation_boundary_status=mutation_boundary_status,
+            mutation_boundary_proof=mutation_boundary_proof,
+            profile=profile,
+            source_statute=source_statute,
+        )
+        phase_local_admission_status = phase_local_admission_evaluation.status
+        phase_local_admission_rule_id = phase_local_admission_evaluation.rule_id
+        phase_local_admission_reason_code = (
+            phase_local_admission_evaluation.reason_code
+        )
+        if profile.phase_local_admission_mode == "block":
+            findings.extend(phase_local_admission_evaluation.findings)
+        elif profile.phase_local_admission_mode == "observe":
+            observations = (
+                *observations,
+                *phase_local_admission_evaluation.findings,
+            )
+
+    # Enforcing gates reject the candidate before it can leave the canonical
+    # seam. A blocking finding without this state rollback is guard theatre: the
+    # caller would still receive and potentially publish the illegal mutation.
+    invariant_rejection_codes: list[str] = []
+    if (
+        candidate_write
+        and profile.boundary_mode == "block"
+        and mutation_boundary_status == "violated"
+    ):
+        invariant_rejection_codes.append("mutation_boundary_violation")
+    if (
+        candidate_write
+        and profile.occupancy_mode == "block"
+        and occupancy_status == "invalid"
+    ):
+        invariant_rejection_codes.append("invalid_occupancy_transition")
+    if (
+        candidate_write
+        and profile.phase_local_admission_mode == "block"
+        and phase_local_admission_status != "admitted"
+    ):
+        invariant_rejection_codes.append("phase_local_admission_required")
+    if materializer_claim_contradiction:
+        invariant_rejection_codes.append("materializer_claim_contradiction")
+    if failed_candidate_write:
+        invariant_rejection_codes.append("failed_materializer_mutation")
+    landed = candidate_write and not invariant_rejection_codes
+    if not landed:
+        new_state = base_state
+    else:
+        if profile.emit_receipts:
+            write_receipt = _synthesize_receipt(
+                base_state,
+                new_state,
+                typed_op,
+                profile=profile,
+                observed_paths=observed_paths,
+            )
+        if profile.emit_coverage:
+            coverage_delta = _coverage_delta_for_op(typed_op, profile=profile)
+
+    # ── Receipt-totality enforcement: landed writes ↔ receipts. ──────────────
     # The seam already SYNTHESIZES the per-op WriteReceipt above (gated on
     # ``profile.emit_receipts``). This runs the receipt-totality contract — the
     # receipt analogue of coverage-totality — over the per-op slice of the
@@ -1125,14 +1902,12 @@ def apply_op(
     # lands writes with none (a declared no-receipt fold, not a broken bijection),
     # so the missing-RHS arm only bites when receipts are expected; the spurious-
     # RHS arm (a receipt with no landed write) bites under any setting (a receipt
-    # is the record of a LANDED write — write_receipt §4). A broken arm emits ONE
-    # non-blocking ``APPLY.RECEIPT_TOTALITY_OBSERVED`` observation to the SEPARATE
-    # ``observations`` lane — NEVER to ``findings``. The receipt-emitting tree
-    # profiles synthesize exactly one receipt on the same ``landed`` branch above,
-    # so the contract is silent for them (0-delta); the non-emitting profiles
-    # carry ``emit_receipts=False`` → ``receipts_expected=False`` → also silent.
-    # Pure + dependency-light: ``check_receipt_totality`` never reaches into a
-    # frontend (design §5 observe-first; EV-04 observation-is-not-authority).
+    # is the record of a LANDED write — write_receipt §4).
+    # ``receipt_totality_mode="block"`` routes a broken arm to production
+    # findings and rejects the candidate state. Explicit ``"observe"`` remains
+    # available for a migration audit. Clean receipt-emitting profiles remain
+    # 0-delta; profiles that deliberately emit no receipts record
+    # ``not_asserted`` rather than pretending the invariant was proved.
     receipt_report = check_receipt_totality(
         (
             ReceiptLedgerEntry(
@@ -1144,8 +1919,72 @@ def apply_op(
         receipts_expected=profile.emit_receipts,
         source_statute=source_statute,
         jurisdiction=profile.jurisdiction,
+        mode=profile.receipt_totality_mode,
     )
-    observations = (*observations, *receipt_report.findings)
+    if profile.receipt_totality_mode == "block":
+        findings.extend(receipt_report.findings)
+    else:
+        observations = (*observations, *receipt_report.findings)
+    receipt_totality_status: ReceiptTotalityAccountStatus = (
+        "violated"
+        if not receipt_report.is_total
+        else "proved"
+        if profile.emit_receipts
+        else "not_asserted"
+    )
+    if (
+        candidate_write
+        and profile.receipt_totality_mode == "block"
+        and not receipt_report.is_total
+    ):
+        invariant_rejection_codes.append("receipt_totality_violation")
+        landed = False
+        new_state = base_state
+        write_receipt = None
+        coverage_delta = CoverageDelta()
+    materializer_claim_status: MaterializerClaimStatus = (
+        "consistent"
+        if materializer_claimed_applied == candidate_write
+        else "contradicted"
+    )
+    coverage_status: CoverageAccountStatus = (
+        "not_applicable"
+        if not landed
+        else "not_asserted"
+        if not profile.emit_coverage
+        else "emitted"
+        if coverage_delta.claims
+        else "unidentifiable"
+    )
+    invariant_account = ApplyInvariantAccount(
+        materializer_claimed_applied=materializer_claimed_applied,
+        materializer_claim_status=materializer_claim_status,
+        candidate_write=candidate_write,
+        failed_candidate_write=failed_candidate_write,
+        landed_write=landed,
+        invariant_rejection_codes=tuple(invariant_rejection_codes),
+        recovery_disposition=recovery_disposition,
+        recovery_reason_code=recovery_reason_code,
+        recovery_declaration_status=recovery_declaration_status,
+        recovery_declaration_issues=tuple(recovery_allowance_issues),
+        mutation_boundary_status=mutation_boundary_status,
+        mutation_boundary_proof=mutation_boundary_proof,
+        receipts_expected=profile.emit_receipts,
+        receipt_totality_status=receipt_totality_status,
+        receipt_totality_report=receipt_report,
+        authorization_assessment_status=authorization_assessment_status,
+        authorization_assessment=authorization_assessment,
+        phase_local_admission_mode=profile.phase_local_admission_mode,
+        phase_local_admission_status=phase_local_admission_status,
+        phase_local_admission_rule_id=phase_local_admission_rule_id,
+        phase_local_admission_reason_code=phase_local_admission_reason_code,
+        occupancy_status=occupancy_status,
+        current_occupancy=current_occupancy,
+        provenance_status=provenance_status,
+        provenance_acceptance=provenance_acceptance,
+        coverage_status=coverage_status,
+        coverage_delta=coverage_delta,
+    )
 
     return AppliedOp(
         new_state=new_state,
@@ -1153,10 +1992,10 @@ def apply_op(
         findings=tuple(findings),
         coverage_delta=coverage_delta,
         applied=landed,
-        # Pass the materializer's recovery-retarget prefixes through verbatim so
-        # a frontend running its own fold-side boundary probe (``boundary_mode=
-        # "off"``) can declare the authorized retarget without the seam being the
-        # audit producer. Empty when the materializer declared none.
+        invariant_account=invariant_account,
+        # Expose only validator-admitted path/rule associations to downstream
+        # compatibility probes. Keep the original paired proposals separately so
+        # the evidence ledger retains accepted and rejected declarations alike.
         declared_recovery_prefixes=admitted_recovery_prefixes,
         declared_recovery_rule_ids=admitted_recovery_rule_ids,
         declared_recovery_allowances=recovery_allowances,
@@ -1177,7 +2016,14 @@ def _is_tree_metric(metric: RegionMetric) -> bool:
     return isinstance(metric, (_IRPathMetric, _IRStatutePathMetric))
 
 
-def _tree_mutation_boundary_findings(
+@dataclass(frozen=True, slots=True)
+class _BoundaryInvariantEvaluation:
+    status: MutationBoundaryAccountStatus
+    proof: MutationBoundaryProof | None
+    findings: tuple[Finding, ...] = ()
+
+
+def _evaluate_mutation_boundary(
     before_state: object,
     after_state: object,
     op: LegalOperation,
@@ -1187,11 +2033,63 @@ def _tree_mutation_boundary_findings(
     declared_recovery_prefixes: tuple[TreePath, ...],
     declared_recovery_rule_ids: tuple[str, ...],
     is_strict: bool,
-) -> tuple[Finding, ...]:
-    """Audit one tree-state transition in its metric's exact coordinate frame."""
+    observed_paths: TreePaths | None = None,
+) -> _BoundaryInvariantEvaluation:
+    """Evaluate the profile metric once and retain its exact typed proof."""
+    if _is_tree_metric(profile.region_metric):
+        audit = _tree_mutation_boundary_audit(
+            before_state,
+            after_state,
+            op,
+            profile=profile,
+            source_statute=source_statute,
+            declared_recovery_prefixes=declared_recovery_prefixes,
+            declared_recovery_rule_ids=declared_recovery_rule_ids,
+            is_strict=is_strict,
+            observed_paths=observed_paths,
+        )
+        return _BoundaryInvariantEvaluation(
+            status="proved" if audit.within_boundary else "violated",
+            proof=audit,
+            findings=audit.findings,
+        )
+    if isinstance(profile.region_metric, CharSpanRegionMetric):
+        if not isinstance(before_state, CharSpanState) or not isinstance(
+            after_state, CharSpanState
+        ):
+            raise TypeError(
+                "CharSpanRegionMetric requires CharSpanState before/after state"
+            )
+        verdict = char_span_boundary_holds(
+            before_state.section_text,
+            after_state.section_text,
+            before_state,
+            op_id=op.op_id or "",
+            metric=profile.region_metric,
+        )
+        return _BoundaryInvariantEvaluation(
+            status="proved" if verdict.within_boundary else "violated",
+            proof=verdict,
+        )
+    # A custom metric can still establish landed reality, but the canonical
+    # seam does not know how to prove its declared-region containment.  Preserve
+    # that distinction instead of silently treating an absent finding as clean.
+    return _BoundaryInvariantEvaluation(status="uncheckable", proof=None)
 
-    if not _is_tree_metric(profile.region_metric):
-        return ()
+
+def _tree_mutation_boundary_audit(
+    before_state: object,
+    after_state: object,
+    op: LegalOperation,
+    *,
+    profile: ApplyProfile[State],
+    source_statute: str,
+    declared_recovery_prefixes: tuple[TreePath, ...],
+    declared_recovery_rule_ids: tuple[str, ...],
+    is_strict: bool,
+    observed_paths: TreePaths | None = None,
+) -> PerOpMutationBoundaryAudit:
+    """Audit one tree-state transition in its metric's exact coordinate frame."""
     if (
         isinstance(profile.region_metric, _IRPathMetric)
         and isinstance(before_state, IRNode)
@@ -1205,7 +2103,8 @@ def _tree_mutation_boundary_findings(
             source_statute=source_statute,
             is_strict=is_strict,
             declared_recovery_prefixes=declared_recovery_prefixes,
-        ).findings
+            observed_paths=observed_paths,
+        )
     if (
         isinstance(profile.region_metric, _IRStatutePathMetric)
         and type(before_state) is IRStatute
@@ -1220,10 +2119,11 @@ def _tree_mutation_boundary_findings(
             else ()
         )
         rooted_op = rooted_operation_for_statute_audit(op)
-        observed_paths = diff_ir_statute_paths_identity_pruned(
-            before_state,
-            after_state,
-        )
+        if observed_paths is None:
+            observed_paths = diff_ir_statute_paths_identity_pruned(
+                before_state,
+                after_state,
+            )
         # ``audit_op_mutation_boundary`` consumes supplied ``observed_paths``
         # without re-diffing these IRNode arguments.  The body nodes are honest
         # typed carriers for the existing verifier API; every observed path and
@@ -1246,7 +2146,7 @@ def _tree_mutation_boundary_findings(
                     declared_recovery_prefixes and not declared_recovery_rule_ids
                 ),
             },
-        ).findings
+        )
     raise TypeError(
         "tree RegionMetric does not match the materialized state type: "
         f"metric={type(profile.region_metric).__name__}, "
@@ -1260,6 +2160,7 @@ def _tree_mutation_boundary_findings(
 def _execution_authorization_observe(
     op: LegalOperation,
     *,
+    assessment: ExecutionAuthorization | None,
     profile: ApplyProfile[State],
     source_statute: str,
 ) -> tuple[Finding, ...]:
@@ -1269,9 +2170,10 @@ def _execution_authorization_observe(
     OV-01) hoisted to the kernel from FI's per-frontend
     ``_gate_execution_authorization_at_op``. ``profile.authorization_resolver``
     answers ``(op) -> ExecutionAuthorization | None``; an op that resolves an
-    authorization with a non-empty rule id AND explicit ``executable=True`` /
-    ``effect_execution_authorization=True`` met the closure and emits nothing.
-    A rule id on a blocked/non-authorized proof is still a firewall-hole witness.
+    assessment with a non-empty rule id AND explicit ``executable=True`` /
+    ``effect_execution_authorization=True`` has a positive reporting carrier and
+    emits nothing.  This does not admit the op. A rule id on a blocked/nonpositive
+    carrier is still a firewall-hole witness.
     Otherwise — the ~100% common case today, because no op carries a proof — one
     non-blocking ``EVID.REPLAY_AUTHORIZATION_PROOF_OBSERVED``
     observation witnesses the firewall hole.
@@ -1283,15 +2185,9 @@ def _execution_authorization_observe(
     untouched, while the firewall hole becomes visible and gated (design §5
     observe-first; EV-04 observation-is-not-authority).
     """
-    authorization = profile.authorization_resolver(op)
-    if (
-        authorization is not None
-        and authorization.authorization_rule_id
-        and authorization.executable is True
-        and authorization.effect_execution_authorization is True
-    ):
-        # The op resolves a replay-authorized execution rule; closure met, no
-        # observation. A blocked/non-authorized carrier remains visible even if
+    if _is_positive_execution_assessment(assessment):
+        # The op resolves a positive non-granting assessment, so this telemetry
+        # is quiet. A blocked/nonpositive carrier remains visible even if
         # it has a rule id, so a status string cannot masquerade as authority.
         # (Increment 2 promotes the no-proof case to the strict block
         # ``EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED`` per profile.)
@@ -1322,6 +2218,13 @@ def _execution_authorization_observe(
 # ── LS-03 occupancy-transition gate (observe + block) ─────────────────────────
 
 
+@dataclass(frozen=True, slots=True)
+class _OccupancyInvariantEvaluation:
+    status: OccupancyAccountStatus
+    current: OccupancyClass | None
+    findings: tuple[Finding, ...] = ()
+
+
 def _occupancy_transition_check(
     op: LegalOperation,
     before_state: State,
@@ -1329,7 +2232,7 @@ def _occupancy_transition_check(
     *,
     profile: ApplyProfile[State],
     source_statute: str,
-) -> tuple[Finding, ...]:
+) -> _OccupancyInvariantEvaluation:
     """Check whether a landed op made a VALID occupancy transition (LS-03).
 
     The universal occupancy-transition closure hoisted to the kernel from FI's
@@ -1365,6 +2268,10 @@ def _occupancy_transition_check(
     The CODE-vs-mode mapping is decided here so the (action, occupancy) detail is
     built once; the caller routes the finding to the right lane by mode.
     """
+    if profile.occupancy_mode == "off":
+        return _OccupancyInvariantEvaluation(
+            status="not_evaluated", current=None
+        )
     occupancy_action = (
         STRUCTURAL_ACTION_TO_OCCUPANCY_ACTION.get(op.action.value)
         if op.action is not None
@@ -1373,13 +2280,15 @@ def _occupancy_transition_check(
     if occupancy_action is None:
         # The op's action carries no whole-slot occupancy meaning (RENUMBER /
         # META / TEXT_* / HEADING_REPLACE); FI's gate skips it the same way.
-        return ()
+        return _OccupancyInvariantEvaluation(
+            status="not_applicable", current=None
+        )
     current = profile.occupancy_resolver(op, before_state, after_state)
     if current is None:
         # The profile models no occupancy for this op (the default kernel
         # resolver, or a frontend whose slot is not whole-unit-addressable): the
         # gate is a no-op — exactly FI's per-op skip. 0-delta for all but EE.
-        return ()
+        return _OccupancyInvariantEvaluation(status="not_modeled", current=None)
     try:
         validate_transition(occupancy_action, current)
     except InvalidOccupancyTransition as exc:
@@ -1400,8 +2309,10 @@ def _occupancy_transition_check(
                 "promoted to authority."
             )
         )
-        return (
-            Finding(
+        return _OccupancyInvariantEvaluation(
+            status="invalid",
+            current=current,
+            findings=(Finding(
                 kind=kind,
                 role="violation" if blocking else "observation",
                 stage="apply",
@@ -1416,10 +2327,10 @@ def _occupancy_transition_check(
                     "transition_error": str(exc),
                     "owner": "apply_seam_occupancy_transition_check",
                 },
-            ),
+            ),),
         )
     # Valid transition: closure met, nothing emitted.
-    return ()
+    return _OccupancyInvariantEvaluation(status="valid", current=current)
 
 
 # ── AM-01 provenance-acceptance OBSERVE gate ──────────────────────────────────
@@ -1428,6 +2339,7 @@ def _occupancy_transition_check(
 def _provenance_acceptance_observe(
     op: LegalOperation,
     *,
+    acceptance: OpAcceptance | None,
     profile: ApplyProfile[State],
     source_statute: str,
 ) -> tuple[Finding, ...]:
@@ -1458,7 +2370,6 @@ def _provenance_acceptance_observe(
     acceptance hole becomes universally observable (design §5 observe-first;
     EV-04 observation-is-not-authority).
     """
-    acceptance = profile.provenance_resolver(op)
     if acceptance is None:
         # The profile models no provenance for this op (the default kernel
         # resolver, or a frontend with no typed provenance carrier): the gate is
@@ -1545,6 +2456,7 @@ def _synthesize_receipt(
     op: LegalOperation,
     *,
     profile: ApplyProfile[State],
+    observed_paths: TreePaths | None = None,
 ) -> Optional[WriteReceipt]:
     """Synthesize the per-op :class:`WriteReceipt` from the landed IR diff.
 
@@ -1581,7 +2493,11 @@ def _synthesize_receipt(
             )
         statute_before = before_state
         statute_after = after_state
-        changed = diff_ir_statute_paths_identity_pruned(statute_before, statute_after)
+        changed = (
+            observed_paths
+            if observed_paths is not None
+            else diff_ir_statute_paths_identity_pruned(statute_before, statute_after)
+        )
     elif isinstance(profile.region_metric, _IRPathMetric):
         if not isinstance(before_state, IRNode) or not isinstance(after_state, IRNode):
             raise TypeError(
@@ -1589,7 +2505,11 @@ def _synthesize_receipt(
             )
         node_before = before_state
         node_after = after_state
-        changed = diff_ir_paths_identity_pruned(node_before, node_after)
+        changed = (
+            observed_paths
+            if observed_paths is not None
+            else diff_ir_paths_identity_pruned(node_before, node_after)
+        )
     else:
         raise TypeError(
             "_synthesize_receipt requires a matching IRNode/IRStatute tree metric"

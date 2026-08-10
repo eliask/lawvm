@@ -261,6 +261,16 @@ class SameWaveRenumberTransitSelection:
     outgoing_tombstone: ProvisionVersion
 
 
+@dataclass(frozen=True, slots=True)
+class SameWaveRenumberVacatedDestinationSelection:
+    """Typed proof that one same-wave renumber fills an exactly vacated slot."""
+
+    address: LegalAddress
+    incoming_event: MigrationEvent
+    incoming_snapshot: ProvisionVersion
+    vacating_tombstone: ProvisionVersion
+
+
 EXPIRED_TEMPORARY_DESTINATION_HANDOFF_RULE_ID = (
     "core.timeline.expired_temporary_destination_handoff_v1"
 )
@@ -1362,6 +1372,88 @@ def same_wave_renumber_transit_selections(
                 outgoing_event=outgoing.event,
                 incoming_snapshot=incoming.destination_snapshot,
                 outgoing_tombstone=outgoing.source_tombstone,
+            )
+        )
+    return {
+        address: candidates[0]
+        for address, candidates in candidates_by_address.items()
+        if len(candidates) == 1
+    }
+
+
+def same_wave_renumber_vacated_destination_selections(
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+    migration_events: tuple[MigrationEvent, ...],
+    *,
+    as_of_date: str,
+) -> dict[LegalAddress, SameWaveRenumberVacatedDestinationSelection]:
+    """Prove an incoming renumber fills a slot vacated by its operation group.
+
+    The proof is deliberately representation-local and exact.  The migration
+    event must already have materialized both its source tombstone and its
+    destination snapshot.  At the exact destination/effective date there must
+    be only that snapshot and one tombstone, and both destination rows must
+    agree on source, enactment, and source-local operation sequence.  This
+    authorizes the incoming snapshot over the vacancy marker without treating
+    list order or a frontend-local witness payload as precedence authority.
+    """
+
+    candidates_by_address: dict[
+        LegalAddress,
+        list[SameWaveRenumberVacatedDestinationSelection],
+    ] = {}
+    for event in migration_events:
+        if (
+            event.kind != "renumber"
+            or event.from_address == event.to_address
+            or not event.source_statute
+            or not event.effective
+            or event.effective > as_of_date
+        ):
+            continue
+        transition = _materialized_migration_transition_at_exact_addresses(
+            timelines,
+            event,
+        )
+        if transition is None:
+            continue
+        address = event.to_address
+        timeline = timelines.get(address)
+        if timeline is None:
+            continue
+        same_effective_rows = tuple(
+            version
+            for version in timeline.versions
+            if version.effective == event.effective
+        )
+        if len(same_effective_rows) != 2 or all(
+            version is not transition.destination_snapshot
+            for version in same_effective_rows
+        ):
+            continue
+        vacating_rows = tuple(
+            version
+            for version in same_effective_rows
+            if version is not transition.destination_snapshot
+        )
+        if len(vacating_rows) != 1:
+            continue
+        vacating_tombstone = vacating_rows[0]
+        snapshot = transition.destination_snapshot
+        if (
+            vacating_tombstone.content is not None
+            or vacating_tombstone.source is None
+            or vacating_tombstone.source.statute_id != event.source_statute
+            or vacating_tombstone.enacted != snapshot.enacted
+            or vacating_tombstone.operation_sequence != snapshot.operation_sequence
+        ):
+            continue
+        candidates_by_address.setdefault(address, []).append(
+            SameWaveRenumberVacatedDestinationSelection(
+                address=address,
+                incoming_event=event,
+                incoming_snapshot=snapshot,
+                vacating_tombstone=vacating_tombstone,
             )
         )
     return {

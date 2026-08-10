@@ -25,11 +25,14 @@ TEST_DIR = REPO_ROOT / "tests"
 # Finland source shard contains a real-corpus candidate-account file whose
 # tests are independent but materially more expensive than the rest of the
 # suite; eight workers cut its measured wall time from 1048s to 631s under an
-# 8-core/24 GiB cgroup.  Callers can still set LAWVM_PYTEST_WORKERS explicitly
-# (including 0 for a serial diagnostic run).
+# 8-core/24 GiB cgroup.  The tools CLI debug shard is likewise independent and
+# measured 106s at four workers versus 85s at eight workers under the same
+# cap.  Callers can still set LAWVM_PYTEST_WORKERS explicitly (including 0 for
+# a serial diagnostic run).
 _DEFAULT_PYTEST_WORKERS = "4"
 _SHARD_PYTEST_WORKER_DEFAULTS: dict[str, str] = {
     "finland_sources": "8",
+    "tools_cli_debug": "8",
 }
 
 # LawVM's deterministic compiler does not use BLAS-style numeric kernels.  A
@@ -1175,6 +1178,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # occupancy gate flipped to BLOCK after a clean-corpus measurement (inc 4).
         "test_apply_seam_authorization_gate.py",
         "test_apply_seam_boundary_unification.py",
+        "test_apply_seam_invariant_account.py",
         "test_apply_seam_occupancy_gate.py",
         "test_apply_seam_provenance_gate.py",
         "test_ee_occupancy_enforcement.py",
@@ -1853,6 +1857,13 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
         "core_discipline_gates",
         "core_ir_contracts",
         "tools_bench_inventory",
+    ),
+    # The import-graph inventory is shared by the module-role, determinism
+    # firewall, and substrate-boundary ratchets.  Keep edits to its parser on
+    # the two bounded shards that exercise those consumers.
+    "scripts/inventory_module_roles.py": (
+        "core_discipline_gates",
+        "core_ir_contracts",
     ),
     # The broad UK baseline is a UK replay diagnostic producer and its D10
     # classification audit is exercised by the shared Finland guard-liveness

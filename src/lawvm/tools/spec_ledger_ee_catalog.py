@@ -5,7 +5,7 @@ The main ledger's EE adapter will guard-import ``_EE_RULE_SPECS`` once its dispa
 generalized; nothing here imports the estonia frontend, so it carries no heavy deps and
 stays conflict-free with parallel ``spec_ledger.py`` edits.
 
-Voice and contract (see ``spec_ledger.py`` and notes_internal/SPEC_DISCOVERY_DESIGN.md):
+Voice and contract (see ``spec_ledger.py`` and ):
 each entry is a one-line, falsifiable hypothesis about the *legal-amendment semantics*
 the witness rule encodes — the believed spec the compiler is testing against the
 authoritative Riigi Teataja consolidation. EE replays as consistency verification
@@ -83,6 +83,7 @@ _EE_RULE_SPECS: Dict[str, str] = {
     "ee_plural_subsection_insert_after_each_surface": "A plural-subsection insert-after clause fans the inserted surface out to each inherited subsection under the same section (living spec §7).",
     "ee_plural_section_insert_payload_split": "A plural-section insert whose payload carries several § blocks splits into one inserted section per block.",
     "ee_inline_item_replace_singleton_subsection": "An inline item replace under a singleton subsection resolves to that subsection's only item.",
+    "ee_flat_target_storage_boundary_resolution": "A flat typed target may be resolved to its unique chapter-nested storage path for mutation-boundary accounting without widening to another legal unit.",
     "ee_insert_multi_explicit_targets": "A single insert clause naming several explicit targets fans out to an insert at each named target.",
     "ee_insert_multi_explicit_targets_payload_label_filter": "A multi-target insert filters the shared payload to the labels actually addressed by each explicit target.",
     "ee_multi_target_replace_shared_payload": "A replace clause naming several targets applies the one shared payload to each named target.",

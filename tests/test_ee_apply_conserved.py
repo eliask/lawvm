@@ -61,6 +61,8 @@ def test_apply_ee_ops_conserved_partitions_accepted_and_skipped() -> None:
 
     assert isinstance(result, EEApplyResult)
     assert isinstance(result.filter_result, FilterResult)
+    assert result.conservation_report.is_conserved
+    assert result.conservation_report.input_count == len(ops)
     # The returned statute IS the replayed IRStatute — §5's text was replaced,
     # but §99's failed op did not change anything.
     assert result.statute.body is not statute.body
@@ -135,6 +137,42 @@ def test_apply_ee_ops_conserved_content_identical_noop_is_rejected_not_accepted(
     rejected_ids = {item.item.op_id for item in result.filter_result.rejected_items}
     assert accepted_ids | rejected_ids == {"ee-noop"}
     assert accepted_ids & rejected_ids == set()
+
+
+def test_apply_ee_ops_conserved_blocked_occupancy_is_rejected_and_state_preserved() -> None:
+    """Production conservation consumes the enforcing seam gate's disposition."""
+    statute = IRStatute(
+        statute_id="ee/test",
+        title="Test",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="5",
+                    text="",
+                    attrs={"kehtetu": True},
+                ),
+            ),
+        ),
+    )
+    op = _replace_op(
+        op_id="ee-blocked-tombstone",
+        sequence=1,
+        label="5",
+        text="must not land",
+    )
+
+    result = apply_ee_ops_conserved(statute, [op])
+
+    assert result.statute.body is statute.body
+    assert result.applied_ops == ()
+    assert len(result.skipped_items) == 1
+    rejected = result.skipped_items[0]
+    assert rejected.item is op
+    assert rejected.reason_code == "ee_replay_apply_seam_block_violation"
+    assert rejected.blocking
+    assert result.conservation_report.is_conserved
 
 
 def test_apply_ee_ops_conserved_genuine_write_still_accepted() -> None:

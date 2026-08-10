@@ -46,14 +46,25 @@ def clean_similarity_text(text: str) -> str:
     return _SIMILARITY_NON_WORD_RE.sub("", text.lower())
 
 
-def section_similarity_cleaned(lhs: str, rhs: str) -> float:
-    """Return section similarity for strings already normalized by this module."""
+def section_similarity_cleaned(
+    lhs: str,
+    rhs: str,
+    *,
+    score_cutoff: float | None = None,
+) -> float:
+    """Return similarity for already-normalized strings.
+
+    ``score_cutoff`` is an evidence-only pruning hint: the underlying
+    Levenshtein implementation returns the exact ratio when it meets the
+    cutoff and ``0.0`` otherwise.  Callers may therefore use it only when
+    reducing a maximum, never as a legal-state decision.
+    """
 
     if not lhs and not rhs:
         return 1.0
     if not lhs or not rhs:
         return 0.0
-    return Levenshtein.ratio(lhs, rhs)
+    return Levenshtein.ratio(lhs, rhs, score_cutoff=score_cutoff)
 
 
 def section_similarity(replay_text: str, oracle_text: str) -> float:

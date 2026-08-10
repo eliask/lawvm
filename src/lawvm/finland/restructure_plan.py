@@ -662,6 +662,20 @@ def _same_parsed_relabel_address(
     )
 
 
+def _relabel_destination_path_in_target_frame(
+    target_path: list[tuple[str, str]],
+    dest_path: list[tuple[str, str]],
+) -> list[tuple[str, str]]:
+    """Expand a leaf-only relabel destination in its typed source-parent frame."""
+    if (
+        len(dest_path) == 1
+        and target_path
+        and target_path[-1][0] == dest_path[-1][0]
+    ):
+        return [*target_path[:-1], dest_path[-1]]
+    return dest_path
+
+
 def _find_paths_by_structural_label(
     tree: IRNode,
     kind: str,
@@ -1461,6 +1475,10 @@ def _stabilize_same_parent_relabel_exec_order(
         dest_path = _parse_address(op.destination)
         if not target_path or not dest_path:
             return None
+        dest_path = _relabel_destination_path_in_target_frame(
+            target_path,
+            dest_path,
+        )
         if target_path[:-1] != dest_path[:-1]:
             return None
         if target_path[-1][0] != dest_path[-1][0]:
@@ -2225,6 +2243,13 @@ def _execute_relabel(
             lookup_cache=lookup_cache,
         )
     )
+    relabel_lookup_witness_rule_id = (
+        FI_RESTRUCTURE_RELABEL_MIGRATION_LEDGER_LOOKUP_RULE_ID
+        if via_migration_ledger_lookup
+        else FI_RESTRUCTURE_RELABEL_STRUCTURAL_LABEL_ALIAS_LOOKUP_RULE_ID
+        if via_structural_label_alias_lookup
+        else ""
+    )
     found_via_pre_part_relabel_frame = False
     if found_path is not None and part_relabel_sources and target_path and target_path[0][0] == "part":
         target_part = _norm_num_token(target_path[0][1])
@@ -2305,6 +2330,49 @@ def _execute_relabel(
             reason_code="target_resolved_none",
         )
 
+    destination_parent_path = (
+        explicit_destination_parent
+        if explicit_destination_parent
+        else tuple(found_path[:-1])
+    )
+    destination_parent = (
+        _tops.resolve(tree, destination_parent_path)
+        if destination_parent_path
+        else tree
+    )
+    destination_occupants = (
+        ()
+        if destination_parent is None
+        else tuple(
+            child
+            for child in destination_parent.children
+            if child.kind.value == dest_path[-1][0]
+            and _tops.normalized_label_key(child.label)
+            == _tops.normalized_label_key(new_label)
+        )
+    )
+    foreign_destination_occupants = tuple(
+        occupant
+        for occupant in destination_occupants
+        if occupant is not target_node
+    )
+    if foreign_destination_occupants:
+        # θ (RENUMBER, DEST_OCCUPIED): validate before removing/relabeling the
+        # source.  The same gate covers same-parent and cross-parent relabels;
+        # a failed op is therefore byte-preserving and cannot create a
+        # normalized-label duplicate or silently erase its source.
+        _disp = FI_TOTALIZATION_TABLE.lookup(
+            StructuralAction.RENUMBER, FailureClass.DEST_OCCUPIED
+        )
+        assert isinstance(_disp, Reject)
+        return tree, ExecutedOp(
+            op=op,
+            success=False,
+            note=f"destination already contains {dest_path[-1][0]}:{new_label}",
+            reason_code=_disp.code,
+            witness_rule_id=relabel_lookup_witness_rule_id,
+        )
+
     relabeled = _relabel_node(target_node, new_label)
     if explicit_destination_parent and tuple(found_path[:-1]) != explicit_destination_parent:
         tree_with_parent = _ensure_relabel_destination_parent(tree, explicit_destination_parent)
@@ -2324,22 +2392,6 @@ def _execute_relabel(
                 success=False,
                 note=f"destination parent not found: {explicit_destination_parent!r}",
                 reason_code="destination_parent_missing",
-            )
-        if _tops.find(parent_node, dest_path[-1][0], new_label) is not None:
-            # θ (RENUMBER, DEST_OCCUPIED) — the destination label is already held
-            # by a DIFFERENT occupant; FI does NOT recover (no relabel-over-
-            # occupant). Routed through FI's θ TotalizationTable so the table is
-            # the single source of the rejection code (byte-identical: the cell
-            # resolves to Reject("destination_occupied"), the literal emitted here).
-            _disp = FI_TOTALIZATION_TABLE.lookup(
-                StructuralAction.RENUMBER, FailureClass.DEST_OCCUPIED
-            )
-            assert isinstance(_disp, Reject)
-            return tree, ExecutedOp(
-                op=op,
-                success=False,
-                note=f"destination already contains {dest_path[-1][0]}:{new_label}",
-                reason_code=_disp.code,
             )
         tree = _tops.insert_sorted(tree, explicit_destination_parent, relabeled)
         applied_from = tuple(found_path)
@@ -2415,13 +2467,7 @@ def _execute_relabel(
         op=op,
         success=True,
         note=note,
-        witness_rule_id=(
-            FI_RESTRUCTURE_RELABEL_MIGRATION_LEDGER_LOOKUP_RULE_ID
-            if via_migration_ledger_lookup
-            else FI_RESTRUCTURE_RELABEL_STRUCTURAL_LABEL_ALIAS_LOOKUP_RULE_ID
-            if via_structural_label_alias_lookup
-            else ""
-        ),
+        witness_rule_id=relabel_lookup_witness_rule_id,
         applied_path=applied_path,
         snapshot_payload=snapshot_payload,
     )

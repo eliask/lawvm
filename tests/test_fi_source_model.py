@@ -273,6 +273,9 @@ def test_source_model_body_lookup_returns_typed_verdicts() -> None:
     assert ambiguous.lookup_status == "ambiguous"
     assert ambiguous.unique_unit is None
     assert tuple(unit.chapter_label for unit in ambiguous.candidates) == ("1", "2")
+    assert model.body_section_wrapper_scope("5") is None
+    assert model.body_section_wrapper_scope("5", target_chapter="2") == (None, "2")
+    assert model.body_section_wrapper_scope("5", target_chapter="3") is None
     assert model.first_body_section_chapter("5") == "1"
 
     unique = model.body_section_lookup("5", target_chapter="2")

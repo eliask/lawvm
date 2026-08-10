@@ -1,14 +1,17 @@
-> **Status (2026-06-22):** Current. Kind: Normative draft (the semantic apply waist; vertical slice landed for chapter/part INSERT + FI typed relabel). All cited impl symbols verified present; the YAML's open items (ObservedWriteAudit still passive, OccupancyTransitionPolicy §6 still un-unified vs canonical_intent.OccupancyPolicy, receipt persistence/strict enforcement) remain accurately open. No stale paths or PEG3/§1.13 refs.
+> **Status (2026-08-09):** Current. Kind: Normative draft (the semantic apply waist; vertical slice landed for chapter/part INSERT + FI typed relabel). The FI resolved-op audit and universal receipt-totality gate now reject unproved writes. The core seam exposes an exact-subject/exact-state phase-local admission contract, and all six ApplyProfile tree/char-span frontends wire the core validator in observe mode; per-frontend block promotion remains a measured next step. `core.occupancy.OccupancyPolicy` is now the single policy type re-exported by canonical intent; jurisdiction-local occupancy enforcement and receipt persistence/exporter consumption remain open. No stale PEG3/§1.13 refs.
 
 ---
 title: LawVM Apply Resolution and Receipt Contract — the Semantic Apply Waist
 status: normative draft; vertical slice landed for the chapter/part INSERT
   family and Finland typed relabel family (binding consumption §3 step 3 +
   WriteReceipt §4 with receipt-derived mutation events). ObservedWriteAudit
-  (§5) has a passive core helper and fire-drill tests. WriteReceipt now has a
+  (§5) is mandatory and blocking on the FI resolved-op lane. WriteReceipt has a
   strict core projection into CertifiedTreeTransition certified-core rows (§9);
-  receipt persistence/exporter consumption, strict enforcement, and occupancy
-  enforcement (§6) remain future work.
+  the universal apply seam blocks receipt-totality violations by default and
+  provides a bound phase-local admission validator (all current ApplyProfile
+  frontends wire it in observe mode; each blocking promotion still requires a
+  measured clean lane). Receipt persistence/exporter consumption and uniform
+  jurisdictional occupancy enforcement (§6) remain future work.
 ---
 
 # Apply Resolution and Receipt Contract
@@ -47,6 +50,7 @@ These are one architecture, not independent helper refactors:
 Semantic Apply Plane
   target binding            ScopedTargetResolver → ResolverBinding   (§2, §3)
   occupancy                 OccupancyTransitionPolicy                (§6)
+  phase-local admission     ApplyProfile validator + bound request            (§3)
   write receipt             WriteReceipt                             (§4)
   mutation-boundary proof   ObservedWriteAudit / MutationBoundaryProof (§5, §8)
   temporal effect           TemporalBoundExpr lane (separate doc)
@@ -58,6 +62,7 @@ One source operation flows through the waist as:
 ```text
 source operation
 → scoped binding / target resolution     (ResolverBinding)
+→ exact-subject/exact-state admission    (bound phase-local validator)
 → canonical write                        (tree patch)
 → write receipt                          (WriteReceipt: landed footprint)
 → observed mutation-boundary proof       (independent before/after diff)
@@ -296,16 +301,21 @@ helper-declared allowed roots can pass a misdirected write by construction.
 The audit's observed side comes from the tree, never from the helper.
 
 Implementation state: `lawvm.core.observed_write_audit.ObservedWriteAudit`
-and `build_observed_write_audit(...)` exist. The first implementation is
-passive and relation-aware: exact observed/declared path equality is `clean`,
+and `build_observed_write_audit(...)` exist. The audit is relation-aware: exact
+observed/declared path equality is `clean`,
 ancestor/descendant granularity differences with named receipt rules are
 `qualified`, and unrelated observed or declared paths are `violation`. Finland
-receipt-enabled typed apply branches append passive audits through
-`write_audits_out`; replay metadata serializes them as `apply_write_audits`.
+receipt-enabled typed apply branches append mandatory audits through
+`write_audits_out`; a violation emits a blocking invariant finding and prevents
+the candidate state from leaving the resolved-op lane. Replay metadata
+serializes accepted audits as `apply_write_audits`. The universal apply seam
+also enforces the landed-write↔receipt bijection by default: a provisional write
+without its required receipt emits `APPLY.RECEIPT_TOTALITY_REQUIRED`, restores
+the exact input state, and clears derived coverage/receipt output.
 Tests cover clean writes, relabel-style parent/child granularity,
 declared-but-unobserved writes, observed-outside-receipt writes, an actual
 Finland container-insert receipt, and a section relabel audit emitted through
-`apply_op`. The audit is not yet wired as a replay blocker.
+`apply_op`, plus a production-path missing-receipt rollback fire drill.
 
 ## 6. Occupancy transition contract
 

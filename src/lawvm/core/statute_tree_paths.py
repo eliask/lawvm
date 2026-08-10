@@ -132,15 +132,27 @@ def diff_ir_statute_paths_identity_pruned(
     if before is after:
         return ()
 
-    body_paths = tuple(
-        root_statute_tree_path(path, root=None)
-        for path in diff_ir_paths_identity_pruned(before.body, after.body)
+    body_paths = (
+        ()
+        if before.body is after.body
+        else tuple(
+            root_statute_tree_path(path, root=None)
+            for path in diff_ir_paths_identity_pruned(before.body, after.body)
+        )
     )
-    supplement_paths = tuple(
-        root_statute_tree_path(path, root=STATUTE_SUPPLEMENTS_ROOT_LABEL)
-        for path in diff_ir_paths_identity_pruned(
-            _supplements_projection(before),
-            _supplements_projection(after),
+    # Persistent IRStatute writes preserve the untouched supplements tuple by
+    # identity.  Avoid constructing two proof-only projection roots for those
+    # body-local writes; when the tuple identity differs, retain the existing
+    # collision-free supplement diff and all duplicate-path proofs.
+    supplement_paths = (
+        ()
+        if before.supplements is after.supplements
+        else tuple(
+            root_statute_tree_path(path, root=STATUTE_SUPPLEMENTS_ROOT_LABEL)
+            for path in diff_ir_paths_identity_pruned(
+                _supplements_projection(before),
+                _supplements_projection(after),
+            )
         )
     )
     field_paths: list[TreePath] = []

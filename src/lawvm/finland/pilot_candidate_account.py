@@ -96,6 +96,7 @@ from lawvm.finland.pilot_text_occurrence import (
     FiPilotOccurrenceScope,
 )
 from lawvm.finland.process_temporal_authority import AmendmentTemporalAuthority
+from lawvm.finland.pilot_validation_traversal import deduplicate_nested_validation
 
 FI_PILOT_CANDIDATE_IDENTITY_SCHEMA_VERSION = "v4"
 FI_PILOT_V3_CANDIDATE_ID = (
@@ -846,6 +847,12 @@ class FiPilotCandidateAccount:
             )
         object.__setattr__(self, "account_root", self.recompute_account_root())
 
+    # The account graph is immutable, but one process boundary can reach this
+    # exact carrier through many parent proof edges.  Keep the expensive live
+    # reconstruction deduplicated only inside that boundary; the traversal is
+    # discarded on return, so a later public validation still rechecks every
+    # field (including hostile ``object.__setattr__`` tampering).
+    @deduplicate_nested_validation
     def recompute_account_root(self) -> str:
         if (
             not self.occurrence.supplied_occurrence_account_reconciled

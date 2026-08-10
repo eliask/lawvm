@@ -37,6 +37,7 @@ from lawvm.core.ir import (
 )
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.mutation_boundary_proof import MUTATION_BOUNDARY_VIOLATION_AT_OP_CODE
+from lawvm.core.mutation_events import DeclaredMutationAllowance
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.estonia import grafter as ee_grafter
@@ -103,10 +104,26 @@ def _ee_profile():
 
     def _mat(before: IRNode, op: LegalOperation) -> MaterializeResult[IRNode]:
         recovery: list = []
-        new_body = ee_grafter._ee_apply_op(before, op, declared_recovery_paths_out=recovery)
+        allowances: list[DeclaredMutationAllowance] = []
+        new_body = ee_grafter._ee_apply_op(
+            before,
+            op,
+            declared_recovery_paths_out=recovery,
+            declared_recovery_allowances_out=allowances,
+        )
         resolved = _ee_resolved_boundary_prefixes(before, op)
-        prefixes = tuple(dict.fromkeys([*recovery, *resolved]))
-        return MaterializeResult(new_state=new_body, declared_recovery_prefixes=prefixes)
+        allowances.extend(
+            DeclaredMutationAllowance(
+                kind="recovery_path",
+                paths=(tuple(prefix),),
+                rule_id="ee_flat_target_storage_boundary_resolution",
+            )
+            for prefix in resolved
+        )
+        return MaterializeResult(
+            new_state=new_body,
+            declared_recovery_allowances=tuple(dict.fromkeys(allowances)),
+        )
 
     return ApplyProfile(
         jurisdiction="ee",
@@ -117,6 +134,18 @@ def _ee_profile():
         receipt_helper_prefix="apply_ee_ops",
         occupancy_resolver=ee_grafter._ee_section_occupancy,
         occupancy_mode="block",
+        recovery_allowance_validator=(
+            lambda _op, allowance, before, _candidate:
+            allowance.rule_id == "ee_flat_target_storage_boundary_resolution"
+            and allowance.paths[0] in _ee_resolved_boundary_prefixes(before, _op)
+            or allowance.rule_id
+            in {
+                "ee_inline_item_replace_singleton_subsection",
+                "ee_section_item_replace_unique_descendant_item",
+                "ee_text_replace_unique_descendant_item_by_old_text",
+                "ee_text_replace_numbered_subsection_by_old_text",
+            }
+        ),
     )
 
 
@@ -234,6 +263,12 @@ def test_genuine_cross_section_escape_blocks() -> None:
         if getattr(f, "kind", None) == MUTATION_BOUNDARY_VIOLATION_AT_OP_CODE
     ]
     assert len(blocked) == 1
+    assert not applied.applied
+    assert applied.new_state is body
+    assert applied.invariant_account.candidate_write
+    assert applied.invariant_account.invariant_rejection_codes == (
+        "mutation_boundary_violation",
+    )
     finding = blocked[0]
     assert isinstance(finding, Finding)
     assert finding.role == "violation"

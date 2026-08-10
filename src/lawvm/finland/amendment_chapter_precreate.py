@@ -20,6 +20,7 @@ from lawvm.core.ir import IRNode
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.helpers import _norm_num_token, _roman_label_to_arabic
+from lawvm.finland.scoped_section_resolver import find_unique_part_path
 
 if TYPE_CHECKING:
     from lawvm.finland.ops import ResolvedOp
@@ -341,7 +342,11 @@ def _find_existing_chapter_path(
     part_label: str,
 ) -> Optional[tuple[tuple[str, str], ...]]:
     if part_label:
-        part_path = state.find("part", part_label)
+        part_path = find_unique_part_path(
+            state.ir,
+            part_label,
+            provision_index=state.provision_index,
+        )
         if part_path is not None:
             chapter_key = ("chapter", _tops.normalized_label_key(chapter_label))
             for chapter_path in state.provision_index.get(chapter_key, []):
@@ -361,7 +366,11 @@ def state_has_scoped_chapter(
     chapter_label: str,
 ) -> bool:
     if part_label:
-        part_path = state.find("part", part_label)
+        part_path = find_unique_part_path(
+            state.ir,
+            part_label,
+            provision_index=state.provision_index,
+        )
         if part_path is None:
             return False
         chapter_key = ("chapter", _tops.normalized_label_key(chapter_label))
@@ -786,7 +795,15 @@ def _chapter_insert_parent(
     part_label: str,
     chapter_label: str,
 ) -> tuple[tuple[str, str], ...]:
-    part_path = state.find("part", part_label) if part_label else None
+    part_path = (
+        find_unique_part_path(
+            state.ir,
+            part_label,
+            provision_index=state.provision_index,
+        )
+        if part_label
+        else None
+    )
     if part_path is not None:
         return tuple(part_path)
     family = _tops.find_family(state.ir, "chapter", chapter_label)

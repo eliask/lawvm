@@ -567,6 +567,14 @@ class TransparentCorpusStore(CorpusStore):
             tuple[str, ConsolidatedArtifactSelector | None, str],
             tuple[str, str] | None,
         ] = {}
+        # Registry validation runs before every corpus-wide source scan. Keep
+        # the successful check cheap on repeated scans, while retaining exact
+        # invalidation when a relevant canonical source digest or the
+        # repo-managed registry object changes.
+        self._known_missing_validation_signature: tuple[
+            tuple[str, str], ...
+        ] | None = None
+        self._known_missing_validation_registry: frozenset[str] | None = None
 
     def clear_replay_caches(self) -> None:
         """Release selected PIT locators retained by one replay's path.
@@ -896,12 +904,23 @@ class TransparentCorpusStore(CorpusStore):
             "ORDER BY locator",
             ("finlex://sd/%/fin/main.xml",),
         ).fetchall()
-        conflicts: list[KnownMissingSourceConflict] = []
+        known_rows: list[tuple[str, str, str]] = []
         for locator, digest in rows:
             match = re.match(r"finlex://sd/(\d{4}/[^/]+)/fin/main\.xml$", str(locator))
             if match is None or match.group(1) not in _KNOWN_MISSING_SOURCES:
                 continue
-            data = self._archive.read(str(digest))
+            known_rows.append((match.group(1), str(locator), str(digest)))
+
+        signature = tuple((locator, digest) for _, locator, digest in known_rows)
+        if (
+            self._known_missing_validation_signature == signature
+            and self._known_missing_validation_registry is _KNOWN_MISSING_SOURCES
+        ):
+            return
+
+        conflicts: list[KnownMissingSourceConflict] = []
+        for statute_id, locator, digest in known_rows:
+            data = self._archive.read(digest)
             if data is None:
                 continue
             try:
@@ -910,13 +929,15 @@ class TransparentCorpusStore(CorpusStore):
                 continue
             conflicts.append(
                 KnownMissingSourceConflict(
-                    statute_id=match.group(1),
+                    statute_id=statute_id,
                     locator=str(locator),
                     content_sha256=hashlib.sha256(data).hexdigest(),
                 )
             )
         if conflicts:
             raise KnownMissingSourceRegistryInvalid(tuple(conflicts))
+        self._known_missing_validation_signature = signature
+        self._known_missing_validation_registry = _KNOWN_MISSING_SOURCES
 
     def _read_source_bytes(self, sid: str, lang: str = "fin") -> bytes | None:
         """Read original enacted statute XML bytes (Farchive cache only).

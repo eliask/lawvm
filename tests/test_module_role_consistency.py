@@ -23,15 +23,14 @@ Assertions (the design's "highest-ROI first build", §7):
 """
 from __future__ import annotations
 
-import importlib.util
 import json
 from pathlib import Path
 from typing import Any
 
 import pytest
+from scripts import inventory_module_roles as _INV
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-_SCRIPT_PATH = _REPO_ROOT / "scripts" / "inventory_module_roles.py"
 
 # Modules that are derived-``dead`` for a deliberate reason and not (yet) in the
 # baseline.  Empty today: the baseline IS the acknowledged dead population, and
@@ -163,20 +162,6 @@ DEAD_ALLOWLIST: dict[str, str] = {
 }
 
 
-def _load_inventory_module() -> Any:
-    """Import scripts/inventory_module_roles.py (not a package module)."""
-    spec = importlib.util.spec_from_file_location(
-        "lawvm_inventory_module_roles", _SCRIPT_PATH
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-_INV = _load_inventory_module()
-
-
 def _load_baseline() -> dict[str, Any]:
     path = _REPO_ROOT / _INV.BASELINE_PATH
     assert path.exists(), (
@@ -196,6 +181,28 @@ _STATE = _INV.scan_module_roles(_REPO_ROOT)
 
 
 class TestBaselineIntegrity:
+    def test_import_graph_cache_reuses_current_source_tree(self) -> None:
+        """Whole-graph ratchets share one AST inventory per tree version."""
+        src_root = _REPO_ROOT / "src"
+        first = _INV.build_import_graph(src_root)
+        second = _INV.build_import_graph(src_root)
+        assert first is second
+
+    def test_import_graph_cache_invalidates_source_edits(self, tmp_path: Path) -> None:
+        src_root = tmp_path / "src"
+        src_root.mkdir()
+        (src_root / "foo.py").write_text("import bar\n", encoding="utf-8")
+        (src_root / "bar.py").write_text("VALUE = 1\n", encoding="utf-8")
+
+        first = _INV.build_import_graph(src_root)
+        assert "bar" in first["edges"]["foo"]
+
+        (src_root / "foo.py").write_text("pass\n", encoding="utf-8")
+        second = _INV.build_import_graph(src_root)
+
+        assert second is not first
+        assert second["edges"]["foo"] == []
+
     def test_baseline_counts_consistent(self) -> None:
         baseline = _load_baseline()
         counts = baseline["counts"]

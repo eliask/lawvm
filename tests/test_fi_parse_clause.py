@@ -424,6 +424,19 @@ def test_parse_clause_transport_glued_verb_numeric_target_space_keeps_replace_gr
     )
 
 
+def test_parse_clause_transport_prefilter_preserves_mixed_case_repair() -> None:
+    """The literal prefilter must retain the regex's case-insensitive repair."""
+
+    result = parse_clause("MuUtEtAaN12 §")
+
+    assert [op.code() for op in result.parsed_ops] == ["M P 12"]
+    assert any(
+        diagnostic.rule_id
+        == "fi.johtolause.transport_glued_verb_numeric_target_space.v1"
+        for diagnostic in result.typed_diagnostics
+    )
+
+
 def test_parse_clause_transport_glued_structural_noun_restores_real_1970_762_target() -> None:
     text = (
         "muutetaan rikoksen johdosta tapahtuvasta luovuttamisesta Suomen ja "
@@ -580,6 +593,23 @@ def test_transport_glued_section_suffix_repair_preserves_original_source_offsets
         ("a", "LETTER", 13, 14),
         ("ja", "CONJ", 14, 16),
     ]
+
+
+def test_transport_section_repair_noop_preserves_token_tape_without_aliasing() -> None:
+    """The allocation fast path must not change the typed token evidence."""
+    from lawvm.finland.johtolause.lexer import (
+        _tokenize_tuple,
+        repair_transport_glued_section_suffix_conjunction,
+    )
+
+    original = _tokenize_tuple("muutetaan 5 § seuraavasti:")
+    repaired, changed = repair_transport_glued_section_suffix_conjunction(original)
+
+    assert not changed
+    assert tuple(repaired) == original
+    # Keep the helper's historical copy-on-noop contract: downstream repairs
+    # may safely append/split without mutating the canonical tokenizer result.
+    assert repaired is not original
 
 
 def test_malformed_aja_near_shape_is_visible_to_full_totality_guard() -> None:

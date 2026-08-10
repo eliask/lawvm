@@ -5,6 +5,7 @@ from lawvm.core.tree_ops import Path
 from lawvm.finland.scoped_section_resolver import (
     find_scoped_section_insert_parent_path,
     find_scoped_section_path,
+    find_unique_part_path,
     section_paths_for_label,
     unique_root_or_only_section_path,
     unique_same_part_different_chapter_section_path,
@@ -63,6 +64,24 @@ def test_scoped_section_path_normalizes_roman_part_scope_without_dropping_it() -
         target_part="II",
         find_path=find_path,
     ) is None
+
+
+def test_unique_part_path_normalizes_letter_suffixed_roman_alias() -> None:
+    ir = _body(_hcontainer(_part("iia", _chapter("1"))))
+    index = _tops.build_provision_label_index(ir)
+
+    assert find_unique_part_path(
+        ir,
+        "2a",
+        provision_index=index,
+    ) == (("hcontainer", ""), ("part", "iia"))
+
+
+def test_unique_part_path_preserves_canonical_alias_ambiguity() -> None:
+    ir = _body(_part("IIa"), _part("2a"))
+    index = _tops.build_provision_label_index(ir)
+
+    assert find_unique_part_path(ir, "2a", provision_index=index) is None
 
 
 def test_scoped_section_path_uses_index_for_part_scoped_lookup() -> None:

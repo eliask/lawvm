@@ -183,6 +183,9 @@ def test_apply_us_op_boundary_holds_on_subsection_text_replace():
     # nothing outside it changed → no observation.
     assert res.boundary is not None
     assert res.boundary.within_boundary
+    # US consumes the canonical seam proof; it does not re-run a second audit.
+    assert res.boundary is res.applied.invariant_account.mutation_boundary_proof
+    assert res.applied.invariant_account.mutation_boundary_status == "proved"
     assert res.observations == ()
     # The observed edit really is inside the declared span.
     assert res.boundary.declared_span is not None
