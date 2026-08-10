@@ -335,6 +335,41 @@ class UncoveredRecoveryRun:
             self.record_skip("ambiguous_duplicate_label_no_chapter", label, amend_chapter_label)
             return
 
+        # A flat amendment body can leave the candidate's enclosing scope
+        # unresolved even though the typed target resolver proves one live
+        # section path.  The pre-resolution guard cannot see that path, so
+        # repeat the same-wave relabel ownership check at the resolved waist.
+        # The canonical RENUMBER destination remains the sole authority for
+        # that section; uncovered recovery must emit the named skip receipt
+        # rather than synthesize a competing REPLACE snapshot.
+        if resolved.existing_path is not None:
+            resolved_part = _part_label_from_path(resolved.existing_path)
+            resolved_chapter = next(
+                (value for kind, value in resolved.existing_path if kind == "chapter"),
+                None,
+            )
+            resolved_section = next(
+                (value for kind, value in reversed(resolved.existing_path) if kind == "section"),
+                label,
+            )
+            if self.recovery_guards.is_relabel_destination(
+                part=resolved_part,
+                chapter=resolved_chapter,
+                section=resolved_section,
+            ):
+                self.recovery_guards.mark_covered(
+                    part=resolved_part,
+                    chapter=resolved_chapter,
+                    section=resolved_section,
+                )
+                self.record_skip(
+                    "same_wave_relabel_destination_owned",
+                    resolved_section,
+                    resolved_chapter,
+                    resolved_part,
+                )
+                return
+
         payload_lookup = self.section_payload_lookup(candidate)
         sec_ir = payload_lookup.payload_ir
         if sec_ir is None:

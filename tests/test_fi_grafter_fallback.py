@@ -5236,6 +5236,103 @@ def test_retarget_stale_body_scope_skips_whole_section_insert_when_body_matches_
     assert got is None
 
 
+def test_retarget_stale_body_scope_uses_unique_live_chapter_when_label_is_duplicate() -> None:
+    """A stale part wrapper may rehome only an exact unique chapter/section pair."""
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="6",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.CHAPTER,
+                            label="16",
+                            children=(IRNode(kind=IRNodeKind.SECTION, label="1"),),
+                        ),
+                    ),
+                ),
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="7",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="1"),),
+                ),
+            ),
+        )
+    )
+    muutos_tree = etree.fromstring(
+        """
+        <body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <part>
+            <num>III osa</num>
+            <chapter>
+              <num>16 luku</num>
+              <section><num>1 §</num><content><p>payload</p></content></section>
+            </chapter>
+          </part>
+        </body>
+        """
+    )
+    confidence = ScopeConfidence(
+        tag="chapter_scope_stripped_unique_section",
+        source=ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE,
+        confidence=ScopeResolutionConfidence.REWRITTEN,
+        resolved_chapter="16",
+    )
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="1",
+        target_chapter="16",
+        target_part="3",
+        scope_confidence=confidence,
+        lo=LegalOperation(
+            op_id="replace_16_1",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(
+                path=(
+                    ("part", "3"),
+                    ("chapter", "16"),
+                    ("section", "1"),
+                )
+            ),
+            scope_confidence=confidence,
+            provenance_tags=("body_part_retargeted_from:3",),
+        ),
+    )
+
+    got = _retarget_stale_body_scope_for_section_op(
+        op=op,
+        muutos_tree=muutos_tree,
+        master=master,
+    )
+
+    assert got == ("6", "16")
+
+    scope_result = resolve_compile_group_scope_recovery(
+        CompileGroupScopeRecoveryRequest(
+            master=master,
+            target_unit_kind="section",
+            target_norm="1",
+            target_chapter="16",
+            target_part="6",
+            group_ops=[op],
+            inserted_chapter_labels=set(),
+            source_model=AmendmentSourceModel.from_tree(muutos_tree),
+            strict_profile=None,
+        )
+    )
+    assert scope_result.output.surface_target_part == "3"
+    assert any(
+        finding.kind == "LOWER.CARRY_FORWARD_LIVE_SECTION_RETARGET"
+        and finding.detail.get("rule_id")
+        == "LOWER.RETARGETED_BODY_PAYLOAD_SURFACE_SCOPE"
+        for finding in scope_result.findings()
+    )
+
+
 def test_compile_group_keeps_explicit_chunk_insert_under_matching_body_chapter() -> None:
     master = ReplayState(
         ir=IRNode(

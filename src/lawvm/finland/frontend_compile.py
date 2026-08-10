@@ -4205,12 +4205,30 @@ def _retarget_stale_body_scope_for_section_op(
         # evidence of a pending move, not license to rewrite the target back to
         # the old host.
         return None
-    if section_label in master.duplicate_section_labels:
+    if section_label in master.duplicate_section_labels and master.find_section_path(
+        section_label,
+        op.target_cols.target_chapter,
+        None,
+    ) is None:
+        # A globally duplicated label is still admissible when the typed
+        # chapter-scoped resolver proves exactly one direct live match.  Keep
+        # the broad duplicate guard for genuinely ambiguous chapter pairs.
         return None
 
     body_scope = _body_scope_for_section_label(
         muutos_tree=muutos_tree,
         section_label=section_label,
+        # A stale part wrapper is the narrowed recovery lane that needs the
+        # chapter-qualified source lookup (for example a section body still
+        # wrapped under its former part).  When the part facet is absent, keep
+        # the incumbent unique-body inference: the explicit chapter may itself
+        # be stale and the source wrapper is the witness that identifies the
+        # live relocation.
+        target_chapter=(
+            op.target_cols.target_chapter
+            if op.target_cols.target_part is not None
+            else None
+        ),
         source_model=source_model,
     )
     if body_scope is None:
@@ -4242,6 +4260,43 @@ def _retarget_stale_body_scope_for_section_op(
         # section elsewhere in the old live tree is not license to hijack the
         # insert into that existing chapter.
         return None
+
+    # A whole-section REPLACE/REPEAL can carry a stale part wrapper even when
+    # the chapter/section pair has one unique live home under another part.
+    # Resolve that exact pair through the typed scoped resolver (which refuses
+    # duplicate matches) before consulting the body-part fallback below. This
+    # is a bounded rehoming of the already-named target, not a broad label
+    # search, and it preserves the source body scope as witness metadata.
+    if (
+        op.op_type in {OpType.REPLACE, OpType.REPEAL}
+        and not (
+            scope_witness is not None
+            and scope_witness.source is ScopeResolutionSource.EXPLICIT_CHUNK
+        )
+        and "chapter_scope_from_explicit_chunk" not in op.scope_provenance_tags
+        and op.target_cols.target_paragraph is None
+        and not op.target_cols.target_item
+        and not op.target_cols.target_special
+    ):
+        chapter_scoped_live_path = master.find_section_path(
+            section_label,
+            op.target_cols.target_chapter,
+            None,
+        )
+        if chapter_scoped_live_path is not None:
+            live_part = next(
+                (label for kind, label in chapter_scoped_live_path if kind == "part"),
+                None,
+            )
+            live_chapter = next(
+                (label for kind, label in chapter_scoped_live_path if kind == "chapter"),
+                None,
+            )
+            if live_chapter and (
+                live_chapter != op.target_cols.target_chapter
+                or live_part != op.target_cols.target_part
+            ):
+                return live_part, live_chapter
 
     live_path = master.find_section_path(section_label, body_chapter, body_part)
     if live_path is None:
