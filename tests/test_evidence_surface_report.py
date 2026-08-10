@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, cast
 
 import pytest
@@ -72,3 +73,31 @@ def test_report_normalizes_written_path_whitespace() -> None:
     report = _report(written_paths=(" report.json ", "", "  "))
 
     assert report.written_paths == ("report.json",)
+
+
+def test_report_rejects_nonstring_keys_at_mapping_boundaries() -> None:
+    report = _report()
+    fields_and_rules = (
+        ("summary", r"evidence_surface_report\.summary_mapping"),
+        ("filters", r"evidence_surface_report\.filters_mapping"),
+        (
+            "filtered_summary",
+            r"evidence_surface_report\.filtered_summary_mapping",
+        ),
+        ("evidence_jsonl", r"evidence_surface_report\.evidence_jsonl_mapping"),
+        ("detail", r"evidence_surface_report\.detail_mapping"),
+    )
+
+    for field_name, rule_id in fields_and_rules:
+        with pytest.raises(TypeError, match=rule_id):
+            replace(report, **{field_name: cast(Any, {1: "malformed witness"})})
+
+    with pytest.raises(TypeError, match=r"evidence_surface_report\.row_mapping"):
+        replace(report, rows=cast(Any, ({1: "malformed witness"},)))
+
+
+def test_report_rejects_explicit_null_mapping_fields() -> None:
+    report = _report()
+
+    with pytest.raises(TypeError, match=r"evidence_surface_report\.detail_mapping"):
+        replace(report, detail=cast(Any, None))
