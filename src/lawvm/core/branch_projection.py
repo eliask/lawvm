@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
@@ -15,6 +16,7 @@ if TYPE_CHECKING:
 
 BRANCH_IMPACT_ROW_DETAIL_RULE_ID = "branch_projection.row_detail_mapping"
 BRANCH_IMPACT_PROJECTION_DETAIL_RULE_ID = "branch_projection.projection_detail_mapping"
+BRANCH_IMPACT_ROW_ID_RULE_ID = "branch_projection.row_identity"
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,6 +88,17 @@ class BranchImpactProjection:
         rows = tuple(self.rows)
         if not all(isinstance(row, BranchImpactRow) for row in rows):
             raise ValueError("BranchImpactProjection.rows must contain BranchImpactRow records")
+        seen_row_ids: set[str] = set()
+        duplicate_row_ids: list[str] = []
+        for row in rows:
+            if row.row_id in seen_row_ids and row.row_id not in duplicate_row_ids:
+                duplicate_row_ids.append(row.row_id)
+            seen_row_ids.add(row.row_id)
+        if duplicate_row_ids:
+            raise ValueError(
+                "BranchImpactProjection.rows must have unique row_id values: "
+                f"{', '.join(duplicate_row_ids)}; rule_id={BRANCH_IMPACT_ROW_ID_RULE_ID}"
+            )
         mismatched_rows = tuple(
             row.row_id
             for row in rows
@@ -127,7 +140,7 @@ def branch_impact_projection_from_edges(
 
     rows = tuple(
         BranchImpactRow(
-            row_id=_branch_impact_row_id(edge, index),
+            row_id=_branch_impact_row_id(edge),
             branch_id=edge.branch_id,
             edge_kind=edge.edge_kind,
             scenario_id=edge.scenario_id,
@@ -230,8 +243,34 @@ def _selected_branch_edges(
     )
 
 
-def _branch_impact_row_id(edge: BranchGraphEdge, index: int) -> str:
-    suffix = edge.operation_id or edge.source_unit_id or str(index + 1)
+def _branch_impact_row_id(edge: BranchGraphEdge) -> str:
+    """Return a stable row key without using collection position as identity.
+
+    Operation and source-unit identifiers are the preferred intrinsic
+    discriminators.  An edge without either still needs a deterministic key;
+    hash its complete stable carrier instead of assigning an ordinal.  Exact
+    duplicate id-less edges therefore produce the same key and are rejected by
+    :class:`BranchImpactProjection`, rather than being silently separated by
+    their input order.
+    """
+
+    suffix = edge.operation_id or edge.source_unit_id
+    if not suffix:
+        stable_fields = (
+            edge.branch_id,
+            edge.edge_kind,
+            edge.scenario_id,
+            edge.source_artifact_id,
+            edge.source_statute_id,
+            edge.source_unit_id,
+            edge.target_statute_id,
+            edge.target_address,
+            edge.operation_id,
+            edge.authority_layer,
+            edge.legal_status,
+        )
+        canonical = "\x1f".join(stable_fields).encode("utf-8")
+        suffix = f"edge-{hashlib.sha256(canonical).hexdigest()[:20]}"
     if edge.scenario_id:
         return f"{edge.branch_id}:{edge.scenario_id}:{edge.edge_kind}:{suffix}"
     return f"{edge.branch_id}:{edge.edge_kind}:{suffix}"
