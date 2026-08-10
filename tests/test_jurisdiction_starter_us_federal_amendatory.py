@@ -2957,6 +2957,34 @@ def test_compound_candidate_accounting_survives_json_and_title_projection():
     assert title_json["findings"] == []
 
 
+def test_candidate_operation_json_preserves_source_anchor() -> None:
+    """The candidate operation waist carries the verified source byte proof."""
+    from lawvm.core.ir import LegalOperation
+    from lawvm.core.provenance import OperationSource, SourceAnchor
+
+    source_anchor = SourceAnchor(
+        source_artifact_id="PL 116-900",
+        byte_offset=42,
+        byte_len=7,
+        quote_hash="sha256:" + ("a" * 64),
+    )
+    operation = LegalOperation(
+        op_id="i1",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(
+            path=(("title", "11"), ("section", "101")),
+        ),
+        source=OperationSource(
+            statute_id="PL 116-900",
+            source_anchor=source_anchor,
+        ),
+    )
+
+    projected = us_amendatory._operation_jsonable(operation)
+    assert projected["source_anchor"] == source_anchor.as_jsonable()
+
+
 def test_title_candidate_json_preserves_unlowered_findings() -> None:
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'

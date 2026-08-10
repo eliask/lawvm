@@ -13164,6 +13164,7 @@ def _lower_plaw_amendatory_body(
 def _operation_jsonable(op: LegalOperation | None) -> dict[str, Any] | None:
     if op is None:
         return None
+    source = op.source
     patch: dict[str, Any] | None = None
     if op.text_patch is not None:
         patch = {
@@ -13187,7 +13188,11 @@ def _operation_jsonable(op: LegalOperation | None) -> dict[str, Any] | None:
         "text_patch": patch,
         "payload_text": op.payload.text if op.payload is not None else "",
         "provenance_tags": list(op.provenance_tags),
-        "statute_id": op.source.statute_id if op.source else "",
-        "enacted": op.source.enacted if op.source else "",
-        "effective": op.source.effective if op.source else "",
+        "statute_id": source.statute_id if source else "",
+        "enacted": source.enacted if source else "",
+        "effective": source.effective if source else "",
+        # SourceAnchor is the byte-level proof that the candidate came from
+        # this source artifact and span.  Keep it at the JSON waist instead of
+        # reducing provenance to a statute/date label.
+        "source_anchor": source.source_anchor.as_jsonable() if source and source.source_anchor else None,
     }
