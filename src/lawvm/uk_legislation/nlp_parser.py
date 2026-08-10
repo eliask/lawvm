@@ -527,6 +527,17 @@ UK_MIXED_BODY_HEADING_ALL_OCCURRENCES_SUBSTITUTION_RULE_ID = (
 UK_MIXED_BODY_HEADING_SUBSTITUTION_RULE_ID = (
     "uk_effect_mixed_body_heading_substitution_split_text_patch"
 )
+UK_MIXED_BODY_HEADING_INSERT_SPLIT_RULE_ID = (
+    "uk_effect_mixed_body_heading_insert_split_text_patch"
+)
+_MIXED_BODY_HEADING_INSERT_RE = re.compile(
+    r"\bin\s+(?:the\s+)?heading\s+and\s+in\s+"
+    r"(?:subsection|sub-?paragraph|paragraph)\s+\([0-9A-Za-z]+\)\s*,?\s+"
+    r"after\s+[“\"'‘](?P<original>[^”\"'’]{1,500})[”\"'’]\s+"
+    r"(?:there\s+(?:is|are|shall\s+be)\s+)?insert\s+"
+    r"[“\"'‘](?P<inserted>[^”\"'’]{1,500})[”\"'’]",
+    flags=re.I,
+)
 
 # Hot multi-occurrence substitution pattern. Lifted to module scope and
 # bounded after a stack snapshot showed a single tight-bench worker spending
@@ -3053,6 +3064,32 @@ def _parse_trailing_inserts(text: str, subs: list[FragmentSubstitutionDict]) -> 
             }
         )
 
+    # A single instruction may explicitly apply the same quoted insertion to
+    # a provision heading and to its numbered child (for example, ``in the
+    # heading and in subsection (1), after “250” insert “, 252A”``).  Preserve
+    # one typed fragment carrying the split witness; the lowering seam emits
+    # the body and heading operations separately.  The generic anchor parser
+    # below is skipped only for this bounded overlap, so it cannot duplicate
+    # the fragment or collapse the two proven scopes into one body write.
+    mixed_body_heading_insert = _MIXED_BODY_HEADING_INSERT_RE.search(text)
+    if mixed_body_heading_insert is not None:
+        original = mixed_body_heading_insert.group("original").strip()
+        inserted = mixed_body_heading_insert.group("inserted")
+        if original and inserted.strip():
+            joiner = (
+                ""
+                if original.endswith((" ", "\t", "\n", "\r"))
+                or inserted.startswith((" ", ",", ".", ";", ":", ")"))
+                else " "
+            )
+            subs.append(
+                {
+                    "original": original,
+                    "replacement": f"{original}{joiner}{inserted}",
+                    "rule_id": UK_MIXED_BODY_HEADING_INSERT_SPLIT_RULE_ID,
+                }
+            )
+
     # Pattern 1b: Insertion after a quoted fragment.
     # Treat this as a text replacement on the matched fragment so replay can
     # materialize the inserted words without inventing structural descendants.
@@ -3123,6 +3160,12 @@ def _parse_trailing_inserts(text: str, subs: list[FragmentSubstitutionDict]) -> 
         re.I,
     )
     for m in matches_after_insert:
+        if (
+            mixed_body_heading_insert is not None
+            and m.start() < mixed_body_heading_insert.end()
+            and m.end() > mixed_body_heading_insert.start()
+        ):
+            continue
         if re.search(r"in the definition of [“\"'‘].*?[”\"'’],?\s*$", text[: m.start()], re.I):
             continue
         original = m.group(1)
@@ -4115,7 +4158,14 @@ def _parse_trailing_inserts(text: str, subs: list[FragmentSubstitutionDict]) -> 
         text,
         re.I,
     )
+    mixed_body_heading_insert = _MIXED_BODY_HEADING_INSERT_RE.search(text)
     for m in matches_after_insert:
+        if (
+            mixed_body_heading_insert is not None
+            and m.start() < mixed_body_heading_insert.end()
+            and m.end() > mixed_body_heading_insert.start()
+        ):
+            continue
         if re.search(r"in the definition of [“\"'‘].*?[”\"'’],?\s*$", text[: m.start()], re.I):
             continue
         original = m.group(1)

@@ -594,6 +594,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A mixed body+heading all-occurrences substitution rewrites every occurrence in body and heading.",
     "uk_effect_mixed_body_heading_substitution_split_text_patch":
         "A mixed body+heading substitution is split into separate body and heading text patches.",
+    "uk_effect_mixed_body_heading_insert_split_text_patch":
+        "A mixed body+heading insertion is split into separate body and heading text patches.",
     "uk_effect_mixed_structural_text_rewrite_text_half_repeal":
         "A mixed structural+text instruction lowers its text half to a repeal alongside the structural op.",
 

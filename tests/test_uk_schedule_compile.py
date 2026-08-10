@@ -63424,6 +63424,281 @@ def test_compile_crossheading_before_that_paragraph_rejects_without_crossheading
     )
 
 
+def test_compile_target_local_heading_anchor_insert_stays_on_subparagraph_text() -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P3 xmlns="{_LEG_NS}">
+          <Pnumber>c</Pnumber>
+          <Text>c in sub-paragraph (4) after “In the heading” insert “of Part 3”;</Text>
+        </P3>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_target_local_heading_anchor_insert",
+        effect_type="words inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2020-12-31",
+        affected_uri="/id/ukpga/2020/17/schedule/22/paragraph/95/4",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2020",
+        affected_number="17",
+        affected_provisions="Sch. 22 para. 95(4)",
+        affecting_uri="/id/uksi/2020/1520/regulation/5/13/c",
+        affecting_class="UnitedKingdomStatutoryInstrument",
+        affecting_year="2020",
+        affecting_number="1520",
+        affecting_provisions="reg. 5(13)(c)",
+        affecting_title="Test instrument",
+        in_force_dates=[{"date": "2020-12-31", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        lowering_rejections_out=lowering_records,
+        allow_payload_identity_synthesis=False,
+    )
+
+    assert len(ops) == 1
+    assert ops[0].action is StructuralAction.TEXT_PATCH
+    assert ops[0].target == LegalAddress(
+        path=(
+            ("schedule", "22"),
+            ("paragraph", "95"),
+            ("subparagraph", "4"),
+        ),
+        root="supplements",
+    )
+    assert ops[0].target.special is None
+    assert ops[0].text_patch == _replace_patch(
+        "In the heading",
+        "In the heading of Part 3",
+    )
+    assert not [row for row in lowering_records if row.get("blocking")]
+
+
+@pytest.mark.skipif(
+    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    reason="UK farchive is not available",
+)
+def test_real_2020_17_target_local_heading_anchor_inserts_replay_instructions() -> None:
+    """The amendment rows patch the schedule instructions, not a heading facet."""
+    from farchive import Farchive
+    from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
+    from lawvm.uk_legislation.enacted_base_loader import load_enacted_base
+    from lawvm.uk_legislation.source_context import evict_source_root_caches
+
+    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    effect_ids = (
+        "key-b62fbcff11fe55282dafd96cc5540ab8",
+        "key-d014638ce1a9a9c6d33e40e8e2692c2e",
+    )
+    enacted_url = "https://www.legislation.gov.uk/ukpga/2020/17/enacted/data.xml"
+    with Farchive(str(db_path), readonly=True) as archive:
+        effects = {
+            effect.effect_id: effect
+            for effect in load_effects_for_statute_from_archive("ukpga/2020/17", archive)
+        }
+        enacted_bytes = archive.get(enacted_url)
+        assert enacted_bytes is not None
+        base = load_enacted_base(
+            "ukpga/2020/17",
+            enacted_bytes,
+            archive,
+            source_path=enacted_url,
+        ).base_ir
+        adjudications: list[CompileAdjudication] = []
+        executor = UKReplayExecutor(base, adjudications_out=adjudications)
+        expected = {
+            "key-b62fbcff11fe55282dafd96cc5540ab8": (
+                ("schedule", "22"), ("paragraph", "95"), ("subparagraph", "4")
+            ),
+            "key-d014638ce1a9a9c6d33e40e8e2692c2e": (
+                ("schedule", "22"), ("paragraph", "96"), ("subparagraph", "4")
+            ),
+        }
+        for effect_id in effect_ids:
+            effect = effects[effect_id]
+            selection = select_source_for_effect(
+                effect=effect,
+                archive=archive,
+                applicability_mode="effective_date_plus_feed_applied",
+                extraction_cache={},
+                enacted_extraction_cache={},
+                effect_diagnostics_out=[],
+            )
+            try:
+                lowering_records: list[dict[str, object]] = []
+                ops = compile_effect_to_ir_ops(
+                    effect,
+                    selection.extracted_el,
+                    source_root=selection.source_context.root,
+                    lowering_rejections_out=lowering_records,
+                    allow_payload_identity_synthesis=False,
+                )
+                assert not [row for row in lowering_records if row.get("blocking")]
+                assert len(ops) == 1
+                assert ops[0].target.path == expected[effect_id]
+                assert ops[0].target.root == "supplements"
+                assert ops[0].target.special is None
+                executor.apply_op(ops[0])
+            finally:
+                evict_source_root_caches(selection.source_context.root)
+
+        # The executor owns the current statute, not the immutable enacted base.
+        stack = [*executor.statute.supplements]
+        updated: dict[str, str] = {}
+        while stack:
+            node = stack.pop()
+            node_id = str(node.attrs.get("id") or "")
+            if node_id in {"schedule-22-paragraph-95-4", "schedule-22-paragraph-96-4"}:
+                updated[node_id] = node.text or ""
+            stack.extend(reversed(node.children))
+        assert updated["schedule-22-paragraph-95-4"].startswith(
+            "In the heading of Part 3,"
+        )
+        assert updated["schedule-22-paragraph-96-4"].startswith(
+            "In the heading of Part 4,"
+        )
+
+
+def test_compile_mixed_heading_and_subsection_insert_splits_heading_facet() -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P2 xmlns="{_LEG_NS}">
+          <Pnumber>17</Pnumber>
+          <Text>17 In section 260 (place and conditions of detention), in the heading
+          and in subsection (1), after “250” insert “ , 252A ” .</Text>
+        </P2>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_mixed_heading_and_subsection_insert",
+        effect_type="word inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2021-01-28",
+        affected_uri="/id/ukpga/2020/17/section/260/subsection/1",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2020",
+        affected_number="17",
+        affected_provisions="s. 260(1)",
+        affecting_uri="/id/ukpga/2021/11",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2021",
+        affecting_number="11",
+        affecting_provisions="Sch. 13 para. 26(17)",
+        affecting_title="Test Act",
+        in_force_dates=[{"date": "2021-01-28", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert len(ops) == 2
+    assert [op.target for op in ops] == [
+        LegalAddress(path=(("section", "260"), ("subsection", "1"))),
+        LegalAddress(path=(("section", "260"),), special=FacetKind.HEADING),
+    ]
+    assert all(op.action is StructuralAction.TEXT_PATCH for op in ops)
+    assert [op.text_patch for op in ops] == [
+        _replace_patch("250", "250 , 252A "),
+        _replace_patch("250", "250 , 252A "),
+    ]
+    assert any(
+        record["rule_id"] == "uk_effect_mixed_body_heading_insert_split_text_patch"
+        and record["reason_code"] == "mixed_body_heading_insert_heading_facet_split"
+        and record["blocking"] is False
+        for record in lowering_records
+    )
+    assert not any(record["blocking"] is True for record in lowering_records)
+
+
+@pytest.mark.skipif(
+    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    reason="UK farchive is not available",
+)
+def test_real_2020_17_mixed_heading_and_subsection_insert_replays_both_scopes() -> None:
+    """The source row updates both the section heading and subsection text."""
+    from farchive import Farchive
+    from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
+    from lawvm.uk_legislation.enacted_base_loader import load_enacted_base
+    from lawvm.uk_legislation.source_context import evict_source_root_caches
+
+    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    effect_id = "key-99dad46a1c9937b13640cb0b50026990"
+    enacted_url = "https://www.legislation.gov.uk/ukpga/2020/17/enacted/data.xml"
+    with Farchive(str(db_path), readonly=True) as archive:
+        effects = {
+            effect.effect_id: effect
+            for effect in load_effects_for_statute_from_archive("ukpga/2020/17", archive)
+        }
+        enacted_bytes = archive.get(enacted_url)
+        assert enacted_bytes is not None
+        base = load_enacted_base(
+            "ukpga/2020/17",
+            enacted_bytes,
+            archive,
+            source_path=enacted_url,
+        ).base_ir
+        adjudications: list[CompileAdjudication] = []
+        executor = UKReplayExecutor(base, adjudications_out=adjudications)
+        effect = effects[effect_id]
+        selection = select_source_for_effect(
+            effect=effect,
+            archive=archive,
+            applicability_mode="effective_date_plus_feed_applied",
+            extraction_cache={},
+            enacted_extraction_cache={},
+            effect_diagnostics_out=[],
+        )
+        try:
+            lowering_records: list[dict[str, object]] = []
+            ops = compile_effect_to_ir_ops(
+                effect,
+                selection.extracted_el,
+                source_root=selection.source_context.root,
+                lowering_rejections_out=lowering_records,
+                allow_payload_identity_synthesis=False,
+            )
+            assert len(ops) == 2
+            assert [op.target.path for op in ops] == [
+                (("section", "260"), ("subsection", "1")),
+                (("section", "260"),),
+            ]
+            assert ops[1].target.special is FacetKind.HEADING
+            assert not [row for row in lowering_records if row.get("blocking")]
+            for op in ops:
+                executor.apply_op(op)
+        finally:
+            evict_source_root_caches(selection.source_context.root)
+
+        section = None
+        stack = [*executor.statute.body.children]
+        while stack:
+            node = stack.pop()
+            if str(node.attrs.get("id") or "") == "section-260":
+                section = node
+                break
+            stack.extend(reversed(node.children))
+        assert section is not None
+        heading = next(child for child in section.children if child.kind is IRNodeKind.HEADING)
+        subsection = next(
+            child
+            for child in section.children
+            if str(child.attrs.get("id") or "") == "section-260-1"
+        )
+        assert "252A" in (heading.text or "")
+        assert "252A" in (subsection.text or "")
+
+
 def test_compile_crossheading_child_row_uses_parent_tail_substitution() -> None:
     source_root = ET.fromstring(
         f"""

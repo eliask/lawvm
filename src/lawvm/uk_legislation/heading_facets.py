@@ -75,6 +75,20 @@ _CROSSHEADING_INLINE_INSERT_CONTEXT_RE = re.compile(
     r"\b(?:in\s+(?:the\s+)?(?:italic\s+)?(?:cross[-\s]?heading|heading))\b",
     flags=re.I,
 )
+# A mixed instruction can name the target provision's heading and a numbered
+# child in one sentence (``in the heading and in subsection (1), after ...
+# insert ...``).  The heading phrase is a target-local quoted anchor, not a
+# cross-heading facet.  Keep this bounded and module-scoped: it is only a
+# routing prefilter; ``parse_fragment_substitution`` owns the typed fragment.
+_TARGET_LOCAL_MIXED_HEADING_INSERT_RE = re.compile(
+    r"^(?:[0-9A-Za-z]+[.)]?\s+){0,2}"
+    r".{0,600}?\bin\s+(?:the\s+)?heading\s+and\s+in\s+"
+    r"(?:subsection|sub-?paragraph|paragraph)\s+\([0-9A-Za-z]+\)\s*,?\s+"
+    r"after\s+[“\"'‘][^”\"'’]{1,500}[”\"'’]\s+"
+    r"(?:there\s+(?:is|are|shall\s+be)\s+)?insert\s+"
+    r"[“\"'‘][^”\"'’]{1,500}[”\"'’]",
+    flags=re.I | re.S,
+)
 UK_CROSSHEADING_INLINE_INSERT_TEXT_PATCH_RULE = (
     "uk_effect_crossheading_inline_insert_text_patch"
 )
@@ -296,6 +310,15 @@ def _crossheading_inline_insert_fragment(
     typed source prefilter and does not resolve a target or authorize replay.
     """
     normalized = " ".join((extracted_text or "").split()).strip()
+    # An amendment row can itself be the text of a subparagraph and say
+    # ``in sub-paragraph (4) after “In the heading” insert ...``.  Here
+    # ``In the heading`` is the quoted anchor inside the *target provision*;
+    # it is not a cross-heading facet.  Let the ordinary typed substitution
+    # parser own that target-local patch instead of promoting the host node to
+    # a heading carrier.  This is a routing prefilter only: the generic parser
+    # still supplies the operation, selector, and provenance.
+    if _is_target_local_heading_anchor_insert(normalized):
+        return None
     if not normalized or _CROSSHEADING_INLINE_INSERT_CONTEXT_RE.search(normalized) is None:
         return None
     fragment = _heading_facet_insert_fragment(normalized)
@@ -312,6 +335,39 @@ def _crossheading_inline_insert_fragment(
         "rule_id": UK_CROSSHEADING_INLINE_INSERT_TEXT_PATCH_RULE,
         "source_rule_id": source_rule_id,
     }
+
+
+def _is_target_local_heading_anchor_insert(text: str) -> bool:
+    """Recognize a quoted heading phrase inside a subparagraph's own text.
+
+    This only distinguishes the source shape from a cross-heading facet.  The
+    typed ``parse_fragment_substitution`` result remains the authority for the
+    actual text patch and must contain the quoted anchor plus insertion.
+    """
+    normalized = " ".join((text or "").split()).strip()
+    target_local_prefix = re.match(
+        r"^(?:[0-9A-Za-z]+[.)]?\s+){0,2}in\s+"
+        r"(?:sub-?paragraph|subsection|paragraph|section)\s+"
+        r"\([0-9A-Za-z]+\)\s+after\s+"
+        r"[“\"'‘]in\s+the\s+heading[”\"'’]\s+insert\b",
+        normalized,
+        flags=re.I,
+    )
+    target_local_mixed = _TARGET_LOCAL_MIXED_HEADING_INSERT_RE.match(normalized)
+    if target_local_prefix is None and target_local_mixed is None:
+        return False
+    fragments = parse_fragment_substitution(normalized)
+    if target_local_mixed is not None:
+        return any(
+            str(fragment.get("original") or "").strip()
+            and str(fragment.get("replacement") or "").strip()
+            for fragment in fragments
+        )
+    return any(
+        str(fragment.get("original") or "").strip().casefold() == "in the heading"
+        and str(fragment.get("replacement") or "").strip()
+        for fragment in fragments
+    )
 
 
 def _crossheading_structural_insert_fragment(
