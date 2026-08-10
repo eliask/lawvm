@@ -27,7 +27,7 @@ waist (`FRONTEND_MATURITY_BY_WAIST.md`).
 
 ## 2. Review checkpoint and operating constraints
 
-- Review base: active `lawvm.uk` checkpoint `220980c91` (the recovered
+- Review base: active `lawvm.uk` checkpoint `443ce2109` (the recovered
   `live/57e` snapshot work, warm-index closure, invariant-root guard,
   insertion-anchor root closure, bounded cross-heading lowering wave,
   definition-child overlap, mixed heading/body insertion, schedule-item
@@ -208,6 +208,7 @@ reproduction assigns one of these states:
 | UK-TOT-070 | high | closed | source → legal-state / explicit table-target carrier precedence | Direct tabular payloads were marked `source_names_table=True` unconditionally, so an explicit affected target such as `s. 98 Table` could be reclassified as source-named table evidence and lose the typed-target carrier lane. The direct-payload observation now applies only when no explicit `Table` marker owns the carrier; marker targets retain `source_names_table=False` and the unique-descendant typed-target recovery. | Closed by the synthetic direct-payload/explicit-target regression, the real Finance Act 2014 table-entry witness, body-table positives/negatives, full UK shard (5,516 passed, 16 skipped), targeted Ruff/Ty, and commit `558e446e5`. |
 | UK-TOT-071 | high | closed | source → legal-state / definition-child at-end insertion | The real Sentencing Act 2026 row `at the end of paragraph (a), insert “or”` is extracted beneath a parent naming the definition of “relevant failure”, so the parent context omits the child label. Generic `TEXT_FROM__TO_END` lowering therefore reached replay with two descendant paragraph-`a` candidates and produced ambiguous/not-found residuals. A bounded source-context rule now binds the explicit child label only when the typed terminal target is the same paragraph, emits a typed definition-child selector, and refines replay to the containing section; unnamed-definition and non-paragraph shapes remain withheld. | Closed by synthetic named-definition positive/unnamed-definition negative, archive-backed `key-c63f65eb68978f42ae6c5918bf07dfce` compile → replay witness (child `a` changes, child `b` remains unchanged), focused catalog/replay set (67 passed), full UK shard (5,519 passed, 16 skipped), source-first `ukpga/2020/17` bench (718 ops, 3,055 lowering observations, one existing table appropriate-place blocker, 3,251 adjudications, 98.4% replay EID, effect-accounting and guard-liveness PASS), targeted Ruff/Ty, and commit `027b2b88c`. |
 | UK-TOT-072 | high | closed | source → legal-state / schedule paragraph carrier | The real Police, Crime, Sentencing and Courts Act 2022 row `after paragraph (b) insert ..., and c ...` is extracted with affected metadata naming the new child `Sch. 16 para. 14(2)(c) and word`. The prior sibling connector lowerer treated that metadata as the containing parent and appended another `item:c`, so the anchor and insertion targeted absent descendants and replay emitted `uk_replay_schedule_paragraph_carrier_gap`. A typed `inserted_child` mode now admits the metadata terminal child only when its label and kind agree with the source-owned sibling; it derives the anchor from the containing parent, keeps the payload target at the named child, and retains ordinary containing-parent rows as `target_mode=parent`. | Closed by the synthetic inserted-child positive and ordinary-parent mode guard, archive-backed `key-5ead9a32dee7089766be650c59edd7df` compile → replay witness (items `b` and `c` land under Schedule 16 paragraph 14(2)), full schedule compiler (1,459 passed), replay-adjudications shard (403 passed), serial full UK shard (5,521 passed, 16 skipped), source-first `ukpga/2020/17` bench (722 ops, 2,718 effect rows, 3,055 lowering observations, 3,256 adjudications, no schedule-carrier/target-ambiguous/target-not-found rows; effect-accounting and guard-liveness PASS), targeted Ruff/Ty, and commit `220980c91`. The separate `uk_empty_schedule_shape_gap` residual remains classified as a source-shape frontier. |
+| UK-TOT-073 | high | closed | source → legal-state / each-provision parent text insertion | Two real Schedule 22(83) child rows (`s. 234(2)(b)` and `s. 399(c)(v)`) carried only their target citations, while a broad ancestor carried an unrelated substitution. The lowerer now admits the nearest source parent only when it explicitly says `In each of the following provisions, after “X” insert “Y”`, combines that typed quoted-anchor fragment with the child target, and blocks broader ancestor recovery when a nearer amendment instruction is present. | Closed by the synthetic parent positive and nearest-instruction guard, archive-backed `key-32268d60248dcf3a7bb1842ae7819032` / `key-5e3bc0c05b44b39ef4a56dbe0fe30211` compile → replay witnesses, UK catalog gate, full schedule compiler (1,463 passed), replay-adjudications shard (403 passed), serial full UK shard (5,525 passed, 16 skipped), source-first `ukpga/2020/17` bench (722 ops, 2,718 effect rows, 3,055 lowering observations, 3,254 adjudications, 98.4% replay EID, no text-match-missing rows for the two effects; effect-accounting and guard-liveness PASS), targeted Ruff/Ty, and commit `443ce2109`. The separate `uk_empty_schedule_shape_gap` appropriate-place table residual remains a source-shape frontier. |
 
 ## 7. Completed cohesive checkpoints
 
@@ -293,27 +294,26 @@ reproduction assigns one of these states:
 | `558e446e5` | Closes two source-carrier replay gaps: schedule paragraph `following … substitute` rows lower to typed item replacements with parent-tail recovery, and direct table payloads no longer override an explicit `Table` target's typed carrier. | Synthetic positive/negative and archive-backed Schedule 20 plus Finance table witnesses; schedule compiler 1,454 passed; replay-adjudications 403 passed; UK catalog 9 passed; full UK shard 5,516 passed, 16 skipped; source-first bench 718 ops, 2,718 effect rows, 3,053 lowering observations with one existing appropriate-place blocker, 3,249 adjudications, 98.4% replay EID, effect-accounting and guard-liveness PASS; targeted Ruff/Ty clean. |
 | `027b2b88c` | Scopes a source-parent definition-child at-end insertion to the named definition term and explicit child label, replacing the ambiguous generic end-of-text selector with a typed definition-child selector and a section-level replay carrier. | Synthetic named-definition positive/unnamed-definition negative, archive-backed Sentencing Act 2026 `key-c63f65eb68978f42ae6c5918bf07dfce` compile → replay witness, focused catalog/replay set: 67 passed; full UK shard: 5,519 passed, 16 skipped; source-first `ukpga/2020/17` bench: 718 ops, 3,055 lowering observations, one existing appropriate-place table blocker, 3,251 adjudications, 98.4% replay EID, effect-accounting and guard-liveness PASS; targeted Ruff/Ty clean. |
 | `220980c91` | Honors schedule connector rows whose affected metadata names the inserted child: a typed `inserted_child` carrier derives the preceding anchor from the containing parent while retaining the named child payload target; ordinary parent rows remain explicitly `target_mode=parent`. | Synthetic inserted-child and ordinary-parent mode witnesses; archive-backed `ukpga/2020/17` `key-5ead9a32dee7089766be650c59edd7df` compile → replay; full schedule compiler: 1,459 passed; replay-adjudications: 403 passed; serial full UK shard: 5,521 passed, 16 skipped; source-first bench: 722 ops, 2,718 effect rows, 3,055 lowering observations, 3,256 adjudications, no schedule-carrier/ambiguous/not-found target rows, effect-accounting and guard-liveness PASS; targeted Ruff/Ty clean. |
+| `443ce2109` | Inherits the exact quoted anchor/replacement from the nearest `In each of the following provisions, after X insert Y` parent for target-only Schedule 22 child rows, while refusing an unrelated broader ancestor and retaining the source-parent witness. | Synthetic parent positive and nearest-instruction guard; archive-backed `ukpga/2020/17` `key-32268d60248dcf3a7bb1842ae7819032` and `key-5e3bc0c05b44b39ef4a56dbe0fe30211` compile → replay; full schedule compiler: 1,463 passed; replay-adjudications: 403 passed; serial full UK shard: 5,525 passed, 16 skipped; source-first bench: 722 ops, 2,718 effect rows, 3,055 lowering observations, 3,254 adjudications, 98.4% replay EID, effect-accounting and guard-liveness PASS; targeted Ruff/Ty clean. |
 
 
 ## 8. Verification and comparison register
 
-Current checkpoint evidence (`220980c91`): the focused schedule connector,
-definition-child at-end, prior Schedule 20, and explicit-table-carrier
-source-carrier tests, full schedule compiler, replay-adjudication shard, and
-UK catalog gate are green (the full schedule compiler is 1,459 passed; the
-replay-adjudication shard is 403 passed; the serial full UK shard is 5,521
-passed and 16 skipped). The source-first `ukpga/2020/17` bench is status OK
-with 722 operations, 2,718 effect rows, 3,055 lowering
-observations/rejections, one existing blocking appropriate-place table
-residual, 3,256 replay adjudications, 98.4% commenced replay EID, peak RSS
-607 MB, effect-accounting PASS, and guard-liveness PASS. The real
-`key-5ead9a32dee7089766be650c59edd7df` operation now replays its Schedule 16
-paragraph 14(2) `b` anchor and `c` inserted item without schedule-carrier,
-ambiguous-target, or not-found residuals. The prior real
-`key-c63f65eb68978f42ae6c5918bf07dfce` operation remains covered by its typed
-definition-child replay observation; the distinct `uk_empty_schedule_shape_gap`
-source-shape residual remains visible rather than being folded into this
-closure.
+Current checkpoint evidence (`443ce2109`): the focused Schedule 22 parent,
+schedule connector, definition-child at-end, prior Schedule 20, and
+explicit-table-carrier source-carrier tests, full schedule compiler,
+replay-adjudication shard, and UK catalog gate are green (the full schedule
+compiler is 1,463 passed; the replay-adjudication shard is 403 passed; the
+serial full UK shard is 5,525 passed and 16 skipped). The source-first
+`ukpga/2020/17` bench is status OK with 722 operations, 2,718 effect rows,
+3,055 lowering observations/rejections, one existing blocking appropriate-place
+table residual, 3,254 replay adjudications, 98.4% commenced replay EID, peak
+RSS 607 MB, effect-accounting PASS, and guard-liveness PASS. The two Schedule
+22(83) child effects now carry the named nearest-parent rule and replay their
+`weapon` → `weapon or corrosive substance` patches without text-match-missing
+rows; the distinct `uk_empty_schedule_shape_gap` source-shape residual remains
+visible rather than being folded into this closure.
+
 Targeted Ruff/Ty are clean. The affected CI gate reaches the repository-wide
 Ty step and remains red on the known 31 optional PDF/image dependency and
 unrelated test/fake-archive diagnostics; no diagnostic names the changed UK
