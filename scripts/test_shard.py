@@ -1515,6 +1515,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_export_transition_graph.py",
         "test_export_fi_viewer_corpus.py",
         "test_statute_family.py",
+        "test_export_regime_history.py",
+        "test_regime_history.py",
         "test_graph_export.py",
         "test_markdown_git_export.py",
         "test_export_markdown_git_safe_path.py",
@@ -1875,6 +1877,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "viewer/statute-timeline.js": ("api",),
     "viewer/statute-timeline.i18n.js": ("api",),
     "viewer/statute-timeline.css": ("api",),
+    "viewer/statute-timeline.html": ("api",),
     "viewer/README.md": ("api",),
     "viewer/test/viewer_smoke.py": ("api",),
 }
@@ -2157,6 +2160,7 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/corpus_sweep.py",
         "src/lawvm/tools/export_fi_viewer_corpus.py",
         "src/lawvm/tools/export_statute_family.py",
+        "src/lawvm/tools/export_regime_history.py",
         "src/lawvm/tools/rebuild_indexes.py",
     ),
     ("uk", "tools_cli_debug"): (

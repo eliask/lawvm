@@ -722,7 +722,7 @@ class UpcomingEffectsResult:
 @dataclass(frozen=True, slots=True)
 class ExportArtifact:
     export_id: str
-    kind: str  # transition_graph
+    kind: str  # transition_graph | statute_family_graph | regime_graph
     work_id: str
     title: str
     schema: str
@@ -735,6 +735,102 @@ class ExportArtifact:
 @dataclass(frozen=True, slots=True)
 class ExportsResult:
     artifacts: tuple[ExportArtifact, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RegimeWorkSummary:
+    work_id: str
+    title: str
+    jurisdiction: str
+    language: str
+    artifact: str
+    effective_from: str | None
+    effective_until: str | None
+    # Physical segment identity is exposed separately from work identity so a
+    # family SQLite descriptor can be normalized without guessing table keys.
+    segment_id: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class RegimeBoundarySummary:
+    transition_id: str
+    predecessor_work_ids: tuple[str, ...]
+    successor_work_ids: tuple[str, ...]
+    effective_from: str
+    disposition: str
+    witness_ids: tuple[str, ...]
+    rule_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class RegimeSummary:
+    regime_id: str
+    title: str
+    jurisdiction: str
+    language: str
+    schema: str
+    export_id: str
+    works: tuple[RegimeWorkSummary, ...]
+    boundaries: tuple[RegimeBoundarySummary, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RegimesResult:
+    regimes: tuple[RegimeSummary, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RegimeEffectSummary:
+    regime_id: str
+    transition_id: str
+    effect_id: str
+    effect: str
+    valid_from: str
+    effective_until: str | None
+    disposition: str
+    rule_id: str
+    witness_ids: tuple[str, ...]
+    source_work_ids: tuple[str, ...]
+    target_work_ids: tuple[str, ...]
+    scope: str
+
+
+@dataclass(frozen=True, slots=True)
+class RegimeEffectsResult:
+    regime_id: str
+    effects: tuple[RegimeEffectSummary, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RegimeCorrespondenceSummary:
+    regime_id: str
+    boundary_id: str
+    predecessor_address: str | None
+    successor_address: str | None
+    status: str
+    raw_status: str
+    score: float | None
+    text_similarity: float | None
+    token_overlap: float | None
+    rule_id: str
+    candidate_addresses: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RegimeCorrespondenceResult:
+    regime_id: str
+    boundary_id: str | None
+    rows: tuple[RegimeCorrespondenceSummary, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RegimeAtDateResult:
+    regime_id: str
+    as_of: str
+    primary_work_ids: tuple[str, ...]
+    legacy_relevant_work_ids: tuple[str, ...]
+    active_effect_ids: tuple[str, ...]
+    residuals: tuple[str, ...]
 
 
 # ---------------------------------------------------------------------------

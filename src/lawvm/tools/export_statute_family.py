@@ -1258,62 +1258,31 @@ def _write_family_projection(
 
     axis_rows: list[tuple[Any, ...]] = []
     axis_ordinal = 0
-    # Do not publish two selectable points for the same certified state.  A
-    # transition-graph's first checkpoint often materializes its original
-    # baseline verbatim.  In that case the dated checkpoint is the first
-    # segment's sole axis point; for a successor, the witnessed boundary origin
-    # is the sole point.  The namespaced checkpoint row remains available for
-    # audit even when it is omitted from this navigation projection.
+    # Every work owns an explicit origin.  The first work's original baseline
+    # is intentionally undated: a checkpoint date is a verification snapshot,
+    # not evidence that the source enactment took effect on that date.  Keep a
+    # same-day baseline checkpoint as a second conceptual point when it exists;
+    # the viewer presents the origin as all-added and the checkpoint as the
+    # independently certified dated state.
     first = ordered[0]
     first_baseline = by_id[first.work_id]
     first_baseline_hash = reproducible_tree_hash(
         [(node.address, node.content_hash) for node in first_baseline.initial_state]
     )
-    first_checkpoint = (
-        _checkpoint_for_date(first_baseline.artifact, first_baseline.change_dates[0])
-        if first_baseline.change_dates
-        else None
-    )
-    first_checkpoint_is_baseline = first_checkpoint == (
-        first_baseline_hash,
-        len(first_baseline.initial_state),
-    )
-    if first_checkpoint_is_baseline and first_baseline.change_dates:
-        # The original baseline is still a distinct semantic point even when
-        # the first certified checkpoint happens to materialize the same tree.
-        # Keep it as an origin/all-added point so the viewer never turns the
-        # first act into an apparently empty timeline.  The checkpoint date is
-        # carried only as a verification witness; it is not a mutation.
-        first_date = first_baseline.change_dates[0]
-        axis_rows.append(
-            _timeline_point_row(
-                axis_ordinal,
-                segment_ids[first.work_id],
-                point_kind="origin",
-                axis_date=first_date,
-                local_checkpoint_date=first_date,
-                verification_kind="baseline_hash+segment_checkpoint",
-                tree_hash=first_baseline_hash,
-                active_node_count=len(first_baseline.initial_state),
-                boundary_id=None,
-            )
+    axis_rows.append(
+        _timeline_point_row(
+            axis_ordinal,
+            segment_ids[first.work_id],
+            point_kind="origin",
+            axis_date=None,
+            local_checkpoint_date=None,
+            verification_kind="baseline_hash",
+            tree_hash=first_baseline_hash,
+            active_node_count=len(first_baseline.initial_state),
+            boundary_id=None,
         )
-        axis_ordinal += 1
-    elif not first_checkpoint_is_baseline:
-        axis_rows.append(
-            _timeline_point_row(
-                axis_ordinal,
-                segment_ids[first.work_id],
-                point_kind="origin",
-                axis_date=None,
-                local_checkpoint_date=None,
-                verification_kind="baseline_hash",
-                tree_hash=first_baseline_hash,
-                active_node_count=len(first_baseline.initial_state),
-                boundary_id=None,
-            )
-        )
-        axis_ordinal += 1
+    )
+    axis_ordinal += 1
     for segment in ordered:
         baseline = by_id[segment.work_id]
         incoming_edge = incoming.get(segment.work_id)
@@ -1347,21 +1316,6 @@ def _write_family_projection(
             if upper is not None and date_value >= upper:
                 continue
             checkpoint = _checkpoint_for_date(baseline.artifact, date_value)
-            if (
-                checkpoint == (baseline_hash, len(baseline.initial_state))
-                and (
-                    (
-                        incoming_edge is not None
-                        and date_value == lower
-                    )
-                    or (
-                        segment.work_id == first.work_id
-                        and first_checkpoint_is_baseline
-                        and date_value == first_baseline.change_dates[0]
-                    )
-                )
-            ):
-                continue
             axis_rows.append(
                 _timeline_point_row(
                     axis_ordinal,

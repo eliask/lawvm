@@ -27,7 +27,7 @@ import sqlite3
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from lawvm.tools.export_transition_graph import (
     SCHEMA_VERSION as TRANSITION_GRAPH_SCHEMA_VERSION,
@@ -39,6 +39,14 @@ from lawvm.tools.transition_graph_profile import TransitionGraphExportProfile
 _SAFE_FILE_PART_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _DEFAULT_SV_CENSUS = Path("data/finland/bench_corpus_sv.csv")
 _MANIFEST_SCHEMA = "lawvm.viewer-manifest.v2"
+_LANGUAGE_ALIASES = {
+    "fi": "fi",
+    "fi-fi": "fi",
+    "fin": "fi",
+    "sv": "sv",
+    "fi-se": "sv",
+    "swe": "sv",
+}
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -60,6 +68,11 @@ class ViewerCorpusExportResult:
     skipped_count: int
     reused_count: int
     failures: tuple[ViewerExportFailure, ...]
+    # Family artifacts are composed separately from requested work/language
+    # jobs, but their disposition is still returned so callers need not reopen
+    # the manifest just to discover a rejected family container.
+    family_entry_count: int = 0
+    family_failures: tuple[ViewerExportFailure, ...] = ()
 
 
 def _canonical_work_id(raw: str) -> str:
@@ -280,6 +293,84 @@ def _entry_from_existing_db(
     }
 
 
+def _entry_from_family_db(db_path: Path, *, manifest_path: Path) -> dict[str, object]:
+    """Build a manifest entry for one validated namespaced family artifact.
+
+    Family DBs are projection containers: their segment rows remain separate
+    work identities, while the viewer opens the bytes once and switches the
+    active namespace in memory.  The manifest therefore carries explicit
+    ``segment_id``/``work_id`` pairs instead of asking the browser to infer
+    table names from a title or date.
+    """
+
+    try:
+        with sqlite3.connect(db_path) as conn:
+            meta_rows = conn.execute("SELECT key, value FROM meta").fetchall()
+            segments = conn.execute(
+                "SELECT segment_id, work_id, title, change_dates FROM family_segments "
+                "ORDER BY ordinal, segment_id"
+            ).fetchall()
+    except (OSError, sqlite3.Error) as exc:
+        raise ValueError(f"{db_path} is not a readable family SQLite artifact") from exc
+    values: dict[str, object] = {}
+    for key, raw_value in meta_rows:
+        if not isinstance(key, str) or not isinstance(raw_value, str):
+            raise ValueError(f"{db_path} family meta contains a non-text key/value")
+        try:
+            values[key] = json.loads(raw_value)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{db_path} meta.{key} is not valid JSON") from exc
+    if values.get("schema_version") != "statute-family-graph.v1":
+        raise ValueError(f"{db_path} meta.schema_version is not statute-family-graph.v1")
+    family_id = values.get("family_id")
+    title = values.get("title")
+    jurisdiction = values.get("jurisdiction")
+    language = values.get("lang")
+    if not all(isinstance(value, str) and value.strip() for value in (family_id, title, jurisdiction, language)):
+        raise ValueError(f"{db_path} family identity metadata is incomplete")
+    if not segments:
+        raise ValueError(f"{db_path} family_segments is empty")
+    segment_entries: list[dict[str, object]] = []
+    seen_ids: set[str] = set()
+    seen_work_ids: set[str] = set()
+    for segment_id, work_id, segment_title, raw_dates in segments:
+        if not isinstance(segment_id, str) or not segment_id.strip():
+            raise ValueError(f"{db_path} has an empty segment_id")
+        if not isinstance(work_id, str) or not work_id.strip():
+            raise ValueError(f"{db_path} has an empty family work_id")
+        if segment_id in seen_ids or work_id in seen_work_ids:
+            raise ValueError(f"{db_path} has duplicate family segment identity")
+        seen_ids.add(segment_id)
+        seen_work_ids.add(work_id)
+        try:
+            dates = json.loads(raw_dates) if isinstance(raw_dates, str) else raw_dates
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{db_path} change_dates is not valid JSON") from exc
+        if not isinstance(dates, list) or not all(isinstance(date, str) for date in dates):
+            raise ValueError(f"{db_path} segment {segment_id} change_dates is invalid")
+        segment_entries.append({
+            "segment_id": segment_id,
+            "work_id": work_id,
+            "title": str(segment_title or work_id),
+            "change_count": len(dates),
+        })
+    return {
+        "schema": "statute-family-graph.v1",
+        "statute_id": str(family_id),
+        "family_artifact_key": str(family_id),
+        "family_db": Path(os.path.relpath(db_path, start=manifest_path.parent)).as_posix(),
+        "title": str(title),
+        "jurisdiction": str(jurisdiction),
+        "lang": str(language),
+        "segments": segment_entries,
+        "default_segment_id": segment_entries[0]["segment_id"],
+        "aliases": cast(list[object], values["family_aliases"])
+        if isinstance(values.get("family_aliases"), list) else [],
+        "artifact_size_bytes": db_path.stat().st_size,
+        "artifact_sha256": _sha256(db_path),
+    }
+
+
 def export_fi_viewer_corpus(
     *,
     out_dir: str | Path,
@@ -292,12 +383,53 @@ def export_fi_viewer_corpus(
     dry_run: bool = False,
     skip_existing: bool = False,
     fail_on_error: bool = False,
+    family_dbs: Sequence[str | Path] = (),
 ) -> ViewerCorpusExportResult:
-    selected_languages = tuple(dict.fromkeys(str(value).strip().lower() for value in languages))
+    selected_languages = tuple(dict.fromkeys(
+        _LANGUAGE_ALIASES.get(str(value).strip().lower(), str(value).strip().lower())
+        for value in languages
+    ))
     if not selected_languages or any(value not in {"fi", "sv"} for value in selected_languages):
         raise ValueError("languages must contain only fi and sv")
     if scope not in {"all", "sv-bench"}:
         raise ValueError("scope must be all or sv-bench")
+    target_dir = Path(out_dir)
+    manifest_file = Path(manifest_path)
+
+    # Validate/composite family containers before enumerating per-work jobs.
+    # A family entry is the canonical manifest owner for each of its segments;
+    # exporting those same works again as standalone selector entries would
+    # make the viewer reject duplicate canonical IDs and would silently defeat
+    # the one-DB alias model.  Invalid family paths remain explicit failures
+    # and do not suppress the ordinary work jobs.
+    family_paths = tuple(Path(path) for path in family_dbs)
+    if not family_paths:
+        family_paths = tuple(
+            sorted(path for path in target_dir.glob("*.db") if "family" in path.name.lower())
+        )
+    family_entries: list[dict[str, object]] = []
+    family_failures: list[ViewerExportFailure] = []
+    family_work_keys: set[tuple[str, str]] = set()
+    for family_path in family_paths:
+        try:
+            family_entry = _entry_from_family_db(family_path, manifest_path=manifest_file)
+            language = str(family_entry["lang"])
+            for segment in cast(list[dict[str, object]], family_entry["segments"]):
+                work_id = segment.get("work_id")
+                if not isinstance(work_id, str) or not work_id.strip():
+                    raise ValueError(f"{family_path} contains a segment without work_id")
+                key = (work_id, language)
+                if key in family_work_keys:
+                    raise ValueError(
+                        f"{family_path} duplicates family segment {work_id!r} for language {language!r}"
+                    )
+                family_work_keys.add(key)
+            family_entries.append(family_entry)
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            family_failures.append(ViewerExportFailure(
+                family_path.name, str(family_path), type(exc).__name__, str(exc)
+            ))
+
     work_ids_by_language = _work_ids_by_language(
         languages=selected_languages,
         scope=scope,
@@ -313,9 +445,8 @@ def export_fi_viewer_corpus(
         (work_id, language)
         for language in selected_languages
         for work_id in work_ids_by_language.get(language, ())
+        if (work_id, language) not in family_work_keys
     )
-    target_dir = Path(out_dir)
-    manifest_file = Path(manifest_path)
     entries: list[dict[str, object]] = []
     failures: list[ViewerExportFailure] = []
     reused_count = 0
@@ -378,9 +509,12 @@ def export_fi_viewer_corpus(
             skipped_count=0,
             reused_count=0,
             failures=(),
+            family_entry_count=len(family_entries),
+            family_failures=tuple(family_failures),
         )
 
     entries.sort(key=lambda entry: (str(entry["statute_id"]), str(entry["lang"])))
+    family_entries.sort(key=lambda entry: str(entry["statute_id"]))
     failures.sort(key=lambda row: (row.work_id, row.language))
     payload: dict[str, object] = {
         "schema": _MANIFEST_SCHEMA,
@@ -391,11 +525,14 @@ def export_fi_viewer_corpus(
         "requested_count": len(jobs),
         "exported_count": len(entries) - reused_count,
         "newly_exported_count": len(entries) - reused_count,
-        "manifest_entry_count": len(entries),
+        "manifest_entry_count": len(entries) + len(family_entries),
         "skipped_count": reused_count,
         "reused_count": reused_count,
         "failure_count": len(failures),
-        "statutes": entries,
+        "statutes": [*entries, *family_entries],
+        "families": [],
+        "family_entry_count": len(family_entries),
+        "family_failures": [dataclasses.asdict(row) for row in family_failures],
         # Failed jobs are not dropped from the accounting surface.  A caller
         # can rerun only these work/language pairs from this manifest.
         "failures": [dataclasses.asdict(row) for row in failures],
@@ -410,10 +547,13 @@ def export_fi_viewer_corpus(
         skipped_count=reused_count,
         reused_count=reused_count,
         failures=tuple(failures),
+        family_entry_count=len(family_entries),
+        family_failures=tuple(family_failures),
     )
-    if fail_on_error and failures:
+    if fail_on_error and (failures or family_failures):
         raise RuntimeError(
-            f"{len(failures)} viewer export jobs failed; see {manifest_file} failures[]"
+            f"{len(failures) + len(family_failures)} viewer export jobs/artifacts failed; "
+            f"see {manifest_file} failures[]/family_failures[]"
         )
     return result
 
@@ -421,7 +561,10 @@ def export_fi_viewer_corpus(
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--out-dir", default="viewer/data", metavar="PATH")
     parser.add_argument("--manifest", default="viewer/statute-timeline-manifest-fi-all.json", metavar="PATH")
-    parser.add_argument("--languages", default="fi,sv", metavar="LIST", help="comma-separated fi,sv")
+    parser.add_argument(
+        "--languages", default="fi,sv", metavar="LIST",
+        help="comma-separated fi/sv or locale aliases fi-FI,fi-SE",
+    )
     parser.add_argument("--scope", choices=("all", "sv-bench"), default="all")
     parser.add_argument("--work-list", metavar="PATH", default=None, help="newline, CSV, or JSON statute list")
     parser.add_argument("--limit", type=int, default=None)
@@ -429,6 +572,13 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--skip-existing", action="store_true")
     parser.add_argument("--fail-on-error", action="store_true")
+    parser.add_argument(
+        "--family-db", action="append", default=[], metavar="PATH",
+        help=(
+            "validated statute-family-graph.v1 SQLite artifact to include in the manifest "
+            "(repeatable; when omitted, family*.db files in --out-dir are discovered)"
+        ),
+    )
 
 
 def main(args: Any) -> None:
@@ -444,6 +594,7 @@ def main(args: Any) -> None:
         dry_run=args.dry_run,
         skip_existing=args.skip_existing,
         fail_on_error=args.fail_on_error,
+        family_dbs=tuple(args.family_db),
     )
     print(json.dumps(dataclasses.asdict(result), ensure_ascii=False, indent=2, default=str))
 

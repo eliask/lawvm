@@ -203,14 +203,19 @@ the manifest with a named diagnostic; array order never selects an owner.
 ### Statute families and replacement-act boundaries
 
 The viewer can place independently certified acts on one explicit
-**successor-family rail**. This is navigation and comparison metadata, not a
-merged replay: switching a segment opens that act's own transition database and
-keeps its checkpoint verification separate. An amber diamond on the time bar
-means “a separately enacted replacement act begins”; ordinary amendment dates remain the thin
-blue ticks. The compact family axis places every segment's declared change
-dates at their real positions on one unbroken scale; clicking a tick switches
-to that segment and date. The detailed scrubber below remains the selected
-segment's independently verified timeline.
+**regime-history view**. This is navigation and comparison metadata, not a
+merged replay: switching a lane opens that act's own transition state and keeps
+its checkpoint verification separate. Each work has its own compact lane and
+amendment ticks; a narrow amber transition band means “a separately enacted
+successor act begins.” Clicking the band first opens its witnessed transition
+dossier, and opening the successor origin is a separate action. The shared date
+axis is chronological navigation only; the detailed scrubber remains the
+selected work's independently verified timeline.
+
+The same boundary stop is used by the keyboard and Previous/Next controls: the
+first step lands on the transition dossier, and the next step (or the explicit
+button) opens the successor's origin state. This keeps a replacement event
+distinct from an ordinary amendment checkpoint.
 
 Generate the family sidecar only from reviewed successor edges:
 
@@ -308,8 +313,10 @@ origin hash. If an identical first checkpoint already provides the dated state,
 the navigation projection keeps one origin point with the checkpoint as its
 verification witness, so the original act is still shown as wholly added. A
 boundary closes the predecessor only when its explicit `effects` include a
-typed `work_repeal`/`partial_repeal`; the UI displays calendar-inclusive ranges
-(for example `2018-12-15–2021-07-19`).
+typed whole-work `work_repeal`. A `partial_repeal` remains a scoped effect and
+does not close the entire work lane. The UI displays calendar-inclusive ranges
+(for example a predecessor checkpoint on `2018-08-15` ends on `2018-12-14`
+when the witnessed whole-work repeal commences on `2018-12-15`).
 Legacy JSON sidecars and separate per-act databases remain supported.
 
 ### Export the Finnish viewer corpus
@@ -326,6 +333,7 @@ Successful exports carry their byte size and SHA-256; failed jobs remain in
 uv run lawvm export-fi-viewer-corpus \
   --out-dir viewer/data \
   --manifest viewer/statute-timeline-manifest-fi-all.json \
+  --languages fi-FI,fi-SE \
   --skip-existing
 
 # A bounded bilingual run (useful before a full corpus export).
@@ -341,6 +349,29 @@ accounting manifest. `exported_count` counts newly written artifacts;
 invalid existing files are failures, never both. The timeline picker is a
 free-text search over ids, titles, work ids, and aliases, so the resulting large
 manifest does not require a long native dropdown.
+
+Locale aliases `fi-FI` and `fi-SE` normalize to the Finnish and Swedish
+expressions (`fi` and `sv`). A reviewed `statute-family-graph.v1` artifact can
+be composed into the same manifest without duplicating its segment databases:
+
+```sh
+uv run lawvm export-fi-viewer-corpus \
+  --languages fi-FI,fi-SE \
+  --family-db viewer/data/fi-family-592-1991-859-2018.db \
+  --out-dir viewer/data \
+  --manifest viewer/statute-timeline-manifest-fi-all.json \
+  --skip-existing
+```
+
+The family entry carries the exact segment set and points the picker at one
+shared SQLite artifact. The viewer opens that artifact once, switches between
+namespaced segment states in memory, and keeps each segment's checkpoint
+verification independent. When a family DB is supplied, its segment works are
+owned by that family entry and are not duplicated as standalone manifest
+entries; the requested/export/reuse accounting therefore stays disjoint.
+With `?api=https://…`, the read-only API catalog
+supplies family entries and `/v1/regimes/{id}` supplies segment metadata before
+the artifact is downloaded.
 
 The UK sample is five heavily-amended, well-replaying acts (Road Traffic Act
 1988, Police Act 1997, Education Act 2002, New Roads and Street Works Act 1991,

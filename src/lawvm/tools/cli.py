@@ -14082,6 +14082,20 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     )
     export_family_db_p.add_argument("--out", required=True, metavar="PATH")
 
+    # --- export-regime-history ---
+    export_regime_p = sub.add_parser(
+        "export-regime-history",
+        help="export a branch/merge-capable witnessed regime-history descriptor",
+        description=(
+            "Compose independently certified transition-graph artifacts and an explicit "
+            "successor-effect dossier into lawvm.regime_transition_graph.v1. This is a "
+            "projection only; it never concatenates replay state."
+        ),
+    )
+    from lawvm.tools.export_regime_history import add_arguments as _add_regime_arguments
+
+    _add_regime_arguments(export_regime_p)
+
     # --- export-fi-viewer-corpus ---
     export_fi_viewer_p = sub.add_parser(
         "export-fi-viewer-corpus",
@@ -14795,6 +14809,7 @@ def _main_impl() -> None:
         "export-transition-graph",
         "export-statute-family",
         "export-statute-family-db",
+        "export-regime-history",
         "export-fi-viewer-corpus",
         "export-markdown-git",
         "certificate-bundle",
@@ -16496,6 +16511,18 @@ def _main_impl() -> None:
             out_path=args.out,
         )
         print(_json.dumps(dataclasses.asdict(stats), ensure_ascii=False, sort_keys=True))
+
+    elif args.command == "export-regime-history":
+        from lawvm.tools.export_regime_history import export_regime_history
+        from lawvm.tools.export_statute_family import parse_segment_spec
+
+        export_regime_history(
+            regime_id=args.regime_id,
+            title=args.title,
+            segment_specs=tuple(parse_segment_spec(value) for value in args.segment),
+            edge_path=args.edge_path,
+            out_path=args.out,
+        )
 
     elif args.command == "export-fi-viewer-corpus":
         from lawvm.tools.export_fi_viewer_corpus import main as export_fi_viewer_corpus_main

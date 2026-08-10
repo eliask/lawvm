@@ -454,6 +454,26 @@ class RemoteService:
     def exports(self) -> dict[str, Any]:
         return self._get("/v1/exports")["data"]
 
+    def regimes(self) -> dict[str, Any]:
+        return self._get("/v1/regimes")["data"]
+
+    def regime(self, regime_id: str) -> dict[str, Any]:
+        return self._get(f"/v1/regimes/{regime_id}")["data"]
+
+    def regime_effects(self, regime_id: str) -> dict[str, Any]:
+        return self._get(f"/v1/regimes/{regime_id}/effects")["data"]
+
+    def regime_correspondence(
+        self, regime_id: str, *, boundary_id: str | None = None, limit: int = 100
+    ) -> dict[str, Any]:
+        params: dict[str, str] = {"limit": str(limit)}
+        if boundary_id:
+            params["boundary_id"] = boundary_id
+        return self._get(f"/v1/regimes/{regime_id}/correspondence", params=params)["data"]
+
+    def regime_at_date(self, regime_id: str, as_of: str) -> dict[str, Any]:
+        return self._get(f"/v1/regimes/{regime_id}/at-date", params={"as_of": as_of})["data"]
+
     # -- jurisdiction-neutral multilingual document surface ------------------
 
     def document(

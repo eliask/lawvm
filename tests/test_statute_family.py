@@ -48,6 +48,25 @@ def test_successor_edge_effects_are_explicit_work_lifecycle_evidence() -> None:
         source_locator="section:200/subsection:2",
         scope="predecessor_work",
     )
+    with pytest.raises(FamilyValidationError, match="missing savings_rule"):
+        StatuteFamilyEdge(
+            "1/2000",
+            "2/2000",
+            date(2024, 1, 1),
+            "witness:1",
+            "the source repeals the predecessor",
+            "rule:1",
+            effects=(FamilyTransitionEffect.WORK_REPEAL, FamilyTransitionEffect.SAVINGS_RULE),
+            effect_evidence=(repeal,),
+        )
+    savings = FamilyTransitionEffectEvidence(
+        effect=FamilyTransitionEffect.SAVINGS_RULE,
+        witness_id="finlex:201:1",
+        witness_text="saved instruments continue",
+        rule_id="fi.test.savings",
+        source_locator="section:201/subsection:1",
+        scope="subordinate_instruments",
+    )
     edge = StatuteFamilyEdge(
         "1/2000",
         "2/2000",
@@ -56,10 +75,32 @@ def test_successor_edge_effects_are_explicit_work_lifecycle_evidence() -> None:
         "the source repeals the predecessor",
         "rule:1",
         effects=(FamilyTransitionEffect.WORK_REPEAL, FamilyTransitionEffect.SAVINGS_RULE),
-        effect_evidence=(repeal,),
+        effect_evidence=(repeal, savings),
     )
     assert edge.ends_predecessor_work
     assert FamilyTransitionEffect.WORK_REPEAL in edge.effects
+
+
+def test_partial_repeal_does_not_end_the_whole_predecessor_work() -> None:
+    partial = FamilyTransitionEffectEvidence(
+        effect=FamilyTransitionEffect.PARTIAL_REPEAL,
+        witness_id="finlex:partial",
+        witness_text="a scoped unit is repealed",
+        rule_id="fi.test.partial_repeal",
+        source_locator="section:10",
+        scope="predecessor_work:section:10",
+    )
+    edge = StatuteFamilyEdge(
+        "1/2000",
+        "2/2000",
+        date(2024, 1, 1),
+        "witness:partial",
+        "the source repeals a scoped unit",
+        "rule:partial",
+        effects=(FamilyTransitionEffect.PARTIAL_REPEAL,),
+        effect_evidence=(partial,),
+    )
+    assert not edge.ends_predecessor_work
 
 
 def test_family_requires_explicit_single_chain() -> None:
@@ -300,7 +341,15 @@ def test_export_family_reads_db_baselines_and_witnesses(tmp_path: Path) -> None:
                         "rule_id": "test.repeal",
                         "source_locator": "section:200/subsection:2",
                         "scope": "predecessor_work",
-                    }
+                    },
+                    {
+                        "effect": "reference_substitution",
+                        "witness_id": "finlex:test:reference",
+                        "witness_text": "references redirect",
+                        "rule_id": "test.reference",
+                        "source_locator": "section:200/subsection:3",
+                        "scope": "references_to_predecessor",
+                    },
                 ],
             }
         )
@@ -417,7 +466,7 @@ def test_export_family_db_is_one_namespaced_axis_with_aliasable_segments(tmp_pat
         conn.close()
 
 
-def test_export_family_axis_collapses_identical_origin_checkpoint_pairs(tmp_path: Path) -> None:
+def test_export_family_axis_retains_origin_and_identical_checkpoint_pair(tmp_path: Path) -> None:
     first = tmp_path / "first.db"
     second = tmp_path / "second.db"
     _write_db(
@@ -473,8 +522,10 @@ def test_export_family_axis_collapses_identical_origin_checkpoint_pairs(tmp_path
     finally:
         conn.close()
     assert points == [
-        ("origin", "2020-01-01", "segment:1/2000"),
+        ("origin", None, "segment:1/2000"),
+        ("checkpoint", "2020-01-01", "segment:1/2000"),
         ("origin", "2024-01-01", "segment:2/2000"),
+        ("checkpoint", "2024-01-01", "segment:2/2000"),
     ]
 
 

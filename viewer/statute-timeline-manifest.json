@@ -71,7 +71,7 @@
       "family_db": "data/fi-family-592-1991-859-2018.db",
       "default_segment_id": "segment:592/1991",
       "aliases": ["fi:säteilylaki"],
-      "change_count": 30,
+      "change_count": 32,
       "lang": "fi",
       "jurisdiction": "fi",
       "segments": [

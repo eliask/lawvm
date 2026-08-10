@@ -39,6 +39,12 @@ class FamilyTransitionEffect(StrEnum):
     REFERENCE_SUBSTITUTION = "reference_substitution"
     SAVINGS_RULE = "savings_rule"
     LEGACY_EFFECT_CONVERSION = "legacy_effect_conversion"
+    DELEGATED_INSTRUMENT_CONTINUATION = "delegated_instrument_continuation"
+    PERMIT_CONTINUATION = "permit_continuation"
+    DECISION_CONTINUATION = "decision_continuation"
+    PENDING_PROCEEDING_CONTINUATION = "pending_proceeding_continuation"
+    TEMPORARY_OVERLAP = "temporary_overlap"
+    APPLICATION_TO_OLD_FACTS = "application_to_old_facts"
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,6 +161,14 @@ class StatuteFamilyEdge:
             raise FamilyValidationError("edge effect_evidence has an invalid row")
         if any(row.effect not in self.effects for row in self.effect_evidence):
             raise FamilyValidationError("effect evidence must be declared in edge effects")
+        witnessed_effects = {row.effect for row in self.effect_evidence}
+        missing_effects = set(self.effects) - witnessed_effects
+        if missing_effects:
+            missing = ", ".join(sorted(effect.value for effect in missing_effects))
+            raise FamilyValidationError(
+                "every declared transition effect needs effect-specific evidence: "
+                f"missing {missing}"
+            )
 
     @property
     def ends_predecessor_work(self) -> bool:
@@ -163,7 +177,6 @@ class StatuteFamilyEdge:
         return bool(
             {
                 FamilyTransitionEffect.WORK_REPEAL,
-                FamilyTransitionEffect.PARTIAL_REPEAL,
             }
             & set(self.effects)
         )

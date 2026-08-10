@@ -271,9 +271,10 @@ with sync_playwright() as p:
           page.locator("#statute-select").input_value() == "592/1991")
     family_db_probe = page.evaluate(
         "(() => { window.__familyDbSmoke = db; return {points: familyGraphTimelinePoints.length}; })()")
-    check("family graph uses one normal timeline and no second rail",
+    check("family graph uses one normal timeline with explicit work lanes",
           page.locator("#timeaxis .ta-major").count() == 1
-          and page.locator("#family-rail").count() == 0)
+          and page.locator("#family-rail.regime-history").count() == 1
+          and page.locator("#family-rail .regime-lane").count() >= 2)
     check("family graph exposes all global points",
           family_db_probe["points"] > len(page.evaluate("changeDates")), str(family_db_probe))
     scrubber_row_probe = page.evaluate("""() => {
@@ -286,6 +287,16 @@ with sync_playwright() as p:
           scrubber_row_probe["height"] < 40
           and max(scrubber_row_probe["tops"]) - min(scrubber_row_probe["tops"]) < 12,
           str(scrubber_row_probe))
+    cursor_probe = page.evaluate("""() => {
+      const axis = document.querySelector('#timeaxis');
+      const cursor = document.querySelector('#ta-cursor');
+      if (!axis || !cursor) return {width: 999, inside: false};
+      const a = axis.getBoundingClientRect();
+      const c = cursor.getBoundingClientRect();
+      return {width: c.width, inside: c.top >= a.top && c.bottom <= a.bottom + 1};
+    }""")
+    check("timeline cursor stays a thin in-axis guide",
+          cursor_probe["width"] <= 4 and cursor_probe["inside"], str(cursor_probe))
     page.click(".mode-btn[data-mode='compare']")
     page.wait_for_timeout(500)
     real_comparison_rows = page.locator("#family-compare-results .family-comparison-row").count()
@@ -294,10 +305,13 @@ with sync_playwright() as p:
     check("real family comparison renders neutral predecessor/successor text",
           page.locator("#family-compare-results .family-row-texts").count() > 0
           and page.locator("#family-compare-results .family-row-diff").count() == 0)
+    check("text-correspondence candidates do not assert legal insertions/removals",
+          page.locator("#family-compare-results .family-correspondence-row ins, "
+                       "#family-compare-results .family-correspondence-row del").count() == 0)
     page.click(".mode-btn[data-mode='law']")
     page.evaluate("""() => activateFamilyGraphPoint(
       familyGraphTimelinePoints.find(p => p.statute_id === '859/2018'
-        && (p.kind === 'checkpoint' || p.kind === 'origin'))
+        && p.kind === 'checkpoint')
     )""")
     page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
     check("real successor point switches + verifies without reopening DB",
@@ -339,11 +353,16 @@ with sync_playwright() as p:
     }""")
     predecessor_validity = page.locator("#validity").inner_text()
     check("witnessed successor boundary closes predecessor validity interval",
-          "2018-08-15" in predecessor_validity and "2018-12-15" in predecessor_validity,
+          "2018-08-15" in predecessor_validity and "2018-12-14" in predecessor_validity,
           predecessor_validity)
     page.keyboard.press("ArrowRight")
     page.wait_for_timeout(700)
-    check("arrow navigation crosses the major successor boundary",
+    check("arrow navigation stops on the witnessed successor transition",
+          page.locator(".family-transition-dossier").count() == 1
+          and page.evaluate("selectedFamilyTransitionId === 'boundary:592/1991->859/2018:2018-12-15'"))
+    page.keyboard.press("ArrowRight")
+    page.wait_for_timeout(700)
+    check("a second arrow opens the successor origin",
           page.evaluate("Boolean(familyOriginPoint && familyOriginPoint.boundary_id)"))
     page.select_option("#statute-select", "301/2004")
     page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)

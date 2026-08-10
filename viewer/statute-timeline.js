@@ -229,7 +229,7 @@ let compareSel = { d1: null, d2: null };
 // Optional cross-statute family projection supplied by the manifest. A family
 // never participates in folding: every segment keeps its own database,
 // checkpoints and legal identity. Only explicitly accepted, witnessed
-// successor boundaries become "major version" markers.
+// successor boundaries become legislative-transition markers.
 let statuteFamilies = [];
 let currentFamily = null;
 // A statute-family-graph.v1 artifact keeps multiple independently certified
@@ -241,6 +241,10 @@ let familyGraphTimelinePoints = [];
 let currentArtifactKey = null;
 let familyOriginPoint = null;
 let activeFamilyPointId = null;
+// A legislative transition is a selectable dossier state, not a legal
+// version.  The next keyboard/click action explicitly opens the successor's
+// independently verified origin.
+let selectedFamilyTransitionId = null;
 const textDecoder = new TextDecoder('utf-8');
 
 // =====================================================================
@@ -973,7 +977,12 @@ document.addEventListener('keydown', (e) => {
         const next = Math.max(0, Math.min(points.length - 1, current + delta));
         if (next !== currentIndex) {
           e.preventDefault();
-          activateFamilyGraphPoint(points[next]);
+          const nextPoint = points[next];
+          activateFamilyGraphPoint(
+            nextPoint,
+            selectedFamilyTransitionId && nextPoint.boundary_id === selectedFamilyTransitionId
+              ? { skipTransition: true } : undefined,
+          );
         }
       } else {
         const nextIdx = Math.max(0, Math.min(changeDates.length - 1, curDateIdx + delta));
@@ -1828,14 +1837,17 @@ async function fetchJsonChecked(url, headers) {
 }
 
 function apiArtifactEntry(artifact, apiBase, releaseId, defaults) {
-  if (!artifact || artifact.kind !== 'transition_graph'
-      || artifact.schema !== 'transition-graph.v1'
+  const isTransition = artifact && artifact.kind === 'transition_graph'
+    && artifact.schema === 'transition-graph.v1';
+  const isFamily = artifact && artifact.kind === 'statute_family_graph'
+    && artifact.schema === 'statute-family-graph.v1';
+  if ((!isTransition && !isFamily)
       || typeof artifact.work_id !== 'string'
       || typeof artifact.download_path !== 'string') return null;
   const expectedHash = String(artifact.sha256 || '').toLowerCase();
   if (!/^[0-9a-f]{64}$/.test(expectedHash)) return null;
   const size = Number(artifact.size_bytes);
-  return {
+  const entry = {
     statute_id: artifact.work_id,
     title: artifact.title || artifact.work_id,
     db: new URL(artifact.download_path, `${apiBase}/`).href,
@@ -1848,6 +1860,13 @@ function apiArtifactEntry(artifact, apiBase, releaseId, defaults) {
     artifact_sha256: expectedHash,
     artifact_size_bytes: Number.isFinite(size) && size >= 0 ? size : null,
   };
+  if (isFamily) {
+    entry.schema = artifact.schema;
+    entry.family_db = entry.db;
+    entry.family_artifact_key = artifact.work_id;
+    entry.family_api_export = true;
+  }
+  return entry;
 }
 
 async function manifestFromApi(rawApiBase, defaults) {
@@ -1859,10 +1878,41 @@ async function manifestFromApi(rawApiBase, defaults) {
   }
   const releaseId = (body.release && body.release.release_id)
     || response.headers.get('X-LawVM-Release-Id') || null;
-  const entries = body.data.artifacts
+  const artifacts = body.data.artifacts;
+  const entries = artifacts
     .map(a => apiArtifactEntry(a, apiBase, releaseId, defaults || {}))
     .filter(Boolean);
   if (!entries.length) throw new Error(tr('apiCatalogEmpty'));
+  const familyEntries = entries.filter(entry => entry.schema === 'statute-family-graph.v1');
+  if (familyEntries.length) {
+    // The export catalog intentionally stays compact.  Fetch the typed regime
+    // summaries once to obtain the physical segment IDs needed to validate a
+    // family DB before opening it; no work identity is inferred from a title.
+    const regimeResponse = await fetchJsonChecked(apiEndpoint(apiBase, '/v1/regimes'));
+    const regimeBody = regimeResponse.body;
+    if (!regimeBody || regimeBody.schema !== 'lawvm.regimes.v1'
+        || !regimeBody.data || !Array.isArray(regimeBody.data.regimes)) {
+      throw new Error(tr('apiCatalogInvalid'));
+    }
+    const byExport = new Map(
+      regimeBody.data.regimes.map(item => [String(item.export_id || ''), item]),
+    );
+    for (const entry of familyEntries) {
+      const summary = byExport.get(String(entry.export_id || ''));
+      if (!summary || !Array.isArray(summary.works) || !summary.works.length) {
+        throw new Error(`api_family_summary_missing:${entry.export_id || entry.statute_id}`);
+      }
+      entry.title = summary.title || entry.title;
+      entry.family_artifact_key = summary.regime_id || entry.family_artifact_key;
+      entry.segments = summary.works.map(work => ({
+        segment_id: String(work.segment_id || `segment:${work.work_id}`),
+        work_id: String(work.work_id || ''),
+        title: String(work.title || ''),
+        aliases: [],
+      }));
+      entry.default_segment_id = entry.segments[0].segment_id;
+    }
+  }
   return entries;
 }
 
@@ -2223,7 +2273,7 @@ function normalizeFamilyDescriptor(raw) {
       effect_evidence: Array.isArray(item && item.effect_evidence)
         ? item.effect_evidence : [],
       ends_predecessor_work: Array.isArray(item && item.effects)
-        && item.effects.some(effect => ['work_repeal', 'partial_repeal'].includes(String(effect))),
+        && item.effects.some(effect => String(effect) === 'work_repeal'),
       comparison: comparison && Array.isArray(comparison.matches)
         ? {
           rows: comparison.matches,
@@ -2298,6 +2348,17 @@ function loadFamilyGraphDescriptor(entry) {
   if (dbSchema !== 'statute-family-graph.v1') {
     throw manifestDiagnostic('family_graph_schema_mismatch', dbSchema || 'missing');
   }
+  const familyIdRow = qStrict("SELECT value FROM meta WHERE key='family_id'", [], 'family_graph_meta_read')[0];
+  const dbFamilyId = familyIdRow
+    ? parseFamilyJson(familyIdRow.value, 'family_graph_family_id_invalid', familyIdRow.value)
+    : null;
+  const declaredFamilyId = String(entry.family_artifact_key || entry.statute_id || '').trim();
+  if (typeof dbFamilyId !== 'string' || !dbFamilyId.trim()) {
+    throw manifestDiagnostic('family_graph_family_id_missing');
+  }
+  if (declaredFamilyId && dbFamilyId !== declaredFamilyId) {
+    throw manifestDiagnostic('family_graph_family_id_mismatch', declaredFamilyId, dbFamilyId);
+  }
 
   const segmentRows = qStrict(
     'SELECT * FROM family_segments ORDER BY ordinal, segment_id', [], 'family_graph_segments_read'
@@ -2350,6 +2411,24 @@ function loadFamilyGraphDescriptor(entry) {
   }
 
   const diagnostics = [];
+  // Findings are part of the projection's total accounting.  They do not
+  // authorize replay, but dropping them here would make a collision or
+  // unresolved boundary look like a clean artifact to the viewer.
+  if (tableExists('family_findings')) {
+    for (const row of qStrict(
+      'SELECT finding_id, kind, severity, rule_id FROM family_findings ORDER BY finding_id',
+      [], 'family_graph_findings_read'
+    )) {
+      const findingId = String(row.finding_id || '').trim();
+      const kind = String(row.kind || '').trim();
+      const severity = String(row.severity || '').trim();
+      const ruleId = String(row.rule_id || '').trim();
+      if (!findingId || !kind || !severity || !ruleId) {
+        throw manifestDiagnostic('family_graph_finding_invalid', findingId || 'missing');
+      }
+      diagnostics.push(`${kind} [${severity}] (${ruleId})`);
+    }
+  }
   const boundaryRows = qStrict(
     'SELECT * FROM family_boundaries ORDER BY effective_from, boundary_id',
     [], 'family_graph_boundaries_read'
@@ -2459,7 +2538,7 @@ function loadFamilyGraphDescriptor(entry) {
       rule_id: String(row.rule_id || ''),
       effects: safeEffects,
       effect_evidence: effectEvidence,
-      ends_predecessor_work: safeEffects.some(effect => ['work_repeal', 'partial_repeal'].includes(effect)),
+      ends_predecessor_work: safeEffects.some(effect => effect === 'work_repeal'),
       comparison: {
         rows: matchesByBoundary.get(String(row.boundary_id || '')) || [],
         correspondence: correspondenceByBoundary.get(String(row.boundary_id || '')) || [],
@@ -2831,7 +2910,7 @@ function renderShell() {
   const app = document.getElementById('app');
   const dateOptions = activeFamilyGraph
     ? selectableFamilyGraphPoints().map(p => `<option value="${escAttr(p.point_id)}">`
-      + `${escHtml(`${p.date || tr('originalAct')} · ${p.statute_id}`)}</option>`).join('')
+      + `${escHtml(`${familyPointLabel(p)} · ${p.statute_id}`)}</option>`).join('')
     : changeDates.map((d, i) => `<option value="${i}">${escHtml(d)}</option>`).join('');
   app.innerHTML = `
     <div class="topbar" id="topbar">
@@ -2887,13 +2966,19 @@ function renderShell() {
     if (!points.length) return;
     const currentIndex = points.findIndex(p => p.point_id === activeFamilyPointId);
     const current = currentIndex < 0 ? (delta > 0 ? -1 : points.length) : currentIndex;
-    activateFamilyGraphPoint(points[Math.max(0, Math.min(points.length - 1, current + delta))]);
+    const nextPoint = points[Math.max(0, Math.min(points.length - 1, current + delta))];
+    activateFamilyGraphPoint(nextPoint,
+      nextPoint && nextPoint.boundary_id === selectedFamilyTransitionId
+        ? { skipTransition: true } : undefined);
   };
   document.getElementById('prev-date').addEventListener('click', () => stepDate(-1));
   document.getElementById('next-date').addEventListener('click', () => stepDate(1));
   document.getElementById('date-jump').addEventListener('change', (e) => {
     if (!activeFamilyGraph) { selectDate(parseInt(e.target.value, 10)); return; }
-    activateFamilyGraphPoint(selectableFamilyGraphPoints().find(p => p.point_id === e.target.value));
+    const point = selectableFamilyGraphPoints().find(p => p.point_id === e.target.value);
+    // The explicit point selector is already a state choice; transition-band
+    // clicks are the affordance that opens the dossier first.
+    activateFamilyGraphPoint(point, { skipTransition: true });
   });
   document.getElementById('focus-changes-toggle').addEventListener('click', toggleFocusChangesOnly);
   wireOverlayLayerBar();
@@ -2919,7 +3004,7 @@ function acceptedFamilyBoundaries(family) {
 }
 
 function familyRailHtml() {
-  if (activeFamilyGraph) return '';
+  if (activeFamilyGraph) return familyRegimeLanesHtml();
   if (!currentFamily || currentFamily.segments.length < 2) return '';
   const accepted = acceptedFamilyBoundaries(currentFamily);
   let html = `<div class="family-rail" id="family-rail">`
@@ -2958,6 +3043,54 @@ function familyRailHtml() {
   return html;
 }
 
+// The compact axis remains useful for scrubbing, but a successor graph needs
+// a visual ontology that does not make one Act look like an amendment of
+// another.  Render one lane per independently verified work and a fixed-width
+// transition band between them.  This is navigation/projection only; each
+// lane still hydrates and verifies its own namespaced state.
+function familyRegimeLanesHtml() {
+  const points = familyGraphTimelinePoints.slice().sort((a, b) => a.axis_ordinal - b.axis_ordinal);
+  if (!points.length || !currentFamily) return '';
+  const positions = familyPointAxisPercentages(points);
+  const x = point => Math.max(0, Math.min(100, Number(positions.get(point.point_id) || 0)));
+  let html = `<section class="regime-history" id="family-rail" aria-label="${escAttr(tr('familyContinuousAxis'))}">`
+    + `<header class="regime-history-head"><strong>${escHtml(tr('familyContinuousAxis'))}</strong>`
+    + `<span>${escHtml(tr('familyComparisonNote'))}</span></header><div class="regime-lanes">`;
+  for (const segment of currentFamily.segments) {
+    const segmentPoints = points.filter(point => point.segment_id === segment.segment_id);
+    if (!segmentPoints.length) continue;
+    const first = segmentPoints[0], last = segmentPoints[segmentPoints.length - 1];
+    const entry = manifestEntryForId(segment.statute_id);
+    const firstSelectable = segmentPoints.find(point => !['major', 'boundary'].includes(point.kind)) || first;
+    const current = segment.statute_id === currentStatuteId;
+    const title = segment.title || (entry && entry.title) || segment.statute_id;
+    html += `<div class="regime-lane${current ? ' current' : ''}">`
+      + `<button type="button" class="regime-lane-label" data-family-statute="${escAttr(segment.statute_id)}"`
+      + ` data-family-point="${escAttr(firstSelectable.point_id || '')}" title="${escAttr(title)}">`
+      + `<span>${escHtml(segment.statute_id)}</span><small>${escHtml(title)}</small></button>`
+      + `<div class="regime-lane-track"><span class="regime-lane-bar" style="left:${x(first)}%;right:${Math.max(0, 100 - x(last))}%"></span>`;
+    for (const point of segmentPoints) {
+      if (point.boundary_id) continue;
+      const volume = Number(point.volume && (point.volume.units || point.volume.transitions)) || 0;
+      html += `<button type="button" class="regime-lane-tick" data-family-statute="${escAttr(segment.statute_id)}"`
+        + ` data-family-point="${escAttr(point.point_id)}" style="left:${x(point)}%"`
+        + ` title="${escAttr(`${segment.statute_id} — ${familyPointLabel(point)} (${volume})`)}"></button>`;
+    }
+    html += `</div></div>`;
+  }
+  html += `</div><div class="regime-transition-bands">`;
+  for (const boundary of acceptedFamilyBoundaries(currentFamily)) {
+    const point = points.find(candidate => candidate.boundary_id === boundary.boundary_id);
+    if (!point) continue;
+    const tip = tr('familyMajorBoundaryTip', boundary.effective_from, boundary.witness_id);
+    html += `<button type="button" class="regime-transition-band" data-family-statute="${escAttr(point.statute_id)}"`
+      + ` data-family-point="${escAttr(point.point_id)}" style="left:${x(point)}%"`
+      + ` title="${escAttr(tip)}" aria-label="${escAttr(tip)}"><span></span></button>`;
+  }
+  html += `</div></section>`;
+  return html;
+}
+
 function familyTimelinePoints() {
   if (!currentFamily) return [];
   if (activeFamilyGraph && currentFamily === activeFamilyGraph) {
@@ -2979,6 +3112,24 @@ function selectableFamilyGraphPoints() {
   return activeFamilyGraph
     ? familyGraphTimelinePoints.filter(p => !['major', 'boundary'].includes(p.kind))
     : [];
+}
+
+// An undated baseline is a real, selectable state but it is not safe to
+// invent an enactment date for it. Give it an explicit relative label using
+// the first certified dated checkpoint in the same segment.
+function familyPointLabel(point) {
+  if (!point) return tr('originalAct');
+  const date = point.date || point.local_checkpoint_date;
+  if (date) return date;
+  if (!activeFamilyGraph || !point.segment_id) return tr('originalAct');
+  const firstDated = familyGraphTimelinePoints
+    .filter(candidate => candidate.segment_id === point.segment_id
+      && (candidate.date || candidate.local_checkpoint_date))
+    .sort((a, b) => a.axis_ordinal - b.axis_ordinal)[0];
+  const firstDate = firstDated && (firstDated.date || firstDated.local_checkpoint_date);
+  return firstDate
+    ? `${tr('originalAct')} · ${tr('familyOriginBefore', firstDate)}`
+    : tr('originalAct');
 }
 
 function familyPointAxisPercentages(points) {
@@ -3027,9 +3178,80 @@ function familyPointAxisPercentages(points) {
   return result;
 }
 
-async function activateFamilyGraphPoint(point) {
+function familyTransitionDossierHtml(boundary) {
+  const effects = Array.isArray(boundary.effects) ? boundary.effects : [];
+  const evidence = Array.isArray(boundary.effect_evidence) ? boundary.effect_evidence : [];
+  const rows = boundary.comparison && Array.isArray(boundary.comparison.rows)
+    ? boundary.comparison.rows : [];
+  const candidates = boundary.comparison && Array.isArray(boundary.comparison.correspondence)
+    ? boundary.comparison.correspondence : [];
+  const count = status => rows.filter(row => familyComparisonStatus(row) === status).length;
+  const account = ['mapped_equal', 'mapped_equal_text', 'mapped_different', 'same_content',
+    'same_text', 'same_address_different', 'candidate', 'ambiguous',
+    'unmapped_predecessor', 'unmapped_successor']
+    .map(status => [status, count(status)]).filter(item => item[1]);
+  let html = `<section class="family-transition-dossier" aria-labelledby="family-transition-title">`
+    + `<header><span class="family-transition-kicker">${escHtml(tr('familyTransitionKicker'))}</span>`
+    + `<h2 id="family-transition-title">${escHtml(tr('familyTransitionTitle', boundary.effective_from))}</h2>`
+    + `<p>${escHtml(boundary.predecessor_id)} <b aria-hidden="true">→</b> ${escHtml(boundary.successor_id)}</p></header>`
+    + `<p class="family-transition-note">${escHtml(tr('familyTransitionNote'))}</p>`;
+  if (boundary.witness_text) {
+    html += `<div class="family-transition-witness"><strong>${escHtml(tr('familyWitness'))}</strong>`
+      + `<p>${escHtml(boundary.witness_text)}</p>`
+      + `<small>${escHtml(boundary.rule_id || '')} · ${escHtml(boundary.witness_id || '')}</small></div>`;
+  }
+  if (effects.length) {
+    html += `<section class="family-transition-effects"><h3>${escHtml(tr('familyBoundaryEffects'))}</h3><ul>`
+      + effects.map(effect => `<li>${escHtml(tr('familyEffect_' + effect) || effect)}`
+        + `</li>`).join('') + `</ul>`;
+    if (evidence.length) {
+      html += `<details><summary>${escHtml(tr('familyTransitionEvidence', evidence.length))}</summary><ul>`
+        + evidence.map(item => `<li><strong>${escHtml(item.effect || '')}</strong> · `
+          + `${escHtml(item.witness_id || '')} · ${escHtml(item.scope || '')}</li>`).join('')
+        + `</ul></details>`;
+    }
+    html += `</section>`;
+  }
+  if (account.length || candidates.length) {
+    html += `<section class="family-transition-account"><h3>${escHtml(tr('familyBoundarySummary'))}</h3>`
+      + `<div class="family-comparison-summary">`
+      + account.map(([status, amount]) => `<span><b>${amount}</b> ${escHtml(familyRowLabel(status))}</span>`).join('')
+      + (candidates.length ? `<span><b>${candidates.length}</b> ${escHtml(tr('familyBestCorrespondence'))}</span>` : '')
+      + `</div></section>`;
+  }
+  html += `<button type="button" class="family-transition-open" id="family-transition-open">`
+    + `${escHtml(tr('familyOpenSuccessor'))}</button></section>`;
+  return html;
+}
+
+function showFamilyTransition(boundaryId, point) {
+  if (!activeFamilyGraph || !currentFamily || !boundaryId) return;
+  const boundary = currentFamily.boundaries.find(item => item.boundary_id === boundaryId);
+  if (!boundary) throw manifestDiagnostic('family_graph_transition_missing', boundaryId);
+  selectedFamilyTransitionId = boundaryId;
+  familyOriginPoint = null;
+  const view = document.getElementById('view');
+  if (!view) return;
+  view.innerHTML = familyTransitionDossierHtml(boundary);
+  const open = document.getElementById('family-transition-open');
+  if (open) open.addEventListener('click', () => activateFamilyGraphPoint(point, { skipTransition: true }));
+  const hint = document.getElementById('mode-hint');
+  if (hint) hint.textContent = tr('familyTransitionHint');
+  const selDate = document.getElementById('sel-date');
+  if (selDate) selDate.textContent = boundary.effective_from;
+  const validity = document.getElementById('validity');
+  if (validity) validity.textContent = tr('familyTransitionSelected');
+  updateAxisCursor();
+}
+
+async function activateFamilyGraphPoint(point, options) {
   if (!activeFamilyGraph || !point) return;
   const targetId = canonicalManifestStatuteId(point.statute_id) || point.statute_id;
+  if (point.boundary_id && !(options && options.skipTransition)) {
+    showFamilyTransition(point.boundary_id, point);
+    return;
+  }
+  selectedFamilyTransitionId = null;
   const permalink = {
     statute: targetId, mode: 'law', familyPoint: point.point_id,
     date: point.local_checkpoint_date || null, address: null, query: null,
@@ -3099,8 +3321,15 @@ function wireFamilyRail() {
       const pointId = btn.dataset.familyPoint;
       const point = pointId && activeFamilyGraph
         ? familyGraphTimelinePoints.find(p => p.point_id === pointId) : null;
-      if (point && ['origin', 'initial_state'].includes(point.kind)) {
-        await selectFamilyOrigin(point);
+      if (point) {
+        // A lane label is an explicit state choice.  A transition-band point
+        // is not: it must stop on the witnessed dossier before the successor
+        // origin can be opened, just like the main time axis and arrow keys.
+        const explicitState = btn.classList.contains('regime-lane-label');
+        const alreadySelectedTransition = point.boundary_id
+          && point.boundary_id === selectedFamilyTransitionId;
+        await activateFamilyGraphPoint(point, (explicitState || alreadySelectedTransition)
+          ? { skipTransition: true } : undefined);
         return;
       }
       const date = btn.dataset.familyDate;
@@ -3199,11 +3428,14 @@ function volumeGeometry(volume, maximum) {
   // surrounding scrubber controls.
   const ratio = maximum > 0
     ? Math.min(1, Math.log1p(count) / Math.log1p(maximum)) : 0;
-  // Keep bars in a reserved upper band of the scrubber.  A previous full
-  // height implementation let one burst cover labels/cursors and made the
-  // current tick look like a misplaced checkbox.
-  const height = 10 + Math.round(38 * ratio);
-  return { height, top: 58 - height };
+  // The scrubber is deliberately a fixed 2.35rem high.  Use pixel geometry,
+  // not percentage heights: percentage sizing of native button controls can
+  // resolve against the sticky topbar in some browsers and makes one tick
+  // cover the cursor/labels.  Bars rise from one shared baseline and remain
+  // inside the reserved 5–30px band.
+  const baseline = 30;
+  const height = 4 + Math.round(18 * ratio);
+  return { height, top: baseline - height };
 }
 
 function timeAxisInnerHtml() {
@@ -3218,7 +3450,7 @@ function timeAxisInnerHtml() {
     for (const point of points) {
       const isMajor = Boolean(point.boundary_id) || ['major', 'boundary'].includes(point.kind);
       const geometry = volumeGeometry(point.volume, maximum);
-      const dateLabel = point.date || tr('originalAct');
+      const dateLabel = familyPointLabel(point);
       const volumeTip = point.volume && point.volume.transitions
         ? ` — ${tr('changeVolumeTip', dateLabel, point.volume.transitions, point.volume.units, point.volume.chars)}`
         : '';
@@ -3234,7 +3466,7 @@ function timeAxisInnerHtml() {
       } else {
         html += `<button type="button" class="ta-tick family-graph-tick"`
           + ` data-family-point="${escAttr(point.point_id)}" data-volume="${escAttr(String(point.volume && point.volume.transitions || 0))}"`
-          + ` style="position:absolute;left:${frac(point)}%;top:${geometry.top}%;height:${geometry.height}%"`
+          + ` style="position:absolute;left:${frac(point)}%;top:${geometry.top}px;height:${geometry.height}px"`
           + ` title="${escAttr(`${point.statute_id} — ${dateLabel}${volumeTip}`)}"`
           + ` aria-label="${escAttr(`${point.statute_id} — ${dateLabel}${volumeTip}`)}"></button>`;
       }
@@ -3268,7 +3500,7 @@ function timeAxisInnerHtml() {
     const unitsOnDate = volume ? volume.addresses.size : 0;
     const title = tr('changeVolumeTip', date, transitionsOnDate, unitsOnDate, volume?.chars || 0);
     html += `<div class="ta-tick" data-idx="${i}" data-volume="${transitionsOnDate}"`
-      + ` style="position:absolute;left:${frac(date)}%;top:${geometry.top}%;height:${geometry.height}%" title="${escAttr(title)}"`
+      + ` style="position:absolute;left:${frac(date)}%;top:${geometry.top}px;height:${geometry.height}px" title="${escAttr(title)}"`
       + ` aria-label="${escAttr(title)}"></div>`;
   }
   // A major boundary is distinct from an amendment tick. It is drawn only
@@ -3296,9 +3528,11 @@ function updateAxisCursor() {
   if (activeFamilyGraph) {
     const points = familyGraphTimelinePoints.slice().sort((a, b) => a.axis_ordinal - b.axis_ordinal);
     const positions = familyPointAxisPercentages(points);
-    const point = points.find(candidate => candidate.point_id === activeFamilyPointId);
+    const point = selectedFamilyTransitionId
+      ? points.find(candidate => candidate.boundary_id === selectedFamilyTransitionId)
+      : points.find(candidate => candidate.point_id === activeFamilyPointId);
     cur.classList.toggle('at-family-boundary', Boolean(point && point.boundary_id));
-    if (positions.has(activeFamilyPointId)) cur.style.left = `${positions.get(activeFamilyPointId)}%`;
+    if (point && positions.has(point.point_id)) cur.style.left = `${positions.get(point.point_id)}%`;
     return;
   }
   cur.classList.remove('at-family-boundary');
@@ -3323,7 +3557,9 @@ function wireTimeAxis() {
     axis.addEventListener('click', e => {
       const tick = e.target.closest('[data-family-point]');
       if (tick) {
-        activateFamilyGraphPoint(familyGraphTimelinePoints.find(p => p.point_id === tick.dataset.familyPoint));
+        const point = familyGraphTimelinePoints.find(p => p.point_id === tick.dataset.familyPoint);
+        activateFamilyGraphPoint(point, point && point.boundary_id === selectedFamilyTransitionId
+          ? { skipTransition: true } : undefined);
         return;
       }
       const r = axis.getBoundingClientRect();
@@ -3482,6 +3718,7 @@ function previousIsoDate(value) {
 async function selectDate(idx, opts) {
   clearInternalJumpStack();
   familyOriginPoint = null;
+  selectedFamilyTransitionId = null;
   curDateIdx = idx;
   const date = changeDates[idx];
   if (activeFamilyGraph) {
@@ -3571,6 +3808,7 @@ async function selectFamilyOrigin(point) {
   }
   if (!initialStateAvailable) throw manifestDiagnostic('family_graph_origin_state_missing', point.point_id);
   clearInternalJumpStack();
+  selectedFamilyTransitionId = null;
   familyOriginPoint = point;
   activeFamilyPointId = point.point_id;
   curDateIdx = -1;
@@ -3594,7 +3832,7 @@ async function selectFamilyOrigin(point) {
       slot.innerHTML = `<span class="verify-badge verify-fail">${escHtml(tr('verifyFail'))} — ${escHtml(reason)}</span>`;
     }
   }
-  const label = point.date || tr('originalAct');
+  const label = familyPointLabel(point);
   const selDateEl = document.getElementById('sel-date');
   if (selDateEl) selDateEl.textContent = label;
   const jump = document.getElementById('date-jump');
@@ -3810,8 +4048,7 @@ function familyBoundaryEffectsHtml(boundary) {
     const key = `familyEffect_${String(effect).trim()}`;
     return tr(key) || String(effect);
   });
-  if (boundary.ends_predecessor_work && !effects.includes('work_repeal')
-      && !effects.includes('partial_repeal')) {
+  if (boundary.ends_predecessor_work && !effects.includes('work_repeal')) {
     labels.unshift(tr('familyEffect_work_repeal'));
   }
   return `<div class="family-boundary-effects">`
@@ -5964,6 +6201,14 @@ function familyComparisonStatus(row) {
       || raw === 'same_coordinate_different_content' || (raw === 'changed' && sameAddress))) {
     return 'same_address_different';
   }
+  if (['ambiguous_content', 'ambiguous_text', 'conflicting_evidence'].includes(claimed)
+      || ['ambiguous_content', 'ambiguous_text', 'conflicting_evidence'].includes(raw)) {
+    return 'ambiguous';
+  }
+  if (['same_content_candidate', 'same_text_candidate'].includes(claimed)
+      || ['same_content_candidate', 'same_text_candidate'].includes(raw)) {
+    return 'candidate';
+  }
   if (claimed === 'removed' || claimed === 'unmapped_predecessor') return 'unmapped_predecessor';
   if (claimed === 'inserted' || claimed === 'unmapped_successor') return 'unmapped_successor';
   return ['candidate', 'ambiguous'].includes(claimed) ? claimed : 'candidate';
@@ -6025,11 +6270,32 @@ function familyCorrespondenceHtml(candidates, predecessorId, successorId) {
       + `<span class="family-correspondence-score">${escHtml(scoreLabel)}</span></header>`
       + familyTextPairHtml(candidate)
       + `<details class="family-correspondence-diff"><summary>${escHtml(tr('familyBestCorrespondenceDiff'))}</summary>`
-      + `${diffBlockHtml(candidate.predecessor_text || '', candidate.successor_text || '')}</details>`
+      + `${familyNeutralDiffHtml(candidate.predecessor_text || '', candidate.successor_text || '')}</details>`
       + `<p class="family-row-evidence">${escHtml(candidate.evidence?.summary || tr('familyBestCorrespondenceCandidate'))}`
       + ` · ${escHtml(candidate.rule_id || '')}</p></article>`;
   }
   return html + `</section>`;
+}
+
+// A cross-work candidate is an observation, not an amendment operation.  It
+// may still be useful to inspect the textual overlap, but ordinary <ins>/<del>
+// markup would visually assert legal insertion/removal.  Keep this renderer
+// deliberately neutral and separate from the same-work tracked diff.
+function familyNeutralDiffHtml(preTxt, postTxt) {
+  if (!preTxt && !postTxt) return `<p class="diff-empty">${escHtml(tr('nothingToDiff'))}</p>`;
+  if (!preTxt || !postTxt) return familyTextPairHtml({
+    predecessor_text: preTxt || null, successor_text: postTxt || null,
+  });
+  const ops = computeWordOps(preTxt, postTxt);
+  if (!ops) return familyTextPairHtml({ predecessor_text: preTxt, successor_text: postTxt });
+  const render = op => {
+    const text = escHtml(op[1]);
+    if (op[0] === -1) return `<span class="family-diff-neutral family-diff-before">${text}</span>`;
+    if (op[0] === 1) return `<span class="family-diff-neutral family-diff-after">${text}</span>`;
+    return text;
+  };
+  return `<div class="family-neutral-diff" role="img" aria-label="${escAttr(tr('familyNeutralDiffAria'))}">`
+    + ops.map(render).join('') + `</div>`;
 }
 
 function familyAddressHtml(statuteId, addr) {
