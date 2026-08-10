@@ -88,7 +88,11 @@ from lawvm.core.ir import (
     TextPatchSpec,
     TextSelector,
 )
-from lawvm.core.ir_helpers import irnode_from_dict, structural_subtree_hash
+from lawvm.core.ir_helpers import (
+    irnode_from_dict,
+    materialize_ir_statute_as_of,
+    structural_subtree_hash,
+)
 from lawvm.core.mutation_boundary import (
     TreePath,
     TreePaths,
@@ -3684,50 +3688,9 @@ def compile_se_official_act_ops(
     return _lower_se_official_effects_plan(plan, source_id=source_id, adjudications_out=adjudications_out)
 
 
-def _is_node_active_on(node: IRNode, as_of: str) -> bool:
-    start = node.attrs.get("RestrictStartDate", "")
-    end = node.attrs.get("RestrictEndDate", "")
-    if start and as_of < start:
-        return False
-    if end and as_of >= end:
-        return False
-    return True
-
-
-def _materialize_irnode_as_of(node: IRNode, as_of: str) -> Optional[IRNode]:
-    if node.kind is not IRNodeKind.BODY and not _is_node_active_on(node, as_of):
-        return None
-    new_children: list[IRNode] = []
-    for child in node.children:
-        materialized_child = _materialize_irnode_as_of(child, as_of)
-        if materialized_child is not None:
-            new_children.append(materialized_child)
-    return IRNode(
-        kind=node.kind,
-        label=node.label,
-        text=node.text,
-        attrs=dict(node.attrs),
-        children=tuple(new_children),
-    )
-
-
 def materialize_se_statute_as_of(statute: IRStatute, as_of: str) -> IRStatute:
-    """Materialize a Sweden current-text IR tree at one date using node attrs."""
-    body = _materialize_irnode_as_of(statute.body, as_of) or IRNode(kind=IRNodeKind.BODY)
-    supplements = [
-        materialized
-        for supplement in statute.supplements
-        if (materialized := _materialize_irnode_as_of(supplement, as_of)) is not None
-    ]
-    metadata = dict(statute.metadata)
-    metadata["materialized_as_of"] = as_of
-    return IRStatute(
-        statute_id=statute.statute_id,
-        title=statute.title,
-        body=body,
-        supplements=supplements,
-        metadata=metadata,
-    )
+    """Materialize the Sweden current-text surface through the core waist."""
+    return materialize_ir_statute_as_of(statute, as_of)
 
 
 def _se_label_sort_key(label: str | None) -> tuple[int, str, int]:

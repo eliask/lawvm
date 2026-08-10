@@ -3491,7 +3491,9 @@ def test_apply_se_ops_conserved_returns_typed_filter_result_partition() -> None:
         assert isinstance(item, RejectedItem)
         assert item.reason
         assert item.reason_code
-        assert item.blocking is False  # SE skips are recorded, not blocking
+        # An unresolved target is a blocking replay residual; the typed
+        # adjudication and the conserved rejection must agree (§1.10).
+        assert item.blocking is True
 
     # The filter_result is a contract FilterResult[LegalOperation]
     assert isinstance(result.filter_result, FilterResult)
