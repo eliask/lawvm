@@ -15,14 +15,23 @@ import re
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.regex_safety import compile_classifier_regex
-from lawvm.finland.helpers import _norm_num_token, canonical_structural_label
+from lawvm.finland.helpers import (
+    FINLEX_SECTION_RANGE_DASHES,
+    _norm_num_token,
+    canonical_structural_label,
+)
 
 
 SWEDISH_SOURCE_REFERENCE_RULE_ID = "fi.sv.source_reference.recognizer.v1"
 
+_FINLEX_RANGE_CLASS = re.escape("".join(FINLEX_SECTION_RANGE_DASHES))
 
 _SWEDISH_SOURCE_TOKEN_RE = compile_classifier_regex(
-    r"(?P<number>\d+[a-z]?)|(?P<section>§)|(?P<range>[-–—])|"
+    # Finlex historical XML uses all of ASCII hyphen, en/em dash, and the
+    # horizontal-bar character (U+2015) for one source span (for example
+    # ``1―7 §``).  These are one lexical range marker here; expansion remains
+    # bounded and source-selector-only below.
+    rf"(?P<number>\d+[a-z]?)|(?P<section>§)|(?P<range>[{_FINLEX_RANGE_CLASS}])|"
     r"(?P<word>[^\W\d_]+)|(?P<slash>/)|(?P<punct>[.,:;()])",
     flags=re.IGNORECASE | re.UNICODE,
     classifier_id="fi.sv.source_reference.tokenizer",

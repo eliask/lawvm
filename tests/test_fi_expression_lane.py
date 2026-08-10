@@ -97,6 +97,17 @@ def test_swedish_source_reference_parser_expands_ranges_and_coordinate_lists() -
     assert parsed.references[-1].source_span == "1, 3 och 6 §"
 
 
+def test_swedish_source_reference_parser_expands_horizontal_bar_ranges() -> None:
+    """Historical Swedish source XML uses U+2015 in ``1―7 §`` spans."""
+
+    parsed = parse_swedish_source_references("ändras 1―7 § som följer:")
+
+    assert tuple(str(reference.address) for reference in parsed.references) == tuple(
+        f"section:{label}" for label in range(1, 8)
+    )
+    assert parsed.residual_text == ""
+
+
 def test_swedish_source_reference_parser_keeps_oversized_range_as_residual() -> None:
     parsed = parse_swedish_source_references("ändras 1–5001 § som följer:")
 
