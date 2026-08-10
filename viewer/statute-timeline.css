@@ -34,13 +34,17 @@ body {
 
 .wrap { max-width: 1240px; margin: 0 auto; padding: 0 1.2rem; }
 
-header {
+/* Only the document masthead is a dark header.  Nested semantic headers
+   (comparison rows, panes, family dossiers) must keep the surrounding card
+   surface; a broad ``header`` selector made their dark background inherit
+   while their labels remained dark-on-dark. */
+body > header {
   background: #1c2b3a;
   color: #fff;
   padding: 0.8rem 0 0.9rem;
 }
-header .logo { margin: 0; font-size: 1.25rem; font-weight: 700; letter-spacing: -0.01em; display: inline-block; margin-right: 0.8rem; }
-header .tagline { margin: 0; display: inline; color: #b6c4d4; font-size: 0.88rem; }
+body > header .logo { margin: 0; font-size: 1.25rem; font-weight: 700; letter-spacing: -0.01em; display: inline-block; margin-right: 0.8rem; }
+body > header .tagline { margin: 0; display: inline; color: #b6c4d4; font-size: 0.88rem; }
 
 footer {
   margin-top: 2.5rem;
@@ -447,7 +451,10 @@ select {
 .expression-compare-item { padding: 0.48rem 0.1rem 0.58rem; border-bottom: 1px solid #ecece5; scroll-margin-top: 2.4rem; cursor: default; }
 .expression-compare-item:last-child { border-bottom: 0; }
 .expression-compare-item:hover { background: #fafcfE; }
-.expression-item-head { display: flex; align-items: baseline; gap: 0.4rem; flex-wrap: wrap; margin-bottom: 0.24rem; }
+.expression-item-head {
+  display: flex; align-items: baseline; gap: 0.4rem; flex-wrap: wrap;
+  margin-bottom: 0.24rem; padding: 0; background: transparent; color: var(--fg);
+}
 .expression-item-head code { color: var(--accent); font: 700 0.67rem var(--mono); }
 .expression-item-head span { color: var(--muted); font-size: 0.68rem; }
 .expression-item-head strong { font-size: 0.74rem; font-weight: 650; }

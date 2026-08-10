@@ -161,6 +161,14 @@ with sync_playwright() as p:
     page.goto(BASE)
     page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
     check("verify badge OK", True)
+    fallback_digest = page.evaluate(
+        """async () => sha256ArrayBuffer(
+          new TextEncoder().encode('abc').buffer, { forceFallback: true }
+        )"""
+    )
+    check("SHA-256 verification works without Web Crypto",
+          fallback_digest == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+          str(fallback_digest))
     source_toggle = page.locator("#expression-control")
     check("source-expression selector is separate from interface language",
           source_toggle.is_visible()
