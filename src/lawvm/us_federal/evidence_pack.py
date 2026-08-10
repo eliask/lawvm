@@ -30,8 +30,9 @@ The exported rows are :class:`lawvm.core.evidence_contracts.CorpusOperationEvide
 (per-section agreements and materialized residuals) and
 :class:`lawvm.core.evidence_contracts.CorpusFindingEvidenceRow` (the boundary
 ``missing_source`` gap, the ``sunset_reversion`` temporal reclassification, ordinary
-lowering findings, and typed refusals — rows that have no single materialized op
-text). Every finding's ``rule_id`` is an existing cataloged ``us_…`` witness rule;
+lowering findings, same-moment adjudications, and typed refusals — rows that have no
+single materialized op text). Every finding's ``rule_id`` is an existing cataloged
+``us_…`` witness rule;
 this module introduces no new rule ids.
 """
 
@@ -52,6 +53,8 @@ from lawvm.core.evidence_contracts import (
     evidence_rule_ids,
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.replay_adjudication import CompileAdjudication
+from lawvm.us_federal.amendatory import USAmendatoryFinding
 from lawvm.us_federal.dry_run import (
     DISPOSITION_MISSING_SOURCE,
     US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID,
@@ -59,7 +62,6 @@ from lawvm.us_federal.dry_run import (
     USDryRunRefusal,
     USDryRunSectionRow,
 )
-from lawvm.us_federal.amendatory import USAmendatoryFinding
 from lawvm.us_federal.sunset import (
     DISPOSITION_SUNSET_REVERSION,
     US_SUNSET_REVERSION_RULE_ID,
@@ -267,6 +269,57 @@ def _lowering_finding(
     )
 
 
+def _same_moment_finding(
+    report: USDryRunReport, finding: CompileAdjudication
+) -> CorpusFindingEvidenceRow:
+    """Project a blocking same-moment ambiguity into a finding row.
+
+    The cross-act detector leaves ``op_id`` empty because the ambiguity spans a
+    competing set. Build the row identity from its typed witnesses (effective date,
+    target, affecting acts, and conflicting operation ids), never from a report/list
+    ordinal.
+    """
+    window = _window_dict(report)
+    record = finding.detail
+    nested = record.get("detail") if isinstance(record, Mapping) else None
+    detail = nested if isinstance(nested, Mapping) else record
+    effective_date = str(detail.get("effective_date", ""))
+    affected_target = str(detail.get("affected_target", ""))
+    affecting_acts = tuple(
+        sorted(str(act) for act in detail.get("conflicting_affecting_acts", ()))
+    )
+    conflicting_ops = detail.get("conflicting_ops", ())
+    op_ids = tuple(
+        sorted(
+            str(op.get("op_id", ""))
+            for op in conflicting_ops
+            if isinstance(op, Mapping) and op.get("op_id")
+        )
+    )
+    identity_parts = (effective_date, affected_target, *affecting_acts, *op_ids)
+    finding_key = "|".join(part for part in identity_parts if part) or finding.kind
+    source_unit_id = affected_target or "|".join(affecting_acts) or finding.kind
+    return CorpusFindingEvidenceRow(
+        finding_id=f"us-dry-run:{window['key']}:adjudication:{finding.kind}:{finding_key}",
+        frontend_id=_FRONTEND_ID,
+        family=finding.kind,
+        rule_id=finding.kind,
+        phase=finding.phase,
+        message=finding.message,
+        source_artifact_id=finding.source_statute or window["key"],
+        source_unit_id=source_unit_id,
+        blocking=finding.blocking,
+        strict_disposition="block" if finding.blocking else _STRICT_WARN,
+        quirks_disposition=_QUIRKS_RECORD,
+        evidence={
+            "window": window,
+            "kind": finding.kind,
+            "op_id": finding.op_id,
+            "detail": dict(record),
+        },
+    )
+
+
 @dataclass(frozen=True)
 class USEvidencePackReport:
     """Evidence-pack projection of one or more dry-run windows.
@@ -299,6 +352,8 @@ class USEvidencePackReport:
                 rows.append(_refusal_finding(report, refusal))
             for finding in report.lowering_findings:
                 rows.append(_lowering_finding(report, finding))
+            for finding in report.same_moment_findings:
+                rows.append(_same_moment_finding(report, finding))
         return tuple(rows)
 
     def filtered_evidence_rows(

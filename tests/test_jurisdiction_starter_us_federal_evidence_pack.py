@@ -17,6 +17,7 @@ from lawvm.core.evidence_contracts import (
     validate_corpus_finding_evidence_row,
     validate_corpus_operation_evidence_row,
 )
+from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.tools.cli import _build_parser
 from lawvm.tools.report_query import load_report_query_records
 from lawvm.us_federal.dry_run import (
@@ -219,6 +220,49 @@ def test_ordinary_lowering_finding_is_a_typed_evidence_row() -> None:
     assert row["source_unit_id"] == "i1"
     assert row["evidence"]["target_phrase"] == finding.target_phrase
     assert row["evidence"]["raw_text"] == finding.raw_text
+    assert validate_corpus_finding_evidence_row(row) == ()
+    assert pack.summary()["total_evidence_rows"] == 3
+
+
+def test_same_moment_adjudication_is_a_blocking_evidence_row() -> None:
+    """Cross-act ambiguity remains strict-visible in the evidence pack."""
+    finding = CompileAdjudication(
+        kind="us_same_moment_cross_act_incompatible_payload_ambiguous",
+        message="same-moment payload conflict",
+        source_statute="",
+        blocking=True,
+        phase="apply",
+        detail={
+            "rule_id": "us_same_moment_cross_act_incompatible_payload_ambiguous",
+            "family": "temporal_recovery",
+            "phase": "apply",
+            "blocking": True,
+            "detail": {
+                "effective_date": "2024-01-01",
+                "affected_target": "title:99/section:10",
+                "conflicting_affecting_acts": ("PL 99-100", "PL 99-101"),
+                "conflicting_ops": (
+                    {"op_id": "PL 99-100#replace-10"},
+                    {"op_id": "PL 99-101#replace-10"},
+                ),
+            },
+        },
+    )
+    report = replace(_build_report(), same_moment_findings=(finding,))
+    pack = build_single_window_evidence_pack(report)
+
+    rows = [
+        row.to_dict()
+        for row in pack.filtered_evidence_rows(rule_id=finding.kind)
+    ]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["family"] == finding.kind
+    assert row["blocking"] is True
+    assert row["strict_disposition"] == "block"
+    assert row["source_unit_id"] == "title:99/section:10"
+    assert row["evidence"]["window"]["key"] == "title99:2023->2024"
+    assert row["evidence"]["detail"]["detail"]["effective_date"] == "2024-01-01"
     assert validate_corpus_finding_evidence_row(row) == ()
     assert pack.summary()["total_evidence_rows"] == 3
 
