@@ -21044,6 +21044,235 @@ def test_compile_source_carried_structured_tail_substitution_to_child_replaces()
     assert lowering_records[0]["blocking"] is False
 
 
+def test_compile_schedule_paragraph_following_tail_substitution_to_items() -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P2 xmlns="{_LEG_NS}" id="schedule-22-paragraph-81-5">
+          <Pnumber>5</Pnumber>
+          <P2para>
+            <Text>5 In paragraph 5, for the words following “where” substitute —
+              a the first condition, or b the second condition.</Text>
+          </P2para>
+        </P2>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_schedule_paragraph_following_tail_substitution",
+        effect_type="words substituted",
+        applied=True,
+        requires_applied=True,
+        modified="2026-05-14",
+        affected_uri="/id/ukpga/2020/17",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2020",
+        affected_number="17",
+        affected_provisions="Sch. 20 para. 5(a)(b)",
+        affecting_uri="/id/ukpga/2020/17",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2020",
+        affecting_number="17",
+        affecting_provisions="Sch. 22 para. 81(5)",
+        affecting_title="Sentencing Act 2020",
+        in_force_dates=[{"date": "2022-04-06", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert [op.action for op in ops] == [
+        StructuralAction.REPLACE,
+        StructuralAction.REPLACE,
+    ]
+    assert [op.target.path for op in ops] == [
+        (("schedule", "20"), ("paragraph", "5"), ("item", "a")),
+        (("schedule", "20"), ("paragraph", "5"), ("item", "b")),
+    ]
+    assert [op.payload.kind for op in ops if op.payload is not None] == [
+        IRNodeKind.ITEM,
+        IRNodeKind.ITEM,
+    ]
+    assert [op.payload.text for op in ops if op.payload is not None] == [
+        "the first condition",
+        "the second condition",
+    ]
+    assert {op.witness_rule_id for op in ops} == {
+        "uk_effect_source_carried_structured_tail_substitution_lowered"
+    }
+    assert [
+        op.payload.attrs["rewrite_witness"]["structured_tail_witness"]
+        for op in ops
+        if op.payload is not None
+    ] == [
+        {
+            "trim_selector": "TEXT_AFTER_where_TO_END",
+            "source_anchor": "where",
+            "trim_mode": "after_quoted_text_to_end",
+        },
+        {
+            "trim_selector": "TEXT_AFTER_where_TO_END",
+            "source_anchor": "where",
+            "trim_mode": "after_quoted_text_to_end",
+        },
+    ]
+    assert [row["rule_id"] for row in lowering_records] == [
+        "uk_effect_source_carried_structured_tail_substitution_lowered",
+    ]
+    assert lowering_records[0]["trim_selector"] == "TEXT_AFTER_where_TO_END"
+    assert lowering_records[0]["blocking"] is False
+
+
+def test_compile_schedule_paragraph_following_tail_rejects_source_target_mismatch() -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P2 xmlns="{_LEG_NS}" id="schedule-22-paragraph-81-5-mismatch">
+          <Pnumber>5</Pnumber>
+          <P2para>
+            <Text>5 In paragraph 5, for the words following “where” substitute —
+              a the first condition, or b the second condition.</Text>
+          </P2para>
+        </P2>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_schedule_paragraph_following_tail_mismatch",
+        effect_type="words substituted",
+        applied=True,
+        requires_applied=True,
+        modified="2026-05-14",
+        affected_uri="/id/ukpga/2020/17",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2020",
+        affected_number="17",
+        affected_provisions="Sch. 20 para. 6(a)(b)",
+        affecting_uri="/id/ukpga/2020/17",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2020",
+        affecting_number="17",
+        affecting_provisions="Sch. 22 para. 81(5)",
+        affecting_title="Sentencing Act 2020",
+        in_force_dates=[{"date": "2022-04-06", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert not any(
+        op.witness_rule_id == "uk_effect_source_carried_structured_tail_substitution_lowered"
+        for op in ops
+    )
+    assert not any(
+        row["rule_id"] == "uk_effect_source_carried_structured_tail_substitution_lowered"
+        for row in lowering_records
+    )
+
+
+@pytest.mark.skipif(
+    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    reason="UK farchive is not available",
+)
+def test_real_2020_17_schedule_paragraph_following_tail_replays_items() -> None:
+    """The Sentencing Act 2020 Schedule 20 row owns its missing item shape."""
+    from farchive import Farchive
+    from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
+    from lawvm.uk_legislation.enacted_base_loader import load_enacted_base
+    from lawvm.uk_legislation.source_context import evict_source_root_caches
+
+    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    enacted_url = "https://www.legislation.gov.uk/ukpga/2020/17/enacted/data.xml"
+    effect_id = "key-ed6559e7fdcb95223cbfcc45dd74e153"
+    with Farchive(str(db_path), readonly=True) as archive:
+        effects = {
+            effect.effect_id: effect
+            for effect in load_effects_for_statute_from_archive("ukpga/2020/17", archive)
+        }
+        effect = effects[effect_id]
+        enacted_bytes = archive.get(enacted_url)
+        assert enacted_bytes is not None
+        base = load_enacted_base(
+            "ukpga/2020/17",
+            enacted_bytes,
+            archive,
+            source_path=enacted_url,
+        ).base_ir
+        selection = select_source_for_effect(
+            effect=effect,
+            archive=archive,
+            applicability_mode="effective_date_plus_feed_applied",
+            extraction_cache={},
+            enacted_extraction_cache={},
+            effect_diagnostics_out=[],
+        )
+        try:
+            lowering_records: list[dict[str, object]] = []
+            ops = compile_effect_to_ir_ops(
+                effect,
+                selection.extracted_el,
+                sequence=0,
+                source_root=selection.source_context.root,
+                lowering_rejections_out=lowering_records,
+                allow_payload_identity_synthesis=False,
+            )
+            assert [op.action for op in ops] == [
+                StructuralAction.REPLACE,
+                StructuralAction.REPLACE,
+            ]
+            assert [op.target.path for op in ops] == [
+                (("schedule", "20"), ("paragraph", "5"), ("item", "a")),
+                (("schedule", "20"), ("paragraph", "5"), ("item", "b")),
+            ]
+            assert not [row for row in lowering_records if row.get("blocking")]
+
+            adjudications: list[CompileAdjudication] = []
+            executor = UKReplayExecutor(base, adjudications_out=adjudications)
+            for op in ops:
+                executor.apply_op(op)
+
+            paragraph = executor._find_node_by_target(
+                LegalAddress(
+                    root="supplements",
+                    path=(("schedule", "20"), ("paragraph", "5")),
+                )
+            ).node
+            assert paragraph is not None
+            assert paragraph.text == (
+                "An offence under section 28 of the Violent Crime Reduction Act 2006 "
+                "(using someone to mind a weapon), where"
+            )
+            assert [(child.label, child.text) for child in paragraph.children] == [
+                (
+                    "a",
+                    "the dangerous weapon in respect of which the offence was committed was a relevant firearm",
+                ),
+                (
+                    "b",
+                    "the offence was committed on or after the amendment date "
+                    "(as defined by paragraph 81(8) of Schedule 22) in respect of a "
+                    "dangerous weapon which was a firearm specified in section 5(1)(ag) "
+                    "or (ba) of the Firearms Act 1968",
+                ),
+            ]
+            assert sum(
+                row.kind == "uk_replay_source_carried_structured_tail_substitution_recovered"
+                for row in adjudications
+            ) == 2
+            assert not any(
+                row.kind == "uk_replay_empty_descendant_shape_gap"
+                for row in adjudications
+            )
+        finally:
+            evict_source_root_caches(selection.source_context.root)
+
+
 @pytest.mark.parametrize("payload_kind", [None, "mystery"])
 def test_compile_source_carried_structured_tail_rejects_unknown_payload_kind(
     monkeypatch: pytest.MonkeyPatch,
@@ -47396,6 +47625,76 @@ def test_compile_subsection_table_entry_group_insert_preserves_source_table_rows
         and record["reason_code"] == "direct_tabular_payload_proves_table_carrier"
         and record["blocking"] is False
         for record in lowering_records
+    )
+
+
+def test_compile_direct_table_payload_preserves_explicit_table_target_carrier() -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P2 xmlns="{_LEG_NS}" xmlns:html="http://www.w3.org/1999/xhtml">
+          <Pnumber>2</Pnumber>
+          <P2para>
+            <Text>2 After the entry for section 228 of TIOPA 2010 insert—</Text>
+            <BlockAmendment>
+              <Tabular>
+                <html:table cols="2">
+                  <html:tbody>
+                    <html:tr>
+                      <html:td>Regulations under paragraph 16 of Schedule 18 to the Finance Act 2011</html:td>
+                    </html:tr>
+                  </html:tbody>
+                </html:table>
+              </Tabular>
+            </BlockAmendment>
+          </P2para>
+        </P2>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_explicit_table_target_direct_payload",
+        effect_type="words inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2014-07-17",
+        affected_uri="/id/ukpga/1970/9",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="1970",
+        affected_number="9",
+        affected_provisions="s. 98 Table",
+        affecting_uri="/id/ukpga/2014/26",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2014",
+        affecting_number="26",
+        affecting_provisions="Sch. 6 para. 11(2)",
+        affecting_title="Finance Act 2014",
+        in_force_dates=[{"date": "2014-07-17", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert len(ops) == 1
+    selector_tag = next(
+        tag
+        for tag in ops[0].provenance_tags
+        if tag.startswith(_NOTE_TABLE_ROW_INSERT_SELECTOR)
+    )
+    selector = json.loads(selector_tag.removeprefix(_NOTE_TABLE_ROW_INSERT_SELECTOR))
+    assert selector["source_names_table"] is False
+    assert selector["table_carrier_source"] == "typed_effect_target"
+    assert not any(
+        row["rule_id"] == "uk_effect_table_direct_payload_carrier"
+        for row in lowering_records
+    )
+    assert any(
+        row["rule_id"] == "uk_effect_table_typed_target_table_carrier"
+        and row["blocking"] is False
+        for row in lowering_records
     )
 
 

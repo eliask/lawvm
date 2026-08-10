@@ -826,6 +826,11 @@ def try_lower_table_row_insert(
             str(table_row_insert_selector.get("source_payload_mode") or "")
             == "table_rows"
             and _uk_schedule_list_entry_table_payload(extracted_el) is not None
+            # An explicit ``Table`` target already owns the table carrier.
+            # Preserve that typed-target lane so a direct payload cannot
+            # masquerade as source-named table evidence (the source clause
+            # may only say ``after the entry ...``).
+            and _uk_parent_target_before_table_marker(target) is None
         )
         if direct_table_payload_carrier:
             # The direct Tabular/BlockAmendment payload is an exact source
