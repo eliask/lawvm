@@ -66,8 +66,10 @@ def _replay_section_labels(sid: str) -> list[str] | None:
 
     labels: list[str] = []
 
+    from lawvm.core.semantic_types import IRNodeKind
+
     def _walk(node):
-        if node.kind == "section" and node.label:
+        if node.kind == IRNodeKind.SECTION and node.label:
             labels.append(node.label)
         for c in node.children:
             _walk(c)

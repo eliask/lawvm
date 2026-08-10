@@ -25,6 +25,7 @@ from lxml import etree
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.corpus_store import get_corpus_store
 from lawvm.core.pipeline_capture import CaptureStore
 from lawvm.finland.helpers import _fi_label_postprocessor
@@ -46,7 +47,7 @@ DRIFT_THRESHOLD = 0.98  # below this similarity = "drifted"
 def collect_sections(ir_node: IRNode) -> dict[str, str]:
     """Recursively collect {label: text} for every section node in the IR tree."""
     result: dict[str, str] = {}
-    if ir_node.kind == "section" and ir_node.label:
+    if ir_node.kind == IRNodeKind.SECTION and ir_node.label:
         result[ir_node.label] = re.sub(r"\s+", " ", irnode_to_text(ir_node)).strip()
     for child in ir_node.children:
         result.update(collect_sections(child))
