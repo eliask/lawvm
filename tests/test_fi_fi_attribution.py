@@ -488,6 +488,151 @@ def test_exact_table_to_flat_list_is_evidence_only_representation() -> None:
     )
 
 
+def test_table_projection_can_include_anchor_subsection_and_following_rows() -> None:
+    rows = tuple(
+        TableRow(
+            row_key=RowKey(basis="named_anchor", value=label, strength="medium"),
+            cells=(TableCell(column_key="value", text=value),),
+            source_basis="xml_table",
+        )
+        for label, value in (("A", "A 1"), ("B", "B 2"))
+    )
+    table = TableBody(table_id="anchor_table", rows=rows)
+    left = SemanticStructureNode(
+        kind="section",
+        label="3",
+        children=(
+            SemanticStructureNode(
+                kind="subsection",
+                label="1",
+                facets=(
+                    SemanticStructureFacet(
+                        kind="wording",
+                        text="Taulukko",
+                        tables=(table,),
+                    ),
+                ),
+            ),
+        ),
+    )
+    right = SemanticStructureNode(
+        kind="section",
+        label="3",
+        children=(
+            SemanticStructureNode(kind="subsection", label="1", text="A 1"),
+            SemanticStructureNode(kind="subsection", label="2", text="B 2"),
+        ),
+    )
+    statute, events = attribute_fi_fi_comparisons(
+        "synthetic/anchor-table",
+        {"section:3": _comparison(left, right, key="section:3")},
+        coordinate=FiFiStateCoordinate(
+            mode="official_consolidation", selector_mode="bench_comparable"
+        ),
+    )
+    assert statute.table_projection_witnesses[0].coverage == "exact_sequence"
+    assert statute.table_projection_witnesses[0].counterpart_paths == (
+        ("section:3", "subsection:1"),
+        ("section:3", "subsection:2"),
+    )
+    assert any(event.cause is FiFiCause.REPRESENTATION_ONLY for event in events)
+
+
+def test_table_projection_elides_only_a_proved_anchor_introduction() -> None:
+    rows = tuple(
+        TableRow(
+            row_key=RowKey(basis="named_anchor", value=label, strength="medium"),
+            cells=(TableCell(column_key="value", text=value),),
+            source_basis="xml_table",
+        )
+        for label, value in (("A", "A 1"), ("B", "B 2"))
+    )
+    left = SemanticStructureNode(
+        kind="section",
+        label="5",
+        children=(
+            SemanticStructureNode(
+                kind="subsection",
+                label="1",
+                facets=(
+                    SemanticStructureFacet(
+                        kind="wording",
+                        text="Taulukko",
+                        tables=(TableBody(table_id="anchor_intro", rows=rows),),
+                    ),
+                ),
+            ),
+        ),
+    )
+    right = SemanticStructureNode(
+        kind="section",
+        label="5",
+        children=(
+            SemanticStructureNode(
+                kind="subsection",
+                label="1",
+                text="Ohjeelliset arvot ovat seuraavat:A 1",
+            ),
+            SemanticStructureNode(kind="subsection", label="2", text="B 2"),
+        ),
+    )
+    statute, _events = attribute_fi_fi_comparisons(
+        "synthetic/anchor-intro",
+        {"section:5": _comparison(left, right, key="section:5")},
+        coordinate=FiFiStateCoordinate(
+            mode="official_consolidation", selector_mode="bench_comparable"
+        ),
+    )
+    witness = statute.table_projection_witnesses[0]
+    assert witness.coverage == "exact_sequence"
+    assert witness.normalization_rule_ids == (
+        "fi.table_projection.anchor_intro_elision.v1",
+    )
+
+
+def test_table_projection_anchor_candidate_rejects_extra_sibling_content() -> None:
+    rows = (
+        TableRow(
+            row_key=RowKey(basis="named_anchor", value="A", strength="medium"),
+            cells=(TableCell(column_key="value", text="A 1"),),
+            source_basis="xml_table",
+        ),
+    )
+    left = SemanticStructureNode(
+        kind="section",
+        label="4",
+        children=(
+            SemanticStructureNode(
+                kind="subsection",
+                label="1",
+                facets=(
+                    SemanticStructureFacet(
+                        kind="wording",
+                        text="Taulukko",
+                        tables=(TableBody(table_id="anchor_table", rows=rows),),
+                    ),
+                ),
+            ),
+        ),
+    )
+    right = SemanticStructureNode(
+        kind="section",
+        label="4",
+        children=(
+            SemanticStructureNode(kind="subsection", label="1", text="A 1"),
+            SemanticStructureNode(kind="subsection", label="2", text="unowned"),
+        ),
+    )
+    statute, _events = attribute_fi_fi_comparisons(
+        "synthetic/anchor-table-negative",
+        {"section:4": _comparison(left, right, key="section:4")},
+        coordinate=FiFiStateCoordinate(
+            mode="official_consolidation", selector_mode="bench_comparable"
+        ),
+    )
+    assert statute.table_projection_witnesses[0].coverage == "content_mismatch"
+
+
 def test_table_content_mismatch_remains_a_typed_frontier() -> None:
     left, right = _table_fixture(counterpart_suffix=" (muutos)")
     statute, events = attribute_fi_fi_comparisons(

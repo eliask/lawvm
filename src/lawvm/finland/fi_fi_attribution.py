@@ -64,6 +64,7 @@ FI_FI_ATTRIBUTION_RULE_ID = "fi.fi.difference_attribution.v1"
 FI_FI_EXPORT_VERSION = "fi-fi-ledger-v1"
 FI_SOURCE_FURNITURE_RULE_ID = "fi.source_furniture.promulgation_closure.v1"
 FI_TABLE_PROJECTION_RULE_ID = "fi.table_projection.comparison.v1"
+FI_TABLE_ANCHOR_INTRO_ELISION_RULE_ID = "fi.table_projection.anchor_intro_elision.v1"
 FI_EVENT_CTSF_EQUALITY_RULE_ID = "fi.fi.event_ctsf_equality.v1"
 FI_TEMPORAL_CHECKPOINT_RULE_ID = "fi.fi.temporal_checkpoint_noncommensurate.v1"
 
@@ -392,6 +393,7 @@ class FiFiTableProjectionWitness:
     counterpart_preview: tuple[str, ...]
     coverage: Literal["exact_sequence", "content_mismatch", "counterpart_absent"]
     covered_paths: tuple[tuple[str, ...], ...]
+    normalization_rule_ids: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.rule_id != FI_TABLE_PROJECTION_RULE_ID:
@@ -410,6 +412,10 @@ class FiFiTableProjectionWitness:
             raise ValueError("exact table projection counterpart digest must be sha256")
         if not self.covered_paths:
             raise ValueError("table projection witness lacks covered paths")
+        if not all(
+            isinstance(rule_id, str) and rule_id for rule_id in self.normalization_rule_ids
+        ):
+            raise TypeError("table projection normalization rules must be non-empty strings")
 
     @property
     def witness_id(self) -> str:
@@ -424,6 +430,7 @@ class FiFiTableProjectionWitness:
                 self.table_id,
                 self.row_digest,
                 self.coverage,
+                *self.normalization_rule_ids,
             )
         )
         return f"fi-fi-table:{hashlib.sha256(payload.encode('utf-8')).hexdigest()[:24]}"
@@ -457,6 +464,7 @@ class FiFiTableProjectionWitness:
             "counterpart_preview": list(self.counterpart_preview),
             "coverage": self.coverage,
             "covered_paths": [list(path) for path in self.covered_paths],
+            "normalization_rule_ids": list(self.normalization_rule_ids),
             "safe_default": "preserve_residual_without_replay_mutation",
         }
 
@@ -1407,6 +1415,34 @@ def _semantic_node_value(node: SemanticStructureNode) -> str:
     )
 
 
+def _table_anchor_intro_elision(
+    table_values: tuple[str, ...],
+    counterpart_values: tuple[str, ...],
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Elide one typed table/list introduction from a counterpart anchor.
+
+    A small FI source shape places prose such as ``... ovat seuraavat:`` and
+    the first logical row in the same subsection.  The table carries that row
+    as a cell value, while the flat counterpart carries the introduction as a
+    prefix on its anchor node.  Only an exact, length-preserving suffix proof
+    admits the comparison-only elision; replay state and source payloads are
+    untouched.
+    """
+
+    if len(table_values) != len(counterpart_values) or not counterpart_values:
+        return counterpart_values, ()
+    if counterpart_values == table_values:
+        return counterpart_values, ()
+    prefix, separator, first_row = counterpart_values[0].partition(":")
+    if not separator or first_row != table_values[0]:
+        return counterpart_values, ()
+    if not ctsf_normalize_wording(prefix).casefold().endswith("seuraavat"):
+        return counterpart_values, ()
+    if counterpart_values[1:] != table_values[1:]:
+        return counterpart_values, ()
+    return table_values, (FI_TABLE_ANCHOR_INTRO_ELISION_RULE_ID,)
+
+
 def _counterpart_runs(
     root: SemanticStructureNode | None,
     path: tuple[str, ...],
@@ -1440,6 +1476,18 @@ def _counterpart_runs(
             )
             for index, child in enumerate(siblings):
                 if f"{child.kind}:{child.label}" == token and index + 1 < len(siblings):
+                    # Some Finnish tables put the caption and first logical
+                    # row in the same subsection that owns the table facet;
+                    # the remaining rows are its following siblings.  Keep
+                    # the anchor in a separate typed candidate so exact
+                    # coverage can be proved without treating an ordinal
+                    # shift as identity.
+                    candidates.append(
+                        tuple(
+                            path[:-1] + (f"{sibling.kind}:{sibling.label}",)
+                            for sibling in siblings[index:]
+                        )
+                    )
                     candidates.append(
                         tuple(
                             path[:-1] + (f"{sibling.kind}:{sibling.label}",)
@@ -1481,6 +1529,7 @@ def _table_projection_witnesses(
                     coverage: Literal[
                         "exact_sequence", "content_mismatch", "counterpart_absent"
                     ] = "counterpart_absent"
+                    normalization_rule_ids: tuple[str, ...] = ()
                     for candidate_paths in candidates:
                         values_list: list[str] = []
                         for candidate_path in candidate_paths:
@@ -1490,10 +1539,14 @@ def _table_projection_witnesses(
                             if candidate_node is not None:
                                 values_list.append(_semantic_node_value(candidate_node))
                         values = tuple(values_list)
-                        if values == table_values:
+                        comparable_values, candidate_rule_ids = _table_anchor_intro_elision(
+                            table_values, values
+                        )
+                        if comparable_values == table_values:
                             counterpart_paths = candidate_paths
                             counterpart_values = values
                             coverage = "exact_sequence"
+                            normalization_rule_ids = candidate_rule_ids
                             break
                         if not counterpart_values or abs(len(values) - len(table_values)) < abs(
                             len(counterpart_values) - len(table_values)
@@ -1522,6 +1575,7 @@ def _table_projection_witnesses(
                             counterpart_preview=_table_preview(counterpart_values),
                             coverage=coverage,
                             covered_paths=covered_paths,
+                            normalization_rule_ids=normalization_rule_ids,
                         )
                     )
             for child in reversed(node.children):
@@ -2340,6 +2394,7 @@ __all__ = [
     "FI_EVENT_CTSF_EQUALITY_RULE_ID",
     "FI_SOURCE_FURNITURE_RULE_ID",
     "FI_TABLE_PROJECTION_RULE_ID",
+    "FI_TABLE_ANCHOR_INTRO_ELISION_RULE_ID",
     "FI_TEMPORAL_CHECKPOINT_RULE_ID",
     "FiFiCause",
     "FiFiEvidenceReason",
