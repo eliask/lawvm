@@ -1995,6 +1995,7 @@ def _semantic_section_score(
             state_coordinate=state_coordinate,
             left_root_digest=semantic_structure_digest(replay_sem),
             right_root_digest=semantic_structure_digest(oracle_sem),
+            comparison_scope=key,
         )
         support = build_semantic_diff_support(
             replay_sem,

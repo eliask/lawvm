@@ -14,7 +14,7 @@ import json
 import re
 from typing import Any
 
-from lawvm.semantic.model import SemanticDiffEvent, SemanticStructureNode
+from lawvm.semantic.model import SemanticDiffEvent, SemanticPath, SemanticStructureNode
 
 
 SEMANTIC_EVENT_ID_RULE_ID = "semantic.diff.event_identity.v1"
@@ -29,12 +29,18 @@ class SemanticDiffEventIdentityContext:
     state_coordinate: str
     left_root_digest: str
     right_root_digest: str
+    # A work may contain repeated, independently compared section roots.  The
+    # typed comparison scope keeps identical subtree roots from colliding
+    # without introducing an ordinal/positional identity.
+    comparison_scope: str = ""
 
     def __post_init__(self) -> None:
         for field_name in ("work_id", "state_coordinate"):
             value = getattr(self, field_name)
             if type(value) is not str or not value.strip():
                 raise ValueError(f"{field_name} must be non-empty text")
+        if type(self.comparison_scope) is not str:
+            raise TypeError("comparison_scope must be text")
         for field_name in ("left_root_digest", "right_root_digest"):
             value = getattr(self, field_name)
             if type(value) is not str or not _SHA256_RE.fullmatch(value):
@@ -78,13 +84,14 @@ def semantic_diff_event_id(
 
     path = (
         event.semantic_path.to_tokens()
-        if hasattr(event.semantic_path, "to_tokens")
+        if isinstance(event.semantic_path, SemanticPath)
         else list(event.semantic_path)
     )
     payload: dict[str, Any] = {
         "rule_id": SEMANTIC_EVENT_ID_RULE_ID,
         "work_id": context.work_id,
         "state_coordinate": context.state_coordinate,
+        "comparison_scope": context.comparison_scope,
         "left_root_digest": context.left_root_digest,
         "right_root_digest": context.right_root_digest,
         "event": {

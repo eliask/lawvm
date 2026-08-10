@@ -61,12 +61,22 @@ def test_semantic_event_id_changes_with_state_or_side_root() -> None:
             SemanticStructureNode(kind="section", label="1", text="other")
         ),
     )
+    changed_scope = SemanticDiffEventIdentityContext(
+        work_id=base.work_id,
+        state_coordinate=base.state_coordinate,
+        left_root_digest=base.left_root_digest,
+        right_root_digest=base.right_root_digest,
+        comparison_scope="chapter:2/section:1",
+    )
 
     assert semantic_diff_event_id(event, context=base) != semantic_diff_event_id(
         event, context=changed_state
     )
     assert semantic_diff_event_id(event, context=base) != semantic_diff_event_id(
         event, context=changed_right
+    )
+    assert semantic_diff_event_id(event, context=base) != semantic_diff_event_id(
+        event, context=changed_scope
     )
 
 
