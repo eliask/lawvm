@@ -55,6 +55,10 @@ from lawvm.finland.replay_timeline_diagnostics import (
 )
 from lawvm.finland.proof_surfaces import finland_bench_run_evidence_surface
 from lawvm.finland.bench_run_manifest import FinlandBenchRunDisposition
+from lawvm.core.bench_diff_events import (
+    BenchSemanticDiffEventRow,
+    write_bench_semantic_event_rows,
+)
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
 from lawvm.finland.transparent_store import is_known_missing_source
 from lawvm.finland.xml_statute import serialize_text as _serialize_ir_text
@@ -1194,6 +1198,9 @@ class _BenchSemanticScore:
     # ``witnesses`` channel, never ``residue_buckets`` (an amb-neutralized
     # section has zero structural error, so a residue count would be phantom).
     amb_alternate_witnesses: tuple[str, ...] = ()
+    # Complete producer events for an optional evidence-sidecar export.  These
+    # rows are comparison projection only; they never affect replay or score.
+    event_rows: tuple[BenchSemanticDiffEventRow, ...] = ()
 
 
 def _empty_bench_semantic_score(
@@ -1428,6 +1435,65 @@ def _terminal_evidence_for_event_rows(rows: tuple[object, ...]) -> dict[str, str
         ),
         "operation_terminal_status": status,
     }
+
+
+def _bench_semantic_event_row(
+    *,
+    work_id: str,
+    language: str,
+    state_coordinate: str,
+    section_key: str,
+    left_root_digest: str,
+    right_root_digest: str,
+    event: Mapping[str, object],
+    comparison_disposition: str,
+    attribution: tuple[tuple[str, ...], int | None, int | None] = ((), None, None),
+    source_pathology_codes: tuple[str, ...] = (),
+    terminal_evidence: Mapping[str, str] | None = None,
+) -> BenchSemanticDiffEventRow:
+    """Convert one producer event to the typed, evidence-only bench row."""
+
+    raw_path = event.get("semantic_path", ())
+    if not isinstance(raw_path, (list, tuple)):
+        raise TypeError("semantic diff event semantic_path must be a sequence")
+    path = tuple(str(token) for token in raw_path)
+    event_id = str(event.get("event_id") or "").strip()
+    if not event_id:
+        raise ValueError("semantic diff event is missing its producer identity")
+    causes, raw_mass, cnf_mass = attribution
+    evidence = tuple(
+        sorted(
+            (str(key), str(value))
+            for key, value in (terminal_evidence or {}).items()
+            if str(key).strip() and str(value).strip()
+        )
+    )
+    return BenchSemanticDiffEventRow(
+        work_id=work_id,
+        language=language,
+        state_coordinate=state_coordinate,
+        section_key=section_key,
+        event_id=event_id,
+        left_root_digest=left_root_digest,
+        right_root_digest=right_root_digest,
+        kind=str(event.get("kind") or "unknown"),
+        semantic_path=path,
+        match_basis=str(event.get("match_basis") or "unmatched"),
+        unit_kind=str(event.get("unit_kind") or ""),
+        unit_label=str(event.get("unit_label") or ""),
+        facet_kind=str(event.get("facet_kind") or ""),
+        left_text=str(event.get("left_text") or ""),
+        right_text=str(event.get("right_text") or ""),
+        left_badge=str(event.get("left_badge") or ""),
+        right_badge=str(event.get("right_badge") or ""),
+        oracle_diagnosis=str(event.get("oracle_diagnosis") or ""),
+        comparison_disposition=comparison_disposition,
+        attribution_causes=tuple(causes),
+        source_pathology_codes=source_pathology_codes,
+        terminal_evidence=evidence,
+        raw_edit_mass=raw_mass,
+        cnf_edit_mass=cnf_mass,
+    )
 
 
 def _comparison_path_from_raw(value: object) -> tuple[tuple[str, str], ...]:
@@ -1729,7 +1795,12 @@ def _source_pathology_codes_for_event(
 
 
 def _semantic_section_score(
-    sid: str, master: Any, *, text_scores: bool, lang: str = "fi"
+    sid: str,
+    master: Any,
+    *,
+    text_scores: bool,
+    lang: str = "fi",
+    collect_event_rows: bool = False,
 ) -> _BenchSemanticScore:
     """Compute structural score and neutralized-section text score.
 
@@ -1856,6 +1927,7 @@ def _semantic_section_score(
     sv_attribution_raw_edit_mass: Counter[str] = Counter()
     sv_attribution_cnf_edit_mass: Counter[str] = Counter()
     amb_witnesses: list[str] = []
+    event_rows: list[BenchSemanticDiffEventRow] = []
     replay_chunks: list[str] = []
     oracle_chunks: list[str] = []
     source_pathology_findings: tuple[object, ...] = (
@@ -1932,13 +2004,31 @@ def _semantic_section_score(
         sd = support.get("semantic_diff")
         if not isinstance(sd, dict):
             continue
-        if sd.get("kind") == "editorial_only":
-            continue
-
-        non_editorial_count += 1
         events = sd.get("events", [])
         if not isinstance(events, list):
             events = []
+        if sd.get("kind") == "editorial_only":
+            if collect_event_rows:
+                for event in events:
+                    if isinstance(event, Mapping):
+                        event_rows.append(
+                            _bench_semantic_event_row(
+                                work_id=sid,
+                                language=lang,
+                                state_coordinate=state_coordinate,
+                                section_key=key,
+                                left_root_digest=event_identity_context.left_root_digest,
+                                right_root_digest=event_identity_context.right_root_digest,
+                                event=event,
+                                comparison_disposition="editorial",
+                            )
+                        )
+            continue
+
+        non_editorial_count += 1
+        event_attributions: dict[int, tuple[tuple[str, ...], int | None, int | None]] = {}
+        event_terminal_evidence: dict[int, dict[str, str]] = {}
+        event_source_pathology_codes: dict[int, tuple[str, ...]] = {}
         if (
             (sd.get("structural") or sd.get("label"))
             and replay_node is not None
@@ -1971,6 +2061,13 @@ def _semantic_section_score(
                 terminal_evidence = _terminal_evidence_for_event_rows(
                     event_terminal_rows
                 )
+                source_pathology_codes = _source_pathology_codes_for_event(
+                    event,
+                    source_pathology_findings,
+                    event_terminal_rows,
+                    section_key=key,
+                    work_id=sid,
+                )
                 attribution_rows = attribute_sv_difference_events(
                     evidence=SvDifferenceEvidence(
                         work_id=sid,
@@ -1982,13 +2079,7 @@ def _semantic_section_score(
                         ),
                         oracle_commensurability=raw_status,
                         exact_text_relayout=bool(sd.get("exact_text_relayout")),
-                        source_pathology_codes=_source_pathology_codes_for_event(
-                            event,
-                            source_pathology_findings,
-                            event_terminal_rows,
-                            section_key=key,
-                            work_id=sid,
-                        ),
+                        source_pathology_codes=source_pathology_codes,
                         ctsf_equal=(ctsf_report.ctsf_equal if ctsf_report is not None else None),
                         ctsf_residuals=(
                             (*ctsf_report.replay_residuals, *ctsf_report.oracle_residuals)
@@ -2003,6 +2094,17 @@ def _semantic_section_score(
                         **terminal_evidence,
                     ),
                     events=(event,),
+                )
+                event_source_pathology_codes[id(event)] = source_pathology_codes
+                event_terminal_evidence[id(event)] = terminal_evidence
+                event_attributions[id(event)] = (
+                    tuple(sorted({row.cause.value for row in attribution_rows})),
+                    sum((row.raw_edit_mass for row in attribution_rows), 0)
+                    if attribution_rows
+                    else None,
+                    sum((row.cnf_edit_mass for row in attribution_rows), 0)
+                    if attribution_rows
+                    else None,
                 )
                 for row in attribution_rows:
                     cause = row.cause.value
@@ -2051,6 +2153,25 @@ def _semantic_section_score(
                     )
                     amb_witnesses.append(witness)
                     print(f"WARNING oracle suspect: segmentation displacement match {witness}")
+        if collect_event_rows:
+            comparison_disposition = "neutralized" if neutralized else "penalized"
+            for event in events:
+                if isinstance(event, Mapping):
+                    event_rows.append(
+                        _bench_semantic_event_row(
+                            work_id=sid,
+                            language=lang,
+                            state_coordinate=state_coordinate,
+                            section_key=key,
+                            left_root_digest=event_identity_context.left_root_digest,
+                            right_root_digest=event_identity_context.right_root_digest,
+                            event=event,
+                            comparison_disposition=comparison_disposition,
+                            attribution=event_attributions.get(id(event), ((), None, None)),
+                            source_pathology_codes=event_source_pathology_codes.get(id(event), ()),
+                            terminal_evidence=event_terminal_evidence.get(id(event)),
+                        )
+                    )
         for event in events:
             if isinstance(event, dict):
                 event_counts[event.get("kind", "unknown")] += 1
@@ -2108,6 +2229,7 @@ def _semantic_section_score(
         sv_attribution_raw_edit_mass=sv_attribution_raw_edit_mass,
         sv_attribution_cnf_edit_mass=sv_attribution_cnf_edit_mass,
         amb_alternate_witnesses=tuple(amb_witnesses),
+        event_rows=tuple(event_rows),
     )
 
 
@@ -2354,6 +2476,7 @@ def _score_one_with_warning_summary(
     text_scores: bool = True,
     replay_elapsed_out: Optional[List[float]] = None,
     lang: str = "fi",
+    semantic_event_rows_out: Optional[List[BenchSemanticDiffEventRow]] = None,
 ) -> Tuple[str, float, str, float, Counter[str]]:
     """Return (sid, struct_sim, status, lev_sim, warning_counts).
 
@@ -2394,7 +2517,23 @@ def _score_one_with_warning_summary(
             if lev_sim < 0:
                 return sid, -1.0, "NO_TRUTH", lev_sim, warning_counts
             return sid, lev_sim, "OK", lev_sim, warning_counts
-        semantic_score = _semantic_section_score(sid, master, text_scores=text_scores, lang=lang)
+        if semantic_event_rows_out is not None:
+            semantic_score = _semantic_section_score(
+                sid,
+                master,
+                text_scores=text_scores,
+                lang=lang,
+                collect_event_rows=True,
+            )
+        else:
+            semantic_score = _semantic_section_score(
+                sid,
+                master,
+                text_scores=text_scores,
+                lang=lang,
+            )
+        if semantic_event_rows_out is not None:
+            semantic_event_rows_out.extend(semantic_score.event_rows)
         if semantic_score.comparison_status != "OK":
             return (
                 sid,
@@ -2683,6 +2822,7 @@ def _section_score_with_warning_summary(
     mode: Literal["official_consolidation", "legal_pit"] = "official_consolidation",
     replay_elapsed_out: Optional[List[float]] = None,
     lang: str = "fi",
+    semantic_event_rows_out: Optional[List[BenchSemanticDiffEventRow]] = None,
 ) -> Tuple[str, float, float, str, Counter[str]]:
     if is_known_missing_source(sid):
         return sid, -1.0, -1.0, "SOURCE_UNAVAILABLE", Counter()
@@ -2765,9 +2905,23 @@ def _section_score_with_warning_summary(
             # must expose the same complete SV cause/mass account as the main
             # structural bench. Reuse the already-built master; no second
             # replay is performed.
-            semantic_score = _semantic_section_score(
-                sid, master, text_scores=False, lang=lang
-            )
+            if semantic_event_rows_out is not None:
+                semantic_score = _semantic_section_score(
+                    sid,
+                    master,
+                    text_scores=False,
+                    lang=lang,
+                    collect_event_rows=True,
+                )
+            else:
+                semantic_score = _semantic_section_score(
+                    sid,
+                    master,
+                    text_scores=False,
+                    lang=lang,
+                )
+            if semantic_event_rows_out is not None:
+                semantic_event_rows_out.extend(semantic_score.event_rows)
             warning_counts = _merge_sv_attribution_diagnostics(
                 warning_counts, semantic_score
             )
@@ -2982,15 +3136,35 @@ def _oracle_stale_adjusted_stats(
 
 
 def _score_one_with_meta(
-    args: Tuple[int, str, Any, Literal["official_consolidation", "legal_pit"], bool, bool, str],
-) -> Tuple[int, str, float, str, float, str, float, Dict[str, int], Optional[float]]:
-    """Wrapper for parallel execution — takes (count, sid, diagnostic_replay, mode, fast, text_scores, lang).
-
-    Returns (count, sid, struct_sim, status, elapsed, warning_summary, lev_sim, warning_counts, replay_elapsed).
-    """
-    count, sid, diagnostic_replay, mode, fast, text_scores, lang = args
+    args: Tuple[
+        int,
+        str,
+        Any,
+        Literal["official_consolidation", "legal_pit"],
+        bool,
+        bool,
+        str,
+        bool,
+    ],
+) -> Tuple[
+    int,
+    str,
+    float,
+    str,
+    float,
+    str,
+    float,
+    Dict[str, int],
+    Optional[float],
+    tuple[BenchSemanticDiffEventRow, ...],
+]:
+    """Wrapper for parallel execution with optional evidence event rows."""
+    count, sid, diagnostic_replay, mode, fast, text_scores, lang, collect_event_rows = args
     t0 = time.time()
     replay_elapsed_out: List[float] = []
+    semantic_event_rows_out: Optional[List[BenchSemanticDiffEventRow]] = (
+        [] if collect_event_rows else None
+    )
     sid, sim, status, lev_sim, warning_counts = _score_one_with_warning_summary(
         sid,
         mode=mode,
@@ -2999,6 +3173,7 @@ def _score_one_with_meta(
         text_scores=text_scores,
         replay_elapsed_out=replay_elapsed_out,
         lang=lang,
+        semantic_event_rows_out=semantic_event_rows_out,
     )
     elapsed = time.time() - t0
     return (
@@ -3011,26 +3186,41 @@ def _score_one_with_meta(
         lev_sim,
         dict(warning_counts),
         replay_elapsed_out[0] if replay_elapsed_out else None,
+        tuple(semantic_event_rows_out or ()),
     )
 
 
 def _score_one_with_meta_section(
-    args: Tuple[int, str, bool, Literal["official_consolidation", "legal_pit"], str],
-) -> Tuple[int, str, float, float, str, float, str, Dict[str, int], Optional[float]]:
+    args: Tuple[int, str, bool, Literal["official_consolidation", "legal_pit"], str, bool],
+) -> Tuple[
+    int,
+    str,
+    float,
+    float,
+    str,
+    float,
+    str,
+    Dict[str, int],
+    Optional[float],
+    tuple[BenchSemanticDiffEventRow, ...],
+]:
     """Wrapper for parallel execution with --section-score.
 
-    Takes (count, sid, diagnostic_replay, mode, lang); returns
-    (count, sid, text_sim, section_sim, status, elapsed, warning_summary, warning_counts, replay_elapsed).
+    Takes (count, sid, diagnostic_replay, mode, lang, collect_event_rows).
     """
-    count, sid, diagnostic_replay, mode, lang = args
+    count, sid, diagnostic_replay, mode, lang, collect_event_rows = args
     t0 = time.time()
     replay_elapsed_out: List[float] = []
+    semantic_event_rows_out: Optional[List[BenchSemanticDiffEventRow]] = (
+        [] if collect_event_rows else None
+    )
     sid, text_sim, section_sim, status, warning_counts = _section_score_with_warning_summary(
         sid,
         diagnostic_replay=diagnostic_replay,
         mode=mode,
         replay_elapsed_out=replay_elapsed_out,
         lang=lang,
+        semantic_event_rows_out=semantic_event_rows_out,
     )
     elapsed = time.time() - t0
     return (
@@ -3043,6 +3233,7 @@ def _score_one_with_meta_section(
         _format_bench_warning_summary(warning_counts),
         dict(warning_counts),
         replay_elapsed_out[0] if replay_elapsed_out else None,
+        tuple(semantic_event_rows_out or ()),
     )
 
 
@@ -3082,6 +3273,7 @@ def _run_benchmark_section(
     diagnostic_summaries_out: Optional[Dict[str, str]] = None,
     diagnostic_counts_out: Optional[Dict[str, Dict[str, int]]] = None,
     replay_elapsed_out: Optional[Dict[str, float]] = None,
+    semantic_event_rows_out: Optional[Dict[str, tuple[BenchSemanticDiffEventRow, ...]]] = None,
     lang: str = "fi",
 ) -> List[Tuple[int, str, float, float, str, float]]:
     """Run benchmark with section-level scoring.
@@ -3121,6 +3313,7 @@ def _run_benchmark_section(
             diagnostic_summaries_out=diagnostic_summaries_out,
             diagnostic_counts_out=diagnostic_counts_out,
             replay_elapsed_out=replay_elapsed_out,
+            semantic_event_rows_out=semantic_event_rows_out,
             lang=lang,
         )
         if not parallel_indexed:
@@ -3141,6 +3334,7 @@ def _run_benchmark_section(
             diagnostic_summaries_out=diagnostic_summaries_out,
             diagnostic_counts_out=diagnostic_counts_out,
             replay_elapsed_out=replay_elapsed_out,
+            semantic_event_rows_out=semantic_event_rows_out,
             lang=lang,
         )
         rows_by_sid: Dict[str, List[Tuple[int, str, float, float, str, float]]] = {}
@@ -3163,7 +3357,17 @@ def _run_benchmark_section(
         pool_kwargs = _fi_bench_pool_kwargs(selection_as_of)
         with ProcessPoolExecutor(max_workers=workers, **pool_kwargs) as pool:
             future_to_idx = {
-                pool.submit(_score_one_with_meta_section, (count, sid, diagnostic_replay, mode, lang)): orig_idx
+                pool.submit(
+                    _score_one_with_meta_section,
+                    (
+                        count,
+                        sid,
+                        diagnostic_replay,
+                        mode,
+                        lang,
+                        semantic_event_rows_out is not None,
+                    ),
+                ): orig_idx
                 for orig_idx, (count, sid) in corpus_indexed
             }
             done = 0
@@ -3178,8 +3382,21 @@ def _run_benchmark_section(
                     diagnostic_summaries_out[result[1]] = result[6]
                 if diagnostic_counts_out is not None:
                     diagnostic_counts_out[result[1]] = result[7]
+                if semantic_event_rows_out is not None:
+                    semantic_event_rows_out[result[1]] = result[9]
                 if verbose:
-                    count, sid, text_sim, section_sim, status, elapsed, warning_summary, _counts, replay_elapsed = result
+                    (
+                        count,
+                        sid,
+                        text_sim,
+                        section_sim,
+                        status,
+                        elapsed,
+                        warning_summary,
+                        _counts,
+                        replay_elapsed,
+                        _event_rows,
+                    ) = result
                     t_err = _format_error_for_display(text_sim, status)
                     s_err = f"{(1 - section_sim) * 100:.2f}%" if section_sim >= 0 else "---"
                     extra = "" if status == "OK" else f"  {status}"
@@ -3204,6 +3421,10 @@ def _run_benchmark_section(
         # the map, so only that path needs the optional keyword.
         if replay_elapsed_out is not None:
             score_kwargs["replay_elapsed_out"] = replay_elapsed_out_row
+        semantic_event_rows_out_row: Optional[List[BenchSemanticDiffEventRow]] = None
+        if semantic_event_rows_out is not None:
+            semantic_event_rows_out_row = []
+            score_kwargs["semantic_event_rows_out"] = semantic_event_rows_out_row
         sid, text_sim, section_sim, status, warning_counts = _section_score_with_warning_summary(
             sid, **score_kwargs
         )
@@ -3211,6 +3432,8 @@ def _run_benchmark_section(
         results_by_index[orig_idx] = (count, sid, text_sim, section_sim, status, elapsed)
         if replay_elapsed_out is not None and replay_elapsed_out_row:
             replay_elapsed_out[sid] = replay_elapsed_out_row[0]
+        if semantic_event_rows_out is not None:
+            semantic_event_rows_out[sid] = tuple(semantic_event_rows_out_row or ())
         warning_summary = _format_bench_warning_summary(warning_counts)
         if diagnostic_summaries_out is not None:
             diagnostic_summaries_out[sid] = warning_summary
@@ -3241,6 +3464,7 @@ def _run_benchmark(
     diagnostic_summaries_out: Optional[Dict[str, str]] = None,
     diagnostic_counts_out: Optional[Dict[str, Dict[str, int]]] = None,
     replay_elapsed_out: Optional[Dict[str, float]] = None,
+    semantic_event_rows_out: Optional[Dict[str, tuple[BenchSemanticDiffEventRow, ...]]] = None,
     lang: str = "fi",
 ) -> Tuple[List[Tuple[int, str, float, str, float]], Optional[Dict[str, float]]]:
     """Run benchmark, optionally parallel with ProcessPoolExecutor.
@@ -3286,6 +3510,7 @@ def _run_benchmark(
             diagnostic_summaries_out=diagnostic_summaries_out,
             diagnostic_counts_out=diagnostic_counts_out,
             replay_elapsed_out=replay_elapsed_out,
+            semantic_event_rows_out=semantic_event_rows_out,
             lang=lang,
         )
         if not parallel_indexed:
@@ -3308,6 +3533,7 @@ def _run_benchmark(
             diagnostic_summaries_out=diagnostic_summaries_out,
             diagnostic_counts_out=diagnostic_counts_out,
             replay_elapsed_out=replay_elapsed_out,
+            semantic_event_rows_out=semantic_event_rows_out,
             lang=lang,
         )
         rows_by_sid: Dict[str, List[Tuple[int, str, float, str, float]]] = {}
@@ -3353,14 +3579,37 @@ def _run_benchmark(
         pool_kwargs = _fi_bench_pool_kwargs(selection_as_of)
         with ProcessPoolExecutor(max_workers=workers, **pool_kwargs) as pool:
             future_to_idx = {
-                pool.submit(_score_one_with_meta, (count, sid, diagnostic_replay, mode, fast, text_scores, lang)): orig_idx
+                pool.submit(
+                    _score_one_with_meta,
+                    (
+                        count,
+                        sid,
+                        diagnostic_replay,
+                        mode,
+                        fast,
+                        text_scores,
+                        lang,
+                        semantic_event_rows_out is not None,
+                    ),
+                ): orig_idx
                 for orig_idx, (count, sid) in corpus_indexed
             }
             done = 0
             for future in as_completed(future_to_idx):
                 idx = future_to_idx[future]
                 result = future.result()
-                count, sid, sim, status, elapsed, warning_summary, lev_sim, warning_counts, replay_elapsed = result
+                (
+                    count,
+                    sid,
+                    sim,
+                    status,
+                    elapsed,
+                    warning_summary,
+                    lev_sim,
+                    warning_counts,
+                    replay_elapsed,
+                    event_rows,
+                ) = result
                 results[idx] = (count, sid, sim, status, elapsed)
                 if replay_elapsed_out is not None and replay_elapsed is not None:
                     replay_elapsed_out[sid] = replay_elapsed
@@ -3370,6 +3619,8 @@ def _run_benchmark(
                     diagnostic_summaries_out[sid] = warning_summary
                 if diagnostic_counts_out is not None:
                     diagnostic_counts_out[sid] = warning_counts
+                if semantic_event_rows_out is not None:
+                    semantic_event_rows_out[sid] = event_rows
                 done += 1
                 if verbose:
                     err = _format_error_for_display(sim, status)
@@ -3392,6 +3643,10 @@ def _run_benchmark(
         }
         if replay_elapsed_out is not None:
             score_kwargs["replay_elapsed_out"] = replay_elapsed_out_row
+        semantic_event_rows_out_row: Optional[List[BenchSemanticDiffEventRow]] = None
+        if semantic_event_rows_out is not None:
+            semantic_event_rows_out_row = []
+            score_kwargs["semantic_event_rows_out"] = semantic_event_rows_out_row
         sid, sim, status, lev_sim, warning_counts = _score_one_with_warning_summary(
             sid, **score_kwargs
         )
@@ -3399,6 +3654,8 @@ def _run_benchmark(
         results_by_index[orig_idx] = (count, sid, sim, status, elapsed)
         if replay_elapsed_out is not None and replay_elapsed_out_row:
             replay_elapsed_out[sid] = replay_elapsed_out_row[0]
+        if semantic_event_rows_out is not None:
+            semantic_event_rows_out[sid] = tuple(semantic_event_rows_out_row or ())
         if lev_sims is not None:
             lev_sims[sid] = lev_sim
         warning_summary = _format_bench_warning_summary(warning_counts)
@@ -3418,6 +3675,25 @@ def _run_benchmark(
 
 def _bench_diagnostics_sidecar_path(run_path: Path) -> Path:
     return run_path.with_suffix(".diagnostics.jsonl")
+
+
+def _bench_semantic_events_sidecar_path(run_path: Path) -> Path:
+    return run_path.with_suffix(".semantic-events.jsonl")
+
+
+def _save_bench_semantic_events_sidecar(
+    *,
+    run_path: Path,
+    event_rows: Mapping[str, tuple[BenchSemanticDiffEventRow, ...]],
+) -> Path | None:
+    """Persist the producer's complete semantic-event projection for a run."""
+
+    rows = tuple(row for sid in sorted(event_rows) for row in event_rows[sid])
+    if not rows:
+        return None
+    out_path = _bench_semantic_events_sidecar_path(run_path)
+    row_count = write_bench_semantic_event_rows(out_path, rows)
+    return out_path if row_count else None
 
 
 def _bench_manifest_path(run_path: Path) -> Path:
@@ -3623,6 +3899,8 @@ def _write_bench_evidence_surface(
     performance_override_justification: str = "",
     manifest_path: Optional[Path] = None,
     dispositions: tuple[FinlandBenchRunDisposition, ...] = (),
+    semantic_event_sidecar_path: Optional[Path] = None,
+    semantic_event_row_count: int = 0,
 ) -> Path:
     diagnostic_summary_counts: Counter[str] = Counter(
         summary for summary in diagnostic_summaries.values() if summary
@@ -3664,6 +3942,12 @@ def _write_bench_evidence_surface(
                 "override_justification": performance_override_justification,
             },
             "manifest_path": str(manifest_path) if manifest_path is not None else "",
+            "semantic_event_sidecar_path": (
+                str(semantic_event_sidecar_path)
+                if semantic_event_sidecar_path is not None
+                else ""
+            ),
+            "semantic_event_row_count": semantic_event_row_count,
             "dispositions": [row.to_dict() for row in dispositions],
         }
     )
@@ -5476,6 +5760,9 @@ def main(args) -> None:
     diagnostic_summaries: Dict[str, str] = {}
     diagnostic_counts: Dict[str, Dict[str, int]] = {}
     replay_elapsed: Dict[str, float] = {}
+    semantic_event_rows: Optional[Dict[str, tuple[BenchSemanticDiffEventRow, ...]]] = (
+        {} if not no_save else None
+    )
     if section_score_mode:
         section_results = _run_benchmark_section(
             corpus,
@@ -5487,6 +5774,7 @@ def main(args) -> None:
             diagnostic_summaries_out=diagnostic_summaries,
             diagnostic_counts_out=diagnostic_counts,
             replay_elapsed_out=replay_elapsed,
+            semantic_event_rows_out=semantic_event_rows,
             lang=lang,
         )
         # Extract standard (text) results from section_results for summary/history
@@ -5507,6 +5795,7 @@ def main(args) -> None:
             diagnostic_summaries_out=diagnostic_summaries,
             diagnostic_counts_out=diagnostic_counts,
             replay_elapsed_out=replay_elapsed,
+            semantic_event_rows_out=semantic_event_rows,
             lang=lang,
         )
 
@@ -5602,6 +5891,10 @@ def main(args) -> None:
             corpus_path=corpus_path,
             dispositions=dispositions,
         )
+        semantic_events_sidecar_path = _save_bench_semantic_events_sidecar(
+            run_path=run_path,
+            event_rows=semantic_event_rows or {},
+        )
         if runtime_decision.gate_status == "pass":
             _append_history(timestamp, label, stats)
         evidence_report_path = _write_bench_evidence_surface(
@@ -5631,6 +5924,10 @@ def main(args) -> None:
             performance_override_justification=slow_replay_justification,
             manifest_path=manifest_path,
             dispositions=dispositions,
+            semantic_event_sidecar_path=semantic_events_sidecar_path,
+            semantic_event_row_count=sum(
+                len(rows) for rows in (semantic_event_rows or {}).values()
+            ),
         )
 
         diagnostics_sidecar_path = _save_bench_diagnostic_sidecar(
@@ -5646,6 +5943,8 @@ def main(args) -> None:
         print(f"Manifest : {manifest_path}")
         if diagnostics_sidecar_path is not None:
             print(f"Diagnostics: {diagnostics_sidecar_path}")
+        if semantic_events_sidecar_path is not None:
+            print(f"Semantic events: {semantic_events_sidecar_path}")
 
     # Show errors last — the most visible position for tail output
     _show_errors(results)

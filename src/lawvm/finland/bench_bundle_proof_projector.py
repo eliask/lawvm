@@ -41,6 +41,7 @@ def finland_bench_run_evidence_surface(
         "disposition_count": len(dispositions),
         "diagnostic_summary_counts": diagnostic_counts,
         "diagnostic_summary_row_count": int(payload.get("diagnostic_summary_row_count") or 0),
+        "semantic_event_row_count": int(payload.get("semantic_event_row_count") or 0),
         "section_score": bool(payload.get("section_score") or False),
         "levenshtein_score": bool(payload.get("levenshtein_score") or False),
     }
@@ -77,6 +78,7 @@ def finland_bench_run_evidence_surface(
                 payload.get("run_path"),
                 payload.get("history_path"),
                 payload.get("manifest_path"),
+                payload.get("semantic_event_sidecar_path"),
             )
             if path
         ),
@@ -95,6 +97,7 @@ def finland_bench_run_evidence_surface(
                 "status_counts",
                 "diagnostic_summary_counts",
                 "typed_run_manifest",
+                "semantic_diff_event_jsonl",
             ),
             "timestamp": str(payload.get("timestamp") or ""),
             "worker_count": int(payload.get("worker_count") or 0),
@@ -104,6 +107,10 @@ def finland_bench_run_evidence_surface(
             "performance": dict(payload.get("performance") or {}),
             "manifest_path": str(payload.get("manifest_path") or ""),
             "manifest_rule_id": "fi.bench.run_manifest.v1",
+            "semantic_event_sidecar_path": str(
+                payload.get("semantic_event_sidecar_path") or ""
+            ),
+            "semantic_event_row_count": int(payload.get("semantic_event_row_count") or 0),
         },
     ).to_dict()
 

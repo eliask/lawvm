@@ -14,6 +14,7 @@ from lxml import etree
 import pytest
 
 from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
+from lawvm.core.bench_diff_events import BenchSemanticDiffEventRow
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools import bench
 from lawvm.tools import bench_diagnostic_tiers
@@ -1339,6 +1340,75 @@ def test_save_bench_diagnostic_sidecar_writes_structured_rows(tmp_path, monkeypa
     assert '"diagnostic_tier": "audit"' in text
 
 
+def test_save_bench_semantic_events_sidecar_preserves_typed_event_identity(
+    tmp_path,
+) -> None:
+    run_path = tmp_path / "20260810T1200_demo.csv"
+    row = BenchSemanticDiffEventRow(
+        work_id="2000/1",
+        language="sv",
+        state_coordinate="2026-08-10",
+        section_key="chapter:2/section:7",
+        event_id="e" * 64,
+        left_root_digest="a" * 64,
+        right_root_digest="b" * 64,
+        kind="wording_text_changed",
+        semantic_path=("section:7", "subsection:1", "item:__ord_1"),
+        match_basis="canonical_label",
+        unit_kind="item",
+        unit_label="1",
+        facet_kind="wording",
+        left_text="FI text",
+        right_text="SV text",
+        left_badge="1 kohta",
+        right_badge="1 kohta",
+        oracle_diagnosis="",
+        comparison_disposition="penalized",
+    )
+
+    path = bench._save_bench_semantic_events_sidecar(
+        run_path=run_path,
+        event_rows={"2000/1": (row,)},
+    )
+
+    assert path is not None
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload["schema"] == "lawvm.semantic_bench_event.v1"
+    assert payload["event_id"] == "e" * 64
+    assert payload["semantic_path"][-1] == "item"
+    assert "__ord_1" not in path.read_text(encoding="utf-8")
+
+
+def test_save_bench_semantic_events_sidecar_rejects_duplicate_identity(tmp_path) -> None:
+    row = BenchSemanticDiffEventRow(
+        work_id="2000/1",
+        language="fi",
+        state_coordinate="bench",
+        section_key="section:1",
+        event_id="d" * 64,
+        left_root_digest="a" * 64,
+        right_root_digest="b" * 64,
+        kind="wording_text_changed",
+        semantic_path=("section:1",),
+        match_basis="exact_label",
+        unit_kind="section",
+        unit_label="1",
+        facet_kind="wording",
+        left_text="left",
+        right_text="right",
+        left_badge="1 §",
+        right_badge="1 §",
+        oracle_diagnosis="",
+        comparison_disposition="penalized",
+    )
+
+    with pytest.raises(ValueError, match="duplicate semantic comparison event id"):
+        bench._save_bench_semantic_events_sidecar(
+            run_path=tmp_path / "duplicate.csv",
+            event_rows={"2000/1": (row, row)},
+        )
+
+
 def test_oracle_check_diagnostics_are_oracle_tier() -> None:
     from lawvm.tools import bench_diagnostic_tiers
 
@@ -1500,6 +1570,43 @@ def test_semantic_section_score_does_not_score_replay_against_only_repeal_shell(
 
     assert score.comparison_status == "NO_ORACLE_SECS"
     assert score.structural_similarity == -1.0
+
+
+def test_semantic_section_score_can_export_typed_producer_events(monkeypatch) -> None:
+    replay = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="5",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="FI wording"),),
+            ),
+        ),
+    )
+    oracle = etree.fromstring(
+        """
+        <body>
+          <section eId="sec_5v20250061">
+            <num>5 §</num>
+            <subsection><content><p>SV wording</p></content></subsection>
+          </section>
+        </body>
+        """
+    )
+    monkeypatch.setattr(bench, "_bench_oracle_tree", lambda sid, *, lang: oracle)
+    monkeypatch.setattr(bench, "_comparison_ir", lambda master: replay)
+
+    score = bench._semantic_section_score(
+        "2000/1",
+        SimpleNamespace(serialize_text=lambda: "replay"),
+        text_scores=False,
+        collect_event_rows=True,
+    )
+
+    assert score.event_rows
+    assert all(len(row.event_id) == 64 for row in score.event_rows)
+    assert all("__" not in token for row in score.event_rows for token in row.semantic_path)
+    assert all(row.comparison_disposition in {"penalized", "neutralized"} for row in score.event_rows)
 
 
 @pytest.mark.skipif(
