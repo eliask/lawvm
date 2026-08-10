@@ -73,6 +73,7 @@ from lawvm.finland.johtolause.surface_model import (
     TargetKind,
     VerbKind,
 )
+from lawvm.finland.johtolause.dotted_coordinate import DottedProvisionCoordinate
 from lawvm.finland.johtolause.surface_resolve import (
     ResolvedDescendantCoordination,
     ResolvedHeadingPlacement,
@@ -471,7 +472,12 @@ def _lower_resolved_target_ref(
                 diagnostics_out,
                 node=node,
                 verb=verb,
-                descriptor=sr.special,
+                descriptor=(
+                    sr.dotted_coordinate.text
+                    if sr.dotted_coordinate is not None
+                    else sr.special
+                ),
+                dotted_coordinate=sr.dotted_coordinate,
                 witness_rule_id=witness_rule_id or "",
                 source_span=source_tokens,
             )
@@ -576,7 +582,8 @@ def _lower_resolved_target_ref(
 def _is_unlowerable_named_subprovision(sub_ref: SurfaceSubRef) -> bool:
     """True when a parsed named sub-provision has no concrete address carrier."""
     return (
-        bool(sub_ref.special)
+        sub_ref.dotted_coordinate is not None
+        or bool(sub_ref.special)
         and sub_ref.facet is None
         and not sub_ref.momentti
         and not sub_ref.item
@@ -589,6 +596,7 @@ def _record_unlowerable_special_target(
     node: ResolvedTargetRef,
     verb: VerbKind,
     descriptor: str,
+    dotted_coordinate: DottedProvisionCoordinate | None,
     witness_rule_id: str,
     source_span: Optional[Tuple[int, int]],
 ) -> None:
@@ -603,22 +611,30 @@ def _record_unlowerable_special_target(
         item="",
         special="",
     )
+    reason_code = (
+        "DOTTED_SUBPROVISION_REQUIRES_SOURCE_STRUCTURE"
+        if dotted_coordinate is not None
+        else "SPECIAL_SUBPROVISION_HAS_NO_TYPED_ADDRESS"
+    )
+    detail: dict[str, object] = {
+        "descriptor": descriptor,
+        "host_target": str(host),
+        "verb": verb.value,
+        "witness_rule_id": witness_rule_id,
+        "source_span": source_span,
+    }
+    if dotted_coordinate is not None:
+        detail["dotted_coordinate"] = dotted_coordinate.text
     diagnostics_out.append(
         ClauseAstLoweringDiagnostic(
             kind=FI_SPECIAL_TARGET_UNLOWERABLE_KIND,
             rule_id=FI_SPECIAL_TARGET_UNLOWERABLE_RULE_ID,
             phase="lower_clause_ast",
             family="unsupported_target_granularity",
-            reason_code="SPECIAL_SUBPROVISION_HAS_NO_TYPED_ADDRESS",
+            reason_code=reason_code,
             strict_disposition="block",
             quirks_disposition=QuirksDisposition.RECORD,
-            detail={
-                "descriptor": descriptor,
-                "host_target": str(host),
-                "verb": verb.value,
-                "witness_rule_id": witness_rule_id,
-                "source_span": source_span,
-            },
+            detail=detail,
         )
     )
 
@@ -803,7 +819,12 @@ def _lower_resolved_descendant_coordination(
                 diagnostics_out,
                 node=node.base,
                 verb=verb,
-                descriptor=sr.special,
+                descriptor=(
+                    sr.dotted_coordinate.text
+                    if sr.dotted_coordinate is not None
+                    else sr.special
+                ),
+                dotted_coordinate=sr.dotted_coordinate,
                 witness_rule_id=witness_rule_id or "",
                 source_span=source_tokens,
             )
