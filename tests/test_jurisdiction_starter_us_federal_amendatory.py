@@ -73,6 +73,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_NODE_AFTER,
     RULE_INSERT_NODE_AFTER_SUCH,
     RULE_INSERT_NODE_AFTER_CONSISTING,
+    RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR,
     RULE_TARGET_TITLE_SCOPE_INSERT_NODE_AFTER,
     RULE_INSERT_AT_END_SUBUNIT,
     RULE_INSERT_AT_END_NEW_SUBUNIT,
@@ -12525,6 +12526,67 @@ def test_insert_before_unquoted_item_anchor_compound_tail_stays_held_out():
     assert instr.finding.rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
 
 
+def test_insert_after_unquoted_item_anchor_lowers_to_typed_phrase_patch():
+    # PL 114-113 §403(a)(1) / 2 U.S.C. §905(g)(1)(B) leaves the statutory
+    # list-item description unquoted while carrying the new item in one typed
+    # quotedContent value.
+    anchor = "the Retirement Pay and Medical Benefits for Commissioned Officers, Public Health Service"
+    replacement = "September 11th Victim Compensation Fund (15–0340–0–1–754)."
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t2/s905/g/1/B">Subparagraph (B) of paragraph (1) of '
+        'subsection (g) of section 905 of title 2, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> after the item '
+        'relating to the Retirement Pay and Medical Benefits for Commissioned Officers, '
+        'Public Health Service the following: <quotedContent>'
+        f'“{replacement}”'
+        '</quotedContent>;</content></section>'
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body), proof_title="2"))
+    assert instr.action == "insert_after"
+    assert instr.witness_rule_id == RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR
+    assert instr.finding is None
+    op = instr.operation
+    assert op is not None
+    assert op.target == LegalAddress(
+        path=(
+            ("title", "2"),
+            ("section", "905"),
+            ("subsection", "g"),
+            ("paragraph", "1"),
+            ("subparagraph", "B"),
+        )
+    )
+    patch = _patch(instr)
+    assert patch.selector.match_text == anchor
+    assert patch.replacement == f"{anchor} {replacement}"
+    assert RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR in op.provenance_tags
+
+
+def test_insert_after_unquoted_item_anchor_mismatched_payload_stays_held_out():
+    # NEGATIVE / guard-liveness: the typed replacement must equal the source
+    # payload; a convenient phrase-only fallback cannot authorize the splice.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t2/s905/g/1/B">Subparagraph (B) of paragraph (1) '
+        'of subsection (g) of section 905 of title 2, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> after the item '
+        'relating to the Retirement Pay and Medical Benefits for Commissioned Officers, '
+        'Public Health Service the following: “Expected item.” '
+        '<quotedContent>“Wrong item.”</quotedContent>.'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="2").instructions[0]
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert instr.operation is None
+    assert instr.witness_rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+    assert instr.finding is not None
+    assert instr.finding.rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
 @pytest.mark.skipif(
     not _canonical_archive_available(),
     reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
@@ -12564,6 +12626,48 @@ def test_real_pl116_92_s902_unquoted_item_insert_before_lowers():
         "Under Secretary of Defense for Research and Engineering. "
         "the Under Secretary of Defense for Acquisition and Sustainment"
     )
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_113_unquoted_item_insert_after_lowers():
+    # Canonical witnesses: PL 114-113 §403(a)(1)–(3) / 2 U.S.C.
+    # §905(g)(1)(B), where each new list item follows a prose-described item.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 113)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 114-113",
+        enacted="2015-12-18",
+        proof_title="2",
+    )
+    cases = (
+        ("/s403/a/1", "Retirement Pay and Medical Benefits for Commissioned Officers, Public Health Service"),
+        ("/s403/a/2", "United States Secret Service, DC Annuity"),
+        ("/s403/a/3", "the Voluntary Separation Incentive Fund"),
+    )
+    for suffix, anchor in cases:
+        instr = next(
+            item for item in report.instructions if item.instruction_id.endswith(suffix)
+        )
+        assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+        assert instr.finding is not None
+        assert instr.finding.rule_id == APPLICABILITY_AT_ENACTMENT_RULE_ID
+        assert instr.witness_rule_id == RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR
+        op = instr.operation
+        assert op is not None
+        patch = _patch(instr)
+        assert patch.selector.match_text == anchor
+        assert patch.replacement.startswith(f"{anchor} ")
+        assert RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR in op.provenance_tags
 
 
 def test_insert_after_qualified_quoted_content_payload_checks_leading_label():
