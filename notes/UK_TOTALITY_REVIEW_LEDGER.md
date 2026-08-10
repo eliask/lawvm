@@ -220,6 +220,8 @@ reproduction assigns one of these states:
 
 | UK-TOT-083 | high | closed | legal-state → evidence / mutation boundary | Body provisions can be stored below `part/chapter/(crossheading)/p1group/section` carriers, with two distinct CoW owners: an anonymous nested `pgroup` belongs to the selected section, while the no-`pgroup` shape reports the transparent chapter. The typed physical-path proofs strip only the witnessed wrappers, require the exact source target or insert-parent suffix, and reject named roots/wrappers and nested `pgroup` paths; the executor declares the corresponding section or part/chapter prefix under the existing physical-target recovery rule. | Closed by body `pgroup` and no-`pgroup` chapter repeal/anchored-insert production witnesses plus helper-shape negatives, `tests/test_uk_replay_adjudications.py` (414 passed), full UK shard (5,624 passed, 3 skipped, 4 expected xpasses), and source-first `ukpga/2020/17` canary (722 ops, 2,718 effect rows, 31 boundary observations, 264 replay-bug adjudications, 98.4% replay; effect-accounting and guard-liveness PASS). Targeted Ruff/Ty pass; affected CI reaches global Ty but reports only 24 pre-existing optional PIL/pypdfium2 import diagnostics outside the changed modules/tests. Committed as `3d32e08f0`. |
 
+| UK-TOT-084 | high | closed | legal-state → evidence / mutation boundary | Some schedule heading facets are owned by an anonymous `schedule → part → p1group` whose sole structural child is the source-named paragraph; CoW therefore reports the enclosing `part`, not the p1group carrier. A typed heading-carrier proof now admits only the rooted schedule/part/p1group shape after the resolver has proved the unique paragraph/heading relation, and declares the exact schedule/part storage parent. Named wrappers, wrong roots, and non-heading targets remain conservative. | Closed by the production-shaped Schedule 6 heading rewrite and helper negatives, focused physical-boundary set (16 passed), full UK shard (5,626 passed, 3 skipped, 4 expected xpasses), and source-first `ukpga/2020/17` canary (722 ops, 2,718 effect rows, 27 boundary observations, 260 replay-bug adjudications, 98.4% replay; effect-accounting and guard-liveness PASS). Targeted Ruff/Ty pass; committed as `5e8a531d1`. |
+
 ## 7. Completed cohesive checkpoints
 
 | Commit | Closure | Evidence |
@@ -316,6 +318,8 @@ reproduction assigns one of these states:
 
 | `3d32e08f0` | Binds body `part/chapter/(crossheading)/p1group/section` carriers to their proven CoW storage owner: the section for the anonymous nested `pgroup` shape and the part/chapter prefix when source-named descendants sit directly under the section. The helper rejects named/wrong-root/nested carrier shapes and never searches for a target. | Body repeal and anchored-insert production witnesses plus helper negatives; `tests/test_uk_replay_adjudications.py`: 414 passed; full UK shard: 5,624 passed, 3 skipped, 4 expected xpasses; source-first `ukpga/2020/17` canary: 722 ops, 2,718 effect rows, 31 boundary observations, 264 replay-bug adjudications, 98.4% replay, effect-accounting and guard-liveness PASS; targeted Ruff/Ty clean. |
 
+| `5e8a531d1` | Binds heading facets carried by an anonymous `schedule/part/p1group` to the proven schedule/part CoW storage parent, while retaining the full physical carrier path as evidence. The typed proof requires a supplements-root schedule target with `FacetKind.HEADING`, rejects named p1groups/wrong roots/non-heading targets, and relies on prior unique-child resolution rather than searching. | Production-shaped Schedule 6 heading rewrite plus helper negatives; focused physical-boundary set: 16 passed; full UK shard: 5,626 passed, 3 skipped, 4 expected xpasses; source-first `ukpga/2020/17` canary: 722 ops, 2,718 effect rows, 27 boundary observations, 260 replay-bug adjudications, 98.4% replay, effect-accounting and guard-liveness PASS; targeted Ruff/Ty clean. |
+
 
 ## 8. Verification and comparison register
 
@@ -386,6 +390,18 @@ physical-boundary/replay/receipt set is 434 passed; the serial full UK shard is
 is status OK with 723 operations, 2,718 effect rows, 96 boundary observations,
 329 replay-bug adjudications, 98.4% score, effect-accounting PASS, and
 guard-liveness PASS.
+
+Schedule heading storage-parent checkpoint (`5e8a531d1`): a schedule heading
+facet can be carried by an anonymous `schedule/part/p1group` whose sole
+structural child is the source-named paragraph. The typed heading lane retains
+the full p1group path as evidence but declares only the exact schedule/part
+prefix that owns the CoW write; wrong roots, named wrappers, and non-heading
+targets remain conservative. The focused physical-boundary set is 16 passed,
+the full UK shard is 5,626 passed, 3 skipped, and 4 expected xpasses, and the
+source-first `ukpga/2020/17` canary is status OK with 722 operations, 2,718
+effect rows, 27 boundary observations, 260 replay-bug adjudications, and 98.4%
+commenced replay EID. Effect-accounting and guard-liveness PASS; targeted
+Ruff/Ty pass.
 
 Body storage-parent checkpoint (`3d32e08f0`): the enacted body can carry a
 source-named section below `part/chapter/(crossheading)/p1group`. When the

@@ -3335,3 +3335,21 @@ full UK shard is 5,624 passed, 3 skipped, and 4 expected xpasses, and the
 source-first ``ukpga/2020/17`` canary is 98.4% replay with 31 boundary
 observations and 264 replay-bug adjudications. Effect-accounting,
 guard-liveness, and targeted Ruff/Ty pass; committed as ``3d32e08f0``.
+
+### v259 schedule p1group heading facets declare the part storage parent (2026-08-10)
+
+Some schedule heading facets are carried by an anonymous
+``schedule → part → p1group`` whose sole structural child is the source-named
+paragraph. The typed resolver proves that unique paragraph/heading relation,
+but copy-on-write reports the enclosing ``part`` when the p1group text is
+rewritten. The heading text lane now uses
+``uk_schedule_part_p1group_heading_path_matches_target`` to admit only this
+rooted supplements shape, retains the full p1group path as physical evidence,
+and declares the exact schedule/part prefix as the storage boundary. Named
+p1groups, wrong roots, and non-heading targets remain conservative. The
+production-shaped Schedule 6 witness and helper negatives pass; the focused
+physical-boundary set is 16 passed, the full UK shard is 5,626 passed, 3
+skipped, and 4 expected xpasses, and the source-first ``ukpga/2020/17`` canary
+is 98.4% replay with 27 boundary observations and 260 replay-bug
+adjudications. Effect-accounting, guard-liveness, and targeted Ruff/Ty pass;
+committed as ``5e8a531d1``.
