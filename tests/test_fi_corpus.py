@@ -1076,7 +1076,7 @@ def test_sv_oracle_context_adapts_expression_tag_to_swe_archive_code() -> None:
     </akn>
     """
     fake = _FakeCorpus({}, {})
-    fake._archive = _LanguageArchive({locator: oracle_xml})
+    cast(Any, fake)._archive = _LanguageArchive({locator: oracle_xml})
 
     context = corpus.get_consolidated_oracle_context(
         sid,
