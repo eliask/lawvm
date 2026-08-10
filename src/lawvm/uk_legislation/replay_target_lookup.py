@@ -412,6 +412,45 @@ def uk_schedule_part_p1group_heading_path_matches_target(
     return _clean_num(str(path[0][1])) == _clean_num(str(target.path[0][1]))
 
 
+def uk_schedule_part_structured_tail_parent_path_matches_target(
+    path: TreePath,
+    target: LegalAddress,
+) -> bool:
+    """Prove a Schedule/Part storage parent for a structured-tail child.
+
+    Source-carried structured-tail substitutions name a logical child such as
+    ``schedule/paragraph/item`` while enacted schedules may store its parent
+    below one transparent ``part`` wrapper.  The typed recovery resolver has
+    already selected the exact parent node; this predicate only checks that
+    its physical path is ``schedule/part/<logical-parent>`` and that the
+    target names one child below that parent.  It does not search, choose a
+    part, or widen the target to a sibling.
+    """
+
+    if (
+        not isinstance(target, LegalAddress)
+        or target.root not in (None, "supplements")
+        or len(target.path) < 3
+        or len(path) < 3
+    ):
+        return False
+    if str(target.path[0][0]).casefold() != "schedule":
+        return False
+    if (
+        str(path[0][0]).casefold() != "schedule"
+        or str(path[1][0]).casefold() != "part"
+        or not str(path[1][1]).strip()
+    ):
+        return False
+    logical_parent = tuple(
+        (str(kind), str(label)) for kind, label in target.path[1:-1]
+    )
+    physical_suffix = tuple(
+        (str(kind), str(label)) for kind, label in path[2:]
+    )
+    return bool(logical_parent) and physical_suffix == logical_parent
+
+
 def uk_body_pgroup_wrapper_path_matches_target(
     path: TreePath,
     target: LegalAddress,

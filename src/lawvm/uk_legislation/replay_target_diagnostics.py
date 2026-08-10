@@ -32,6 +32,10 @@ from lawvm.uk_legislation.replay_target_gaps import (
     uk_malformed_target_schedule_root_label_gap,
     uk_malformed_target_sectionlike_label_gap,
 )
+from lawvm.uk_legislation.replay_target_lookup import (
+    UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+    uk_schedule_part_structured_tail_parent_path_matches_target,
+)
 from lawvm.uk_legislation.replay_text import _node_text_contains_text, _subtree_text_match_count
 from lawvm.uk_legislation.source_labeled_child_parts import (
     _source_carried_labeled_child_replacement_shape,
@@ -832,6 +836,9 @@ class UKReplayTargetDiagnosticsMixin:
         parent_node, _, _ = self._find_node_by_target(parent_target)
         if parent_node is None or getattr(parent_node, "children", None):
             return False
+        physical_parent_path = self._cached_node_tree_path(parent_node)
+        if physical_parent_path is None:
+            return False
         match_text = text_patch.selector.match_text
         if not _node_text_contains_text(parent_node, match_text):
             return False
@@ -844,6 +851,40 @@ class UKReplayTargetDiagnosticsMixin:
         )
         if not applied:
             return False
+        if uk_schedule_part_structured_tail_parent_path_matches_target(
+            physical_parent_path,
+            target,
+        ):
+            self._declare_uk_recovery_path(
+                physical_parent_path,
+                rule_id=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                address=target,
+            )
+            _append_uk_replay_adjudication(
+                self.adjudications_out,
+                kind=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                message=(
+                    "UK replay bound an empty-descendant text recovery to its "
+                    "exact Schedule/Part storage parent before mutation-boundary "
+                    "audit."
+                ),
+                op=op,
+                detail=uk_replay_recovery_action_target_detail(
+                    op,
+                    target,
+                    family="target_resolution_recovery",
+                    recovery_target=legal_address_identity_token(parent_target),
+                    source_shape=(
+                        "explicit_empty_descendant_schedule_part_storage_parent"
+                    ),
+                    physical_target_path="/".join(
+                        f"{kind}:{label}" for kind, label in physical_parent_path
+                    ),
+                    declared_boundary_path="/".join(
+                        f"{kind}:{label}" for kind, label in physical_parent_path
+                    ),
+                ),
+            )
         self._log(
             f"  EXECUTOR: text_replace empty-descendant parent recovery in {rebuilt.kind} {rebuilt.label}: {match_text!r} -> {replacement!r}"
         )
@@ -970,6 +1011,9 @@ class UKReplayTargetDiagnosticsMixin:
         parent_node, _, _ = self._find_node_by_target(parent_target)
         if parent_node is None:
             return False
+        physical_parent_path = self._cached_node_tree_path(parent_node)
+        if physical_parent_path is None:
+            return False
         for child in getattr(parent_node, "children", []) or []:
             if str(child.kind).lower() == leaf_kind and _clean_num(str(child.label or "")) == leaf_label:
                 return False
@@ -1002,6 +1046,40 @@ class UKReplayTargetDiagnosticsMixin:
         # in-place mutation of ``parent_node.children``.
         if not self._cow_insert_child_sorted_and_record(parent_node, new_node):
             return False
+        if uk_schedule_part_structured_tail_parent_path_matches_target(
+            physical_parent_path,
+            target,
+        ):
+            self._declare_uk_recovery_path(
+                physical_parent_path,
+                rule_id=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                address=target,
+            )
+            _append_uk_replay_adjudication(
+                self.adjudications_out,
+                kind=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                message=(
+                    "UK replay bound a source-carried structured-tail child to "
+                    "its exact Schedule/Part storage parent before mutation-"
+                    "boundary audit."
+                ),
+                op=op,
+                detail=uk_replay_recovery_action_target_detail(
+                    op,
+                    target,
+                    family="target_resolution_recovery",
+                    recovery_target=legal_address_identity_token(parent_target),
+                    source_shape=(
+                        "explicit_structured_tail_schedule_part_storage_parent"
+                    ),
+                    physical_target_path="/".join(
+                        f"{kind}:{label}" for kind, label in physical_parent_path
+                    ),
+                    declared_boundary_path="/".join(
+                        f"{kind}:{label}" for kind, label in physical_parent_path
+                    ),
+                ),
+            )
         _append_uk_replay_adjudication(
             self.adjudications_out,
             kind="uk_replay_source_carried_structured_tail_substitution_recovered",

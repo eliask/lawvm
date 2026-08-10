@@ -308,6 +308,133 @@ def _schedule_part_p1group_heading_statute() -> IRStatute:
     )
 
 
+def _schedule_part_structured_tail_statute() -> IRStatute:
+    return IRStatute(
+        statute_id="uksi/2000/5-structured-tail",
+        title="Test Regulations",
+        body=IRNode(kind=IRNodeKind.BODY),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="SCHEDULE 20",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PART,
+                        label="PART I",
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.PARAGRAPH,
+                                label="3",
+                                text="The conditions are as follows, where",
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
+def _schedule_part_structured_tail_replace_op() -> LegalOperation:
+    target = LegalAddress(
+        path=(
+            ("schedule", "20"),
+            ("paragraph", "3"),
+            ("item", "a"),
+        ),
+        root="supplements",
+    )
+    rewrite_witness = {
+        "op_id": "uk-structured-tail-boundary",
+        "sequence": 0,
+        "action": "replace",
+        "target": {
+            "path": [[kind, label] for kind, label in target.path],
+            "special": None,
+            "ordinals": [],
+            "root": "supplements",
+        },
+        "source": {
+            "statute_id": "ukpga/2026/20",
+            "title": "Amending Act",
+            "effective": "",
+            "raw_text": "",
+        },
+        "effect_witness": {
+            "effect_id": "uk-structured-tail-boundary",
+            "affected_provisions_raw": "Sch. 20 para. 3(a)",
+            "affecting_provisions_raw": "Sch. 1 para. 1",
+            "effect_type_raw": "words substituted",
+            "comments_raw": "",
+            "authority_layer": "enacted",
+            "applicability": {
+                "effective_date": None,
+                "in_force_dates": [],
+                "requires_applied": True,
+                "applied": True,
+                "effect_type_raw": "words substituted",
+            },
+        },
+        "extraction_witness": {
+            "effect_id": "uk-structured-tail-boundary",
+            "authority_layer": "enacted",
+            "extracted_tag": "P1",
+            "extracted_text": "for the words following “where” substitute — a the condition",
+            "extracted_source_present": True,
+            "metadata_fallback_used": False,
+            "extraction_failure_kind": None,
+        },
+        "target_expansion_witness": {
+            "original_ref": "Sch. 20 para. 3(a)",
+            "expanded_refs": ["Sch. 20 para. 3(a)"],
+            "expansion_source": "explicit_source",
+        },
+        "text_rewrite_witness": None,
+        "insertion_anchor_witness": None,
+        "structured_tail_witness": {
+            "trim_selector": "TEXT_AFTER_where_TO_END",
+            "source_anchor": "where",
+            "trim_mode": "after_quoted_text_to_end",
+        },
+    }
+    return LegalOperation(
+        op_id="uk-structured-tail-boundary",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=target,
+        payload=IRNode(
+            kind=IRNodeKind.ITEM,
+            label="a",
+            text="the condition",
+            attrs={"rewrite_witness": rewrite_witness},
+        ),
+        witness_rule_id="uk_effect_source_carried_structured_tail_substitution_lowered",
+        source=OperationSource(statute_id="ukpga/2026/20", title="Amending Act"),
+    )
+
+
+def _schedule_part_empty_descendant_text_patch_op() -> LegalOperation:
+    return LegalOperation(
+        op_id="uk-empty-descendant-boundary",
+        sequence=0,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(
+                ("schedule", "20"),
+                ("paragraph", "3"),
+                ("item", "a"),
+            ),
+            root="supplements",
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="where"),
+            replacement="where and after",
+        ),
+        source=OperationSource(statute_id="ukpga/2026/21", title="Amending Act"),
+    )
+
+
 def _schedule_root_heading_statute() -> IRStatute:
     return IRStatute(
         statute_id="uksi/2000/6-root-heading",
@@ -724,6 +851,101 @@ def test_schedule_part_p1group_heading_helper_rejects_wrong_shape() -> None:
             root="supplements",
         ),
     )
+
+
+def test_schedule_part_structured_tail_recovery_declares_exact_storage_parent(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
+    adjudications = []
+
+    result = replay_uk_ops(
+        _schedule_part_structured_tail_statute(),
+        [_schedule_part_structured_tail_replace_op()],
+        adjudications_out=adjudications,
+    )
+
+    paragraph = result.supplements[0].children[0].children[0]
+    assert paragraph.text == "The conditions are as follows, where"
+    assert [(child.kind, child.label, child.text) for child in paragraph.children] == [
+        (IRNodeKind.ITEM, "a", "the condition")
+    ]
+    binding = [row for row in adjudications if row.kind == _BINDING_KIND]
+    assert len(binding) == 1
+    assert binding[0].detail["source_shape"] == (
+        "explicit_structured_tail_schedule_part_storage_parent"
+    )
+    assert binding[0].detail["physical_target_path"] == (
+        "schedule:SCHEDULE 20/part:PART I/paragraph:3"
+    )
+    assert binding[0].detail["declared_boundary_path"] == (
+        "schedule:SCHEDULE 20/part:PART I/paragraph:3"
+    )
+    assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+
+
+def test_schedule_part_structured_tail_parent_helper_rejects_unrelated_shape() -> None:
+    from lawvm.uk_legislation.replay_target_lookup import (
+        uk_schedule_part_structured_tail_parent_path_matches_target,
+    )
+
+    target = LegalAddress(
+        path=(
+            ("schedule", "20"),
+            ("paragraph", "3"),
+            ("item", "a"),
+        ),
+        root="supplements",
+    )
+    assert uk_schedule_part_structured_tail_parent_path_matches_target(
+        (
+            ("schedule", "SCHEDULE 20"),
+            ("part", "PART I"),
+            ("paragraph", "3"),
+        ),
+        target,
+    )
+    assert not uk_schedule_part_structured_tail_parent_path_matches_target(
+        (
+            ("schedule", "SCHEDULE 20"),
+            ("part", "PART I"),
+            ("paragraph", "4"),
+        ),
+        target,
+    )
+    assert not uk_schedule_part_structured_tail_parent_path_matches_target(
+        (
+            ("schedule", "SCHEDULE 20"),
+            ("p1group", ""),
+            ("paragraph", "3"),
+        ),
+        target,
+    )
+
+
+def test_schedule_part_empty_descendant_text_recovery_declares_storage_parent(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
+    adjudications = []
+
+    result = replay_uk_ops(
+        _schedule_part_structured_tail_statute(),
+        [_schedule_part_empty_descendant_text_patch_op()],
+        adjudications_out=adjudications,
+    )
+
+    paragraph = result.supplements[0].children[0].children[0]
+    assert paragraph.text == "The conditions are as follows, where and after"
+    binding = [row for row in adjudications if row.kind == _BINDING_KIND]
+    assert len(binding) == 1
+    assert binding[0].detail["source_shape"] == (
+        "explicit_empty_descendant_schedule_part_storage_parent"
+    )
+    assert binding[0].detail["physical_target_path"] == (
+        "schedule:SCHEDULE 20/part:PART I/paragraph:3"
+    )
+    assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
 
 
 def test_schedule_root_heading_facet_declares_exact_schedule_carrier_boundary(
