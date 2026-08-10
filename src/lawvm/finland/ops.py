@@ -630,13 +630,17 @@ def lo_with_scope_confidence(
     scope_confidence: ScopeConfidence | None,
 ) -> _LegalOperation:
     """Attach the Finland-local scope witness to one LegalOperation."""
-    return dc_replace(
-        lo,
-        scope_confidence=normalize_scope_confidence(
-            scope_confidence,
-            resolved_chapter=_lo_path_dict(lo).get("chapter"),
-        ),
+    normalized = normalize_scope_confidence(
+        scope_confidence,
+        resolved_chapter=_lo_path_dict(lo).get("chapter"),
     )
+    # This helper sits on a very hot normalization path.  Scope witnesses are
+    # immutable; when the requested normalized carrier is already present,
+    # returning the existing operation is exactly equivalent to
+    # ``dataclasses.replace`` and avoids rebuilding the full LegalOperation.
+    if lo.scope_confidence == normalized:
+        return lo
+    return dc_replace(lo, scope_confidence=normalized)
 
 
 def lo_with_move_destination(
