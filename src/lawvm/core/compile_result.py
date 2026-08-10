@@ -64,6 +64,9 @@ if TYPE_CHECKING:
 StrictMode = Literal["strict", "quirks"]
 
 
+SOURCE_PATHOLOGY_INTERNAL_DETAIL_RULE_ID = "source_pathology.internal_detail"
+
+
 def _require_bool_field(carrier_name: str, field_name: str, value: bool) -> None:
     if not isinstance(value, bool):
         raise ValueError(f"{carrier_name}.{field_name} must be a bool")
@@ -81,6 +84,36 @@ def _optional_text(carrier_name: str, field_name: str, value: object, *, strip: 
     if not isinstance(value, str):
         raise TypeError(f"{carrier_name}.{field_name} must be a string")
     return value.strip() if strip else value
+
+
+def _source_pathology_internal_string(
+    detail: Mapping[str, Any],
+    field_name: str,
+    *,
+    required: bool,
+) -> str:
+    """Validate a semantic string at the internal pathology projection waist."""
+
+    if field_name not in detail:
+        if required:
+            raise ValueError(
+                "SourcePathology.from_internal_detail."
+                f"{field_name} is required; rule_id={SOURCE_PATHOLOGY_INTERNAL_DETAIL_RULE_ID}"
+            )
+        return ""
+    value = detail[field_name]
+    if not isinstance(value, str):
+        raise TypeError(
+            "SourcePathology.from_internal_detail."
+            f"{field_name} must be a string; got {type(value).__name__}; "
+            f"rule_id={SOURCE_PATHOLOGY_INTERNAL_DETAIL_RULE_ID}"
+        )
+    if required and not value.strip():
+        raise ValueError(
+            "SourcePathology.from_internal_detail."
+            f"{field_name} is required; rule_id={SOURCE_PATHOLOGY_INTERNAL_DETAIL_RULE_ID}"
+        )
+    return value
 
 
 def _require_nonnegative_int(carrier_name: str, field_name: str, value: int) -> None:
@@ -249,13 +282,30 @@ class SourcePathology:
         cls,
         *,
         source_statute: str,
-        detail: dict[str, Any],
+        detail: Mapping[str, Any],
     ) -> "SourcePathology":
-        code = str(detail.get("code") or "")
-        message = str(detail.get("message") or "")
+        if not isinstance(source_statute, str):
+            raise TypeError(
+                "SourcePathology.from_internal_detail.source_statute must be a string; "
+                f"rule_id={SOURCE_PATHOLOGY_INTERNAL_DETAIL_RULE_ID}"
+            )
+        if not isinstance(detail, Mapping):
+            raise TypeError(
+                "SourcePathology.from_internal_detail.detail must be a mapping; "
+                f"rule_id={SOURCE_PATHOLOGY_INTERNAL_DETAIL_RULE_ID}"
+            )
+        if any(not isinstance(key, str) for key in detail):
+            raise TypeError(
+                "SourcePathology.from_internal_detail.detail keys must be strings; "
+                f"rule_id={SOURCE_PATHOLOGY_INTERNAL_DETAIL_RULE_ID}"
+            )
+        code = _source_pathology_internal_string(detail, "code", required=True)
+        message = _source_pathology_internal_string(detail, "message", required=True)
         target_unit_kind_is_explicit = "target_unit_kind" in detail
-        target_unit_kind = str(detail.get("target_unit_kind") or "")
-        target_label = str(detail.get("target_label") or "")
+        target_unit_kind = _source_pathology_internal_string(
+            detail, "target_unit_kind", required=False
+        )
+        target_label = _source_pathology_internal_string(detail, "target_label", required=False)
         detail_payload = {
             k: v
             for k, v in detail.items()

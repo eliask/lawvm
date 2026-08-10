@@ -31,6 +31,7 @@ _EXECUTION_AUTHORIZATION_REPORT_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
 )
 EXECUTION_AUTHORIZATION_DETAIL_RULE_ID = "execution_authorization.typed_detail_mapping"
 EXECUTION_AUTHORIZATION_STRING_SEQUENCE_RULE_ID = "execution_authorization.string_sequence"
+EXECUTION_AUTHORIZATION_BOOLEAN_FLAG_RULE_ID = "execution_authorization.boolean_flag"
 
 
 @dataclass(frozen=True, slots=True)
@@ -224,6 +225,15 @@ def _optional_string(field_name: str, value: object) -> str:
     return value
 
 
+def _require_boolean_flag(field_name: str, value: object) -> bool:
+    if not isinstance(value, bool):
+        raise TypeError(
+            f"ExecutionAuthorization.{field_name} must be a boolean; "
+            f"rule_id={EXECUTION_AUTHORIZATION_BOOLEAN_FLAG_RULE_ID}"
+        )
+    return value
+
+
 def _string_tuple(field_name: str, value: object) -> tuple[str, ...]:
     if isinstance(value, str) or not isinstance(value, tuple):
         raise TypeError(
@@ -234,7 +244,8 @@ def _string_tuple(field_name: str, value: object) -> tuple[str, ...]:
     for index, item in enumerate(value):
         if not isinstance(item, str):
             raise TypeError(
-                f"ExecutionAuthorization.{field_name}[{index}] must be a string; "
+                f"ExecutionAuthorization.{field_name} must contain strings; "
+                f"invalid index={index}; "
                 f"rule_id={EXECUTION_AUTHORIZATION_STRING_SEQUENCE_RULE_ID}"
             )
         text = item.strip()
@@ -257,8 +268,10 @@ def _string_sequence_issues(
             f"rule_id={EXECUTION_AUTHORIZATION_STRING_SEQUENCE_RULE_ID}",
         )
     issues: list[str] = []
+    has_non_string = False
     for index, item in enumerate(value):
         if not isinstance(item, str):
+            has_non_string = True
             issues.append(
                 f"{field_name}[{index}] must be a string; "
                 f"rule_id={EXECUTION_AUTHORIZATION_STRING_SEQUENCE_RULE_ID}"
@@ -269,6 +282,11 @@ def _string_sequence_issues(
                 f"{field_name}[{index}] must be non-empty; "
                 f"rule_id={EXECUTION_AUTHORIZATION_STRING_SEQUENCE_RULE_ID}"
             )
+    if has_non_string:
+        issues.insert(
+            0,
+            f"{field_name} must contain strings",
+        )
     return tuple(issues)
 
 
@@ -294,10 +312,15 @@ def execution_authorization_from_kernel_result(
     that want a satisfied policy to authorize replay must also set
     ``executable=True`` and ``effect_execution_authorization_when_policy_satisfied=True``.
     """
+    executable = _require_boolean_flag("executable", executable)
+    effect_execution_authorization_when_policy_satisfied = _require_boolean_flag(
+        "effect_execution_authorization_when_policy_satisfied",
+        effect_execution_authorization_when_policy_satisfied,
+    )
     effect_execution_authorization = (
-        bool(result.authorized)
-        and bool(executable)
-        and bool(effect_execution_authorization_when_policy_satisfied)
+        result.authorized
+        and executable
+        and effect_execution_authorization_when_policy_satisfied
     )
     status = _kernel_authorization_status(
         result_authorized=result.authorized,
@@ -313,7 +336,7 @@ def execution_authorization_from_kernel_result(
         "treat_evidence_policy_satisfaction_as_replay_authority",
     )
     return ExecutionAuthorization(
-        executable=bool(executable),
+        executable=executable,
         effect_execution_authorization=effect_execution_authorization,
         authorization_status=status,
         authorization_rule_id=authorization_rule_id or result.policy_id,
