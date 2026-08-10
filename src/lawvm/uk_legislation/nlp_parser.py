@@ -4655,6 +4655,30 @@ def _parse_trailing_repeals_and_omissions(text: str, subs: list[FragmentSubstitu
             }
         )
 
+    # A compact definition-child repeal can carry the final list connector in
+    # the same parenthetical witness (``omit paragraph (c) (and the “or”
+    # before it)``).  Keep that connector typed on the child fragment so the
+    # source-definition context elaborator can split it into one child repeal
+    # and one bounded final-connector rewrite; without the typed field the
+    # clause falls through to the generic overlap residual.
+    matches_definition_child_repeal_with_tail_connector = re.finditer(
+        r"\b(?:omit|repeal)\s+(?:the\s+)?(?:paragraph|sub-?paragraph)\s+"
+        r"\((?P<label>[0-9A-Za-z]+)\)\s*\(\s*and\s+the\s+"
+        r"[“\"'‘]?(?P<tail_connector>or|and)[”\"'’]?\s+before\s+it\s*\)"
+        r"\s*[.;,]?\s*$",
+        text,
+        re.I,
+    )
+    for m in matches_definition_child_repeal_with_tail_connector:
+        subs.append(
+            {
+                "original": f"TEXT_OMIT_PARAGRAPH_{m.group('label').strip()}",
+                "replacement": "",
+                "tail_connector": m.group("tail_connector").strip().lower(),
+                "rule_id": "uk_effect_definition_child_repeal_text_patch",
+            }
+        )
+
     matches_all_occurrences_word_repeal = re.finditer(
         r"(?:the\s+)?word\s+[“\"'‘](?P<original>.*?)[”\"'’],?\s+"
         r"in\s+each\s+place\s+where\s+it\s+occurs\s+"

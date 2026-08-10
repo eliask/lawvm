@@ -881,8 +881,12 @@ def _definition_child_nodes(
     normalized_label = child_label.lower()
     for index, child in enumerate(n.children):
         child_path = path + (index,)
+        # Enacted UK definition lists retain their typed ownership metadata on
+        # PARAGRAPH nodes, while synthetic/legacy IR uses ITEM nodes.  Admit
+        # only those two canonical kinds; the metadata still proves the term
+        # and child label, so this is not a shape-based widening.
         if (
-            child.kind is IRNodeKind.ITEM
+            child.kind in {IRNodeKind.ITEM, IRNodeKind.PARAGRAPH}
             and str(child.attrs.get("definition_child_label") or "").lower() == normalized_label
             and _normalize_text(str(child.attrs.get("definition_term") or "")) == normalized_term
         ):
@@ -3835,6 +3839,69 @@ class UKReplayTextApplyMixin:
         if match.startswith("TEXT_DEFINITION_CHILD_"):
             child_selector = match[len("TEXT_DEFINITION_CHILD_") :]
             child_parts = child_selector.split(US)
+            if len(child_parts) == 4 and child_parts[2] == "BEFORE_FINAL":
+                kind_and_term, deleted_label, _, connector = child_parts
+                child_match = re.fullmatch(r"([A-Z]+)_(.+)", kind_and_term)
+                if child_match is None:
+                    return node, False
+                child_kind = child_match.group(1).lower()
+                term = child_match.group(2).strip()
+                deleted_label = deleted_label.strip()
+                connector = connector.strip().lower()
+                if (
+                    child_kind != "paragraph"
+                    or not term
+                    or not deleted_label
+                    or connector not in {"and", "or"}
+                ):
+                    return node, False
+                structured_child_matches = _definition_child_nodes(
+                    node,
+                    term=term,
+                    child_label=deleted_label,
+                )
+                if len(structured_child_matches) != 1:
+                    return node, False
+                child_path, _ = structured_child_matches[0]
+                if not child_path or child_path[-1] <= 0:
+                    return node, False
+                parent_path = child_path[:-1]
+                child_index = child_path[-1]
+                parent_node = _node_at_path(node, parent_path)
+                preceding_child = parent_node.children[child_index - 1]
+                preceding_term = _normalize_text(
+                    str(preceding_child.attrs.get("definition_term") or "")
+                )
+                preceding_label = str(
+                    preceding_child.attrs.get("definition_child_label") or ""
+                ).strip()
+                if (
+                    preceding_child.kind not in {IRNodeKind.ITEM, IRNodeKind.PARAGRAPH}
+                    or not preceding_label
+                    or preceding_term != _normalize_text(term)
+                ):
+                    return node, False
+                new_text, changed = _remove_final_definition_child_connector(
+                    preceding_child.text or "",
+                    connector,
+                )
+                if not changed:
+                    return node, False
+                rebuilt_preceding = dc_replace(preceding_child, text=new_text)
+                new_children = list(parent_node.children)
+                new_children[child_index - 1] = rebuilt_preceding
+                rebuilt_parent = dc_replace(parent_node, children=new_children)
+                rebuilt = (
+                    rebuilt_parent
+                    if not parent_path
+                    else self._replace_descendant_at_path(node, parent_path, rebuilt_parent)
+                )
+                self._replace_node_in_statute(node, rebuilt)
+                if recovery_rule_ids_out is not None:
+                    recovery_rule_ids_out.append(
+                        "uk_replay_definition_child_preceding_connector_rewrite_applied"
+                    )
+                return rebuilt, True
             if len(child_parts) != 2:
                 return node, False
             kind_and_term, child_label = child_parts

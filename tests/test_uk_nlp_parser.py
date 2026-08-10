@@ -3816,6 +3816,21 @@ def test_parse_fragment_substitution_handles_definition_child_repeal_without_com
     ]
 
 
+def test_parse_fragment_substitution_types_definition_child_repeal_preceding_connector() -> None:
+    subs = parse_fragment_substitution(
+        "b omit paragraph (c) (and the “or” before it)."
+    )
+
+    assert subs == [
+        {
+            "original": "TEXT_OMIT_PARAGRAPH_c",
+            "replacement": "",
+            "tail_connector": "or",
+            "rule_id": "uk_effect_definition_child_repeal_text_patch",
+        }
+    ]
+
+
 def test_parse_fragment_substitution_handles_definition_child_substitution() -> None:
     subs = parse_fragment_substitution(
         "c in the definition of \u201creview partner\u201d, for paragraph (c) "

@@ -12475,6 +12475,172 @@ def test_executor_applies_definition_child_repeal_to_preserved_ordered_list_chil
     assert adjudications[0].detail["source_shape"] == "structured_definition_child_selector"
 
 
+def test_executor_removes_connector_from_preceding_child_before_definition_child_repeal() -> None:
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="ukpga/2020/17",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="46",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="2",
+                            text="definition carrier",
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.PARAGRAPH,
+                                    label="b",
+                                    text="a preceding failure, or",
+                                    attrs={
+                                        "definition_term": "relevant failure",
+                                        "definition_child_label": "b",
+                                        "source_rule_id": "uk_definition_ordered_list_child_preserved",
+                                    },
+                                ),
+                                IRNode(
+                                    kind=IRNodeKind.PARAGRAPH,
+                                    label="c",
+                                    text="a later failure.",
+                                    attrs={
+                                        "definition_term": "relevant failure",
+                                        "definition_child_label": "c",
+                                        "source_rule_id": "uk_definition_ordered_list_child_preserved",
+                                    },
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+    target = LegalAddress(path=(("section", "46"), ("subsection", "2")))
+
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_definition_child_preceding_connector",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=target,
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.DELETE,
+                selector=TextSelector(
+                    match_text=(
+                        "TEXT_DEFINITION_CHILD_PARAGRAPH_relevant failure"
+                        "\x1fc\x1fBEFORE_FINAL\x1for"
+                    ),
+                    occurrence=0,
+                ),
+            ),
+            source=_source(),
+        )
+    )
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_definition_child_repeal_after_connector",
+            sequence=2,
+            action=StructuralAction.TEXT_PATCH,
+            target=target,
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.DELETE,
+                selector=TextSelector(
+                    match_text="TEXT_DEFINITION_CHILD_PARAGRAPH_relevant failure\x1fc",
+                    occurrence=0,
+                ),
+            ),
+            source=_source(),
+        )
+    )
+
+    subsection = executor.statute.body.children[0].children[0]
+    assert [(child.label, child.text) for child in subsection.children] == [
+        ("b", "a preceding failure,"),
+    ]
+    assert [finding.kind for finding in adjudications] == [
+        "uk_replay_definition_child_preceding_connector_rewrite_applied",
+        "uk_replay_definition_child_structured_text_rewrite_applied",
+    ]
+
+
+def test_executor_rejects_preceding_connector_when_sibling_definition_term_differs() -> None:
+    adjudications: list[CompileAdjudication] = []
+    preceding = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="b",
+        text="an unrelated item, or",
+        attrs={
+            "definition_term": "other term",
+            "definition_child_label": "b",
+        },
+    )
+    deleted = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="c",
+        text="the relevant item.",
+        attrs={
+            "definition_term": "relevant failure",
+            "definition_child_label": "c",
+        },
+    )
+    statute = IRStatute(
+        statute_id="ukpga/2020/17",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="46",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="2",
+                            children=(preceding, deleted),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_definition_child_preceding_connector_wrong_term",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(path=(("section", "46"), ("subsection", "2"))),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.DELETE,
+                selector=TextSelector(
+                    match_text=(
+                        "TEXT_DEFINITION_CHILD_PARAGRAPH_relevant failure"
+                        "\x1fc\x1fBEFORE_FINAL\x1for"
+                    ),
+                    occurrence=0,
+                ),
+            ),
+            source=_source(),
+        )
+    )
+
+    children = executor.statute.body.children[0].children[0].children
+    assert [(child.label, child.text) for child in children] == [
+        ("b", "an unrelated item, or"),
+        ("c", "the relevant item."),
+    ]
+    assert "uk_replay_definition_child_preceding_connector_rewrite_applied" not in {
+        finding.kind for finding in adjudications
+    }
+
+
 def test_executor_applies_definition_child_substitution_inside_definition_entry() -> None:
     adjudications: list[CompileAdjudication] = []
     statute = IRStatute(

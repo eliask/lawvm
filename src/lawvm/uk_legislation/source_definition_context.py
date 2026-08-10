@@ -206,6 +206,22 @@ def _scope_fragment_substitutions_to_source_definition_parent(
                 scoped_fragment["source_child_label"] = lbl
                 scoped_fragment["rule_id"] = "uk_effect_definition_child_repeal_text_patch"
                 changed = True
+                tail_connector = str(fragment.get("tail_connector") or "").strip().lower()
+                if tail_connector in {"and", "or"}:
+                    scoped.append(
+                        {
+                            "original": (
+                                f"TEXT_DEFINITION_CHILD_PARAGRAPH_{definition_term}"
+                                f"{US}{lbl}{US}BEFORE_FINAL{US}{tail_connector}"
+                            ),
+                            "replacement": "",
+                            "source_parent_id": source_parent_id,
+                            "source_definition_term": definition_term,
+                            "source_child_label": lbl,
+                            "source_child_preceding_connector": tail_connector,
+                            "rule_id": "uk_effect_definition_child_repeal_text_patch",
+                        }
+                    )
         elif range_match is not None:
             start = range_match.group("start").strip()
             end = range_match.group("end").strip()
